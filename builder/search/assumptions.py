@@ -20912,8 +20912,12 @@ class Assumptions:
         use_k, use_how = models.totem_use_cost_1_0(used, names)
         for pool in ("Mana", "Life"):
             each = costs[pool][0] * (own_k if pool == "Mana" else 1.0) * use_k
+            # (R10 MODEL16, AUDIT82 A67-165) only on PoB's 0.5 data under 1.0 (on the 1.0 overlay PoB reads the 1.0
+            # cost itself) and only for a built-in skill whose 1.0 cost is above 0 by the UNGATED table: before, the
+            # gated factor read 1 on the overlay and a Ballista Bolt / Artillery main (no cost in either version) was
+            # charged its placer's 95 / 121 Mana a bolt (a latent OVERCOUNT of the spend)
             if (pool == "Mana" and each <= 0 and placer_each > 0 and used in models.TOTEM_USE_COST_1_0
-                    and models.totem_use_cost_1_0(used)[0] > 0):
+                    and models._totem_costs_on_05_data() and models.TOTEM_USE_COST_1_0[used][0] > 0):
                 each = placer_each * use_k
                 use_how += f" (PoB reads no cost on it: its placer's {placer_each:,.1f} a placement x{use_k:g})"
             if each > 0 and uses > 0:
