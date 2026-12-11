@@ -8608,7 +8608,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + x_mods, hand_notes + x_notes
         if any(recovery_mod.SPRINT_LINE.search(t) for t in texts):  # (MECHC34, R26-22: the headline sprints 0; a row)
             sprint = recovery_mod.sprint_row(texts, {**build.call("stats", fields=[  # (COVP2: + the sprint line values)
-                "MovementSpeedMod", "ActionSpeedMod", "EvadeChance", "EffectiveBlockChance", "enemySkillTime", "WardRegenRecovery"]),
+                "MovementSpeedMod", "ActionSpeedMod", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime", "WardRegenRecovery"]),
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
             hand_notes = hand_notes + ([sprint] if sprint else [])
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
@@ -10198,7 +10198,7 @@ class Assumptions:
             fb_cycle = max(models.FLAME_BREATH_WINDUP / fb_speed + (fb_free or models.FLAME_BREATH_FREE),
                            number(fb_stats.get("Cooldown"))) if fb_speed > 0 else 0.0
             fb_charge_stats = with_main_share(build, dict(build.call("stats", fields=models.MODEL_FIELDS + [
-                "enemySkillTime", "EvadeChance", "EffectiveBlockChance"])), main)
+                "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance"])), main)
             fb_lines = [e["text"] for e in source_lines]
             fb_rates = [(r[0], t) for t in fb_lines
                         if (r := conditions_mod._charge_rate(t, "Power", dict(fb_charge_stats))) is not None and r[0] > 0]
@@ -15589,7 +15589,7 @@ class Assumptions:
 
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         pools = {**build.call("stats", fields=list(dict.fromkeys(
-            ["WardRegenRecovery", "Ward", "WardOnBlock", "EffectiveBlockChance", "enemySkillTime", *models.MODEL_FIELDS]))),
+            ["WardRegenRecovery", "Ward", "WardOnBlock", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime", *models.MODEL_FIELDS]))),
                  **bosses.kill_stats(boss), models.OWN_STUN_ZERO: models.main_stun_set(build)}  # (MECH121: OWN_STUN_ZERO)  # (the request's boss: its Life for Light Stuns, its cadence, its adds)
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
         kalguur = next((dict(s.get("levelStats") or {}) for s in skills if s["name"] == KALGUUR and not s["disabled"]),
@@ -16482,7 +16482,7 @@ class Assumptions:
 
             ghost = next((s for s in build.call("activeSkills", levelStats=[recovery.GHOST_DANCE])["skills"]
                           if s["name"] == recovery.GHOST_DANCE and not s.get("disabled")), {})
-            seen = {**stats, **build.call("stats", fields=["Evasion", "EvadeChance", "EffectiveBlockChance",
+            seen = {**stats, **build.call("stats", fields=["Evasion", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                                                            "enemySkillTime"]), "_boss": boss}
             landed, landed_how = boss_hits.gain_hits(seen)
             recovery.ghost_dance_income(income, ghost.get("levelStats") or {}, number(seen.get("Evasion")), landed,
@@ -20320,7 +20320,7 @@ class Assumptions:
                         pob_counts[x] += 2 if len(attrs) == 1 else 1
         most = sum(counts.values())
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        read = {**build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "enemySkillTime"]),
+        read = {**build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime"]),
                 **bosses.kill_stats(boss)}
         hits, how = recovery.landed_hits(read)
         blocked, _ = recovery.landed_hits({**read, "EffectiveBlockChance": 0})
@@ -21909,7 +21909,7 @@ class Assumptions:
         build's Rage gains (conditions._rage_gain, the reader rage_held uses) over 10 a slam; Oil Barrage's Power Charges
         from the build's gains (conditions._charge_rate) x 1.5 s each; High Velocity Rounds' Fully Broken share (GEM21)."""
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["MaximumRage", "enemySkillTime", "EvadeChance",
-                                                                          "EffectiveBlockChance",
+                                                                          "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                                                                           conditions_mod.RAGE_REGEN_FIELD]),
                  "_main_types": main_types}
         found = []
@@ -23630,7 +23630,7 @@ class Assumptions:
                 if fed or name == "Furious Slam":
                     if base is None:  # (the build's own charge / Rage sources, as jagged_ground_share's)
                         base = self.build.call("stats", fields=models.MODEL_FIELDS + [
-                            "enemySkillTime", "EvadeChance", "EffectiveBlockChance"])
+                            "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance"])
                     # (the totem's hits aren't yours: "on Hit" gains read this side skill's own uses only, the
                     # player's other hits not counted, a lower reading)
                     own = {**base, "Speed": rate, "_main_types": types, "_main_skill": name}
@@ -23666,7 +23666,7 @@ class Assumptions:
                                                    for line in self.build.call("sourceLines")["lines"]):
                 return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
-                                                                          "EffectiveBlockChance"]),
+                                                                          "EffectiveBlockChance", "EffectiveProjectileBlockChance"]),
                  "_main_types": main_types}
         # (MECH94: the main skill's hits, uses and Endurance Charges from them at its share of the fight, as
         # Conditions.evidence reads them; an OVERCOUNT for builds pressing side skills before)

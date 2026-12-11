@@ -101,3 +101,18 @@ def test_chill_hit_damage_taken_only_at_the_hits_share():
     assert pobafix4.chill_hit_lines(["Enemies Chilled by your Hits have damage taken increased by Chill Effect"], 30.0,
                                     (1.0, 0.0))[0][0]["value"] == pytest.approx(-30.0)
     assert pobafix4.chill_hit_lines(["30% increased Cold Damage"], 30.0, (1.0, 0.0)) == ([], [])
+
+
+def test_projectile_block_at_the_boss_projectile_attack_share():
+    """POBA4 rank 93: EffectiveProjectileBlockChance counts on the boss's projectile attacks (Olroth 19%); the worst
+    case (no table row) takes the lowest share (0); without the field, EffectiveBlockChance as before."""
+    from builder.search import boss_hits, pobafix4
+
+    stats = {"EvadeChance": 10, "EffectiveBlockChance": 30, "EffectiveProjectileBlockChance": 50,
+             "_boss": "Olroth, Origin of the Fall"}
+    share = pobafix4.ATTACK_SHARE["Olroth, Origin of the Fall"][1]
+    assert boss_hits.evade_block(stats) == (pytest.approx(0.1), pytest.approx(0.3 + share * 0.2))
+    assert boss_hits.evade_block({**stats, "_boss": "Nobody"})[1] == pytest.approx(0.3)
+    assert boss_hits.evade_block({k: v for k, v in stats.items() if k != "EffectiveProjectileBlockChance"})[1] == \
+        pytest.approx(0.3)
+    assert boss_hits.evade_block({**stats, "EffectiveProjectileBlockChance": 30})[1] == pytest.approx(0.3)

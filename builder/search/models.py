@@ -57,7 +57,7 @@ MODEL_FIELDS = sorted({
     *(f"{t}TakenHit" for t in DAMAGE_TYPES),
     # Iron Ward: the boss's physical hits and how much of them the build prevents
     "PhysicalEnemyDamage", "PhysicalDamageReduction", "PhysicalDamageReductionMax", "BasePhysicalDamageReductionWhenHit",
-    "Armour", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+    "Armour", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
     # Refutation: Runic Ward to spend (parry_plan)
     "Ward",
     # Run and Gun: the main skill's projectiles (run_and_gun_model); returning projectiles: its pierce (return_model)
@@ -32315,7 +32315,7 @@ THORNS_ANY_HIT = "thorns can retaliate against all hits"
 THORNS_NOT_COUNTED = {
     "deal your thorns damage to enemies you stun with melee attacks": "legacy Prized Pain's Thorns on melee Stun",
 }
-THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "Tribute", "Life", "Mana", "Armour"]
+THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "Tribute", "Life", "Mana", "Armour"]
 # Emergent Instinct's Lucky Thorns (MECH118; COV64's routed item, an UNDERCOUNT: no reader, and PoB has no ModCache entry;
 # the Emergent Instinct Soul Core in body armour, RESEARCH71 R71-7: COV64's "Dusk Skin" is no game name): "Thorns Damage
 # is Lucky against targets with Fully Broken Armour" (stat thorns_damage_is_lucky_against_enemies_with_fully_broken_armour;
@@ -39072,7 +39072,7 @@ VALAKO_SKILL = "Valako's Charge"
 VALAKO_THRESHOLD = "cast_on_damage_taken_threshold"
 VALAKO_TAG = "valakos_charge"
 VALAKO_FIELDS = tuple(f"{t}{k}" for t in boss_hits.TYPES for k in ("EnemyDamage", "TakenDamage")) + (
-    "LightningTakenHit", "EvadeChance", "EffectiveBlockChance", "enemySkillTime", "CWDTThreshold")
+    "LightningTakenHit", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime", "CWDTThreshold")
 
 
 def lightning_taken_parts(stats: dict) -> tuple[dict[str, float], float]:
@@ -45315,7 +45315,7 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
 # (bosses.py's presets carry none; whether the game's bosses have one: UNVERIFIED).
 MELEE_REFLECT = re.compile(r"^(\d+(?:\.\d+)?)% of Melee Physical Damage taken reflected to Attacker$", re.I)
 MELEE_REFLECT_ENTRY = "model-mechb49-melee-reflect"
-MELEE_REFLECT_FIELDS = ["PhysicalTakenHit", "EvadeChance", "EffectiveBlockChance", "enemySkillTime"]
+MELEE_REFLECT_FIELDS = ["PhysicalTakenHit", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime"]
 
 
 def melee_reflect_model(texts: list[str], stats: dict, boss: str, every: float, land: float,

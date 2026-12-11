@@ -92,3 +92,20 @@ def test_chill_hit_shares_on_a_real_build(engine):
     mods, _ = pobafix4.chill_hit_lines(texts, float(stats.get("CurrentChill") or 0.0), shares)
     if shares[0] > 0 and shares[1] >= shares[0] - 1e-9:
         assert mods == []
+
+
+def test_projectile_block_reaches_our_boss_hits(engine):
+    """POBA4 rank 93 on real PoB: "N% chance to Block Projectile Attack Damage" raises PoB's
+    EffectiveProjectileBlockChance only; our evade_block counts it on Olroth's projectile-attack share."""
+    from builder.search import boss_hits, pobafix4
+
+    line = "25% chance to Block Projectile Attack Damage"
+    fields = ["EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance"]
+    _, build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength", line))
+    stats = build.call("stats", fields=fields)
+    print("PROJ BLOCK", stats)
+    block, proj = float(stats.get("EffectiveBlockChance") or 0), float(stats.get("EffectiveProjectileBlockChance") or 0)
+    assert proj > block
+    olroth = "Olroth, Origin of the Fall"
+    got = boss_hits.evade_block({**stats, "_boss": olroth})[1]
+    assert got == pytest.approx(block / 100 + pobafix4.ATTACK_SHARE[olroth][1] * (proj - block) / 100)

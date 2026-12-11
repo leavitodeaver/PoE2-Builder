@@ -428,7 +428,7 @@ EVENT_UNREAD = {
 # isn't taken off (a small overcount of the loss); the stun animation running past 0.5 s: UNVERIFIED (R40-4). Row:
 # without Light Stuns, 0.
 LIGHT_STUN_FIELDS = ("StunThreshold", "StunAvoidChance", "StunDuration", "enemySkillTime", "EvadeChance",
-                     "EffectiveBlockChance", "DeflectChance", "DeflectEffect",
+                     "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "DeflectEffect",
                      "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit", "LightningTakenHit", "ChaosTakenHit")
 LIGHT_STUN_BASE, LIGHT_STUN_MOST = 0.5, 0.9
 # (MECHC77; the coverage audit's open unique row 14.2, 8 of NINJA1's codes: an OVERCOUNT of the time lost to Light Stuns
@@ -2981,7 +2981,7 @@ STUNNED_RECENTLY = re.compile(r"^(\d+(?:\.\d+)?)% (.+?) (if you(?:'ve| have) bee
                               r"if you haven't been stunned recently|for each time you(?:'ve| have) been stunned "
                               r"recently)$", re.I)
 NO_LIGHT_AFTER_STUN = re.compile(r"^You cannot be Light Stunned if you've been Stunned Recently$", re.I)
-STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                   "DeflectChance", "DeflectEffect", "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit",
                   "LightningTakenHit", "ChaosTakenHit")
 
@@ -5439,7 +5439,7 @@ PAIN_10_LINE = re.compile(r"^Deal (\d+(?:\.\d+)?)% more Damage for (\d+(?:\.\d+)
                           r"(?:Enemy|Target) when on Low Life$", re.I)
 PAIN_MORE_10, PAIN_SECONDS_10 = 20.0, 8.0  # (1.0.0 line 833)
 PAIN_COUNT_LOW = re.compile(r"\byou count as (?:being )?on Low Life\b", re.I)
-PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")
 
 
 def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:

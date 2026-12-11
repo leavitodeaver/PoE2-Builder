@@ -121,9 +121,31 @@ def shares(stats: dict) -> tuple[float, float]:
     return flagged / total, evadable / total
 
 
+# (POBAFIX5; POBA4 rank 93, an UNDERCOUNT) "N% chance to Block Projectile Attack Damage" is PoB's ProjectileBlockChance
+# BASE, which PoB folds into its own EffectiveProjectileBlockChance (CalcDefence 1039, 1081-1083) but nothing of ours read:
+# every boss hit was blocked at EffectiveBlockChance. Now the block chance is the boss's projectile-attack share
+# (pobafix4.ATTACK_SHARE's second column: RESEARCH9's skill mix, a share of its damaging skills, LOW) at
+# EffectiveProjectileBlockChance and the rest at EffectiveBlockChance; a boss not in the table (the worst-case pinnacle)
+# takes the lowest share (0: the benefit counts nothing there). Only where the stats carry the projectile field (the
+# boss-hit readers' field lists ask for it); a reader without it keeps EffectiveBlockChance. Not read: "N% increased
+# Block chance against Projectiles" (rank 235: PoB's ProjectileBlockChance INC is read by nothing, CalcDefence 1039 sums
+# BASE only): open.
+def projectile_block_share(stats: dict) -> float:
+    """(POBAFIX5, the note above) The boss's projectile attacks as a share of its hits."""
+    from builder.search import pobafix4
+
+    boss = boss_name(stats)
+    if boss in pobafix4.ATTACK_SHARE:
+        return pobafix4.ATTACK_SHARE[boss][1]
+    return min(v[1] for v in pobafix4.ATTACK_SHARE.values())
+
+
 def evade_block(stats: dict) -> tuple[float, float]:
-    return (min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100,
-            min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100)
+    block = min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100
+    projectile = stats.get("EffectiveProjectileBlockChance")
+    if projectile is not None and number(projectile) / 100 > block:
+        block += projectile_block_share(stats) * (min(number(projectile), 100) / 100 - block)
+    return min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100, block
 
 
 def land_share(stats: dict) -> float:
@@ -488,7 +510,7 @@ def elemental_shares(name: str | None = None) -> dict[str, float]:
 AVATAR_PHYSICAL_ADAPTS = False
 AVATAR_ADAPT = re.compile(r"^adaptations have a duration of (\d+(?:\.\d+)?) seconds$", re.I)
 AVATAR_DOUBLE = re.compile(r"^double adaptation effect$", re.I)
-ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance")
+ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance")
 
 
 def poisson_held(mean: float, cap: int) -> float:
@@ -1183,7 +1205,7 @@ def bleed_share() -> float:
     from builder import rules10
 
     return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
-SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield",
+SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "EnergyShield",
                      "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")  # (POBAFIX2: bleed_seconds)
 
 
@@ -1891,7 +1913,7 @@ CHILL_REVERSED = re.compile(r"^The Effect of Chill on you is reversed$", re.I)
 # every type Chill you while you're Bleeding (stats["_bleeding"]: bleeding_on_you's share), Cold hits as always
 BLEEDING_CHILLS = re.compile(r"^All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you$", re.I)
 CHILL_FIELDS = ("ChillAvoidChance", "SelfChillDuration", "SelfChillEffect", "AilmentThreshold", "Life", "enemySkillTime",
-                "EvadeChance", "EffectiveBlockChance", "ManaPerSecondCost", "Speed",
+                "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ManaPerSecondCost", "Speed",
                 *(f"{t}TakenHit" for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")))
 
 
@@ -2451,7 +2473,7 @@ FREEZE_PROTECTION = 6.0  # x the threshold after a Freeze: FreezeThresholdModifi
 FREEZE_PROTECTION_SECONDS = 14.0  # FreezeModifierDuration (MEDIUM-LOW that it applies to players)
 FREEZE_THRESHOLD_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Freeze Threshold$", re.I)
 FREEZE_FIELDS = ("FreezeAvoidChance", "SelfFreezeDuration", "AilmentThreshold", "Life", "enemySkillTime",
-                 "EvadeChance", "EffectiveBlockChance", "ColdTakenHit")
+                 "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ColdTakenHit")
 
 
 FREEZE_HIT_SPREAD = 0.25  # (MECHC40) the Cold hits' size spread, +-25%: MEDIUM-LOW (the presets' Cold skills differ far
