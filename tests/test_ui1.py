@@ -186,6 +186,13 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F7) Ban on one copy of two: the name goes to Ban (no copy), its chip says it holds both, and back
+    # to Require gives both copies, the owned one still owned; a Ban chip's x forgets them
+    cf = page["copiesFlip"]
+    assert cf["banned"]["require"] == [] and cf["banned"]["forbid"] == ["Andvarius"] and cf["banned"]["owned"] == []
+    assert "(all 2 copies, 1 owned: switch back for them)" in cf["banned"]["hint"], cf
+    assert cf["back"] == {"require": ["Andvarius", "Andvarius"], "forbid": [], "owned": ["Andvarius"]}, cf
+    assert cf["fresh"] == {"require": ["Andvarius"], "owned": []}, cf
     # (UI8; UIBREAK1 F18) the main skill switched away and back: its pins, bans and owned ticks come back, and aren't
     # sent while it is away; a skill's x still clears its pins
     ms = page["mainSwitch"]

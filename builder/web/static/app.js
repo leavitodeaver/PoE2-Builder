@@ -250,11 +250,25 @@ function chipControls(mode, key, name, onFlip, note = "", entry = null) {
 }
 
 /** Move an entry from Require to Ban or back (never on both sides); a skill banned takes its pinned supports with it. */
+// (UI8; UIBREAK1 F7) Ban means no copy at all, so a name's every copy moves to Ban; its copies and owned ticks are kept
+// here (`key|name` -> {count, owned: [copy index]}) and come back when it's switched back to Require
+let parkedCopies = {};
 function flipChoice(key, name, from) {
   const to = from === "require" ? "forbid" : "require";
+  const park = `${key}|${name}`;
+  if (from === "require") {
+    const count = choices.require[key].filter((n) => n === name).length;
+    const ticks = [...Array(count).keys()].filter((k) => owned.has(ownKey(key, name, k)));
+    if (count > 1 || ticks.length) parkedCopies[park] = { count, owned: ticks };
+  }
   choices[from][key] = choices[from][key].filter((n) => n !== name);
-  if (!choices[to][key].includes(name)) choices[to][key].push(name);
   dropAllOwned(key, name);
+  const back = to === "require" ? parkedCopies[park] : null;
+  if (back) delete parkedCopies[park];
+  if (back) {
+    choices.require[key] = choices.require[key].filter((n) => n !== name).concat(Array(back.count).fill(name));
+    for (const k of back.owned) owned.add(ownKey(key, name, k));
+  } else if (!choices[to][key].includes(name)) choices[to][key].push(name);
   if (key === "skills" && to === "forbid") { delete skillPins[name]; delete skillBans[name]; }
   drawChips("require", key);
   drawChips("forbid", key);
@@ -267,15 +281,24 @@ function formChanged() {
   $("request-form").dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function parkedHint(held) {
+  const owns = held.owned.length ? `, ${held.owned.length} owned` : "";
+  return held.count > 1 ? `(all ${held.count} copies${owns}: switch back for them)` : `(owned: switch back keeps it)`;
+}
+
 function choiceChip(mode, key, name, at = null) {
   const list = choices[mode][key];
   const index = at ?? list.indexOf(name);
   const nth = list.slice(0, index).filter((n) => n === name).length; // (UI5: this entry's place among its name's)
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
-    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name), nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
+    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
+    mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
+      parkedHint(parkedCopies[`${key}|${name}`])) : null,
+    nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
     el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
       if (mode === "require") dropOwned(key, name, list, index);
+      else delete parkedCopies[`${key}|${name}`]; // (UI8; F7)
       choices[mode][key] = list.filter((n, i) => i !== index);
       drawChips(mode, key);
       if (key === "supports") drawSkillCards();
@@ -662,6 +685,7 @@ function writeForm(request) {
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  parkedCopies = {}; // (UI8; F7)
   themeCosts = Object.fromEntries((request.themes || []).map((t) => [t.theme, t.max_dps_cost]));
   skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
   skillBans = Object.fromEntries((request.skill_banned_supports || []).map((ban) => [ban.skill, [...ban.supports]]));

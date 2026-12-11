@@ -475,6 +475,27 @@ const badNumber = await (async () => {
   label.remove(); resist.remove();
   return { issues: issues.map((i) => i.message), posted, shown, after };
 })();
+// (UI8; UIBREAK1 F7) two copies of a unique, copy 2 owned: the switch on copy 1 moves the name to Ban (Ban = no copy),
+// the Ban chip says it holds both, and switching back gives both copies with copy 2 still owned
+const copiesFlip = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { uniques: ["Andvarius"] }, unobtainable: {}, preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set(); parkedCopies = {};
+  choices.require.uniques = ["Andvarius", "Andvarius"];
+  owned.add(ownKey("uniques", "Andvarius", 1));
+  drawChips("require", "uniques"); drawChips("forbid", "uniques");
+  document.getElementById("chips-require-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const banned = { require: [...choices.require.uniques], forbid: [...choices.forbid.uniques], owned: readForm().owned_uniques,
+    hint: document.getElementById("chips-forbid-uniques").textContent };
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const back = { require: [...choices.require.uniques], forbid: [...choices.forbid.uniques], owned: readForm().owned_uniques };
+  // a Ban chip removed by its x forgets them: a later ban and switch back gives one copy
+  document.getElementById("chips-require-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".chip-x")[0].fire("click");
+  addChoice("forbid", "uniques", "Andvarius");
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const fresh = { require: [...choices.require.uniques], owned: readForm().owned_uniques };
+  return { banned, back, fresh };
+})()`, context);
 // (UI8; UIBREAK1 F18) the main skill changes and back: its pins, per-skill bans and owned ticks come back; while it is
 // away they aren't sent; removing a skill by its x still clears them
 const mainSwitch = vm.runInContext(`(() => {
@@ -526,6 +547,7 @@ const unsaved = vm.runInContext(`(() => {
 console.log(JSON.stringify({
   unsaved,
   mainSwitch,
+  copiesFlip,
   ownedChange,
   badNumber,
   treeSync,
