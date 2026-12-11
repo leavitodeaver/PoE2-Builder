@@ -178,3 +178,32 @@ def test_a_dropped_constant_the_game_states_takes_the_games_value(tmp_path):
     text = (src / "Data" / "Misc.lua").read_text(encoding="utf-8")
     assert '["base_number_of_traps_allowed"] = 5, -- (PBEXPORT2) not in this build\'s tables; the game states it' in text
     assert regen.popup_constants(None) == {} and regen.popup_constants(tmp_path / "none") == {}
+
+
+def test_a_base_rule_whose_abstract_item_the_build_moved_follows_it(tmp_path):
+    """(the manager's ruling 11 Dec 12:13, 3) 1.0 moved the traps' abstract item (Metadata/Items/TrapTools/AbstractTrapTool
+    -> .../Weapons/TwoHandWeapons/TwoHandTraps/AbstractTrapTool): PoB's rule matched nothing and traptool.lua came out
+    empty. The rule follows the one new parent with the same last part; a rule that matched nothing before stays quiet."""
+    bases = tmp_path / "src" / "Export" / "Bases"
+    bases.mkdir(parents=True)
+    (bases / "traptool.txt").write_text("#type TrapTool\n\n#baseMatch BaseType Metadata/Items/TrapTools/AbstractTrapTool\nend",
+                                        encoding="utf-8")
+    (bases / "ring.txt").write_text("#type Ring\n#baseMatch BaseType Metadata/Items/Rings/AbstractRing\n"
+                                    "#baseMatch BaseType Metadata/Items/Rings/RingDemigods\n"
+                                    "#baseMatch Metadata/Items/Rings/FourRing%d+\nend", encoding="utf-8")
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    ring = {"Id": "Metadata/Items/Rings/FourRing1", "InheritsFrom": "Metadata/Items/Rings/AbstractRing"}
+    old.write_text(json.dumps([ring, {"Id": "Metadata/Items/TrapTools/FourTrap1",
+                                      "InheritsFrom": "Metadata/Items/TrapTools/AbstractTrapTool"}]), encoding="utf-8")
+    new.write_text(json.dumps([ring, {"Id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1",
+                                      "InheritsFrom": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandTraps/AbstractTrapTool"}]),
+                   encoding="utf-8")
+    moved, unmatched = regen.rematch_bases(tmp_path / "src", new, old)
+    assert moved == ["traptool.txt: Metadata/Items/TrapTools/AbstractTrapTool -> "
+                     "Metadata/Items/Weapons/TwoHandWeapons/TwoHandTraps/AbstractTrapTool"]
+    assert unmatched == []  # RingDemigods matched nothing in the old build either
+    assert "#baseMatch BaseType Metadata/Items/Weapons/TwoHandWeapons/TwoHandTraps/AbstractTrapTool\n" in (
+        bases / "traptool.txt").read_text(encoding="utf-8")
+    assert regen.rematch_bases(tmp_path / "src", new, old) == ([], [])  # a second run: nothing left to move
+    # without the old build every unmatched rule is listed
+    assert regen.rematch_bases(tmp_path / "src", new)[1] == ["ring.txt: Metadata/Items/Rings/RingDemigods (0 candidates)"]

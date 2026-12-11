@@ -151,6 +151,49 @@ def rename_unique_bases(src: Path, renames: dict[str, str]) -> list[str]:
     return done
 
 
+def rematch_bases(src: Path, bases_json: Path, old_json: Path | None = None) -> tuple[list[str], list[str]]:
+    """(PBEXPORT2, the manager's ruling 11 Dec 12:13, 3) PoB's base export rules (src/Export/Bases/*.txt) pick bases by the
+    abstract item they inherit from ("#baseMatch BaseType <path>"; PoB's BaseType column = BaseItemTypes.InheritsFrom). A
+    build that moved an abstract item matches nothing, and the export writes an empty file: 1.0 moved the traps from
+    Metadata/Items/TrapTools/AbstractTrapTool to Metadata/Items/Weapons/TwoHandWeapons/TwoHandTraps/AbstractTrapTool
+    (game-27312575: Data/Bases/traptool.lua had no base; PoB's own has 13). Each rule whose path no row of the new build
+    inherits from is rewritten in the WORK copy to the one path the new build's rows inherit from with the same last
+    part, if exactly one exists. Returns ("file: old -> new" rewrites, "file: path (why)" rules left unmatched); with
+    old_json (the old build's BaseItemTypes), only the rules that matched there (PoB's own rules hold ~56 that match
+    nothing in 0.5 either: unique / Demigods ids)."""
+    def table(path: Path) -> tuple[set, set]:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        rows = [r for r in (rows if isinstance(rows, list) else rows.get("rows", [])) if isinstance(r, dict)]
+        return {r.get("InheritsFrom") for r in rows if r.get("InheritsFrom")}, {r.get("Id") for r in rows}
+
+    parents, ids = table(bases_json)
+    before = table(old_json) if old_json is not None and old_json.is_file() else None
+    moved, unmatched = [], []
+    for txt in sorted((src / "Export" / "Bases").glob("*.txt")):
+        text = txt.read_text(encoding="utf-8")
+        changed = text
+        for m in re.finditer(r"^#baseMatch(?: (\w+))? (\S+)[ \t]*$", text, re.M):
+            column, path = m.group(1) or "Id", m.group(2)
+            if column == "BaseType":
+                if path in parents:
+                    continue
+                last = path.rsplit("/", 1)[-1]
+                same = sorted(q for q in parents if q.rsplit("/", 1)[-1] == last)
+                if len(same) == 1:
+                    changed = changed.replace(m.group(0), m.group(0).replace(path, same[0]), 1)
+                    moved.append(f"{txt.name}: {path} -> {same[0]}")
+                elif before is None or path in before[0]:
+                    unmatched.append(f"{txt.name}: {path} ({len(same)} candidates)")
+            elif column == "Id":
+                pattern = re.compile(path.replace("%d", r"\d").replace("%a", "[A-Za-z]"))  # (a Lua pattern: %d+ etc.)
+                if not any(i and pattern.match(i) for i in ids) and (
+                        before is None or any(i and pattern.match(i) for i in before[1])):
+                    unmatched.append(f"{txt.name}: Id {path} (no row)")
+        if changed != text:
+            txt.write_text(changed, encoding="utf-8")
+    return moved, unmatched
+
+
 def renames_in_effect(src: Path, renames: dict[str, str], original: Path | None = None) -> list[str]:
     """(PBEXPORT2, the manager's 10:07 ask) The base renames the work copy's unique templates CARRY, against PoB's shipped
     templates (original: VENDOR_POB/src/Export/Uniques): "file: old -> new" whether rename_unique_bases made them in this
@@ -356,6 +399,14 @@ def main() -> int:
               + (" (" + "; ".join(renamed[:6]) + ")" if renamed else ""), flush=True)
     else:
         print(f"PBEXPORT2 base renames: not checked (no BaseItemTypes for build {build_now} or {a.old_bases})", flush=True)
+    # (PBEXPORT2, ruling 3) base export rules whose abstract item the build moved (1.0's traps): start from PoB's own rules
+    # (the work copy's first commit) so a reused --work lists every move in the manifest
+    subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Bases"], creationflags=NO_WINDOW,
+                   capture_output=True, check=True)
+    base_moves, base_unmatched = rematch_bases(src, new_bases, a.old_bases) if new_bases else ([], ["not checked: no BaseItemTypes"])
+    print(f"PBEXPORT2 base export rules moved to the build's abstract items: {len(base_moves)}"
+          + (" (" + "; ".join(base_moves) + ")" if base_moves else "")
+          + (f"; WARNING unmatched: {'; '.join(base_unmatched)}" if base_unmatched else ""), flush=True)
 
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
@@ -470,7 +521,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
