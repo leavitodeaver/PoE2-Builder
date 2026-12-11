@@ -649,6 +649,27 @@ const fullRing = vm.runInContext(`(() => {
   input.value = "Nothing Like It"; input.fire("input"); input.fire("keydown", { key: "Enter" });
   return { full, afterEscape, unknown: flag(), uniques: [...choices.require.uniques] };
 })()`, context);
+// (UI8; UIBREAK1 F22) 'Load and check': three quick clicks start one calculation; an empty box says so
+const inspectOnce = await (async () => {
+  const oldFetch = context.fetch;
+  let calls = 0;
+  let finish;
+  context.fetch = (url) => {
+    if (String(url) === '/api/inspect') { calls += 1; return new Promise((r) => { finish = () => r({ ok: false, status: 400, statusText: '', json: () => Promise.resolve({ detail: 'not a build code' }) }); }); }
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  const out = doc.getElementById('inspect-result');
+  doc.getElementById('inspect-code').value = '';
+  await context.inspect();
+  const empty = out.textContent;
+  doc.getElementById('inspect-code').value = 'eNrcode';
+  const first = context.inspect(); context.inspect(); context.inspect();
+  const busy = doc.getElementById('inspect').disabled;
+  finish(); await first;
+  const result = { empty, calls, busy, after: doc.getElementById('inspect').disabled, shown: out.textContent };
+  context.fetch = oldFetch;
+  return result;
+})();
 // (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
 const ownedChange = vm.runInContext(`(() => {
   let changes = 0;
@@ -686,6 +707,7 @@ console.log(JSON.stringify({
   staleSave,
   freshCheck,
   fullRing,
+  inspectOnce,
   ownedChange,
   badNumber,
   treeSync,

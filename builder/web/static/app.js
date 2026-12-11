@@ -1017,8 +1017,13 @@ function simpleTable(headers, rows) {
 
 async function inspect() {
   const output = $("inspect-result");
+  const button = $("inspect");
   const code = $("inspect-code").value.trim();
-  if (!code) return;
+  // (UI8; UIBREAK1 F22) an empty box says so (it left the last error up); one check at a time (each is a PoB
+  // calculation): the button is off until it ends
+  if (!code) { output.replaceChildren(el("p", { class: "error-text" }, "Paste a build code (PoB's Export) first.")); return; }
+  if (button.disabled) return;
+  button.disabled = true;
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
@@ -1026,6 +1031,8 @@ async function inspect() {
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
+  } finally {
+    button.disabled = false;
   }
   const s = result.summary;
   const stats = result.stats;
