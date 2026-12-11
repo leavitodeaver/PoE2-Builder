@@ -373,8 +373,9 @@ def pytest_runtest_makereport(item, call):
     report = yield
     if report.failed and call.excinfo is not None and call.excinfo.errisinstance(slots.RealPobRefused):
         report.outcome = "skipped"
+        # (the reason keeps the guard's own refusal, which names the test: AUDIT75 A67-116)
         report.longrepr = (str(item.path), (item.location[1] or 0) + 1,
-                           "Skipped: needs a real PoB, refused outside the PC queue / probe server (tests/conftest.py guard)")
+                           f"Skipped: needs a real PoB: RealPobRefused: {call.excinfo.value}")
     return report
 
 
