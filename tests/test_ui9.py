@@ -62,6 +62,19 @@ TABLE = [
     ("hunters", _items("Hunter's Talisman", "Hunt"), ["Hunter's Talisman"]),
     # no letters: plain containment
     ("+5", _items(("x", "+5% to y"), "z"), ["x"]),
+    # (UI10; UIBREAK3 F33) one text word can't fill two query words: 'fire' + 'res' inside 'Fires' / 'Firestarter' no
+    # longer match; a real Fire Resistance line does
+    ("fire res", _items("Firestarter", ("Oil Barrage", "Fires Projectiles"), ("Multishot I", "Fires an additional Projectile"),
+                        ("Breath of Fire", "Damage Penetrates Fire Resistance"), ("Pyre", "Fires arcing Projectiles; +10% to Fire Resistance")),
+     ["Breath of Fire", "Pyre"]),
+    # ... words on one stat line rank above words spread over several lines
+    ("fire res", _items(("Spread", "Fire an arrow · +10% to Chaos Resistance"), ("Line", "Fire Bolt · +10% to Fire Resistance")),
+     ["Line", "Spread"]),
+    # ... a query word equal to a whole word beats one starting a longer word (UIBREAK3's tree: Firestarter was first)
+    ("fire res", _items(("Firestarter", "Enemies Ignited by you have -5% to Fire Resistance"),
+                        ("Breath of Fire", "Damage Penetrates 15% Fire Resistance")), ["Breath of Fire", "Firestarter"]),
+    # ... an inside-word match takes a word no other query word took
+    ("shock electro", _items("Electroshock", ("Volt", "Electrocute and Shock")), ["Volt"]),
     # every word must match
     ("crit fire", _items("Critical Hit Chance", ("Searing Crits", "Critical Hits with Fire Damage")), ["Searing Crits"]),
 ]
@@ -79,11 +92,13 @@ def test_highlighted_parts(tmp_path):
         {"query": "crit chance", "items": [], "highlight": "+5% to Critical Hit Chance"},
         {"query": "es", "items": [], "highlight": "+20 to maximum Energy Shield"},
         {"query": "shock", "items": [], "highlight": "Electroshock"},
+        {"query": "fire res", "items": [], "highlight": "Fires an additional Projectile"},
     ])
     text = "+5% to Critical Hit Chance"
     assert [text[s:e] for s, e in got[0]["spans"]] == ["Critical", "Chance"]  # (an abbreviation marks its whole word)
     assert [("+20 to maximum Energy Shield")[s:e] for s, e in got[1]["spans"]] == ["Energy", "Shield"]
     assert [("Electroshock")[s:e] for s, e in got[2]["spans"]] == ["shock"]
+    assert [("Fires an additional Projectile")[s:e] for s, e in got[3]["spans"]] == ["Fire"]  # (UI10; F33: 'res' not inside 'Fires')
 
 
 @pytest.mark.parametrize("tree_file", sorted((ROOT / "data").glob("pob-*/tree.json")), ids=lambda p: p.parent.name)

@@ -11,6 +11,11 @@
 // - The query is split into words. EVERY query word must match some word of the candidate, in any order, anywhere:
 //   best as the START of a word ("crit" -> "Critical"), or, weaker, inside a word (3+ letters: "shock" ->
 //   "Electroshock").
+// - (UI10; UIBREAK3 F33) Each query word takes a DIFFERENT word of the candidate: one text word can't fill two query
+//   words ("fire res" no longer matches "Fires Projectiles" or "Firestarter" through the one word). Word-start matches
+//   are placed first; an inside-word match only takes a word no other query word took. Words found on ONE line of
+//   the other text (a stat line; texts are lines, and " · " / a line break split them) rank above words spread over
+//   several lines ("fire res": "+10% to Fire Resistance" above "Fires arcing ..." + "... Chaos Resistance").
 // - A short list of unambiguous abbreviations (ABBREVIATIONS below; shown in the boxes' tooltip) also expands to the
 //   full word(s): "crit" -> critical, "res" -> resistance, "ms" -> movement speed... A word on the list still matches
 //   as typed too ("res" also finds "Reservation", ranked after Resistance), except the 2-letter ones ("es", "ms",
@@ -56,6 +61,23 @@ const Match = (() => {
     return got;
   }
 
+  // (UI10; F33) the other texts' words with the line each came from (cached by the joined text)
+  const lineCache = new Map();
+  function lineWords(texts) {
+    const key = texts.join("\u0001");
+    let got = lineCache.get(key);
+    if (!got) {
+      if (lineCache.size > 60000) lineCache.clear();
+      got = { list: [], line: [], lines: [] };
+      texts.flatMap((t) => t.split(/ · |\n/)).forEach((text, i) => {
+        got.lines.push(words(text));
+        for (const w of words(text)) { got.list.push(w); got.line.push(i); }
+      });
+      lineCache.set(key, got);
+    }
+    return got;
+  }
+
   /** The query, ready to match: {raw, words: [{word, alts: [[w, ...], ...], literal, exactOnly}], plain} or null. */
   function compile(query) {
     const raw = String(query ?? "").trim();
@@ -80,19 +102,44 @@ const Match = (() => {
   }
 
   // How one query word matches a word list: {kind: 3 expansion word-start, 2 word-start, 1 inside a word, 0 none, at}
-  function wordMatch(q, list) {
+  // (UI10; F33) `used`: places another query word already took (skipped); inside: false looks for word-starts only
+  function wordMatch(q, list, used = null, inside = true) {
+    const free = (i, n = 1) => !used || Array.from({ length: n }, (_, k) => i + k).every((j) => !used.has(j));
     let best = { kind: 0, at: -1, len: 0 };
     for (const alt of q.alts) {
       for (let i = 0; i + alt.length <= list.length; i++) {
-        if (alt.every((w, k) => list[i + k].startsWith(w))) return { kind: 3, at: i, len: alt.length };
+        if (free(i, alt.length) && alt.every((w, k) => list[i + k].startsWith(w))) return { kind: 3, at: i, len: alt.length };
       }
     }
     if (!q.literal) return best;
     for (let i = 0; i < list.length; i++) {
+      if (!free(i)) continue;
       if (q.exactOnly ? list[i] === q.word : list[i].startsWith(q.word)) return { kind: 2, at: i, len: 1 };
-      if (!best.kind && !q.exactOnly && q.word.length >= INSIDE_MIN && list[i].includes(q.word)) best = { kind: 1, at: i, len: 1 };
+      if (inside && !best.kind && !q.exactOnly && q.word.length >= INSIDE_MIN && list[i].includes(q.word)) best = { kind: 1, at: i, len: 1 };
     }
     return best;
+  }
+
+  /** (UI10; F33) Every query word placed on its own word(s): [{side, hit}] per query word (side 0 the first list, 1 the
+   * second), or null when one can't be placed. Word-starts first (the first list before the second), then inside-word
+   * matches on the words left. */
+  function place(words, ...lists) {
+    const used = lists.map(() => new Set());
+    const got = words.map(() => null);
+    const take = (i, side, hit) => {
+      got[i] = { side, hit };
+      for (let k = 0; k < hit.len; k++) used[side].add(hit.at + k);
+    };
+    for (const inside of [false, true]) {
+      words.forEach((w, i) => {
+        if (got[i]) return;
+        for (let side = 0; side < lists.length; side++) {
+          const hit = wordMatch(w, lists[side], used[side], inside);
+          if (hit.kind) { take(i, side, hit); return; }
+        }
+      });
+    }
+    return got.every(Boolean) ? got : null;
   }
 
   /**
@@ -102,26 +149,27 @@ const Match = (() => {
   function score(query, name, ...other) {
     const q = typeof query === "string" ? compile(query) : query;
     if (!q) return 1;
-    const otherText = other.flat().filter((t) => t != null && t !== "").join(" \u0001 ");
+    const otherTexts = other.flat().filter((t) => t != null && t !== "").map(String);
+    const otherText = otherTexts.join(" \u0001 ");
     if (q.plain != null) {
       const inName = String(name ?? "").toLowerCase().includes(q.plain);
       return inName ? 2 : otherText.toLowerCase().includes(q.plain) ? 1 : 0;
     }
     const nameWords = words(String(name ?? ""));
-    const otherWords = otherText ? words(otherText) : [];
+    const { list: otherWords, lines: otherLines } = otherTexts.length ? lineWords(otherTexts) : { list: [], lines: [] };
     let allInName = true;
     let allStarts = true;
     let expansions = 0;
+    let whole = 0; // (UI10; F33) query words equal to the whole word they took ('fire' = Fire, not Firestarter)
     const nameAt = [];
     const otherAt = [];
-    for (const w of q.words) {
-      const n = wordMatch(w, nameWords);
-      const o = n.kind >= 2 ? { kind: 0 } : wordMatch(w, otherWords);
-      let got;
-      if (n.kind >= 2 || (n.kind && o.kind < 2)) { got = n; nameAt.push(n.at); } else { got = o; otherAt.push(o.at); allInName = false; }
-      if (!got.kind) return 0;
-      if (got.kind < 2) allStarts = false;
-      if (got.kind === 3) expansions++;
+    const placed = place(q.words, nameWords, otherWords); // (UI10; F33) each query word on its own text word
+    if (!placed) return 0;
+    for (const [i, { side, hit }] of placed.entries()) {
+      if (side === 0) nameAt.push(hit.at); else { otherAt.push(hit.at); allInName = false; }
+      if (hit.kind < 2) allStarts = false;
+      if (hit.kind === 3) expansions++;
+      if (hit.kind === 2 && (side === 0 ? nameWords : otherWords)[hit.at] === q.words[i].word) whole++;
     }
     const ordered = (list) => list.every((at, i) => i === 0 || at > list[i - 1]);
     let s;
@@ -131,6 +179,10 @@ const Match = (() => {
     else if (allStarts) s = 6000 + 200 * nameAt.length;
     else s = 2000 + 200 * nameAt.length;
     if (s < 10000 && ordered(nameAt) && ordered(otherAt)) s += 500;
+    // (UI10; F33) every query word fits on one line of the other text (a stat line), wherever it was placed
+    // (less than a name word)
+    if (s < 10000 && q.words.length > 1 && otherLines.some((line) => line.length >= q.words.length && place(q.words, line))) s += 150;
+    s += 40 * whole;
     s += 50 * expansions;
     if (nameWords.length && q.words.length && wordMatch(q.words[0], nameWords.slice(0, 1)).kind >= 2) s += 30;
     s += Math.max(0, 25 - nameWords.length);
@@ -165,9 +217,18 @@ const Match = (() => {
     while ((m = re.exec(shown))) found.push({ word: normalise(m[0]), start: m.index, end: m.index + m[0].length });
     const list = found.map((f) => f.word);
     const out = [];
-    for (const w of q.words) {
-      const hit = wordMatch(w, list);
-      if (!hit.kind) continue;
+    // (UI10; F33) the same placing as score(): each query word on its own word (one that can't be placed marks nothing)
+    const placed = q.words.map((w) => [w]);
+    const used = new Set();
+    for (const inside of [false, true]) {
+      for (const entry of placed) {
+        if (entry[1]?.kind) continue;
+        const hit = wordMatch(entry[0], list, used, inside);
+        if (hit.kind) { entry[1] = hit; for (let k = 0; k < hit.len; k++) used.add(hit.at + k); }
+      }
+    }
+    for (const [w, hit] of placed) {
+      if (!hit?.kind) continue;
       if (hit.kind === 3) {
         const alt = w.alts.find((a) => a.every((x, k) => (list[hit.at + k] || "").startsWith(x)));
         for (let k = 0; k < hit.len; k++) out.push([found[hit.at + k].start, found[hit.at + k].start + alt[k].length]);
