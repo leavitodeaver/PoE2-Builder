@@ -559,6 +559,14 @@ LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO
 # afford that adds no game-limit shortfall (an attribute requirement it can't meet); a slot nothing fits keeps its reason
 # (Gear.empty_left, said in the result). POE2_SEARCH_NO_EMPTY_SLOT=0: old.
 NO_EMPTY_SLOT = os.environ.get("POE2_SEARCH_NO_EMPTY_SLOT", "1") != "0"
+# (FINALIZE2; UIBREAK3's F41 via the manager 11 Dec 07:28, THE USER's time rule: a run keeps near the time asked) the filler
+# pass's scored trials and their socketing had no window: a 120 s bt3 run on 1 worker (POE2T20708) reached finalize with 9
+# empty slots and its "fillers" step took 410 s. After late_fill, the trials get max(FILLERS_MIN_SECONDS, finalize's
+# seconds x FILLERS_RATIO); slots past it skip the trials and get bare_fill's one best affordable item (never empty:
+# partial beats empty), said in Gear.fillers_cut. Time budgets (LOW). POE2_SEARCH_FILLERS_BOUND=0: no window (before)
+FILLERS_BOUND = os.environ.get("POE2_SEARCH_FILLERS_BOUND", "1") != "0"
+FILLERS_MIN_SECONDS = 20.0
+FILLERS_RATIO = 1.0
 
 
 def hard_count(deficits) -> int:
@@ -3888,8 +3896,15 @@ class Gear:
             self.late_fill(clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds), reweigh, rescore)
         tried = {row["slot"] for row in self.late_rows}
         filled = []
+        # (FINALIZE2, F41) the scored trials' window; None: unbounded (the switch off, or no finalize seconds given)
+        stop = (clock.now() + max(FILLERS_MIN_SECONDS, FILLERS_RATIO * seconds)
+                if FILLERS_BOUND and seconds is not None else None)
+        self.fillers_cut = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
+                continue
+            if stop is not None and clock.now() > stop:
+                self.fillers_cut.append(slot)  # (bare_fill gives it its best affordable item)
                 continue
             options = [o for o in self.candidates(slot) if self.allowed(slot, o)]
             if not options:
@@ -3908,6 +3923,9 @@ class Gear:
                         and objective._weight(objective.deficits(stats)) <= weight + 1e-12):
                     useful.append((-raised, option.price or 0.0, -sum(g > 1e-9 for g in gains), option.name, option))
             for *_, option in sorted(useful, key=lambda u: u[:4]):
+                if stop is not None and clock.now() > stop:
+                    self.fillers_cut.append(slot)
+                    break
                 self.put(slot, option)
                 self.settle()
                 if reweigh is not None:
@@ -3915,8 +3933,11 @@ class Gear:
                 if (build.score >= before - EPSILON and build.spent() <= max(self.ctx.budget, spent) + 1e-9
                         and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12):
                     # (SEARCHC1, on loan: the manager 23 Nov 05:00) its sockets filled too, kept on the same checks
-                    socketed = (self.socketed(slot, option, clock.now() + FILL_EMPTY_SOCKET_SECONDS)
-                                if isinstance(option, ItemOption) else option)
+                    socket_end = clock.now() + FILL_EMPTY_SOCKET_SECONDS
+                    if stop is not None:  # (FINALIZE2, F41: inside the trials' window; past it the item stays unsocketed)
+                        socket_end = min(socket_end, stop)
+                    socketed = (self.socketed(slot, option, socket_end)
+                                if isinstance(option, ItemOption) and clock.now() < socket_end else option)
                     if socketed is not option:
                         self.put(slot, socketed)
                         self.settle()

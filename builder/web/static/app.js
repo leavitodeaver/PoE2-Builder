@@ -1424,6 +1424,7 @@ function resultHeader(result) {
     ? el("div", { class: "verdict ok" }, "Every requirement is met.")
     : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
+      : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
       : "Infeasible: no build met every requirement.",
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));

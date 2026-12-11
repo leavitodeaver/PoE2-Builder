@@ -51,8 +51,10 @@ def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
 
 def test_execute_hands_the_spend_to_finalize_task():
     src = inspect.getsource(run_module.Run.execute)
-    assert '**({"spend": spend} if spend > 0 else {})' in src
-    assert "- tree_pass - spend)" in src and "tree_pass + spend" in src  # (the polish's window; the work clock's count)
+    assert '**({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {})' in src
+    # (the polish's window and the work clock's count take only the part that fits; the points get the whole window)
+    assert "- tree_pass - spend_fit)" in src and "tree_pass + spend_fit" in src
+    assert "spend = 0.0 if quick else spend_planned" in src  # (POE2T20704: an overrun search left the spend 0 s)
     assert "spend" in inspect.signature(inner.finalize_task).parameters
 
 
@@ -60,7 +62,7 @@ def test_finalize_spends_first_and_gives_the_unused_window_to_the_polish():
     src = inspect.getsource(inner.finalize_task)
     spend_at, polish_at = src.index("spend_points_round(search, spend, trace, borrow="), src.index("search.run(deadline")
     assert spend_at < src.index('"supports", search.gems.optimize_supports') < polish_at
-    assert "deadline += spend" in src
+    assert "deadline += spend if spend_fit is None else min(spend, spend_fit)" in src
     assert src.index("spent_points_row(search)") < src.index('"unfinished": unfinished.rows(build)')
 
 
@@ -360,3 +362,61 @@ def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
     inner.spend_points_round(s, 30.0, [], borrow=18.0)
     assert len(calls) == 1
     assert "borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds" in inspect.getsource(inner.finalize_task)
+
+
+# (FINALIZE1; BUILDTEST7 F3) a support-fill verdict read on other gear is retried by the late fill and never stated as the
+# delivered build's reason
+
+def _fill_gems():
+    from builder.search.gems import Gems
+
+    gems = Gems.__new__(Gems)
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Arc"}]}
+    build = SimpleNamespace(equipped={"Boots": SimpleNamespace(raw="Rarity: Normal\nSimple Boots")}, score=1.0,
+                            groups=lambda: [group], snapshot=lambda: {}, restore=lambda snap: None)
+    gems.build, gems.fill_log, gems.calls = build, {}, []
+    gems.fill_targets = lambda side=None: [(False, 1, "main")]
+    gems.supports_group = lambda groups, meta, index=None: group
+    gems.socket_use = lambda g, meta: (["Arc"], 1, 5)
+    gems.count_rule = lambda n: None
+    gems._fill_dead = lambda *a: False
+    gems._fill_without_each = lambda *a: False
+
+    def fill_sockets(index, meta, kind, entry, deadline):
+        gems.calls.append(index)
+        entry["tried"] = {"Elemental Focus": 0.175}
+        entry["costs"] = {"Elemental Focus": ["Movement speed"]}
+        return False
+
+    gems._fill_sockets = fill_sockets
+    return gems, build
+
+
+def test_the_late_fill_retries_a_group_whose_gear_changed(monkeypatch):
+    monkeypatch.setattr("builder.search.gems.fill_kinds", lambda: ("main",))
+    gems, build = _fill_gems()
+    gems.fill_open(1e18)
+    assert gems.calls == [1]
+    gems.fill_open(1e18, unseen=True)  # (same gear: seen, skipped as before)
+    assert gems.calls == [1]
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")  # (finalize's filler boots, after the fill)
+    assert gems.fill_stale(gems.fill_log[(1, ("Arc",))])
+    gems.fill_open(1e18, unseen=True)
+    assert gems.calls == [1, 1] and not gems.fill_stale(gems.fill_log[(1, ("Arc",))])
+    monkeypatch.setenv("POE2_SEARCH_FILL_STALE", "0")  # (the old log: gems unchanged = seen)
+    build.equipped["Boots"] = SimpleNamespace(raw="Birth of Fury")
+    gems.fill_open(1e18, unseen=True)
+    assert gems.calls == [1, 1]
+
+
+def test_a_stale_verdict_is_never_the_open_sockets_reason(monkeypatch):
+    monkeypatch.setattr("builder.search.gems.fill_kinds", lambda: ("main",))
+    gems, build = _fill_gems()
+    gems.fill_open(1e18)
+    fresh = gems.open_sockets()[0]["reasons"]
+    assert any("it costs: Movement speed" in r for r in fresh)  # (read on the gear it wears: stated)
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")
+    stale = gems.open_sockets()[0]["reasons"]
+    assert not any("it costs" in r for r in stale)
+    assert stale == ["not tried as delivered: a later step changed the gear after the fill tried this group, and the "
+                     "late fill didn't try it again (its time ran out, or it is off)"]

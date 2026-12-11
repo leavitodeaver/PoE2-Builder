@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -271,6 +272,36 @@ def joint_regrow_on() -> bool:
     return callable(enabled) and hasattr(Tree, "joint_regrow") and bool(enabled())
 MIN_PROBE = 15.0
 MAX_PROBE = 60.0
+# (FINALIZE2; UIBREAK3's F41 via the manager 11 Dec 07:28, THE USER's time rule: a run keeps near the time asked) the probe
+# round probes every skeleton for at least MIN_PROBE: a 120 s bt3 run on 1 worker probed 6 skeletons, one after another,
+# 130 s of task time (POE2T20708: walls 15.8-27.8 s, mean 21.7 s for 15 s probes, PROBE_OVERRUN 1.45), before any focus or
+# finalize. When the round can't fit PROBE_FIT_SHARE of the search's time, only the skeletons that fit are probed (taken
+# across main skills, the seed's first) and the rest are named (Run.fit_probes). Time budgets (LOW). Off under the gates'
+# CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before). OFF BY DEFAULT ("1" = on): on POE2T20709 (bt3,
+# 120 s, 1 worker) it probed 1 of 6 skeletons, unranked (100 DPS against POE2T20708's 169), to save ~90 s of a run whose
+# finalize tail alone took ~1,400 s: the overrun is finalize's untimed steps, not the probes (the manager's call)
+PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "0") == "1"
+PROBE_FIT_SHARE = 0.5
+PROBE_OVERRUN = 1.45
+
+
+def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
+    """(FINALIZE2, F41) How many skeletons the first probe round can take in PROBE_FIT_SHARE of `search_seconds`, at
+    least one wave of `workers`, at most `count`."""
+    waves = max(1, math.floor(PROBE_FIT_SHARE * max(0.0, search_seconds) / (max(probe, 1e-9) * PROBE_OVERRUN)))
+    return min(count, waves * max(1, workers))
+
+
+def spread_by_skill(skeletons: list) -> list:
+    """(FINALIZE2, F41) The skeletons in turns across their main skills (each skill's first setup, then each one's
+    second, ...), in their own order within a turn: a cut list keeps every main skill it can."""
+    turn: dict[str, int] = {}
+    keyed = []
+    for index, s in enumerate(skeletons):
+        n = turn.get(s.main_skill, 0)
+        turn[s.main_skill] = n + 1
+        keyed.append((n, index, s))
+    return [s for _, _, s in sorted(keyed, key=lambda k: k[:2])]
 SHORTLIST_SKILLS = 4
 SCREEN_CHUNK = 6
 # (SEARCH59; SEARCHD10's find via the manager 3 Dec 16:35) under the gates' work / CPU clock the run's clock only moves
@@ -456,6 +487,13 @@ def assumption_notes(assumptions: list) -> list[str]:
 
 STOPPED_REASON = ("Stopped before any build was found: the search was stopped before it had a build to show, so "
                   "whether the request can be met isn't judged. Run it again and let it finish.")
+# (FINALIZE2; UIBREAK3's F39) a run whose time ran out in the skill screen before any setup it screened dealt damage
+NOT_FINISHED_REASON = ("Not finished: the search's time ran out while it was still screening main skills ({screened} of "
+                       "{of} skill setups screened, none of them dealing damage yet), so it has no build to show and "
+                       "whether the request can be met isn't judged. Run it again with a longer search time.")
+# POE2_SEARCH_SCREEN_TIMEOUT (ON; "0" = before: the screen ends at its share and the run says "Infeasible")
+SCREEN_TIMEOUT = os.environ.get("POE2_SEARCH_SCREEN_TIMEOUT", "1") != "0"
+SCREEN_MORE_MIN = 5.0  # (s, LOW: a time budget) the least extra screen time worth starting
 
 
 class SearchTreeRefused(RuntimeError):
@@ -796,27 +834,64 @@ class Run:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
             self.handed_out += SCREEN_SHARE * self.seconds
-        screened = sum(len(chunk) for chunk in results if isinstance(chunk, list))
+
+        def rank_all(chunks_done: list) -> dict[str, float]:
+            ranked: dict[str, float] = {}
+            for chunk in chunks_done:
+                if isinstance(chunk, list):
+                    for entry in chunk:
+                        name = entry["skeleton"]["main_skill"]
+                        # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
+                        rank = (screen_rank.minion_rank(entry) if minion_main
+                                else entry.get("rank", entry.get("value", entry["dps"])))
+                        ranked[name] = max(ranked.get(name, 0.0), rank)
+            return ranked
+
+        def count(chunks_done: list) -> int:
+            return sum(len(chunk) for chunk in chunks_done if isinstance(chunk, list))
+
+        # (FINALIZE2; UIBREAK3's F39 via the manager 11 Dec 07:28) a screen whose share ran out before ANY setup screened
+        # dealt damage keeps screening the setups it never reached, in the time the rest of the run can spare
+        # (screen_more_until), instead of ending the run at its share with "no allowed skill deals damage"
+        if (SCREEN_TIMEOUT and not self.cpu_clock and count(results) < len(screen) and not self.should_cancel()
+                and not any(v > 0 for v in rank_all(results).values())):
+            until = self.screen_more_until()
+            seen_setups = {json.dumps(e["skeleton"], sort_keys=True) for chunk in results if isinstance(chunk, list)
+                           for e in chunk}
+            rest = [s for s in screen if json.dumps(s.as_dict(), sort_keys=True) not in seen_setups]
+            if rest and until - self.elapsed() > SCREEN_MORE_MIN:
+                self.emit("status", message=f"No screened skill dealt damage yet: screening the other {len(rest)} "
+                                            f"setups for up to {until - self.elapsed():.0f}s more")
+                more = pool.run_tasks([("builder.search.inner:screen_task",
+                                        {"payload": self.payload, "skeletons": [s.as_dict() for s in rest[i:i + SCREEN_CHUNK]]})
+                                       for i in range(0, len(rest), SCREEN_CHUNK)],
+                                      should_cancel=lambda: self.should_cancel() or self.elapsed() > until)
+                results = list(results) + list(more)
+                self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
+        screened = count(results)
+        ranked = rank_all(results)
+        shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
             unfinished.note(self, "skill screen", "main skill choice", screened, len(screen), "skill setups",
-                            "the main skill was chosen from the setups screened in time")
-        ranked: dict[str, float] = {}
-        for chunk in results:
-            if isinstance(chunk, list):
-                for entry in chunk:
-                    name = entry["skeleton"]["main_skill"]
-                    # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
-                    rank = (screen_rank.minion_rank(entry) if minion_main
-                            else entry.get("rank", entry.get("value", entry["dps"])))
-                    ranked[name] = max(ranked.get(name, 0.0), rank)
-        shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+                            "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
+                            else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))
         if not shortlist:
+            if SCREEN_TIMEOUT and screened < len(screen) and not self.should_cancel():
+                # (FINALIZE2, F39) the request's feasibility isn't judged: result_infeasible gives a "not finished" result
+                self.screen_unfinished = {"screened": screened, "of": len(screen)}
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
+
+    def screen_more_until(self) -> float:
+        """(FINALIZE2, F39) The run time the screen may keep going to when nothing it screened dealt damage: the run's time
+        less finalize's planned time and two of the shortest probes (the least the run needs after it to deliver a build;
+        plan() reads only the time, so its attributes are set again when the search plans for real)."""
+        _, finalize = self.plan(1)
+        return self.seconds - finalize - 2 * MIN_PROBE
 
     def resolve_seed(self) -> None:
         """The request's PoB code, or the code behind a pasted share link; dropped with a note if
@@ -900,6 +975,31 @@ class Run:
                               "so running it again when the PC is less busy may find a better build.")
             self.emit("status", message=f"Short of engines: {pool.size} of {self.workers_asked} started")
 
+    def fit_probes(self, skeletons: list, probe: float, finalize: float) -> tuple[list, float, float]:
+        """(FINALIZE2, F41) The skeletons the probe round has time for (probes_that_fit), the plan made again for them;
+        those left out are named in the notes and the "Not finished" rows. Unchanged under the CPU clock or the switch off."""
+        # (F39 + F41: a screen that went on past its share kept back only two MIN_PROBE for the probes, so the round is
+        # fitted after it whatever PROBE_FIT says: POE2T20715, a 300 s free-main run on 1 worker, shortlisted at 208 s
+        # and then planned 19 skeletons of at least 15 s each)
+        if not (PROBE_FIT or getattr(self, "screen_extended", False)) or getattr(self, "cpu_clock", False):
+            return skeletons, probe, finalize
+        # (AUDIT79 A67-151 / A67-145: fitted at the MINIMUM probe, not the planned one: a probe round that fits at
+        # MIN_PROBE is planned shorter, never cut; the planned probe (longer when time is plenty) cut a 600 s, 6-worker
+        # run's 12 skeletons to 6)
+        fit = probes_that_fit(self.remaining() - finalize, MIN_PROBE, self.workers, len(skeletons))
+        if fit >= len(skeletons):
+            return skeletons, probe, finalize
+        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
+        self.notes.append(f"The search had time to probe {fit} of {len(skeletons)} skeletons on {self.workers} worker(s) "
+                          f"in the time asked; not probed: {', '.join(s.label for s in left)}. A longer search time or "
+                          "more workers probes them all.")
+        unfinished.note(self, "probes", "skeleton choice", fit, len(skeletons), "skeletons probed",
+                        "the build was chosen among the skeletons probed in time")
+        self.emit("status", message=f"Time for {fit} of {len(skeletons)} skeletons: probing "
+                                    + ", ".join(s.label for s in kept))
+        probe, finalize = self.plan(fit)
+        return kept, probe, finalize
+
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
             return self.result_invalid()
@@ -928,6 +1028,7 @@ class Run:
             if not skeletons:
                 return self.result_infeasible(problems)
             probe, finalize = self.plan(len(skeletons))
+            skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
             closing = coarse.final_seconds(probe) if coarse_on else 0.0
 
@@ -1044,9 +1145,13 @@ class Run:
                     # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
                     tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
                                     - getattr(self, "tail_seconds", 0.0))
-                spend = (0.0 if quick else  # (FINALIZE1: after the tree pass's, from what is left)
-                         min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend)
+                # (FINALIZE1: after the tree pass's, from what is left: `spend_fit`, the part the polish may take when no
+                # point is unspent. The points themselves always get the whole planned window (`spend`): POE2T20704's
+                # search overran its 300 s to 755 s, the spend got 0 s and 114 points stayed unspent)
+                spend_fit = (0.0 if quick else
+                             min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
+                spend = 0.0 if quick else spend_planned
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend_fit)
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
@@ -1063,7 +1168,7 @@ class Run:
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
-                        **({"spend": spend} if spend > 0 else {}),
+                        **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
@@ -1082,7 +1187,7 @@ class Run:
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement + tree_pass + spend
+                    self.handed_out += polish + regrow + complement + tree_pass + spend_fit
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
@@ -1269,6 +1374,8 @@ class Run:
     def result_infeasible(self, problems: list[str]) -> dict:
         if self.should_cancel():
             return self.result_stopped(problems)
+        if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
+            return self.result_not_finished(problems)
         result = self._base("infeasible")
         result["feasible"] = False
         result["reasons"] = problems or ["no legal build found"]
@@ -1283,6 +1390,19 @@ class Run:
         result["feasible"] = None
         result["reasons"] = [STOPPED_REASON]
         result["stop_context"] = list(problems or [])
+        return result
+
+    def result_not_finished(self, problems: list[str]) -> dict:
+        """(FINALIZE2; UIBREAK3's F39 via the manager 11 Dec 07:28) the run's time ran out while the skill screen was still
+        going and no setup it screened dealt damage: the run has no build, but the request isn't shown to be infeasible
+        either (feasible None, status "unfinished"); the reason says how far the screen got. The early exit's own reason
+        is kept apart (stop_context), as result_stopped keeps it."""
+        cut = getattr(self, "screen_unfinished", None) or {}
+        result = self._base("unfinished")
+        result["feasible"] = None
+        result["reasons"] = [NOT_FINISHED_REASON.format(screened=cut.get("screened", 0), of=cut.get("of", 0))]
+        result["stop_context"] = list(problems or [])
+        result["unfinished"] = unfinished.rows(self)
         return result
 
     def result(self, final: dict, problems: list[str]) -> dict:

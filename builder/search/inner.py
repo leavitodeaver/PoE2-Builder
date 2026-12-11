@@ -6501,7 +6501,8 @@ def spent_jewels_row(search: "Search") -> dict | None:
 
 
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
+                  spend_fit: float | None = None) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6543,7 +6544,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
-        deadline += spend
+        # (the polish gets only the part of the window that fit in the run's time, run.py's `spend_fit`: past it, an
+        # overrun run's polish isn't lengthened; the points used it all the same)
+        deadline += spend if spend_fit is None else min(spend, spend_fit)
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the
@@ -6677,7 +6680,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
     if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds):
-        trace.append(["fillers", round(build.score, 4)])
+        cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
+        trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
+                                   if cut else ""), round(build.score, 4)])
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
     # play choices, presses and uptime weighing; 2b75e 0.273 -> 0.314), then the uptimes weighed on it
