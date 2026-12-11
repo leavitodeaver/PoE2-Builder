@@ -105,6 +105,24 @@ def rooted_subsets(root: int, adjacency: dict[int, list[int]], limit: int) -> li
     return found
 
 
+def ascendancy_choices(core: dict[int, list[int]], options: dict[int, list[int]], required: set[int],
+                       banned: set[int]) -> tuple[dict[int, list[int]], dict[int, list[int]], set[int]]:
+    """(GGG2; AUDIT78 A67-134 / A67-135) The ascendancy round's graph with the request's passives applied:
+    - banned nodes leave `core` (with every link to them, so no allocation passes through them) and banned options leave
+      their parent's `options` (A67-135: the round never read the bans; only the final check caught them);
+    - a required choose-one OPTION (isMultipleChoiceOption: never in `core`, so allocations() could hold no subset with
+      it and the round allocated NOTHING, A67-134) becomes its parent required, with the parent's options narrowed to
+      the required ones. Returns new (core, options, required); the arguments are left as they were."""
+    core = {i: [j for j in links if j not in banned] for i, links in core.items() if i not in banned}
+    options = {p: [o for o in opts if o not in banned] for p, opts in options.items() if p not in banned}
+    parent_of = {o: p for p, opts in options.items() for o in opts}
+    picked = {i for i in required if i in parent_of}
+    for option in picked:
+        parent = parent_of[option]
+        options[parent] = [o for o in options[parent] if o in picked]
+    return core, options, (set(required) - picked) | {parent_of[o] for o in picked}
+
+
 class Tree:
     socket_value: Callable[[], float] | None = None  # (JEWEL2: class defaults, for a Tree made without __init__)
     fill_socket: Callable[[int, float], bool] | None = None
@@ -835,6 +853,7 @@ class Tree:
         core = {i: [j for j in adjacency[i] if not nodes[j].get("isMultipleChoiceOption")]
                 for i in adjacency if not nodes[i].get("isMultipleChoiceOption")}
         required = {i for i in adjacency if nodes[i].get("name") in self.required_names}
+        core, options, required = ascendancy_choices(core, options, required, self.forbidden & set(adjacency))
         self.anchored = self.path_anchored(facts, adjacency)
 
         allocations = self.narrowed_allocations(start, core, options, required, adjacency, current)

@@ -1,0 +1,110 @@
+{
+ "status": "ok",
+ "feasible": true,
+ "request": {
+  "schema_version": 1,
+  "name": "COV76 build test 4: Poisonburst Arrow Pathfinder, Evasion",
+  "notes": "COV76 random build test (9 Dec): a Poison (ailment) bow skill on Pathfinder, pure Evasion, 4 buttons, 120 divines, life 3500, ele 75, chaos 0.",
+  "league": null,
+  "hardcore": false,
+  "level": 90,
+  "extra_passive_points": 1,
+  "extra_weapon_set_points": 0,
+  "class_name": null,
+  "ascendancies": [
+   "Pathfinder"
+  ],
+  "main_skill": "Poisonburst Arrow",
+  "max_buttons": 4,
+  "require": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "forbid": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "weapon_type": "Bow",
+  "weapon_unique": null,
+  "owned_uniques": [],
+  "owned_items": [],
+  "offhand": "any",
+  "weapon_swap": "may",
+  "defence": "evasion",
+  "floors": {
+   "life": 3500,
+   "energy_shield": null,
+   "life_es": null,
+   "mana": null,
+   "ward": null,
+   "max_hit": {},
+   "resists": {
+    "fire": 75,
+    "cold": 75,
+    "lightning": 75,
+    "chaos": 0
+   },
+   "block": null,
+   "evade": null,
+   "spare_spirit": null,
+   "recovery": null,
+   "movement_speed": 25,
+   "survive_boss_hits": true
+  },
+  "budget": {
+   "divines": 120.0,
+   "gear_tier": "endgame",
+   "ssf": false
+  },
+  "objective": "boss",
+  "boss": null,
+  "dps_gate": null,
+  "preview_1_0": false,
+  "allow_exploits": true,
+  "forbid_ledger_entries": [],
+  "seed_code": null,
+  "effort_minutes": 10,
+  "focus": null,
+  "origin": null
+ },
+ "skeleton": {
+  "class_name": "Ranger",
+  "ascendancy": "Pathfinder",
+  "main_skill": "Poisonburst Arrow",
+  "weapon": "Bow",
+  "weapon_sub": null,
+  "offhand": "Quiver",
+  "granted_by": null,
+  "swap": false,
+  "swap_weapon": null,
+  "swap_sub": null,
+  "swap_offhand": null,
+  "seeded": false,
+  "import_points": 0,
+  "requires_passive": null,
+  "requires_unique": null
+ },
+ "code": "eNrtXVtz2ziyfl79CpZP7andimzzfvHx7JYtXxM7cSTnsvOSoiVI4oQiFZKyo0zlv-_XAEmREilRcuZUzpz1Ay1B3Q2gu9FoNBrg8T-_TnzpkUWxFwa_7CkH8p7Egn448ILRL3vv7i_27b1__qN1fOcm4zfD05nn0y_qP1p_OeZfJDfus2DQ8d04fu1O2C97BDn0ggGL9qT-2I3cfsKiG_bI_JNZEt6GA8AMXT9m-HmB1XWDEWH4BPjLnoNmTFwv6IX9zyy5jMLZFI3bkxI3GrHkfdZc-RPKHj32JMjed8_P99A0tI25cdIJJ1M3AKDkDX7Zu2WJO3AT9_A2DGI0KT68mrPATb-JLx0WJO4s6k2ZG52GcXzrEfqnvUNO9M535yzqJW4ixXj8sncCvrkjduZO8ERDXH-GVjia5qgHpqUYjiEr5gbk01kUJ7tRQDPZIEdSgGDqdbB3ETsfDlk_8R5ZJ_KSztgN-osarQPTqEPdAfx25ife1PdIoimKfqDWduRqpQJFluuA78PE9c_uegvKpmM68oGuao5tmOZ6vDDJ8WprOPXB12INiiJDEgeKqiimYdTW8MFLxiu4hi2rtnFg6IZiKKq6Dvd6FHgJ26Frd6EXh0Gpxbpim8qBIxuqrMvWulpXkU1FMQz1QFMdxXYsbRNDi6iqoeqGdSCrpoam12pjZ-b7MCNFzFppdFnMokc38cqNrIXHqH_wgrIQLFVVdOtAN2QNPXNqh2TE3DdDMU667sCbxTAaEYsLY6wW99aF-QjjhXqZa0HvWAS7mZQw5A0IPdYPYWqLKJp9YBiW2qCmavzaKm-8IWsOuVVvUoRtW7NbP857TeG2Jrxbgz640RaQWzE2RdimNV1MO80ge-HMbwiZLKy-Yir14_pLEdKutW5n7OuCnrOOXgnSqLV610FxAK2hVwRUlfr2PYZknTZz5j7yHmYJawBIpvX86m7RG9Wy7APZUEzL1sza8X43nsde3_Vv3a_eZDbBvHrvfmZBobemVT_GRuMkgFWuQ8akoNViX3gR2wmxE_qD3RDHbhjXYeqOYdcbRS-4coPBSb8_g3c6XyBZRu1kd-ZGnwMWx03nK8w_jTF6Uw8-UxPfR0C-C6K0jkXTm2KkBmUzIpnchd4YsrHGC-0fEfR10F-MFnsd3YoOrKuBULowauQwP_isMU59r9ewWFQ2YkFa47xgyw7WVnfDWH98CeXquk3GOM3NCzHYzlr-EnCRv2upVumH7TTD2IJThFjNKVWt5xRhbcmp84BFo3lv7DF_sB101rKOO20yDMHoInaR4fuq0azCKn40auuWTKHJvrDIMNbB1UjJOdDW-QXb9uXRjYuzoKIZ-npWC4QilxVjDfUBW14k1jb_lmEZth3KXRT-Rstjf0s8dMX3d0DZtb4zNvQJLyQ9wWy9WTApxlINcv0iaBLOoobDRQA3HCiZdyKiHV02mPWb-U155OLURzyoaUdyLM7vrVBPksTtfz4LByPWFIVXshVGuX292XQKI0wjoikB8rngbXgFp9wyNgO_wXguGkRNXuebNa5gAbxcgb7R5WxcyRLGck2qvNZbXKqmPhpTgF6uYrM4b2EwJ5hDeXgOgclC9EAz673SItaHMezCuxj97H32fH9ROWJQmqKuCfLFCN6yythFrRQuEIwpB0tkXZUR_rEM3dLUtWjL0R9Fd_QDw3Z0y8y7mtLnPZFiet65EQjsSTFsR5_xT4U41gNFRKWTKAqfCoEwy7YMBMIcw1TzWWIz5QqKaYyPoUT8Ki0FzjRVOVBk3TC1vPPPrYhHBaWlkKJiaQe6rTuKppkb6unNAgkh9kDq9d1HRpHyI4kHqaX7sahriZN56BtwK7gF5w7xI9OxEOhDzE_fWl75aJTgZUwLfTsAOVUxbVuWFbs-avmEoTWmiH6DRVIRGqu-hfWq1c-IBd_mjemXwBtVcB4MsH7EcGtcxzJGVTWns-Ewlh7wvIH14f6bdOoGAd9OQWjTTUQ5vkHZmPjSC7wpi_7bnYbx_8TSLVaeKbV7bwJXKI7PsPEhDdJAxXs38twgUfiOylKhygtjqFZ_nFW0-Hbh-v4DZkahDLQ1c-H52D05w2_Ur6zvx4d8c4g-dVy_H_O2XAfTWSIFfLtn4sX9T9RJ2rghdYr4ftP5xcV55_76_Xna_CIK18RPwWzyQKwQ_6mxArInfCKwyPfdacwG-SYT7f1wXe4xcoNQ2ewhFtC_7L3H3hH_8Qy7Q54fN6KGaEO2YVOkxeksfmtCCcLtRx6pTpHQ-WRKys4GpDrNmsT3NVYaI1pC_jvpQTNOiT2lIinhDHWwocZXJk2odHg8o0iESpp15RqWy19ibVrWWNT38ykTzFtlSoLfYviu3tDrN2dwYYuqxJsshtSEBp8FyviiqAmymGDK2GlZI67yvaUlroqyRvrF-u68jC2KmiDnK9sygbw4DMDdRpTOfXbi-eQmLUn2NTaHSNlhRXKAJgRvYYeE47ZE8E0yZlH2SxNKGCUiuhuvjJ6svBGveNitxCYqadQXHlAqovKSZqPeWxmxaVkjsZQCNCVTVvyloUVcItGdBV6fFzfBz1z8EgVe1lCM6eq3JEJR1ogTWRCkxIS0sNFA4yb75DH0BqvWZvnHZxPki-If0C5a9v4AMnlooxGtC2SPfF4abWlZLXoSzdZgv0M4xkvmzyNC4_V5FGjYPo8C-ZeTRtjdFTemu9Z5WWDmXu9yxSMW74yfe8g7UxB-_M7ofJnReOqAxtJ6u2ruyH96Hq1eMgvOwJL1o2LRqQ2tamA7mtMSE-1WHRXjP92rWzVt4ofnE4IbcNXU36yllAd0rpjrU55M6D-P4PJmZQMR1NKiuPwMS_xBRu3NNl5-PffCJAZRvno7o_h__KxWYvqfzAt0jg-z5eBxJwyG3khyRUYa_9JjCS3oeH15Ca-AMv-8xGd8jnCRXMaBsvXhAyTD3CBrkVguPvA1M5bgQZJ52GvhKWfCo1afMkb-KBgM5fbn26DSImcXPD5_dsFZNtgFnXOZryRoP2BbRGyHT7bjEEcTa48dEHtjChxshbejONKaeK074dNycVeZvsMY4QSqkXNoaDllml64fXYahXwEZbGNLNNwCUfkziF3xvuMLW7vy4whCMjicUjOd4arH5iyXYnPiB2Zm5uBO2YWc68A5tHwLOKRB150S1mPkbniGYa6pga0fbkCHTmXaxHuiryS14IuN0Wvb0oWyloAr-FM7u7nXNEUqxaatmCWe2k7jrYWoWEvi3tBDXqZR26X26PpjrwZq2GjVvZ3GrSsvElY1DeznrNp1CofOIpcM1TTOVCgesEZm4TBRRhNqihPEJ7oJeG0Bz-x0BD5QK6UGMZhnJz0E0m_QpQ0lt4MEZxn0hlzB69H6Mx4lsVn7xlfoaYxzxfGX6UklEiAkuDTwj9rXMO9G7u-F66tgQbCc2p4GoduXQVEH9l3CAVj_VRLGfl0LPJnAyapbz1wpIdk_0C6g5F0o3ilvWiBhIAP-ZiuX2h4nNHH5N5nZPZYlNbSGVOcl8KV8UqIuAq-1w8jEnJzBJpStoBfuAZhFM2mtGHfieYgwBceOQG5nsIgU9GVWtcgVdp4Wza1DSiVll5bzCPr0JbH-KbmVdl8xzQaYJWsj9YAYblpxsa2FY485EgNcFZY16QisnYfmMuTBZeFrG4ikOZSwHfkJ2gKs9ZGzJWJbmNlq9OdYm1iS9Wkt1nMKzOf1gBhazHzU0mFAaJugq-bNTd3qHrq1Jpibd21uml0c0uX5lJLXlPVJD_n05lFCLwk5UjwwlQ1onHmYcVNVE4mk5AEOmhkYysIXOKBpKpdaFDAJSisw7bD5ht6c_L9dyXgUWiFb_1hzy2cISGE-cMCkTXii72R578Z8hDWyhSToXVmcRJOsO2K_S8W8QAwDvxRXm2-pK9aav-FIx9WYPPl-mG-XherfP6NPmLnLowSiX2lf5RHMM-dsFnMLqFxiG2xwXXCJvfwH9Im8FgBlcVpgIA-p-EBCSudJ9q4y6QNjyBrOUiK0w-wp1Ms4AhD1Ca2k0GFxxNU0amuS-7KkdQ96Z633mB2nnjfwM0rhsBW0sLGAxuGCBEOJAQVGXxIeC8ScoFaqR08kpDw0uL7E5QAMcB3227xSrhlOZJstfV25vq8ElVuidOMMXIyOPEjCXrqEtFLyNIjJwelLY6L0wdAl1vgn-_1PULSWr-js5iVku-_RwD8foqOMtT6QpXJX5qI8JJEAeiGoBRpXgZ9odhV7mLrha6vLV8kg1T8uOTdtl4o-mqbNfOvkhf0wROMHyllsiTSHFsvNGcF4YWu8MJsFzaDJVWFjvIZkctb35Mi-kLeez6AShDGRghzI4S1EcLeCOFshIDftwJyfEhaV9Zxfa2On4aDuSQ8xKKiw02NXQ9aHrrJQs112yqpuaKuVfM6BVZaRlHAWcabxGecH61fjrmiLqus3MhsdSOEthFiJ-WrkqizVqInmERgtWCTwwGMdMCykg5yf_x5nBxJF0gFGuffc5Hp8rI0FxJU7LIEf8e8Eh8h3MRTwdo--Pr9hWas2p8KOLso_Y3QlSbihcZVgZonhUO-RFwkUks83han1Nxs4_37C5VbCUTMkP6WjCt-V7P15mK3PoXqu3Q6_NOAu1Ht9J8o_K6W1Jln8UrC3_o_pWo_ws5VqatFuW08qWxlwn33-vrtu_PWDawLm7MsqIBZMGIt7LY8zmGfnqCF7miGWfLMfQpI2vCMpCt4RK00V-0IsmcSjkcfyIui1BFtiWwvyCX_pc5ImUZRxeXW77xzR-jb978phryv6vLfi4LOXOtM1gX4F3_TZHnfkOW_V01LilwkI9KqUuNXoqHK-5qgkIdUWi9UacLzeXkx7RdItOiTBqnFk7yhNA9n0phyPAVDkwIcI5MqHNLWviJIrackaDyyGiK_p6I9Ur93GTJRE_Ig0z7F0hO8WIjLi0mOkgCA7wHPcoIeoIIglGixgdQ3CTIHV6jKSMoSmBfklebkFU6-CfU_1-isGnta5XjrIC88yoOEly4Oyietu4j2f6S3M7jZUf2YK4wXc2lKKIwXa18pD5aSlp-7_bHIjpaGtDSTIEFX6kAsdIdI2AYYtjag8W0Ild9JEoza0pnnIgQ2aMMzeGRJOIvbUggHxkerBLFG8qzikr3BRcJmaOsswrYmck-D9PvCKVLMXZwguVUzsanlAa_Ja3wlOorI8SR-SIuJ_AAJOcBI1qX1zwZf2jbEhIjU8HzvCCZGFQ4YRfOKztR_JjPuda_TlS75pUrrvQfXCm4yfX2e36XLm_0uY0t_StFq3LSCKyTUcMlVmqYz3pIblBW3XT7Iv58MBrGkWEQAHtfSNMknRGG_M9cKSvcpytWszbJYf7GQ7ETxu5-tAioxOXibCC8A2wtA8EBbv7WQNm3RlHKPFxUtyBc7z5lnmIW1yqCm8wWWOxXO53-GHAWXNw85tW7IvZv5-68xW_jpbPcTj74_ZnTtqsK8laa9VoV_Hu2s1JvqxUZ3Hvu4mizfwuyEnt96EwUIwEmnzMc6mZImpZ4fksyL2qApRW1Qiw7PlRtLf1P2tb9LC-zyAkLeVwx4RBGddqUACwdLUw8pXrnk-9uAT5cPZVUp0NRoiVHysngOaOYQiAPbEsVVl9H4SmYSwifOiOd6lDpqq2uaHI_OEUkT3Ii2Bu_P71mba43SS_bE_Nb5BB4ZPKpa-7LkESpqyddz6VwG7ZLD_85OM_DFnRcMgZS0FKsWPkt_rEQUC6dsz1GiFMkWzYgLWsXfJLEDKiE0-L8-8ivH9VrOX_pQ-7gYy7wEUXDHS5K4HL00nWaO-3JgYKtg9rIn1dh8I9BdH-8su_Vp_LYqNP7_3IGoTxzdsEeETFeYcAnnoibXoib6ePfwrntDhx7FRpvAlPI9tRKKvBZF6j3hMHkVnrYOT92-KrW-KrUST2x7VSLolQiFPYRKLKUSSwzUSgS7ppowqYZ3KuFF2Lu6RdUcE6u3agylHmMboXAErbqKanGQT7JFBcKxULbGULfG0LbAEI6JsjXGNq062bLfJ1v2-oaNtqJP8Av6fMv3egCIKljuL0imbGmwiwHOQhNZ8TUlQBMar5Q2Z8VduTjsSGd2UPi6MHD55rH0X8oWiIUB_EOw1S2whRnYqVqYgzKeMP4i-QBn3iOkfvT4mfUPjCbRWBw94PkE9Ok1NvL5kXQqzb4c8-QECQl-TyeDR5ps75E0GufZCu50ihhl_nWAdEYvcNMDgr44GXIsNqDSnIX00HmSHrPn088lm9yIG44DpPTlF_UVf099Ea5dlOoAdcIeAn5YtIVnQOC-GKRUoJwOO-O3k5sbOpTPi-LTOW5wyLIiSoUXlJpTviVVHPBIW1t0tUThcnoI_A_K4bwO0osisnLffaCOiYubTxYs4P1fKuPHQNKrBugigrShjO4f4J9F0skxmo0jJzx1MuWbvJcVFM609ClRhpMTbYVyPbh-TrdYqJYL816NxJDOb4nm2nKI-g95g_FBnHjg9zWnN3ykl1Ujb44PZ7oRqfImkC-ZSAmS32NwnZ_oXtAT10WIuzUgiGtkbHyFnnh-uShlHS9Pd0mqqKUchAwLuNIo4udhxNGm-iZ4ou5sPC-o8MqfReqYePrzSDc-XAwkZC3R7hZPSBLdykWsFCVchJPozuCChIsCTikXwQk6lzPBiRvG6dToIzyE3OffVQuW60qbkDP_pxhPOcPPmO89pJsX1awuQ6zjchHyj-RwsZ6fm7tXbFijwOKXddwkiD-Si0T_J-Re0RrchMEIE21y_xRWczEDkK6v1zPzwo06_OYewVFO8I9gal5PWi9V9JMyF1cUJUh4vGdID61lcNedeoN8038Tlzl0Clxk9E6sLBJb4eaxcAm2cpFS_v4oHylzBOEVF8IR-QVdabAj5d1P6UxxCaXtPK11pii_Ay55nbXi93yePtt1Wm7LjxKzixeeHNGuPMXv-K26f1LXGIHV7I6ySjEWLzGrdoZzCoXXPTxPqos27S7O0sLmzy7NOBdnb4YDGAF_h06NQDfcL1gt4wLZSt_iOW_oKVJKef6jyKWy1VcL04r0XVW0yOcfqqQIB7l_XvWkq-jeBEIOOJqajHMl1Us6CjAJ86IAlFLIatWk6lbIPs_-rLby8GdkZu51iis8qxi5fM1nNQtLhJ7HunKbfuxsPKHLMf-s8zC91uLNEGH6-cx3c2GapbUfbYpiozgHqpZmidLzpFlu1E85CMT9qTG_OLV6wqu4YbVullvQeh7fio1aGQPpx-zAnQg808d7HFXLAtC85emFOvSl-LK-dB9QlCDcPeeH8wPXF8sfmse19A19Kaj4XIBSaczQXDpPL0rk-xrYxKA5UW47VhuXCsttxbC1tmJZWltVZbmNF4QZbdXSjbamG3Zb1xStjWuQ9bZpmnIb9zw7bctQzbZlqnbblh217ci20cYVxTpIOnYbr0IDZdmRHdC3VYM_zTYuHLZ0elJtquWgXLUdVK_JtoKnReWaDaJoFGrH00G5rhrA0h1qrWHIeJq6ptHT1vkTtZiOBiwL9eBp2ib1hmq0DR0lto2W4U1pKrAcTVfx1PHENdWWSl3WHTypPXiLmwMm6LZpt1W8uwQlhmKBI4YBHqioF_BggEnsIUhbo19tvHIOTwec0GQF7dRkE9TQLVVuayrK8DRMejq61tY02cDTUDUdT-IpnuiFZjgEaTg2KJgqGKmZhmXiadITr4oDpKNSLbhk22kTeyAeMFTGE--uo6dNn03dbOsqcUNX0Q88TRKkaoHPuKGbnpoMgUK0MrA0wzL4EzC6KeMzOodyw4QEdbQE1EwdUsBt4yZ0wcKr7kgj0FodH2162ng6CqSD-8WhDDqOMVttQ8ZbkfDUDQdPC_B4gjNoK_hpcN3A--gU_oREDPDfbONNfCY-6w7kiyc0BK-E04BroO1tMMzAZ9MCT9BbouPgBX542uiX4Tigxvfn2iZEYbZNjXTVJEa3gWmZe2kGthvNT8qjjY9vpIOwwusrjXSjBZuCwi6Ok2QaHx0ePj09HUzhNIRD9hVHmw5w9fPhFIQwrPe5qdknSocn-DsdXXdGb0_Ck8vz88HJQ9J5OXrpP30xzv51_Vbt3sSXo7fuuKtMrvpPw6Dz2rm2nyZdzz19NZVntz19fqPrj_63K-vWD79d3n_8-Hr0VtXu-zevIWfcpHv_9uzi5Nfz0-lbb9rRPr_70L03rgfnkyfYnpvfPj_O3593P1y__3zz8cEfv7y8Gv7Lf_nblw-DE_fVy-jXD1bvQf_69e3VR2WwP9B_vdKT4bfLk0g_H3juq5v762T625l6-1nXXv0269x1X3qvJh_n7udfP30I7754r169jMMv5ufxl3evpl9e4b1NQ_9Lpxd-_BJqX377Mrtz989jbyKrN-_V2ds3pn0jdx8fPOfbzaf7p3fa6X6_638daZeuPXo9D65uH-1vrjz79v46ebhWYuvjo-NdaO8eB_M3rwbG9H5qsvDGuv80v7wbTfbPrf0J-CssbyahdEc3Tqcx8S3fETZrdnEPi1jHdFdb5A1YRiRP_M1-wHbg19epIS0OBKH2QnW5Qq4oIblBSYrKb1RJP3NLvLCrJfMpzGRm_BZmTxg8bthKxqlgloRRqTUJZAZyFpR6DY5gQuJzF81Y2cxF93Gn940jc4p3of6097cwzHZTNfHtI_ci6NO_0gtIxFtqEQuMsDjFEaYI76QNPU6E8-BI55MU_wdm0H9iB_0nhhwJZujpfw5ObDlKLT7-c9bw_2AO_Sf28P9g0JEuWIT_nEn0XxX4nFH8P1hF_4lZ-E9Con8Q0xFn3vHh8st3_w3oPTyD",
+ "dps": {
+  "full": 650790.3617489337,
+  "main": 722147.45035529,
+  "pob_full": 720420.32754732,
+  "excluded": 0.0,
+  "excluded_from": [],
+  "added": {
+   "Tamed beasts' novas, grounds and Beacons": 361.55
+  }
+ },
+ "label": "Pathfinder \u00b7 Poisonburst Arrow \u00b7 Bow + Quiver",
+ "copied_from": "scratch/r10cv1/bt/results/COV76_build_test_4-20261209-065417.json"
+}

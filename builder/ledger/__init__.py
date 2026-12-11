@@ -167,6 +167,14 @@ class Entry:
         """Whether its lines can be applied on items: unconditional ones, and since COV17 `share:` ones (item_lines)."""
         return all(not (m := SYNTAX.match(line)) or m.group(1) == "share" for line in self.replace)
 
+    @property
+    def on_tree(self) -> bool:
+        """(TREAD4) Whether it may translate a passive tree line: not when it says `items_only: true`, an item line whose
+        words a 1.0 tree line shares in part (Waveshaper's first half, "Increases and Reductions to Mana Regeneration
+        Rate also", is also the first half of a 1.0 notable's line that ends "apply to amount of Mana Recovered by
+        Flasks": PoB splits both at the same place, so the text alone can't tell them apart)."""
+        return not self.raw.get("items_only")
+
 
 ITEM_MOD = "LedgerMod:"  # a `mod:` line's form in an item's text (COV25); the bridge's parser hook makes it the modifier
 ITEM_SHARE = "LedgerShare:"  # a `share:` line's stand-in in an item's text; the bridge (installLedgerShare) applies it
@@ -207,10 +215,11 @@ def entries(directory: Path = ENTRY_DIR) -> tuple[Entry, ...]:
     return tuple(found)
 
 
-def translate(line: str) -> tuple[Entry, list[str]] | None:
-    """The first active gap entry that covers this ignored line, with its replacement lines."""
+def translate(line: str, tree: bool = False) -> tuple[Entry, list[str]] | None:
+    """The first active gap entry that covers this ignored line, with its replacement lines. `tree`: a passive tree line
+    (entries that say `items_only` are skipped: Entry.on_tree)."""
     for entry in entries():
-        if entry.kind == "pob_gap":
+        if entry.kind == "pob_gap" and (not tree or entry.on_tree):
             lines = entry.translate(line)
             if lines is not None:
                 return entry, lines

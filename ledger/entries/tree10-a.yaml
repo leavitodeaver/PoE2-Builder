@@ -1,0 +1,323 @@
+# TREAD1 (part A-ascendancy of scratch/manager/r10/tree10read/CLAIMS.tsv, 10 Dec 2026): ascendancy lines on GGG's 1.0.0
+# preview passive tree (tree "1_0", GGG 73854d1, loaded by GGG1) that PoB's ModParser leaves unparsed. Every line here
+# is '1.0 PREVIEW (GGG 73854d1)': RE-CHECK at the 11 Dec game files (scratch/manager/r10/recheck/TREAD1.md).
+# Proof on real PoB with the 1_0 tree: scratch/tread_a/probe_tread1.py (probe server; the report names the ids).
+
+# Rewordings of lines PoB (or the ledger) already reads ---------------------------------------------------------------
+
+- id: tree10a-aftershock-surpassing
+  title: (1.0) N% Surpassing chance for Slam Skills you use yourself to cause an Aftershock (Titan, 12 nodes)
+  kind: pob_gap
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% Surpassing chance for Slam Skills you use yourself to cause an Aftershock$'
+  replace: ['Slam Skills have {1}% more DPS']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 0.5's "N% chance for Slam Skills you use yourself to cause an additional Aftershock"
+    (ledger aftershock-chance) reworded: "an additional" became "an", and every Titan line is now a Surpassing chance
+    (past 100% a second Aftershock). The mean count of Aftershocks is the summed chance / 100 either way, so the 0.5
+    reading carries over: one Aftershock is one more hit of the slam in the same area ("more DPS", the FORM note of
+    aftershock-chance). The 1.0 Titan tree's "Mace Aftershock Chance" nodes (14693, 13937, 52829) no longer say "Mace":
+    their text is the plain line (checked: the three nodes' stats in data/pob-tree-1_0/tree.json), so they count for
+    any slam. models.AFTERSHOCK_LINES reads the 1.0 form too (TREAD1's models.py commit), so aftershock_model's
+    corrections (delayed Aftershocks, one-slot ailments, Seismic Cry) see these lines as they saw 0.5's.
+  sources: ["data/pob-tree-1_0/tree.json (Earthbreaker 42275, Aftershock Chance, Mace Aftershock Chance ...)",
+            "ledger aftershock-chance (coverage-batch1.yaml)", "https://poe2db.tw/us/Keywords (Aftershock)"]
+  test_in_game: "1.0: slam a dummy 20 times with Earthbreaker allocated: about 7 slams show a second impact."
+  status: proposed
+
+- id: tree10a-impale-magnitude
+  title: (1.0) N% increased Impale Magnitude (Infiltrator, 10 nodes)
+  kind: pob_gap
+  match: '^(\d+)% increased Impale Magnitude$'
+  replace: ['{1}% increased Impale Effect']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 1.0 writes Impale's scaling as "Impale Magnitude" (1.0.0 line 640: Bonestorm "60% more
+    Impale Magnitude"; line 777: Skeletal Reavers "20% increased Impale Magnitude"); PoB reads the same thing as
+    ImpaleEffect ("impale effect", "magnitude of impales inflicted": ModParser), the share of the stored hit an Impale
+    deals. Nodes: 12237 / 5655 / 64667 (6%), 31288 / 16109 / 3418 / 12398 / 32443 (12%), 4991 / 37563 (15%).
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 640, 777",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (impale effect; magnitude of impales inflicted)"]
+  status: proposed
+
+- id: tree10a-repeat-additional-spells
+  title: (1.0) Now and Again, Repeatable Spells have N% chance to Repeat an additional time
+  kind: pob_gap
+  match: '^Repeatable Spells have (\d+)% chance to Repeat an additional time$'
+  replace: ['if:RepeatableSpell {g1*0.95}% more Spell Damage']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 0.5's "Repeatable Spells have 20% chance to Repeat" (ledger now-and-again-repeat) in 1.0's
+    Repeat wording ("Repeat an additional time", as the 1.0 supports write it). Read as 0.5's: one more Repeat on
+    average per 100%, 5% lost to the longer use. models.REPEAT_LINE reads the 1.0 form too and REPEAT_ECHO_ENTRIES names
+    this entry (TREAD1's models.py commit), so repeat_echo_model's "a Repeat doesn't Echo" correction still applies with
+    Now and Again's Echo line.
+  sources: ["ledger now-and-again-repeat (coverage-batch1.yaml)", "data/pob-tree-1_0/tree.json (Now and Again 10987)"]
+  status: proposed
+
+- id: tree10a-martial-weapon-attribute-requirements
+  title: (1.0) Martial Weapons have N% reduced Attribute Requirements (Master at Arms)
+  kind: pob_gap
+  match: '^Martial Weapons have (\d+)% reduced Attribute Requirements$'
+  replace: ['mod:GlobalWeaponAttributeRequirements INC -{1}']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Vaal Artefacts 30%, Manifold Master 20%. PoB's own "triple attribute requirements of
+    martial weapons" is GlobalWeaponAttributeRequirements (ModParser), which CalcPerform applies to every item whose base
+    is a weapon: so wands / staves / sceptres get it too (PoB's own reading of "Martial Weapons"; whether 1.0 counts
+    them as martial is UNVERIFIED). It moves what the build can equip (inner.py reads PoB's requirement outputs).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (triple attribute requirements of martial weapons)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua (reqMultWeapon)"]
+  status: proposed
+
+- id: tree10a-chaos-contributes-to-ignite
+  title: (1.0) Weaving Fire, Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes
+  kind: pob_gap
+  match: '^Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes$'
+  replace: ['Your Chaos Damage can Ignite']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Acolyte of Chayula). As items-cold-contributes-to-ignite / -lightning- for Cold and
+    Lightning: PoB's ChaosCanIgnite ("your chaos damage can ignite") lets Chaos hit damage build and size Ignite.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (your chaos damage can ignite)",
+            "ledger items-cold-contributes-to-ignite (items-affixes-batch1.yaml)"]
+  status: proposed
+
+- id: tree10a-single-rare-unique-presence
+  title: (1.0) Crusade of Justice / Faith, N% more Damage / less Damage taken while a single Rare or Unique enemy is in your Presence
+  kind: pob_gap
+  match: '^(\d+)% more Damage while a single Rare or Unique (?i:enemy|target) is in your Presence$'
+  replace: ['{1}% more Damage while a Rare or Unique Enemy is in your Presence']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Knight, Lead the Crusade's two choices). PoB reads "while a rare or unique enemy is in your
+    presence" (ActorCondition enemy NearbyRareOrUniqueEnemy / RareOrUnique), and the bridge gates those lines by the
+    boss's distance against PresenceRadius (conditions.boss_in_presence; ae232dc3, POE2T4166). "A single" differs from
+    "a" only with two or more Rare / Unique monsters in Presence: the tool's fight is one boss (assumption: a boss
+    whose Rare adds stand in your Presence would switch it off; not modelled, an OVERCOUNT there). The other halves
+    ("while Surrounded") PoB already reads.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (while a rare or unique enemy is in your presence)",
+            "builder/preview/knight.py (Lead the Crusade x1.15 on the virtual Knight)"]
+  status: proposed
+
+- id: tree10a-single-rare-unique-presence-taken
+  title: (1.0) Crusade of Faith, N% less Damage taken while a single Rare or Unique enemy is in your Presence
+  kind: pob_gap
+  match: '^(\d+)% less Damage taken while a single Rare or Unique (?i:enemy|target) is in your Presence$'
+  replace: ['{1}% less Damage taken while a Rare or Unique Enemy is in your Presence']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tree10a-single-rare-unique-presence (Crusade of Justice), for Crusade of Faith's defence half."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (while a rare or unique enemy is in your presence)"]
+  status: proposed
+
+# Choice headers: the node's text only offers a choice; the chosen option is its own node with its own lines ----------
+
+- id: tree10a-choice-headers
+  title: (1.0) Master at Arms choice headers (Warband / culture / clever trick / Lessons in War)
+  kind: pob_gap
+  match: '^(Select a Warband to reveal new Passive Skills|Choose a culture from which to learn and unlock passive benefits|Select a clever trick learned in your youth|Select a Skill learned from your time with a Warband|Enables a set of passives associated with the selected Skill)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). These nodes carry no stat of their own. Traditions of Combat, Formative Years and Lessons
+    in War are multiple-choice headers (isMultipleChoice in data/pob-tree-1_0/tree.json) whose options are separate
+    nodes with their own lines (Vaal / Maraketh / Karui Artefacts; Pit Fighter / Blackguard Training / Slumborn
+    Cunning; Redblade / Mutewind / Brinerot), each its own CLAIMS row. The four "Warband: Fighting / Introduction /
+    Training / Mastery" nodes hang off Lessons in War and are placeholders in GGG's export (data/ggg-tree/1.0.0-preview-
+    73854d1 data.json: "Select a Warband to reveal new Passive Skills", no other stat): what they reveal are the chosen
+    skill's own nodes, which the export carries separately, also joined to Lessons in War (Deadly Current, Lightning
+    Strikes, Heat Mirage, Forged in Pain, Myriad Flurry, Avalanche ...; GGG's screenshots show 4 such nodes a choice,
+    research/master-at-arms-nodes-1-0.md), each its own CLAIMS row. Nothing to count on the headers themselves; how
+    PoB's 1_0 tree lets a build reach the revealed nodes is GGG1's tree loader's (UNVERIFIED here).
+  sources: ["data/pob-tree-1_0/tree.json", "scratch/manager/research/master-at-arms-nodes-1-0.md"]
+  status: proposed
+
+# 1.0's bullet sub-lines ("• ..."): the same lines without the bullet are what PoB / the ledger already read -----------
+
+- id: tree10a-gem-studded-red
+  title: '(1.0) Gem Studded, the Red line with a bullet'
+  kind: pob_gap
+  match: '^•\s*Red: Hits against you have no Critical Damage Bonus$'
+  replace: ['Red: Hits against you have no Critical Damage Bonus']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Gemling Legionnaire, node 30996). The 1_0 tree writes Gem Studded's colour lines with a
+    bullet; PoB's ModParser reads them without it ("red: hits against you have no critical damage bonus", on Condition
+    MostNumerousRedSocketedSupports, which CalcSetup sets from the socketed supports' colours: ledger
+    no-effect-cov64-gem-studded-header's notes). The Green line is closed by no-effect-movement-speed.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (red: / blue: / green: lines)", "ledger no-effect-cov64-gem-studded-header"]
+  status: proposed
+
+- id: tree10a-gem-studded-blue
+  title: '(1.0) Gem Studded, the Blue line with a bullet'
+  kind: pob_gap
+  match: '^•\s*Blue: Skills have (\d+)% less cost$'
+  replace: ['Blue: Skills have {1}% less cost']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tree10a-gem-studded-red, for the Blue line (PoB: Condition MostNumerousBlueSocketedSupports)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (blue: skills have (%d+)%% less cost)"]
+  status: proposed
+
+- id: tree10a-runic-meridians-socket-list
+  title: (1.0) Runic Meridians' bulleted socket list ("• 1 Helmet socket" ...)
+  kind: pob_gap
+  match: '^•\s*(\d+ Helmet sockets?|\d+ Body Armour sockets?|\d+ Gloves sockets?|\d+ Boots sockets?)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Martial Artist, node 39552). The 0.5 socket list (ledger no-effect-runic-meridians-socket-
+    list) with bullets. PoB parses the node's first line to SocketRunesOnCharacter and builds the five character rune
+    slots itself (ItemsTab runeSlots); the search fills them (SEARCH22). The 1_0 text keeps the same five sockets (1 / 2 /
+    1 / 1), so nothing more to add (checked: node 39552's stats in data/pob-tree-1_0/tree.json). That PoB 1_0 still sets
+    SocketRunesOnCharacter from the 1_0 first line: the probe's unparsed list doesn't hold it (POE2T19801).
+  sources: ["ledger no-effect-runic-meridians-socket-list (passives-cov43.yaml)", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+# Lines the 1.0 preview models (builder/preview) read by the node's name on a 1_0 tree -------------------------------
+# assassin.allocated / infiltrator.allocated read facts' passives with ascendancy Assassin / Infiltrator (a 1_0 PoB
+# tree) and switch each model on by node name. Their numbers are the preview modules' constants (GGG's screenshots,
+# R103), not the line's: where the 1_0 export's numbers differ, the notes say so and recheck/TREAD1.md holds it.
+
+- id: tree10a-model-assassin-lines
+  title: (1.0) Assassin lines read by builder/preview/assassin.py and stealth.py on a 1_0 tree
+  kind: pob_gap
+  model: preview.assassin
+  match: "^(Regenerate \\d+ Darkness per second|Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison|Non-Necrotic Poison you inflict has \\d+% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of \\d+ seconds|Grants Skill: Bloodstalker|Grants Skill: Assassin's Mark|Grants Skill: Into The Shadows)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Dark Fortune's 3 Darkness a second (assassin.DARK_FORTUNE_REGEN, read by
+    stealth.ambush_model); Lethal Venom's one-Poison rule and Necrotic re-inflict (assassin's Lethal Venom model); First
+    Blood's Bloodstalker, Marked for Death's Assassin's Mark, Veil of Night / Elusive Shade / Into the Shadows' Into The
+    Shadows (Stealth entries at the build's own rates). NUMBERS DIFFER for Lethal Venom: the module uses GGG's
+    screenshot text (20% chance, 20 s: assassin.NECROTIC_CHANCE / NECROTIC_SECONDS), the 1_0 export says 50% and 16 s
+    (node 22050): RE-CHECK at the 11 Dec data (recheck/TREAD1.md; FOR NEWS1's owner). The Into the Shadows node (11312)
+    is the choice header of Veil of Night / Elusive Shade on 1_0; the module keys on those two names.
+  sources: ["builder/preview/assassin.py", "builder/preview/stealth.py", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+- id: tree10a-model-infiltrator-lines
+  title: (1.0) Infiltrator lines read by builder/preview/infiltrator.py and contingency.py on a 1_0 tree
+  kind: pob_gap
+  model: preview.infiltrator
+  match: "^(Non-Instant Skills with Cooldowns have \\+1 Cooldown Use|Non-Persistent Area Fire Skills are Detonators|Skills detonated by Detonators deal \\d+% more Damage|You discovered Maligaro's Workshop and stole the Black Venom, granting:|•\\s*Impales inflicted are Spectral|•\\s*Chaos area damage dealt when Extracting Impales inflicts Neurotoxin|You secretly entered the Lord's Labyrinth, taking its defences for your own:|•\\s*Trigger Dart Traps when one of your Hazards detonate|Grants Skill: Dart Traps|Grants Item: Maligaro's Perfection|Grants Skill: Izaro's Prototype)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Expert Planning's +1 Cooldown Use (contingency.py), Leave No Trace
+    (leave_no_trace_model, its 20% more), Maligaro's Workshop's Spectral Impale and Neurotoxin (spectral_model), The
+    Lord's Labyrinth's Dart Traps (labyrinth_model), The Grand Heist's Maligaro's Perfection / Izaro's Prototype
+    (heist_option, by the option node's name, which is the same on 1_0). The 1_0 tree names the three targets "Target:
+    ..."; infiltrator.allocated reads them without the prefix since TREAD1's a7225fa8b. Not here (unscored by the
+    module: Cadigan's Forge, Cadigan's Masterwork, Perfect Crime, Stolen Sight): their CLAIMS rows say model-needed.
+  sources: ["builder/preview/infiltrator.py", "builder/preview/contingency.py", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+- id: tree10a-model-pyromantic-pact-grant
+  title: (1.0) Infernalist's "Grants Skill - Pyromantic Pact" (builder/search/pact10.py)
+  kind: pob_gap
+  model: pact10
+  match: '^Grants Skill: Pyromantic Pact$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node 34419). pact10.PACT_10_GRANT reads this line in the build's texts (MECHC103, 1.0.0
+    line 753: the reworked node grants the Pyromantic Pact skill); the node's other line ("Gain 5% of Damage as Extra
+    Fire Damage") PoB parses.
+  sources: ["builder/search/pact10.py (PACT_10_GRANT)", "scratch/manager/research/patchnotes/1.0.0.md line 753"]
+  status: proposed
+
+- id: tree10a-model-infernal-covenant
+  title: (1.0) Infernalist's Infernal Covenant grants (builder/preview/covenant.py)
+  kind: pob_gap
+  model: preview.covenant
+  match: "^Grants Skill: Covenant of (Beidat|Ghorr|K'Tash)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Surrender to Beidat 60556 / Ghorr 14424 / K'Tash 10155, the options of Infernal Covenant
+    18158). covenant.covenant_model reads the grant in the build's lines and counts the Covenant's 10% more (Spell
+    Damage / Damage over Time / Minion Damage) at its uptime (10 s over the cooldown sped by the build's own Cooldown
+    Recovery), the press's cast time and the drain (Mana / Life / Energy Shield) as degeneration. Cards:
+    scratch/ggg1/asc/Witch1.cards.txt (level 1). GAPs named in the model's note: Tribute of Beidat, Ghorr's Bloatflies.
+  sources: ["scratch/ggg1/asc/Witch1.cards.txt", "builder/preview/covenant.py"]
+  status: proposed
+
+- id: tree10a-model-kelaris-judgement
+  title: (1.0) Disciple of Varashta's "Grants Skill - Kelari's Judgement" (1.0 spelling; models.djinn_commands_model)
+  kind: pob_gap
+  model: djinn_commands
+  match: "^Grants Skill: Kelari's Judgement$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 25653 was "Kelari's Judgment" on 0.5 (data_055h.json) and is "Kelari's Judgement"
+    on 1.0 (data_100p.json): a spelling change only (checked: same node id, same single grant line). The 0.5 spelling is
+    model-read-djinn-command-grants's; models.COMMAND_RENAMED_10 maps the 1.0 spelling to the model's 0.5 key (TREAD1's
+    models.py commit), so djinn_commands_available finds the Command. Whether 1.0 changed the Command itself: the 11 Dec
+    skill data (RE-CHECK).
+  sources: ["scratch/ggg1/work/data_055h.json, data_100p.json (node 25653)", "builder/search/models.py (COMMAND_RENAMED_10)"]
+  status: proposed
+
+- id: tree10a-model-price-of-power
+  title: (1.0) Lich's Price of Power (builder/search/tread_a.py price_of_power_model)
+  kind: pob_gap
+  model: tread_a
+  match: '^Spells which do not already consume Power Charges consume a Power Charge if able to deal \d+(?:\.\d+)?% more Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node 2516). The main Spell's casts that find a Power Charge (the build's own Power Charge
+    gains a second over its casts a second, conditions._charge_rate, at most 1) deal the line's 40% more; the main Spell
+    is a Power Charge consumer in the charge model (conditions.py, as Steward of Kulemak's), so per-charge bonuses see
+    what it spends. A Spell that already consumes Power Charges: no change (its own exclusion). No Power Charge source:
+    0, said (no flat rate).
+  sources: ["data/pob-tree-1_0/tree.json (Price of Power 2516)", "builder/search/tread_a.py", "builder/search/conditions.py (STEWARD_OF_KULEMAK precedent)"]
+  status: proposed
+
+- id: tree10a-warcries-do-not-expend-cooldown
+  title: (1.0) Warcaller's Bellow, Warcries do not expend their Cooldown when used (0.5's "Ignore Warcry Cooldowns")
+  kind: pob_gap
+  match: '^Warcries do not expend their Cooldown when used$'
+  replace: ['Ignore Warcry Cooldowns']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Warbringer, node 47097). The node's 0.5 line was "Ignore Warcry Cooldowns"
+    (data_055h.json; the game stat warcries_bypass_cooldown, research/cooldown-uses-and-charge-bypass-r77.md), which
+    PoB reads as CooldownRecovery OVERRIDE 0 on Warcry skills (ModParser "ignore warcry cooldowns"); the tool's warcry
+    use rates read PoB's cooldown (conditions.py 2748's note). 1.0 rewords the same node's line; read as the same
+    effect (a cry is then limited by its use time and the build's presses).
+  sources: ["scratch/ggg1/work/data_055h.json, data_100p.json (node 47097)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (ignore warcry cooldowns)"]
+  status: proposed
+
+- id: tree10a-model-glory-store
+  title: (1.0) Whoever Pays Best, "Skills can store up to double their maximum Glory" (r10_mechc2.glory_store)
+  kind: pob_gap
+  model: glory
+  match: '^Skills can store up to double their maximum Glory$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Tactician, node 10371). MECHCB1's r10_mechc2.glory_store reads this line (1.0.0 line
+    625), and models.glory_plan / glory_start use the doubled bank (models.py: out["store"]).
+  sources: ["builder/search/r10_mechc2.py (GLORY_STORE_LINE)", "builder/search/models.py (glory_store's caller)"]
+  status: proposed
+
+- id: tree10a-totem-cost-efficiency
+  title: (1.0) Unnamed Heartwood, 50% increased Cost Efficiency of Skills used by Totems
+  kind: pob_gap
+  match: '^(\d+)% increased Cost Efficiency of Skills used by Totems$'
+  replace: ['Skills used by Totems have {1}% increased Cost Efficiency']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Oracle, node 52374). PoB's form: "^skills used by totems have " (KeywordFlag.Totem) +
+    "cost efficiency" (CostEfficiency). In 1.0 the player pays a totem skill's cost on each use (1.0.0 line 868;
+    recovery.totem_cost_10 reads PoB's cost). SOURCES DISAGREE on the node: the 1.0.0 notes (line 620) give this line to
+    Harmony Within, which models.harmony_model adds under the 1.0 rules for a totem main; GGG's export puts it on
+    Unnamed Heartwood and not on Harmony Within (node 30904's three lines). On a 1_0 tree with both nodes it would
+    count twice (an OVERCOUNT): FOR harmony_model's owner (MECHBB4): skip its 1.0 totem line on a 1_0 tree, whose own
+    text carries it. RE-CHECK at the 11 Dec data (recheck/TREAD1.md).
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 620, 868", "data/pob-tree-1_0/tree.json (52374, 30904)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (^skills used by totems have; cost efficiency)"]
+  status: proposed

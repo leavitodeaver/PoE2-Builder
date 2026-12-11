@@ -9,7 +9,8 @@
 - Shadow Assault: three strikes; the Final Strike makes a Shade that dashes (Shade Dash 177%), and the other Shades
   teleport to the target and repeat the dash. A use is read as one strike, so a Final Strike every third use (LOW:
   PoB scores the gem as one hit a use; RESEARCH65 R65-18 reads the text as three strikes a use: a row, until a video
-  shows which); Shades alive from that cadence (stealth.shades_alive: 6 s, limit 3); each dash
+  shows which); Shades alive from that cadence (stealth.shades_alive: 6 s, the build's
+  Shade Limit, stealth.shade_limit: 3 plus its "+N to Shade Limit" lines); each dash
   scored against Shadow Assault's 78% (LOW: the Shade's dash taken at its full 177%, no 50% less: the Ambush rule's
   "50% less" is for Shades repeating your Ambush, not their own dash, UNVERIFIED).
 No flat rates: each from the main skill's own uses (PoB's Speed at its main share) and the build's own Immobilises.
@@ -47,15 +48,15 @@ def extraction_more(share: float) -> float:
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
-def shade_dashes(uses: float) -> tuple[float, int]:
+def shade_dashes(uses: float, limit: int | None = None) -> tuple[float, int]:
     """(Final Strikes a second, Shades dashing at each): a Final Strike every third use; the new Shade plus the others
-    alive (6 s, limit 3)."""
-    from builder.preview.stealth import shades_alive
+    alive (6 s, the build's Shade `limit`: stealth.shade_limit, default 3)."""
+    from builder.preview.stealth import SHADE_LIMIT, shades_alive
 
     finals = uses / 3
     if finals <= 0:
         return 0.0, 0
-    return finals, shades_alive(1 / finals)
+    return finals, shades_alive(1 / finals, limit=SHADE_LIMIT if limit is None else limit)
 
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -93,18 +94,21 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "play": (f"Freeze, Electrocute, Pin or Heavy Stun the boss while it is Engulfed: each one blows the "
                                f"Engulf up ({rate:.3f} a second here){ASTERISK}")})
     elif main.name == "Shadow Assault":
-        finals, shades = shade_dashes(uses)
+        from builder.preview.stealth import shade_limit  # (R10 NEWD5, A67-119: "+N to Shade Limit" by meaning)
+
+        limit, limit_how = shade_limit(build)
+        finals, shades = shade_dashes(uses, limit)
         each = hit * DASH_PCT / SHADOW_ASSAULT_PCT
         dps = finals * shades * each
         added += dps
         # (PREVIEW6; RESEARCH65 R65-18 reads "Strike rapidly three times" as all three strikes in one use, MEDIUM text;
         # whether one press is one strike or three is a question for a reveal video (THE USER's visuals rule): a row)
-        finals3, shades3 = shade_dashes(3 * uses)
+        finals3, shades3 = shade_dashes(3 * uses, limit)
         three = 2 * hit * uses + finals3 * shades3 * each
         notes.append({"label": f"Shadow Assault's Shade dashes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"a Final Strike every third use ({finals:.3f}/s from {uses:.2f} uses/s; LOW: a use read as "
                                 f"one strike) makes a Shade that dashes, and the other Shades repeat it: {shades} dash(es) "
-                                f"each ({shades} Shade(s) alive, 6 s, limit 3), each {DASH_PCT:g}% against its "
+                                f"each ({shades} Shade(s) alive, 6 s, {limit_how}), each {DASH_PCT:g}% against its "
                                 f"{SHADOW_ASSAULT_PCT:g}%, {each:,.0f} (full damage, no 50% less: UNVERIFIED). Row: one "
                                 f"dash a Final Strike, {finals * each:,.0f} DPS. Row (RESEARCH65 R65-18's reading of 'Strike rapidly three "
                                 f"times': all three strikes in one use, MEDIUM text, not seen in a video): two more "
@@ -220,6 +224,21 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     _seething_mods, seething_notes, _seething_added = seething_model(build, main, stats)
     notes += seething_notes
+    from builder.search.r10_models10 import blade_presence_model  # (R10 MODEL11: 1.0's Buried Blades in your Presence)
+
+    blade_mods, blade_notes, _blade_added = blade_presence_model(build, main, stats)
+    mods += blade_mods
+    notes += blade_notes
+    from builder.search.r10_models10 import bleed_per_hit_model  # (R10 MODEL11: 1.0's Bleeding per Hit Recently)
+
+    bleed_mods, bleed_notes, _bleed_added = bleed_per_hit_model(build, main, stats)
+    mods += bleed_mods
+    notes += bleed_notes
+    from builder.search.r10_models10 import bleed_consumed_model  # (R10 MODEL12: 1.0's "if consumed Bleeding Recently")
+
+    consumed_mods, consumed_notes, _consumed_added = bleed_consumed_model(build, main, stats)
+    mods += consumed_mods
+    notes += consumed_notes
     from builder.preview.master_at_arms import maa_model  # (R10 NEWD1: the Master at Arms, 1.0 preview)
 
     maa_mods, maa_notes, maa_added = maa_model(build, main, stats)
@@ -238,6 +257,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += new_mods
     added += new_added
     notes += new_notes
+    from builder.preview.covenant import covenant_model  # (TREAD1: the Infernalist's Infernal Covenant, 1.0 preview)
+
+    cov_mods, cov_notes = covenant_model(build, main, stats)
+    mods += cov_mods
+    notes += cov_notes
     from builder.preview.soul import soul_model  # (R10 NEWD3: Soul Extraction's Decay, after new_nodes' Decay sources)
 
     soul_mods, soul_notes, _soul_added = soul_model(build, main, stats)

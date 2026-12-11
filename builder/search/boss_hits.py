@@ -121,9 +121,31 @@ def shares(stats: dict) -> tuple[float, float]:
     return flagged / total, evadable / total
 
 
+# (POBAFIX5; POBA4 rank 93, an UNDERCOUNT) "N% chance to Block Projectile Attack Damage" is PoB's ProjectileBlockChance
+# BASE, which PoB folds into its own EffectiveProjectileBlockChance (CalcDefence 1039, 1081-1083) but nothing of ours read:
+# every boss hit was blocked at EffectiveBlockChance. Now the block chance is the boss's projectile-attack share
+# (pobafix4.ATTACK_SHARE's second column: RESEARCH9's skill mix, a share of its damaging skills, LOW) at
+# EffectiveProjectileBlockChance and the rest at EffectiveBlockChance; a boss not in the table (the worst-case pinnacle)
+# takes the lowest share (0: the benefit counts nothing there). Only where the stats carry the projectile field (the
+# boss-hit readers' field lists ask for it); a reader without it keeps EffectiveBlockChance. Not read: "N% increased
+# Block chance against Projectiles" (rank 235: PoB's ProjectileBlockChance INC is read by nothing, CalcDefence 1039 sums
+# BASE only): open.
+def projectile_block_share(stats: dict) -> float:
+    """(POBAFIX5, the note above) The boss's projectile attacks as a share of its hits."""
+    from builder.search import pobafix4
+
+    boss = boss_name(stats)
+    if boss in pobafix4.ATTACK_SHARE:
+        return pobafix4.ATTACK_SHARE[boss][1]
+    return min(v[1] for v in pobafix4.ATTACK_SHARE.values())
+
+
 def evade_block(stats: dict) -> tuple[float, float]:
-    return (min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100,
-            min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100)
+    block = min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100
+    projectile = stats.get("EffectiveProjectileBlockChance")
+    if projectile is not None and number(projectile) / 100 > block:
+        block += projectile_block_share(stats) * (min(number(projectile), 100) / 100 - block)
+    return min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100, block
 
 
 def land_share(stats: dict) -> float:
@@ -488,7 +510,7 @@ def elemental_shares(name: str | None = None) -> dict[str, float]:
 AVATAR_PHYSICAL_ADAPTS = False
 AVATAR_ADAPT = re.compile(r"^adaptations have a duration of (\d+(?:\.\d+)?) seconds$", re.I)
 AVATAR_DOUBLE = re.compile(r"^double adaptation effect$", re.I)
-ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance")
+ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance")
 
 
 def poisson_held(mean: float, cap: int) -> float:
@@ -988,7 +1010,7 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
         scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
         if chance > 0:
             out.append((fire * chance * (1 - avoid), IGNITE_SECONDS * scale, "Ignite"))
-    if blood := corrupted_blood(name):
+    if (blood := corrupted_blood(name)) and not _rules10():  # (MECHD34: under 1.0 it deals no damage over time)
         out.append((blood[0], blood[1] * debuff_scale(stats), "Corrupted Blood"))  # (POBAFIX2: debuff_scale's note)
     # (MECHC35) with Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (objective.DOT_HITS_ES) the
     # boss's Bleeds land on Energy Shield too, so they hold its Recharge off as well (Olroth's, _bleed_share)
@@ -1036,6 +1058,80 @@ def corrupted_blood(name: str) -> tuple[float, float] | None:
     if name in CORRUPTED_BLOOD:
         return 1 / sum(hit_table(name)[1].values()), CORRUPTED_BLOOD[name]
     return None
+
+
+def corrupted_blood_from(name: str) -> str:
+    """(MECHD35, AUDIT78 A67-139) Which boss's skill the Corrupted Blood on you comes from, for its visible row: the
+    worst-case pinnacle names the real preset whose share it takes."""
+    if name == _worst():
+        from builder.search import bosses
+        rows = {n: corrupted_blood(n) for n in bosses.REAL if n in CORRUPTED_BLOOD}
+        if rows:
+            source = max(rows, key=lambda n: rows[n])
+            return f"the worst-case pinnacle preset, taking {source}'s share"
+    return name
+
+
+def _rules10() -> bool:
+    from builder import rules10
+
+    return rules10.on()
+
+
+# (MECHD34; the manager's 23:43 item (2), TREAD3's CLAIMS rows 308 / 541) Corrupted Blood ON YOU under the 1.0 rules.
+# 1.0.0 line 544 (HIGH, the note's own rules; models.corrupted_blood_extra reads the same line for the boss's side): "a
+# debuff that causes additional Life Loss when taking damage. By default, a player or monster can only have Corrupted
+# Blood inflicted on them up to half their maximum Life. Losing Life due to taking damage removes an equal amount of
+# Corrupted Blood to double the amount of Life lost. If the damage causes more Life Loss than the amount of Corrupted Blood
+# that can be removed, the excess is not doubled. Excess Life Recovery will harmlessly remove Corrupted Blood. Hits that
+# inflict Corrupted Blood cannot also remove Corrupted Blood." So under 1.0 it deals no damage over time (es_dot drops it:
+# it no longer holds Energy Shield Recharge off) and instead adds Life loss: the Corrupted Blood inflicted a second, while
+# the boss's damage to Life a second can remove it, is lost again as Life: extra = min(inflicted - removed by your lines,
+# Life damage), x (1 - your "reduced additional Life Loss from Corrupted Blood"). Inflicted: corrupted_blood's share of
+# the boss's landed hits (Atziri's BloodSpearPulse, one of her damaging skills: LOW) x landed hits a second x the amount a
+# hit inflicts. That amount is not in the 1.0 notes and the 1.0 game files aren't out (WAITS-1.0-DATA): taken as the
+# default cap, half your maximum Life (CB_CAP_10, the upper reading: the cautious side for a downside, LOW; row: 0). Not
+# read (named, overcounts of the downside): Excess Life Recovery clearing it while you're at full Life; Mind over Matter's
+# share (taken as Life damage); "Remove Corrupted Blood from you when you use a Life Flask" (CLAIMS row 269, open).
+# (UNVERIFIED: whether Atziri's BloodSpearPulse still inflicts it in 1.0; the 0.5 skill is kept until the 11 Dec data.)
+CB_CAP_10 = 0.5
+CB_LESS = re.compile(r"^(\d+(?:\.\d+)?)% reduced additional Life Loss from Corrupted Blood$", re.I)
+CB_REMOVE = re.compile(r"^Remove Corrupted Blood equal to (\d+(?:\.\d+)?)% of your maximum Life per second$", re.I)
+CB_LESS_FIELD, CB_REMOVE_FIELD = "CorruptedBloodLossLess", "CorruptedBloodRemovedLifePercent"
+
+
+def blood_lines(texts: list[str]) -> dict[str, float]:
+    """{CB_LESS_FIELD: the summed "% reduced additional Life Loss from Corrupted Blood", CB_REMOVE_FIELD: the summed "%
+    of your maximum Life per second" removed}, the absent ones left out."""
+    out: dict[str, float] = {}
+    for t in texts:
+        for pattern, field in ((CB_LESS, CB_LESS_FIELD), (CB_REMOVE, CB_REMOVE_FIELD)):
+            if m := pattern.match(t.strip()):
+                out[field] = out.get(field, 0.0) + float(m.group(1))
+    return out
+
+
+def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tuple[float, str]:
+    """(MECHD34) (extra Life lost a second to the boss's Corrupted Blood under 1.0, how); (0.0, "") under 0.5, against a
+    boss without it, or with no landed hit or Life damage. `land`: its landed hits a second; `life_taken`: its damage to
+    your Life a second (the note above)."""
+    blood = corrupted_blood(boss_name(stats)) if _rules10() else None
+    life = number(stats.get("Life"))
+    if not blood or land <= 0 or life_taken <= 0 or life <= 0:
+        return 0.0, ""
+    inflicted = blood[0] * land * CB_CAP_10 * life
+    removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
+    less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
+    extra = min(max(inflicted - removed, 0.0), life_taken) * (1 - less)
+    return extra, (f"Corrupted Blood (1.0): from {corrupted_blood_from(boss_name(stats))} (BloodSpearPulse; the presets "
+                   f"this model gives it: {' and '.join(CORRUPTED_BLOOD)}; whether it still inflicts it in 1.0: "
+                   f"UNVERIFIED); "
+                   f"{blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
+                   f"the cap, half your {life:,.0f} Life (the 1.0 amount unknown: LOW, the upper reading)"
+                   + (f", less {removed:,.0f} a second your lines remove" if removed > 0 else "")
+                   + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
+                   + (f", x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")
+                   + f": +{extra:,.0f} Life lost a second (without it: 0)")
 
 
 def recharge_wait(stats: dict, delay: float, land: float, ignite: bool = True) -> float:
@@ -1137,7 +1233,9 @@ def _bleed_share(name: str) -> float:
 # triggers read these rates). Deflection is kept against red-flash hits too, as the recovery check keeps it (#78, LOW).
 def deflect_kept(stats: dict, what: str) -> tuple[float, str]:
     """(share of landed hits that can still inflict `what`, "Bleed" or "Maim", on you; the note) under the build's
-    "Deflected Hits cannot inflict ... on you" lines."""
+    "Deflected Hits cannot inflict ... on you" lines (and "Immune to Maim": none, POBAFIX4 rank 452, flasks.MAIM_IMMUNE)."""
+    if what == "Maim" and "MaimImmune" in (stats.get("_deflect_stops") or ()):
+        return 0.0, " x 0 (Immune to Maim)"
     if what not in (stats.get("_deflect_stops") or ()):
         return 1.0, ""
     chance = min(max(number(stats.get("DeflectChance")), 0.0), 100.0) / 100
@@ -1181,7 +1279,7 @@ def bleed_share() -> float:
     from builder import rules10
 
     return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
-SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield",
+SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "EnergyShield",
                      "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")  # (POBAFIX2: bleed_seconds)
 
 
@@ -1599,6 +1697,17 @@ REMOVE_IGNITE_ON_WARCRY = re.compile(r"^Remove Ignite when you Warcry$", re.I)
 # some removals first (not split: a little high on the Ignite cut); Commands models.COMMANDS doesn't map (djinns, ...)
 # not counted (a little low). Row: without the line.
 REMOVE_AILMENT_ON_COMMAND = re.compile(r"^Remove a Damaging Ailment when you use a Command Skill$", re.I)
+# (MECHD34; the manager's 23:43 item (3), TREAD3's CLAIMS row 323) the 1.0 tree's "Remove Ignite on you when you use a Mana
+# Flask" (notables Blackfire Brew 143 and Tempered Chalice 56156, the 1.0 tree export; 1.0 game files not out, so its stat
+# id is unread): each Mana Flask use ends the boss's Ignite on you, at the build's own Mana Flask uses a second
+# (Assumptions.mana_flask_uses, flasks.uses_per_second; no Mana Flask, 0), joining the Warcry's and Command's removal
+# events (removed_length's periodic reading). Row: without the line.
+REMOVE_IGNITE_ON_MANA_FLASK = re.compile(r"^Remove Ignite (?:on you )?when you use a Mana Flask$", re.I)
+# (MECHD34, TREAD3's CLAIMS row 405) the 1.0 tree's "Remove Chill on you when you use a Mana Flask" (Deep Chalice 4914):
+# the boss's Chill on you cut the same way, at the Mana Flask's uses a second (stats[CHILL_REMOVAL_KEY], set by the
+# Assumptions with the line; boss_chill_on_you). Row: without the line.
+REMOVE_CHILL_ON_MANA_FLASK = re.compile(r"^Remove Chill (?:on you )?when you use a Mana Flask$", re.I)
+CHILL_REMOVAL_KEY = "_chill_removal"
 
 
 def removed_length(length: float, rate: float) -> float:
@@ -1700,6 +1809,10 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         effect = max(number(stats.get("SelfShockEffect")), 0.0) / 100 if "SelfShockEffect" in stats else 1.0
         rate = land * lightning * chance * kept
         shock_immune = immune_after(texts, "Shocked")
+        unremoved_shock = up(rate, length, shock_immune)
+        shock_removal, shock_removal_how = (removals or {}).get("Shock", (0.0, ""))
+        if shock_removal > 0:  # (R10 MODEL10: 1.0's "Remove Shock on you when you use a Mana Flask", removed_length)
+            length = removed_length(length, shock_removal)
         shocked = up(rate, length, shock_immune)
         # (MECHC90 / MECHC91: AUDIT55 A55-3; MECHD13's ground_on_you; RESEARCH89 R89-8) the boss's own Shocked Ground
         # while you stand in it (Atziri's lane, only with a 'while on Shocked Ground' line that keeps you there): Shocked
@@ -1747,6 +1860,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
             "basis": (f"{name}'s {land:.2f} landed hits/s (the defence cadence) x {lightning:.0%} Lightning x "
                       f"{chance:.0%} to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance "
                       f"stats) x {kept:.0%} not avoided = {rate * 60:.1f} Shocks a minute, {length:g} s each"
+                      + (f" (each removed by {shock_removal_how}: without it Shocked {unremoved_shock:.0%})"
+                         if shock_removal > 0 else "")
                       + (f", then no Shock for {shock_immune:g} s after each (without that: Shocked "
                          f"{up(rate, length):.0%})" if shock_immune else "")
                       + (f"; and the boss's Shocked Ground under you {g_shock:.0%} of the fight ({g_shock_how}; the "
@@ -1867,7 +1982,7 @@ GROUND_CHILL_ROW = 20.0  # (R89-6 row: poe2wiki's default)
 GROUND_CHILL_GAPS = (  # (MECHC91: GROUND_CHILL's GAPS, named in the row when the build has the line)
     (re.compile(r"^Immune to Freeze and Chill while affected by an Archon Buff$", re.I),
      "your 'Immune to Freeze and Chill while affected by an Archon Buff' while the Archon holds (PoB reads nothing)"),
-    (re.compile(r"^Unaffected by Chill during Dodge Roll$", re.I),
+    (re.compile(r"^(?:You are )?Unaffected by Chill (?:during Dodge Roll|while Dodge Rolling)$", re.I),  # (GAP2) 1.0 wording
      "your 'Unaffected by Chill during Dodge Roll' during your rolls (PoB reads nothing)"),
     (re.compile(r"^(?:Immunity to Freeze and Chill during Effect|Grants Immunity to Chill for \(?\d)", re.I),
      "your flask's Chill immunity (PoB reads nothing; the suffix has spawn weight 0)"),
@@ -1889,7 +2004,7 @@ CHILL_REVERSED = re.compile(r"^The Effect of Chill on you is reversed$", re.I)
 # every type Chill you while you're Bleeding (stats["_bleeding"]: bleeding_on_you's share), Cold hits as always
 BLEEDING_CHILLS = re.compile(r"^All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you$", re.I)
 CHILL_FIELDS = ("ChillAvoidChance", "SelfChillDuration", "SelfChillEffect", "AilmentThreshold", "Life", "enemySkillTime",
-                "EvadeChance", "EffectiveBlockChance", "ManaPerSecondCost", "Speed",
+                "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ManaPerSecondCost", "Speed",
                 *(f"{t}TakenHit" for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")))
 
 
@@ -2083,6 +2198,12 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     seconds = CHILL_SECONDS_PLAYER * (number(stats.get("SelfChillDuration")) / 100 if "SelfChillDuration" in stats
                                       else 1.0)
     immune = max((float(m.group(1)) for t in lines if (m := CHILL_IMMUNE_AFTER.match(t))), default=0.0)
+    removal = max(number(stats.get(CHILL_REMOVAL_KEY)), 0.0)  # (MECHD34: REMOVE_CHILL_ON_MANA_FLASK)
+    unremoved = 0.0
+    if removal > 0 and rate > 0:
+        unremoved = (min(1.0, seconds / (max(immune, seconds) + 1 / rate)) if immune > 0
+                     else 1 - math.exp(-rate * seconds))
+        seconds = removed_length(seconds, removal)
     if rate <= 0:
         share, share_how = 0.0, "no hit of the boss's Chills you"
     elif immune > 0:
@@ -2091,6 +2212,9 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     else:
         share = 1 - math.exp(-rate * seconds)
         share_how = f"{seconds:.3g} s each (2 s on players x your Chill duration on you): Chilled {share:.0%} of the fight"
+    if removal > 0 and rate > 0:
+        share_how += (f" (each removed by your next Mana Flask use, {removal:.3g} a second; without it: Chilled "
+                      f"{unremoved:.0%})")
     ground_basis = ""
     if g_mag > 0:
         # (MECHC90) on the ground: the ground's Chill, a hit's only above it (the strongest applies); hits and ground
@@ -2449,7 +2573,7 @@ FREEZE_PROTECTION = 6.0  # x the threshold after a Freeze: FreezeThresholdModifi
 FREEZE_PROTECTION_SECONDS = 14.0  # FreezeModifierDuration (MEDIUM-LOW that it applies to players)
 FREEZE_THRESHOLD_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Freeze Threshold$", re.I)
 FREEZE_FIELDS = ("FreezeAvoidChance", "SelfFreezeDuration", "AilmentThreshold", "Life", "enemySkillTime",
-                 "EvadeChance", "EffectiveBlockChance", "ColdTakenHit")
+                 "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ColdTakenHit")
 
 
 FREEZE_HIT_SPREAD = 0.25  # (MECHC40) the Cold hits' size spread, +-25%: MEDIUM-LOW (the presets' Cold skills differ far

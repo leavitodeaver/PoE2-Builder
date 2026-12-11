@@ -22,7 +22,7 @@ FACT_FIELDS = [
     "FullDPS", "CombinedDPS", "Minion.CombinedDPS", "Life", "EnergyShield", "Mana", "Ward", "Armour", "Evasion",
     "FireResist", "ColdResist", "LightningResist", "ChaosResist", "PhysicalMaximumHitTaken",
     "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
-    "EffectiveBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+    "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
     "MovementSpeedMod",  # (the movement speed floor, THE USER 23 Nov: objective.with_movement)
     "CritExtraDamageReduction",  # (MECHC85: boss_hits.crit_more, the survive check's critting row)
 ]
@@ -101,6 +101,8 @@ class CompiledRequest:
     checks: list[Check]
     owned: list = field(default_factory=list)  # OwnedRead per request.owned_items (builder/request/owned.py), read
     soft_penalties: list[Penalty] = field(default_factory=list)  # (Penalty.soft: scored, never required)
+    # (SLOTS1) the request's slot picks as the search reads them (builder/request/slot_picks.compile_picks)
+    picks: dict = field(default_factory=dict)
 
     @property
     def errors(self) -> list[Issue]:
@@ -305,13 +307,22 @@ def listing(names: list[str] | set[str]) -> str:
 # Passive names -----------------------------------------------------------------------------------
 
 
+def requirable(node: dict) -> bool:
+    """A node a request may require or ban by name: a notable or keystone, or (GGG2) an option of a choose-one node
+    (isMultipleChoiceOption: PoB types them Normal; 1.0's Redblade, Bannerlord of the Karui, ...; 0.5's Bleeding
+    Concoction, Choice of Power, ...). The search's ascendancy round allocates options and keeps the required ones
+    (builder/search/tree.py _ascendancy_round: options per multiple-choice node, `required` by name), and the page
+    offers 1.0's options as pickable nodes (TREE10UI)."""
+    return node["type"] in ("Keystone", "Notable") or bool(node.get("isMultipleChoiceOption"))
+
+
 def passive_names(data: GameData) -> list[str]:
     """Every notable and keystone name a request may require or ban: the tree's, plus the versions
     of a few nodes near the class starts that some classes get instead (Vile Wounds is Eagle Eye
     for a Huntress)."""
-    names = {n["name"] for n in data.tree["nodes"] if n["type"] in ("Keystone", "Notable") and n["name"]}
+    names = {n["name"] for n in data.tree["nodes"] if requirable(n) and n["name"]}
     for node in data.tree["nodes"]:
-        if node["type"] in ("Keystone", "Notable"):
+        if requirable(node):
             names |= {v["name"] for v in (node.get("variants") or {}).values() if v.get("name")}
     return sorted(names)
 
@@ -330,7 +341,7 @@ def passive_rules(data: GameData) -> dict[str, dict]:
     groups = ascendancy_groups(data)
     found: dict[str, dict] = {}
     for node in data.tree["nodes"]:
-        if node["type"] not in ("Keystone", "Notable") or not node["name"]:
+        if not requirable(node) or not node["name"]:
             continue
         variants = node.get("variants") or {}
         # (MECH141, JEWEL17's find) a variant keyed by an ASCENDANCY (Abyssal Lich's options on Lich's nodes; the tree
@@ -763,6 +774,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    from builder.request import slot_picks  # (SLOTS1: a pasted pick joins `owned`; problems are errors)
+
+    picks = slot_picks.compile_picks(request, data, issues, owned)
     # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
     from builder.request import legal
 
@@ -774,7 +788,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                "missing: " + listing(missing) if missing else "all in place", not missing,
                                "owned, not counted in the budget")
         checks.append(owned_check)
-    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties)
+    if picks.get("uniques") or picks.get("rares"):
+        checks.append(slot_picks.picks_check(picks))
+    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks)
 
 
 def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filters: Filters,

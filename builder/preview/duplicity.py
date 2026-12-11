@@ -40,7 +40,7 @@ RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW)
 REMNANT_DARKNESS = 5.0
 IMPALE_DARKNESS = 1.0
 SHADE_LIFE = 327
-FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "LedgerImpaleChance", "LedgerBaseMultiplier",
+FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "LedgerImpaleChance", "LedgerBaseMultiplier",
           "AverageHit", "MainHand.AverageHit", "Speed", "HitChance"]
 
 

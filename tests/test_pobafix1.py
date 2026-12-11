@@ -139,7 +139,9 @@ def test_bleed_and_corrupted_blood_on_you_follow_your_durations(monkeypatch):
     assert boss_hits.bleed_length(0.0, 2.0) == 2.0
     for f in boss_hits.DOT_LENGTH_FIELDS:
         assert f in boss_hits.SELF_BLEED_FIELDS
-    # Corrupted Blood (Atziri): the expiration rate only; your Bleed duration lines don't touch it
+    # Corrupted Blood (Atziri): the expiration rate only; your Bleed duration lines don't touch it (0.5's damage over
+    # time: under 1.0 it has none, MECHD34)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     stats = {"_boss": "Atziri, the Red Queen", "IgniteAvoidChance": 100}
     plain = {w: d for _, d, w in boss_hits.es_dot(stats)}["Corrupted Blood"]
     fast = {w: d for _, d, w in boss_hits.es_dot({**stats, "DebuffExpirationModifier": 50.0,

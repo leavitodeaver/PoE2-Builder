@@ -97,6 +97,10 @@ def recovery_text(recovery: dict) -> str:
     if "biggest_share" in recovery:  # (MECHC32: the manager's 03:28 ruling, the biggest-hit row; boss_hits.biggest_reading)
         from builder.search.boss_hits import BIGGEST_LABEL
         text += f"; {BIGGEST_LABEL}:{min(recovery['biggest_share'], 9.99):.0%}"
+    if recovery.get("corrupted_blood", 0) > 0:  # (MECHD35, AUDIT78 A67-139: 1.0's Corrupted Blood on you, LOW, visible)
+        text += (f"; ASSUMPTION (LOW): the boss's damage taken includes {recovery['corrupted_blood_how']}"
+                 + (f"; without that Life loss (the 0.5 rules count none; also the reading if a hit inflicts little): "
+                    f"{min(recovery['no_blood_share'], 9.99):.0%}" if "no_blood_share" in recovery else ""))
     return text
 FINALIZE_MAX = 60.0
 # What finalize does after its polish (export, reload check, blind spots, facts): 3-10 s in the gate runs of 8 Nov, so
@@ -419,6 +423,14 @@ def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
     return best
 
 
+def preview_tree_note() -> str | None:
+    """(GGG1) On PoB tree 1_0 (builder/pob/tree10.active()) the result says it's planned on GGG's 1.0 PREVIEW tree.
+    (GGG2) The same note goes into the result's PoB code (its Notes tab: inner's export, codes.with_note)."""
+    from builder.pob import tree10
+
+    return tree10.preview_note()
+
+
 def assumption_notes(assumptions: list) -> list[str]:
     """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
     here and the gate lost its result) An entry is a dict (label / value / basis / confidence); a plain string, as
@@ -438,6 +450,10 @@ STOPPED_REASON = ("Stopped before any build was found: the search was stopped be
                   "whether the request can be met isn't judged. Run it again and let it finish.")
 
 
+class SearchTreeRefused(RuntimeError):
+    """(GGG2; AUDIT75 A67-121) No search on a tree PoB can't build on (builder.data.search_tree_refusal says why)."""
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
@@ -446,6 +462,12 @@ class Run:
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
                  should_cancel: Callable[[], bool] | None = None, cpu_clock: bool = False,
                  seed_base: int = 0) -> None:
+        # (GGG2; AUDIT75 A67-121) every search entry (the web, the CLI's optimize, the queue's and gate scripts' runs) comes
+        # through here: a tree the switch names that PoB can't build on refuses plainly, before any engine starts
+        from builder.data import search_tree_refusal
+
+        if (why := search_tree_refusal()) is not None:
+            raise SearchTreeRefused(why)
         self.request = request
         self.price_table = prices
         self.payload = make_payload(request, prices)
@@ -468,6 +490,8 @@ class Run:
         self.should_cancel = should_cancel or (lambda: False)
         self.started = clock.now()
         self.notes: list[str] = []
+        if note := preview_tree_note():  # (GGG1, the manager 11 Dec 00:20: a 1.0-tree result says so plainly)
+            self.notes.append(note)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
         league = getattr(prices, "league", None)
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
@@ -723,6 +747,8 @@ class Run:
         if granted:
             self.emit("status", message=f"Also screening {len(granted)} skills an item base, a unique or a passive "
                                         "grants")
+        if required and screen:  # (SLOTS1; THE USER 11 Dec: a required item is part of THE BUILD, not parked in swap)
+            screen = self.set_one_screen(screen, required)
         for skill, why in SCREEN_HELD.items():  # (SEARCHD7: a known overcount as a main skill, said in the result)
             if self.ctx.allowed_gem(skill):
                 self.notes.append(f"{skill} {why}.")
@@ -785,6 +811,23 @@ class Run:
         if not shortlist:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
+
+    def set_one_screen(self, screen: list[Skeleton], required: list) -> list[Skeleton]:
+        """(SLOTS1; THE USER 11 Dec 2026: a required Benevolence went to weapon swap "instead of the primary") With no
+        main skill named, only setups whose hands hold every required hand item (set 1, or set 2 only where
+        required_items.swap_ok allows it) are screened, when any is; the rest go, and the result says how many. None:
+        all stay, and the run's problems say which game rule stops them (required_items.choose / no_arrangement)."""
+        holding = [s for s in screen if not required_items.unheld(self.ctx, s, required)]
+        what = ", ".join(f"{name} ({kind})" for name, kind, _ in required)
+        if not holding:
+            self.notes.append(f"No main skill setup the screen tried holds the required {what} in weapon set 1; the "
+                              "closest are screened and the problems below say which rule stops it.")
+            return screen
+        if len(holding) < len(screen):
+            skills = len({s.main_skill for s in holding})
+            self.notes.append(f"Required {what}: no main skill is named, so the screen tried only the {len(holding)} "
+                              f"setups ({skills} skills) that hold it in weapon set 1, where the main skill uses it.")
+        return holding
 
     def resolve_seed(self) -> None:
         """The request's PoB code, or the code behind a pasted share link; dropped with a note if
@@ -1360,6 +1403,8 @@ class Run:
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
                                  f"one ({len(reasons)} requirement{'s' if len(reasons) > 1 else ''} not met, listed below). The cheapest "
                                  "relaxations say what to change; more search time can also help.")
+        for note in reversed(final.get("swap_first") or []):  # (SLOTS1: a ticked item in weapon swap, the first line)
+            self.notes.insert(0, note[0].upper() + note[1:] + ".")
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -1488,7 +1533,8 @@ def annotate_blind_spots(lines: list[dict]) -> list[dict]:
 
     annotated = []
     for line in lines:
-        translated = translate(line["line"])
+        # (TREADM1, AUDIT77 A67-129: a passive line skips items_only entries, as the bridge does: Entry.on_tree)
+        translated = translate(line["line"], tree=str(line.get("source") or "").startswith("passive:"))
         if entry := model_entry(line["line"]):
             # builder/search/models.py: its effect is in the result's assumptions
             model = model_name(entry.raw["model"])

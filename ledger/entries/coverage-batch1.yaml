@@ -336,7 +336,7 @@
   title: Bastion of Light, Raise Shield inflicts Parried (50% more Attack damage taken, 2 s)
   kind: model
   model: raised
-  match: '^Raise Shield inflicts Parried for (\d+) seconds on Hit$'
+  match: '^Raise Shield inflicts Parried(?: for (\d+) seconds)? on Hit$'  # (GAP2) 1.0 drops 'for 2 seconds'
   confidence: theory
   notes: >-
     COV29: now read by MECHC25's models.raised_parried (the raised-shield tap plan, models.raised_plan): each tap leaves

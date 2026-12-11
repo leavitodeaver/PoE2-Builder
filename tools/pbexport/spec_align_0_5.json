@@ -1,0 +1,1894 @@
+{
+ "achievementitems": {
+  "Id": "Id",
+  "Name": "Name",
+  "CompletionsRequired": "CompletionsRequired",
+  "AchievementsKey": "AchievementsKey"
+ },
+ "actiontypes": {
+  "Name": "Id"
+ },
+ "activeskillrequirements": {
+  "Id": "GrantedEffect",
+  "BuffDefinition": "BuffDefinition",
+  "StatRequrement": "Stat"
+ },
+ "activeskills": {
+  "Id": "Id",
+  "DisplayName": "DisplayedName",
+  "Description": "Description",
+  "ActionType": "ActionType",
+  "Icon": "Icon_DDSFile",
+  "TargetTypes": "ActiveSkillTargetTypes",
+  "SkillTypes": "ActiveSkillTypes",
+  "WebsiteDescription": "WebsiteDescription",
+  "WebsiteImage": "WebsiteImage",
+  "HideOnWebsite": "HideOnWebsite",
+  "GrantedEffect": "GrantedEffect",
+  "SkillTotem": "SkillTotemId",
+  "ManuallyCast": "IsManuallyCasted",
+  "SkillSpecificStat": "Input_Stats",
+  "GenericStat": "Output_Stats",
+  "MinionSkillTypes": "MinionActiveSkillTypes",
+  "isGem": "IsGem",
+  "SecondarySkillSpecificStat": "SecondarySkillSpecificStats",
+  "SkillMine": "SkillMine",
+  "TargetingBehaviours": "AlternateSkillTargetingBehaviour",
+  "TotemAI": "AIFile",
+  "StatContextFlags": "StatContextFlags",
+  "ShapeShiftForm": "ShapeShiftForm",
+  "Video": "VideoClip",
+  "Audio": "CharacterAudioEvent",
+  "CompanionAIScript": "AiScript",
+  "SecondaryAudio": "AudioEvent",
+  "ShortDescription": "ShortDescription",
+  "StatDescriptionType": "StatDescriptionType",
+  "StatDescription": "StatDescription",
+  "WeaponRestrictions": "WeaponRequirements"
+ },
+ "activeskilltype": {
+  "Id": "Id",
+  "FlagStat": "FlagStat"
+ },
+ "activeskillweaponrequirement": {
+  "Name": "Id",
+  "WeaponClass": "WieldableClasses",
+  "String": "String",
+  "Stat": "Stat"
+ },
+ "addbufftotargetvarieties": {
+  "BuffDefinitions": "BuffDefinitions",
+  "StatsKeys": "Stats1Keys",
+  "Stat1Values": "Stat1Values",
+  "Stat2Values": "Stat2Values",
+  "Stat": "Stats2Keys"
+ },
+ "advancedcraftingbenchcustomtags": {
+  "Id": "Id",
+  "Name": "Tag"
+ },
+ "advancedcraftingbenchtabfiltertypes": {
+  "Id": "Id",
+  "Name": "Name",
+  "Icon": "Icon",
+  "Tags": "Tags"
+ },
+ "aegisvariations": {
+  "Id": "Id",
+  "MitigatesPhysicalDmg": "DefendsAgainstPhysical",
+  "MitigatesFireDmg": "DefendsAgainstFire",
+  "MitigatesColdDmg": "DefendsAgainstCold",
+  "MitigatesLightningDmg": "DefendsAgainstLightning",
+  "MitigatesChaosDmg": "DefendsAgainstChaos",
+  "DefinitionBuff": "DefinitionBuff",
+  "DefinitionDepleted": "DefinitionDepleted",
+  "DefinitionValue": "DefinitionValue",
+  "Animation": "AnimatedEffect"
+ },
+ "alternatepassiveadditions": {
+  "Id": "Id",
+  "AlternateTreeVersionsKey": "AlternateTreeVersion",
+  "SpawnWeight": "SpawnWeight",
+  "StatsKeys": "Stats",
+  "Stat1": "Stat1",
+  "Stat2": "Stat2",
+  "Stat3": "Stat3",
+  "PassiveType": "PassiveType"
+ },
+ "alternatepassiveskills": {
+  "Id": "Id",
+  "AlternateTreeVersionsKey": "AlternateTreeVersion",
+  "Name": "Name",
+  "PassiveType": "PassiveType",
+  "StatsKeys": "Stats",
+  "Stat1": "Stat1",
+  "Stat2": "Stat2",
+  "Stat3": "Stat3",
+  "Stat4": "Stat4",
+  "Stat5": "Stat5",
+  "Stat6": "Stat6",
+  "SpawnWeight": "SpawnWeight",
+  "ConquerorIndex": "ConquerorIndex",
+  "Random": "Random",
+  "FlavourText": "FlavourText",
+  "DDSIcon": "DDSIcon",
+  "AchievementItemsKeys": "AchievementItems",
+  "ConquerorVersion": "ConquerorVersion",
+  "ConquerorSpawnWeight": "ConquerorSpawnWeight"
+ },
+ "alternatequalitytypes": {
+  "Id": "Id",
+  "Description": "Description",
+  "BaseItemType": "Item",
+  "ModEffectStat": "ModEffectStat",
+  "HASH16": "HASH16",
+  "ItemClass": "ItemClass"
+ },
+ "alternateskilltargetingbehaviours": {
+  "Id": "Id",
+  "ClientStrings": "ClientStrings"
+ },
+ "alternatetreeversions": {
+  "ConquerorType": "ConquerorType",
+  "SmallAttributeReplaced": "SmallAttributeReplaced",
+  "SmallNormalPassiveReplaced ": "SmallNormalPassiveReplaced",
+  "SmallAttributePassiveSkillAdditions": "SmallAttributePassiveSkillAdditions",
+  "NotableAdditions": "NotableAdditions",
+  "SmallNormalPassiveSkillAdditions": "SmallNormalPassiveSkillAdditions",
+  "NotableReplacementSpawnWeight ": "NotableReplacementSpawnWeight"
+ },
+ "archnemesismods": {
+  "Id": "Mod",
+  "Name": "Name",
+  "Visual": "Visual",
+  "TextStyles": "TextStyles"
+ },
+ "armourtypes": {
+  "BaseItemType": "BaseItemType",
+  "Armour": "Armour",
+  "Evasion": "Evasion",
+  "EnergyShield": "EnergyShield",
+  "MovementPenalty": "IncreasedMovementSpeed",
+  "Ward": "Ward"
+ },
+ "ascendancy": {
+  "Id": "Id",
+  "Index": "ClassNo",
+  "Class": "Character",
+  "FlavourRect": "CoordinateRect",
+  "FlavourColour": "RGBFlavourTextColour",
+  "Name": "Name",
+  "Flavour": "FlavourText",
+  "Audio": "OGGFile",
+  "PassiveTreeImage": "PassiveTreeImage",
+  "distanceTree": "TreeRegionVector",
+  "TreeRegionAngle": "TreeRegionAngle",
+  "BackgroundImage": "BackgroundImage",
+  "isDisabled": "Disabled",
+  "Replace": "BaseAscendancy",
+  "UIArt": "UIArt",
+  "SelectSound": "SelectSound",
+  "ConfirmDownSound": "ConfirmDownSound",
+  "ConfirmUpSound": "ConfirmUpSound"
+ },
+ "ascendancypassiveskilloverrides": {
+  "Id": "AscendancyToOverrideFor",
+  "OriginalNode": "SkillToOverride",
+  "SwitchedNode": "Override"
+ },
+ "attackskilldamagescalingtype": {
+  "Id": "Id"
+ },
+ "attackskilldamagescalingvalues": {
+  "Id": "SkillType",
+  "Level": "GemLevel",
+  "Multiplier": "Scaling"
+ },
+ "attributerequirements": {
+  "BaseType": "BaseItemType",
+  "ReqStr": "ReqStr",
+  "ReqInt": "ReqInt",
+  "ReqDex": "ReqDex"
+ },
+ "ballisticbounceoverride": {
+  "Id": "Id"
+ },
+ "baseitemtypes": {
+  "Id": "Id",
+  "ItemClass": "ItemClass",
+  "Width": "Width",
+  "Height": "Height",
+  "Name": "Name",
+  "BaseType": "InheritsFrom",
+  "DropLevel": "DropLevel",
+  "FlavourTextKey": "FlavourText",
+  "ImplicitMods": "Implicit_Mods",
+  "SizeOnGround": "SizeOnGround",
+  "SoundEffect": "SoundEffect",
+  "Tags": "Tags",
+  "ModDomain": "ModDomain",
+  "ItemVisualIdentityKey": "ItemVisualIdentity",
+  "HASH32": "HASH32",
+  "VendorRecipeAchievement": "VendorRecipe_AchievementItems",
+  "Inflection": "Inflection",
+  "EquipAchievement": "Equip_AchievementItem",
+  "IsCorrupted": "IsCorrupted",
+  "IdentifyAchievement": "Identify_AchievementItems",
+  "IdentifyMagicAchievement": "IdentifyMagic_AchievementItems",
+  "FragmentBaseItemTypesKey": "FragmentBaseItemType",
+  "UncutGemSoundEffect": "UncutGemSoundEffect",
+  "Unmodifiable": "Unmodifiable",
+  "Achievement": "Achievement",
+  "ShopTag": "ShopTag"
+ },
+ "blightcraftingitems": {
+  "Oil": "BaseItemType",
+  "Tier": "Tier",
+  "Achievements": "Achievements",
+  "UseType": "UseType",
+  "NameShort": "NameShort",
+  "MapMod": "EnchantedMod"
+ },
+ "blightcraftingrecipes": {
+  "Id": "Id",
+  "BlightCraftingResultsKey": "BlightCraftingResult",
+  "Recipe": "BlightCraftingItems"
+ },
+ "blightcraftingresults": {
+  "Id": "Id",
+  "ModsKey": "Mod",
+  "PassiveSkillsKey": "PassiveSkill"
+ },
+ "buffdefinitions": {
+  "Id": "Id",
+  "Description": "Description",
+  "Invisible": "Invisible",
+  "Removable": "Removable",
+  "Name": "Name",
+  "Stats": "Stats",
+  "CancelOnDeath": "CancelOnDeath",
+  "MergeMode": "MergeMode",
+  "ShowCount": "ShowCount",
+  "MaxStat": "Maximum_Stat",
+  "CurrentStat": "Current_Stat",
+  "Visual": "BuffVisual",
+  "BuffCategory": "BuffCategory",
+  "Limit": "BuffLimit",
+  "Implementation": "Implementation",
+  "isRecovery": "IsRecovery",
+  "MinStat": "MinStat",
+  "UIStackMode": "UIStackMode",
+  "IsSkillBuff": "IsSkillBuff",
+  "MultiPartAchievement": "MultiPartAchievement",
+  "Stats2": "Stats2",
+  "GrantedFlags": "GrantedFlags",
+  "GrantedStats": "GrantedStats",
+  "ConditionStats": "ConditionStats",
+  "PreloadGroup": "PreloadGroup"
+ },
+ "bufftemplates": {
+  "Id": "Id",
+  "BuffDefinition": "BuffDefinition",
+  "StatValues": "Buff_StatValues",
+  "AuraRadius": "AuraRadius",
+  "Visual": "BuffVisual",
+  "Stats": "Stats"
+ },
+ "buffvisualorbs": {
+  "Id": "Id",
+  "OrbType": "BuffVisualOrbTypesKey",
+  "OrbArt": "BuffVisualOrbArtKeys",
+  "OrbArtPlayer": "Player_BuffVisualOrbArtKeys",
+  "OrbArt2": "BuffVisualOrbArtKeys2"
+ },
+ "buffvisualorbtypes": {
+  "Id": "Id",
+  "RadiusStat": "RadiusStat",
+  "HeightStat": "HeightStat"
+ },
+ "buffvisuals": {
+  "Id": "Id",
+  "Icon": "BuffDDSFile",
+  "EPKFiles1": "EPKFiles1",
+  "EPKFiles2": "EPKFiles2",
+  "PreloadGroups": "PreloadGroups",
+  "Name": "BuffName",
+  "MiscAnimated1": "MiscAnimated1",
+  "MiscAnimated2": "MiscAnimated2",
+  "Description": "BuffDescription",
+  "EPKFile": "EPKFile",
+  "HasExtraArt": "HasExtraArt",
+  "ExtraArt": "ExtraArt",
+  "EPKFiles": "EPKFiles",
+  "Orbs": "BuffVisualOrbs",
+  "MiscAnimated3": "MiscAnimated3",
+  "WeaponEffect": "WeaponEffect",
+  "FadeInVisual": "FadeInVisual",
+  "AudioEvent": "AudioEvent",
+  "FadeOutEffect": "FadeOutEffect"
+ },
+ "buffvisualsartvariations": {
+  "Buff": "Buff",
+  "Visuals": "Visuals"
+ },
+ "buffvisualsetentries": {
+  "Id": "Id",
+  "Visual": "BuffVisual"
+ },
+ "buildplannerinventories": {
+  "Inventory": "Inventory"
+ },
+ "charactermeleeskills": {
+  "MainHandItem": "MainHand",
+  "OffHandItem": "OffHand",
+  "SkillGem": "SkillGems"
+ },
+ "characters": {
+  "Id": "Id",
+  "Name": "Name",
+  "AnimatedObject": "AOFile",
+  "ActorFile": "ACTFile",
+  "BaseMaxLife": "BaseMaxLife",
+  "BaseMaxMana": "BaseMaxMana",
+  "WeaponSpeed": "WeaponSpeed",
+  "MinDamage": "MinDamage",
+  "MaxDamage": "MaxDamage",
+  "MaxAttackDistance": "MaxAttackDistance",
+  "Icon": "Icon",
+  "IntegerId": "IntegerId",
+  "BaseStrength": "BaseStrength",
+  "BaseDexterity": "BaseDexterity",
+  "BaseIntelligence": "BaseIntelligence",
+  "StartingSkill": "StartingSkill",
+  "Description": "Description",
+  "StartSkillGem": "StartSkillGem",
+  "CharacterSize": "CharacterSize",
+  "IntroSoundFile": "IntroSoundFile",
+  "StartWeapons": "StartWeapons",
+  "Gender": "Gender",
+  "TraitDescription": "TraitDescription",
+  "LevelUpEffect": "LevelUpEffect",
+  "PassiveTreeImage": "PassiveTreeImage",
+  "AttrsAsId": "AttrsAsId",
+  "LoginScreen": "LoginScreen",
+  "PlayerCritter": "PlayerCritter",
+  "PlayerEffect": "PlayerEffect",
+  "AfterImage": "AfterImage",
+  "Mirage": "Mirage",
+  "CloneImmobile": "CloneImmobile",
+  "ReplicateClone": "ReplicateClone",
+  "LightningClone": "LightningClone",
+  "SkillTreeBackground": "SkillTreeBackground",
+  "Clone": "Clone",
+  "MirageWarrior": "MirageWarrior",
+  "DoubleTwo": "DoubleTwo",
+  "DarkExile": "DarkExile",
+  "Attr": "Attr",
+  "AttrLowercase": "AttrLowercase",
+  "Script": "Script",
+  "GhostArmMtx": "GhostArmMtx",
+  "BaseClass": "StartingWeapon",
+  "StartingPassive": "StartingPassive",
+  "CreationIcons": "CreationIcons",
+  "GemCuttingIcon": "GemCuttingIcon",
+  "Portrait": "Portrait"
+ },
+ "charactershapeshiftbasicskills": {
+  "Id": "ShapeShiftForm",
+  "SkillGem": "Skill"
+ },
+ "classpassiveskilloverrides": {
+  "Character": "CharacterToOverrideFor",
+  "OriginalNode": "SkillToOverride",
+  "SwitchedNode": "Override"
+ },
+ "clientstrings": {
+  "Id": "Id",
+  "Text": "Text",
+  "XBoxText": "XBoxText",
+  "XBoxText2": "XBoxText2",
+  "HASH32": "HASH32",
+  "PlaystationText": "PlaystationText"
+ },
+ "clientstrings2": {
+  "Id": "Id",
+  "Text": "Text",
+  "XBoxText": "XBoxText",
+  "XBoxText2": "XBoxText2",
+  "HASH32": "HASH32",
+  "PlaystationText": "PlaystationText"
+ },
+ "commands": {
+  "Id": "Id",
+  "Command": "Command",
+  "EnglishCommand": "EnglishCommand",
+  "Description": "Description"
+ },
+ "componentcharges": {
+  "BaseItemType": "BaseItemTypesKey",
+  "Max": "MaxCharges",
+  "PerUse": "PerCharge",
+  "MaxCharges2": "MaxCharges2",
+  "PerCharge2": "PerCharge2"
+ },
+ "costtypes": {
+  "Resource": "Id",
+  "Stat": "Stat",
+  "ResourceString": "FormatText",
+  "Divisor": "Divisor",
+  "PerMinute": "PerMinute"
+ },
+ "craftablemodtypes": {
+  "Id": "ModType",
+  "HASH16": "HASH16"
+ },
+ "craftingbenchoptions": {
+  "HideoutNPC": "Id",
+  "CostValue": "SortCategory",
+  "ItemClasses": "CraftingCategory",
+  "SortCategory": "SortCategory"
+ },
+ "craftingbenchsortcategories": {
+  "Id": "Id",
+  "Name": "Name",
+  "IsVisible": "IsVisible"
+ },
+ "craftingitemclasscategories": {
+  "Id": "Id",
+  "ItemClasses": "ItemClasses",
+  "Text": "Text"
+ },
+ "damagecalculationtypes": {
+  "Id": "Id",
+  "PhysStats": "PhysicalDamageStats",
+  "FireStats": "FireDamageStats",
+  "LightningStats": "LightningDamageStats",
+  "ColdStats": "ColdDamageStats",
+  "ChaosStats": "ChaosDamageStats",
+  "CritChance": "CritChanceStat",
+  "CritDamage": "CritBonusStat",
+  "AlwaysCritFlag": "AlwaysCritStat",
+  "NeverCritFlag": "CannotCritStat",
+  "SuppressChance": "StunThresholdStat",
+  "LuckySuppressFlag": "StunDurationStat",
+  "SuppressEffect": "CannotBlockStat",
+  "StunThreshold": "KnockbackStat",
+  "IncStunDuration": "KnockbackOnCritStat",
+  "MoreStunDuration": "KnockbackChanceStat",
+  "CannotBlockFlag": "Text",
+  "SkillCannotBeBlocked": "StatContextFlags",
+  "Type": "Type",
+  "IsAttack": "IsFakeHitForAilments",
+  "IncBlock": "PhysicalStunMultiplierStat",
+  "IncProjectileBlock": "FakeHitForAilments",
+  "BlockLuckyFlag": "DoubleCritChanceStat",
+  "IncEnemyReducedBlock": "BaseCritChanceStat",
+  "DeflectChance": "PhysicalFreezeMultiplierStat",
+  "DeflectPercent": "FireStunMultiplierStat",
+  "DeflectLuckyFlag": "ColdStunMultiplierStat",
+  "GlobalKnockbackFlag": "LightningStunMultiplierStat",
+  "KnockbackOnCritlFlag": "ChaosStunMultiplierStat",
+  "OffhandKnocbackChance": "FireFreezeMultiplierStat",
+  "VirtualStatFlag": "LightningFreezeMultiplierStat",
+  "StunMultiplier": "PhysicalPinMultiplierStat",
+  "OffHandStunMultiplier": "FirePinMultiplierStat",
+  "FakeHitType": "ColdPinMultiplierStat",
+  "EffectiveDoubleCritChance": "LightningPinMultiplierStat",
+  "InevitableCrit": "EventualCritStat"
+ },
+ "damageeffectvariations": {
+  "Id": "Id",
+  "MiscAnimated": "MiscAnimated",
+  "EffectFile": "Particles",
+  "MiscEffect": "EffectPack"
+ },
+ "defaultmonsterstats": {
+  "Level": "DisplayLevel",
+  "Damage": "Damage",
+  "Evasion": "Evasion",
+  "Accuracy": "Accuracy",
+  "MonsterLife": "MonsterLife",
+  "XP": "Experience",
+  "MinionLife": "AllyLife",
+  "Armour": "Armour",
+  "ResistancePart": "Difficulty",
+  "MinionDamage": "MinionDamage",
+  "EvasiveEvasion": "EvasiveEvasion",
+  "AilmentThreshold": "AilmentThreshold",
+  "PoiseThreshold": "PoiseThreshold",
+  "AltLife2": "AltLife2",
+  "LeechResistance": "LeechResistance",
+  "MoreElementalDamage": "MoreElementalDamage",
+  "MoreChaosDamage": "MoreChaosDamage",
+  "RareUniqueLeechResistance": "RareUniqueLeechResistance",
+  "UniqueMonsterDamageTakenFromMinions": "UniqueMonsterDamageTakenFromMinions",
+  "MoreDamageAgainstNonUnique": "MoreDamageAgainstNonUnique"
+ },
+ "effectivenesscostconstants": {
+  "Id": "Id",
+  "Value": "Multiplier"
+ },
+ "endgamecorruptionmods": {
+  "Id": "CorruptionMod",
+  "ModWeight": "SpawnWeight"
+ },
+ "endgamemapbiomes": {
+  "Id": "Id",
+  "Name": "Name",
+  "WorldArea": "WorldArea",
+  "BossWorldArea": "BossWorldArea",
+  "AreaTag": "AreaTag",
+  "MonsterTag": "MonsterTag",
+  "GroundTypeCorrupted1": "Stat",
+  "GroundTypeCorrupted2": "GroundType"
+ },
+ "endgamemapcontent": {
+  "Id": "Id",
+  "SpawnChance": "Stats",
+  "StatValues": "StatValues",
+  "Description": "Description",
+  "Name": "Name",
+  "InherentStat": "MapObjective",
+  "VisualIdentity": "VisualIdentity"
+ },
+ "endgamemapcontentset": {
+  "Id": "Id",
+  "EndGameMapContentKey": "Content"
+ },
+ "endgamemappins": {
+  "Id": "Id",
+  "UnavailablePin": "UnavailablePin",
+  "AvailablePin": "AvailablePin",
+  "ActivePin": "ActivePin",
+  "FailedPin": "FailedPin",
+  "CompletePin": "CompletePin",
+  "HighlightEPK": "HighlightEPK",
+  "RevealAnimation": "RevealAnimation",
+  "RitualHighlightEPK": "RitualHighlightEPK",
+  "RitualSelectedEPK": "RitualSelectedEPK",
+  "DeliriumHighlightEPK": "DeliriumHighlightEPK",
+  "AudioAnimation": "AudioAnimation"
+ },
+ "endgamemaps": {
+  "Id": "WorldArea",
+  "NativePacks": "MonsterPacks",
+  "FlavourText": "FlavourText",
+  "MapPin": "MapPin",
+  "Decorations": "Decorations",
+  "ContentSetKey": "MapContentSet",
+  "CorruptedMapPin": "CorruptedPin",
+  "CompletedMapPin": "MapPinCompleted",
+  "ObjectiveDescription": "ObjectiveDescription",
+  "SpecialMapText": "SpecialMapText",
+  "SpecialMapFlavourText": "SpecialMapFlavourText",
+  "SpecialMapHelpText": "SpecialMapHelpText",
+  "MapContent": "MapContent"
+ },
+ "essencemods": {
+  "Essence": "Essence",
+  "TargetItemCategory": "TargetItemCategory",
+  "Mod1": "Mod",
+  "Mod2": "DisplayMod",
+  "Text": "Text",
+  "OutcomeMods": "OutcomeMods",
+  "OutcomeModWeights": "OutcomeModWeights"
+ },
+ "essences": {
+  "BaseItemType": "BaseItemType",
+  "HASH32": "HASH32",
+  "DropLevel": "TankModValues",
+  "MonsterMod1": "MonsterTankMods",
+  "MonsterMod2": "MonsterMod",
+  "IsPerfect": "Perfect",
+  "GreaterVariant": "UpgradeResult",
+  "EssenceTier": "Tier",
+  "MapMod": "MapStat",
+  "ReplacementType": "ReplacementType"
+ },
+ "essencetargetitemcategories": {
+  "Id": "Id",
+  "ItemClasses": "ItemClasses",
+  "Text": "Text"
+ },
+ "essencetype": {
+  "Name": "Id",
+  "TypeTier": "EssenceType",
+  "CorruptOnly": "IsCorruptedEssence",
+  "WordsKey": "WordsKey"
+ },
+ "expedition2verisiumcrafts": {
+  "OriginalBaseType": "OriginalBaseType",
+  "UniqueName": "UniqueName",
+  "NewBaseType": "NewBaseType",
+  "CraftingItem": "CraftingItem",
+  "CraftingItemCount": "CraftingItemCount"
+ },
+ "flasks": {
+  "BaseItemType": "BaseItemType",
+  "Name": "Name",
+  "Type": "Type",
+  "LifePerUse": "LifePerUse",
+  "ManaPerUse": "ManaPerUse",
+  "RecoveryTime": "RecoveryTime",
+  "RecoveryTime2": "RecoveryTime2",
+  "Buff": "BuffDefinition",
+  "UtilityBuffs": "UtilityBuff"
+ },
+ "flatphysicaldamagevalues": {
+  "Id": "ScalingType",
+  "Level": "GemLevel",
+  "MinPhys": "MinPhys",
+  "MaxPhys": "MaxPhys"
+ },
+ "flavourtext": {
+  "Id": "Id",
+  "HASH16": "HASH16",
+  "Text": "Text"
+ },
+ "gameconstants": {
+  "Id": "Id",
+  "Value": "Value",
+  "Divisor": "Divisor"
+ },
+ "gemeffects": {
+  "Id": "Id",
+  "Name": "Name",
+  "GrantedEffect": "GrantedEffect",
+  "Description": "SupportText",
+  "SecondarySupportName": "SupportName",
+  "Tags": "GemTags",
+  "HungryLoopMod": "Consumed_Mod",
+  "ItemColor": "ItemColor",
+  "AdditionalGrantedEffects": "AdditionalGrantedEffects"
+ },
+ "gemtags": {
+  "Id": "Id",
+  "Name": "Name",
+  "LocalLevelStat": "LocalLevelStat",
+  "LocalQualityStat": "LocalQualityStat",
+  "GlobalSpellLevelStat": "GlobalSpellLevelStat"
+ },
+ "genericbuffauras": {
+  "Id": "Id"
+ },
+ "goldinherentskillpricesperlevel": {
+  "Skill": "Skill",
+  "Level": "Level",
+  "Price": "Price"
+ },
+ "goldmodprices": {
+  "Id": "Mod",
+  "Value": "Value",
+  "Weight?": "BasePricePercent",
+  "CraftableModTypes": "CraftableType",
+  "CraftingTags": "CraftingTags"
+ },
+ "goldrespecprices": {
+  "Level": "Level",
+  "Cost": "Cost"
+ },
+ "grantedeffectlabels": {
+  "Id": "Id",
+  "Label": "Text"
+ },
+ "grantedeffectqualitystats": {
+  "GrantedEffect": "GrantedEffect",
+  "GrantedStats": "Stats",
+  "StatValues": "StatsValuesPermille",
+  "AddTypes": "AddTypes",
+  "AddMinionTypes": "AddMinionTypes",
+  "StatSetIndex": "ApplyToStatSets",
+  "AltStats": "AltStats",
+  "AltStatValues": "AltStatValuesPermille",
+  "AltStatSetIndex": "AltApplyToStatSets"
+ },
+ "grantedeffects": {
+  "Id": "Id",
+  "IsSupport": "IsSupport",
+  "SupportTypes": "AllowedActiveSkillTypes",
+  "SupportGemLetter": "SupportGemLetter",
+  "AddTypes": "AddedActiveSkillTypes",
+  "ExcludeTypes": "ExcludedActiveSkillTypes",
+  "SupportGemsOnly": "SupportsGemsOnly",
+  "Hash32": "HASH32",
+  "CannotBeSupported": "CannotBeSupported",
+  "LifeLeech?": "LifeLeech",
+  "CastTime": "CastTime",
+  "ActiveSkill": "ActiveSkill",
+  "IgnoreMinionTypes": "IgnoreMinionTypes",
+  "CooldownNotRecoverDuringActive": "CooldownNotRecoverDuringActive",
+  "AddMinionTypes": "AddedMinionActiveSkillTypes",
+  "Animation": "Animation",
+  "MultiPartAchievement": "MultiPartAchievement",
+  "RegularVariant": "RegularVariant",
+  "SkillId": "SkillID",
+  "GrantedEffectStatSets": "StatSet",
+  "AdditionalStatSets": "AdditionalStatSets",
+  "Audio": "Audio",
+  "CostType": "CostTypes",
+  "WeaponRestrictions": "SupportWeaponRestrictions",
+  "MinionType": "MinionType"
+ },
+ "grantedeffectsperlevel": {
+  "GrantedEffect": "GrantedEffect",
+  "Level": "Level",
+  "CostMultiplier": "CostMultiplier",
+  "StoredUses": "StoredUses",
+  "Cooldown": "Cooldown",
+  "CooldownBypassType": "CooldownBypassType",
+  "VaalSouls": "VaalSouls",
+  "VaalStoredUses": "VaalStoredUses",
+  "CooldownGroup": "CooldownGroup",
+  "PvPDamageMultiplier": "PvPDamageMultiplier",
+  "SoulGainPreventionDuration": "SoulGainPreventionDuration",
+  "AttackSpeedMultiplier": "AttackSpeedMultiplier",
+  "AttackTime": "AttackTime",
+  "SpiritReservation": "Reservation",
+  "CostAmounts": "CostAmounts",
+  "ActorLevel": "ActorLevel",
+  "ReservationMultiplier": "EffectOnPlayer"
+ },
+ "grantedeffectstatsets": {
+  "Id": "Id",
+  "LabelType": "Label",
+  "ImplicitStats": "ImplicitStats",
+  "ConstantStats": "ConstantStats",
+  "ConstantStatsValues": "ConstantStatsValues",
+  "BaseEffectiveness": "BaseEffectiveness",
+  "IncrementalEffectiveness": "IncrementalEffectiveness",
+  "DamageIncrementalEffectiveness": "DamageIncrementalEffectiveness",
+  "RemoveStats": "IgnoredStats"
+ },
+ "grantedeffectstatsetsperlevel": {
+  "GrantedEffectStatSets": "StatSet",
+  "GemLevel": "GemLevel",
+  "AttackCritChance": "SpellCritChance",
+  "OffhandCritChance": "AttackCritChance",
+  "BaseResolvedValues": "BaseResolvedValues",
+  "AdditionalStatsValues": "AdditionalStatsValues",
+  "GrantedEffect": "GrantedEffects",
+  "AdditionalBooleanStats": "AdditionalFlags",
+  "FloatStats": "FloatStats",
+  "InterpolationBases": "InterpolationBases",
+  "AdditionalStats": "AdditionalStats",
+  "StatInterpolations": "StatInterpolations",
+  "FloatStatsValues": "FloatStatsValues",
+  "ActorLevel": "ActorLevel",
+  "BaseMultiplier": "BaseMultiplier"
+ },
+ "grantedskillsocketnumbers": {
+  "PlayerLevel": "Level",
+  "NumSupportSockets": "Sockets"
+ },
+ "hideoutnpcs": {
+  "NPC": "Hideout_NPC",
+  "HideoutDoodad": "HideoutDoodad",
+  "QuestFlag": "QuestFlag",
+  "Quest": "Quest",
+  "Ruleset": "Ruleset",
+  "HideoutDoodads": "HideoutDoodads"
+ },
+ "hideoutresistpenalties": {
+  "Name": "Id",
+  "Value": "Penalty"
+ },
+ "influencetags": {
+  "ItemClass": "ItemClass",
+  "InfluenceType": "Influence",
+  "tags": "Tag"
+ },
+ "interpolatebuffeffect": {
+  "BuffDefinition": "BuffDefinition",
+  "Divisor": "Duration"
+ },
+ "inventories": {
+  "Id": "Id",
+  "InventoryIdKey": "InventoryIdKey",
+  "InventoryTypeKey": "InventoryTypeKey",
+  "EffectPack": "EffectPack"
+ },
+ "itemclasscategories": {
+  "Id": "Id",
+  "Name": "Text"
+ },
+ "itemclasses": {
+  "Id": "Id",
+  "Name": "Name",
+  "ItemClassCategory": "ItemClassCategory",
+  "RemovedIfLeavesArea": "RemovedIfLeavesArea",
+  "Achievements": "IdentifyAchievements",
+  "AllocateToMapOwner": "AllocateToMapOwner",
+  "AlwaysAllocate": "AlwaysAllocate",
+  "CanHaveVeiledMods": "CanHaveVeiledMods",
+  "PickedUpQuest": "PickedUpQuest",
+  "AlwaysShow": "AlwaysShow",
+  "CanBeCorrupted": "CanBeCorrupted",
+  "CanHaveIncubators": "CanHaveIncubators",
+  "CanHaveInfluence": "CanHaveInfluence",
+  "CanBeDoubleCorrupted": "CanBeDoubleCorrupted",
+  "CanHaveAspects": "CanHaveAspects",
+  "ItemStance": "ItemStance",
+  "CanScourge": "CanScourge",
+  "CanUpgradeRarity": "CanUpgradeRarity",
+  "CanBeFractured": "Unmodfiable"
+ },
+ "itemexperienceperlevel": {
+  "ItemExperienceType": "ItemExperienceType",
+  "Level": "ItemCurrentLevel",
+  "Experience": "Experience",
+  "PlayerLevel": "Level"
+ },
+ "itemexperiencetypes": {
+  "Id": "Id"
+ },
+ "iteminherentskills": {
+  "BaseItemType": "BaseItemType",
+  "Skill": "SkillsGranted",
+  "NoReservation": "IsWeapon"
+ },
+ "itemspirit": {
+  "BaseItemType": "BaseItemType",
+  "Value": "SpiritGranted"
+ },
+ "keywordpopups": {
+  "Id": "Id",
+  "Name": "Term",
+  "Description": "Definition",
+  "ItemReference": "ItemReference",
+  "ModReference": "ModReference"
+ },
+ "leaguenames": {
+  "Id": "Id",
+  "Name1": "Name1",
+  "Name2": "Name2"
+ },
+ "liquidemotionoutcomes": {
+  "BaseItemType": "BaseItemType",
+  "RadiusJewel": "RadiusJewel",
+  "RubyPrefix": "RubyPrefix",
+  "RubySuffix": "RubySuffix",
+  "EmeraldPrefix": "EmeraldPrefix",
+  "EmeraldSuffix": "EmeraldSuffix",
+  "SapphirePrefix": "SapphirePrefix",
+  "SapphireSuffix": "SapphireSuffix",
+  "DiamondPrefix": "DiamondPrefix",
+  "DiamondSuffix": "DiamondSuffix",
+  "HASH32": "HASH32"
+ },
+ "mavenjewelradiuskeystones": {
+  "Keystone_Key": "Keystone"
+ },
+ "miniongemlevelscaling": {
+  "GemLevel": "GemLevel",
+  "MinionLevel": "MinionLevel"
+ },
+ "minionstats": {
+  "MinionStat": "MinionStat",
+  "PlayerStat": "PlayerStat",
+  "MinionType": "MinionType",
+  "MinionType2": "MinionType2",
+  "CompanionStat": "CompanionStat"
+ },
+ "miniontype": {
+  "Id": "Id",
+  "LimitStat": "LimitStat",
+  "ActiveCountStat": "ActiveCountStat",
+  "Invulnerable": "Invulnerable"
+ },
+ "miscanimated": {
+  "Id": "Id",
+  "AOFile": "AOFile",
+  "PreloadGroup": "PreloadGroupsKeys",
+  "HASH32": "HASH32"
+ },
+ "miscanimatedartvariations": {
+  "Id": "Id",
+  "MiscAnimated": "Animation",
+  "Variant": "Variant",
+  "Stat": "Stats"
+ },
+ "miscbeams": {
+  "Id": "Id",
+  "MiscAnimated": "MiscAnimated",
+  "PreloadGroup": "PreloadGroupsKeys"
+ },
+ "miscbeamsartvariations": {
+  "Id": "Id",
+  "MiscBeams": "Beam",
+  "Stat": "Stat"
+ },
+ "misceffectpacks": {
+  "Id": "Id",
+  "EPKFile": "EPKFile",
+  "PreloadGroups": "PreloadGroups",
+  "PlayerOnly_EPKFile": "PlayerOnly_EPKFile"
+ },
+ "misceffectpacksartvariations": {
+  "Id": "Id",
+  "MiscEffectPacks": "EffectPack"
+ },
+ "miscobjects": {
+  "Id": "Id",
+  "EffectVirtualPath": "EffectVirtualPath",
+  "PreloadGroups": "PreloadGroupsKeys"
+ },
+ "miscobjectsartvariations": {
+  "Id": "Id",
+  "Object": "MiscObject",
+  "Stat": "Stat"
+ },
+ "miscparticles": {
+  "Id": "Id",
+  "PETFile": "PETFile"
+ },
+ "miscparticlesartvariations": {
+  "Id": "Id",
+  "MiscParticles": "Particle"
+ },
+ "miscprojectilemod": {
+  "Id": "Id",
+  "AOFile": "AOFile",
+  "EffectPack": "EffectPack"
+ },
+ "miscprojectilemodartvariations": {
+  "Id": "Id",
+  "MiscProjectileMod": "ProjectileMod"
+ },
+ "modeffectstats": {
+  "Stats": "Stat",
+  "Tags": "Tags",
+  "MaxStacks": "Multiplier"
+ },
+ "modequivalencies": {
+  "Id": "Id",
+  "ModsKey0": "ModsKey0",
+  "ModsKey1": "ModsKey1",
+  "ModsKey2": "ModsKey2"
+ },
+ "modfamily": {
+  "Id": "Id"
+ },
+ "modgrantedskills": {
+  "Mod": "Mod",
+  "SkillGem": "Skill"
+ },
+ "mods": {
+  "Id": "Id",
+  "Hash": "HASH16",
+  "Type": "ModType",
+  "Level": "Level",
+  "Stat1": "Stat1",
+  "Stat2": "Stat2",
+  "Stat3": "Stat3",
+  "Stat4": "Stat4",
+  "Domain": "Domain",
+  "Name": "Name",
+  "GenerationType": "GenerationType",
+  "Family": "Families",
+  "Stat1Value": "Stat1Value",
+  "Stat2Value": "Stat2Value",
+  "Stat3Value": "Stat3Value",
+  "Stat4Value": "Stat4Value",
+  "SpawnTags": "SpawnWeight_Tags",
+  "Tags": "Tags",
+  "GrantedEffect": "GrantedEffectsPerLevel",
+  "AuraFlags": "AuraFlags",
+  "Daemon": "MonsterMetadata",
+  "MonsterKillAchievements": "MonsterKillAchievements",
+  "ArchnemesisType": "ChestModType",
+  "Stat5Value": "Stat5Value",
+  "Stat5": "Stat5",
+  "FullClear": "FullAreaClear_AchievementItems",
+  "AchievementItemsKey": "AchievementItems",
+  "GenerationWeightTags": "GenerationWeight_Tags",
+  "GenerationWeightValues": "GenerationWeight_Values",
+  "ModifyMapsAchievements": "ModifyMapsAchievements",
+  "Stat6Value": "Stat6Value",
+  "Stat6": "Stat6",
+  "MaxLevel": "MaxLevel",
+  "CraftingClassRestrictions": "CraftingItemClassRestrictions",
+  "MonsterOnDeath": "MonsterOnDeath",
+  "HeistAchievements": "HeistAchievements",
+  "Heist_StatsKey0": "Stat7",
+  "Heist_StatsKey1": "Stat8",
+  "InfluenceTypes": "InfluenceType",
+  "ImplicitTags": "ImplicitTags",
+  "BuffTemplate": "BuffTemplate",
+  "ArchnemesisMinionMod": "ArchnemesisMinionMod",
+  "HASH32": "HASH32",
+  "BuffTemplate2": "BuffTemplate2",
+  "NodeType": "RadiusJewelType",
+  "IsUnscalable": "IsEssenceOnlyModifier",
+  "SpawnLevel_Override": "SpawnLevel_Override",
+  "SpawnWeight": "SpawnWeight_Values"
+ },
+ "modsellpricetypes": {
+  "Id": "Id"
+ },
+ "modtype": {
+  "Id": "Name",
+  "Stats": "Stat"
+ },
+ "monsterbonuses": {
+  "Id": "Id",
+  "Mods": "BonusMods",
+  "BuffDefinition": "BuffDefinition",
+  "BuffValues": "BuffStatValues",
+  "Stats": "StatsKeys",
+  "StatValues": "StatValues"
+ },
+ "monstercategories": {
+  "Tag": "Tag",
+  "Type": "Name",
+  "HudImage": "Icon"
+ },
+ "monsterconditions": {
+  "Id": "Id",
+  "Rarity": "Rarity",
+  "Stat": "Stat",
+  "NotRarity": "NotRarity",
+  "NotStat": "NotStat",
+  "MapBoss": "MapBoss",
+  "NotMapBoss": "NotMapBoss",
+  "Tags": "Tags",
+  "NotTags": "NotTags",
+  "MinimumLevel": "MinimumLevel",
+  "MaximumLevel": "MaximumLevel",
+  "HASH32": "HASH32",
+  "BuffDefinition": "BuffDefinition"
+ },
+ "monstermapbossdifficulty": {
+  "AreaLevel": "MapLevel",
+  "BossLifePercentIncrease": "BossLifePercentIncrease",
+  "BossDamagePercentIncrease": "BossDamagePercentIncrease",
+  "Stat1": "Stat1",
+  "Stat2": "Stat2",
+  "Stat3": "Stat3",
+  "BossIncItemQuantity": "BossIncItemQuantity",
+  "Stat4": "Stat4",
+  "BossIncItemRarity": "BossIncItemRarity",
+  "Stat5": "Stat5",
+  "BossAilmentPercentDecrease": "BossAilmentPercentDecrease"
+ },
+ "monstermapdifficulty": {
+  "AreaLevel": "MapLevel",
+  "LifePercentIncrease": "LifePercentIncrease",
+  "DamagePercentIncrease": "DamagePercentIncrease",
+  "Stat1": "Stat1",
+  "Stat2": "Stat2",
+  "Stat3": "Stat3",
+  "Stat3Value": "Stat3Value",
+  "Stat4": "Stat4",
+  "Stat4Value": "Stat4Value"
+ },
+ "monstermortar": {
+  "Id": "Id",
+  "Projectile": "Projectile",
+  "Animation": "ImpactAnimation",
+  "BounceAnimation": "BounceAnimation",
+  "Animation2": "ImpactAnimation2"
+ },
+ "monsterpackentries": {
+  "Id": "Id",
+  "MonsterPacksKey": "MonsterPacksKey",
+  "Flag": "Flag",
+  "Weight": "Weight",
+  "MonsterVarietiesKey": "MonsterVarietiesKey"
+ },
+ "monsterpacks": {
+  "Id": "Id",
+  "WorldAreas": "WorldAreas",
+  "MinCount": "MinCount",
+  "MaxCount": "MaxCount",
+  "BossMonsterChance": "BossMonsterSpawnChance",
+  "BossCount": "BossCount",
+  "BossMonsters": "BossMonsters",
+  "Grounds": "Grounds",
+  "Tags": "Tags",
+  "MinLevel": "MinLevel",
+  "MaxLevel": "MaxLevel",
+  "WorldAreas2": "WorldAreas2",
+  "Formation": "PackFormation",
+  "AdditionalMonsters": "AdditionalMonsters",
+  "AdditionalCounts": "AdditionalCounts"
+ },
+ "monsterprojectileattack": {
+  "Id": "Id",
+  "Projectile": "Projectile"
+ },
+ "monsterprojectilespell": {
+  "Id": "Id",
+  "Projectile": "Projectile",
+  "Animation": "Animation"
+ },
+ "monsterresistances": {
+  "Id": "Id",
+  "NormalFire": "Fire1",
+  "MagicFire": "Fire2",
+  "RareFire": "Fire3",
+  "UniqueFire": "Fire4",
+  "UniqueFireLevel": "Fire5",
+  "NormalCold": "Cold1",
+  "MagicCold": "Cold2",
+  "RareCold": "Cold3",
+  "UniqueCold": "Cold4",
+  "UniqueColdLevel": "Cold5",
+  "NormalLightning": "Lightning1",
+  "MagicLightning": "Lightning2",
+  "RareLightning": "Lightning3",
+  "UniqueLightning": "Lightning4",
+  "UniqueLightningLevel": "Lightning5",
+  "NormalChaos": "Chaos1",
+  "MagicChaos": "Chaos2",
+  "RareChaos": "Chaos3",
+  "UniqueChaos": "Chaos4",
+  "UniqueChaosLevel": "Chaos5"
+ },
+ "monstertypes": {
+  "Id": "Id",
+  "IsPlayerMinion": "IsSummoned",
+  "Armour": "Armour",
+  "Evasion": "Evasion",
+  "EnergyShield": "EnergyShieldFromLife",
+  "DamageSpread": "DamageSpread",
+  "Resistances": "MonsterResistances"
+ },
+ "monstervarieties": {
+  "Id": "Id",
+  "Type": "MonsterType",
+  "MovementSpeed": "MovementSpeed",
+  "ObjectSize": "ObjectSize",
+  "MinimumAttackRange": "MinimumAttackDistance",
+  "MaximumAttackRange": "MaximumAttackDistance",
+  "Actor": "ACTFiles",
+  "AnimatedObject": "AOFiles",
+  "ObjectType": "BaseMonsterTypeIndex",
+  "Mods": "Mods",
+  "ModelSizeMultiplier": "ModelSizeMultiplier",
+  "WeaponSoundType": "WeaponSoundType",
+  "Tags": "Tags",
+  "ExperienceMultiplier": "ExperienceMultiplier",
+  "MinAgroRange": "MinAgroRange",
+  "MaxAgroRange": "MaxAgroRange",
+  "SpotlightColour1": "SpotlightColour1",
+  "SpotlightColour2": "SpotlightColour2",
+  "SpotlightColour3": "SpotlightColour3",
+  "GrantedEffects": "GrantedEffects",
+  "AIScript": "AISFile",
+  "ModsKeys2": "Mods2",
+  "Stance": "Stance",
+  "BloodType": "BloodType",
+  "Name": "Name",
+  "DamageMultiplier": "DamageMultiplier",
+  "LifeMultiplier": "LifeMultiplier",
+  "AttackDuration": "AttackSpeed",
+  "MainHandItem": "Weapon1_ItemVisualIdentity",
+  "OffHandItem": "Weapon2_ItemVisualIdentity",
+  "BackItem": "Back_ItemVisualIdentity",
+  "MainHandItemClass": "MainHand_ItemClass",
+  "OffHandItemClass": "OffHand_ItemClass",
+  "HelmetItem": "Helmet_ItemVisualIdentity",
+  "KillSpecificMonsterCount": "KillSpecificMonsterCount_AchievementItems",
+  "SpecialMods": "Special_Mods",
+  "KillRare": "KillRare_AchievementItems",
+  "Hash": "HASH16",
+  "AchievementFlashback": "KillWhileOnslaughtIsActive_AchievementItem",
+  "MonsterSegments": "MonsterSegment",
+  "MonsterArmours": "MonsterArmour",
+  "AchievementTalisman": "KillWhileTalismanIsActive_AchievementItem",
+  "ModsPart1": "Part1_Mods",
+  "ModsPart2": "Part2_Mods",
+  "ModsEndgame": "Endgame_Mods",
+  "MultiPartAchievements": "MultiPartAchievements",
+  "SinkAnimation": "SinkAnimation_AOFile",
+  "SinkEffect": "SinkEffect",
+  "MonsterConditionalEffectPack": "MonsterConditionalEffectPack",
+  "InheritsFrom": "InheritsFrom",
+  "BossHealthBar": "BossHealthBar",
+  "TauntGrantedEffect": "TauntGrantedEffect",
+  "Questflag": "Questflag",
+  "PoiseThreshold": "PoiseThreshold",
+  "AttackCrit": "AttackCrit",
+  "MonsterCategory": "MonsterCategory",
+  "AggroAudio": "AggroAudio"
+ },
+ "monstervarietiesartvariations": {
+  "Id": "Id",
+  "Monster": "MonsterVarietiesKeys"
+ },
+ "multipartachievements": {
+  "Id": "Id",
+  "Achievement": "AchievementItemsKey",
+  "Threshold": "Threshold"
+ },
+ "npcs": {
+  "Id": "Id",
+  "Name": "Name",
+  "MetaData": "Metadata",
+  "QuestFlags": "QuestFlags",
+  "NPCMasterKey": "NPCMasterKey",
+  "ShortName": "ShortName",
+  "Act": "Act",
+  "NPCAudios1": "NPCAudios1",
+  "NPCAudios2": "NPCAudios2",
+  "HASH16": "HASH16",
+  "Portrait": "Portrait",
+  "DialogueStyle": "DialogueStyle",
+  "ShopSet": "ShopSet",
+  "Gender": "Gender",
+  "NPCType": "NPCType"
+ },
+ "ongoingbuffvariations": {
+  "ActiveSkill": "ActiveSkill",
+  "BuffDefinition": "BuffDefinition1",
+  "Stats1": "BuffDefinition1Stats",
+  "Stats2": "Stats2",
+  "BuffDefinition2": "BuffDefinition2",
+  "Stats3": "BuffDefinition2Stats"
+ },
+ "origin": {
+  "Id": "Id",
+  "Format": "Format"
+ },
+ "pantheonpanellayout": {
+  "Id": "Id",
+  "X": "X",
+  "Y": "Y",
+  "IsMajorGod": "IsMajorGod",
+  "CoverImage": "CoverImage",
+  "GodName2": "GodName2",
+  "SelectionFrame": "SelectionImage",
+  "Effect1StatsKey": "Effect1_Stats",
+  "Effect1Values": "Effect1_Values",
+  "Effect2StatsKey": "Effect2_Stats",
+  "GodName3": "GodName3",
+  "Effect3Values": "Effect3_Values",
+  "Effect3StatsKey": "Effect3_Stats",
+  "GodName4": "GodName4",
+  "Effect4StatsKey": "Effect4_Stats",
+  "Effect4Values": "Effect4_Values",
+  "GodName1": "GodName1",
+  "Effect2Values": "Effect2_Values",
+  "QuestFlags1": "QuestFlag1",
+  "QuestFlags2": "QuestFlag2",
+  "QuestFlags3": "QuestFlag3",
+  "QuestFlags4": "QuestFlag4"
+ },
+ "passivejewelart": {
+  "Item": "BaseItemTypesKey",
+  "JewelArt": "SocketedImage",
+  "JewelBlueArt": "SocketedImageLarge",
+  "SoundEffect": "SoundEffect"
+ },
+ "passivejewelnodemodifyingstats": {
+  "Stat": "JwelStat",
+  "ReplaceStat": "Stat"
+ },
+ "passivejewelradii": {
+  "Name": "ID",
+  "RingOuter": "RingOuterRadius",
+  "RingInner": "RingInnerRadius",
+  "Radius": "Radius"
+ },
+ "passivejewelradiiart": {
+  "Id": "Id",
+  "Cirlce1": "Circle1",
+  "Cirlce2": "Circle2",
+  "Glow": "Glow",
+  "Inverse1": "Inverse1",
+  "Inverse2": "Inverse2"
+ },
+ "passivejewelslots": {
+  "Passive": "Slot",
+  "ClusterSize": "ClusterJewelSize",
+  "ClusterIndex": "ClusterIndex",
+  "Parent": "ReplacesSlot",
+  "Proxy": "ProxySlot",
+  "StartIndices": "StartIndices",
+  "UIArtOverride": "SinisterJewelSocket"
+ },
+ "passivejeweluniqueart": {
+  "Id": "Id",
+  "WordsKey": "Name",
+  "JewelArt": "JewelArt",
+  "KeystoneArt": "KeystoneArt"
+ },
+ "passivekeystonelist": {
+  "Id": "Passive",
+  "Name": "DisplayText"
+ },
+ "passiveoverridelimits": {
+  "Id": "Id",
+  "Description": "Description"
+ },
+ "passiveskillmasteryeffects": {
+  "Id": "Id",
+  "Hash": "HASH16",
+  "Stats": "Stats",
+  "Stat1": "Stat1Value",
+  "Stat2": "Stat2Value",
+  "Stat3": "Stat3Value",
+  "AchievementItem": "AchievementItem"
+ },
+ "passiveskillmasterygroups": {
+  "Id": "Id",
+  "MasteryEffects": "MasteryEffects",
+  "SoundEffect": "SoundEffect",
+  "MasteryCount": "MasteryCountStat",
+  "MasteryArt": "Art"
+ },
+ "passiveskilloverridetypes": {
+  "Id": "Id",
+  "Stat": "CounterStat"
+ },
+ "passiveskills": {
+  "Id": "Id",
+  "Icon": "Icon_DDSFile",
+  "Stats": "Stats",
+  "Stat1": "Stat1Value",
+  "Stat2": "Stat2Value",
+  "Stat3": "Stat3Value",
+  "Stat4": "Stat4Value",
+  "PassiveSkillNodeId": "PassiveSkillGraphId",
+  "Name": "Name",
+  "ClassStart": "Characters",
+  "Keystone": "IsKeystone",
+  "Notable": "IsNotable",
+  "FlavourText": "FlavourText",
+  "IsOnlyImage": "IsJustIcon",
+  "Achievement": "AchievementItem",
+  "JewelSocket": "IsJewelSocket",
+  "Ascendancy": "Ascendancy",
+  "AscendancyStart": "IsAscendancyStartingNode",
+  "ReminderTexts": "ReminderStrings",
+  "PassivePointsGranted": "SkillPointsGranted",
+  "MultipleChoice": "IsMultipleChoice",
+  "MultipleChoiceOption": "IsMultipleChoiceOption",
+  "Stat5": "Stat5Value",
+  "PassiveSkillBuffs": "PassiveSkillBuffs",
+  "AnointOnly": "IsAnointmentOnly",
+  "ClusterNode": "IsExpansion",
+  "Proxy": "IsProxyPassive",
+  "Type": "SkillType",
+  "MasteryGroup": "MasteryGroup",
+  "AtlasMastery_rid": "Group",
+  "SoundEffect": "SoundEffect",
+  "AtlasnodeGroup": "AtlasNodeGroup",
+  "AudioEvent": "AudioEvent",
+  "Attribute": "IsAttribute",
+  "AtlasSubTree": "AtlasSubTree",
+  "IsRootOfAtlas": "IsRootOfAtlasTree",
+  "GrantedSkill": "GrantedSkill",
+  "WeaponPointsGranted": "WeaponPointsGranted",
+  "FreeAllocate": "IsFree",
+  "ConstraintNode": "UnlockedBy",
+  "AscendancyUnlock": "VisibleForAscendancy",
+  "FrameArt": "NodeFrameArt",
+  "BrequelTree": "BrequelTree",
+  "Stat6": "Stat6Value",
+  "Stat7": "Stat7Value",
+  "QuestFlag": "QuestFlag",
+  "Requirement": "Requirement"
+ },
+ "passiveskillstatcategories": {
+  "Id": "Id",
+  "Name": "Name"
+ },
+ "passiveskilltreeconnectionart": {
+  "Id": "Id",
+  "Normal": "Normal",
+  "NormalActive": "Intermediate2",
+  "Intermediate": "Intermediate",
+  "IntermediateActive": "Active",
+  "Mask": "Mask",
+  "LineOrnament1": "Ornament1",
+  "LineOrnament2": "Ornament2"
+ },
+ "passiveskilltreemasteryart": {
+  "Id": "Id",
+  "Inactive": "InactiveIcon",
+  "Active": "ActiveIcon",
+  "Effect": "ActiveEffectImage"
+ },
+ "passiveskilltreenodeframeart": {
+  "Id": "Id",
+  "Normal": "Normal",
+  "CanAllocate": "CanAllocate",
+  "Active": "Active",
+  "Mask": "Mask",
+  "Header": "Header"
+ },
+ "passiveskilltrees": {
+  "Id": "Id",
+  "PassiveSkillGraph": "PassiveSkillGraph",
+  "ClientStrings": "Name",
+  "UIArt": "UIArt"
+ },
+ "passiveskilltreeuiart": {
+  "Id": "Id",
+  "GroupBackgroundSmall": "GroupBackgroundSmall",
+  "GroupBackgroundMedium": "GroupBackgroundMedium",
+  "GroupBackgroundLarge": "GroupBackgroundLarge",
+  "PassiveFrameNormal": "GroupBackgroundSmallBlank",
+  "NotableFrameNormal": "GroupBackgroundMediumBlank",
+  "KeystoneFrameNormal": "GroupBackgroundLargeBlank",
+  "ConnectionsArt": "Connection",
+  "PassiveFrame": "PassiveFrame",
+  "NotableFrame": "NotableFrame",
+  "KeystoneFrame": "KeystoneFrame",
+  "JewelFrame": "JewelFrame",
+  "Glow": "Glow",
+  "AscendancyStart": "AscendancyStart",
+  "MultipleChoiceFrame": "MultipleChoiceFrame"
+ },
+ "passivetreeexpansionjewelsizes": {
+  "Id": "Name"
+ },
+ "playerminionintrinsicstats": {
+  "Id": "Stat",
+  "Value": "Value"
+ },
+ "preloadgroups": {
+  "Id": "Id"
+ },
+ "projectiles": {
+  "Id": "Id",
+  "AOFiles": "AOFiles",
+  "LoopAnimationIds": "LoopAnimationIds",
+  "ImpactAnimationIds": "ImpactAnimationIds",
+  "ProjectileSpeed": "ProjectileSpeed",
+  "UseTargetLocation": "UseTargetLocation",
+  "CollisionRadius": "CollisionRadius",
+  "RandomizeVisualRotationOnSpawn": "RandomizeVisualRotationOnSpawn",
+  "InheritsFrom": "InheritsFrom",
+  "MiscAnimated": "MiscAnimated",
+  "CollisionCandidateRadius": "CollisionCandidateRadius",
+  "ApplyProjectileSpeedToAuxiliarySpeed": "ApplyProjectileSpeedToAuxiliarySpeed",
+  "AuxiliarySpeedCannotBeBelowBase": "AuxiliarySpeedCannotBeBelowBase",
+  "Stuck_AOFile": "Stuck_AOFile",
+  "Bounce_AOFile": "Bounce_AOFile",
+  "Animation1": "MiscAnimatedFlash",
+  "Animation2": "MiscAnimatedArrowNova",
+  "VisualScaleMinPercent": "VisualScaleMinPercent",
+  "VisualScaleMaxPercent": "VisualScaleMaxPercent",
+  "MiscEffectPackArtVariation": "MiscEffectPackArtVariation",
+  "FizzleAnimationNames": "FizzleAnimationNames",
+  "InheritOwnerVisualScale": "InheritOwnerVisualScale",
+  "CollisionBehaviourFlags": "CollisionBehaviourFlags",
+  "BounceAnimation": "MiscAnimatedBounce",
+  "TerrainImpactAnimation": "MiscAnimatedImpact",
+  "DamageEffect1": "DamageEffect1",
+  "DamageEffect2": "DamageEffect2",
+  "BounceOverride": "BounceOverride"
+ },
+ "projectilesartvariations": {
+  "Id": "Id",
+  "Variant": "Variant",
+  "Projectile": "Projectiles",
+  "Stat": "Stat"
+ },
+ "quest": {
+  "Id": "Id",
+  "Act": "Act",
+  "Name": "Name",
+  "Icon": "Icon_DDSFile",
+  "QuestId": "QuestId",
+  "Type": "Type",
+  "TrackerGroup": "TrackerGroup",
+  "NormalReward": "NormalReward",
+  "QuestFlag": "WorldAreas"
+ },
+ "questflags": {
+  "Id": "Id",
+  "Hash32": "HASH32"
+ },
+ "questrewardoffers": {
+  "Id": "Id",
+  "Quest": "QuestKey",
+  "QuestFlags": "QuestFlag",
+  "RewardWindowTake": "RewardWindowTake",
+  "RewardWindowTitle": "RewardWindowTitle"
+ },
+ "questrewards": {
+  "Id": "RewardOffer",
+  "QuestPart": "RewardOrder",
+  "Reward": "Reward",
+  "RewardLevel": "RewardLevel",
+  "RewardRarity": "RewardRarity",
+  "RewardStack": "RewardStack"
+ },
+ "questrewardtype": {
+  "Id": "Id",
+  "Icon": "Icon_DDSFile",
+  "Name": "Name",
+  "Description": "Description",
+  "BaseItemType": "Reward",
+  "QuestFlag": "QuestFlag"
+ },
+ "queststaticrewards": {
+  "QuestFlag": "QuestFlag",
+  "Stats": "RewardStats",
+  "StatValues": "RewardStatsValues",
+  "Quest": "QuestKey",
+  "ClientString": "Message",
+  "Achievement": "CompletionNotification"
+ },
+ "questtype": {
+  "Id": "Id"
+ },
+ "rarity": {
+  "Id": "Id",
+  "MinMods": "MinMods",
+  "MaxMods": "MaxMods",
+  "MaxPrefix": "MaxPrefix",
+  "MaxSuffix": "MaxSuffix",
+  "Colour": "Color"
+ },
+ "remindertext": {
+  "Id": "Id",
+  "Text": "Text",
+  "TextHardmode": "TextHardmode"
+ },
+ "resistancepenaltyperarealevel": {
+  "Level": "AreaLevel",
+  "Penalty": "Penalty"
+ },
+ "shapeshiftforms": {
+  "Name": "Name",
+  "AnimatedObject": "AOFile",
+  "Stat": "StatsKeys",
+  "StatValues": "StatsValues",
+  "WeaponSound": "WeaponSound",
+  "Stat2": "SkillStat",
+  "TransformedState": "Status",
+  "Stat3": "ShapeShiftedStats",
+  "ArtVariationStat": "ArtVariationStat"
+ },
+ "shieldtypes": {
+  "BaseItemType": "BaseItemType",
+  "Block": "Block"
+ },
+ "shrines": {
+  "Id": "Id",
+  "Timeout": "TimeoutInSeconds",
+  "Shared": "ChargesShared",
+  "PlayerBuff": "Player_ShrineBuffsKey",
+  "MonsterBuff": "Monster_ShrineBuffsKey",
+  "MonsterVarieties": "SummonMonster_MonsterVarietiesKey",
+  "MonsterVarietiesPlayer": "SummonPlayer_MonsterVarietiesKey",
+  "Duration": "Duration",
+  "ShrineSounds": "ShrineSoundsKey",
+  "Achievement": "AchievementItemsKeys",
+  "PVPOnly": "IsPVPOnly",
+  "LesserShrine": "IsLesserShrine",
+  "Description": "Description",
+  "Name": "Name",
+  "Mods": "Mods",
+  "MonsterPacks": "MonsterPacks",
+  "MapSpawnChanceStat": "MapSpawnChanceStat",
+  "MapShrineEffectStat": "MapShrineEffectStat",
+  "ElementalShrineChanceStat": "ElementalShrineChanceStat",
+  "EnableStat": "EnableStat",
+  "BossBuffTemplate": "BossBuffTemplate"
+ },
+ "skillartvariations": {
+  "Id": "Id",
+  "AnimatedArt": "AnimatedArt",
+  "BeamArt": "BeamArt",
+  "EffectPacksArt": "EffectPacksArt",
+  "ObjectArt": "ObjectArt",
+  "Variant": "Variants",
+  "BuffVisuals": "BuffVisuals",
+  "ProjectilesArt": "ProjectileArt",
+  "Stat": "Stat",
+  "MonsterVarietiesArt": "MonsterVarieties",
+  "ActiveSkill": "ActiveSkill",
+  "GrantedEffect": "GrantedEffect",
+  "Monster": "Monster",
+  "ProjectileModArt": "MiscProjectileArt",
+  "ParticleArt": "MiscParticleArt",
+  "SkillWeaponEffectsArt": "SkillWeaponEffectsArt",
+  "ArtVariationStat": "ArtVariationStat"
+ },
+ "skillgems": {
+  "BaseItemType": "BaseItemType",
+  "Str": "StrengthRequirementPercent",
+  "Dex": "DexterityRequirementPercent",
+  "Int": "IntelligenceRequirementPercent",
+  "VaalGem": "VaalVariant_BaseItemType",
+  "IsVaalGem": "IsVaalVariant",
+  "MinionGlobalSkillLevelStat": "GlobalSkillLevelStat",
+  "AwakenedVariant": "AwakenedVariant",
+  "RegularVariant": "RegularVariant",
+  "GemColour": "GemColour",
+  "MinLevelReq": "MinLevelReq",
+  "GemLevelProgression": "ItemExperienceType",
+  "CraftingTypes": "CraftingTypes",
+  "MtxSlotType": "MtxSlotTypes",
+  "GemEffects": "GemEffects",
+  "TutorialVideo": "TutorialVideo",
+  "HoverImage": "UI_Image",
+  "Tier": "CraftingLevel",
+  "SearchTerms": "SearchTerms",
+  "SupportTier": "Tier",
+  "GroundEffect": "GroundEffect",
+  "BaseSkillGem": "BaseSkillGem"
+ },
+ "skillgemsearchterms": {
+  "Id": "Id",
+  "Name": "Name"
+ },
+ "skillgemsforuniquestat": {
+  "Id": "Index",
+  "SkillGem": "SkillGems"
+ },
+ "skillgemsupports": {
+  "ActiveGem": "SkillGem",
+  "SuggestedSupport": "Supports"
+ },
+ "skilltotemvariations": {
+  "SkillTotem": "SkillTotemsKey",
+  "Variation": "TotemSkinId",
+  "MonsterVariety": "MonsterVarietiesKey"
+ },
+ "soulcorelimits": {
+  "Id": "Id",
+  "Limit": "Limit",
+  "Description": "Text"
+ },
+ "soulcores": {
+  "BaseItemTypes": "BaseItemType",
+  "LevelReq": "RequiredLevel",
+  "Limit": "Limit",
+  "Description": "Description",
+  "Type": "Type",
+  "TierHigher": "TierHigher",
+  "IsSocketBound": "IsSocketBound",
+  "CanSocketInChakraSlots": "CanSocketInMartialArtistSlots",
+  "CanSocketInUniqueItems": "CanSocketInUniqueItems",
+  "CanSocketInJewellery": "CanSocketInJewellery",
+  "ExtraDescription": "ExtraDescription",
+  "CanSocketInCorruptedSanctified": "CanSocketInCorruptedSanctified"
+ },
+ "soulcorestatcategories": {
+  "Id": "Id",
+  "ItemClass": "TargetItemClasses",
+  "Text": "Display"
+ },
+ "soulcorestats": {
+  "Id": "SoulCore",
+  "Category": "StatCategory",
+  "Stats": "Stats",
+  "StatValue": "StatsValues",
+  "BondedStats": "BondedStats",
+  "BondedValues": "BondedStatsValues"
+ },
+ "soulcoretypes": {
+  "Id": "Id",
+  "EffectStat": "EffectStat",
+  "Name": "Name",
+  "CountStat": "SocketedStat"
+ },
+ "soundeffects": {
+  "Id": "Id",
+  "SoundFile": "SoundFile",
+  "SoundFile_2D": "SoundFile_2D"
+ },
+ "spectreoverrides": {
+  "Monster": "Monster",
+  "Spectre": "Spectre"
+ },
+ "startingpassiveskills": {
+  "Id": "Id",
+  "PassiveSkills": "PassiveSkills"
+ },
+ "stats": {
+  "Id": "Id",
+  "Local": "IsLocal",
+  "WeaponLocal": "IsWeaponLocal",
+  "Semantic": "Semantic",
+  "Virtual": "IsVirtual",
+  "Main Hand Stat": "MainHandAlias_Stat",
+  "Off Hand Stat": "OffHandAlias_Stat",
+  "Hash": "HASH32",
+  "Skills": "BelongsActiveSkills",
+  "PassiveCategory": "Category",
+  "IsScalable": "IsScalable",
+  "ContextFlags": "ContextFlags",
+  "DotFlag": "DotFlag",
+  "WeaponHandCheck": "WeaponHandCheck"
+ },
+ "strongboxpacks": {
+  "Id": "Id",
+  "MonsterPackKey": "MonsterPack"
+ },
+ "summonedspecificmonsters": {
+  "Id": "Id",
+  "MonsterVarietiesKey": "MonsterVarietiesKey",
+  "SummonEffect": "SummonEffect",
+  "ModFamily": "BuffDefinition"
+ },
+ "supportgemfamily": {
+  "Id": "Id",
+  "Name": "Text"
+ },
+ "supportgems": {
+  "SkillGem": "SkillGem",
+  "DDS": "Icon",
+  "Family": "Family",
+  "Lineage": "IsLineage",
+  "FlavourText": "FlavourText",
+  "SocketVisual": "VisualIdentity"
+ },
+ "tablecharge": {
+  "TravelAnimation": "TravelAnimation",
+  "ImpactAnimation": "ImpactAnimation"
+ },
+ "tacticiantotembuffs": {
+  "Id": "ActiveSkill",
+  "BuffTemplate": "BuffTemplate"
+ },
+ "tags": {
+  "Id": "Id",
+  "Hash32": "HASH32",
+  "DisplayText": "DisplayString",
+  "Text": "UiHints"
+ },
+ "tormentspirits": {
+  "MonsterVariety": "MonsterVarietiesKey",
+  "SpiritMods": "Spirit_ModsKeys",
+  "TouchedMods": "Touched_ModsKeys",
+  "MonsterPossessedMods1": "Possessed_ModsKeys",
+  "MinZoneLevel": "MinZoneLevel",
+  "MaxZoneLevel": "MaxZoneLevel",
+  "SpawnWeight": "SpawnWeight",
+  "SummonedMonster": "SummonedMonster_MonsterVarietiesKey",
+  "RarePossessedMod": "ModsKeys0",
+  "UniquePossessedMod": "ModsKeys1",
+  "SpawnStat": "StatsKeys1",
+  "Type": "Type",
+  "PlayerPossessedMods": "ModsKeys3",
+  "Quest": "QuestFlags",
+  "CharmStat": "StatsKeys2",
+  "MonsterPossessedMods2": "ModsKeys4",
+  "TalismanBase": "DropsBaseItems",
+  "MapChanceStat": "MapChanceStat",
+  "MapEnabledStat": "MapEnabledStat",
+  "ChestMod": "ChestMod",
+  "MiscBeam": "MiscBeam"
+ },
+ "traptools": {
+  "BaseItemType": "BaseItemType",
+  "DetonationType": "DetonationType",
+  "ThrowTime": "ThrowTime"
+ },
+ "uncutgems": {
+  "BaseItemType": "BaseItemType",
+  "GemLevel": "Tier"
+ },
+ "uncutgemtiers": {
+  "ItemClass": "ItemClass",
+  "GemLevel": "Tier",
+  "BaseItemType": "BaseItemTypes"
+ },
+ "uniqueorigins": {
+  "Unique": "Unique",
+  "Origin": "Origin"
+ },
+ "uniquestashlayout": {
+  "WordsKey": "WordsKey",
+  "ItemVisualIdentity": "ItemVisualIdentityKey",
+  "UniqueStashTypes": "UniqueStashTypesKey",
+  "OverrideWidth": "OverrideWidth",
+  "OverrideHeight": "OverrideHeight",
+  "ShowIfEmptyChallengeLeague": "ShowIfEmptyChallengeLeague",
+  "ShowIfEmptyStandard": "ShowIfEmptyStandard",
+  "RenamedVersion": "RenamedVersion",
+  "BaseVersion": "BaseVersion",
+  "IsAlternateArt": "IsAlternateArt"
+ },
+ "uniquestashtypes": {
+  "Id": "Id",
+  "Order": "Order",
+  "Width": "Width",
+  "Height": "Height",
+  "TotalCount": "TotalCount",
+  "Name": "Name",
+  "StandardCount": "StandardCount",
+  "Image": "Image",
+  "ChallengeLeagueCount": "ChallengeLeagueCount",
+  "Disabled": "IsDisabled"
+ },
+ "utilityflaskbuffs": {
+  "BuffDefinitionsKey": "BuffDefinition",
+  "StatValues": "StatValues",
+  "StatValues2": "StatValues2"
+ },
+ "virtualstatcontextflags": {
+  "Id": "Id"
+ },
+ "weaponclasses": {
+  "ItemClass": "ItemClass",
+  "MaxRange": "RangeMax",
+  "DisplayName": "Name"
+ },
+ "weapontypes": {
+  "BaseItemType": "BaseItemType",
+  "CritChance": "CritChance",
+  "WeaponClass": "WeaponClass",
+  "Speed": "Speed",
+  "DamageMin": "DamageMin",
+  "DamageMax": "DamageMax",
+  "Range": "RangeMax",
+  "ReloadTime": "ReloadTime"
+ },
+ "wieldableclasses": {
+  "ItemClass": "ItemClass",
+  "2WeaponSlots": "TwoWeaponSlots",
+  "Damage": "Damage",
+  "CritChance": "CritChance",
+  "MinPhys": "MinPhys",
+  "MaxPhys": "MaxPhys",
+  "MinFire": "MinFire",
+  "MaxFire": "MaxFire",
+  "MinCold": "MinCold",
+  "MaxCold": "MaxCold",
+  "MinLightning": "MinLightning",
+  "MaxLightning": "MaxLightning",
+  "MinChaos": "MinChaos",
+  "MaxChaos": "MaxChaos",
+  "CritMulti": "CritMulti",
+  "PhysDamage": "PhysDamage",
+  "FireDamage": "FireDamage",
+  "ColdDamage": "ColdDamage",
+  "Knockback": "Knockback",
+  "CritKnockback": "CritKnockback",
+  "Accuracy": "Accuracy",
+  "AccuracyInc": "AccuracyInc",
+  "AttackSpeed": "AttackSpeed",
+  "MeleeRange": "MeleeRange",
+  "ElementalDamage": "ElementalDamage",
+  "Tag": "Tag"
+ },
+ "words": {
+  "Wordlist": "Wordlist",
+  "Text": "Text",
+  "SpawnWeight_Tags": "SpawnWeight_Tags",
+  "SpawnWeight_Values": "SpawnWeight_Values",
+  "HASH32": "HASH32",
+  "Text2": "Text2",
+  "Inflection": "Inflection"
+ },
+ "worldareas": {
+  "Id": "Id",
+  "Name": "Name",
+  "Act": "Act",
+  "IsTown": "IsTown",
+  "HasWaypoint": "HasWaypoint",
+  "Connections": "Connections",
+  "AreaLevel": "AreaLevel",
+  "HASH16": "HASH16",
+  "LoadingScreens": "LoadingScreens",
+  "FlagOnEntered": "FlagOnEntered",
+  "RequiredFlags": "RequiredFlags",
+  "Topologies": "Topologies",
+  "ParentTown": "ParentTown",
+  "Bosses": "Bosses_MonsterVarietiesKeys",
+  "Monsters_MonsterVarietiesKeys": "Monsters_MonsterVarietiesKeys",
+  "SpawnWeight_TagsKeys": "SpawnWeight_TagsKeys",
+  "SpawnWeight_Values": "SpawnWeight_Values",
+  "IsMapArea": "IsMapArea",
+  "FullClear_AchievementItemsKeys": "FullClear_AchievementItemsKeys",
+  "PVPType": "PVPType",
+  "AchievementItemsKey": "AchievementItemsKey",
+  "AreaMods": "AreaMods",
+  "MaxLevel": "MaxLevel",
+  "IsHideout": "IsHideout",
+  "Tags": "Tags",
+  "IsUniqueMapArea": "IsUniqueMapArea",
+  "Environment": "Environment",
+  "TerrainPlugins": "TerrainPlugins",
+  "Ruleset": "Ruleset",
+  "QuestFlags": "QuestFlags"
+ }
+}

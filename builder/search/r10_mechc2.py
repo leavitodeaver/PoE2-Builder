@@ -527,10 +527,39 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # a cycle is the fill time C / 3L, at least the 8 s expulsion (the store taken to fill meanwhile: UNVERIFIED), and at
 # least the cooldown (BLOOD_RESERVOIR_COOLDOWN_10, best judgment). So the added DPS is 8 C / max(C / 3L, 8, cooldown):
 # min(24 L, 0.8 C) at 10 s.
-# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range); its
-# Physical damage isn't cut for the boss's Armour here (whether it's a Hit or damage over time: UNVERIFIED, an OVERCOUNT
-# against Armour if a Hit). It is a pressed skill: one button.
+# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range). It is a
+# pressed skill: one button.
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export 73854d1, node 52703 (Sanguine Tides, now
+# AscendancyWitch2Notable1; its 0.5 id 65518 is Dominion of Blood's now), the granted skill's LEVEL-1 card: "Stores 200%
+# of Life granted by Life Remnants as blood", "Stores 100% of Life recovered from Leech as blood", "Maximum 58 blood
+# stored", "Blood Expulsion deals UNSCALABLE Physical damage per second equal to the stored blood", radius 3 m, 4 s,
+# "Stored blood grants up to 100% more Duration". 1.0 PREVIEW: subject to change.
+# - Leech 100% / cap 58 at level 1 vs poe2db's 300% / 15257 (its level not shown): level steps; the endgame reading
+#   stays poe2db's (MEDIUM-LOW, RE-CHECK at 1.0 with the level table).
+# - NEW SOURCE (an UNDER before): Life from Life Remnants, at the file's 200% (its level-1 value; the lower reading,
+#   LOW: if it grows with level as Leech's 100% -> 300%, 600%: a row). Read from the build's recovery income
+#   (build.recovery_sources["LifeRemnantRecovery"]: the Life Remnants the build collects, Rip's and Sanguine Revelry's
+#   included: a small OVER where Hateful Remnants' Life is counted, LOW).
+# - (R10 MECHCB2, 10 Dec) WHERE A BLOOD MAGE'S LIFE REMNANTS COME FROM: its free start node Sanguimancy grants the Life
+#   Remnants skill (0.5: PoB TreeData 0_5 "Sanguimancy ... Grants Skill: Life Remnants"; 1.0: GGG's export 73854d1 node
+#   8415 AscendancyWitch2Notable3, isFree, "Grants Skill: Life Remnants": a Remnant on Hit at most every 3 s, 25% on kill,
+#   11 Life each at level 1; PoB's LifeRemnantsPlayer table 410 at level 20, its level following the character's). So
+#   every Blood Mage has this source, the bare skeleton included: NEWD4's 99.6 a second is it (checked: the 1.0 export's
+#   node stats and PoB's skill table; second source: PoB's 0.5 tree). blood_reservoir_10 reads it.
+# - (R10 MECHCB2) blood_reservoir_10 runs AFTER Assumptions.life_mana_income in the same pass (its named block), so both
+#   inputs are this pass's: before, the block sat in Assumptions.models, ahead of the recovery step, and read the last
+#   pass's Remnant Life (another candidate's, or 0 on a first pass).
+# - (R10 MECHCB2) "Life recovered from Leech": PoB's LifeLeechRate with the boss's Leech resistance, the one-instance rule
+#   and the misread amount / speed lines that life_mana_income works out (recovery_sources["LifeLeechResisted"], negative
+#   where PoB overcounts): before, PoB's raw rate (an OVERCOUNT by the resisted share). The node's own 1.0 line "Life
+#   Leech effects are not removed when Unreserved Life is Filled" (export 73854d1 node 52703) is read as the Leech going
+#   on, and storing, at full Life (MEDIUM-LOW, RE-CHECK at 1.0: whether blood is stored from Leech that recovers nothing
+#   at full Life; row: only while below full).
+# - The damage is damage over time, unscalable: the boss's Armour (Hits only) doesn't cut it, and the build's modifiers
+#   don't scale it (it was UNVERIFIED Hit or DoT; checked: the card's "unscalable Physical damage per second").
 BLOOD_RESERVOIR_STORE_10 = 3.0  # (300% of Life Leeched; poe2db 1.0, provisional)
+BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life granted by Life Remnants; GGG tree 73854d1 node 52703, level 1)
+BLOOD_RESERVOIR_REMNANT_ROW_10 = 6.0  # (row: the Remnant share grown as Leech's 1 -> 3, LOW)
 BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; level not shown)
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
@@ -542,35 +571,77 @@ BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_COOLDOWN_10 = 10.0  # (LOW, best judgment)
 BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (0.0, 20.0)
 SANGUINE_TIDES = "Sanguine Tides"
+BLOOD_RESERVOIR = "Blood Reservoir"
+BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions.unbuilt_grants skips the grant with this row)
 
 
-def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dict]]:
-    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` PoB's Life leeched a second."""
+def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
+                          remnant_how: str = "") -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` the Life recovered from Leech a second;
+    `remnant_life` the Life a second the build gains from Life Remnants (this pass's recovery income); `leech_how` /
+    `remnant_how` where each comes from (blood_reservoir_10)."""
     if not rules10.on() or not has_node:
         return 0.0, []
-    label = "Blood Reservoir (Sanguine Tides, 1.0)*"
-    if leech <= 0:
+    label = BLOOD_RESERVOIR_LABEL
+    leech, remnant_life = max(0.0, leech), max(0.0, remnant_life)
+    if leech <= 0 and remnant_life <= 0:
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
-                      "basis": "the build leeches no Life (PoB's LifeLeechRate 0): nothing is stored, no damage"}]
+                      "basis": ("the build leeches no Life (PoB's LifeLeechRate 0) and collects no Life Remnants: nothing "
+                                "is stored, no damage")}]
     cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
-    fill = cap / (store * leech)
 
-    def at(cooldown: float) -> float:
-        return cap * active / max(fill, active, cooldown)
+    def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10) -> float:
+        return cap * active / max(cap / (store * leech + remnant * remnant_life), active, cooldown)
+    fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
+    rows += (f"; Remnants stored at {BLOOD_RESERVOIR_REMNANT_ROW_10:.0%} (grown with level as Leech's): "
+             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, BLOOD_RESERVOIR_REMNANT_ROW_10):,.0f}; without the Remnants: "
+             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
         "label": label, "value": round(dps, 1), "confidence": "LOW (poe2db's provisional 1.0 numbers; cooldown unknown)",
-        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second, up to {cap:,.0f} (full in {fill:.1f} s); "
-                  f"pressed when full, it deals {cap:,.0f} Physical a second for {active:g} s ({BLOOD_RESERVOIR_SECONDS_10:g} s,"
-                  f" +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store) within {BLOOD_RESERVOIR_METRES_10:g} m of "
+        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second{f' ({leech_how})' if leech_how else ''} "
+                  f"and {BLOOD_RESERVOIR_REMNANT_10:.0%} of the {remnant_life:,.0f} Life a second from Life Remnants "
+                  f"({remnant_how or 'the recovery income'}), up to {cap:,.0f} (full in {fill:.1f} s); "
+                  f"pressed when full, it deals {cap:,.0f} unscalable Physical damage over time a second for {active:g} s "
+                  f"({BLOOD_RESERVOIR_SECONDS_10:g} s, +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store; no Armour "
+                  f"against damage over time) within {BLOOD_RESERVOIR_METRES_10:g} m of "
                   f"you, at most once per its {BLOOD_RESERVOIR_COOLDOWN_10:g} s cooldown (best judgment, LOW: poe2db shows "
-                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the boss's Armour against it; the "
-                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
+                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
+                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
+                  "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap; the Leech / cap at poe2db's level; 1.0 "
+                  "PREVIEW: subject to change)"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
+
+
+def _number(value) -> float:
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def blood_reservoir_10(build) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir from the build's own sources, this pass's (the note above): call it AFTER
+    Assumptions.life_mana_income (it reads build.recovery_sources). 0.5, or no Sanguine Tides: (0, [])."""
+    if not rules10.on():
+        return 0.0, []
+    if not any(p.get("name") == SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or []):
+        return 0.0, []
+    sources = getattr(build, "recovery_sources", None) or {}
+    raw = _number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate"))
+    resisted = _number(sources.get("LifeLeechResisted"))  # (negative: the part PoB counts that isn't recovered)
+    leech = max(0.0, raw + resisted)
+    leech_how = (f"PoB's {raw:,.0f} {'less' if resisted < 0 else 'plus'} {abs(resisted):,.0f} for the boss's Leech "
+                 "resistance, one instance at a time and the misread Leech lines (the recovery notes)"
+                 if abs(resisted) > 1e-9 else "")
+    remnant = _number(sources.get("LifeRemnantRecovery"))
+    remnant_how = ("this pass's recovery income: Sanguimancy's Life Remnants, every Blood Mage's, at the build's hits, "
+                   "with any Remnant pickup lines (a small OVER where they're on other Remnants, LOW)")
+    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how)
 
 
 # --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------

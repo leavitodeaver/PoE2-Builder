@@ -865,10 +865,26 @@ TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Varia
 
 @lru_cache(maxsize=1)
 def tool_unique_gaps() -> dict[str, frozenset[str]]:
-    """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}."""
+    """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}. (ITEMS2, R10) And a replacing
+    entry's 1.0 text ("raw_1_0"): PoB's gaps.json rows hold its 0.5 text only, so a line the 1.0 text adds that PoB
+    ignores ("Hits against Frozen Enemies treat ... as inverted", The Pandemonius) had no row: no ledger stand-in, no
+    audit line. Its 1.0-only lines are read as a tool unique's, whatever the rules (under 0.5 no text holds them)."""
     from builder.data import tool_uniques
 
-    return _unique_gaps_of(tool_uniques())
+    rows = tool_uniques()
+    found = _unique_gaps_of(rows)
+    tag = re.compile(r"\{[^}]*\}")
+    newer = []
+    for row in rows:
+        if row.get("replaces") and row.get("raw_1_0"):
+            old = {tag.sub("", line).strip() for line in row["raw"].splitlines()}
+            body = row["raw_1_0"].splitlines()
+            body = body[1:] if body and body[0].startswith("Rarity:") else body  # (name and base first, as below)
+            newer.append({"name": row["name"], "raw": "\n".join(
+                body[:2] + [line for line in body[2:] if tag.sub("", line).strip() not in old])})
+    for name, lines in _unique_gaps_of(newer).items():
+        found[name] = found.get(name, frozenset()) | lines
+    return found
 
 
 # (COV81, 9 Dec 2026; coverage ColdDamageIgnitesUnique__1) The 1.0 preview uniques (builder/preview/uniques.json: new in
@@ -979,7 +995,7 @@ def ignored_line_status(line: str, on_passive: bool) -> tuple[str, str | None, s
         return "pob", None, read
     if entry := model_entry(line):
         return "model", entry.id, f"fed to the {entry.raw['model']} model"
-    if translated := translate(line):
+    if translated := translate(line, tree=on_passive):  # (TREAD4: items_only entries skipped on passives)
         entry, lines = translated
         if not entry.on_items and not on_passive:
             # (a `share:` line has an item form since COV17: ledger.item_lines; flag:, if: and mult: lines don't)
@@ -1906,7 +1922,13 @@ def missing_uniques(tables: Path | None, known: frozenset[str]) -> list[str]:
 
 def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]:
     """(node, option name, line, "notable" / "small") for every option line of a switchable (not attribute) node in PoB's
-    tree (TreeData 0_5 tree.lua `options`; PassiveTree.lua 591-600 parses them as nodes inheriting the parent's kind)."""
+    tree (TreeData 0_5 tree.lua `options`; PassiveTree.lua 591-600 parses them as nodes inheriting the parent's kind).
+    (GGG1) On PoB's tree 1_0 (builder/pob/tree10.active()) the same, read from that tree's tree.json (its tree.lua is
+    laid out by builder/pob/ggg_tree.py, not by PoB's exporter)."""
+    from builder.pob import tree10
+
+    if src == POB_SRC and tree10.active():
+        return _class_switch_options_10(tree10.ensure() / "tree.json")
     path = src / "TreeData" / "0_5" / "tree.lua"
     if not path.exists():
         return []
@@ -1933,6 +1955,23 @@ def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]
             stats = re.search(r'\bstats=\{(.*?)\n\t\t\t\t\t\}', option, re.S)
             for line in re.findall(r'\]="([^"]*)"', stats.group(1) if stats else ""):
                 found.append((parent.group(1) if parent else "?", named.group(1) if named else key, line, kind))
+    return found
+
+
+def _class_switch_options_10(path: Path) -> list[tuple[str, str, str, str]]:
+    """class_switch_options from a PoB-shaped tree.json (GGG1's tree 1_0): a switchable node's `options` is a mapping
+    {class or ascendancy: {name, stats}}; an attribute node's is a list (its +5 choice), skipped."""
+    if not path.is_file():
+        return []
+    found = []
+    for node in json.loads(path.read_text(encoding="utf-8"))["nodes"].values():
+        options = node.get("options")
+        if not isinstance(options, dict) or node.get("isAttribute"):
+            continue
+        kind = "ascendancy" if node.get("ascendancyName") else "notable" if node.get("isNotable") else "small"
+        for key, option in options.items():
+            for line in option.get("stats") or []:
+                found.append((node.get("name") or "?", option.get("name") or key, line, kind))
     return found
 
 

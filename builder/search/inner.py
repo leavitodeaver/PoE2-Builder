@@ -401,6 +401,7 @@ PAYOFF_LABEL = "auto: payoff"
 SWAP_COMPLEMENTS = os.environ.get("POE2_SEARCH_SWAP_COMPLEMENTS", "0") == "1"
 SWAP_TRIALS = 2  # (a search-effort setting, LOW)
 SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
+PICK_REBUILD_SECONDS = 30.0  # (SLOTS1) the time a slot pick's rare may take when the end check builds it again
 # (SYNERGY3; the manager 3 Dec 19:52: THE USER's own example, "one weapon set is focused on lowering an enemy's elemental
 # resistances, the other set uses a damaging elemental skill", inside the card "Yes, build it") With SWAP_COMPLEMENTS, a
 # DEBUFF / SETUP group the build already holds and set 1 can use (a cast curse: AppliesCurse; a Mark; an EXPLICIT
@@ -940,12 +941,87 @@ class Search:
         for mechanic in required_items.mechanics_missing(ctx, build.groups()):
             if self.add_required_mechanic(mechanic) and after_search:
                 back, put = True, put + [f"the {mechanic} mechanic"]
+        for what in self.ensure_picks():  # (SLOTS1: each slot pick in its slot)
+            if after_search:
+                back, put = True, put + [what]
         if back:
             self.put_back += [p for p in put if p not in self.put_back]
             lost = f"required {', '.join(self.put_back)} had gone during the search and went back in"
             self.problems[:] = [p for p in self.problems if not (p.startswith("required ") and "went back in" in p)]
             self.problems.append(lost)
             self.gear.settle()
+        return back
+
+    def counted_charms(self) -> bool:
+        """(SLOTS1 part 3; THE USER 11 Dec: a required item is part of THE BUILD, never parked where it does nothing) A
+        required charm (request.require.uniques) locked in a charm slot past the belt's charm limit (Charges.charm_limit:
+        PoB counts CHARM_SLOTS[:limit] only) does nothing: it moves to a counted charm slot whose charm isn't required
+        or picked there (that charm takes the uncounted slot). None free: said in the problems. A charm the user PICKED
+        for a slot stays there (their choice), with the same note when the belt doesn't count it. True if one moved."""
+        ctx, gear, build = self.ctx, self.gear, self.build
+        limit = max(int(getattr(gear.charges, "charm_limit", 0) or 0), 0)
+        picks = getattr(ctx.compiled, "picks", None) or {}
+        picked = {slot for slot in (picks.get("uniques") or {}) if slot in CHARM_SLOTS}
+        required = set(ctx.compiled.request.require.uniques)
+        moved = False
+        for index, slot in enumerate(CHARM_SLOTS):
+            option = build.equipped.get(slot)
+            if index < limit or option is None or (option.name not in required and slot not in picked):
+                continue
+            target = None if slot in picked else next(
+                (s for s in CHARM_SLOTS[:limit] if s in gear.slots and s not in picked
+                 and ((o := build.equipped.get(s)) is None or o.name not in required)), None)
+            if target is None:
+                note = (f"{option.name} is worn in {slot}, past the {limit} charm slot{'s' if limit != 1 else ''} your "
+                        "belt gives: it does nothing in this build" + ("" if slot in picked else
+                        " (every counted charm slot holds another required charm); a belt with more charm slots would "
+                        "count it"))
+                if note not in self.problems:
+                    self.problems.append(note)
+                continue
+            there = build.equipped.get(target)
+            gear.put(target, option)
+            gear.put(slot, there)
+            build.locked_slots.discard(slot)
+            build.locked_slots.add(target)
+            moved = True
+        return moved
+
+    def ensure_picks(self) -> list[str]:
+        """(SLOTS1; THE USER 11 Dec: "click on a slot, add whatever piece of gear you want in that slot, and then the
+        optimizer builds around those choices") Each slot pick in its slot: a picked unique back in its slot (locked); a
+        base / rare pick whose slot holds another item, or lacks a picked mod group, gets its rare built again
+        (Gear.build_rare keeps the base and the groups). Returns what went back; a pick that can't be built (the budget,
+        or no base rolls every group) is said in the problems."""
+        from builder.request.slot_picks import has_group
+        from builder.search.gear import owned_option
+
+        ctx, gear, build = self.ctx, self.gear, self.build
+        picks = getattr(ctx.compiled, "picks", None) or {}
+        back: list[str] = []
+        for slot, name in (picks.get("uniques") or {}).items():
+            worn, option = build.equipped.get(slot), ctx.unique_option(name)
+            if slot not in gear.slots or option is None or option.type not in gear.slots[slot].types                     or (worn is not None and worn.name == name):
+                continue
+            gear.put(slot, owned_option(option) if (picks.get("owned") or {}).get(slot) else option)
+            build.locked_slots.add(slot)
+            back.append(f"{name} ({slot})")
+        for slot, rare in (picks.get("rares") or {}).items():
+            if slot not in gear.slots:
+                continue
+            worn = build.equipped.get(slot)
+            if worn is not None and not worn.unique and (not rare.get("base") or worn.base == rare["base"])                     and all(has_group(ctx, worn.raw, g) for g in rare.get("groups") or ()):
+                continue
+            built = gear.build_rare(slot, clock.now() + PICK_REBUILD_SECONDS)
+            what = f"your {rare.get('base') or 'rare'} pick for {slot}"
+            if built is None:
+                note = (f"{what} couldn't be built: no base of it rolls every picked mod within the budget and the "
+                        "gear tier; the slot keeps the best item the search found")
+                if note not in self.problems:
+                    self.problems.append(note)
+                continue
+            gear.put(slot, built)
+            back.append(what)
         return back
 
     def place_required_augment(self, name: str, report: bool = True) -> bool:
@@ -1066,13 +1142,24 @@ class Search:
                     f"{option.name} is worn on weapon set 2 ({slot}): it adds nothing to this build's damage, because no "
                     "skill the build uses is on weapon set 2 (the main skill needs set 1's weapons; the search doesn't "
                     "plan swap play around it yet)")
-            if note not in self.problems:
+            # (SLOTS1) an item the user ticked "may go in weapon swap" is where they allowed it: not an unmet requirement,
+            # but the result's FIRST line says it (the brief: "sits in swap and does nothing for the main skill")
+            ticked = set(getattr(self.ctx.request, "weapon_swap_items", None) or [])
+            if option.name in ticked or option.type in ticked:
+                first = self.__dict__.setdefault("swap_first", [])
+                if note not in first:
+                    first.append(note)
+            elif note not in self.problems:
                 self.problems.append(note)
 
     def require_ring_passive(self) -> None:
         """(SEARCHD3) A required unique locked in Ring 3 needs the passive that adds the slot (PoB ignores the slot until it
-        is allocated: Gear.add_ring_slot), so the tree allocates it as it does a required passive."""
-        if "Ring 3" in self.build.locked_slots and (passive := extra_ring_passive(self.ctx, self.skeleton.ascendancy)):
+        is allocated: Gear.add_ring_slot), so the tree allocates it as it does a required passive. (SLOTS1) So does any
+        slot pick for Ring 3 (a base or rare pick isn't locked, but the slot is the user's)."""
+        from builder.search.required_items import picked_ring_slots
+
+        held = "Ring 3" in self.build.locked_slots or "Ring 3" in picked_ring_slots(self.ctx)
+        if held and (passive := extra_ring_passive(self.ctx, self.skeleton.ascendancy)):
             self.tree.required_names.add(passive)
 
     def move_seed_weapons(self, notes: list[str]) -> None:
@@ -6491,6 +6578,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["required put back", round(build.score, 4)])
     search.swap_notes()  # (SEARCHD3: what a required item on weapon set 2 adds, said plainly)
     search.gear.sync_flasks()
+    if search.counted_charms():  # (SLOTS1 part 3: a required charm in a slot the belt counts)
+        search.gear.sync_flasks()
+        search.weigh_uptimes()
+        trace.append(["required charm moved to a counted slot", round(build.score, 4)])
+    if emptied := search.gear.empty_charm_trials():  # (SLOTS1: Sacred Flow / Magnum Opus value an empty charm slot)
+        search.seed_notes.extend(emptied)  # (a charm only a build code put there: what was taken out of it, and why)
+        trace.append(["charms off for empty-slot value", round(build.score, 4)])
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
@@ -6507,6 +6601,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
+    from builder.pob import tree10  # (GGG2, the manager 11 Dec 01:56: the 1.0-preview note in the PoB code too)
+
+    if note := tree10.preview_note():
+        xml = codes.with_note(xml, note)
     code = codes.encode(xml)
     groups = build.groups()
     conditions = search.conditions.describe()
@@ -6583,6 +6681,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
+        "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
         "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),

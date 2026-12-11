@@ -170,6 +170,17 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         if not mains:
             problems.append(f"{skill} can't be used with your {owned.name} ({owned.type})")
     rules = game_rules()
+    if not (swap or weapon_unique or owned is not None or request.weapon_type or types or attack
+            or skill in WEAPON_BOUND_NO_TYPES or gem.get("name") in WEAPON_BOUND_NO_TYPES):
+        # (SLOTS1; THE USER 11 Dec: a required Benevolence, a One Hand Sword, went to weapon swap) a skill with no weapon
+        # requirement in the game (CASTER_WEAPONS is where the open search looks, not a rule: SEARCHB7's note above)
+        # also gets the main hand of each required hand item, as a named weapon type gives it, so set 1 can hold it
+        from builder.search.required_items import required_hand_items
+
+        for _, kind, sub in required_hand_items(ctx):
+            held = any(m[0] == kind and (sub is None or m[1] in (None, sub)) for m in mains)
+            if kind not in OFF_HAND_ITEMS and not held:
+                mains.append((kind, sub if kind == "Staff" else None))
     if request.weapon_type and not swap:
         if not rules.weapon_in_game(request.weapon_type):
             problems.append(f"{request.weapon_type}s aren't in the game in patch {rules.patch}")

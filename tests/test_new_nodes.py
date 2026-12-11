@@ -116,8 +116,17 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     build = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(build, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
     assert build.decay_sources == [("Herald of Chayula", pytest.approx(10 * 2.0 * 0.9), 1.0)]
-    assert added == 0  # (no DPS by itself)
+    # (R10 NEWD4, GGG tree 73854d1 node 34817: Dreamer's Wrath explodes on the Decayed boss, each Decay consumed once
+    # at 13 Chaos (poe2db L20); the fake has no groups: the Herald's own Decay only, 0% Chaos resistance)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * 10 * 2.0 * 0.9)
     assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
+    decay_row = next(n for n in notes if n["label"].startswith("Herald of Chayula: Decay"))
+    assert "UNDERCOUNT" in decay_row["basis"] and "other attacks" in decay_row["basis"]  # (AUDIT70: side attacks)
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert "level-4" in wrath["basis"] and "without Herald 0" in wrath["play"]
+    resisted = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",), chaos=50.0)
+    assert nn.new_nodes_model(resisted, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)[2] == \
+        pytest.approx(nn.WRATH_PER_DECAY * 18 * 0.5)
     share, _ = models.decay_on_target(build.decay_sources, 0.0)
     assert share == 1.0  # (the existing reader takes it: held all fight with no remover)
     nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)
@@ -163,3 +172,27 @@ def test_pressed_buttons_reads_the_build_now(monkeypatch):
     keeper = Fresh(ascendancy="Acolyte of Chayula", passives=(), taken=("Shared Teachings", "Order of the Keepers"))
     assert nn.pressed_buttons(keeper) == ["Dreamer's Path"]
     assert nn.pressed_buttons(Fresh(ascendancy="Titan")) == []
+
+
+def test_dreamers_wrath_needs_attack_hits_on_the_boss(monkeypatch):
+    """(R10 NEWD5, AUDIT75 A67-120) The Herald explodes off non-Herald ATTACK hits (Monk3 card, node 34817): a spell
+    main with Contagion's Decay on the boss scores no Dreamer's Wrath; an attack main consumes the whole supply."""
+    from builder.preview import soul
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(soul, "decay_sources",
+                        lambda build: ([*build.decay_sources, ("Contagion", 47.0, 0.5)], []))
+    stats = {"TotalDPS": 500.0, "Speed": 2.0, "HitChance": 90.0}
+    spell = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    _, notes, added = nn.new_nodes_model(spell, SimpleNamespace(name="Contagion", attack=False), stats)
+    assert added == 0.0
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert wrath["value"] == "0 DPS" and "lands none" in wrath["basis"] and wrath["play"] == ""
+    # Soul Extraction (a Spell main): no attack hits, so no explosion reads the Decay it consumes (one pool)
+    _, _, soul_added = nn.new_nodes_model(spell, SimpleNamespace(name="Soul Extraction", attack=False), stats)
+    assert soul_added == 0.0
+    attack = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    _, notes, added = nn.new_nodes_model(attack, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * (10 * 2.0 * 0.9 + 47.0 * 0.5))
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert "Contagion 23.5/s" in wrath["basis"] and "A67-120" in wrath["basis"]

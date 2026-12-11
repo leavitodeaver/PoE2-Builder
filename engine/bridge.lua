@@ -471,6 +471,73 @@ do
 	end
 end
 
+-- Tagged ledger lines (TREAD4, the 1.0 tree's lines PoB can't read; probe POE2T19952): "<Kind>:<Name> <line>" is <line>
+-- as PoB parses it, each of its modifiers given one more tag, for a 1.0 condition PoB has but no text of its own reaches:
+--   LedgerCond:<Var>        Condition <Var>                ("while wielding a Martial Weapon": UsingMartialWeapon,
+--                                                            which CalcPerform 313-316 sets for a weapon-base item held)
+--   LedgerEnemyCond:<Var>   ActorCondition enemy <Var>     ("of Pinned Enemy Monsters": Pinned)
+--   LedgerSkillType:<Name>  SkillType SkillType[<Name>]    ("with Shield Skills": RequiresShield)
+--   LedgerSlot:<Slot>       SlotName <Slot> (_ for space)  ("from Equipped Boots": Boots)
+-- The prefix is the ledger's, never the game's, so a tree or item line is never read this way by PoB's own parse (no
+-- double count when PoB re-parses a node). A line whose rest doesn't parse whole stays unparsed (the audit shows it).
+do
+	local parseBefore = modLib.parseMod
+	local kinds = {
+		LedgerCond = function(v) return { type = "Condition", var = v } end,
+		LedgerEnemyCond = function(v) return { type = "ActorCondition", actor = "enemy", var = v } end,
+		LedgerSkillType = function(v) return SkillType and SkillType[v] and { type = "SkillType", skillType = SkillType[v] } end,
+		LedgerSlot = function(v) return { type = "SlotName", slotName = (v:gsub("_", " ")) } end,
+	}
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" then
+			local kind, name, rest = line:match("^(Ledger%a+):([%w_]+)%s+(.+)$")
+			local make = kind and kinds[kind]
+			if make then
+				local tag = make(name)
+				local list, extra = modLib.parseMod(rest, ...)
+				if tag and type(list) == "table" and #list > 0 and not extra then
+					for _, mod in ipairs(list) do
+						mod[#mod + 1] = copyTable(tag)
+					end
+					return list, nil
+				end
+				return nil, line
+			end
+		end
+		return parseBefore(line, ...)
+	end
+end
+
+-- (POBAFIX5; ENGINE2B's find, an UNDERCOUNT) "Gain Physical Thorns damage equal to N% of Item Armour on Equipped Body
+-- Armour" with a decimal N: the corruption upgrade CorruptionUpgradeThornsFromPercentBodyArmour rolls the permyriad stat
+-- base_body_armour_permyriad_to_gain_as_physical_thorns_damage 5-10, shown divide_by_one_hundred as 0.05-0.1% (game
+-- 26650308; PoB's stat_descriptions 4688). PoB's tag "equal to (%d+)% of ... armour on equipped body armour" (ModParser
+-- 1615) takes whole numbers only, so the line left text over and added nothing (ModCache 7790). Here it is parsed as the
+-- whole-number line with the tag's percent set to N (the same PercentStat ArmourOnBody Armour; the Heart prefix's 4-6%
+-- and the getting_hit9 passive already parse).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" then
+			local n = line:lower():match("^%s*gain physical thorns damage equal to (%d*%.%d+)%% of item armour on equipped body armour%s*$")
+			if n and tonumber(n) then
+				local list, extra = parseBefore("Gain Physical Thorns damage equal to 1% of Item Armour on Equipped Body Armour", ...)
+				if type(list) == "table" and not extra then
+					for _, mod in ipairs(list) do
+						for _, tag in ipairs(mod) do
+							if type(tag) == "table" and tag.type == "PercentStat" then
+								tag.percent = tonumber(n)
+							end
+						end
+					end
+					return list, nil
+				end
+			end
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- (POBA3B, probes POE2T18206 / 18207; an UNDERCOUNT) "Empowered Attacks deal N% increased Damage" is PoB's EmpoweredIncrease INC
 -- tagged Condition:Empowered (ModParser 2705). CalcOffence 3747-3757 already applies it only at the Empowered uptime
 -- (ExertedAttackUptimeRatio: Infernal Cry and the Ancestral sources), but sums it under the condition, which nothing in
@@ -1814,7 +1881,8 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			local skill = env and env.player and env.player.mainSkill
 			if skill and skill.skillModList then
-				local names = { "EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration" }
+				local names = { "EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration",
+					"EnemyElectrocuteDuration" }  -- (R10 TREAD2: the 1.0 tree's "increased Electrocution Duration", a raw ledger mod)
 				local inc = skill.skillModList:Sum("INC", skill.skillCfg, unpack(names))
 					+ (env.enemyDB and env.enemyDB:Sum("INC", nil, "SelfAilmentDuration", "SelfElementalAilmentDuration") or 0)
 				value = math.max(0, (1 + inc / 100) * skill.skillModList:More(skill.skillCfg, unpack(names)))
@@ -2357,6 +2425,9 @@ function DERIVED.impale(out, a)
 	end
 	local average = num(out.AverageHit ~= nil and out.AverageHit or hand.AverageHit)
 	local extract, count = num(out.LedgerImpaleExtract), num(out.LedgerImpaleCount)
+	-- (R10 MODEL10) 1.0's "N% Surpassing chance to extract an additional Impale": Impales an Extracting hit takes
+	local each = num(out.LedgerImpaleExtractEach)
+	extract = extract * (each > 0 and each or 1)
 	if average <= 0 or extract <= 0 or count <= 0 then
 		return 0
 	end
@@ -3716,6 +3787,9 @@ local function setImpale(env)
 		extract = 1 - critShare
 	end
 	output.LedgerImpaleExtract = extract
+	-- (R10 MODEL10; builder/search/r10_models10.py's Impale note) Impales an Extracting hit takes: 1 + the summed
+	-- Surpassing chance (models.raw_mod LedgerImpaleExtraExtract BASE, from the 1.0 tree line), after the cap above
+	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")) / 100
 	if chance <= 0 and crit <= 0 then
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return
@@ -8929,7 +9003,7 @@ function bridge.useRates(args)
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
-					"LedgerImpaleCount", "LedgerImpaleExtract", "AverageHit", "TotalDPS",
+					"LedgerImpaleCount", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
 					-- (MECH88: each group's own ailment DPS, for the "Best <ailment> DPS" row when its source is used 0 times a
 					-- second: Assumptions.zero_use_ailments takes the next-best group's)
 					"PoisonDPS", "BleedDPS", "CorruptingBloodDPS", "BurningGroundDPS", "CausticGroundDPS",
@@ -13131,4 +13205,109 @@ function bridge.radiusDropped(args)
 	end
 	table.sort(out, function(a, b) return a.id < b.id end)
 	return { dropped = out, scale = scale }
+end
+
+-- (GGG1, the 1.0 rule "never waiting on PoB") PoB's passive tree "1_0", made from GGG's own 1.0 tree export
+-- (github.com/grindinggear/poe2-skilltree-export, "1.0.0 preview" 73854d1, 11 Dec 2026) by builder/pob/ggg_tree.py into
+-- the folder builder/pob/engine.py names in BRIDGE_TREE10_DIR (builder/pob/tree10.py: data/pob-tree-1_0). No PoB file is
+-- written: PoB reads "TreeData/<version>/tree.lua" with io.open from its src folder, so the read of "TreeData/1_0/tree.lua"
+-- is sent to that folder and every other "TreeData/1_0/<file>" (the art) to PoB's own 0_5 copy (the 1.0 export's nodes
+-- name the same sprites; new ascendancies draw with a sibling's frames). The version is registered (treeVersionList /
+-- treeVersions) whenever the file is there, so a build saved on 1_0 loads. NEW builds (PoB's newBuild / a new spec use
+-- latestTreeVersion) are made on 1_0 only while the 1.0 rules are on (rules10_on, read at every bridge call) AND
+-- POE2_TREE asks for 1.0 (read once at start, as TREE10UI's page switch: builder.data.tree_switch): otherwise PoB's own latest (0_5) as before.
+BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
+;(function()
+	local dir = rawget(_G, "BRIDGE_TREE10_DIR")
+	if type(dir) ~= "string" or not treeVersions then
+		return
+	end
+	local probe = io.open(dir .. "/tree.lua", "r")
+	if not probe then
+		return
+	end
+	probe:close()
+	local VERSION = BRIDGE_TREE10.version
+	if not treeVersions[VERSION] then
+		treeVersions[VERSION] = { display = VERSION, num = 1.0 }
+		table.insert(treeVersionList, VERSION)
+	end
+	local realOpen = io.open
+	io.open = function(path, mode, ...)
+		if type(path) == "string" then
+			local rest = path:match("^TreeData[/\\]1_0[/\\](.+)$")
+			if rest then
+				if rest == "tree.lua" then
+					if mode and mode:find("[wa]") then
+						return nil, "tree 1_0 is read only (GGG1: builder/pob/tree10.py makes it)"
+					end
+					return realOpen(dir .. "/tree.lua", mode, ...)
+				end
+				return realOpen("TreeData/0_5/" .. rest, mode, ...)
+			end
+		end
+		return realOpen(path, mode, ...)
+	end
+	-- The 1.0 classes PoB has no unarmed "weapon" for (Data.lua's data.unarmedWeaponData, keyed by the class's
+	-- integerId; a class without one stops every calculation at CalcSetup.lua 2120 / CalcPerform.lua 287). From the
+	-- game's Characters table (data/game-26650308 Characters.json: IntegerId, MinDamage, MaxDamage, WeaponSpeed 606 ms
+	-- = PoB's 1.65 attacks/s): Duelist 3: 2-6, Shadow 4: 2-5, Templar 5: 2-6. Rows PoB has are left alone.
+	if data and data.unarmedWeaponData and data.characterConstants then
+		for id, range in pairs({ [3] = { 2, 6 }, [4] = { 2, 5 }, [5] = { 2, 6 } }) do
+			if not data.unarmedWeaponData[id] then
+				data.unarmedWeaponData[id] = { type = "None", AttackRate = 1.65,
+					CritChance = data.characterConstants["unarmed_base_critical_strike_chance"] / 100,
+					PhysicalMin = range[1], PhysicalMax = range[2] }
+			end
+		end
+	end
+	BRIDGE_TREE10.loaded = true
+	BRIDGE_TREE10.dir = dir
+	-- (GGG2; AUDIT76 A67-124) builder/pob/engine.py sets BRIDGE_TREE10_WANTED from builder.data.tree_switch (the ONE
+	-- reader of POE2_TREE: "1.0" / "1_0" / "1"); the env read is kept only for a state booted without it
+	local wanted = rawget(_G, "BRIDGE_TREE10_WANTED")
+	if wanted == nil then
+		local raw = (bridge_env("POE2_TREE") or ""):match("^%s*(.-)%s*$")
+		wanted = raw == "1.0" or raw == "1_0" or raw == "1"
+	end
+	BRIDGE_TREE10.env = wanted and true or false
+	local function current()
+		return (BRIDGE_TREE10.env and rules10_on()) and VERSION or BRIDGE_TREE10.base
+	end
+	-- PoB loads a tree version lazily (main:LoadTree, from a spec's Init), but a new build reads
+	-- main.tree[latestTreeVersion] before any spec exists (Modules/Build.lua 520: buildMode.latestTree, read by
+	-- ItemsTab.lua 333), so a version is loaded before it becomes the latest. LoadTree also sets the jewel radii to
+	-- that version's: the open build's own are put back.
+	local function use(v)
+		local main = __mainObject__ and __mainObject__.main
+		if main and main.tree and not main.tree[v] then
+			main:LoadTree(v)
+			if build and build.spec and build.spec.treeVersion and data and data.setJewelRadiiGlobally then
+				data.setJewelRadiiGlobally(build.spec.treeVersion)
+			end
+		end
+		latestTreeVersion = v
+	end
+	use(current())
+	local realDispatch = bridge_dispatch
+	function bridge_dispatch(method, jsonArgs)
+		local v = current()
+		if v ~= latestTreeVersion then
+			use(v)
+		end
+		return realDispatch(method, jsonArgs)
+	end
+end)()
+
+-- (GGG1) Which tree new builds get and whether the 1_0 tree is available: { latest, loaded, wanted, dir, spec }
+function bridge.treeVersion10()
+	return {
+		latest = latestTreeVersion,
+		loaded = BRIDGE_TREE10.loaded,
+		wanted = BRIDGE_TREE10.env or false,
+		dir = BRIDGE_TREE10.dir,
+		spec = build and build.spec and build.spec.treeVersion or nil,
+		-- (Launch.lua 113: an error in PoB's OnFrame, a build's Init among them, is kept here, not raised)
+		prompt = __mainObject__ and __mainObject__.promptMsg or nil,
+	}
 end

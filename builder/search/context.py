@@ -18,7 +18,7 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from functools import cached_property
 
-from builder.data import GameData, liveness, rare_prices, unique_versions
+from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
 from builder.ledger import gap_list, item_lines, translate, wrong
@@ -179,10 +179,16 @@ def _rules10_on() -> bool:
 
 def gone_gems() -> dict[str, str]:
     """The gems the search never offers: GONE_GEMS, plus GONE_GEMS_10 under the 1.0 rules (rules10.on(), the default;
-    POE2_RULES=0.5 keeps 0.5's list)."""
+    POE2_RULES=0.5 keeps 0.5's list), plus (PBEXPORT1) the gems a 1.0 PoB data overlay's stubs add that our game data
+    doesn't mark live (builder/pob/data10.stub_gems_not_live)."""
     from builder import rules10
 
-    return {**GONE_GEMS, **GONE_GEMS_10} if rules10.on() else GONE_GEMS
+    if not rules10.on():
+        return GONE_GEMS
+    # (PBEXPORT1) gems the 1.0 PoB data overlay's stubs add that our game data doesn't mark live (data10)
+    from builder.pob import data10
+
+    return {**GONE_GEMS, **GONE_GEMS_10, **data10.stub_gems_not_live()}
 
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from
@@ -686,8 +692,9 @@ class Context:
 
     @cached_property
     def gaps(self) -> dict:
-        """PoB's own list of passive and unique lines it doesn't calculate."""
-        return gap_list(self.data.dir)
+        """PoB's own list of passive and unique lines it doesn't calculate. (GGG1 3c) GameData.gaps: on tree 1_0 its
+        passive lines are the loaded 1_0 tree's."""
+        return self.data.gaps if hasattr(self.data, "gaps") else gap_list(self.data.dir)
 
     @cached_property
     def passive_corrections(self) -> list[dict]:
@@ -695,7 +702,7 @@ class Context:
         the line whose parsed modifiers the bridge removes): [{id, entry, lines[, drop]}] for the bridge."""
         found = []
         for gap in self.gaps.get("passives", []):
-            if translated := translate(gap["line"]):
+            if translated := translate(gap["line"], tree=True):  # (TREAD4: items_only entries skipped)
                 found.append({"id": gap["id"], "entry": translated[0].id, "lines": translated[1]})
         from builder.search.passive_models import wrong_tree_lines  # (COV-B: tree lines PoB parses wrongly)
         return found + wrong_tree_lines(self.data.tree["nodes"])
@@ -783,8 +790,9 @@ class Context:
         if not entry:  # (PREVIEW1; R10 NEWD1: under the 1.0 rules too) a new 1.0 unique: no market yet (builder/preview)
             from builder import preview
 
-            if preview.on(self.request) and name in preview.unique_names():
-                return preview.unique_price(self.request)
+            if preview.on(self.request) and (name in preview.unique_names() or name in new_1_0_uniques()):
+                return preview.unique_price(self.request)  # (ITEMS2: tool_uniques.json's "only_1_0" ones too, as their
+                # _about says: before, no price entry meant never offered, even with no divine cap)
         if not entry:
             return None
         divine, listings = entry
