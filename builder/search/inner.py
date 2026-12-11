@@ -6400,6 +6400,62 @@ def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
         + f": {why}; Continue can try them"))
 
 
+def empty_jewel_sockets(search: "Search") -> list[int]:
+    """(FINALIZE1) The allocated tree jewel sockets (Jewels.sockets: the tree's, an ascendancy notable's, Sinister ones)
+    holding no jewel."""
+    jewels = search.jewels
+    return [s for s in jewels.sockets() if search.build.equipped.get(jewels.slot(s)) is None]
+
+
+def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
+    """(FINALIZE1; THE USER 24 Nov: "a jewel with 2 mods is better than an empty jewel slot") each allocated jewel socket
+    left empty (a socket the tree crossed on a path, or one a pass that stopped early never reached) gets Jewels.fill
+    within `seconds` (a rare built for it, or a unique; kept only on a real gain, Jewels.fill's own rule). Sets
+    search.jewels_stop: "time" (cut) or "no gain" (every empty socket tried)."""
+    from builder.pob.pool import Cancelled
+
+    empty = empty_jewel_sockets(search)
+    if not empty:
+        search.jewels_stop = "spent"
+        return
+    if seconds <= 1.0:
+        return
+    deadline, filled = clock.now() + seconds, 0
+    search.jewels_stop = "no gain"
+    try:
+        for socket in empty:
+            if deadline - clock.now() <= 1.0:
+                search.jewels_stop = "time"
+                break
+            if search.step("empty jewel sockets", search.jewels.fill, socket, deadline, False):
+                filled += 1
+                search.weigh_uptimes()
+    except Cancelled:
+        search.jewels_stop = "time"
+    trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
+
+
+def spent_jewels_row(search: "Search") -> dict | None:
+    """(FINALIZE1) The "Not finished" row for allocated jewel sockets still empty at delivery (None: none, or the switch
+    off), with why: the fill's time ran out, finalize had no time to try them, or no jewel within the budget raised the
+    score."""
+    if not spend_points_on():
+        return None
+    try:
+        empty = empty_jewel_sockets(search)
+    except Exception:
+        return None
+    if not empty:
+        return None
+    why = {"time": "time ran out while finalize was filling them",
+           "no gain": "no jewel the search built or priced within the budget raised the score in them"}.get(
+        getattr(search, "jewels_stop", None), "finalize had no time left to fill them")
+    n = len(empty)
+    return unfinished.note(search, "jewels", "empty jewel sockets", detail=(
+        f"{n} allocated jewel socket{'s' if n != 1 else ''} empty: {why}; Continue can try them again"
+        ))
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
@@ -6440,6 +6496,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         try:
             spend_points_round(search, spend, trace)
             spend_spirit_round(search, window - clock.now(), trace)
+            spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
         deadline += spend
@@ -6699,6 +6756,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     why_items, why_items_error = why_items_safe(search.gear)
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
+    spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)
     added = build.objective.added_report()
     if ADDED_SOURCES_ON:
         added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],

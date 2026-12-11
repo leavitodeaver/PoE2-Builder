@@ -238,3 +238,43 @@ def test_finalize_tries_spirit_after_the_points_in_the_same_window():
     assert src.index("spend_points_round(search, spend, trace)") < src.index(
         "spend_spirit_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
     assert "spent_spirit_row(search, line_resume)" in src
+
+
+# (FINALIZE1) allocated jewel sockets left empty: Jewels.fill in what is left of the window, or a named row
+
+def _jewel_search(sockets, fills):
+    equipped = {}
+    build = SimpleNamespace(score=1.0, equipped=equipped)
+
+    def fill(socket, deadline, rebuild):
+        if socket in fills:
+            equipped[f"Jewel {socket}"] = "a jewel"
+            build.score += 0.1
+            return True
+        return False
+
+    jewels = SimpleNamespace(sockets=lambda: list(sockets), slot=lambda s: f"Jewel {s}", fill=fill)
+    s = SimpleNamespace(build=build, jewels=jewels, weigh_uptimes=lambda: None)
+    s.step = lambda phase, fn, *args: fn(*args)
+    return s
+
+
+def test_empty_jewel_sockets_are_filled_and_the_rest_named():
+    s, trace = _jewel_search([11, 22, 33], fills={11, 33}), []
+    inner.spend_jewels_round(s, 10.0, trace)
+    assert inner.empty_jewel_sockets(s) == [22] and trace[0][0] == "empty jewel sockets (2 of 3 filled)"
+    row = inner.spent_jewels_row(s)
+    assert row["detail"].startswith("1 allocated jewel socket empty: no jewel the search built or priced")
+    s2 = _jewel_search([11], fills=set())
+    inner.spend_jewels_round(s2, 0.5, [])  # (no time left in the window)
+    assert "finalize had no time left to fill them" in inner.spent_jewels_row(s2)["detail"]
+    s3 = _jewel_search([], fills=set())
+    inner.spend_jewels_round(s3, 10.0, [])
+    assert inner.spent_jewels_row(s3) is None
+
+
+def test_finalize_fills_jewels_after_spirit_in_the_same_window():
+    src = inspect.getsource(inner.finalize_task)
+    assert src.index("spend_spirit_round(search, window - clock.now(), trace)") < src.index(
+        "spend_jewels_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
+    assert "spent_jewels_row(search)" in src
