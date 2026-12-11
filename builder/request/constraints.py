@@ -110,6 +110,15 @@ class CompiledRequest:
         return sum(penalty.deficit(stats) for penalty in self.penalties)
 
     def check(self, facts: dict) -> list[CheckResult]:
+        # (UI9; UIBREAK2 F32) the floors' derived stats, as the search's objective makes them (MovementSpeedIncrease,
+        # LifePlusEnergyShield), when the facts lack them: Check a build reads PoB's own fields only, so its movement
+        # row said "delivered 0" beside a card of -3. Added to a copy; facts that have them keep theirs
+        stats = facts.get("stats") or {}
+        if (MOVEMENT_STAT not in stats and "MovementSpeedMod" in stats) or ("LifePlusEnergyShield" not in stats and "Life" in stats):
+            from builder.search.objective import with_life_es, with_movement
+
+            extra = with_life_es(with_movement(dict(stats)))
+            facts = {**facts, "stats": {**extra, **stats}}
         return [check(facts) for check in self.checks]
 
 
@@ -675,7 +684,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(defence_check)
 
     for penalty in penalties:
-        checks.append(lambda f, p=penalty: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt(stat(f, p.stat)), stat(f, p.stat) >= p.floor))
+        # (UI9; F32) the movement floor is the request's default from ENDGAME_LEVEL (THE USER 23 Nov): its row says so
+        note = (f"the request's movement floor (25 unless changed: Min move speed % on the Build page), applied from level "
+                f"{ENDGAME_LEVEL}; increased movement speed net of armour penalties") if penalty.stat == MOVEMENT_STAT else ""
+        checks.append(lambda f, p=penalty, n=note: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt(stat(f, p.stat)), stat(f, p.stat) >= p.floor, n))
     for penalty in soft_penalties:
         checks.append(lambda f, p=penalty: soft_check(p, stat(f, p.stat)))
 
