@@ -29,6 +29,10 @@ RECHECK2 P3 (11 Dec 2026; the installed 1.0 files, build 27312575, snapshot-2731
   8 at L19-24 (5 + (level - 1) // 6, to 11 at L37-40); was a flat 5 (an UNDERCOUNT past level 6).
 - The channel hit itself (its set's damage L1 8%, L10 15%, L20 21%) on the Impaled target each use: not counted (an
   UNDERCOUNT; the blade's own damage per Hit isn't read from the files here: the card's 25% kept, LOW).
+RECHECK2B (AUDIT80 A80-17, 11 Dec): a blade Hit's damage is the skill's per-level Attack Damage (BladeVortexPlayer
+BaseMultiplier: 8% at L1, 16% at L13, 21% at L20; the Blades set has none of its own, UseSetAttackMulti False, and PoB's
+1.0 export gives the skill one per-level multiplier; poe2db 11 Dec agrees, 15-21% at L11-20). gems.json's
+damage_by_level carries it; the card's 25% was an OVERCOUNT x1.56 at L13 (x1.19 at L20).
 """
 
 from __future__ import annotations
@@ -49,8 +53,17 @@ def blade_hits(level: float | None) -> int:
     return VORTEX_BLADE_HITS + (max(n, 1) - 1) // 6
 
 
+def damage_pct(level: float | None) -> float:
+    """(RECHECK2B A80-17) a blade Hit's damage % at gem `level` (gems.json damage_by_level: the 1.0 files')."""
+    from builder.preview.lua import _gems_file
+
+    row = next(g for g in _gems_file()["gems"] if g.get("name") == BLADE_VORTEX)
+    table = row["model"]["damage_by_level"]
+    return float(table[min(max(int(round(level or VORTEX_CARD_LEVEL)), 1), len(table)) - 1])
+
+
 def blade_hits_per_use(impales: float, uses: float, hits: int = VORTEX_BLADE_HITS) -> float:
-    """Blade Hits (of 25%) a use, on average: one Impale Extracted a use, so `hits` x min(1, Impales a second / uses)."""
+    """Blade Hits (each of the skill's level damage) a use, on average: one Impale Extracted a use, so `hits` x min(1, Impales a second / uses)."""
     return hits * min(1.0, max(0.0, impales) / uses) if uses > 0 else 0.0
 
 
@@ -101,11 +114,11 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     k = blade_hits_per_use(impales, uses, hits)
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)
     basis = (f"each use Extracts one Impale from the boss into a blade of {hits} Hits (gem level "
-             f"{level or VORTEX_CARD_LEVEL:g}) of its 25% (the 1.0 game files: one Extraction a use, one Impale an "
+             f"{level or VORTEX_CARD_LEVEL:g}) at the skill's level damage ({damage_pct(level):g}%; the 1.0 game files: one Extraction a use, one Impale an "
              f"Extracting Hit): the build's other skills Impale {impales:.2f}/s "
              f"({'; '.join(parts) or 'no Impale source: no blade, 0'}) over {uses:.2f} uses/s = {k:.2f} blade Hits' "
              f"worth a use. Not counted (UNDERCOUNTS): the channel's own hit on the Impaled target, extra Impales an "
-             f"Extraction (and their 100% more); the 25% a blade Hit is the card's (LOW); the Extraction's stored "
+             f"Extraction (and their 100% more); the Extraction's stored "
              f"damage is the Impale model's{ASTERISK}")
     return [mod], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
                     "play": (f"Impale the boss with your other skills, then channel {main.name} beside it: every Impale "

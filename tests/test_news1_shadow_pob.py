@@ -177,6 +177,14 @@ def test_pob_scores_blade_vortexs_25_percent_hit_with_a_dagger(engine):
     engine.call("addSkillGroup", text="Blade Vortex 13/0 1", main=True)
     stats = engine.call("stats", fields=["TotalDPS", "Speed"])
     assert stats["TotalDPS"] > 0 and stats["Speed"] > 0  # (the blades' scaling is vortex.py's, from the build's Impales)
+    # (RECHECK2B A80-17) PoB takes the files' damage by level: L20's 21% / L13's 16%, same dagger and speed
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=DAGGER)
+    engine.call("addSkillGroup", text="Blade Vortex 20/0 1", main=True)
+    at20 = engine.call("stats", fields=["TotalDPS", "Speed"])
+    assert at20["Speed"] == pytest.approx(stats["Speed"])
+    assert at20["TotalDPS"] / stats["TotalDPS"] == pytest.approx(21 / 16, rel=0.02)
 
 
 def test_pob_reads_the_infiltrator_lines_written_for_its_parser(engine):

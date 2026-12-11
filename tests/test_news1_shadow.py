@@ -303,7 +303,11 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
     from builder.search import models
 
     row = _row("Blade Vortex")
-    assert row["model"]["damage_pct"] == 25 and row["model"]["attack_speed_pct"] == 160
+    # (RECHECK2B A80-17) the 1.0 files' damage by level (was the card's 25%): 8 / 16 / 21 / 41 at L1 / 13 / 20 / 40
+    assert row["model"]["damage_pct"] == 16 and row["model"]["attack_speed_pct"] == 160
+    table = row["model"]["damage_by_level"]
+    assert len(table) == 40 and (table[0], table[12], table[19], table[24], table[39]) == (8, 16, 21, 25, 41)
+    assert vortex.damage_pct(13) == 16 and vortex.damage_pct(20) == 21 and vortex.damage_pct(None) == 16
     assert row["model"]["cost_per_second"] is True and row["weaponTypes"] == ["Dagger"]
     assert vortex.blade_hits_per_use(0.5, 1.0) == pytest.approx(2.5) and vortex.blade_hits_per_use(0.0, 1.0) == 0
     assert vortex.blade_hits_per_use(3.0, 1.0) == pytest.approx(5)  # (one Extraction a use: no more than one blade)

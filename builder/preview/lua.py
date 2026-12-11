@@ -124,7 +124,9 @@ if not PREVIEW_1_0_INSTALLED then
 			end
 			levels[level] = {
 				-- (a buff skill with no damage: no damage_pct, no baseMultiplier)
-				baseMultiplier = m.damage_pct and (m.damage_pct / 100 * r.baseMultiplier / shown.baseMultiplier) or nil,
+				-- (RECHECK2B A80-17) model.damage_by_level: the files' own damage by level (1-40), no curve scaling
+				baseMultiplier = (m.damage_by_level and m.damage_by_level[level] and m.damage_by_level[level] / 100)
+					or (m.damage_pct and (m.damage_pct / 100 * r.baseMultiplier / shown.baseMultiplier)) or nil,
 				attackSpeedMultiplier = m.attack_speed_pct and (m.attack_speed_pct - 100) or nil,
 				levelRequirement = r.levelRequirement,
 				cost = cost, spiritReservationFlat = m.spirit,
@@ -249,6 +251,8 @@ def _lua_row(row: dict) -> dict:
     if held and model.get("damage_pct") is not None:  # a staged channel, as one release at its payoff stage (readings.py): the hold's damage over the hold's time
         stage = payoff_stage(held["maximum"], held["more_per_additional_pct"])
         model["damage_pct"] = model["damage_pct"] * stage_damage(stage, held["more_per_additional_pct"])
+        if model.get("damage_by_level"):
+            model["damage_by_level"] = [v * stage_damage(stage, held["more_per_additional_pct"]) for v in model["damage_by_level"]]
         model["attack_time_ms"] = held["attack_time_ms"] * stage
         # (PoB reads a skill's own attack time from castTime under this stat, CalcOffence 2737-2739; level.attackTime is
         # only read on its off-hand path, so a Worldcutter using it scored at the weapon's speed)
