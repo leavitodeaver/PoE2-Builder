@@ -572,6 +572,24 @@ def hard_count(deficits) -> int:
     return sum(1 for d in deficits if d[2] is True)
 
 
+# (SEARCHB28; the manager 11 Dec 10:28: every slot visited within a run) THE LATE FILL'S ORDER SCREEN GETS A SHARE OF ITS
+# WINDOW, not all of it. Gear.late_order screened EVERY late slot (late_screen: two what-if batches each) before the first
+# real try, and on a short run that took the whole window: POE2T21000 (bt9, 300 s, 1 engine) and POE2T21003 (bt6) noted
+# every late slot (5 and 8 of them, in late_order's sorted order) "time ran out before real items were built" with no
+# late-fill visit in their slot logs, as POE2T17098 did (bt6: its Mana flask slot listed first, never tried). With the
+# switch, the screen runs only until LATE_SCREEN_SHARE of the window is gone, the slots in their fallback order (empty
+# before white, then the slots' own order); the slots it didn't reach follow the screened ones in that same order. The
+# keep test stays late_fill's. LATE_SCREEN_SHARE = 0.25 (LOW, a search-effort setting). POE2_SEARCH_LATE_SCREEN_CAP: ON by
+# default (the late fill did nothing in 3 of 3 short runs); "0" the old full screen.
+SWITCH_LATE_SCREEN_CAP = "POE2_SEARCH_LATE_SCREEN_CAP"
+LATE_SCREEN_SHARE = 0.25
+
+
+def late_screen_cap_on() -> bool:
+    """POE2_SEARCH_LATE_SCREEN_CAP (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_SCREEN_CAP, "1").strip() != "0"
+
+
 def late_fill_on() -> bool:
     """POE2_SEARCH_LATE_FILL (ON by default; read at call time)."""
     return os.environ.get(SWITCH_LATE_FILL, "1").strip() != "0"
@@ -3840,7 +3858,7 @@ class Gear:
         allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:max(self.charges.charm_limit, 0)]]
         return gear + [s for s in allowed if s in self.slots and s not in build.locked_slots and build.equipped.get(s) is None]
 
-    def late_order(self, slots: list[str]) -> list[str]:
+    def late_order(self, slots: list[str], until: float | None = None) -> list[str]:
         """(SEARCHB16; the manager 1 Dec 19:46: make the shares honest) late_fill's slots, the one most likely to pay first:
         a slot's round can overrun its share (gear_round's rare and its trials don't all stop at the deadline: 0242's Ring
         2 took 62 s of 30 on the probe server, POE2T0292, and the Belt got no try), so the time left goes to the best bets.
@@ -3849,23 +3867,27 @@ class Gear:
         round took 46 s for nothing and the ring, x2.01 on its own, got no try: POE2T10106), minus the build's score now.
         Flask and charm slots always come after every gear slot (their rolled affixes raised no score on 4 builds, a plain
         Mana flask x1.028 on one: POE2T10101 / 10102). On a tie an empty slot before a white, then the slots' own order.
-        Only an estimate; the keep test stays late_fill's."""
+        Only an estimate; the keep test stays late_fill's.
+        `until` (SEARCHB28, LATE_SCREEN_CAP): the screen stops once the clock passes it; the slots it didn't screen follow
+        the screened ones, empty before white, then in their own order."""
         build = self.build
         gear = [s for s in slots if not is_flask_slot(s)]
         flasks = [s for s in slots if is_flask_slot(s)]  # (after the gear, in their own order: never screened)
         first = [s for s in flasks if s in cost_cut_flask_slots(build)]  # (SEARCHB27: LATE_FLASK_FIRST's note)
         if first:
             flasks = [s for s in flasks if s not in first]
-            if len(gear) < 2:
-                return first + gear + flasks
-            gains = {slot: self.late_screen(slot) - build.score for slot in gear}
-            empty = {s for s in gear if build.equipped.get(s) is None}
-            return first + sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
         if len(gear) < 2:
-            return gear + flasks
-        gains = {slot: self.late_screen(slot) - build.score for slot in gear}
+            return first + gear + flasks
         empty = {s for s in gear if build.equipped.get(s) is None}
-        return sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
+        gains: dict[str, float] = {}
+        capped = until is not None and late_screen_cap_on()
+        for slot in sorted(gear, key=lambda s: (s not in empty, gear.index(s))) if capped else gear:
+            if capped and clock.now() >= until:
+                break
+            gains[slot] = self.late_screen(slot) - build.score
+        screened = sorted(gains, key=lambda s: (-gains[s], s not in empty, gear.index(s)))
+        rest = sorted((s for s in gear if s not in gains), key=lambda s: (s not in empty, gear.index(s)))
+        return first + screened + rest + flasks
 
     def late_screen(self, slot: str) -> float:
         """late_order's estimate for one slot: the best price-adjusted what-if of its plain bases and uniques, and of each
@@ -3920,7 +3942,9 @@ class Gear:
         weigh()  # (the starting score read as each slot's cheap after-score is)
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
         log_weighed = clock.now() if slot_log else 0.0
-        slots = self.late_order(self.late_slots(flasks=rescore is not None))
+        screen_from = clock.now()  # (SEARCHB28, LATE_SCREEN_CAP: the order screen's share of the window left)
+        slots = self.late_order(self.late_slots(flasks=rescore is not None),
+                                until=screen_from + LATE_SCREEN_SHARE * max(0.0, deadline - screen_from))
         if slot_log:  # (SEARCHB28: the late fill's window and what its weigh and its order screen took of it)
             round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "late_fill": True,
                                  "given": round(deadline - log_start, 2), "weigh": round(log_weighed - log_start, 2),
