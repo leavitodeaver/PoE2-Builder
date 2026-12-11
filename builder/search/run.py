@@ -114,6 +114,24 @@ FINALIZE_TAIL_SHARE = 0.18
 FINALIZE_TAIL_MAX = 150.0
 
 
+# (FINALIZE3; UIBREAK3 F41, the manager's ruling 11 Dec 10:27 (a)) finalize's HARD END: the user's time plus a grace of
+# FINALIZE_GRACE_SHARE of it, at least FINALIZE_GRACE_MIN. A 120 s run on 1 worker finalized for 438-1,551 s past its
+# search (POE2T20708 / 20709 / 20716: the filler and bare fills, gem levels, finish passes, the reapply check have no
+# window). finalize_task gets the seconds left to it at dispatch (`hard_end`) and inner.FinalizeClock gates its untimed
+# steps on it: a cut step is named in "Not finished"; an overcount guard is never skipped silently. Time budgets (LOW),
+# not game numbers. POE2_SEARCH_FINALIZE_HARD=0: no hard end (before); none under the gates' CPU clock.
+FINALIZE_GRACE_SHARE = 0.10
+FINALIZE_GRACE_MIN = 30.0
+
+
+def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
+    """(FINALIZE3, F41) The seconds finalize has left to its hard end, at dispatch (never below 0), or None (off)."""
+    if cpu_clock or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0":
+        return None
+    grace = max(FINALIZE_GRACE_MIN, FINALIZE_GRACE_SHARE * max(0.0, seconds))
+    return max(0.0, seconds + grace - elapsed)
+
+
 def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
     """(SEARCH69) The seconds the plan keeps back from the search for finalize's untimed tail (FINALIZE_TAIL_SHARE)."""
     on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "0") != "0" if on is None else on
@@ -1158,12 +1176,14 @@ class Run:
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
                 spec, helpers = scatter_helpers(self, len(finalists) + int(with_floor), quick, tree_pass, best)
                 final_tasks = []
+                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
                         **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
+                        **({"hard_end": hard_end} if hard_end is not None else {}),
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)

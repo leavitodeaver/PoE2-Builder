@@ -482,7 +482,7 @@ LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
 
 
-def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
+def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None) -> list[float]:
     """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
     by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
     the start). search.finish_passes gets the count; returns the DPS after each pass run here.
@@ -490,7 +490,11 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
     (SEARCH46, THE MANAGER'S INTERIM RULING 28 Nov 03:45) A finish that does not come to rest within the cap takes the
     LOWER of its last two readings (by DPS, then score), labelled "the finish did not settle: two states, the lower
     shown" with both: the build state before the capped last pass is kept (Build.snapshot) and put back when the last
-    pass read higher, so no overcount comes from where the pass count happens to land (2b75e: 149,041 / 146,310)."""
+    pass read higher, so no overcount comes from where the pass count happens to land (2b75e: 149,041 / 146,310).
+
+    (FINALIZE3, F41) `hard`: finalize's hard end. Past it, the next pass is the capped last one (at least one pass runs
+    here, and the lower-of-two rule above holds as at the cap: the guard is never skipped); search.finish_cut is True when
+    the hard end, not the cap, ended passes that hadn't come to rest."""
     build = search.build
     def reading() -> tuple[float, float]:
         return getattr(build, "score", 0.0), build.objective.dps(build.stats)
@@ -498,8 +502,10 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
     last = reading() if done else None
     passes, readings, prev = done, [], None
     before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
+    cut = False
     while passes < FINISH_PASSES:
-        if passes + 1 == FINISH_PASSES and last is not None and hasattr(build, "snapshot"):
+        final = passes + 1 == FINISH_PASSES or (hard is not None and hard.past() and passes > 0)  # (FINALIZE3)
+        if final and last is not None and hasattr(build, "snapshot"):
             before_last = build.snapshot()
         one_pass()
         passes += 1
@@ -509,6 +515,9 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
             rested = True
             break
         prev, last = last, now
+        if final and passes < FINISH_PASSES:
+            rested, cut = False, True
+            break
     else:
         rested = False
     # (2b75e, POE2T9381 / 9390: 143,558 -> 174,402 -> 149,041 -> 146,310, never at rest: the final choices move the
@@ -523,7 +532,8 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
             shown, other = last, prev
         lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
         note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
-                f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES})")
+                f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES}"
+                + (", cut by the run's time limit" if cut else "") + ")")
     # (SEARCH73: models.LEDGER_PIN's note) the time ledger's contested order chosen by the score, then one more pass in
     # the chosen order so the finished-state steps read it (it counts against no cap: a reading, not a settle)
     compare = getattr(search, "ledger_compare", None)
@@ -532,6 +542,7 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
         passes += 1
         readings.append(reading()[1])
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
+    search.finish_cut = cut
     search.finish_note = note
     return readings
 
@@ -6413,6 +6424,32 @@ LEFTOVER_GRACE = 2.0  # (FINALIZE1: the hard stop's slack past a leftover step's
 SPIRIT_ROUNDS = 6  # (Gems.optimize_persistent's own rounds)
 
 
+class FinalizeClock:
+    """(FINALIZE3; F41, the manager's ruling 11 Dec 10:27 (a)) finalize_task's hard end (run.finalize_hard_seconds: the
+    user's time + grace, as seconds left at dispatch; None: no hard end). Its untimed steps ask `past()` before they
+    start, and the timed ones end by `clamp(their own end)`; a step cut by it is recorded with `cut` (a "Not finished"
+    row on the build and a trace row), so partial beats empty and nothing is dropped unsaid. Overcount guards (the finish
+    passes, the budget guards, the reload check) are never skipped: past the end they run their least form and say so."""
+
+    STEP = "finalize"
+
+    def __init__(self, hard_end: float | None) -> None:
+        self.end = None if hard_end is None else clock.now() + max(0.0, hard_end)
+        self.cuts: list[str] = []
+
+    def past(self) -> bool:
+        return self.end is not None and clock.now() > self.end
+
+    def clamp(self, end: float) -> float:
+        return end if self.end is None else min(end, self.end)
+
+    def cut(self, build: Any, part: str, detail: str, trace: list | None = None) -> None:
+        self.cuts.append(part)
+        unfinished.note(build, self.STEP, part, detail=detail)
+        if trace is not None:
+            trace.append([f"{part}: cut by the run's time limit", round(getattr(build, "score", 0.0), 4)])
+
+
 def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool | None:
     """(FINALIZE1) search.step(phase, fn, *args) under the build's hard stop at `deadline` + LEFTOVER_GRACE (POE2T20701:
     the persistent step, which watches its deadline only between rounds, took 57.6 s of a ~9 s window). A cut puts the
@@ -6547,12 +6584,13 @@ def spent_jewels_row(search: "Search") -> dict | None:
 
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
-                  spend_fit: float | None = None) -> dict:
+                  spend_fit: float | None = None, hard_end: float | None = None) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
 
     use_cpu_clock(payload, engine)
+    hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
     deadline = clock.now() + polish_seconds
@@ -6660,7 +6698,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     try:  # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill)
-        if RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)
+        if (RELEVEL_FINISH or gems_module.RELEVEL_ALL) and hard.past():  # (FINALIZE3, F41: a gain step, cut)
+            hard.cut(build, "gem levels", "the run's time limit came before the finished build's gems were raised to "
+                     "their highest payable level: each keeps the level the search gave it", trace)
+        elif RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)
             relevel_work, relevel_wall = clock.now(), time.perf_counter()
             search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
             raised = relevel_all(search, "finish")
@@ -6677,7 +6718,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # left (the manager's 06:58: "up to about 90 s extra" for the main group's fill), at most 1.5 x finalize's own time (a
     # short run's finalize stays short: a 600 s gate's is 60 s, so 90); what it can't try is said in the result
     try:
-        if search.step("open sockets", search.gems.fill_open, clock.now() + fill_seconds):  # (SEARCH65: finalize_windows)
+        # (SEARCH65: finalize_windows; FINALIZE3: ends by the hard end too: what it can't try is said per socket)
+        if search.step("open sockets", search.gems.fill_open, hard.clamp(clock.now() + fill_seconds)):
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
@@ -6691,7 +6733,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["feeder press", round(build.score, 4)])
     if complement > 0:  # (SYNERGY6, COMPLEMENTS_AT_FINISH: its own share of the run, run.py's plan; the passes below rest it)
         try:
-            search.complement_finish(clock.now() + complement)
+            search.complement_finish(hard.clamp(clock.now() + complement))  # (FINALIZE3: by the hard end too)
         except Cancelled:
             pass
         row = getattr(search, "complement_finish_row", None) or {}
@@ -6724,10 +6766,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # cheap unique filler, "No rare was tried here on the finished build". With finalize's seconds, Gear.late_fill builds
     # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
-    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds):
+    # (FINALIZE3, F41: the trials end by the hard end too, and past their window bare_fill tries a short list)
+    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds, hard_end=hard.end):
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
         trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
                                    if cut else ""), round(build.score, 4)])
+    if short := getattr(search.gear, "bare_short", None):  # (FINALIZE3, F41 (b))
+        unfinished.note(build, "fillers", ", ".join(short), detail=(
+            f"the time ran out before these slots' full fill: each got the best of only its {gear_module.BARE_SHORT} "
+            "highest-level items, never left empty; a rare or a unique may do better there"))
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
     # play choices, presses and uptime weighing; 2b75e 0.273 -> 0.314), then the uptimes weighed on it
@@ -6742,7 +6789,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
         try:
             if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
-                           clock.now() + late_support_fill_seconds(seconds)):
+                           hard.clamp(clock.now() + late_support_fill_seconds(seconds))):  # (FINALIZE3: hard end)
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
@@ -6762,7 +6809,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if search.gems.refresh_infused():
             search.weigh_uptimes()
 
-    finish_to_rest(search, finished_pass, done=1)
+    finish_to_rest(search, finished_pass, done=1, hard=hard)  # (FINALIZE3: past the hard end, its capped last pass)
+    if getattr(search, "finish_cut", False):
+        hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
+                 "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
                   + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
@@ -6897,6 +6947,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     virtual = _virtual_state(build)
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual))
+    if fresh is not None and hard.past():  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
+        fresh = None
+        result["reapply_fresh_skipped"] = "the run's time limit"
+        hard.cut(build, "reapply check", "the run's time limit came before the exported code was scored afresh, so the "
+                 "delivered number is UNVERIFIED against a fresh load of its code (the same state settled again was "
+                 "still checked)", trace)
+        result["unfinished"] = unfinished.rows(build)
     result["reapply_drift"] = reapply_drift(search, fresh)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)

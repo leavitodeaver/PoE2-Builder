@@ -102,3 +102,143 @@ def test_warm_task_builds_the_context(monkeypatch):
     seen = []
     monkeypatch.setattr("builder.search.context.context_for", lambda payload: seen.append(payload))
     assert inner.warm_task(None, None, {"x": 1}) >= 0.0 and seen == [{"x": 1}]
+
+
+# (FINALIZE3; F41 (a) + (b), the manager's ruling 11 Dec 10:27) finalize's hard end: the user's time + max(30 s, 10%)
+
+def test_finalize_hard_seconds(monkeypatch):
+    from builder.search.run import finalize_hard_seconds
+
+    assert finalize_hard_seconds(120.0, 100.0) == pytest.approx(50.0)  # (grace 30 s: 10% of 120 is less)
+    assert finalize_hard_seconds(600.0, 500.0) == pytest.approx(160.0)  # (grace 60 s)
+    assert finalize_hard_seconds(120.0, 400.0) == 0.0  # (the search overran: finalize runs its least form)
+    assert finalize_hard_seconds(120.0, 100.0, cpu_clock=True) is None
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_HARD", "0")
+    assert finalize_hard_seconds(120.0, 100.0) is None
+
+
+class Now:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def test_finalize_clock_clamps_and_names_its_cuts(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    off = inner.FinalizeClock(None)
+    assert not off.past() and off.clamp(5000.0) == 5000.0
+    hard = inner.FinalizeClock(30.0)
+    assert hard.clamp(2000.0) == 1030.0 and hard.clamp(1010.0) == 1010.0 and not hard.past()
+    now.t = 1031.0
+    assert hard.past()
+    build, trace = SimpleNamespace(score=1.5), []
+    hard.cut(build, "gem levels", "cut, said", trace)
+    assert hard.cuts == ["gem levels"] and build.unfinished[0]["step"] == "finalize"
+    assert build.unfinished[0]["part"] == "gem levels" and "time limit" in trace[0][0]
+
+
+class FinishBuild:
+    """A build whose finishing passes alternate between two DPS readings (never at rest)."""
+
+    def __init__(self):
+        self.state = 0
+        self.score, self.stats = 1.0, {}
+        self.objective = SimpleNamespace(dps=lambda stats: 100.0 if self.state % 2 else 120.0)
+
+    def snapshot(self):
+        return {"state": self.state, "score": self.score}
+
+    def restore(self, snap):
+        self.state, self.score = snap["state"], snap["score"]
+
+
+def test_the_hard_end_caps_the_finish_passes_and_keeps_the_lower_state(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    build = FinishBuild()
+    search = SimpleNamespace(build=build)
+
+    def one_pass():
+        build.state += 1
+        build.score += 0.1 if build.state % 2 == 0 else -0.1
+
+    hard = inner.FinalizeClock(10.0)
+    now.t = 2000.0  # (past the hard end before the finish)
+    inner.finish_to_rest(search, one_pass, done=1, hard=hard)
+    assert search.finish_passes == 2 and search.finish_cut and not search.finish_at_rest  # (one pass, then the cap)
+    assert build.objective.dps(None) == 100.0  # (the lower of the last two states delivered: the guard held)
+    assert "time limit" in search.finish_note
+    build2 = FinishBuild()
+    search2 = SimpleNamespace(build=build2)
+
+    def pass2():
+        build2.state += 1
+
+    inner.finish_to_rest(search2, pass2, done=1, hard=inner.FinalizeClock(None))  # (no hard end: the old cap)
+    assert search2.finish_passes == inner.FINISH_PASSES and not search2.finish_cut
+
+
+def test_finalize_task_is_wired_to_the_hard_end():
+    import inspect
+
+    from builder.search import run as run_module
+
+    source = inspect.getsource(inner.finalize_task)
+    for wired in ("hard = FinalizeClock(hard_end)", "hard.past()", "hard.clamp(clock.now() + fill_seconds)",
+                  "hard_end=hard.end", "finish_to_rest(search, finished_pass, done=1, hard=hard)",
+                  'hard.cut(build, "reapply check"', 'hard.cut(build, "gem levels"'):
+        assert wired in source, wired
+    assert '**({"hard_end": hard_end} if hard_end is not None else {})' in inspect.getsource(run_module.Run)
+
+
+def _option(name, level, price=0.0):
+    return SimpleNamespace(name=name, level=level, price=price, raw=name, unique=False)
+
+
+def test_bare_short_list_keeps_the_highest_levels():
+    from builder.search import gear
+
+    options = [_option(f"b{i}", i % 9, price=i) for i in range(20)]
+    short = gear.bare_short_list(options)
+    assert len(short) == gear.BARE_SHORT and [o.level for o in short] == [8, 8, 7, 7, 6, 6]
+    assert [o.price for o in short[:2]] == [8, 17]  # (cheapest first among equals)
+
+
+def _bare_gear(options):
+    from builder.search import gear
+
+    g = gear.Gear.__new__(gear.Gear)
+    objective = SimpleNamespace(deficits=lambda stats: [], dps=lambda stats: 0.0)
+    g.build = SimpleNamespace(equipped={"Belt": None}, locked_slots=set(), score=1.0, stats={}, objective=objective,
+                              spent=lambda: 0.0)
+    g.slots = ["Belt"]
+    g.ctx = SimpleNamespace(budget=10.0)
+    g.scored = []
+    g.restriction = lambda slot: None
+    g.candidates = lambda slot: list(options)
+    g.allowed = lambda slot, o: True
+    g.deltas = lambda slot, raws: (g.scored.append(len(raws)) or [(1.0 + i * 0.001, {}) for i in range(len(raws))])
+    g.adjusted = lambda score, o: score
+    g.put = lambda slot, o: g.build.equipped.__setitem__(slot, o)
+    g.settle = lambda: None
+    return g
+
+
+def test_bare_fill_scores_a_short_list_past_the_window(monkeypatch):
+    options = [_option(f"b{i}", i) for i in range(40)]
+    g = _bare_gear(options)
+    out = g.bare_fill(short=True)
+    from builder.search import gear
+
+    assert g.scored == [gear.BARE_SHORT] and g.bare_short == ["Belt"] and out[0]["short"] == gear.BARE_SHORT
+    assert g.build.equipped["Belt"] is not None  # (never empty)
+    g = _bare_gear(options)
+    g.bare_fill()
+    assert g.scored == [40] and g.bare_short == []  # (in time: every candidate, as before)
+    monkeypatch.setenv("POE2_SEARCH_BARE_SHORT", "0")
+    g = _bare_gear(options)
+    g.bare_fill(short=True)
+    assert g.scored == [40]
