@@ -670,6 +670,11 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     print("PROBE", build.stats.get("Spirit"), build.stats.get("SpiritUnreserved"), build.stats.get("Int"))
     before = build.score
     present = {g["name"] for grp in build.groups() for g in grp["gems"]}
+    # (TRAIN176C: CURSE_REACH is ON by default since SEARCH63, the manager's 5 Dec ruling: this bare build's capped curse
+    # can't reach the level-82 boss (MECH100 below), so the screen offers none; the rest checks the what-if with it off)
+    if gems_module.CURSE_REACH:
+        assert search.gems.blasphemy_option(present, search.gems.budget_left(), 0) is None
+        monkeypatch.setattr(gems_module, "CURSE_REACH", False)
     option = search.gems.blasphemy_option(present, search.gems.budget_left(), 0)
     print("PROBE", option, before)
     assert option is not None and option[0] > before
@@ -1330,6 +1335,9 @@ def test_a_support_a_sweep_move_takes_out_joins_the_shortlist(engine, monkeypatc
     offered = [c for c in gems.candidates(main["index"], build.groups()) if gems.usable(c)]
     out, into = offered[0], next(c for c in offered[1:] if not gems.families(c) & gems.families(offered[0]))
     gems.commit(main["index"], ["Boneshatter", out])
+    # (TRAIN176C: since SEARCH69's SCOUT_REAL, on by default, a condition source discover() scouts is read for REAL and
+    # that reading replaces its what-if; the what-ifs below are mocked, a real scout isn't, so no scout here)
+    monkeypatch.setattr(gems, "discover", lambda *a, **kw: [])
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [
         (build.score + (1.0 if (c["slot"], c["gem"]) == (2, into) else -0.001 * i), {}) for i, c in enumerate(cases)])
     monkeypatch.setattr(build, "worse", lambda before: False)
