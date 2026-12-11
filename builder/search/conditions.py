@@ -3767,6 +3767,12 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
 
 def _charges_held(kind: str):
     def held(lines: list[str], stats: dict) -> tuple[float, str]:
+        # (MODEL12, BUILDTEST7 F8b) who consumes this kind, recorded BEFORE any early return (no source, Conduit, a
+        # redirect): charges_reaching then says "no Power Charge source" for a consumer, not "not a consumer of them"
+        # (bt10's Raise Zombie note); the full record below (with consume-all splits) replaces it when charges are made
+        asked = dict((stats.get("_consumers") or {}).get(kind, {}))
+        if asked:
+            stats.setdefault("_charge_wanted", {})[kind] = {n: number(u) for n, u in asked.items()}
         kinds, redirected = _charge_sources(lines, kind)
         allies = next((t for t in lines if (m := CHARGE_TO_ALLIES.search(t))
                        and (m.group(1) is None or m.group(1).capitalize() == kind)), None)

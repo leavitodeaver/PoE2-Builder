@@ -668,7 +668,10 @@ SECOND_WIND, SECOND_WIND_PCT = "Second Wind III", 1.0  # (MECHC29, G4-6: restore
 # (MODEL12; BUILDTEST5 bt28 (b), an UNDERCOUNT up to ~x3-4) main_cap's own DPS line, so mana_cap charges the main's cost at
 # the pace main_cap holds it to (main_press_share), not PoB's at-will cost a second: the two cuts then combine to the binding
 # one, min(press share, what the pools pay), not their product
-MAIN_PRESS_TAG = "MainPressCap"
+# (AUDIT78 A67-143) the same string as cov-r10a's PRESS_CAP_TAG (BUILDTEST5's bridge.setUseShare reads
+# "Assumption:PressCap"): one tag on main_cap's line, so both readers find it after the merge
+PRESS_CAP_TAG = "PressCap"
+MAIN_PRESS_TAG = PRESS_CAP_TAG
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
@@ -26093,17 +26096,31 @@ def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[floa
 SIDE_MANA = "the other groups' Mana costs x their use rates"
 
 
+def model_press_rates(build) -> dict[str, float]:
+    """(MODEL12, BUILDTEST7 F7) {skill name: uses a second} for the non-Command presses a model rates itself and
+    records in build.item_presses (models.ITEM_PRESSES: Inevitable Agony, Raise Shield taps, Runic Tempering, the
+    Pacts ...); the Commands are press_mana's own charge (models.ITEM_CHARGED_COMMAND_IDS)."""
+    item = getattr(build, models.ITEM_PRESSES, None)
+    return {str(k): number(v[0]) for k, v in (item.items() if isinstance(item, dict) else ())
+            if not str(k).startswith("Command: ") and isinstance(v, (tuple, list)) and v}
+
+
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
                     skip_groups: set | None = None, granted: dict | None = None,
-                    skip_ids: frozenset | set = frozenset()) -> tuple[float, str]:
+                    skip_ids: frozenset | set = frozenset(), owned: dict | None = None) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
     the player-time ledger's {models.press_uses_key(group, name): uses a second granted} for the rows it presses (used
     instead of skill_use_rate's for those); `skip_ids`: useRates rows whose skill id (the bridge's skillId) is one of
-    these left out (A67-95: the Commands press_mana charges from item_presses)."""
+    these left out (A67-95: the Commands press_mana charges from item_presses). `owned` (MODEL12, BUILDTEST7 F7):
+    {skill name: uses a second} its own model rates (build.item_presses, models.ITEM_PRESSES): such a row is charged at
+    that rate, not skill_use_rate's (one use rate per skill everywhere); a skill in models.MODEL_RATED_PRESSES its model
+    didn't record is charged 0 (its model presses it 0 times this round)."""
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
+    if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
+        owned = model_press_rates(build)
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
                       and g.get("index") not in (skip_groups or ())
                       and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])
@@ -26120,6 +26137,11 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         key = models.press_uses_key(rate.get("index"), rate.get("name"))
         if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
             each, why = number(granted[key]), "the presses the player-time ledger grants it"
+        elif owned is not None and (rate.get("name") in owned or rate.get("name") in models.MODEL_RATED_PRESSES):
+            # (MODEL12, BUILDTEST7 F7, an OVERCOUNT of the cost: Inevitable Agony was charged at its 2.67 s cooldown,
+            # ~4.5x the once-a-12-s-duration its own model presses it, Comet's Mana income -29.4/s, DPS x0, then
+            # Agony's model read 0 hits: a dead loop) the rate its own model presses it at
+            each, why = number(owned.get(rate.get("name"), 0.0)), "the presses its own model makes"
         else:
             each, why, _low = conditions_mod.skill_use_rate(rate, choices)
         if each <= 0:

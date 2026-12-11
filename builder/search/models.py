@@ -22210,6 +22210,9 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
 # Strike threshold. PoB's stat set still carries
 # baseFlags.curse (stale): our curse model goes by the AppliesCurse type, which it lacks, so it isn't charged as a curse.
 INEVITABLE_AGONY = "Inevitable Agony"
+# (MODEL12, BUILDTEST7 F7) skills whose press rate only their own model sets (assumptions.side_mana_spend's
+# `owned`): with no record this round they are charged 0 Mana, never at their cooldown
+MODEL_RATED_PRESSES = frozenset({INEVITABLE_AGONY})
 AGONY_SHARE = 0.25  # curse_pain_synchronisation_base_recorded_damage_%_to_apply 25
 AGONY_SECONDS = 12.0  # base_skill_effect_duration 12000
 AGONY_COOLDOWN = 2.0  # s (GrantedEffectsPerLevel Cooldown 2000)
