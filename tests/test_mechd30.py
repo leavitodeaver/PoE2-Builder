@@ -163,7 +163,8 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     plain = flasks.kill_charges(replace(base, kill_more_life=0.0))
     assert flasks.kill_charges(got, "Life") == pytest.approx(plain + 0.2 * 15.0)
     assert flasks.kill_charges(got, "Charm") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.bounty_kill_more(fake("Bounty II"), base).bounty_flat == 0.0
+    # (RECHECK4: the 1.0 data keeps Bounty II's 100% more from killing blows, PoB's own path; no flat charges)
+    assert flasks.bounty_10(fake("Bounty II")) == (None, 0.0)
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)

@@ -1065,7 +1065,12 @@ BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blo
 # Charges gained" as the kill charges do (UNVERIFIED, MEDIUM-LOW). Charm / Life / Mana Bounty aren't in the 1.0 notes:
 # they stand (checked: 1.0.0.md 'Bounty' lines 739-740 Primal Bounty, 1191-1192 only). One Bounty-family support per
 # skill (R102-17), so a group with the reworked Bounty has no other Bounty more.
-BOUNTY_10_NAMES = {"Bounty", "Bounty I", "Bounty II"}
+# (RECHECK4, 11 Dec, the 1.0 files: MECHD22's Bounty II line, DIFFERENT) SupportBountyPlayerTwo still carries
+# support_life_flask_charges_gained_+%_final_from_killing_blow / _mana_ / _charm_ 100 ("Enemies killed by Hits from
+# Supported Skills grant 100% more Life Flask Charges", snapshot-27312575); only SupportBountyPlayer (Bounty / Bounty I)
+# was reworked (gain_X_flask_and_charm_charges_on_kill 5, ..._after_4_seconds_after_on_kill 10: CONFIRMED). So Bounty II
+# keeps its 100% more (PoB's data, the 0.5 path) and gets no flat charges.
+BOUNTY_10_NAMES = {"Bounty", "Bounty I"}
 BOUNTY_10_FLAT = 5.0 + 10.0
 
 
@@ -1080,7 +1085,7 @@ def bounty_10(build) -> tuple[str | None, float]:
              if g.get("support") and g.get("enabled", True) and g.get("name") in BOUNTY_10_NAMES]
     if not names:
         return None, 0.0
-    return names[0], (0.0 if names[0] == "Bounty II" else BOUNTY_10_FLAT)
+    return names[0], BOUNTY_10_FLAT
 
 
 def bounty_kill_more(build, gain: Charges) -> Charges:
@@ -3002,7 +3007,7 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
 # R101-38, MEDIUM: the headline; the unraised reading a row). Kill-only ("from kills") modifiers: not applied to it
 # (R101-38: UNVERIFIED; the flasks' increases read here are the general ones). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
 # (a rate over the fight: a small overcount, named).
-BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
+BOUNTY_10_NAMES = ("Bounty", "Bounty I")  # (RECHECK4: Bounty II keeps its 100% more in the 1.0 data, no flat charges)
 BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
 
 
