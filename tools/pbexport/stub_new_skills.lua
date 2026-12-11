@@ -22,6 +22,22 @@ local function readAll(path)
 	return text
 end
 
+
+-- PoB's skills.lua reads a support's SupportGems row unguarded (347-363, 985-986): a support gem with no such row (15 on
+-- 0.5: Infusion, Invocation, Enervation, the Cast on X metas' supports ...) would crash it. In THIS work copy only (never
+-- vendor), the three reads are guarded; outputs for every gem that has a row are unchanged.
+do
+	local path = "Scripts/skills.lua"
+	local text = readAll(path)
+	local n1, n2, n3
+	text, n1 = text:gsub("for _, type in ipairs%(supportGem%.Family%) do", "for _, type in ipairs(supportGem and supportGem.Family or { }) do")
+	text, n3 = text:gsub("if supportGem%.Lineage and supportGem%.FlavourText then", "if supportGem and supportGem.Lineage and supportGem.FlavourText then")
+	local f = assert(io.open(path, "wb"))
+	f:write(text)
+	f:close()
+	print(string.format("PBEXPORT1 stubs: skills.lua support-row guards: %d + %d (already guarded: 0 + 0 is fine)", n1, n3))
+end
+
 local known, texts = { }, { }
 for _, name in ipairs(TEMPLATES) do
 	local text = readAll("Skills/" .. name .. ".txt")
@@ -149,19 +165,27 @@ if baselinePath and baselinePath ~= "" then
 		if id then baseline[id] = true end
 	end
 end
-local skipped = { dnt = 0, baseline = 0, noSupportRow = 0, noTags = 0, nameTaken = 0 }
+local skipped = { unreleased = 0, baseline = 0, noSupportRow = 0, nameTaken = 0 }
+local noGemCount = { noSupportRow = 0, noTags = 0, itemMod = 0 }
+-- GAP1's unreleased-name pattern (readiness10.py rank 0): "[DNT", "[UNUSED", Playtest, Coming Soon, "{0}"
+local function unreleased(name)
+	return name:match("%[DNT") or name:match("%[UNUSED") or name:match("Playtest") or name:match("Coming Soon")
+		or name:match("{0}")
+end
 
 -- (GEMMAP1) Names of gems PoB already knows (a SkillGems row with an effect a template names). A stub for ANOTHER
 -- SkillGems row with the same name (the Earthbound unique's triggered "Spark", the unique Heralds ...) would add a
 -- second Gems.lua entry of that name, and PoB's lookup by name then misses the real gem (probe POE2T20250: plain
 -- "Spark" fell back to Punch under the overlay). Those stubs are skipped and listed in the log.
+local templateKnown = { }  -- frozen before any stub is added (add() marks stubs in `known`)
+for id in pairs(known) do templateKnown[id] = true end
 local function rowKnown(gem)
 	for _, effect in ipairs(gem.GemEffects or { }) do
-		if effect.GrantedEffect and known[effect.GrantedEffect.Id] then
+		if effect.GrantedEffect and templateKnown[effect.GrantedEffect.Id] then
 			return true
 		end
 		for _, extra in ipairs(effect.AdditionalGrantedEffects or { }) do
-			if known[extra.Id] then
+			if templateKnown[extra.Id] then
 				return true
 			end
 		end
@@ -177,6 +201,19 @@ for gem in dat("SkillGems"):Rows() do
 end
 
 local added, list = { }, { }
+local function add(templateName, granted, noGem, why, label)
+	local text = block(granted)
+	if not text then
+		return
+	end
+	known[granted.Id] = true
+	added[templateName] = added[templateName] or { }
+	-- #noGem: the skill is exported without a Gems.lua entry (item / passive grants, and gems whose game row PoB's gem
+	-- writer can't take: no named tag, or a support without a SupportGems row)
+	table.insert(added[templateName], (noGem and "#noGem\n" or "") .. text)
+	list[#list + 1] = string.format("%s\t%s\t%s\t%s", templateName, granted.Id, label, noGem and ("noGem: " .. why) or "gem")
+end
+
 for gem in dat("SkillGems"):Rows() do
 	local gemName = gem.BaseItemType and gem.BaseItemType.Name or ""
 	local nameTaken = takenNames[gemName] and not rowKnown(gem)
@@ -186,40 +223,61 @@ for gem in dat("SkillGems"):Rows() do
 			candidates[#candidates + 1] = extra
 		end
 		for _, granted in ipairs(candidates) do
-			local ok = granted and granted.Id and not known[granted.Id]
-			if ok and (gemName:match("%[DNT") or gemName:match("%[UNUSED")) then
-				ok = false
-				skipped.dnt = skipped.dnt + 1
-			elseif ok and nameTaken then
-				ok = false
-				skipped.nameTaken = skipped.nameTaken + 1
-				takenSkipped[#takenSkipped + 1] = granted.Id .. " (" .. gemName .. ")"
-			elseif ok and baseline[granted.Id] then
-				ok = false
-				skipped.baseline = skipped.baseline + 1
-			elseif ok and not (function()
-				-- the GemEffects row skills.lua's #skill will pick (its first match), not necessarily this one
-				local picked = dat("GemEffects"):GetRow("GrantedEffect", granted)
-					or dat("GemEffects"):GetRow("AdditionalGrantedEffects", granted)
-				if not picked then return true end  -- no gem row: skills.lua writes the skill, no Gems.lua entry
-				for _, tag in ipairs(picked.Tags or { }) do
-					if tag.Name and tag.Name ~= "" then return true end
+			if granted and granted.Id and not known[granted.Id] then
+				local display = granted.ActiveSkill and granted.ActiveSkill.DisplayName or ""
+				if unreleased(gemName) then  -- (display names hold templates like "Command: {0}")
+					skipped.unreleased = skipped.unreleased + 1
+				elseif nameTaken then
+					-- (GEMMAP1) a 2nd Gems.lua entry with a known gem's name breaks PoB's lookup of the real gem. The
+					-- manager's ruling (11 Dec): these item-granted duplicates stay out of the gem list.
+					skipped.nameTaken = skipped.nameTaken + 1
+					takenSkipped[#takenSkipped + 1] = granted.Id .. " (" .. gemName .. ")"
+				elseif baseline[granted.Id] then
+					skipped.baseline = skipped.baseline + 1
+				else
+					-- the GemEffects row skills.lua's #skill will pick (its first match), not necessarily this one
+					local picked = dat("GemEffects"):GetRow("GrantedEffect", granted)
+						or dat("GemEffects"):GetRow("AdditionalGrantedEffects", granted)
+					local named = not picked
+					for _, tag in ipairs(picked and picked.Tags or { }) do
+						if tag.Name and tag.Name ~= "" then named = true end
+					end
+					local why
+					if not named then
+						why = "noTags"  -- skills.lua's Gems.lua writer needs a named tag (gemType)
+					elseif granted.IsSupport and not dat("SupportGems"):GetRow("SkillGem", gem) then
+						why = "noSupportRow"  -- skills.lua reads the support's SupportGems row
+					end
+					if why then
+						noGemCount[why] = noGemCount[why] + 1
+					end
+					if why == "noSupportRow" then
+						why = nil  -- guarded above: the support keeps its gem entry
+					end
+					add(why and (granted.IsSupport and "sup_int" or "other") or templateFor(gem, granted), granted, why ~= nil,
+						why, gemName)
 				end
-			end)() then
-				ok = false  -- skills.lua's Gems.lua writer needs a named tag (gemType); placeholders have none
-				skipped.noTags = skipped.noTags + 1
-			elseif ok and granted.IsSupport and not dat("SupportGems"):GetRow("SkillGem", gem) then
-				ok = false  -- skills.lua reads the support's SupportGems row (line ~350)
-				skipped.noSupportRow = skipped.noSupportRow + 1
 			end
-			if ok then
-				local text = block(granted)
-				if text then
-					known[granted.Id] = true
-					local name = templateFor(gem, granted)
-					added[name] = added[name] or { }
-					table.insert(added[name], text)
-					list[#list + 1] = string.format("%s\t%s\t%s", name, granted.Id, gem.BaseItemType and gem.BaseItemType.Name or "?")
+		end
+	end
+end
+
+-- Skills granted by item / jewel / flask / charm / limb mods (Mods.GrantedEffect -> GrantedEffectsPerLevel ->
+-- GrantedEffect): uniques' "Grants Skill" lines. Player-side mod domains: GAP1's (readiness10.py PLAYER_DOMAINS, dat
+-- numbering) and PoB's mods.lua Domains, which number Veiled 28 where GAP1 has 27: both kept. Passive-granted skills
+-- (PassiveSkills.GrantedSkill) are SkillGems rows (GAP1 G1-10 a), so the loop above already covers them.
+local PLAYER_DOMAINS = { [1] = true, [2] = true, [10] = true, [11] = true, [22] = true, [27] = true, [28] = true, [37] = true }
+for mod in dat("Mods"):Rows() do
+	if PLAYER_DOMAINS[mod.Domain] or mod.Id:match("Jewel") then
+		for _, gel in ipairs(mod.GrantedEffect or { }) do
+			local granted = gel.GrantedEffect
+			if granted and granted.Id and not known[granted.Id] then
+				local display = granted.ActiveSkill and granted.ActiveSkill.DisplayName or ""
+				if unreleased(display) or unreleased(mod.Id) then
+					skipped.unreleased = skipped.unreleased + 1
+				else
+					noGemCount.itemMod = noGemCount.itemMod + 1
+					add(granted.IsSupport and "sup_int" or "other", granted, true, "itemMod " .. mod.Id, display)
 				end
 			end
 		end
@@ -239,10 +297,12 @@ for _, name in ipairs(TEMPLATES) do
 	f:close()
 end
 local out = assert(io.open("../../pbexport1_stubs.tsv", "w"))
-out:write(table.concat(list, "\n"), "\n")
+out:write("template\teffect\tname\tkind\n", table.concat(list, "\n"), "\n")
 out:close()
 print(string.format("GEMMAP1 stub mappings: %d stat sets from the hand file, %d from borrowed mappings", handUsed, borrowUsed))
-print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stubs.tsv next to src); skipped: %d DNT/UNUSED, %d in the baseline, %d supports without a SupportGems row, %d without a named tag, %d named like a gem PoB knows", #list, skipped.dnt, skipped.baseline, skipped.noSupportRow, skipped.noTags, skipped.nameTaken))
+print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stubs.tsv next to src); %d of them #noGem (%d gems with no named tag, %d item-mod skills; %d supports without a SupportGems row kept as gems, guarded); skipped: %d unreleased names, %d in the baseline, %d named like a gem PoB knows",
+	#list, noGemCount.noTags + noGemCount.itemMod, noGemCount.noTags, noGemCount.itemMod,
+	noGemCount.noSupportRow, skipped.unreleased, skipped.baseline, skipped.nameTaken))
 if #takenSkipped > 0 then
 	print("GEMMAP1 name-taken stubs skipped: " .. table.concat(takenSkipped, ", "))
 end

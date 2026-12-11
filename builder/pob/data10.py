@@ -5,13 +5,18 @@ The regenerated files never go into the shared vendor checkout. They sit in an o
 data/pob-data-1_0/<label>/Data/... (data/ is not committed), holding only the files that differ from PoB's own src/Data,
 with a manifest.json (game build, PoB commit, spec used, file list). engine/data10.lua serves PoB's reads of those
 files from the overlay (everything else from src/Data as always) in engines started while active():
-- the 1.0 rules on (builder.rules10) AND POE2_POB_DATA=1.0 (off by default: 0.5 and today's 1.0 runs are unchanged);
+- the 1.0 rules on (builder.rules10), AND
+  - POE2_POB_DATA=1.0 (forced on), or
+  - POE2_POB_DATA unset and the overlay's checks passed (THE DEFAULT, the manager's ruling 11 Dec 00:22): its export ran
+    clean (every script ok, 0 files missing: written by tools/pbexport/regen_pob_data.py) AND the readiness sweep was
+    run on it (recorded with `python -X utf8 -m builder.pob.data10 sweep <label> <report path>`);
+  POE2_POB_DATA=off turns it off whatever the checks say (the fallback);
 - an overlay there: POE2_POB_DATA_DIR=<folder holding Data/ and manifest.json>, else the label named in
-  data/pob-data-1_0/current.txt.
+  data/pob-data-1_0/current.txt. No overlay (today, before release day): off, so nothing changes.
 The choice is made when an engine boots (PoB loads its data once, at boot); recorded answers are kept apart by
 builder/pob/replay.rules_tag ("-d10-<stamp>").
 
-Making an overlay: scratch/pbexport1/tools/regen_pob_data.py (PoB's exporter, headless) then publish() below.
+Making an overlay: tools/pbexport/regen_pob_data.py (PoB's exporter, headless), which calls publish() below.
 """
 from __future__ import annotations
 
@@ -24,14 +29,39 @@ from pathlib import Path
 from builder import POB_DIR, ROOT
 
 OUT_DIR = ROOT / "data" / "pob-data-1_0"
-VARIABLE = "POE2_POB_DATA"  # "1.0": engines started under the 1.0 rules load the overlay
+VARIABLE = "POE2_POB_DATA"  # "1.0": forced on (1.0 rules); "off": off; unset: on once the overlay's checks passed
 DIR_VARIABLE = "POE2_POB_DATA_DIR"  # a folder holding Data/ and manifest.json; "off" = none
+STUBS_FILE = "stubs.tsv"  # the skills the overlay ADDS (stub_new_skills.lua): template, effect id, gem name, kind
+
+
+def manifest(folder: Path | None = None) -> dict:
+    folder = folder if folder is not None else overlay_dir()
+    if folder is None:
+        return {}
+    try:
+        return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def checks_passed(folder: Path | None = None) -> bool:
+    """The overlay's export ran clean (checks.export == "ok": every script ok, 0 files missing) and the readiness
+    sweep was recorded on it (checks.sweep)."""
+    checks = manifest(folder).get("checks") or {}
+    return checks.get("export") == "ok" and bool(checks.get("sweep"))
 
 
 def wanted() -> bool:
     from builder import rules10
 
-    return os.environ.get(VARIABLE, "").strip() == "1.0" and rules10.on()
+    if not rules10.on():
+        return False
+    setting = os.environ.get(VARIABLE, "").strip().lower()
+    if setting == "1.0":
+        return True
+    if setting:  # "off" (or anything else): off
+        return False
+    return checks_passed()
 
 
 def overlay_dir() -> Path | None:
@@ -54,11 +84,13 @@ def active() -> bool:
 
 
 def stamp() -> str:
-    """A short stamp of the overlay in use (its manifest's bytes): "" without one."""
+    """A short stamp of the overlay in use: its manifest without "checks" (so recording the sweep doesn't move the
+    dump folder or the recorded answers' tag; the data's own files and labels do). "" without one."""
     folder = overlay_dir()
     if folder is None:
         return ""
-    return hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest()[:8]
+    data = {k: v for k, v in manifest(folder).items() if k != "checks"}
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
 
 
 def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_DIR, make_current: bool = True) -> Path:
@@ -83,9 +115,101 @@ def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_D
         files.append({"path": "Data/" + rel.as_posix(), "bytes": path.stat().st_size, "new": not ref.is_file(),
                       "sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:16]})
     (out / "Data").mkdir(parents=True, exist_ok=True)
+    stubs = Path(regenerated_src).parent / "pbexport1_stubs.tsv"  # tools/pbexport/stub_new_skills.lua's list
+    if stubs.is_file():
+        shutil.copy2(stubs, out / STUBS_FILE)
     manifest = dict(info, label=label, files=files)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     if make_current:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         (OUT_DIR / "current.txt").write_text(label + "\n", encoding="utf-8")
     return out
+
+
+def dump_suffix() -> str:
+    """The PoB data dump's folder suffix (builder.data.data_dir): "-d10-<stamp>" while an overlay is active, so a dump
+    of the regenerated data never overwrites, or is read as, the dump of PoB's own."""
+    return ("-d10-" + stamp()) if active() else ""
+
+
+def _vendor_gem_names(pob_dir: Path = POB_DIR) -> set[str]:
+    import re
+
+    text = (Path(pob_dir) / "src" / "Data" / "Gems.lua").read_text(encoding="utf-8")
+    return set(re.findall(r'^\t\tname = "([^"]*)",', text, re.M))
+
+
+def live_status(name: str, folder: Path | None = None) -> str:
+    """Our game data's verdict on gem <name> for the overlay's game build: data/game-<build>/live.json (builder.data
+    .liveness) "gems"[name]["status"] ("live", "live (inferred)", "deprecated", "dead in files", "unresolved"), or a
+    note when there is no verdict (no live.json for that build, or the gem isn't in it)."""
+    build = manifest(folder).get("game_build") or "?"
+    path = ROOT / "data" / f"game-{build}" / "live.json"
+    if not path.is_file():
+        return f"no live.json for game build {build}"
+    gems = json.loads(path.read_text(encoding="utf-8")).get("gems") or {}
+    entry = gems.get(name)
+    return entry.get("status", "?") if entry else f"not in game-{build}/live.json"
+
+
+def stub_gems_not_live(folder: Path | None = None) -> dict[str, str]:
+    """{gem name: reason} of the gems the active overlay's stubs ADD (stubs.tsv kind "gem") that our game data does not
+    mark live (status not "live..."): the search must never offer them (THE USER's rule: Standard-only / drop-disabled
+    gems stay out). Read by builder.search.context.gone_gems() under the 1.0 rules. A name PoB itself already has is
+    never listed (it isn't the stub's gem). {} when no overlay is active."""
+    if folder is None:
+        if not active():
+            return {}
+        folder = overlay_dir()
+    path = folder / STUBS_FILE if folder is not None else None
+    if path is None or not path.is_file():
+        return {}
+    own = _vendor_gem_names()
+    out: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+        cols = line.split("\t")
+        if len(cols) < 4 or cols[3] != "gem":
+            continue
+        name = cols[2].removesuffix(" Support")
+        if not name or name in own:
+            continue
+        status = live_status(name, folder)
+        if not status.startswith("live"):
+            out[name] = f"added by PBEXPORT1's stub ({cols[1]}); our game data: {status}"
+    return out
+
+
+def record_sweep(label: str, report: str) -> Path:
+    """Record that the readiness sweep was run on overlay <label> (its report's path): with a clean export, that
+    makes the overlay the default under the 1.0 rules."""
+    import time
+
+    folder = OUT_DIR / label
+    data = manifest(folder)
+    if not data:
+        raise SystemExit(f"no overlay manifest in {folder}")
+    checks = data.setdefault("checks", {})
+    checks["sweep"] = {"report": report, "recorded": time.strftime("%Y-%m-%d %H:%M")}
+    (folder / "manifest.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return folder
+
+
+def main(argv: list[str] | None = None) -> int:
+    import sys
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) == 3 and args[0] == "sweep":
+        folder = record_sweep(args[1], args[2])
+        print(f"sweep recorded on {folder}; checks passed: {checks_passed(folder)} "
+              f"(export: {(manifest(folder).get('checks') or {}).get('export')})")
+        return 0
+    if args == ["status"] or not args:
+        folder = overlay_dir()
+        print(f"overlay: {folder}; checks: {manifest(folder).get('checks')}; active now: {active()}")
+        return 0
+    print("usage: python -X utf8 -m builder.pob.data10 [status | sweep <label> <readiness report path>]")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

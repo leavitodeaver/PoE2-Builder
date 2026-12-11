@@ -206,7 +206,10 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "scripts": a.scripts, "exit": result}, make_current=not a.no_current)
+            "stubs": not a.no_stubs, "scripts": a.scripts, "exit": result,
+            # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
+            # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
+            "checks": {"export": "ok" if result == 0 else "failed", "sweep": None}}, make_current=not a.no_current)
         files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
         print(f"published {len(files)} files to {out} (current); engines use them under the 1.0 rules with "
               f"POE2_POB_DATA=1.0")

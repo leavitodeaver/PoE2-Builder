@@ -534,6 +534,8 @@ def test_the_rules_are_part_of_the_fingerprint_and_of_each_chain_link(pob, monke
     assert store10.path.exists() and store05.path.exists()  # side by side
 
     # a module that switches the rules between calls: each is a new link, and the catch-up runs it under its own rules
+    # (PBEXPORT1: pinned to PoB's own data; a checked 1.0 data overlay would add "-d10-<stamp>" to the 1.0 tag)
+    monkeypatch.setenv("POE2_POB_DATA", "off")
     third, _ = engine(pob / "mixed")
     monkeypatch.setenv("POE2_RULES", "0.5")
     third._log.append(("call:stats", "{}", "x", False))  # (an unsynced call made under 0.5)
