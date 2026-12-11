@@ -501,3 +501,62 @@ def impale_pinned_mods(lines: Iterable[str], build: Any) -> tuple[list[dict], st
     how = (f"{value * share:.1f}% increased Impale Magnitude ({value:g}% on Pinned targets x the boss Pinned {share:.0%} "
            f"of the fight" + ("" if share > 0 else ": no Pin, 0") + f"; MEDIUM; {PREVIEW})")
     return ([raw_mod("ImpaleEffect", "INC", value * share)] if share > 0 else []), how
+
+
+# "Gain 3 Rage when you summon a Totem" (1 node, TREAD3 CLAIMS 383): conditions._rage_gain matched it but read its event
+# as unmodelled: 0, an UNDERCOUNT. Now: the amount x the build's totem placements a second (build.totem_placements,
+# {summoner: placements a second} from Assumptions' totem block, MECHBB5: the totems the build keeps up, re-placed as they
+# expire; a round behind), set by the resolver as stats["_totem_summons"]. Only a totem main skill sets placements: a
+# totem pressed beside another main isn't read (0, an UNDERCOUNT, said). Not a Rage regen: each summon is a gain event.
+TOTEM_SUMMON_RAGE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage when you summon a Totem$", re.I)
+TOTEM_SUMMONS_KEY = "_totem_summons"
+
+
+def totem_summons(build: Any) -> tuple[float, str]:
+    """(totems summoned a second, how) from build.totem_placements; (0, why) without it."""
+    placed = getattr(build, "totem_placements", None) or {}
+    rate = sum(max(_num(v), 0.0) for v in placed.values())
+    if rate <= 0:
+        return 0.0, ("no totem placements read (the main skill isn't a totem, or the assumptions' first round): 0; a "
+                     "totem pressed beside another main isn't read, an UNDERCOUNT")
+    return rate, (", ".join(f"{name} {_num(v):.3f}/s" for name, v in placed.items())
+                  + " placements (the totems kept up, re-placed as they expire; a round behind)")
+
+
+def rage_on_totem_summon(text: str, stats: dict) -> tuple[float, float, str] | None:
+    """For a TOTEM_SUMMON_RAGE line: (Rage a second, gains a second, how) at stats["_totem_summons"]; else None."""
+    m = TOTEM_SUMMON_RAGE.match((text or "").strip())
+    if not m:
+        return None
+    rate, how = stats.get(TOTEM_SUMMONS_KEY) or (0.0, "the build's totem summons weren't read: 0")
+    amount = _num(m.group(1))
+    return amount * rate, rate, f"{amount:g} Rage a totem summoned, {rate:.3f}/s ({how}; {PREVIEW})"
+
+
+# "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%" (1 node, TREAD2 CLAIMS 213;
+# no PoB parse, no reader before: 0, an UNDERCOUNT): the main skill's hits in the past 4 s (KeywordPopups Recently) at
+# its share of the fight (models.at_main_share; models.hits_per_second: a no-hit skill 0) x N%, up to the cap, as
+# AilmentMagnitude INC (Bleeding; PoB's "Magnitude of Bleeding" form). The build's other skills' hits aren't counted (an
+# UNDERCOUNT, small: the cap is reached at a few hits a second).
+BLEED_PER_HIT = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Bleeding for each time you have Hit an Enemy "
+                           r"Recently, up to (\d+(?:\.\d+)?)%$", re.I)
+RECENT_S = 4.0
+
+
+def bleed_per_hit_model(build: Any, main: Any, stats: dict, lines: list[str] | None = None
+                        ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, 0.0) for BLEED_PER_HIT lines at the main skill's own hits in the past 4 s."""
+    from builder.search import models
+
+    lines = [(t or "").strip() for t in (build_lines(build) if lines is None else lines)]
+    found = [m for t in lines if (m := BLEED_PER_HIT.match(t))]
+    if not found:
+        return [], [], 0.0
+    hits = models.hits_per_second(models.at_main_share(stats)) * RECENT_S
+    total = sum(min(_num(m.group(2)), _num(m.group(1)) * hits) for m in found)
+    mods = [models.raw_mod("AilmentMagnitude", "INC", total, keywords=["Bleed"])] if total > 0 else []
+    return mods, [{"label": "Magnitude of Bleeding per Hit Recently*", "value": f"{total:.1f}%", "confidence": "MEDIUM",
+                   "basis": (f"{hits:.1f} hits in the past 4 s from {getattr(main, 'name', 'the main skill')} (its share "
+                             f"of the fight; other skills' hits not counted) x "
+                             + ", ".join(f"{m.group(1)}% up to {m.group(2)}%" for m in found) + f"; {PREVIEW}*"),
+                   "play": "Keep hitting: the bonus counts your Hits in the past 4 seconds*"}], 0.0

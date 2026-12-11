@@ -146,3 +146,38 @@ def test_mana_flask_infusions_read_the_real_builds_mana_flask(engine):
     supply, used = assumptions.infusion_supply({}, [line], set(), flask=(rate, how))
     print("PROBE MODEL11 flask infusions", mana, rate, how, supply, flush=True)
     assert rate == pytest.approx(0.3 * mana) and supply["Fire"] == pytest.approx(rate / 3)
+
+
+def test_totem_summons_and_pinned_share_read_from_a_real_settled_build(engine):
+    from builder.search import r10_models10
+
+    totem = _build(engine, "Shockwave Totem")
+    rate, how = r10_models10.totem_summons(totem)
+    plain = _build(engine, "Boneshatter")
+    shares = getattr(plain, "enemy_shares", None)
+    mods, pin_how = r10_models10.impale_pinned_mods(
+        ["Impales inflicted on targets Pinned by you have 50% increased Magnitude"], plain)
+    print("PROBE MODEL11 totem summons", rate, how, "| enemy_shares", shares, mods, pin_how, flush=True)
+    assert rate > 0 and "Shockwave Totem" in how
+    assert isinstance(shares, dict) and "Pinned" in shares
+
+
+def test_bleeding_per_hit_recently_on_a_real_build(engine):
+    from types import SimpleNamespace
+
+    from builder.preview import skills as preview_skills
+    from builder.search import models, r10_models10
+
+    build = _build(engine, "Boneshatter")
+    stats = build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS])))
+    line = "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%"
+    mods, notes, _ = r10_models10.bleed_per_hit_model(build, SimpleNamespace(name="Boneshatter"), stats, [line])
+    before = build.call("stats", fields=["BleedDPS", "BleedChanceOnHit"])
+    build.call("setAssumptions", mods=mods + [models.raw_mod("BleedChance", "BASE", 100)], fields=[])
+    after_on = build.call("stats", fields=["BleedDPS"])
+    build.call("setAssumptions", mods=[models.raw_mod("BleedChance", "BASE", 100)], fields=[])
+    after_off = build.call("stats", fields=["BleedDPS"])
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL11 bleed", stats.get("Speed"), mods, notes[0]["basis"], before, after_off, after_on, flush=True)
+    assert mods and 0 < mods[0]["value"] <= 50
+    assert float(after_on["BleedDPS"]) > float(after_off["BleedDPS"]) > 0

@@ -247,3 +247,32 @@
     r10_models10.impale_pinned_mods, read in assumptions.impale beside MODEL10's Impale lines.
   sources: ["builder/search/r10_models10.py (impale_pinned_mods)", "builder/search/assumptions.py (impale)"]
   status: proposed
+
+- id: tree10-models-rage-on-totem-summon
+  title: '"Gain N Rage when you summon a Totem" at the build''s totem placements a second'
+  kind: pob_gap
+  model: conditions
+  match: '^Gain \d+(?:\.\d+)? Rage when you summon a Totem$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 383). conditions._rage_gain read the event as unmodelled (0, an UNDERCOUNT);
+    now N x build.totem_placements (Assumptions' totem block: the totems kept up, re-placed as they expire; a round
+    behind), via stats["_totem_summons"] (r10_models10.rage_on_totem_summon / totem_summons). A totem beside a non-totem
+    main isn't read (0, said).
+  sources: ["builder/search/r10_models10.py (TOTEM_SUMMON_RAGE)", "builder/search/conditions.py (_rage_gain)"]
+  status: proposed
+
+- id: tree10-models-bleed-per-hit-recently
+  title: '"N% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to M%" (1.0) at the main skill''s hits in the past 4 s'
+  kind: pob_gap
+  model: preview
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 213): no PoB parse, no reader before (0). The main skill's hits a second at
+    its share of the fight x 4 s x N%, capped, as AilmentMagnitude INC (Bleed); other skills' hits not counted (small
+    UNDERCOUNT). r10_models10.bleed_per_hit_model from preview.skills.skill_model (the 1.0 switch).
+  sources: ["builder/search/r10_models10.py (bleed_per_hit_model)", "builder/preview/skills.py (skill_model)"]
+  status: proposed

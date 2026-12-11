@@ -321,3 +321,32 @@ def test_impales_on_pinned_targets_at_the_bosss_pinned_share():
     assert none == [] and "no Pin" in none_how
     assert r10_models10.impale_pinned_mods(["x"], SimpleNamespace()) == ([], "")
     assert model_entry(line).id == "tree10-models-impale-pinned" and translate(line)[1] == []
+
+
+def test_rage_when_you_summon_a_totem_at_the_builds_placements():
+    from builder.ledger import model_entry, translate
+    from builder.search import conditions, r10_models10
+
+    line = "Gain 3 Rage when you summon a Totem"
+    stats = {"Speed": 2.0, "HitChance": 100.0, "_main_types": {"Melee", "Attack"}}
+    assert conditions._rage_gain(line, dict(stats), True)[:2] == (0.0, 0.0)  # (no placements read: 0)
+    rate = r10_models10.totem_summons(SimpleNamespace(totem_placements={"Shockwave Totem": 0.25, "x": 0.05}))
+    assert rate[0] == pytest.approx(0.30)
+    got = conditions._rage_gain(line, {**stats, r10_models10.TOTEM_SUMMONS_KEY: rate}, True)
+    assert got[0] == pytest.approx(0.9) and got[1] == pytest.approx(0.3) and "1.0 PREVIEW" in got[2]
+    assert r10_models10.totem_summons(SimpleNamespace())[0] == 0.0
+    assert model_entry(line).id == "tree10-models-rage-on-totem-summon" and translate(line)[1] == []
+
+
+def test_bleeding_magnitude_per_hit_recently():
+    from builder.ledger import model_entry, translate
+    from builder.search import r10_models10
+
+    line = "5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%"
+    mods, notes, added = r10_models10.bleed_per_hit_model(None, None, {"Speed": 1.0, "HitChance": 50.0}, [line])
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(10.0) and added == 0.0  # 2 hits
+    mods, _, _ = r10_models10.bleed_per_hit_model(None, None, {"Speed": 5.0, "HitChance": 100.0}, [line])
+    assert mods[0]["value"] == pytest.approx(50.0)  # (20 hits: capped)
+    assert r10_models10.bleed_per_hit_model(None, None, {"Speed": 0.0}, [line])[0] == []
+    assert r10_models10.bleed_per_hit_model(None, None, {}, ["x"]) == ([], [], 0.0)
+    assert model_entry(line).id == "tree10-models-bleed-per-hit-recently" and translate(line)[1] == []
