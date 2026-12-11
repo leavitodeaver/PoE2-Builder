@@ -123,3 +123,18 @@ def test_flat_taken_from_attacks_at_the_bosss_own_mix():
     assert pobafix4.attack_flat_lines(["+10 to Armour"], "The Bodach") == ([], [])
     from builder.search import bosses
     assert set(pobafix4.ATTACK_SHARE) <= set(bosses.PRESETS)
+
+
+def test_fully_broken_10_raise_scales_with_the_builds_own_effect_lines(monkeypatch):
+    """POBA4 rank 78: the game's 1.0 Fully Broken is 25 x (1 + i); PoB's 20 x (1 + X), so X = 0.25 + 1.25 i: our raise
+    is 25 + 0.25 i (it was a flat 25: the line counted 20/25 of its value)."""
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)  # (1.0, the default)
+    assert models.fully_broken_mods() == [models.raw_mod("FullyBrokenArmourEffect", "INC", 25.0)]
+    mods = models.fully_broken_mods(["40% increased effect of Fully Broken Armour"])
+    assert mods[0]["value"] == pytest.approx(35.0)
+    # PoB then gives 20 x (1 + (40 + 35) / 100) = 35 = the game's 25 x 1.4
+    assert 20 * (1 + (40 + mods[0]["value"]) / 100) == pytest.approx(25 * 1.4)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.fully_broken_mods(["40% increased effect of Fully Broken Armour"]) == []

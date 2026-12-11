@@ -3567,8 +3567,8 @@ FULL_BREAK_DURATION = 12.0
 # seconds (previously 12)", "Fully Broken Armour now grants 25% increased Physical Damage taken (previously 20%)",
 # "Sundered Armour now grants an additional 25% increased Physical Damage taken (previously 20%)". Under 1.0: the base
 # 15 s (full_break_base), and PoB's hard-coded Fully Broken 20 (CalcPerform 728: 20 x (1 + INC FullyBrokenArmourEffect))
-# raised to 25 by FULLY_BROKEN_INC_10 (+25% INC: exact without the build's own increased-effect lines; with them 20 x
-# their % instead of 25 x: a small UNDERCOUNT, MEDIUM), and Sunder's INC 125 a Fully Broken share (25 on 20's base).
+# raised to 25 by FULLY_BROKEN_INC_10 (+25% INC, plus a quarter of the build's own increased-effect lines: POBAFIX4,
+# rank 78, FULLY_BROKEN_EFFECT's note), and Sunder's INC 125 a Fully Broken share (25 on 20's base).
 FULL_BREAK_DURATION_10 = 15.0
 FULLY_BROKEN_INC_10, SUNDER_INC_10 = 25.0, 125.0
 
@@ -3578,9 +3578,20 @@ def full_break_base() -> float:
     return FULL_BREAK_DURATION_10 if rules10.on() else FULL_BREAK_DURATION
 
 
-def fully_broken_mods() -> list[dict]:
-    """(R10 MECH146) Fully Broken Armour's 1.0 25% (PoB: 20) as PoB's increased effect; none under 0.5."""
-    return [raw_mod("FullyBrokenArmourEffect", "INC", FULLY_BROKEN_INC_10)] if rules10.on() else []
+# (POBAFIX4, POBA4 rank 78, a small UNDERCOUNT before) with the build's own "N% increased effect of Fully Broken Armour"
+# (the only PoB template for FullyBrokenArmourEffect: ModCache, 5 lines) the game gives 25 x (1 + i), PoB 20 x (1 + X):
+# X = 0.25 + 1.25 i, so the 1.0 raise is 25 + 0.25 x i (in %), not a flat 25 (20 x (1.25 + i) before: 20/25 of the line).
+FULLY_BROKEN_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Fully Broken Armour$", re.I)
+
+
+def fully_broken_mods(texts: list[str] | None = None) -> list[dict]:
+    """(R10 MECH146) Fully Broken Armour's 1.0 25% (PoB: 20) as PoB's increased effect, scaled with the build's own
+    increased-effect lines (POBAFIX4, rank 78); none under 0.5."""
+    if not rules10.on():
+        return []
+    own = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+              for t in texts or () if (m := FULLY_BROKEN_EFFECT.match(t.strip())))
+    return [raw_mod("FullyBrokenArmourEffect", "INC", FULLY_BROKEN_INC_10 + 0.25 * own)]
 # Duration modifiers of effects you inflict (MECH44, 11 Nov 2026; before, the ledger's approved no-effect entry dropped
 # Pin / Hinder / Armour Break durations; the user, 11 Nov: count them). Game files (stat_descriptions.csd, build
 # 26476662): hinder_duration_+% "{0}% increased Hinder Duration" (passives slowed_enemies13/14_/25/26/27),
