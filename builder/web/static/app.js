@@ -801,7 +801,9 @@ function drawLegacyNote(moved = []) {
 // Your own items -------------------------------------------------------------------------------
 
 function readOwned(text, slot) {
-  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null } });
+  // (UI8; UIBREAK1 F21) the slots the other items hold, so 'Auto' can put a ring in the free ring slot
+  const taken = ownedItems.map((item) => item.slot).filter(Boolean);
+  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken } });
 }
 
 function describeOwned(read) {

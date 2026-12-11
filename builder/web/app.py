@@ -470,6 +470,7 @@ def validate(body: dict) -> dict:
 class OwnedBody(BaseModel):
     text: str
     slot: str | None = None
+    taken: list[str] = []  # (UI8, additive) the slots the user's other items hold: 'Auto' puts a ring in a free one
 
 
 @app.post("/api/owned/read")
@@ -478,7 +479,7 @@ def read_owned(body: OwnedBody) -> dict:
     "Your own items" box (builder/request/owned.py)."""
     from builder.request.owned import read_item
 
-    return read_item(body.text, data, body.slot or None).describe()
+    return read_item(body.text, data, body.slot or None, body.taken).describe()
 
 
 class InspectBody(BaseModel):

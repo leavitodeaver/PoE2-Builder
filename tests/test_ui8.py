@@ -162,3 +162,12 @@ def test_the_hands_message_matches_its_count():
     banned = hands(forbid={"passives": ["Giant's Blood"], "uniques": ["Treefingers", "Flesh Crucible", "The Bringer of Rain"]})
     assert len(banned) == 1 and "need 6 hands" in banned[0] and "each two-hander takes both hands" in banned[0], banned
     assert "Giant's Blood isn't possible: banned" in banned[0], banned
+
+
+def test_a_repeated_first_line_is_named_once():
+    # (UIBREAK1 F21) a no-Rarity paste whose first two lines are the same: "'+10 to Strength'" once, not "... or ..."
+    from builder.request.itemtext import Catalogue, infer_rarity
+    from builder.data import GameData
+
+    rarity, why = infer_rarity("+10 to Strength", "+10 to Strength", Catalogue(GameData()))
+    assert rarity is None and "'+10 to Strength' names no unique" in why and " or '" not in why, why

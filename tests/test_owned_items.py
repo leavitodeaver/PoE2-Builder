@@ -75,7 +75,11 @@ def test_a_game_copied_two_handed_rare_reads_its_name_base_and_only_slot(data):
 
 
 def test_a_ring_must_say_its_slot(data):
-    assert "choose its slot: Ring 1 or Ring 2" in read_item(RING, data).error
+    # (UI8; UIBREAK1 F21) 'Auto' takes the first ring slot the user's other items don't hold; with both held it asks
+    auto = read_item(RING, data)
+    assert auto.error is None and auto.slot == "Ring 1"
+    assert read_item(RING, data, None, ["Ring 1", "Helmet"]).slot == "Ring 2"
+    assert "choose its slot: Ring 1 or Ring 2 (your other items hold both)" in read_item(RING, data, None, ["Ring 1", "Ring 2"]).error
     assert read_item(RING, data, "Ring 2").slot == "Ring 2"
     assert "can't go in Helmet" in read_item(RING, data, "Helmet").error
 
@@ -194,7 +198,10 @@ def test_the_page_reads_a_pasted_item_and_has_every_element_its_script_asks_for(
            "slots": ["Weapon 1"], "slot": "Weapon 1", "error": None}
     assert {key: read.get(key) for key in old} == old
     assert set(read) - set(old) <= {"card", "pob_text", "notes"} and read.get("card") and read.get("pob_text")
-    assert "choose its slot" in read_owned(OwnedBody(text=RING, slot="")).get("error")
+    # (UI8; UIBREAK1 F21) 'Auto' puts a ring in a ring slot the other items don't hold; with both held it asks
+    assert read_owned(OwnedBody(text=RING, slot="")).get("slot") == "Ring 1"
+    assert read_owned(OwnedBody(text=RING, slot="", taken=["Ring 1"])).get("slot") == "Ring 2"
+    assert "choose its slot" in read_owned(OwnedBody(text=RING, slot="", taken=["Ring 1", "Ring 2"])).get("error")
     static = pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static"  # (other tests move the cwd)
     html = (static / "index.html").read_text(encoding="utf-8")
     script = (static / "app.js").read_text(encoding="utf-8")
