@@ -5545,7 +5545,8 @@ def pob_misc_table(name: str) -> list[float]:
     """(MECHB107) a level table from vendor PoB's Data/Misc.lua (data.<name> = { ... }; [] when not read)."""
     if name not in _POB_MISC:
         from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        path = data10.pob_data_file("Misc.lua")
         values: list[float] = []
         try:
             m = re.search(r"data\." + re.escape(name) + r" = \{([^}]*)\}", path.read_text(encoding="utf-8",
@@ -19506,7 +19507,8 @@ def pob_monster_life(level: int) -> float:
     """PoB's normal monster's base Life at `level` (data.monsterLifeTable, vendor PoB Data/Misc.lua; 0 when not read)."""
     if not _MONSTER_LIFE:
         from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        path = data10.pob_data_file("Misc.lua")
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
             m = re.search(r"data\.monsterLifeTable = \{([^}]*)\}", text)
@@ -25584,7 +25586,8 @@ def spectre_skill_stats(text: str | None = None) -> dict[str, dict[str, float]]:
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, dict[str, float]] = {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         if sid in out:
@@ -25604,7 +25607,8 @@ def spectre_skill_names(text: str | None = None) -> dict[str, str]:
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, str] = {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         name = re.search(r'^\tname = "([^"]*)"', body, re.M)
@@ -25636,7 +25640,8 @@ def monster_skill_lists(text: str | None = None) -> dict[str, tuple[list[str], f
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Spectres.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Spectres.lua").read_text(encoding="utf-8")
     out = {}
     for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         block = re.search(r"\bskillList = \{(.*?)\}", body, re.S)
@@ -25787,7 +25792,8 @@ def spectre_spread_facts(text: str | None = None) -> dict[str, dict]:
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, dict] = {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         got = re.search(r'\{ "' + SPECTRE_SPREAD_STAT + r'", (-?[\d.]+) \}', body)
@@ -25884,7 +25890,8 @@ def spectre_min_distance_facts(text: str | None = None) -> dict[str, tuple[float
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, tuple[float, float, float]] = {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         got = re.search(r'\{ "' + SPECTRE_MIN_DISTANCE_STAT + r'", (-?[\d.]+) \}', body)
@@ -25980,7 +25987,8 @@ def spectre_trigger_info(text: str | None = None) -> dict[str, dict]:
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, dict] = {}
     num = lambda pat, body, d=0.0: float(m.group(1)) if (m := re.search(pat, body)) else d  # noqa: E731
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
@@ -26091,7 +26099,8 @@ def spectre_summon_skills(text: str | None = None) -> dict[str, int]:
     if text is None:
         from builder import POB_DIR
 
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        text = data10.pob_data_file("Skills/spectre.lua").read_text(encoding="utf-8")
     out: dict[str, int] = {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
         if (m := re.search(r'\{ "number_of_monsters_to_summon", (\d+) \}', body)):
@@ -40603,7 +40612,8 @@ def pob_minion_level(gem_level: int) -> float:
     """PoB's minion level for a minion gem at `gem_level` (data.minionLevelTable, vendor PoB Data/Misc.lua; 0 unread)."""
     if not _MINION_LEVEL:
         from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        path = data10.pob_data_file("Misc.lua")
         try:
             m = re.search(r"data\.minionLevelTable = \{([^}]*)\}", path.read_text(encoding="utf-8", errors="replace"))
             _MINION_LEVEL.extend(float(x) for x in re.findall(r"\d+", m.group(1))) if m else None
@@ -47869,7 +47879,8 @@ def monster_catalog(text: str | None = None) -> dict[str, dict]:
         if _MONSTER_CATALOG is None:
             from builder import POB_DIR
 
-            _MONSTER_CATALOG = monster_catalog((POB_DIR / "src" / "Data" / "Spectres.lua").read_text(encoding="utf-8"))
+            from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+            _MONSTER_CATALOG = monster_catalog(data10.pob_data_file("Spectres.lua").read_text(encoding="utf-8"))
         return _MONSTER_CATALOG
     found: dict[str, dict] = {}
     for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
@@ -58205,10 +58216,13 @@ def minion_maim_data(texts: dict[str, str] | None = None) -> dict:
         if _MINION_MAIM_DATA is None:
             from builder import POB_DIR
 
+            from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
             data = POB_DIR / "src" / "Data"
             _MINION_MAIM_DATA = minion_maim_data({
-                "skills": "\n".join(p.read_text(encoding="utf-8") for p in sorted((data / "Skills").glob("*.lua"))),
-                "minions": "\n".join((data / f).read_text(encoding="utf-8") for f in ("Minions.lua", "Spectres.lua"))})
+                "skills": "\n".join(data10.pob_data_file(f"Skills/{p.name}").read_text(encoding="utf-8")
+                                    for p in sorted((data / "Skills").glob("*.lua"))),
+                "minions": "\n".join(data10.pob_data_file(f).read_text(encoding="utf-8")
+                                      for f in ("Minions.lua", "Spectres.lua"))})
         return _MINION_MAIM_DATA
     skills, known, summons, minions, constants = {}, set(), {}, {}, {}
     for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', texts.get("skills") or "", re.S | re.M):
@@ -58889,7 +58903,8 @@ def pob_monster_table(name: str, level: float | None) -> float:
     """PoB's data.<name>[level] (vendor Data/Misc.lua; 0 when not read)."""
     if name not in _MONSTER_TABLES:
         from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Misc.lua"
+        from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+        path = data10.pob_data_file("Misc.lua")
         try:
             m = re.search(rf"data\.{name} = \{{([^}}]*)\}}", path.read_text(encoding="utf-8", errors="replace"))
             _MONSTER_TABLES[name] = [float(x) for x in re.findall(r"\d+", m.group(1))] if m else []
@@ -59825,9 +59840,10 @@ def monster_innate_stats(text: str | None = None) -> dict[str, dict[str, float]]
         if _MONSTER_INNATE is None:
             from builder import POB_DIR
 
-            data = POB_DIR / "src" / "Data"
+            from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
             _MONSTER_INNATE = monster_innate_stats("\n".join(
-                (data / f).read_text(encoding="utf-8") for f in ("Spectres.lua", "Minions.lua") if (data / f).exists()))
+                data10.pob_data_file(f).read_text(encoding="utf-8") for f in ("Spectres.lua", "Minions.lua")
+                if data10.pob_data_file(f).exists()))
         return _MONSTER_INNATE
     out: dict[str, dict[str, float]] = {}
     for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):

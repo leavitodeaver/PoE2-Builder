@@ -125,3 +125,24 @@ def test_dexterity_accuracy_is_the_games_1_0_six(monkeypatch):
     assert mods == [] and "+200 Accuracy" in notes[0]["basis"] and notes[0]["value"] == "PoB's"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.dex_accuracy_mods([], 100.0)[0][0]["value"] == 8.0
+
+
+def test_pob_data_files_are_the_overlays_when_active(monkeypatch, tmp_path):
+    """data10.pob_data_file: the active overlay's copy where it holds the file, vendor PoB's otherwise; so mechd10's Bleed
+    base reads the overlay's 1800 (no second x2 over 1.0 data) and vendor's 900 without it."""
+    from builder import POB_DIR
+    from builder.pob import data10
+    from builder.search import mechd10
+
+    (tmp_path / "Data").mkdir()
+    (tmp_path / "Data" / "Misc.lua").write_text('["BleedingHitDamagePercentPerMinute"] = 1800,\n', encoding="utf-8")
+    monkeypatch.setattr(data10, "active", lambda: True)
+    monkeypatch.setattr(data10, "overlay_dir", lambda: tmp_path)
+    assert data10.pob_data_file("Misc.lua") == tmp_path / "Data" / "Misc.lua"
+    assert data10.pob_data_file("Skills/spectre.lua") == POB_DIR / "src" / "Data" / "Skills" / "spectre.lua"
+    assert mechd10.pob_bleed_per_minute() == 1800.0
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert mechd10.bleed_magnitude_mods() == ([], [])  # (factor 1: nothing added over 1.0 data)
+    monkeypatch.setattr(data10, "active", lambda: False)
+    assert data10.pob_data_file("Misc.lua") == POB_DIR / "src" / "Data" / "Misc.lua"
+    assert mechd10.pob_bleed_per_minute() == 900.0

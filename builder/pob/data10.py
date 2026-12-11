@@ -99,6 +99,20 @@ def active() -> bool:
     return wanted() and overlay_dir() is not None
 
 
+def pob_data_file(relative: str) -> Path:
+    """(GAP4, 11 Dec) The file under PoB's Data/ that PoB itself reads for `relative` (e.g. "Misc.lua",
+    "Skills/spectre.lua"): the active overlay's copy where it holds one (engine/data10.lua's rule: the overlay's files,
+    everything else from src/Data), else vendor PoB's. Python readers of PoB's data files go through this, so over the
+    1.0 overlay they read the numbers PoB uses (a reader of the vendor copy read 0.5's: e.g. mechd10's Bleed base 900
+    against the overlay's 1800 would have doubled Bleed a second time)."""
+    if active():
+        folder = overlay_dir()
+        candidate = folder / "Data" / relative if folder is not None else None
+        if candidate is not None and candidate.is_file():
+            return candidate
+    return Path(POB_DIR) / "src" / "Data" / relative
+
+
 def stamp() -> str:
     """A short stamp of the overlay in use: its manifest without "checks" (so recording the sweep doesn't move the
     dump folder or the recorded answers' tag; the data's own files and labels do). "" without one."""
