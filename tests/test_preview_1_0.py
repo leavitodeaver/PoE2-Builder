@@ -77,7 +77,10 @@ def test_the_1_0_rules_turn_the_1_0_content_on_without_the_option(monkeypatch):
 def test_every_preview_row_carries_its_source_confidence_and_what_is_left_out():
     for row in preview.gem_rows():
         assert row["sources"] and row["confidence"] and "not_modelled" in row, row["name"]
-        assert row["id"].startswith("Metadata/Items/Gems/Preview/") and row["grantedEffectId"].startswith("Preview")
+        # (GAP5) a hand-written row is Preview/...; a row read from the newest game export (support10_data.export_rows,
+        # R10 GEMB1: on the 1.0 export, e.g. Greatwolf's Bane) is Export/... (support10_data.preview_row): never mixed
+        kind = "Export" if row["id"].startswith("Metadata/Items/Gems/Export/") else "Preview"
+        assert row["id"].startswith(f"Metadata/Items/Gems/{kind}/") and row["grantedEffectId"].startswith(kind), row["id"]
         note = preview.note(row["name"])
         assert preview.ASTERISK in note
     # Elemental Penetration shares the single-element supports' families: never stacked with one of them
