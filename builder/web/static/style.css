@@ -3,6 +3,10 @@
    The game's own font (Fontin, extracted from the user's own game files into data/, never committed) is used for
    headings when it is there; a serif stands in otherwise. */
 
+/* (UI8; UIBREAK1 F19's re-test) the hidden attribute always hides: a rule giving an element a display (label's flex)
+   otherwise beats it, which kept the 1.0 preview box on screen with hidden set (and needed a [hidden] rule per element) */
+[hidden] { display: none !important; }
+
 :root {
   /* surfaces: warm near-black, like the game's panels */
   --bg: #0c0a08;

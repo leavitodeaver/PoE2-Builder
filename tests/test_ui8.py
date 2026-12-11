@@ -200,3 +200,19 @@ def test_resist_cap_evidence_names_loreweave():
     rule = legal.RULES["resist_cap"]
     assert "Loreweave" in rule.exceptions and "50-82%" in rule.exceptions and "75-80%" in rule.exceptions
     assert "no unique" not in rule.exceptions and rule.level == legal.WARNING
+
+
+def test_hidden_always_hides():
+    # (UIBREAK1 F19 re-test) label.check's display:flex beat the hidden attribute (the preview box stayed on screen):
+    # one global [hidden] rule with !important, and no other !important display rule that could beat it
+    import pathlib
+    import re
+
+    static = pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static"
+    css = {p.name: p.read_text(encoding="utf-8") for p in static.glob("*.css")}
+    assert "[hidden] { display: none !important; }" in css["style.css"]
+    others = [(name, m) for name, text in css.items() for m in re.findall(r"display:\s*[a-z-]+\s*!important", text)
+              if m != "display: none !important"]
+    assert others == [], others
+    page = (static / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'<link[^>]+href="/?(static/)?style\.css', page)  # (the page loads the file holding it)
