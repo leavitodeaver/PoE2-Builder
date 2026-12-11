@@ -1982,7 +1982,9 @@ DEMON_NO_MAX = re.compile(r"^demonflame has no maximum$", re.I)  # (Mastered Dar
 # a non-Spell skill the player doesn't press: kept up (Persistent), or used by something else (Triggered, Meta)
 NOT_PRESSED_TYPES = {"Persistent", "Triggered", "Meta"}
 
-SIPHONING = {"Mark of Siphoning": ("Mana",), "Mark of Siphoning II": ("Mana", "Life")}
+# (GAP4) "Mark of Siphoning I": the same gem under its 1.0 name (renames_1_0.yaml; SupportGemMarkOfSiphoning), as PoB's
+# 1.0 data names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
+SIPHONING = {"Mark of Siphoning": ("Mana",), "Mark of Siphoning I": ("Mana",), "Mark of Siphoning II": ("Mana", "Life")}
 SIPHONING_PERCENT = 8.0
 SIPHON_PROBE_LINE = "Enemies you Mark take 1% increased Damage"  # (a MARKED_LINES text: mark_model notes its share)
 

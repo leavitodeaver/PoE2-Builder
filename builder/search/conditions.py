@@ -10696,7 +10696,9 @@ MARK_BREAK_LINE = "Break Armour equal to {}% of Physical Damage dealt"
 # the old Break goes and every Break of the build on the boss takes that much more while it is Marked: the build's
 # Armour broken a second x (1 + pct x the Marked share), the Marked times taken as spread through the fight (MEDIUM).
 # The supports are found by name (the 1.0 stat id isn't held); two Mark for Death supports: the larger.
-MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death II": 40.0}
+# (GAP4) "Mark for Death I": the same gem under its 1.0 name (renames_1_0.yaml; SupportGemSingleOut), as PoB's 1.0 data
+# names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
+MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death I": 30.0, "Mark for Death II": 40.0}
 # Brittle Armour (MECH89, an UNDERCOUNT before: no reader): "Hits against targets Frozen by Supported Skills Break Armour
 # equal to {0}% of Physical damage dealt" (gem_stat_descriptions; SupportBrittleArmourPlayer, PoB sup_int.lua; it
 # supports Attacks, Damage skills and crossbow ammo). Counted when it supports the main skill: every hit of yours (the
@@ -13516,7 +13518,9 @@ JAGGED_GROUND_SECONDS = 4.0
 # the support's own patches only, the other sources keep 4 s) and "Jagged Ground II: Has been renamed to Tectonic Ground"
 # (line 1280: both names match)
 JAGGED_I_SECONDS_10 = 8.0
-JAGGED_I_NAMES = ("Jagged Ground I",)
+# (GAP4) "Jagged Ground": Jagged Ground I under its 1.0 name (renames_1_0.yaml; SupportGemJaggedGround), as PoB's 1.0
+# data names it; no 0.5 gem holds that name (checked: vendor Gems.lua)
+JAGGED_I_NAMES = ("Jagged Ground I", "Jagged Ground")
 JAGGED_II_NAMES = ("Jagged Ground II", "Tectonic Ground")
 JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
 

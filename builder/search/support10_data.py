@@ -88,6 +88,10 @@ def support_row(name: str, folder: Path | None = None) -> dict | None:
     AND / OR / NOT tokens), supportText, tier, reqStr / reqDex / reqInt (percent), build}."""
     folder = str(folder or newest_game_dir())
     gem = _by_name(folder).get(name)
+    if gem is None:  # (GAP4) a 0.5 name the 1.0 export holds under its new name (renames_1_0.yaml: identity renames)
+        from builder import renames10
+
+        gem = _by_name(folder).get(renames10.new_name(name) or "")
     if gem is None:
         return None
     effects, granted = _table(folder, "GemEffects"), _table(folder, "GrantedEffects")

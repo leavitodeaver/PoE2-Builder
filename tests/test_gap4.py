@@ -229,3 +229,36 @@ def test_frostfire_reads_its_1_0_values_from_the_data(monkeypatch):
     assert boost["value"] == pytest.approx(40.0) and "the gem's own 1.0 values" in notes[0]["basis"]
     other, _ = models.frostfire_10(25, 0.1, 4.0, "Fireball", per_10=40)  # (a data value, not the constant)
     assert other[1]["value"] == pytest.approx(0.4 * (25 + 3 * 40))
+
+
+def test_1_0_gem_names_on_bare_name_lookups():
+    """(GAP4 item 4) the gems 1.0 renames by a numeral are found under the name PoB's 1.0 data gives them."""
+    from builder.search import assumptions, conditions
+
+    assert assumptions.SIPHONING["Mark of Siphoning I"] == ("Mana",)
+    assert conditions.MARK_BREAK_TAKEN_10["Mark for Death I"] == 30.0
+    assert conditions.has_gem({"Jagged Ground"}, conditions.JAGGED_I_NAMES)
+
+
+def test_support_row_finds_a_renamed_gem_in_the_1_0_export(monkeypatch):
+    from builder.search import support10_data
+
+    gem = {"BaseItemType": 0, "GemEffects": []}
+    monkeypatch.setattr(support10_data, "_by_name", lambda folder: {"Practical Magic": gem})
+    seen = []
+    monkeypatch.setattr(support10_data, "_table", lambda folder, name: seen.append(name) or [])
+    support10_data.support_row("Practical Magic I", folder="x")
+    assert seen  # (found under its 1.0 name: the row is read)
+
+
+def test_zerphis_base_move_names_the_base_pob_holds(monkeypatch):
+    from builder.search import items10
+
+    moves = items10.BASE_MOVES_10["Zerphi's Serape"][0]
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    assert items10.pob_base_names_10(moves) == moves
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    got = items10.pob_base_names_10(moves)
+    assert got["Scalper's Jacket"] == "Reckoner Jacket"
+    assert got["Runeforged Scalper's Jacket"] == "Runeforged Reckoner Jacket"
+    assert got["Runemastered Scalper's Jacket"] == "Runemastered Torment Jacket"
