@@ -105,20 +105,27 @@ def test_an_infernalist_takes_loyal_pack_for_a_point_on_real_pob(engine, monkeyp
 
 
 def test_herald_of_chayula_is_a_decay_source(monkeypatch):
-    """NEWD3 job (4): Herald of Chayula's 10 Decay per non-Herald Attack Hit, at the main skill's hits a second, a
+    """NEWD3 job (4): Herald of Chayula's Decay per non-Herald Attack Hit (108 at L20: RECHECK2B A80-14), at the main skill's hits a second, a
     source for models.decay_on_target (build.decay_sources); a spell main or no node: none."""
     from builder.search import models
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.decay_from_hits("Herald of Chayula", 3.0) == pytest.approx(30.0)
+    # (RECHECK2B A80-14) the 1.0 files' resolved Decay a hit by level: 4 at L1, 58 at L15, 108 at L20 (the default)
+    assert models.decay_from_hits("Herald of Chayula", 3.0) == pytest.approx(324.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 1) == pytest.approx(4.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 15) == pytest.approx(58.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 20) == pytest.approx(108.0)
+    # PoB's tree-granted level: the highest whose requirement the character meets (L20 from 90; 64 -> L15; unknown -> 20)
+    assert models.granted_level_10(95) == 20 and models.granted_level_10(90) == 20 and models.granted_level_10(89) == 19
+    assert models.granted_level_10(64) == 15 and models.granted_level_10(1) == 1 and models.granted_level_10(0) == 20
     assert models.decay_from_hits("Contagion", 3.0) == 0.0  # (a per-second source, not a per-hit one)
     stats = {"TotalDPS": 500.0, "Speed": 2.0, "HitChance": 90.0}
     build = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(build, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
-    assert build.decay_sources == [("Herald of Chayula", pytest.approx(10 * 2.0 * 0.9), 1.0)]
+    assert build.decay_sources == [("Herald of Chayula", pytest.approx(108 * 2.0 * 0.9), 1.0)]
     # (R10 NEWD4, GGG tree 73854d1 node 34817: Dreamer's Wrath explodes on the Decayed boss, each Decay consumed once
     # at the 1.0 data's 1 Chaos (RECHECK2; poe2db L20: 13, a row); the fake has no groups: the Herald's own Decay only, 0% Chaos resistance)
-    assert added == pytest.approx(nn.WRATH_PER_DECAY * 10 * 2.0 * 0.9)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * 108 * 2.0 * 0.9)
     assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
     decay_row = next(n for n in notes if n["label"].startswith("Herald of Chayula: Decay"))
     assert "UNDERCOUNT" in decay_row["basis"] and "other attacks" in decay_row["basis"]  # (AUDIT70: side attacks)
@@ -126,7 +133,12 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     assert "poe2db's L20 13 a Decay" in wrath["basis"] and "without Herald 0" in wrath["play"]
     resisted = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",), chaos=50.0)
     assert nn.new_nodes_model(resisted, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)[2] == \
-        pytest.approx(nn.WRATH_PER_DECAY * 18 * 0.5)
+        pytest.approx(nn.WRATH_PER_DECAY * 108 * 1.8 * 0.5)
+    # a level-64 character's granted Herald is level 15: 58 a hit
+    low = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    low.ctx = SimpleNamespace(level=64)
+    nn.new_nodes_model(low, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
+    assert low.decay_sources == [("Herald of Chayula", pytest.approx(58 * 1.8), 1.0)]
     share, _ = models.decay_on_target(build.decay_sources, 0.0)
     assert share == 1.0  # (the existing reader takes it: held all fight with no remover)
     nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)
@@ -208,6 +220,6 @@ def test_dreamers_wrath_needs_attack_hits_on_the_boss(monkeypatch):
     assert soul_added == 0.0
     attack = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(attack, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
-    assert added == pytest.approx(nn.WRATH_PER_DECAY * (10 * 2.0 * 0.9 + 47.0 * 0.5))
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * (108 * 2.0 * 0.9 + 47.0 * 0.5))
     wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
     assert "Contagion 23.5/s" in wrath["basis"] and "A67-120" in wrath["basis"]

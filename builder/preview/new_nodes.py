@@ -315,12 +315,19 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     if "Herald of the Dreamer" in have:
         attack = bool(getattr(main, "attack", False)) and "herald" not in str(getattr(main, "name", "")).lower()
         hits = models.hits_per_second(models.at_main_share(stats)) if attack else 0.0
-        decay = models.decay_from_hits("Herald of Chayula", hits)
+        # (RECHECK2B A80-14) the granted Herald's level by the character's (PoB's tree-granted rule; unknown: 20)
+        char_level = int(models.number(getattr(getattr(build, "ctx", None), "level", 0)) or 0)
+        herald_level = models.granted_level_10(char_level)
+        per_hit = models.decay_from_hits("Herald of Chayula", 1.0, herald_level)
+        decay = models.decay_from_hits("Herald of Chayula", hits, herald_level)
         if decay > 0:
             build.decay_sources.append(("Herald of Chayula", decay, 1.0))
         notes.append({"label": f"Herald of Chayula: Decay on the boss{ASTERISK}", "value": f"{decay:,.1f} Decay a second",
                       "confidence": "MEDIUM",
-                      "basis": (f"10 Decay per non-Herald Attack Hit (1.0.0 line 786; poe2db L20, R103-4): {main.name} "
+                      "basis": (f"{per_hit:g} Decay per non-Herald Attack Hit (the granted Herald of Chayula at level "
+                                f"{herald_level} (character level {char_level or 'unknown: 20 taken'}, PoB's granted-skill "
+                                f"rule); the 1.0 files' resolved amount, 4 at L1 to 108 at L20; poe2db's '10' is a "
+                                f"display stat: AUDIT80 A80-14): {main.name} "
                                 + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
                                    "isn't a non-Herald Attack: 0")
                                 + ". Only the main skill's hits are counted: the build's other attacks' hits on the "
