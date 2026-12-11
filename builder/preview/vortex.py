@@ -33,6 +33,9 @@ RECHECK2B (AUDIT80 A80-17, 11 Dec): a blade Hit's damage is the skill's per-leve
 BaseMultiplier: 8% at L1, 16% at L13, 21% at L20; the Blades set has none of its own, UseSetAttackMulti False, and PoB's
 1.0 export gives the skill one per-level multiplier; poe2db 11 Dec agrees, 15-21% at L11-20). gems.json's
 damage_by_level carries it; the card's 25% was an OVERCOUNT x1.56 at L13 (x1.19 at L20).
+RECHECK2B (the manager's ruling, 11 Dec: the game files win, both readings written): attack speed 200% of base (the files'
+AttackSpeedMultiplier 100 is a delta, PoB x (1 + 100 / 100); poe2db 11 Dec agrees), was the 8 Dec card's 160% (an
+UNDERCOUNT x1.25); dual wielding 30% more (the files' constant), was the card's 40%.
 """
 
 from __future__ import annotations

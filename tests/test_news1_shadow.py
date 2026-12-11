@@ -313,7 +313,9 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
 
     row = _row("Blade Vortex")
     # (RECHECK2B A80-17) the 1.0 files' damage by level (was the card's 25%): 8 / 16 / 21 / 41 at L1 / 13 / 20 / 40
-    assert row["model"]["damage_pct"] == 16 and row["model"]["attack_speed_pct"] == 160
+    # (RECHECK2B, the manager's ruling: the files win) 200% of base (AttackSpeedMultiplier 100, a delta), 30% dual wield
+    assert row["model"]["damage_pct"] == 16 and row["model"]["attack_speed_pct"] == 200
+    assert row["model"]["constantStats"] == [["active_skill_attack_speed_+%_final_while_dual_wielding", 30]]
     table = row["model"]["damage_by_level"]
     assert len(table) == 40 and (table[0], table[12], table[19], table[24], table[39]) == (8, 16, 21, 25, 41)
     assert vortex.damage_pct(13) == 16 and vortex.damage_pct(20) == 21 and vortex.damage_pct(None) == 16

@@ -189,6 +189,8 @@ def test_pob_scores_blade_vortexs_25_percent_hit_with_a_dagger(engine):
     engine.call("addSkillGroup", text="Blade Vortex 20/0 1", main=True)
     at20 = engine.call("stats", fields=["TotalDPS", "Speed"])
     assert at20["Speed"] == pytest.approx(stats["Speed"])
+    # (RECHECK2B, the manager's ruling: the files' AttackSpeedMultiplier 100 = 200% of base) Cinquedea 1.55 x 2
+    assert stats["Speed"] == pytest.approx(1.55 * 2.0, rel=0.01)
     assert at20["TotalDPS"] / stats["TotalDPS"] == pytest.approx(21 / 16, rel=0.02)
 
 
