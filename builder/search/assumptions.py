@@ -8751,6 +8751,10 @@ class Assumptions:
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
+        # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
+        build.objective.main_entry = str(build.call("summary").get("mainSkill") or "") or None
+        build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
+        build.req_overrides = self.dex_req_overrides(texts)  # (SEARCH71; COV81: Jarngreipr's Dexterity, COVU3's reader)
         hand_notes = hand_notes + self.minion_counts(found, stats)  # (MECHB50: PoB scores one minion a skill)
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
@@ -13094,7 +13098,8 @@ class Assumptions:
                                models.time_gross(self.mods),  # (TIME2: what each pays a second)
                                self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
                                models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
-                               self.main_free(main_index, main_name))  # (TIME2: a main that needs no casts)
+                               self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
+                               pin=getattr(self.build, "ledger_pin", None))  # (SEARCH73: Search.ledger_compare's choice)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
@@ -13337,6 +13342,13 @@ class Assumptions:
             if r.get("triggered"):
                 return number(r.get("speed")), "PoB's trigger rate"
             each, why, _ = conditions_mod.skill_use_rate(r, choices)
+            # (SEARCH71; probe POE2T16956 on bt05's delivered build: Hand of Chayula's Culling Strike II priced at the
+            # asked 2 presses a second while the player-time ledger gave it 0% of the fight, +4.6%: an OVERCOUNT) its
+            # uses are at most what the ledger GRANTS it (models.TIME_USES, a round behind as every reader's);
+            # POE2_CULL_LEDGER_USES=0: the asked rate, as before
+            granted = ledger_uses(build, r.get("name"))
+            if CULL_LEDGER_USES and granted is not None and granted < each - 1e-9:
+                return granted, f"{granted:.3g} uses a second (the player-time ledger's grant of the {each:.3g} asked)"
             return each, why
         culling = [r for r in rates if number(r.get("cullMultiplier")) > 1.0
                    and abs(number(r.get("cullMultiplier")) - mult) <= 1e-3 * mult]
@@ -21002,6 +21014,49 @@ class Assumptions:
             return getattr(build, "stats", None) or {}
         return objective.prepare({**build.call("stats", fields=objective.fields), **build.added_stats()})
 
+    def dex_req_overrides(self, texts: list[str]) -> dict:
+        """(SEARCH71; COV81 via the manager 9 Dec 13:54: COVU3's reader models.dex_satisfied_requirements, Jarngreipr's
+        "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills") {"ReqStr" / "ReqInt": (PoB's
+        number it was computed from, the lowered need)} for Build.req_overrides (SEARCH68's 2d2fe8c99 hands it to every
+        reading only while PoB's number is unchanged); {} without the line."""
+        if not any(models.DEX_SATISFIES_MELEE.match((t or "").strip()) for t in texts):
+            return {}
+        build = self.build
+        stats = build.call("stats", fields=["Dex", "ReqStr", "ReqInt"])
+        lowered, _ = models.dex_satisfied_requirements(texts, stats, dex_requirement_sources(build, build.ctx.data.gems))
+        return {k: (models.number(stats.get(k)), v) for k, v in lowered.items()}
+
+    def involvement_weights(self, found: list) -> dict | None:
+        """(SEARCH71; THE USER 9 Dec, memory named-main-involvement) {"main", "weights", "main_gems"} for the request's
+        NAMED main (involvement.classify over the build's active skills; the feeder weights from the last stats' Full
+        DPS entries), None with no main named or POE2_SEARCH_NAMED_MAIN_SHARE=0."""
+        from builder.search import involvement
+
+        build = self.build
+        named = getattr(getattr(build.ctx, "request", None), "main_skill", None)
+        if not named or not involvement.NAMED_MAIN_SHARE:
+            return None
+        try:
+            return self._involvement_weights(found, named)
+        except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the floor is then off, said)
+            build.involvement_error = f"{type(error).__name__}: {error}"
+            return None
+
+    def _involvement_weights(self, found: list, named: str) -> dict:
+        from builder.search import involvement
+
+        build = self.build
+        group_gems = {g.get("index"): [x.get("name") for x in g.get("gems") or [] if x.get("name")]
+                      for g in build.groups()}
+        own: dict[str, float] = {}
+        for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or []:
+            own[e.get("name")] = own.get(e.get("name"), 0.0) + models.number(e.get("dps")) * (e.get("count") or 1)
+        gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
+        weights = involvement.classify(named, found, group_gems, gems, own)
+        main_groups = {s.group for s in found if involvement.is_main(named, s.name)}
+        return {"main": named, "weights": weights,
+                "main_gems": [n for g in main_groups for n in group_gems.get(g, [])]}
+
     def energy_feeders(self, found: list, main, stats: dict | None = None) -> dict[int, list[dict]]:
         """(MECHB59: models.energy_feed's note) {meta group: [{name, uses, speed, why, row, final}]} for a Cast on Critical /
         Elemental Ailment group holding the main skill: the skills in other groups that you use and that hit. `uses` 0 is
@@ -25624,6 +25679,10 @@ class Assumptions:
         switched = build.objective.extra != extra
         build.objective.extra = extra
         build.triggered_now = models.rates_by_group(mods)  # (MECH127: conditions.SIDE_ACTIVES' rows)
+        # (SEARCH71: the named main's share weighs each added input by its source, as the result's split names them)
+        from builder.search import involvement as involvement_mod
+
+        build.objective.added_named = involvement_mod.added_named(mods)
         if mods == self.mods:
             if switched or flagged:
                 build.refresh()
@@ -26230,3 +26289,16 @@ def dex_requirement_sources(build: Build, gems: list[dict]) -> list[tuple[dict, 
             melee = slot.startswith("Weapon") and bool({option.type, option.sub_type} & models.MELEE_WEAPON_TYPES)
             out.append((req, melee, f"{option.name} ({slot})"))
     return out
+
+
+# (SEARCH71) Assumptions.other_culler's uses of a pressed side culler, at most the player-time ledger's grant
+CULL_LEDGER_USES = os.environ.get("POE2_CULL_LEDGER_USES", "1") != "0"
+
+
+def ledger_uses(build: object, name: str | None) -> float | None:
+    """(SEARCH71) The uses a second the player-time ledger grants the pressed skill `name` (models.TIME_USES in the
+    objective's press_scales), or None where it wrote none."""
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    key = models.TIME_USES + str(name or "")
+    return number(scales[key]) if key in scales else None
+

@@ -1135,11 +1135,17 @@ def test_a_meta_kick_takes_the_meta_group_out_and_the_meta_steps_rechoose_it_in_
     assert not boneshatter(require={"skills": ["Cast on Dodge"]}).meta_kickable()
 
 
-def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine):
+def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine, monkeypatch):
     """gems.spirit_vessel_round: Forgotten Warden's empty Spirit Vessel group is a granted group the granted metas step
     fills, with Bear, Werewolf or Wyvern skills one at a time while the score rises, then supports; the group counts in
-    Full DPS, and the skills its companion uses aren't buttons."""
+    Full DPS, and the skills its companion uses aren't buttons.
+    (SEARCH71) Pinned to POE2_SEARCH_NAMED_MAIN_SHARE off: the request NAMES Boneshatter, and the companion's damage isn't
+    Boneshatter's, so under THE USER's named-main rule (9 Dec) a companion outdamaging the bare main is refused; this test
+    reads the vessel's mechanics, not that rule (POE2T16949 on 39cc2c893: the round kept nothing)."""
+    from builder.search import involvement
     from builder.search.models import SPIRIT_VESSEL, SPIRIT_VESSEL_TYPES
+
+    monkeypatch.setattr(involvement, "NAMED_MAIN_SHARE", False)
 
     payload = make_payload(BuildRequest(main_skill="Boneshatter"))
     payload["unique_prices"] = {"Forgotten Warden": [2.0, 50]}
@@ -1237,6 +1243,12 @@ def test_main_sweep_moves_a_support_another_group_holds_only_if_it_pays(engine, 
     def names(meta_group: bool) -> list[str]:
         return [g["name"] for g in gems.supports_group(build.groups(), meta=meta_group)["gems"]]
 
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
+    # (SEARCH70: it also fakes "kept" through worse() while the real score can't rise; SUPPORT_STRICT asks a move into an
+    # empty socket for a real gain, so the test pins the old keep rule it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SUPPORT_STRICT", "0")
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + (1.0 if c["gem"] == gem else 0.0), {})
                                                                    for c in cases])
     monkeypatch.setattr(build, "worse", lambda before: True)
@@ -1264,6 +1276,9 @@ def test_a_support_whose_trial_fails_lets_the_next_one_be_tried_and_is_not_tried
     offered = [n for n in gems.candidates(main["index"], build.groups()) if n not in held and gems.usable(n)]
     taken = set().union(*(gems.families(n) for n in held))
     bad, good = [n for n in offered if not gems.families(n) & taken][:2]
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
     gains = {bad: 1.0, good: 0.5}
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + gains.get(c["gem"], 0.0), {}) for c in cases])
     tried = []

@@ -35,6 +35,7 @@ from builder.search.conditions import (
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
+from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
@@ -256,6 +257,26 @@ COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
 COMMAND_REST_PASSES = 6
 
+# (SEARCH70) the result's added sources completed from the build's added inputs, and its boss DPS by source
+# (added_parts_complete / dps_sources); "0" = the old hand-kept list only
+ADDED_SOURCES_ON = os.environ.get("POE2_SEARCH_ADDED_SOURCES", "1") != "0"
+LATE_FILL_SECONDS = 30.0  # (SEARCH70) finalize's late fill of the groups changed after its fill (a time budget, LOW)
+LATE_FILL_RATIO = 0.5  # (SEARCH70) and at most this share of finalize's seconds (a short run's finalize stays short)
+
+
+def late_support_fill_seconds(polish: float) -> float:
+    """(SEARCH70) The late support fill's time on a finalize of `polish` seconds (run.late_steps_seconds reserves it)."""
+    return min(LATE_FILL_SECONDS, LATE_FILL_RATIO * max(0.0, polish))
+# (SEARCH70; COV80's bt2 (g), 1.0: finalize's 'press rates' step left the build at the NO-DAMAGE score, timing gain
+# -1,000,006.7, won back only by the supports sweep after it) press_round's bypass, upkeep and press_fit_trim settles can
+# drop the score and nothing put it back. With this switch the round snapshots its start (after press_sync's correction)
+# and restores it when it ends below that. "0" = the old round. ON: a correctness fix (a step that keeps only gains)
+PRESS_RESTORE_SWITCH = "POE2_SEARCH_PRESS_RESTORE"
+
+
+def press_restore_enabled() -> bool:
+    """(SEARCH70) press_round never ends below its start; read at call time (a gate arm or a test sets it)."""
+    return os.environ.get(PRESS_RESTORE_SWITCH, "1") != "0"
 # (SEARCH56) weigh_uptimes refreshes the flask / charm charge state first (Gear.sync_flasks). OFF (SEARCH57): on, it
 # moved no gate build (0238, 234220: equal) but left 2b75d's reference UNSETTLED (POE2T10266: delivered 252,344, at rest
 # 231,131, 8.4%; Blood of the Warrior's share 0.167 -> 0.899) and moved 2b75e's 192,129 -> 184,823 (POE2T10265): to be
@@ -456,6 +477,8 @@ FEEDER_SECONDS = 60.0
 # FINISH_PASSES passes in all; the result says how many it took (finish_to_rest). An under-finished delivered build is
 # an UNDERCOUNT the user sees.
 FINISH_PASSES = 4
+# (SEARCH73: models.LEDGER_PIN's note) the finish compares the time ledger's contested orders; "0": off (as before)
+LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
 
 
@@ -501,6 +524,13 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
         lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
         note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
                 f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES})")
+    # (SEARCH73: models.LEDGER_PIN's note) the time ledger's contested order chosen by the score, then one more pass in
+    # the chosen order so the finished-state steps read it (it counts against no cap: a reading, not a settle)
+    compare = getattr(search, "ledger_compare", None)
+    if callable(compare) and (chosen := compare()) and chosen.get("changed"):
+        one_pass()
+        passes += 1
+        readings.append(reading()[1])
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     search.finish_note = note
     return readings
@@ -583,12 +613,52 @@ SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "to
 # the EMPTY slots only (the narrow form's `only`); the cut round keeps its place for the line's next gear step. OFF
 # until a gate set
 GEAR_FIRST_LAST_EMPTY = GEAR_FIRST_MODE == "last_empty"
+# (SEARCH71; SEARCHT1's diagnosis of bt9 via the manager 9 Dec 16:49 / 21:10, x3.9 DPS there and the build testers' most
+# repeated finding: bare rings / belt in 3 of 3 attack builds, 5 empty slots in COV80's bt8) a line whose first full gear
+# round was cut (at Body Armour on bt9) never came back to its gear step: every later task resumed its pass past 'gear'
+# (M1), so Gloves, Boots, Amulet, both Rings and the Belt stayed EMPTY through the whole search and finalize put in
+# affix-less fillers. Now a task that resumes its pass past 'gear' while gear slots are empty first builds those slots
+# (Gear.gear_round's `only`, under GEAR_SHARE of the task, as GEAR_FIRST=empty's narrow form), AT MOST ONCE PER LINE
+# (carried in the line's state), whether or not a full round was cut. Why once: the narrow form on EVERY resumed task lost
+# 2b75e ~x0.5 (POE2T7435 / 7436: round-2 tasks never reached supports). POE2_SEARCH_EMPTY_GEAR_FIRST=0 is the old pass;
+# any POE2_SEARCH_GEAR_FIRST mode takes precedence (its own rule)
+EMPTY_GEAR_FIRST = os.environ.get("POE2_SEARCH_EMPTY_GEAR_FIRST", "1") != "0"
 LINE_REGROW_SHARE = 0.3
 LINE_REGROW_CLEARS = ("weak:30", "weak:15", "weak:8")  # (the variants 2b75b kept in POE2T5552; "all" was refused)
 IDLE_STEPS = ("persistent", "condition sources", "meta gems")
 IDLE_AFTER = 1
 IDLE_RETRY = 3
 FINALIZE_SWEEP_MIN = 20.0  # finalize's polish sweeps supports on Full DPS first when it has this long (finalize_task)
+# (SEARCH65; the manager 5 Dec 20:26, SEARCH64's wall-time evidence: finalize took 552-1,285 s of wall against a ~60 s
+# plan, 25-38% of each gate) POE2_SEARCH_FINALIZE_CLOCK=1 (OFF until a gate set) puts finalize's unbudgeted tail on its
+# own clock: (1) the open-socket fill (Gems.fill_open) gets FINALIZE_FILL_SHARE of finalize's own seconds, carved out of
+# the polish's, instead of min(gems.FILL_SECONDS, FILL_FINALIZE_RATIO x seconds) past them (90 s on a 600 s gate's 60 s);
+# (2) reapply_drift's fresh score (fresh_score: a second whole load and scoring of the exported code) runs only when
+# asked (POE2_SEARCH_REAPPLY_FRESH=1); the two re-settles stay and still flag. A step that ends inside its window gives
+# the same build as OFF (finalize_windows / reapply_fresh_on; tests/test_search65_finalize_clock.py). The share is a time
+# budget, not a game number (LOW); the gates' timed traces (inner.TimedTrace) set it
+FINALIZE_CLOCK = os.environ.get("POE2_SEARCH_FINALIZE_CLOCK", "0") == "1"
+FINALIZE_FILL_SHARE = min(0.9, max(0.0, float(os.environ.get("POE2_SEARCH_FINALIZE_FILL_SHARE", "0.25") or 0.25)))
+REAPPLY_FRESH = os.environ.get("POE2_SEARCH_REAPPLY_FRESH", "") == "1"
+
+
+def finalize_windows(seconds: float, fill_cap: float, on: bool | None = None) -> tuple[float, float]:
+    """(SEARCH65) (the polish's seconds, the open-socket fill's seconds) for a finalize of `seconds`. OFF: the polish
+    has all of them and the fill min(`fill_cap`, FILL_FINALIZE_RATIO x seconds) past them (as before); ON
+    (FINALIZE_CLOCK): the fill's FINALIZE_FILL_SHARE comes out of the polish's, so the two together keep finalize's
+    own time."""
+    on = FINALIZE_CLOCK if on is None else on
+    if not on:
+        return seconds, min(fill_cap, FILL_FINALIZE_RATIO * seconds)
+    fill = FINALIZE_FILL_SHARE * max(0.0, seconds)
+    return max(0.0, seconds - fill), fill
+
+
+def reapply_fresh_on(on: bool | None = None) -> bool:
+    """(SEARCH65) reapply_drift's fresh score runs: always with FINALIZE_CLOCK off (as before); with it on only when
+    asked (POE2_SEARCH_REAPPLY_FRESH=1)."""
+    on = FINALIZE_CLOCK if on is None else on
+    return not on or REAPPLY_FRESH
 # How far past its deadline a search may run before its build stops it at the next evaluation (Build.stop_at): a share
 # of the task's time, at least STOP_GRACE_MIN seconds, so a step that watches the deadline itself finishes normally
 STOP_GRACE_SHARE = 0.01
@@ -687,6 +757,7 @@ class Search:
         self.build.judge_settle = self.resolve  # (JUDGE: the tree's keep / revert on the settled score)
         self.gems.resolve = self.resolve
         self.gems.settle = self.settle
+        self.gems.settle_still = self.settle_still  # (SEARCH68: gems.META_SUPPORT_SETTLE)
         self.gems.rest_score = lambda label: self._rest_rescore(label)[0]  # (gems.SUPPORT_REST, OFF by default)
         self.gems.assumptions = self.assumptions
         # (SEARCH47) every flask drunk for its damage is a button (MECHC71's list), not Melting Maelstrom alone
@@ -738,6 +809,7 @@ class Search:
         self.line_short: float | None = None  # (None: no pass of the line has finished yet)
         self.resume_step: str | None = None
         self.resume_sweep = False
+        self.empty_gear_done = False  # (SEARCH71 EMPTY_GEAR_FIRST: the line's empty slots built once; carried in "line")
         self.press_rows: dict[str, dict] = {}  # (Search.press_round: each candidate's useRates row, its trial DPS)
         self.upkeep_rows: dict[str, dict] = {}  # (Search.upkeep_round: each kept-up side skill's row, uses, DPS without)
         self.upkeep_dropped: dict[str, dict] = {}  # (SEARCH44: kept-up skills switched off, their casts cost more)
@@ -1562,8 +1634,7 @@ class Search:
 
     def correct_passives(self) -> None:
         """Ledger corrections for passive lines PoB ignores (once per engine; the tree is shared)."""
-        if self.ctx.passive_corrections:
-            self.build.call("applyPassiveCorrections", nodes=self.ctx.passive_corrections)
+        apply_passive_corrections(self.build, self.ctx)
 
     def adopt_granted_skill(self, source: str) -> None:
         """Make the group of a skill a passive or unique grants the main group."""
@@ -1598,6 +1669,11 @@ class Search:
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
             "problems": self.problems,
             "unfinished": unfinished.rows(self.build),  # (SEARCHD1 hook: what a deadline cut, carried with the line)
+            # (SEARCH64; GEM70 via the manager 5 Dec 19:10) the relevel step's notes go on with the line: finalize runs
+            # in a fresh Search on another worker, and Gems.level_rows read none there ("Gem level:" rows lost)
+            "relevel_notes": [dict(n) for n in getattr(self.gems, "relevel_notes", [])],
+            # (SEARCH72) the corpse pair's trials (Gems.corpse_pair_option) go on with the line, to the result
+            "corpse_pairs": [dict(n) for n in getattr(self.gems, "corpse_pair_log", [])][-20:],
             # (JEWEL4, SEARCHD1's gap) the jewels left short of their slots, still equipped: a later step or finalize
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
@@ -1610,16 +1686,16 @@ class Search:
                      "short": self.line_short,
                      "kicked": sorted(self.kicked), "rebuilt": self.gems.rebuilt, "curses_tried": self.gems.curses_tried,
                      "tree_rebuilt": self.tree_rebuilt, "fill_seen": copy.deepcopy(self.fill_seen),
-                     "idle": copy.deepcopy(self.idle)} if PERSIST_LINES else None,
+                     "idle": copy.deepcopy(self.idle), "empty_gear": self.empty_gear_done} if PERSIST_LINES else None,
             # (R10 NEWS3, the manager 10 Dec 13:09 grant) the 1.0 virtual class / ascendancy / nodes PoB's XML lacks
             "virtual": _virtual_state(self.build),
         }
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
     # search, and a restore must not undo it)
-    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
+    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
-                      "floor_deltas")
+                      "floor_deltas", "involvement", "main_entry")  # (SEARCH71: involvement, the named main's weights)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
@@ -1628,7 +1704,7 @@ class Search:
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
-                    "main_totem_place")  # (TIME5: main_totem_place)
+                    "main_totem_place", "ledger_pin")  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -1636,7 +1712,7 @@ class Search:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""
         objective, assumptions, conditions = self.build.objective, self.assumptions, self.conditions
         return copy.deepcopy({
-            "objective": {k: getattr(objective, k) for k in self.SCORING_FIELDS},
+            "objective": {k: getattr(objective, k, None) for k in self.SCORING_FIELDS},
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
@@ -1679,6 +1755,8 @@ class Search:
         self.build.equipped = dict(state["equipped"])
         self.build.locked_slots = set(state["locked"])
         unfinished.load(self.build, state.get("unfinished"))  # (SEARCHD1 hook: the line's rows go on with it)
+        self.gems.relevel_notes = [dict(n) for n in state.get("relevel_notes") or []]  # (SEARCH64; GEM70: level_rows)
+        self.gems.corpse_pair_log = [dict(n) for n in state.get("corpse_pairs") or []]  # (SEARCH72)
         self.build.objective.multipliers = dict(state.get("multipliers") or {})
         self.escalations = state.get("escalations", 0)
         self.assumptions.mods = list(state.get("assumed_mods") or [])
@@ -1719,12 +1797,61 @@ class Search:
             self.kicked.update(line.get("kicked") or [])
             self.gems.rebuilt = bool(line.get("rebuilt"))  # (the support rebuild: once per line, SEARCH_PLAN.md §6)
             self.gems.curses_tried = bool(line.get("curses_tried"))  # (the seeded curse trial: once per line, SEARCH29)
+            self.empty_gear_done = bool(line.get("empty_gear"))  # (SEARCH71 EMPTY_GEAR_FIRST: once per line)
             self.tree_rebuilt = bool(line.get("tree_rebuilt"))
             self.fill_seen = [list(k) for k in line.get("fill_seen") or []]
             self.idle = {k: list(v) for k, v in (line.get("idle") or {}).items()}
         self.gear.sync_flasks()
 
     SETTLE_ROUNDS = 10  # (settle_still: the boss's Freeze on you settles in 3-4, MECHC40's probe POE2T3739)
+
+    def ledger_note(self) -> dict | None:
+        """The time ledger's note (models.player_time_ledger) from the last models pass, or None."""
+        return next((n for n in getattr(getattr(self, "assumptions", None), "active", None) or []
+                     if n.get("label") == "The player's time, shared out*" and isinstance(n.get("shares"), dict)), None)
+
+    def ledger_compare(self) -> dict | None:
+        """(SEARCH73; models.LEDGER_PIN's note) Where the time ledger's order is contested (its note), the build settled
+        (at most DISTANCE_SETTLES rounds) under the free ledger, the main first and the side skills first, each scored;
+        the best kept (Build.snapshot / restore; build.ledger_pin) and the play guide's row says each reading. None when
+        off or not contested; else {"pin", "changed", "readings"}."""
+        from builder.search import models
+
+        build = self.build
+        note = self.ledger_note()
+        if not LEDGER_PIN or note is None or not note.get("contested") or not hasattr(build, "snapshot"):
+            return None
+        start_pin = getattr(build, "ledger_pin", None)
+        start = build.snapshot()
+        readings: dict = {}
+        for pin in (start_pin, *(p for p in (None, models.LEDGER_PIN_MAIN, models.LEDGER_PIN_SIDE) if p != start_pin)):
+            if pin != start_pin:
+                build.restore(start)
+                build.ledger_pin = pin
+                for _ in range(DISTANCE_SETTLES):
+                    if not self.settle():
+                        break
+                build.score = build.objective.score(build.stats)
+            now = self.ledger_note() or {}
+            readings[pin] = {"score": build.score, "dps": build.objective.dps(build.stats),
+                             "main": models.number((now.get("shares") or {}).get("main")),
+                             "snap": build.snapshot() if pin != start_pin else start}
+        best = max(readings, key=lambda p: (readings[p]["score"], p == start_pin))
+        build.restore(readings[best]["snap"])
+        build.ledger_pin = best
+        what = {None: "by what each pays (the ledger's own order)", models.LEDGER_PIN_MAIN: "the main skill first",
+                models.LEDGER_PIN_SIDE: "every press first (side skills and Commands)"}
+        self.play_notes["ledgerOrder"] = {
+            "label": "The player's time: who gets the contested time*", "value": what[best],
+            "basis": ("the presses ask more of the fight than is left, and the build reads differently with each order "
+                      "(the ledger's two self-consistent states, SEARCH73): "
+                      + "; ".join(f"{what[p]}: {r['dps']:,.0f} DPS (main skill {r['main']:.0%} of your time)"
+                                  for p, r in readings.items())
+                      + f"; the best kept: {what[best]}"),
+            "play": "; ".join(f"{what[p]}: {r['dps']:,.0f} DPS" for p, r in readings.items()),
+            "confidence": "MEDIUM (each order settled and scored on the finished build)"}
+        return {"pin": best, "changed": best != start_pin,
+                "readings": {str(p): {k: v for k, v in r.items() if k != "snap"} for p, r in readings.items()}}
 
     def settle_still(self) -> int:
         """Resolve until the conditions and assumptions stop moving (at most SETTLE_ROUNDS), as the search's own end
@@ -2187,6 +2314,11 @@ class Search:
         # (TIME1 Stage 2) the bypass spam's share first, against the presses as they stand, so a press isn't priced
         # while the spam holds nearly the whole fight (1aa2456756, probe POE2T10402: Lunar Assault dropped at the
         # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
+        # (SEARCH70) the round's start, press_sync's correction included; not when its presses already pass the fight
+        # (an overcount press_fit_trim corrects: its loss is the correction, never undone)
+        round_snap = (build.snapshot() if press_restore_enabled() and getattr(build, "snapshot_state", None) is not None
+                 and not (PRESS_FIT and self.time_over() > 1e-6) else None)
+        started = build.score
         self.bypass_round(deadline)
         self.press_passes_run = 0
         for _ in range(PRESS_PASSES):
@@ -2210,6 +2342,10 @@ class Search:
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
+        if round_snap is not None and build.score < started - EPSILON:
+            # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
+            build.restore(round_snap)
+            self.press_restored = getattr(self, "press_restored", 0) + 1
         return build.score > before + EPSILON
 
     def command_round(self, deadline: float) -> bool:
@@ -3819,10 +3955,28 @@ class Search:
                    f"more often than once per its {1.0 / floor:.2f} s duration, which would keep it up: each press pays "
                    f"beyond that, so the search chose this rate as a way to play the build; \"without it\" is once per "
                    f"its duration")  # (SEARCH45)
+            # (SEARCH71; SEARCHD13's 17149 via the manager 9 Dec 20:29: the guide said "press Spear Stab twice a second"
+            # while the player-time ledger gave Spear Stab 0% of the fight) the rate said is the one the ledger GRANTS
+            # (models.TIME_USES, its uses a second after the main skill's time and the other presses), not the rate the
+            # search asked; absent (not a pressed group the ledger shares out), the asked rate, as before
+            granted = ledger_granted_uses(self.build.objective, name)
+            if granted is not None and granted <= 1e-6:
+                rows.append({
+                    "var": f"press:{name}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
+                    "kind": play_guide.PLAYER, "counted": False,
+                    "play": (f"don't spend time pressing {name}: the search asked for {rate:g} presses a second, but the "
+                             f"player-time ledger gives it none of the fight (the main skill and the other presses deal "
+                             f"more a second of your time; see 'The player's time, shared out'), so it adds nothing here"),
+                    "dps_with": without, "dps_without": without, "change": 0.0, "confidence": "modelled"})
+                continue
+            if granted is not None and granted < rate - 1e-6:
+                why += (f"; the player-time ledger grants {granted:.3g} of the {rate:g} asked (the rest of your time deals "
+                        f"more elsewhere)")
+                rate = granted
             rows.append({
-                "var": f"press:{name}", "label": f"{name}: pressed {rate:g} times a second*", "kind": play_guide.PLAYER,
+                "var": f"press:{name}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
                 "counted": True,
-                "play": (f"press {name} about {rate:g} times a second beside the main skill ({why}; its presses' time is "
+                "play": (f"press {name} about {rate:.3g} times a second beside the main skill ({why}; its presses' time is "
                          f"taken from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),
                 "dps_with": with_it, "dps_without": without,
                 "change": (with_it - without) / without if without > 0 else 0.0, "confidence": "modelled"})
@@ -4408,6 +4562,12 @@ class Search:
             # condition sources; SEARCH71's grant, r10/shared_functions.tsv)
             at = next(i for i, step in enumerate(steps) if step[0] == "condition sources") + 1
             steps.insert(at, ("low life bundle", functools.partial(lowlife_bundle.bundle_round, self), (deadline,)))
+        # (SEARCHB18's hook c0f662435, landed by SEARCH69 on the manager's 9 Dec 01:39 note: POE2_SEARCH_EXTRA_GEAR_PASS,
+        # OFF; off, `steps` itself comes back.) Guarded: gear.with_extra_gear_pass is SEARCH-B's (f5a13ceb1, searchb-r10),
+        # not in t170, so until that lands the steps are exactly as before
+        extra_gear_pass = getattr(gear_module, "with_extra_gear_pass", None)
+        if extra_gear_pass is not None:
+            steps = extra_gear_pass(steps, self.gear, deadline, sweep or "gear" in self.kicked)
         improved = False
         finished = True
         limit = deadline  # (the steps' own stop; GEAR_FIRST_LAST moves it earlier)
@@ -4425,6 +4585,13 @@ class Search:
                     steps.insert(0, ("gear", self.gear.gear_round, (cut, True, list(empty))))
                 else:  # (SEARCH35: the cut round goes on first)
                     steps.insert(0, ("gear", self.gear.gear_round, (cut, True)))
+            elif Search.empty_gear_first(self, resume):  # (SEARCH71: the line's empty slots, once per line)
+                empty = self.gear_census()["empty"]
+                now = clock.now()
+                cut = min(deadline, now + GEAR_SHARE * max(0.0, deadline - now))
+                steps.insert(0, ("gear", self.gear.gear_round, (cut, True, list(empty))))
+                self.empty_gear_done = True
+                empty = []  # (GEAR_FIRST_LAST's kept-back gear reads `empty`: not this rule's)
         gear_last = limit < deadline  # (GEAR_FIRST_LAST's kept-back time, before the task tail's)
         tail_at = None
         if TASK_TAIL and not getattr(self, "tail_done", True):
@@ -4466,6 +4633,14 @@ class Search:
         self.kicked.clear()
         self.passes_done += finished
         return improved
+
+    def empty_gear_first(self, resume: str | None) -> bool:
+        """(SEARCH71 EMPTY_GEAR_FIRST) Whether this resumed pass builds the empty gear slots first: the switch on, no
+        POE2_SEARCH_GEAR_FIRST mode, the pass resuming past 'gear', not done yet on this line, and a gear slot empty."""
+        if (not EMPTY_GEAR_FIRST or GEAR_FIRST or resume is None or resume == "gear"
+                or getattr(self, "empty_gear_done", False)):
+            return False
+        return bool(self.gear_census()["empty"])
 
     def task_tail(self, deadline: float, ran: set[str]) -> bool:
         """(TASK_TAIL) The tail's steps this pass didn't reach, in the time the task kept back; once per task. The line's
@@ -4938,6 +5113,7 @@ class Search:
             "kicks": self.kicks, "kicks_kept": self.kicks_kept, "kick_kinds": dict(self.kick_kinds), "skipped": dict(self.skipped),
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,
             "restore_drift": restore_drift(build), "over_budget": build.over_budget, "gear": self.gear_census(),
+            "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
             "line": {"passes": self.line_passes, "resume": self.resume_step},  # (M1: the line's pass, where it goes on)
             **({"press_rest": {"reads": getattr(self, "rest_reads", 0), "settles": getattr(self, "rest_settles", 0),
                                "cycles": getattr(self, "rest_cycles", 0), "unsettled": getattr(self, "rest_unsettled", 0)}}
@@ -5473,6 +5649,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         # The search never ends below the PoB code it started from (PLAN.md §8, gate 4)
         search.setup_seed()
         search.settle_still()  # (SEARCH29: the start is the settled build, MECHC40's item (b))
+        relevel_all(search, "seed")  # (SEARCH64; GEM69 / THE USER 4 Dec: the seed's gems at the highest payable level)
         start = search.build.snapshot()
     else:
         search.setup()
@@ -5510,6 +5687,18 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
                                  "deficits": [label for label, _, _ in objective.deficits(start["stats"])],
                                  "notes": search.seed_notes}
     return {**summary, "state": search.state()}
+
+
+def apply_passive_corrections(build: Any, ctx: Any) -> dict | None:
+    """The ledger's corrections for passive lines PoB ignores (translated lines, Ledger flags / multipliers, drops), put
+    on the engine's tree (bridge applyPassiveCorrections: once per tree and node|entry, so a repeat call adds nothing).
+    Every path that loads a build and scores it calls this (SEARCH63: gate4's references, own_config_dps, fresh_score
+    and the baseline missed it, so they read none of the corrections a searched build gets). The bridge's answer
+    ({applied, failed}) or None when the ledger has none."""
+    nodes = ctx.passive_corrections
+    if not nodes:
+        return None
+    return build.call("applyPassiveCorrections", nodes=nodes)
 
 
 def boss_config(request: Any) -> dict:
@@ -5859,6 +6048,9 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     build = fresh.build
     build.call("loadXml", xml=xml)
     _put_virtual_state(build, virtual)  # (R10 NEWS3: the code's virtual ascendancy, which the XML can't hold)
+    # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
+    # load give every searched build: without them a reference read none of the corrected tree lines the models count
+    fresh.correct_passives()
     build.call("resetConfig", **boss_config(fresh.ctx.request))
     build.boss_stats = boss_stats(fresh.ctx.request)
     build.refresh()
@@ -5953,6 +6145,80 @@ def why_items_safe(gear: Any) -> tuple[dict, str | None]:
         return {}, f"{type(error).__name__}: {error}"
 
 
+# (SEARCH65; GEM74's find via the manager 6 Dec 00:02, POE2T10880: the relevel ran only inside the persistent step and
+# finalize's polish got no time, so the main skill (Whirling Slash) was DELIVERED at gem level 1 though level 19 was paid
+# for on that build, ~x2.4-2.6 DPS) The FINISHED build's relevel runs by default: GEM64's every-gem payable mode
+# (Gems.relevel_added(every=True) -> Gems._relevel_paid: each skill gem, never a support, to the highest level the
+# character level, attributes, costs, sustain, reservation and spare Spirit can pay; a payable level that scores worse
+# past RELEVEL_TOLERANCE is not taken; a gem is never lowered), once, after the regrows and the gear polish (the last
+# attribute / cost changes) and before the open-socket fill (whose supports are then tried on the delivered levels).
+# THE USER's rule (4 Dec): every skill gem at the highest level the build can pay for. POE2_SEARCH_RELEVEL_FINISH=0 turns
+# it off; the SEED pass stays behind POE2_SEARCH_RELEVEL_ALL (OFF until gated)
+RELEVEL_FINISH = os.environ.get("POE2_SEARCH_RELEVEL_FINISH", "1") != "0"
+
+
+def relevel_all(search: "Search", where: str) -> bool:
+    """(SEARCH64; GEM69's finding via the manager 5 Dec 18:11; THE USER 4 Dec ~12:20: "it should use the highest skill
+    level that can be paid for, whether that cost is in mana, attributes, rage, whatever") With POE2_SEARCH_RELEVEL_ALL=1
+    (gems.RELEVEL_ALL, OFF until gated) GEM64's relevel step (Gems.relevel_added -> Gems._relevel_paid: every skill gem in
+    every player group at the highest level the character level, attributes, costs, sustain, reservation and Spirit can
+    pay, kept only if it scores no worse) runs at the SEED (a seeded task's start, after settle_still, before the start
+    snapshot the search never ends below) and on the FINISHED build (finalize_task, after the open-socket fill, before the
+    play choices and the finish passes), not only inside the persistent step, which calls it only when it finds no other
+    move (GEM69: GEM65's import arm kept the import's exact levels, no raised gem kept). OFF: nothing runs. True if the
+    score rose.
+    The step's notes (Gems.relevel_notes) carry `where` so the result says which pass kept each level."""
+    finish = where == "finish" and RELEVEL_FINISH  # (SEARCH65: the finished build's pass on by default)
+    if not gems_module.RELEVEL_ALL and not finish:
+        return False
+    gems = search.gems
+    first = len(getattr(gems, "relevel_notes", []))
+    try:
+        raised = bool(gems.relevel_added(every=True))
+    finally:
+        for note in getattr(gems, "relevel_notes", [])[first:]:
+            note.setdefault("where", where)
+    return raised
+
+
+def ledger_granted_uses(objective: Any, name: str) -> float | None:
+    """(SEARCH71) The uses a second the player-time ledger grants the pressed skill `name` (models.TIME_USES in the
+    objective's press_scales), or None where the ledger wrote none (not a pressed group, or POE2_LEDGER_USES=0)."""
+    from builder.search import models as models_module
+
+    scales = getattr(objective, "press_scales", None) or {}
+    key = models_module.TIME_USES + name
+    return number(scales[key]) if key in scales else None
+
+
+def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
+    """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
+    gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
+    POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
+    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row."""
+    from builder.pob.pool import Cancelled
+
+    build, tree = search.build, search.tree
+    start, started, points = build.score, clock.now(), tree.points_left()
+    deadline, passes, rows = started + seconds, 0, len(tree.__dict__.get("reclaim_rows", []))
+    try:
+        search.weigh_uptimes()
+        for _ in range(FINALIZE_TREE_PASSES):
+            if deadline - clock.now() <= 1.0:
+                break
+            passes += 1
+            if not search.step("tree pass", tree.grow, deadline):
+                break
+            search.weigh_uptimes()
+    except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
+        pass
+    kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
+    trace.append([f"tree pass ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
+                  f"left {points} -> {tree.points_left()}; reclaims kept: "
+                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
+    return build.score > start + EPSILON
+
+
 def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     """(SEARCHB10's hook, landed by SEARCH42 from branch searchb10-hooked 096af924; POE2_SEARCH_POLISH, OFF by default)
     The finished build's anoint / rune polish over every equipped slot (Gear.polish): the full gear round's per-slot
@@ -5974,14 +6240,52 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     return True
 
 
+class TimedTrace(list):
+    """(SEARCH64; the manager 5 Dec 20:15, TRAIN168's question: why a 40-s work-clock run takes 80 min of wall) finalize's
+    trace with each entry's cost since finalize_task started: [label, score, work s (the task's clock: CPU time under
+    the work / cpu clock), wall s, PoB evaluations]. Gate events showed finalize's wall at 552 / 1,285 / 547 / 224 s
+    against a ~60 s plan (SEARCHB18's POE2T10164 / 10165 / 10161 / 10159) with no step times; this says which step."""
+
+    def __init__(self, build: Any, started: float, wall: float) -> None:
+        super().__init__()
+        self.build, self.started, self.wall, self.evals = build, started, wall, getattr(build, "evals", 0)
+
+    def append(self, entry: list) -> None:
+        super().append([*entry, round(clock.now() - self.started, 1), round(time.perf_counter() - self.wall, 1),
+                        getattr(self.build, "evals", 0) - self.evals])
+
+
+# (SEARCHT1; the manager's grant 9 Dec 17:59) finalize's tree pass: Tree.grow on the finished build, up to
+# FINALIZE_TREE_PASSES times while it gains. It spends unspent passive points always (COV80's bt8 was delivered with ~40
+# unspent: 84 passives at level 90) and, with POE2_SEARCH_TREE_RECLAIM on, frees and regrows the branches that no longer
+# earn their points (Tree.reclaim; on all 10 of COV80's delivered 1.0 builds: median x2.05, no floor lost, POE2T17510 /
+# 17513-17521). Its time is FINALIZE_TREE_SHARE of the run, at most FINALIZE_TREE_MAX: a time budget (LOW), the
+# manager's numbers; run.py's plan reserves it (finalize runs on ONE worker: FINAL_REGROW's lesson) and passes it as
+# finalize_task's `tree_pass`. POE2_SEARCH_FINALIZE_TREE=0 turns it off (no time reserved)
+FINALIZE_TREE_SHARE = 0.2
+FINALIZE_TREE_MAX = 150.0
+FINALIZE_TREE_MIN = 15.0  # (Tree.RECLAIM_MIN_SECONDS: under it a reclaim trial isn't started)
+FINALIZE_TREE_PASSES = 3
+
+
+def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
+    """(SEARCHT1) The seconds finalize's tree pass gets on a run of `run_seconds`: 0 when POE2_SEARCH_FINALIZE_TREE is
+    "0" or the share is under FINALIZE_TREE_MIN (a short run)."""
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TREE", "0") != "0" if on is None else on
+    share = min(FINALIZE_TREE_MAX, FINALIZE_TREE_SHARE * max(0.0, run_seconds))
+    return share if on and share >= FINALIZE_TREE_MIN else 0.0
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
 
     use_cpu_clock(payload, engine)
-    deadline = clock.now() + seconds
+    started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
+    polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
+    deadline = clock.now() + polish_seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
@@ -5993,7 +6297,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The score after each finalize step (ln DPS-like), in the result: 2b75e's delivered build has come out 8-17% under
     # the best searching line in every gate run (2.60M -> 2.15M, POE2T650), and this tells a polish loss from a truer
     # number (Full DPS, exact uptimes)
-    trace: list[list] = [["loaded", round(build.score, 4)]]
+    trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
+    trace.append(["loaded", round(build.score, 4)])
     search.include_in_full_dps()
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
@@ -6069,15 +6374,28 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["final regrow", round(build.score, 4)])
         except Cancelled:
             pass
+    if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
+        tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
+    try:  # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill)
+        if RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)
+            relevel_work, relevel_wall = clock.now(), time.perf_counter()
+            search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
+            raised = relevel_all(search, "finish")
+            # (SEARCH65; the manager 6 Dec 00:13) the row whether or not a level rose, with the pass's own time (it has
+            # no deadline of its own): its cost shows in every finalize trace
+            trace.append([f"gem levels ({'raised' if raised else 'none raised'}; "
+                          f"{clock.now() - relevel_work:.1f} s work, {time.perf_counter() - relevel_wall:.1f} s wall)",
+                          round(build.score, 4)])
+    except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
+        pass
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
     # left (the manager's 06:58: "up to about 90 s extra" for the main group's fill), at most 1.5 x finalize's own time (a
     # short run's finalize stays short: a 600 s gate's is 60 s, so 90); what it can't try is said in the result
     try:
-        if search.step("open sockets", search.gems.fill_open,
-                       clock.now() + min(gems_module.FILL_SECONDS, FILL_FINALIZE_RATIO * seconds)):
+        if search.step("open sockets", search.gems.fill_open, clock.now() + fill_seconds):  # (SEARCH65: finalize_windows)
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
@@ -6120,7 +6438,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["choices", round(build.score, 4)])
     # (the user, 14 Nov: an empty slot gets the cheapest item that adds defence or movement speed, score, floors and
     # budget no worse: Gear.fill_empty)
-    if search.gear.fill_empty(search.weigh_uptimes):
+    # (SEARCH70 lands SEARCHB16's hook f7c7a166b, never landed since 1 Dec: COV76's bt3 (d) delivered seven slots with a
+    # cheap unique filler, "No rare was tried here on the finished build". With finalize's seconds, Gear.late_fill builds
+    # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
+    # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
+    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds):
         trace.append(["fillers", round(build.score, 4)])
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
@@ -6128,6 +6450,18 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if search.gems.refresh_infused():
         search.weigh_uptimes()
         trace.append(["infused", round(build.score, 4)])
+
+    # (SEARCH70; COV80's bt1 (c): the item-granted Lightning Bolt delivered with 5 empty sockets, "not tried as delivered
+    # (finalize's fill never saw the group in this state)") the groups a step after the fill changed (weapon-set rules,
+    # complements, presses, granted presses, fillers) get the fill now, LATE_FILL_SECONDS at most; the finish passes below
+    # rest the result. POE2_SEARCH_LATE_SUPPORT_FILL=0 = the old finalize (POE2_SEARCH_LATE_FILL is SEARCHB16's gear one)
+    if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
+        try:
+            if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
+                           clock.now() + late_support_fill_seconds(seconds)):
+                trace.append(["late fill", round(build.score, 4)])
+        except Cancelled:
+            pass
 
     def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
         for _ in range(DISTANCE_SETTLES):
@@ -6158,12 +6492,18 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.swap_notes()  # (SEARCHD3: what a required item on weapon set 2 adds, said plainly)
     search.gear.sync_flasks()
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
+    trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
+    budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
+    budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
+    if budget_notes:
+        trace.append(["budget guard", round(build.score, 4)])
     play = play_guide.guide(search)  # "How to play it": the DPS without each condition the player or fight decides
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
     play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
     open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
     play += search.gems.open_socket_rows(open_sockets)
+    play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
@@ -6179,7 +6519,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the code, so they're put back first, exactly as the search had them)
     assumptions = list(search.assumptions.active)
     config_before = dict(build.call("getConfig")["input"])
+    trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts)
+    trace.append(["reload check", round(build.score, 4)])  # (SEARCH64)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
@@ -6222,6 +6564,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
+    added = build.objective.added_report()
+    if ADDED_SOURCES_ON:
+        added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],
+                                     number(build.stats.get("LedgerAddedDPS")) if "LedgerAddedDPS" in build.stats
+                                     else number(build.objective.added_dps))
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
         # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
@@ -6229,8 +6576,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
         "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
+        "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
-        "added_dps": build.objective.added_report(),  # (each source of damage computed outside PoB, SEARCH14)
+        "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
+        "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
+        "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
+        "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
+        "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
+        "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
@@ -6241,6 +6594,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "tree_check": tree_check, "radius_jewels": reloaded["radiusJewels"], "left_out": {**search.jewels.left_out, **search.gems.left_out},
         "open_sockets": open_sockets, "final_regrow": regrow_rows,
         "free_supports": search.gems.free_notes(),  # (SEARCH36: a Purity / Impurity group's free supports, a plain note)
+        "corpse_pairs": list(getattr(search.gems, "corpse_pair_log", []))[-20:],  # (SEARCH72: the pair's trials)
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
     }
@@ -6251,14 +6605,74 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
     result["reload_restored_config"] = restore_config(build, config_before)
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
-    virtual = _virtual_state(build)  # (R10 NEWS3: the delivered build's virtual ascendancy, for the fresh score)
-    fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" else (
+    # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on; SEARCHD14's tests-only
+    # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
+    virtual = _virtual_state(build)
+    fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual))
     result["reapply_drift"] = reapply_drift(search, fresh)
+    trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
+    result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 
 
 HEART_OF_ICE = "Heart of Ice"  # (SEARCH39: a sceptre's aura, ActiveSkills heart_of_ice; Search.choose_distance)
+
+
+def added_parts_complete(parts: dict[str, float], mods: list[dict], total: float) -> dict[str, float]:
+    """(SEARCH70; COV80's bt3 (k): 4,036 of 4,136 DPS from Guiding Palm's meteors while dps.added read {}) The added
+    sources as the result lists them: Objective.added_report's named parts (a hand-kept list: Assumptions' set_added),
+    and when those fall short of the build's own added total, each added derived input (models.added_input: name
+    "Added<Source>", value the build's own DPS x 100) that no named part accounts for, under its own name."""
+    from builder.search import involvement as involvement_module
+
+    return involvement_module.complete_parts(parts, involvement_module.added_named(mods), total)
+
+
+def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[dict]:
+    """(SEARCH70; COV80's bt3 (k)) The boss DPS by source, largest first, each {name, dps, share}: PoB's Full DPS rows
+    (SkillDPS, x their entry / press scales; on-death entries left out, as the headline leaves them) and each added
+    source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
+    uptime, whole scale, apply to all alike)."""
+    from builder.search.models import press_key
+    from builder.search.objective import main_dps
+
+    rows: dict[str, float] = {}
+    if getattr(objective, "full", False):
+        scales = getattr(objective, "entry_scales", None) or {}
+        presses = getattr(objective, "press_scales", None) or {}
+        on_death = getattr(objective, "on_death", None) or set()
+        for e in stats.get("SkillDPS") or []:
+            name, source = e.get("name"), e.get("source") or e.get("name")
+            if name in on_death or source in on_death:
+                continue
+            dps = number(e.get("dps")) * (e.get("count") or 1) * scales.get(name, 1.0) * presses.get(
+                press_key(name, e.get("source")), 1.0)
+            key = name if source == name else f"{name} ({source})"
+            rows[key] = rows.get(key, 0.0) + dps
+    else:
+        scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
+        rows[str(stats.get("SkillName") or getattr(objective, "main_entry", None) or "main skill")] = main_dps(stats) * scale
+    for name, dps in added.items():
+        key = f"{name} (computed outside PoB)"
+        rows[key] = rows.get(key, 0.0) + number(dps)
+    total = sum(v for v in rows.values() if v > 0)
+    return [{"name": n, "dps": round(v, 1), "share": round(v / total, 4) if total > 0 else 0.0}
+            for n, v in sorted(rows.items(), key=lambda x: -x[1]) if v > 0]
+
+
+def involvement_report(objective: Any, stats: dict) -> dict | None:
+    """(SEARCH71; THE USER 9 Dec) The named main's involved share of the boss DPS and each source's part
+    (involvement.report), None with no main named. Never fails the finish: a reading error is a None and a note-free
+    result (the check row then isn't written)."""
+    try:
+        rows = objective.involved_rows(stats)
+    except Exception:  # noqa: BLE001
+        return None
+    if not rows:
+        return None
+    from builder.search import involvement
+    return {**involvement.report(rows), "main": (getattr(objective, "involvement", None) or {}).get("main")}
 
 
 def skill_slot_notes(stats: dict) -> list[dict]:

@@ -34,13 +34,30 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
 from builder.search import required_items  # (SEARCHD3)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
+from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
+from builder.search.state import merge_unloadable, unloadable_row  # (SEARCH73, A67-105)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
 FINALIZE_SHARE = 0.12
+def error_text(error: object, limit: int | None = None) -> str:
+    """(SEARCH69; COV76's bt1 (c) via the manager 9 Dec 05:37) An error for a note: its FIRST line (a Lua error's own
+    message) with its LAST (the dispatcher frame a Lua traceback ends on); a Python traceback's last line alone (the
+    exception). Before, only the last line was kept: "finalizing failed once:
+    bridge.lua:10353" (bridge_dispatch's xpcall frame) lost the Lua message, so the failure couldn't be diagnosed."""
+    lines = [line.strip() for line in str(error).strip().splitlines() if line.strip()]
+    if not lines:
+        return ""
+    if lines[0].startswith("Traceback"):
+        return lines[-1][:limit] if limit else lines[-1]  # (a Python traceback: its last line is the exception)
+    first, last = lines[0], lines[-1]
+    text = last if first == last else f"{first} ... {last}"
+    return text[:limit] if limit else text
+
+
 def sustain_only_note(failing: list[str]) -> str | None:
     """A build short only on skill-cost sustain says what that share leaves out, never a silent rejection (the user, 12
     Nov: "regen is not the only source of recovery, not by a longshot"; SEARCH9)."""
@@ -85,6 +102,121 @@ FINALIZE_MAX = 60.0
 # What finalize does after its polish (export, reload check, blind spots, facts): 3-10 s in the gate runs of 8 Nov, so
 # the polish ends this much before the run's time is up and the whole run fits the time the user gave it
 FINALIZE_WRAP = 10.0
+# (SEARCH69; COV78's bt01 F4 via the manager 9 Dec 05:37: a 600 s run took 948.5 s, 58% over) FINALIZE_WRAP's "3-10 s" is
+# from 8 Nov; finalize has since grown an untimed tail after its polish: the open-socket fill (up to FILL_SECONDS past
+# it), presses, uptimes, the finish passes, the play guide and export, the reload check and the reapply check. Measured
+# (TimedTrace, gate POE2T16916, 2b75d --work 610 s): finalize 167 s of work, the polish window's ~60 s of it; the tail
+# ~107 s (fill 28, presses 12, finish passes 35, export 5, reapply 31). The plan reserves FINALIZE_TAIL_SHARE of the run,
+# at most FINALIZE_TAIL_MAX, out of the SEARCH's time (the polish keeps its window), so a run ends near the seconds asked.
+# A time budget (LOW), not a game number; POE2_SEARCH_FINALIZE_TAIL=0 is the old plan
+FINALIZE_TAIL_SHARE = 0.18
+FINALIZE_TAIL_MAX = 150.0
+
+
+def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
+    """(SEARCH69) The seconds the plan keeps back from the search for finalize's untimed tail (FINALIZE_TAIL_SHARE)."""
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "0") != "0" if on is None else on
+    return min(FINALIZE_TAIL_MAX, FINALIZE_TAIL_SHARE * max(0.0, seconds)) if on else 0.0
+
+# (SEARCH71; the manager 9 Dec 19:53: SEARCHT1's finalize tree pass, wired) finalize's tree pass (inner.tree_pass_round:
+# Tree.grow on the finished build, up to 3 times while it gains; inner.finalize_tree_seconds: 20% of the run, at most 150 s;
+# POE2_SEARCH_FINALIZE_TREE=0 off) gets its own reserve in the plan, and the steps after it (relevel, the support fill,
+# presses, finish passes, export, reapply) run on a bigger tree: FINALIZE_TREE_LATER more seconds for them (the manager's
+# 30-60 s; a time budget, LOW, not measured yet: the 2b75b gate pair's TimedTrace reads it). THE USER's time rule: both
+# come out of the search's time, so a run still ends near the seconds asked
+FINALIZE_TREE_LATER = 45.0
+
+
+def scatter_helpers(run: "Run", busy: int, quick: bool, tree_pass: float, best: dict) -> tuple[dict | None, list]:
+    """(SEARCH72; SEARCHT1's idea B, scratch/searcht1/run_tree_pass_scatter.patch in tree-r10's folder, the manager 9 Dec
+    21:23) (the pipe spec for the best finalist's finalize_task, the helper tasks) for the pool's workers `busy` leaves
+    idle (the finalists and the seed's floor), or (None, []): a quick (retry / cancelled) finalize, no tree pass, no idle
+    worker, POE2_SEARCH_FINALIZE_SCATTER off (inner.finalize_scatter_spec's None), or an inner.py without tree-r10's
+    456fef345 (finalize_scatter_spec / finalize_helper_task / finalize_task's `scatter`): guarded, so until tree-r10 lands
+    this is exactly as before."""
+    from builder.search import inner as inner_module
+
+    spec_fn = getattr(inner_module, "finalize_scatter_spec", None)
+    idle = getattr(run, "workers", 1) - busy
+    if spec_fn is None or quick or tree_pass <= 0 or idle < 1:
+        return None, []
+    spec = spec_fn(idle)
+    if not spec:
+        return None, []
+    task = ("builder.search.inner:finalize_helper_task", {"payload": run.payload, "skeleton": best["skeleton"], **spec})
+    return spec, [task] * int(spec["helpers"])
+
+
+# (SEARCH72; the 2b75d regression: SEARCH69's FINALIZE_TAIL keeps back finalize_tail_seconds + late_steps_seconds, 110 +
+# 90 s of a 610 s run, and the tree pass 122 + 45 s more, so at HEAD a 610 s run's search gets ~93 s after the pool's
+# ~90 s start: its tasks never reach gear (POE2T16962: 4,487 against 46,702 with SEARCH69's switches off). THE USER's
+# rule (memory search-uses-full-time, the manager's ruling 10 Dec 05:17): the request's time is the budget, runs don't end
+# past it, finalize mustn't starve the search; decided by gates between two arms:
+# - arm A, POE2_SEARCH_LATE_RESERVE=0: late_steps_seconds isn't kept back (Gear.late_fill's 60 s runs only on an empty
+#   or white slot, which EMPTY_GEAR_FIRST and Gear.bare_fill now cover; the late support fill's 30 s);
+# - arm B, POE2_SEARCH_FINALIZE_FRACTION=f: finalize's whole reserve is at most f of the run: the tail (with the late
+#   steps) and the tree pass are scaled down together (the polish, regrow and complement keep theirs), and at finalize the
+#   tree pass also takes any time the search left unspent. f is a time budget (LOW), set by the gates.
+def late_reserve_on() -> bool:
+    """(SEARCH72, arm A) "0": the plan keeps no time back for finalize's two late steps."""
+    return os.environ.get("POE2_SEARCH_LATE_RESERVE", "1") != "0"
+
+
+def finalize_fraction() -> float | None:
+    """(SEARCH72, arm B) POE2_SEARCH_FINALIZE_FRACTION as a share of the run in (0, 1), or None (off)."""
+    try:
+        value = float(os.environ.get("POE2_SEARCH_FINALIZE_FRACTION", "") or "nan")
+    except ValueError:
+        return None
+    return value if 0.0 < value < 1.0 else None
+
+
+def fit_finalize_fraction(seconds: float, finalize: float, tail: float, tree: float) -> tuple[float, float, float]:
+    """(SEARCH72, arm B) (tail, tree pass, finalize) with the tail and tree pass scaled by one factor so finalize is at
+    most finalize_fraction() of `seconds` (the rest of finalize, the polish's window and the regrow / complement, kept);
+    unchanged with the switch off or when it already fits."""
+    fraction = finalize_fraction()
+    extra = tail + tree
+    if fraction is None or extra <= 0:
+        return tail, tree, finalize
+    room = max(0.0, fraction * max(0.0, seconds) - (finalize - extra))
+    if extra <= room:
+        return tail, tree, finalize
+    k = room / extra
+    return tail * k, tree * k, finalize - extra + room
+
+
+def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
+    """(SEARCH71) (the tree pass's seconds, the later steps' extra seconds) for a run of `seconds`: (0, 0) with the pass
+    off or too short (inner.finalize_tree_seconds)."""
+    from builder.search.inner import finalize_tree_seconds
+
+    tree = finalize_tree_seconds(seconds)
+    return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
+
+
+def late_steps_seconds(polish: float, on: bool | None = None) -> float:
+    """(SEARCH70; the manager's ruling 9 Dec 09:54: THE USER's time rule holds, so the reserve includes the new finalize
+    steps) The most finalize's two late steps can take past FINALIZE_TAIL_SHARE's measured tail, on a finalize of
+    `polish` seconds (the seconds finalize_task gets): Gear.late_fill (SEARCHB16's hook, landed 92bb7986a: min(its
+    LATE_FILL_SECONDS 60, LATE_FILL_RATIO x polish), only when a gear slot is empty or white; SEARCHB16 measured a slot
+    at 46-62 s, so a run with one takes its cap) and the late support fill (inner.late_support_fill_seconds: min(30, half of polish), only on groups
+    the fill never saw). Each switch off reserves nothing. The wider socket fill (SUPPORT_STRICT's batches) stays inside the
+    fill's own window (finalize_windows) and needs none. A time budget from the steps' caps (LOW); the 2b75b gate pair
+    reads their real cost from TimedTrace."""
+    from builder.search import gear as gear_module
+    from builder.search import inner as inner_module
+
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "0") != "0" if on is None else on
+    if not on:
+        return 0.0  # (the old plan: FINALIZE_TAIL's switch keeps back neither part)
+    total = 0.0
+    if gear_module.late_fill_on():
+        total += min(gear_module.LATE_FILL_SECONDS, gear_module.LATE_FILL_RATIO * max(0.0, polish))
+    if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
+        total += inner_module.late_support_fill_seconds(polish)
+    return total
+
 # (SEARCH35; SEARCHB2's Tree.final_regrow, the manager's 17:48 "YOUR NEXT TOP ITEM": the search never regrew the tree on
 # the finished gear, finalize turns the tree rebuild off; SEARCHB2's probe on the delivered builds, every floor met:
 # 2b75d x1.39, 2b75b x2.40) finalize's last tree regrow gets its own time, taken from the search: FINAL_REGROW_SHARE of the
@@ -204,6 +336,13 @@ def _score(entry: Any) -> float:
 
 
 
+def _finalize_clock() -> bool:
+    """(SEARCH65) inner.FINALIZE_CLOCK, read where the UNSETTLED note says whether the fresh score ran."""
+    from builder.search import inner
+
+    return bool(getattr(inner, "FINALIZE_CLOCK", False))
+
+
 def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floor_deltas: list[dict]) -> None:
     """The request's floors count an effect only at full uptime (the user's rule): finalize's facts are read with every
     part-time effect on (conditions, flasks, ledger shares), so each floor is checked on the worst of those stats and the
@@ -240,6 +379,44 @@ def same_state_text(xml: str | None) -> str | None:
 
 
 SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes on its own)
+
+# (SEARCH64; SEARCHB21's find via the manager 5 Dec 17:35: "a search that holds a better build and delivers a worse one
+# loses DPS on every build") finalize took ONE state, the run's best by rank_key, so a line whose finish lands short
+# (2b75d s2 POE2T10165: in-search best 132,378 with no requirement short; finalized, Movement speed short in one half of
+# a two-state cycle, 76,645 delivered) was delivered though the run held other lines. With POE2_SEARCH_FINAL_LINES=N
+# (N > 1; OFF = 1 until gated) the N best DISTINCT states the run kept are finalized side by side on the workers
+# finalize leaves idle (finalize ran one task, two with a seed's floor, on a pool of 3+), and the build delivered is the
+# best of them FINISHED, by the same key as the seed's floor (Run.floor_key: requirements short first, then the goal):
+# never below the best finalist, each read by the same finishing steps
+FINAL_LINES = max(1, int(os.environ.get("POE2_SEARCH_FINAL_LINES", "1") or 1))
+
+
+def final_candidates(seen: list[dict], best: dict, count: int) -> list[dict]:
+    """(SEARCH64, FINAL_LINES) The run's best result first, then the next best by rank_key whose states differ from every
+    one taken (same_state_text), up to `count` in all."""
+    taken = [best]
+    texts = {same_state_text((best.get("state") or {}).get("xml"))}
+    for result in sorted(seen, key=rank_key):
+        if len(taken) >= count:
+            break
+        text = same_state_text((result.get("state") or {}).get("xml"))
+        if text is None or text in texts:
+            continue
+        texts.add(text)
+        taken.append(result)
+    return taken
+
+
+def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
+    """(SEARCH64, FINAL_LINES) The index of the finished build to deliver: the best by `key` (lowest) among those that
+    finished (not a WorkerError); ties go to the earlier (the run's own ranking). -1 when none finished."""
+    best = -1
+    for i, final in enumerate(finals):
+        if final is None or isinstance(final, WorkerError):
+            continue
+        if best < 0 or key(final) < key(finals[best]):
+            best = i
+    return best
 
 
 def assumption_notes(assumptions: list) -> list[str]:
@@ -306,8 +483,11 @@ class Run:
         self.probes: dict[str, dict] = {}  # skeleton label -> latest result
         self.live: dict[int, dict] = {}  # task index -> latest progress
         self.evals_done = 0
+        self.unloadable_gems: dict[str, int] = {}  # (SEARCH73, A67-105: every task's skipped gems, for the result's row)
         self.seed_start: dict | None = None  # the PoB code's own numbers under this request
         self.best: dict | None = None
+        self.seen: list[dict] = []  # (SEARCH64, FINAL_LINES: every result with a state, for final_candidates)
+        self.final_lines: list[dict] | None = None  # (SEARCH64: each finalist finished, and which one was delivered)
         # (SEARCHD1, the user 24 Nov: partial beats empty, and say what wasn't finished) the run's own stages the deadline
         # cut (builder/search/unfinished.py); the rounds' rows come in the best line's state and finalize's result
         self.unfinished: list[dict] = []
@@ -353,7 +533,7 @@ class Run:
         good = []
         for result in results:
             if isinstance(result, WorkerError):
-                self.notes.append(f"a search task failed: {str(result).strip().splitlines()[-1][:300]}")
+                self.notes.append(f"a search task failed: {error_text(result, 300)}")
                 # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
                 # traceback) the whole worker traceback goes to the run log (stderr) and the event stream
                 print("a search task failed:", str(result).strip(), sep="\n", file=sys.stderr, flush=True)
@@ -362,6 +542,7 @@ class Run:
             if result is None:
                 continue
             self.evals_done += result.get("evals", 0)
+            merge_unloadable(self.unloadable_gems, result.get("unloadable_gems"))
             # Every search's result, for comparing a run's lines: where it ended, its main group, the steps that ran
             # past the task's deadline (the hard stop caps them), its wall time, the time its clock left out, each
             # phase's seconds, evaluations and gain, its requirement raises and its reverts; the requirements
@@ -381,6 +562,8 @@ class Run:
                       restore_drift=result.get("restore_drift"), line=result.get("line"),
                       over_budget=result.get("over_budget"),  # (SEARCH8: where the tree first went over its points)
                       gear=result.get("gear"))  # (SEARCH20: empty gear slots, where the gear round resumes, spent)
+            if FINAL_LINES > 1 and result.get("state") is not None:  # (SEARCH64: the finalists' pool)
+                self.seen.append(result)
             if result.get("seed_start") and self.seed_start is None:
                 self.seed_start = result["seed_start"]
             # Ranked on the request's goal, whichever the search had; its own goal picks the state
@@ -621,7 +804,7 @@ class Run:
         ends below it."""
         found = pool.run_tasks([("builder.search.inner:seed_task", {"payload": self.payload})])[0]
         if isinstance(found, WorkerError):
-            self.notes.append(f"Your PoB code couldn't be loaded ({str(found).strip().splitlines()[-1][:200]}); "
+            self.notes.append(f"Your PoB code couldn't be loaded ({error_text(found, 200)}); "
                               "the search started from scratch.")
             return skeletons
         if found["skeleton"] is None:
@@ -645,6 +828,19 @@ class Run:
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)
         self.complement_seconds = complement_finish_seconds(self.seconds)  # (SYNERGY6: finalize_task's `complement`)
         finalize += self.complement_seconds
+        # (SEARCH71: SEARCHT1's finalize tree pass, its own share, and the later steps' growth on its bigger tree, which
+        # joins the untimed tail below: the polish's window leaves it out)
+        self.tree_pass_seconds, tree_later = finalize_tree_reserve(self.seconds)
+        finalize += self.tree_pass_seconds
+        # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
+        # own window leaves it out (finalize_wrap_up's `base`)
+        late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
+                if late_reserve_on() else 0.0)  # (SEARCH72: arm A, POE2_SEARCH_LATE_RESERVE=0)
+        self.tail_seconds = finalize_tail_seconds(self.seconds) + late + tree_later
+        finalize += self.tail_seconds
+        # (SEARCH72: arm B, POE2_SEARCH_FINALIZE_FRACTION) the tail and the tree pass scaled together into the fraction
+        self.tail_seconds, self.tree_pass_seconds, finalize = fit_finalize_fraction(
+            self.seconds, finalize, self.tail_seconds, self.tree_pass_seconds)
         search = max(self.remaining() - finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
@@ -780,35 +976,65 @@ class Run:
             floor = self.floor_task() if attempt_floor(self) else None
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
-                base = finalize - self.regrow_seconds - self.complement_seconds  # (the polish's own share: plan)
+                tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
+                base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
+                        - tree_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
                               min(self.complement_seconds, max(0.0, self.remaining() - base - regrow)))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement) - FINALIZE_WRAP)
-                final_task = ("builder.search.inner:finalize_task", {
-                    "payload": self.payload, "skeleton": best["skeleton"], "state": best["state"], "seconds": polish,
-                    "regrow": regrow, **({"complement": complement} if complement > 0 else {})})
-                if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
-                    final_task = coarse.wrap(final_task)
+                tree_pass = (0.0 if quick else  # (SEARCH71 / SEARCHT1: after the complement's, from what is left)
+                             min(tree_planned, max(0.0, self.remaining() - base - regrow - complement)))
+                if not quick and finalize_fraction() is not None and tree_planned > 0:
+                    # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
+                    tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
+                                    - getattr(self, "tail_seconds", 0.0))
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass)
+                                               - FINALIZE_WRAP)
+                # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
+                # first attempt only: a retry finalizes the best alone, as before)
+                spare = max(0, self.workers - 1 - (1 if floor else 0))
+                finalists = (final_candidates(self.seen, best, min(FINAL_LINES, 1 + spare))
+                             if FINAL_LINES > 1 and attempt == 0 else [best])
+                with_floor = bool(floor and attempt == 0)
+                # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
+                # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
+                spec, helpers = scatter_helpers(self, len(finalists) + int(with_floor), quick, tree_pass, best)
+                final_tasks = []
+                for chosen in finalists:
+                    final_task = ("builder.search.inner:finalize_task", {
+                        "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
+                        "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
+                        **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
+                        **({"scatter": spec} if spec and chosen is best else {})})
+                    if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
+                        final_task = coarse.wrap(final_task)
+                    final_tasks.append(final_task)
+                if coarse_on and helpers:  # (SEARCHT1: the helpers hold the floors the delivered line holds)
+                    held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
+                    helpers = [coarse.wrap(h, held) for h in helpers]
                 floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
-                finals = pool.run_tasks([final_task] + ([floor_run] if floor and attempt == 0 else []),
+                finals = pool.run_tasks(final_tasks + ([floor_run] if with_floor else []) + helpers,
                     on_progress=self._progress())
-                final = finals[0]
+                if with_floor:
+                    seed_final = finals[len(final_tasks)]
+                finals = finals[:len(final_tasks)]
+                chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
+                final = finals[max(0, chosen_index)]
                 if len(finals) > 1:
-                    seed_final = finals[1]
+                    best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement
+                    self.handed_out += polish + regrow + complement + tree_pass
                 if not isinstance(final, WorkerError):
                     break
-                self.notes.append(f"finalizing failed once: {str(final).strip().splitlines()[-1][:200]}")
+                self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
             if pool.replaced:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
             final = self.at_least_seed(final, seed_final)
             if isinstance(final, WorkerError):
-                return self.result_infeasible(problems + [f"finalizing failed: {str(final).strip().splitlines()[-1]}"])
+                return self.result_infeasible(problems + [f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
             # The last "best" line is the delivered build: finalize measures PoB's Full DPS and polishes,
             # while searching measured the main skill, so the two can differ
@@ -822,13 +1048,42 @@ class Run:
             if unsettled.get("flagged"):  # (SEARCH32: a model feeding on its own last output; inner.reapply_drift)
                 self.notes.append(
                     f"UNSETTLED: the delivered DPS ({unsettled['delivered']:,.0f}) moves when the same build is settled "
-                    f"again ({', '.join(f'{d:,.0f}' for d in unsettled['after'])}) or when its code is scored from "
-                    f"scratch ({unsettled['fresh'] or 0:,.0f}): a model reads its own last output or state the search "
+                    f"again ({', '.join(f'{d:,.0f}' for d in unsettled['after'])})"
+                    + (f" or when its code is scored from scratch ({unsettled['fresh'] or 0:,.0f})"
+                       if unsettled.get("fresh") is not None or not _finalize_clock() else
+                       " (its code not scored from scratch: POE2_SEARCH_FINALIZE_CLOCK, the fresh score only when asked)")
+                    + ": a model reads its own last output or state the search "
                     "carried, so this number depends on how the build was reached; treat it as uncertain")
             return self.result(final, problems)
 
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
     # optimize a single item or skill or the tree") ---------------------------------------------------------------------
+
+    def note_final_lines(self, finalists: list[dict], finals: list[Any], chosen: int) -> dict:
+        """(SEARCH64, FINAL_LINES) Each finalist's searched and finished readings in self.final_lines (the result's
+        "final_lines"), and a note when the build delivered is not the run's best line finished. Returns the finalist
+        delivered (its searched result: the "best" event's searched score)."""
+        rows = []
+        for rank, (searched, final) in enumerate(zip(finalists, finals)):
+            row = {"searched_rank": rank, "searched_dps": searched.get("dps"), "searched_score": searched.get("score"),
+                   "searched_short": [d["label"] for d in searched.get("deficits") or []], "delivered": rank == chosen}
+            if final is None or isinstance(final, WorkerError):
+                row["error"] = error_text(final, 200) if final is not None else "no result"
+            else:
+                row.update({"dps": final["dps"], "score": final["score"],
+                            "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
+            rows.append(row)
+        self.final_lines = rows
+        if chosen != 0 and "dps" in rows[chosen]:
+            top, row = rows[0], rows[chosen]
+            top_text = (f"{top['dps']:,.0f} DPS" + (f", short on {', '.join(top['short'])}" if top["short"] else "")
+                        if "dps" in top else f"it failed to finish ({top.get('error')})")
+            self.notes.append(
+                f"Finalized the {len(rows)} best distinct builds the search held: the one delivered was ranked "
+                f"#{chosen + 1} while searching ({row['dps']:,.0f} DPS finished"
+                + (f", short on {', '.join(row['short'])}" if row["short"] else ", every requirement met")
+                + f"); the search's #1, finished the same way, read {top_text}.")
+        return finalists[chosen]
 
     def floor_task(self) -> tuple[str, dict] | None:
         """The seed build finalized with no polish (focus.seed_finalize_task), for a run with an origin (Continue)."""
@@ -847,7 +1102,7 @@ class Run:
             return final
         if isinstance(seed_final, WorkerError):
             self.notes.append("The starting build couldn't be finalized for the never-worse check "
-                              f"({str(seed_final).strip().splitlines()[-1][:200]}); the search's result stands.")
+                              f"({error_text(seed_final, 200)}); the search's result stands.")
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
@@ -909,7 +1164,7 @@ class Run:
                                                             "state": best["seed_state"]})], on_progress=self._progress())
             final = self.at_least_seed(finals[0], finals[1])
             if isinstance(final, WorkerError):
-                return self.result_infeasible([f"finalizing failed: {str(final).strip().splitlines()[-1]}"])
+                return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
             self.emit("best", skeleton=final["label"], dps=final["dps"], clear=final.get("clear"),
                       value=self.goal_of(final), score=final["score"],
@@ -1005,6 +1260,13 @@ class Run:
                     check.update(delivered=recovery_text(min((boss_recovery(case) for case in cases),
                                                              key=lambda found: found["share"])), note=RECOVERY_NOTE)
         floors_at_full_uptime(checks, self.ctx.compiled.penalties, facts["stats"], final.get("floor_deltas") or [])
+        inv = final.get("involvement")
+        if self.request.main_skill and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
+            # (SEARCH71; THE USER 9 Dec: a named main must be involved in the majority of the damage, a requirement)
+            checks.append(involvement_mod.check_row(self.request.main_skill, inv))
+        elif self.request.main_skill and final.get("involvement_error"):
+            self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
+                                 f"read ({final['involvement_error']}), so the search didn't hold it over half")
         failing = [c for c in checks if c["ok"] is False]
         reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
@@ -1028,6 +1290,8 @@ class Run:
                 self.notes.append(f"{jewel['name']} (Jewel {jewel['socket']}) lets the tree take "
                                   f"{len(jewel['unconnected'])} passive{'s' if len(jewel['unconnected']) > 1 else ''} "
                                   "without a connection; taking the jewel out drops them")
+        for slot, why in (final.get("empty_slots") or {}).items():  # (SEARCH71: never a silent empty gear slot)
+            self.notes.append(f"WARNING: {slot} is left empty: {why}.")
         for o in final.get("open_sockets") or []:  # (SEARCH34: an open support socket is a red flag, said with its reason)
             self.notes.append(f"WARNING: {o['skill']}'s group ({o['kind']}) has {o['open']} empty support socket"
                               f"{'s' if o['open'] > 1 else ''}: " + "; ".join(o["reasons"]))
@@ -1061,7 +1325,18 @@ class Run:
                                   "counted and its slot is left switched off in the code"
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
+        named_zero = named_main_zero(self.request.main_skill, final)
+        if named_zero:
+            self.notes.insert(0, named_zero)
+        source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
+        if source_note:
+            self.notes.insert(0, source_note)
+        self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
+        skipped_gems = merge_unloadable(dict(getattr(self, "unloadable_gems", None) or {}), final.get("unloadable_gems"))
+        final["skipped_gems"] = skipped_gems  # (SEARCH73, AUDIT74's A67-105: the gems PoB couldn't load, named)
+        if unloadable_row(skipped_gems):
+            self.notes.append(unloadable_row(skipped_gems))
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
             # Said plainly, before anything else: no build met every requirement
@@ -1074,7 +1349,9 @@ class Run:
             "feasible": not reasons,
             "reasons": reasons,
             "relaxations": relaxations(failing, unfinished_rows),
-            "skeleton": final["skeleton"], "label": final["label"],
+            "skeleton": final["skeleton"], "label": label, "skeleton_label": final["label"],
+            "dps_sources": final.get("dps_sources") or [],  # (SEARCH70: the boss DPS by source, largest first)
+            "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
@@ -1090,7 +1367,9 @@ class Run:
             "gear": final["gear"], "spent": spent, "owned": owned, "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
+            "main_skill_warning": named_zero,
             "assumptions": final.get("assumptions") or [], "flasks": final.get("flasks") or [],
+            "skipped_gems": final.get("skipped_gems") or {},  # (SEARCH73, A67-105: {gem: trials left out}, PoB lacks it)
             "seed": self.seed_start,
             "blind_spots": annotate_blind_spots(final.get("blind_spots") or []),
             "timing": final.get("timing"), "escalations": final.get("escalations"),
@@ -1099,9 +1378,11 @@ class Run:
             "reapply_drift": final.get("reapply_drift"),  # (SEARCH32: inner.reapply_drift)
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
+            "corpse_pairs": final.get("corpse_pairs") or [],  # (SEARCH72: Sacrifice + undead minion trials)
             "final_regrow": final.get("final_regrow") or [],  # (SEARCH35: Tree.final_regrow's tries, what it kept)
             "unfinished": unfinished_rows,  # (SEARCHD1: the "Not finished" section, unfinished.py)
             "floor": getattr(self, "floor_check", None),  # (SEARCHD1: a Continue / focus run against its seed)
+            "final_lines": getattr(self, "final_lines", None),  # (SEARCH64: the FINAL_LINES finalists, finished)
         })
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
@@ -1349,6 +1630,48 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
     return out
 
 
+def named_main_zero(named: str | None, final: dict) -> str | None:
+    """(SEARCH69; COV76's bt2 via the manager 9 Dec 05:37) A main skill the request NAMES that deals none of the boss DPS
+    while other skills deal it all is said as a WARNING at the top of the notes (and in the result's
+    main_skill_warning), never a silent FEASIBLE: bt2 asked for Ancestral Warrior Totem, its group held no Attack for
+    the spirits to use, and the build read FEASIBLE 35,629 with the totem's own DPS 0 (Ancestral Spirits 93%). None
+    when no main is named (the search chose it), when the main deals damage, or when nothing does (that is a reason
+    already)."""
+    if not named or final.get("dps", 0) <= 0 or (final.get("main_dps") or 0) > 0:
+        return None
+    return (f"WARNING: you asked for {named} as the main skill, but it deals none of the boss DPS above "
+            f"({final['dps']:,.0f}): all of it comes from other skills in the build. The setup {named} needs to deal "
+            "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
+
+
+MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled
+
+
+def damage_source(label: str, main: str | None, final: dict, named_zero: str | None = None) -> tuple[str | None, str]:
+    """(SEARCH70; COV80's bt3 (k) via the manager 9 Dec 08:56: 4,036 of 4,136 DPS from the Shrine Sceptre's meteors while
+    Detonate Dead, used 0 times, was the label and the play guide's main) When the build's main skill deals under
+    MAIN_SOURCE_SHARE of the boss DPS and another source deals the most (final["dps_sources"]), the label says the real
+    source and a note says plainly where the damage comes from. Returns (note or None, label). A named main dealing 0
+    keeps SEARCH69's WARNING (`named_zero`) as its note."""
+    sources = final.get("dps_sources") or []
+    if not sources or not main or final.get("dps", 0) <= 0:
+        return None, label
+    top = sources[0]
+    # (a row is the main skill's when its name holds the main's: PoB's Full DPS rows name a minion's damage by the
+    # summoning skill (Calcs.lua 373-380) and an ailment's "Best Bleed DPS (<source skill>)")
+    ours = lambda name: main.lower() in name.lower()  # noqa: E731
+    mine = sum(s["share"] for s in sources if ours(s["name"]))
+    if mine >= MAIN_SOURCE_SHARE or ours(top["name"]) or top["share"] < MAIN_SOURCE_SHARE:
+        return None, label
+    source = top["name"].replace(" (computed outside PoB)", "")
+    new = f"{label} · damage mostly from {source} ({top['share']:.0%})"
+    if named_zero:
+        return None, new
+    return (f"WARNING: most of the boss DPS above ({top['share']:.0%}) comes from {source}, not from the main skill "
+            f"{main} ({mine:.0%}): the build is labelled by its real damage source. Sources: "
+            + ", ".join(f"{s['name']} {s['dps']:,.0f}" for s in sources[:4]) + "."), new
+
+
 def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) -> list[str]:
     """The smallest change to the request that the delivered build would satisfy.
 
@@ -1368,6 +1691,9 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
                          f"meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
+        elif label == involvement_mod.LABEL:  # (SEARCH71)
+            hints.append(f"name no main skill (let the search choose it): {delivered} of the damage involves the one "
+                         "named")
         elif label == "Budget":
             hints.append(f"raise the budget to {delivered}")
         else:

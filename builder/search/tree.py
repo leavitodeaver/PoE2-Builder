@@ -589,6 +589,18 @@ class Tree:
         return os.environ.get(cls.SWITCH_JOINT, "0") == "1"
 
     SWITCH_UNLOCK = "POE2_SEARCH_ASCEND_UNLOCK"  # ascendancy_round runs unlock_trial; "0" turns it off (ON by default)
+    # (SEARCH66; JEWEL15's gate POE2T0372, 2b75d seed 1: two of its three lines logged ascendancy "reverts": 2 with step
+    # gains of -9.98 and -20.46 ln, i.e. builds left with failed floors) ascendancy_round took a losing commit back by
+    # re-allocating the old nodes and resolving again (no snapshot unless the build had a Path node or a slot-restricting
+    # notable), which doesn't give the build back: the conditions, the models' carried values and the press / uptime
+    # state the settle reads from them land elsewhere. With this switch every such take-back restores a snapshot (as the
+    # Path-node case always did). "0" turns it off (ON by default: a correctness fix).
+    SWITCH_SNAPSHOT = "POE2_SEARCH_ASCEND_SNAPSHOT"
+
+    @classmethod
+    def snapshot_reverts(cls) -> bool:
+        """(SEARCH66) ascendancy_round's take-backs restore a snapshot; read at call time, so a gate arm can set it."""
+        return os.environ.get(cls.SWITCH_SNAPSHOT, "1") != "0"
 
     @classmethod
     def unlock_enabled(cls) -> bool:
@@ -862,7 +874,7 @@ class Tree:
                 ranked = sorted(((s, ids) for (s, _), ids in zip(scored, allocations) if granting & set(ids)),
                                 key=lambda x: -x[0])
                 for _, ids in ranked[:TRIALS]:
-                    snap = build.snapshot() if self.anchored else None
+                    snap = build.snapshot() if self.anchored or self.snapshot_reverts() else None
                     self.swap(current, ids)
                     self.resolve()
                     if build.score > best_score:
@@ -910,7 +922,7 @@ class Tree:
             return False
         before = build.score
         restricts = self.enforce is not None and bool(set(restricting) & set(best_ids))
-        snap = build.snapshot() if restricts or self.anchored else None
+        snap = build.snapshot() if restricts or self.anchored or self.snapshot_reverts() else None
         self.swap(current, best_ids)
         if restricts:
             self.enforce()

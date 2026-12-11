@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from builder.search.models import HAZARD_SKILLS  # (SEARCH72: the Hazard state's builders)
+
 # A builder whose stats name the state outright counts EXPLICIT; one that builds it as any hit of its kind does (every
 # damaging hit builds Heavy Stun but Cold, a Cold hit builds Freeze, ...) counts GENERIC. Weights only order candidates
 # before OUR models read them (inner.COMPLEMENT_RANK), never a score.
@@ -37,6 +39,7 @@ class State:
     read_text: str = ""  # over the main group's descriptions and the build's lines
     build_stats: str = ""  # over a candidate's stat ids
     build_types: frozenset = frozenset()  # a candidate's skill types that build it outright
+    build_names: frozenset = frozenset()  # (SEARCH72) candidates that build it outright, by gem name (a model's own list)
     generic_types: frozenset = frozenset()  # a candidate's skill types that build it as any hit of the kind (GENERIC)
     generic_hits: bool = False  # any damaging Attack / Spell hit builds it (GENERIC; Heavy Stun)
     not_stats: str = ""  # a candidate stat that says it can't build it (cannot_break_armour, never_freeze, ...)
@@ -112,6 +115,17 @@ STATES: tuple[State, ...] = (
           r"ignited|burning|consecrated|cursed) ground\b",
           build_stats=r"create_\w*ground|creates_\w*ground|_ground_on_|can_create_jagged_ground",
           build_types=frozenset({"CreatesGroundEffect"}), not_stats=r"cannot_create_jagged_ground"),
+    # (SEARCH72; MECHD32's routed question via the manager 10 Dec 01:55: would the gem rounds ADD a side Hazard skill only
+    # to feed Escalating Mayhem?) Escalating Mayhem, "10% increased Damage for each Hazard triggered Recently, up to 50%"
+    # (the notable hazards3; models.escalating_mayhem_model counts each pressed hazard skill's uses), is a line of the
+    # build, read here by its text, so a Hazard skill is ranked as a feeder by the main's gain (memory
+    # skill-synergy-complements). Builders: the models' own HAZARD_SKILLS (MECHB31's check: is_hazard or
+    # curse_zones_are_hazards, GrantedEffectStatSets -> ActiveSkills), the same two stat ids, and PoB's Hazard type.
+    # (Trail of Caltrops (Persistent) and the Caltrops support aren't the complement pool's kinds: this table doesn't
+    # rank them; whether their Caltrops count as Hazards here is the model's HAZARD_SKILLS "Caltrops" row)
+    State("Hazard", read_stats=r"per_recently_triggered_hazard", read_text=r"for each hazard triggered|hazards? triggered recently",
+          build_stats=r"^is_hazard$|curse_zones_are_hazards", build_types=frozenset({"Hazard"}),
+          build_names=frozenset(HAZARD_SKILLS)),  # (AUDIT71's nit: the model's own tuple, never a hand copy)
     State("Fissure", read_text=r"\bfissures?\b", build_types=frozenset({"CreatesFissure"})),
     State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b", build_stats=r"parry"),
     # (SYNERGY6, GENERIC_READS) two debuffs that raise any main's damage by definition (KeywordPopups, game 26650308):
@@ -240,7 +254,8 @@ def builds(gem: dict, states: list[str] | set[str]) -> dict[str, tuple[int, str]
     for state in STATES:
         if state.name not in states or _match(state.not_stats, ids):
             continue
-        hits = _match(state.build_stats, ids) + sorted(state.build_types & types)
+        hits = (_match(state.build_stats, ids) + sorted(state.build_types & types)
+                + (["named: " + gem["name"]] if gem.get("name") in state.build_names else []))
         if hits:
             out[state.name] = (EXPLICIT, ", ".join(sorted(hits)[:3]))
         elif damaging and (state.generic_types & types):

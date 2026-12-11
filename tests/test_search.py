@@ -1802,6 +1802,7 @@ def test_a_line_goes_on_with_its_pass_in_its_next_task(monkeypatch):
     now = [0.0]
     monkeypatch.setattr(clock, "now", lambda: now[0])
     monkeypatch.setattr(inner, "PERSIST_LINES", True)
+    monkeypatch.setattr(inner, "EMPTY_GEAR_FIRST", False)  # (SEARCH71: its own test file covers the empty-slot step)
     ran = []
 
     def step(phase, fn, *args):

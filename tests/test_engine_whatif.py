@@ -135,10 +135,15 @@ def test_rescoring_cost(engine):
         scores = [score for score, _ in build.item_deltas(cases)]
         return time.perf_counter() - started, scores
 
+    # (SEARCH71; MECHD30) re-scoped to items WITHOUT a trial: on a build whose cost cut holds (mana_cap_scale < 1), these
+    # Mana items now get real trials too (state.CAPPED_POOL_TRIALS), so the bridge-vs-trials timing is read uncapped
+    cap = getattr(build, "mana_cap_scale", 1.0)
+    build.mana_cap_scale = 1.0
     in_bridge, bridge_scores = timed()
     build.models_on_stats = True  # the old way: the best few what-ifs get a real trial
     trials, trial_scores = timed()
     build.models_on_stats = False
+    build.mana_cap_scale = cap
     print(f"\n20 item what-ifs: {in_bridge * 1000:.0f} ms with the inputs in the bridge ({len(cases) / in_bridge:.0f}/s), "
           f"{trials * 1000:.0f} ms with up to {build.RESCORE_TOP} real trials ({len(cases) / trials:.0f}/s)")
     best = max(range(len(cases)), key=lambda i: trial_scores[i])  # the best is always among the trials

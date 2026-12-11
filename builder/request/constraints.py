@@ -156,8 +156,10 @@ def soft_check(penalty: Penalty, have: float) -> CheckResult:
 # skill PoB computes the main group on (its mainActiveSkill), not the group's first active gem. 34 of NINJA1's 284 codes
 # put a meta gem first in the main group (Cast on Critical, Spell Totem, Hollow Form, Ancestral Warrior Totem, ...); PoB's
 # pick there is the skill it carries in 26 of them (5b81ee7c0b: Skyfall), the meta itself in 8 (POE2T11258). The first
-# gem named the meta in all 34. 1 = the author's pick; OFF (0) until checked on the 34 and gated
-AUTHOR_PICK = os.environ.get("POE2_MAIN_AUTHOR_PICK", "0") == "1"
+# gem named the meta in all 34. ON by default since SEARCH64 (the manager's 16:41 5 Dec approval on SEARCH63's
+# 21-build read: 10 the same, 7 higher incl. 69b25958d1's 0-DPS meta main x52.0, 3 lower within 2%, none past noise);
+# POE2_MAIN_AUTHOR_PICK=0 = the group's first active gem, as before
+AUTHOR_PICK = os.environ.get("POE2_MAIN_AUTHOR_PICK", "1") != "0"
 
 
 def main_skill(facts: dict) -> str | None:

@@ -503,6 +503,20 @@ LATE_FILL_SECONDS = 60.0  # (LOW, a search-effort setting, as POLISH_SECONDS)
 LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO)
 
 
+# (SEARCH71; COV80's bt6 (y) / bt8 (cc): a level-92 CI build delivered WEARING 2 OF ITS 10 ITEMS, resistances -12 / -7 / 12:
+# the filler pass puts only an item that raises the score or adds defence / movement, so a slot where none did stayed EMPTY)
+# The manager's rule (9 Dec): a delivered build never has an empty gear slot. After the filler pass, each gear slot still
+# empty (not a flask / charm slot, not one the skeleton keeps empty, not locked) gets the best-scoring item it can still
+# afford that adds no game-limit shortfall (an attribute requirement it can't meet); a slot nothing fits keeps its reason
+# (Gear.empty_left, said in the result). POE2_SEARCH_NO_EMPTY_SLOT=0: old.
+NO_EMPTY_SLOT = os.environ.get("POE2_SEARCH_NO_EMPTY_SLOT", "1") != "0"
+
+
+def hard_count(deficits) -> int:
+    """How many game-limit deficits (hard True) a deficits list holds."""
+    return sum(1 for d in deficits if d[2] is True)
+
+
 def late_fill_on() -> bool:
     """POE2_SEARCH_LATE_FILL (ON by default; read at call time)."""
     return os.environ.get(SWITCH_LATE_FILL, "1").strip() != "0"
@@ -3560,8 +3574,55 @@ class Gear:
                 self.settle()
                 if reweigh is not None:
                     reweigh()
+        if NO_EMPTY_SLOT:
+            filled += self.bare_fill(reweigh)
         self.fillers = filled
         return filled
+
+    def bare_fill(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
+        """(SEARCH71, NO_EMPTY_SLOT) Each gear slot fill_empty left empty gets the best-scoring item it can afford that
+        adds no game-limit shortfall, its score kept or not (a bare base beats an empty slot: the manager's rule, 9 Dec);
+        self.empty_left {slot: reason} for a slot nothing fits."""
+        from builder.search.objective import number
+
+        build, objective = self.build, self.build.objective
+        self.empty_left: dict[str, str] = {}
+        out = []
+        for slot in self.slots:
+            if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
+                continue
+            if self.restriction(slot) == "empty":
+                continue  # (the skeleton keeps it empty: a two-handed weapon's off hand, ...)
+            options = [o for o in self.candidates(slot) if self.allowed(slot, o)]
+            if not options:
+                self.empty_left[slot] = (f"no item for it is within the budget left ({self.left_for(slot):.2f} divine) "
+                                         "and allowed by the request")
+                continue
+            before, base_stats, spent = build.score, dict(build.stats), build.spent()
+            hard = hard_count(objective.deficits(base_stats))
+            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
+                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+            if not ranked:
+                self.empty_left[slot] = (f"every one of the {len(options)} items it could take adds a game-limit "
+                                         "shortfall (an attribute requirement the build can't meet)")
+                continue
+            option = ranked[0][3]
+            self.put(slot, option)
+            self.settle()
+            if reweigh is not None:
+                reweigh()
+            if hard_count(objective.deficits(build.stats)) > hard or build.spent() > max(self.ctx.budget, spent) + 1e-9:
+                self.put(slot, None)
+                self.settle()
+                if reweigh is not None:
+                    reweigh()
+                self.empty_left[slot] = f"{option.name}, the best item it could take, failed the budget or a game limit"
+                continue
+            out.append({"slot": slot, "name": option.name, "price": option.price or 0.0, "tried": False,
+                        "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
+                        "dps_with": objective.dps(build.stats), "bare": True})
+        return out
 
     def filler_rows(self) -> list[dict]:
         """The play guide's row for each filler (fill_empty) and each white item the real tries left in (late_fill): what

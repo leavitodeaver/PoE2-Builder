@@ -8,17 +8,50 @@ from __future__ import annotations
 import copy
 import math
 import os
+import re
 from collections.abc import Callable
 from typing import Any
 
 from builder import clock
+from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
-                                      TOTEM_PLACING_MANA,
+                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA,
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
+SKIP_UNLOADABLE = os.environ.get("POE2_SEARCH_SKIP_UNLOADABLE", "1") != "0"  # (SEARCH73: Build._skip_unloadable)
+# A what-if case whose gem PoB can't load: no damage at all, so it scores NO_DAMAGE_OFFSET below every real case
+UNLOADABLE_RESULT = {"FullDPS": 0.0, "CombinedDPS": 0.0, "TotalDPS": 0.0, "SkillDPS": []}
+
+
+def unloadable_row(skipped: dict[str, int]) -> str | None:
+    """(SEARCH73; AUDIT74's A67-105 via the manager 10 Dec 19:01) The result's note naming the gems Build._skip_unloadable
+    left untried (the whole run's: every task's and finalize's counts); None when none was skipped. A plain note, not an
+    "assumptions" entry: nothing was assumed, a trial was left out."""
+    if not skipped:
+        return None
+    from builder import preview
+
+    names = preview.names()
+    return ("Gems never tried: " + "; ".join(
+        f"skipped: {name} (PoB can't load it yet: {'a 1.0 preview gem' if name in names else 'not in this PoB'}; "
+        f"{count} trial(s) left out)" for name, count in sorted(skipped.items()))
+        + ". The search never chose them, so the build may lack a support that would help.")
+
+
+def merge_unloadable(into: dict[str, int], more: dict | None) -> dict[str, int]:
+    """Add one result's unloadable_gems counts into `into` (returned)."""
+    for name, count in (more or {}).items():
+        into[name] = into.get(name, 0) + int(count)
+    return into
+
+
+def unloadable_case(case: dict, name: str) -> bool:
+    """Whether a gemDeltas case asks PoB for the gem `name` (put in a slot, or one of a new group's gems)."""
+    return case.get("gem") == name or name in (case.get("newGroup") or ())
+UNKNOWN_GEM = re.compile(r"unknown gem (.+)$", re.M)  # (SEARCH72: the bridge's gemByName error, _preview_reinstall)
 # (SEARCH57; GEM61's ask via the manager 3 Dec) The settle's own noise in score units: Search.settle calls a build at rest
 # once its DPS moves under inner.UPKEEP_REST (0.1%), so two settles of one build can differ by up to that; the score is
 # log1p(DPS) - penalty, so 0.1% of DPS is log1p(0.001) here. A keep-if-no-worse check finer than that decides on the
@@ -62,6 +95,19 @@ MODEL_HOOKED_SUPPORTS: dict[str, tuple[str, ...]] = {
     "SupportSpellEchoPlayer": ("Spell", "Cascadable"),
     "SupportZarokhsRefrainPlayer": ("Spell", "Cascadable"),
 }
+# (SEARCH69; MECHBB4's named gap via the manager 9 Dec 05:37) Supports that trigger a spell OUR models add outside PoB
+# (objective.set_added: Elemental Discharge's discharges, Static Shocks' pulses, Coursing Current's chains,
+# Battershout's explosions): PoB's what-if adds no hit for the triggered spell, so it reads them as no change and the
+# support rounds never give them a real trial (JUDGE, the wide path, is OFF). They join the hooked trials above, on a group
+# whose active skill has the types listed (ANY_ACTIVE: any enabled active skill; PoB's own support rule has already
+# decided the candidate). Kept apart from MODEL_HOOKED_SUPPORTS, whose test pins it to the Echo stat's supports
+MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
+    "SupportElementalDischargePlayer": ("Spell", "Damage"),  # (sup_int.lua: Spell AND Damage)
+    "SupportStaticShocksPlayer": ("*",),  # (Damage OR Attack OR CrossbowSkill: any its rule lets in)
+    "SupportDeadlyCurrentPlayer": ("*",),  # (Coursing Current: skills which Hit)
+    "SupportBattershoutPlayer": ("Warcry",),
+}
+ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
 HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call that get a real trial
 
@@ -114,6 +160,27 @@ def uptime_whatif_enabled() -> bool:
     return os.environ.get("POE2_UPTIME_WHATIF", "0") == "1"
 
 
+# (SEARCH66; scratch/SEARCH66/negscan.py over 109 gates, 979 tasks: steps that keep only gains ended tasks NEGATIVE where
+# a losing commit was taken back by hand (re-equip / re-add a group) after a settle had run in between: the settle then
+# runs from the trial's state and doesn't land where the build was. Jewels 15 tasks, -40.2 ln (2b75e); persistent 26
+# tasks, -7.4 ln; the ascendancy's own case is Tree.SWITCH_SNAPSHOT.) With this switch those take-backs restore a
+# snapshot taken before the commit. "0" turns it off (ON by default: a correctness fix).
+TAKEBACK_SWITCH = "POE2_SEARCH_SNAPSHOT_TAKEBACK"
+
+
+def snapshot_takebacks() -> bool:
+    """(SEARCH66) A losing commit is taken back by restoring a snapshot; read at call time (a gate arm sets it)."""
+    return os.environ.get(TAKEBACK_SWITCH, "1") != "0"
+
+
+def takeback_snapshot(build: Any) -> Any:
+    """(SEARCH66) The snapshot a take-back restores: with the switch on and a build that carries the search's scoring
+    state (Build.snapshot_state, as _item_trial_snapshot); None otherwise (the old hand-made take-back)."""
+    if snapshot_takebacks() and getattr(build, "snapshot_state", None) is not None:
+        return build.snapshot()
+    return None
+
+
 def judge_enabled() -> bool:
     """The switch, read at call time (a gate arm sets it per run)."""
     return os.environ.get(JUDGE_SWITCH, "0") == "1"
@@ -156,6 +223,16 @@ def hooked_rescore_enabled() -> bool:
 # CLOSE_CALLS_TOP of the rest whose what-if lies within CLOSE_CALLS_LN of the current score (above or below: where the stale
 # models can flip a decision) get the same real trial (equip, re-apply the models, score, put back). Time-guarded like
 # the gem rescore (CLOSE_CALLS_SECONDS a call, CLOSE_CALLS_SHARE of a task's time so far, none after the hard stop)
+# (SEARCH65; SEARCHB22's find via the manager 6 Dec 03:26, POE2T12909 / 12910 rounds 3-4: after a settle, a what-if
+# re-equipping the item ALREADY in Flask 1 scored -0.02593 below the settled score, so the gear step couldn't see a change
+# worth under ~2.6% there) An item what-if a model reads gets a real trial (_rescore_model_items, _rescore_close_calls):
+# it re-applied the ASSUMPTIONS only (reassume = Assumptions.apply), not the conditions, the press sync or the uptime
+# weights the build was settled with (Search.settle), and afterwards put the old score back by hand, leaving PoB and the
+# models in that re-applied state: every later what-if read it against the settled score. Now a trial settles as the
+# build was settled (gem_settle = Search.settle, as the gem trials do), and after the trials the build is settled again
+# and, if its score moved, its snapshot from before the trials is restored (as _rescore_model_gems does). =0: the old
+# reassume path (still with the snapshot restore)
+ITEM_TRIAL_SETTLE = os.environ.get("POE2_SEARCH_ITEM_TRIAL_SETTLE", "1") != "0"
 CLOSE_CALLS_SWITCH = "POE2_SEARCH_CLOSE_CALLS"  # "1" on; OFF by default until its gate set
 CLOSE_CALLS_TOP = 2  # LOW, a search-effort setting (the manager: "the best 1-2 candidates")
 CLOSE_CALLS_LN = 1.0  # LOW, the same: the observed what-if gaps were 0.41-0.94 ln (POE2T7490)
@@ -249,6 +326,71 @@ def _carry_copy(value: Any) -> Any:
             return value
 
 
+
+def _trial_settle(build: Any) -> None:
+    """(SEARCH65, ITEM_TRIAL_SETTLE) An item trial's models and conditions read as the build's own settle reads them
+    (gem_settle = Search.settle); the assumptions alone (reassume) without one or with the switch off."""
+    settle = getattr(build, "gem_settle", None)
+    if ITEM_TRIAL_SETTLE and settle is not None:
+        settle()
+    else:
+        build.reassume()
+
+
+def _item_trial_snapshot(build: Any) -> dict | None:
+    """(SEARCH65) The build's snapshot before item trials, when it carries the search's scoring state to restore."""
+    return build.snapshot() if getattr(build, "snapshot_state", None) is not None else None
+
+
+def quiet_build(build: Any, action: Callable[[], Any]) -> None:
+    """(SEARCH67; AUDIT63 A63-6, as SEARCH65's Gems._quiet in c1349781) Run `action` (a put-back) with the build's progress
+    report and its stop time held off: a cancelled task's report raises Cancelled at every later evaluation (Build.tick)
+    and a passed stop_at raises OutOfTime, so a put-back after either must not report. Both are restored after."""
+    saved = (getattr(build, "report", None), getattr(build, "stop_at", None))
+    try:
+        if hasattr(build, "report"):
+            build.report = None
+        if hasattr(build, "stop_at"):
+            build.stop_at = None
+        action()
+    finally:
+        if hasattr(build, "report"):
+            build.report = saved[0]
+        if hasattr(build, "stop_at"):
+            build.stop_at = saved[1]
+
+
+def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None) -> None:
+    """(SEARCH65) After item trials, the old items back: the build settled again (_trial_settle). With a snapshot, read
+    again, and if its score moved from before the trials (a settle that doesn't land where the build was) the snapshot
+    is restored, so every later what-if reads the settled state the build's score belongs to. Without one (a build with
+    no search state), its numbers from before are put back, as before.
+    (SEARCH67; AUDIT63 A63-6) A cancel or a passed stop time (or any error) inside the settle or the read restores the
+    snapshot quietly (quiet_build) before the exception goes on: the build is left in the settled state it had before
+    the trials, never in a half-settled trial state that a later `except Cancelled: pass` would deliver."""
+    try:
+        _trial_settle(build)
+        if snap is None:
+            build.score, build.stats = before
+            return
+        build.refresh()
+    except BaseException:
+        if snap is None:
+            build.score, build.stats = before
+        else:
+            build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
+            quiet_build(build, lambda: build.restore(snap))
+        raise
+    if abs(build.score - before[0]) > EPSILON:
+        build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
+        build.restore(snap)
+
+# (SEARCH71) _rescore_model_items' capped-pool trials: an item line naming a pool the cost cut reads.
+# POE2_SEARCH_CAPPED_POOL_TRIALS=0: old (no trial for them).
+CAPPED_POOL_TRIALS = os.environ.get("POE2_SEARCH_CAPPED_POOL_TRIALS", "1") != "0"
+POOL_LINE = re.compile(r"\bmana\b|\blife\b|energy shield|\bcosts?\b", re.I)
+
+
 class Build:
     def __init__(self, engine: Any, ctx: Context, objective: Objective, report: Callable | None = None,
                  label: str = "") -> None:
@@ -308,6 +450,7 @@ class Build:
         self.gem_settle: Callable[[], Any] | None = None
         self.gem_rescored = 0
         self.gem_rescore_restores = 0
+        self.item_rescore_restores = 0  # (SEARCH65) item trials after which the build's snapshot was put back
         self.gem_rescore_log: list[dict] = []
         self.gem_rescore_seconds = 0.0  # the trials' time so far (GEM_RESCORE_SHARE)
         self.judge_seconds = 0.0  # (JUDGE) the judge's trials' time so far (JUDGE_SHARE)
@@ -372,20 +515,86 @@ class Build:
             from builder.search import stonefist
 
             kwargs = stonefist.item_kwargs(method, kwargs, self.ctx.data.mods)
+        try:
+            result = self._dispatch(method, kwargs)
+        except PobError as error:
+            if self._preview_reinstall(error):
+                try:
+                    result = self._dispatch(method, kwargs)
+                except PobError as again:
+                    result = self._skip_unloadable(method, kwargs, again)
+            else:
+                result = self._skip_unloadable(method, kwargs, error)
+        if method == "allocate" and self._stonefist_toggled(kwargs):
+            gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
+            if gloves is not None and gloves.raw:
+                result = self.call("equip", slot="Gloves", raw=gloves.raw, fields=kwargs.get("fields") or [])
+        return result
+
+    def _dispatch(self, method: str, kwargs: dict) -> Any:
+        """The engine call itself (R10 NEWD1's 1.0 Duelist / Master at Arms detour when it applies)."""
         if method in ("setClass", "newBuild", "loadXml") or getattr(self, "virtual_ascendancy", None) is not None:
             # (R10 NEWD1) the 1.0 Duelist / Master at Arms: PoB 0.5 has neither; builder/preview/master_at_arms.py
             # sends a Mercenary (the same start) and reads the Duelist back, its nodes applied by the tool
             from builder.preview import master_at_arms
 
             kwargs = master_at_arms.before_call(self, method, kwargs)
-            result = master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
-        else:
-            result = self.engine.call(method, **kwargs)
-        if method == "allocate" and self._stonefist_toggled(kwargs):
-            gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
-            if gloves is not None and gloves.raw:
-                result = self.call("equip", slot="Gloves", raw=gloves.raw, fields=kwargs.get("fields") or [])
+            return master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
+        return self.engine.call(method, **kwargs)
+
+    def _skip_unloadable(self, method: str, kwargs: dict, error: BaseException) -> Any:
+        """(SEARCH73; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 14:59: "finalize must never ask PoB for a gem PoB
+        can't load") A what-if batch (gemDeltas) that fails on "unknown gem <name>" after the preview reinstall (or
+        with the preview off) is sent again without that gem's cases, as often as names fail. Each dropped case reads
+        UNLOADABLE_RESULT (no damage: NO_DAMAGE_OFFSET, so no step ever picks it) and is counted in
+        self.unloadable_gems ({name: cases}). Any other method or error: raised as before (a commit of an unknown gem
+        stays an error). POE2_SEARCH_SKIP_UNLOADABLE=0: off."""
+        cases = list(kwargs.get("cases") or [])
+        if method != "gemDeltas" or not SKIP_UNLOADABLE or not cases:
+            raise error
+        dropped: dict[int, str] = {}
+        while True:
+            match = UNKNOWN_GEM.search(str(error))
+            name = match.group(1).strip() if match else None
+            hit = [i for i, case in enumerate(cases) if i not in dropped and name is not None and unloadable_case(case, name)]
+            if not hit:
+                raise error
+            for i in hit:
+                dropped[i] = name
+            counts = self.__dict__.setdefault("unloadable_gems", {})
+            counts[name] = counts.get(name, 0) + len(hit)
+            kept = [case for i, case in enumerate(cases) if i not in dropped]
+            try:
+                result = (self._dispatch(method, {**kwargs, "cases": kept}) if kept
+                          else {"results": []})
+                break
+            except PobError as again:
+                error = again
+        results = iter(result.get("results") or [])
+        result = dict(result)
+        result["results"] = [dict(UNLOADABLE_RESULT, unloadableGem=dropped[i]) if i in dropped else next(results)
+                             for i in range(len(cases))]
         return result
+
+    def _preview_reinstall(self, error: BaseException) -> bool:
+        """(SEARCH72; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 07:33: finalize's "gemDeltas: unknown gem Abundant
+        Remnants I", a 1.0 preview support the context offers but this engine's PoB didn't have: why the install hadn't
+        run there is UNVERIFIED) When a call fails on "unknown gem <name>" for a preview gem (preview.names()), the
+        preview content is installed into this engine again (preview.install; its Lua guard is per engine) and the call
+        retried once. Any other error, a gem that isn't a preview one, or a second failure: raised as before."""
+        from builder import preview
+
+        match = UNKNOWN_GEM.search(str(error))
+        if not match or getattr(self, "_preview_retried", False) or match.group(1).strip() not in preview.names():
+            return False
+        self._preview_retried = True
+        request = getattr(getattr(self, "ctx", None), "request", None)
+        if not preview.on(request):
+            return False
+        self.engine.lua.run("PREVIEW_1_0_INSTALLED = nil", "preview_1_0_reset")
+        preview.install(self.engine, request)
+        self.preview_reinstalls = getattr(self, "preview_reinstalls", 0) + 1
+        return True
 
     def _has_stonefist(self) -> bool:
         """Whether the tree has Way of the Stonefist allocated (read from PoB once per tree change)."""
@@ -528,10 +737,13 @@ class Build:
         types its model needs: for each (support, group), its best put-in case by what-if and its take-out case; at most
         HOOKED_GEMS, put-ins first."""
         def fits(name: str, group: dict) -> bool:
-            need = MODEL_HOOKED_SUPPORTS.get((self.ctx.gems.get(name) or {}).get("grantedEffectId") or "")
+            effect = (self.ctx.gems.get(name) or {}).get("grantedEffectId") or ""
+            need = MODEL_HOOKED_SUPPORTS.get(effect) or MODEL_ADDED_SUPPORTS.get(effect)
             if not need:
                 return False
             actives = [self.ctx.gems.get(g["name"]) or {} for g in group["gems"] if g["enabled"] and not g["support"]]
+            if need == ANY_ACTIVE:
+                return bool(actives)
             return any(set(need) <= set(a.get("skillTypes") or ()) for a in actives)
 
         adds: dict[tuple[str, int], int] = {}
@@ -798,7 +1010,9 @@ class Build:
         best = sorted(close, key=lambda i: -scored[i][0])[:CLOSE_CALLS_TOP]
         current = self.call("equipped")["slots"]
         before = (self.score, dict(self.stats))
+        snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         tried = 0
+        equipped_once = False
         try:
             for i in best:
                 now = clock.now()
@@ -806,9 +1020,10 @@ class Build:
                     break
                 case = cases[i]
                 old = current.get(case["slot"])
+                equipped_once = True  # (SEARCH67, A63-6: a cancel in the first trial still settles / restores below)
                 self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
                 try:
-                    self.reassume()
+                    _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
@@ -818,9 +1033,8 @@ class Build:
                 self.rescored += 1
                 self.close_rescored += 1
         finally:
-            if tried:
-                self.reassume()
-                self.score, self.stats = before
+            if tried or equipped_once:
+                _after_item_trials(self, before, snap)  # (SEARCH65: settled and, if moved, the snapshot back)
             self.close_seconds += clock.now() - started
         return scored
 
@@ -846,26 +1060,39 @@ class Build:
         # Any jewel counts, model-read or not: the lines that moved there ("Debuffs on you expire faster", "Cooldown Recovery
         # Rate") are read by the assumptions, which item_read_by_models doesn't see. Cost: within RESCORE_TOP real trials
         holders = {s.split(" Jewel Socket ")[0] for s in current if " Jewel Socket " in s}
+        # (SEARCH71; MECHD30 via the manager 9 Dec 15:17) a build whose main skill's use is CUT to what its pools pay
+        # (Assumptions.mana_cap, build.mana_cap_scale < 1: the hand-cast headline) re-runs that cut only at a resolve, so
+        # an item that pays the pool (Mana / Life / Energy Shield: maximum, regeneration, leech, cost) read the OLD cut in
+        # a what-if: the items that fix sustain undervalued. Such an item (or one replacing such) gets a real trial.
+        capped = CAPPED_POOL_TRIALS and float(getattr(self, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
         touched = [i for i, case in enumerate(cases)
                    if on_stats or item_read_by_models(case.get("raw") or "", texts)
-                   or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders]
+                   or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders
+                   or (capped and (POOL_LINE.search(case.get("raw") or "")
+                                   or POOL_LINE.search(current.get(case["slot"]) or "")))]
         if not touched:
             return scored
         best = sorted(touched, key=lambda i: -scored[i][0])[:self.RESCORE_TOP]
-        before = (self.score, dict(self.stats), self.commits)
-        for n, i in enumerate(best):
-            case = cases[i]
-            old = current.get(case["slot"])
-            self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
-            self.reassume()
-            stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields), **self.added_stats()})
-            scored[i] = (self.objective.score(stats), stats)
-            # (PERF23: between two trials the old item goes back without a recalculation of its own: the next trial's
-            # equip is the very next engine call and recalculates the whole build; the last one recalculates as before)
-            self.call("equip", slot=case["slot"], raw=old, fields=[], **({"recalc": False} if n + 1 < len(best) else {}))
-            self.rescored += 1
-        self.reassume()
-        self.score, self.stats = before[0], before[1]
+        before = (self.score, dict(self.stats))
+        snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
+        try:
+            for n, i in enumerate(best):
+                case = cases[i]
+                old = current.get(case["slot"])
+                self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
+                try:
+                    _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
+                    stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
+                                                    **self.added_stats()})
+                    scored[i] = (self.objective.score(stats), stats)
+                finally:
+                    # (PERF23: between two trials the old item goes back without a recalculation of its own: the next
+                    # trial's equip is the very next engine call and recalculates the whole build; the last one as before)
+                    self.call("equip", slot=case["slot"], raw=old, fields=[],
+                              **({"recalc": False} if n + 1 < len(best) else {}))
+                self.rescored += 1
+        finally:
+            _after_item_trials(self, before, snap)
         return scored
 
     # Commits -----------------------------------------------------------------------------------
@@ -974,6 +1201,11 @@ class Build:
         # (SEARCH48: a pool that pays no Skill cost, MECHC51's build.cost_pools_replaced: objective.COST_REPLACED)
         for pool in getattr(self, "cost_pools_replaced", None) or {}:
             own[COST_REPLACED + pool] = 1
+        # (SEARCH68; COV78's Jarngreipr via the manager 9 Dec 00:34) a model's lowered attribute requirement
+        # (build.req_overrides = {"ReqStr": (PoB's ReqStr it was computed from, the lowered need)}): Objective.prepare
+        # applies it only while PoB's own requirement still reads that number (objective.with_req_overrides)
+        if overrides := getattr(self, "req_overrides", None):
+            own[REQ_OVERRIDES_FIELD] = {k: tuple(v) for k, v in overrides.items()}
         return {**self.recovery_sources, **self.extra_stats, **self.boss_stats, **own}
 
     def alloy_product(self, skip: str | None = None) -> float:
@@ -990,7 +1222,7 @@ class Build:
     OWN_FIELDS = frozenset({
         "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
         "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
-        "restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
+        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",

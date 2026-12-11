@@ -4343,6 +4343,22 @@ local function setCostShort(env)
 	for costResource, list in pairs(found) do
 		output[costResource .. "WarningList"] = output[costResource .. "WarningList"] or list
 	end
+	-- (SEARCH69; COV78's bt01 F2) PoB's Eternal Life cost warning by its own test (Calcs.lua 561: the EternalLife flag, a
+	-- skill with a Life cost, EnergyShieldRecoveryCap > 0), MAIN-mode only there: here for a what-if too, the main skill's
+	-- Life cost read from the what-if itself (an item adding "Extra Life Cost", The Covenant), the others' from the commit
+	if output.EternalLifeWarning == nil and env.modDB and env.modDB:Flag(nil, "EternalLife")
+			and (output.EnergyShieldRecoveryCap or 0) > 0 then
+		local paysLife = (output.LifeCost or 0) > 0
+		for _, skill in ipairs(paysLife and { } or env.player.activeSkillList or { }) do
+			local ok, uuid = pcall(cacheSkillUUID, skill, env)
+			local cached = ok and main[uuid]
+			if cached and cached.Env and (cached.Env.player.output.LifeCost or 0) > 0 then
+				paysLife = true
+				break
+			end
+		end
+		output.EternalLifeWarning = paysLife or nil
+	end
 end
 
 -- Skills a support gem grants, at the supported skill's level (MECHB16, an UNDERCOUNT). PoB makes a support's granted
