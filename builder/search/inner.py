@@ -6679,7 +6679,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
     if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds):
-        trace.append(["fillers", round(build.score, 4)])
+        cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
+        trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
+                                   if cut else ""), round(build.score, 4)])
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
     # play choices, presses and uptime weighing; 2b75e 0.273 -> 0.314), then the uptimes weighed on it
