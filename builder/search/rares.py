@@ -488,8 +488,9 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
     lines += socket_lines(runes)
     implicits = implicit_lines(base, item_level=item_level)
     lines += [f"Implicits: {len(implicits)}", *implicits]
-    for affix in affixes:
-        lines += affix.lines
+    from builder.search import items10  # (RECHECK1, A80-20: one stat's "more" lines summed under 1.0, as the game)
+
+    lines += items10.merge_more_lines_10([line for affix in affixes for line in affix.lines])
     return rune_quality(corrected_item("\n".join(lines)), runes)  # (SEARCHC9: a rune's quality cap)
 
 

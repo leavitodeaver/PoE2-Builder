@@ -598,6 +598,35 @@ def export_rows_10() -> tuple[dict, ...]:
     return tuple(json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["rows"])
 
 
+# (RECHECK1; AUDIT81 A80-20, an OVERCOUNT up to +16.6% spell DPS) Two of the export's caster prefixes can roll on one
+# wand / staff / focus: MoreSpellDamageOn* (family WeaponCasterDamagePrefix) and the hybrid MoreSpellDamageAndMana*
+# (family SpellDamageAndMana), and both write the same stat. The game ADDS one stat's values on an item (and shows them as
+# one line); PoB parses each "N% more" line as its own MORE and MULTIPLIES them. So under the 1.0 rules a rare's explicit
+# "N% more <X> Damage" lines of one kind are summed into the first one before PoB sees the item (rares.rare_text).
+_MORE_LINE = re.compile(r"^(\{[^}]*\})?(\d+(?:\.\d+)?)% more (.+)$")
+
+
+def merge_more_lines_10(lines: list[str]) -> list[str]:
+    """`lines` (an item's explicit lines) with each repeated "N% more <X>" summed into its first line (1.0 rules only;
+    0.5 and items with one such line: as they are)."""
+    if not rules10.on():
+        return lines
+    found = [(i, m) for i, line in enumerate(lines) if (m := _MORE_LINE.match(line))]
+    by_kind: dict[str, list[tuple[int, re.Match]]] = {}
+    for i, m in found:
+        by_kind.setdefault(m.group(3).strip().lower(), []).append((i, m))
+    drop: set[int] = set()
+    out = list(lines)
+    for group in by_kind.values():
+        if len(group) < 2:
+            continue
+        total = sum(float(m.group(2)) for _, m in group)
+        first, m = group[0]
+        out[first] = f"{m.group(1) or ''}{total:g}% more {m.group(3)}"
+        drop.update(i for i, _ in group[1:])
+    return [line for i, line in enumerate(out) if i not in drop]
+
+
 def export_rows_overlay_10(mods: list[dict]) -> list[dict]:
     """`mods` with each export_rows_10() row replacing the row of its id, new ids appended (only on a pool that has
     any of the families: the item pool; other pools untouched)."""

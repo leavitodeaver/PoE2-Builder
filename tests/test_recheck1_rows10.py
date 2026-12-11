@@ -106,3 +106,24 @@ def test_crossbow_overrides_follow_the_1_0_weapontypes():
     (Gemini Crossbow reload 800 ms, the notes said 1.1 s; Runeforged Bombard Crossbow 645 ms = 1.55 APS, reload 750 ms)."""
     assert items10.BASE_OVERRIDES_10["Gemini Crossbow"][1]["ReloadTimeBase"] == 0.8
     assert items10.BASE_OVERRIDES_10["Runeforged Bombard Crossbow"][1] == {"AttackRateBase": 1.55, "ReloadTimeBase": 0.75}
+
+
+def test_two_more_spell_damage_prefixes_on_one_item_are_summed_under_1_0(monkeypatch):
+    """AUDIT81 A80-20: MoreSpellDamageOnWeapon + MoreSpellDamageAndManaOnWeapon both write one stat: the game adds them
+    (57 + 28 = 85% more, one line), PoB would multiply two lines (x1.57 x 1.28 = x2.01): summed before PoB sees them."""
+    import types
+
+    from builder.search import rares
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["57% more Spell Damage", "28% more Spell Damage", "+45 to maximum Mana", "{crafted}10% more Fire Damage"]
+    assert items10.merge_more_lines_10(lines) == ["85% more Spell Damage", "+45 to maximum Mana",
+                                                  "{crafted}10% more Fire Damage"]
+    assert items10.merge_more_lines_10(["57% more Spell Damage"]) == ["57% more Spell Damage"]
+    base = {"name": "Attuned Wand", "implicit": ""}
+    a = types.SimpleNamespace(id="MoreSpellDamageOnWeapon8", lines=("57% more Spell Damage",))
+    b = types.SimpleNamespace(id="MoreSpellDamageAndManaOnWeapon7", lines=("28% more Spell Damage", "+45 to maximum Mana"))
+    text = rares.rare_text("Weapon 1", base, 80, [a, b]).splitlines()
+    assert "85% more Spell Damage" in text and sum("more Spell Damage" in x for x in text) == 1
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert items10.merge_more_lines_10(lines) == lines
