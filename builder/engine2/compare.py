@@ -277,18 +277,17 @@ class Comparer:
                 self._add(build, result, Diff(session, index, method, "", pob.error or "<answer>",
                                               cand.error or "<answer>", area, "error"))
             return
-        text = json.dumps(pob.answer, sort_keys=True)
-        if text == json.dumps(cand.answer, sort_keys=True):  # (the common case: equal answers, no leaf can differ)
-            counts = self._counts.get((method, text))
-            if counts is None:
-                counts = self._counts[(method, text)] = self._leaf_areas(method, pob.answer)
-                if len(self._counts) > 20000:
-                    self._counts.clear()
-            for area, n in counts.items():
-                result.compared[area] += n
+        raw_a, raw_b = pob.answer_text(), cand.answer_text()
+        if raw_a == raw_b:  # (the common case: the same text, no leaf can differ; nothing decoded is kept)
+            self._count(method, raw_a, pob.fresh_answer, result)
             return
-        a = flatten(normalise(method, pob.answer, self.order))
-        b = flatten(normalise(method, cand.answer, self.order))
+        answer_a, answer_b = pob.fresh_answer(), cand.fresh_answer()
+        text = json.dumps(answer_a, sort_keys=True)
+        if text == json.dumps(answer_b, sort_keys=True):  # (equal but for key order)
+            self._count(method, text, lambda: answer_a, result)
+            return
+        a = flatten(normalise(method, answer_a, self.order))
+        b = flatten(normalise(method, answer_b, self.order))
         for path in list(a) + [p for p in b if p not in a]:
             area, tolerance = self.rule(method, path)
             if tolerance == "ignore" and not self.strict:
@@ -302,6 +301,16 @@ class Comparer:
                 kind = "value" if type(a[path]) is type(b[path]) or all(
                     isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a[path], b[path])) else "type"
                 self._add(build, result, Diff(session, index, method, path, a[path], b[path], area, kind))
+
+    def _count(self, method: str, text: str, decode, result: Result) -> None:
+        """An answer equal on both sides: its leaves counted per area (cached by its text)."""
+        counts = self._counts.get((method, text))
+        if counts is None:
+            counts = self._counts[(method, text)] = self._leaf_areas(method, decode())
+            if len(self._counts) > 20000:
+                self._counts.clear()
+        for area, n in counts.items():
+            result.compared[area] += n
 
     def _leaf_areas(self, method: str, answer: Any) -> dict[str, int]:
         """How many compared leaves an answer has per area (the "ignore" ones left out, unless strict)."""
@@ -372,3 +381,96 @@ def text_summary(results: list[Result], limit: int = 20) -> str:
             lines.append(f"  {d.session}#{d.index} {d.method} {d.path} [{d.area} {d.kind}]: "
                          f"PoB {json.dumps(d.pob)[:120]} / candidate {json.dumps(d.candidate)[:120]}")
     return "\n".join(lines)
+
+
+# -- the modifier level (PLAN §3.3: PoB's modifier store per source; golden.ModDump) --------------------------------------
+
+# A modifier's area by its source's kind (PoB writes "<Kind>:<id>:<name>"; first match wins). A first cut (ENGINE3, 10 Dec),
+# to refine on the recorded sources; anything else is A0 (the store itself).
+SOURCE_AREAS = (("Tree", "A3"), ("Passive", "A3"), ("Jewel", "A3"), ("Item", "A4"), ("Rune", "A4"), ("Flask", "A4"),
+                ("Charm", "A4"), ("Skill", "A2"), ("Gem", "A2"), ("Support", "A2"), ("Config", "A9"), ("Buff", "A9"),
+                ("Aura", "A9"), ("Curse", "A9"), ("Base", "A5"), ("Class", "A5"), ("Ascendancy", "A3"),
+                ("Minion", "A11"), ("Totem", "A11"), ("Ledger", "A1"))
+
+
+def _as_list(value: Any) -> list:
+    """dkjson writes an empty Lua table as {}: an empty list either way."""
+    return value if isinstance(value, list) else []
+
+
+def source_area(source: str) -> str:
+    kind = (source or "").split(":", 1)[0]
+    return next((area for prefix, area in SOURCE_AREAS if kind.startswith(prefix)), "A0")
+
+
+def mod_text(mod: dict) -> str:
+    """A modifier as text without its source (the source is the grouping key)."""
+    return json.dumps({k: mod.get(k) for k in ("name", "type", "value", "flags", "keywordFlags", "tags")}, sort_keys=True)
+
+
+def mod_rows(dump: Any) -> dict[str, list[dict]]:
+    """Every modifier list of a dump, by store: "player", "enemy", "minion", "player.parent", "skill <i> <name>"."""
+    out: dict[str, list[dict]] = {}
+    if not isinstance(dump, dict):
+        return out
+    actors = dump.get("actors") if isinstance(dump.get("actors"), dict) else {}
+    for who, actor in actors.items():
+        if isinstance(actor, dict):
+            out[who] = _as_list(actor.get("mods"))
+            if actor.get("parent"):
+                out[f"{who}.parent"] = _as_list(actor.get("parent"))
+    for skill in _as_list(dump.get("skills")):
+        out[f"skill {skill.get('index')} {skill.get('name')}"] = _as_list(skill.get("mods"))
+    return out
+
+
+@dataclass
+class ModDiff:
+    store: str
+    source: str
+    area: str
+    only_pob: list[str]
+    only_candidate: list[str]
+
+    def row(self) -> dict:
+        return {"store": self.store, "source": self.source, "area": self.area, "only_pob": self.only_pob,
+                "only_candidate": self.only_candidate}
+
+
+def compare_mods(pob: Any, candidate: Any) -> tuple[list[ModDiff], dict[str, int]]:
+    """Two modifier dumps, store by store and source by source, each source's modifiers as a multiset (PoB's own order
+    is a table walk: it varies between processes). Also each actor's conditions and multipliers (as store
+    "<actor> conditions" / "<actor> multipliers", source = the key). Returns the differences and the modifiers
+    compared per area."""
+    import collections
+
+    diffs: list[ModDiff] = []
+    compared: dict[str, int] = {}
+    a, b = mod_rows(pob), mod_rows(candidate)
+    for store in sorted(set(a) | set(b)):
+        group_a: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+        group_b: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+        for mod in a.get(store, []):
+            group_a[mod.get("source") or ""][mod_text(mod)] += 1
+        for mod in b.get(store, []):
+            group_b[mod.get("source") or ""][mod_text(mod)] += 1
+        for source in sorted(set(group_a) | set(group_b)):
+            area = source_area(source)
+            compared[area] = compared.get(area, 0) + sum(group_a[source].values())
+            left, right = group_a[source] - group_b[source], group_b[source] - group_a[source]
+            if left or right:
+                diffs.append(ModDiff(store, source, area, sorted(left.elements()), sorted(right.elements())))
+    for dump_a, dump_b in ((pob, candidate),):
+        actors_a = (dump_a or {}).get("actors") if isinstance((dump_a or {}).get("actors"), dict) else {}
+        actors_b = (dump_b or {}).get("actors") if isinstance((dump_b or {}).get("actors"), dict) else {}
+        for who in sorted(set(actors_a) | set(actors_b)):
+            for table in ("conditions", "multipliers"):
+                x = (actors_a.get(who) or {}).get(table) or {}
+                y = (actors_b.get(who) or {}).get(table) or {}
+                x, y = (v if isinstance(v, dict) else {} for v in (x, y))
+                compared["A9"] = compared.get("A9", 0) + len(x)
+                for key in sorted(set(x) | set(y)):
+                    if x.get(key) != y.get(key):
+                        diffs.append(ModDiff(f"{who} {table}", key, "A9", [json.dumps(x.get(key))],
+                                             [json.dumps(y.get(key))]))
+    return diffs, compared

@@ -327,3 +327,59 @@ def test_real_recordings_two_pob_runs_agree_after_the_proven_order_rules(path):
     raw = Comparer(order=[], strict=True).compare(first, second)
     assert {d.method for d in raw.diffs} <= {"sourceLines"}  # what differs raw: only the proven list order
     assert Comparer(strict=True).compare(first, second).diffs == []
+
+
+# -- lazy loading and the modifier level (ENGINE3 part 2) -------------------------------------------------------------
+
+def _dump(life=100, order=1, combust=False):
+    mods = [{"name": "Life", "type": "BASE", "value": life, "flags": 0, "keywordFlags": 0, "source": "Item:3:Helmet",
+             "tags": []},
+            {"name": "Damage", "type": "INC", "value": 20, "flags": 0, "keywordFlags": 0, "source": "Tree:1234",
+             "tags": [{"type": "Condition", "var": "Combusting"}] if combust else []}]
+    return {"actors": {"player": {"mods": mods[::order], "conditions": {"FullLife": True}, "multipliers": {}}},
+            "skills": [{"index": 1, "name": "Spark", "mods": [{"name": "Speed", "type": "MORE", "value": 10, "flags": 0,
+                                                                "keywordFlags": 0, "source": "Skill:Spark", "tags": []}]}]}
+
+
+def test_mod_dumps_round_trip_and_compare(tmp_path):
+    rec = record()
+    rec.mods = [golden.ModDump("fair", 0, "after loadXml", _dump()), golden.ModDump("fair", 7, "end", _dump(order=-1))]
+    back = golden.load(golden.save(rec, tmp_path / "m.golden.json.zst"))
+    assert [(m.session, m.at, m.label) for m in back.mods] == [("fair", 0, "after loadXml"), ("fair", 7, "end")]
+    from builder.engine2.compare import compare_mods, source_area
+
+    diffs, counts = compare_mods(back.mods[0].dump, back.mods[1].dump)
+    assert diffs == [] and counts["A4"] == 1 and counts["A3"] == 1 and counts["A2"] == 1  # PoB's order doesn't count
+    diffs, _ = compare_mods(_dump(), _dump(life=101))
+    assert [(d.store, d.source, d.area) for d in diffs] == [("player", "Item:3:Helmet", "A4")]
+    diffs, _ = compare_mods(_dump(), _dump(combust=True))  # a tag changed: caught
+    assert [(d.source, d.area) for d in diffs] == [("Tree:1234", "A3")]
+    other = _dump()
+    other["actors"]["player"]["conditions"]["FullLife"] = False
+    diffs, _ = compare_mods(_dump(), other)
+    assert [(d.store, d.source, d.area) for d in diffs] == [("player conditions", "FullLife", "A9")]
+    assert source_area("Ledger:x") == "A1" and source_area("") == "A0"
+
+
+def test_a_loaded_recording_decodes_only_what_is_asked(tmp_path):
+    rec = golden.load(golden.save(record(), tmp_path / "l.golden.json.zst"))
+    calls = rec.session("fair").calls
+    assert all(c._answer is golden._UNSET for c in calls if c.error is None)
+    player = golden.Player(rec.session("fair"))
+    script(player)
+    assert all(c._answer is golden._UNSET for c in calls if c.error is None)  # the Player kept nothing decoded
+    Comparer().compare(rec, golden.load(tmp_path / "l.golden.json.zst"))
+    assert all(c._answer is golden._UNSET for c in calls if c.error is None)  # nor the comparer
+    broken = copy.deepcopy(rec)
+    broken.session("fair").calls[3].answer["Life"] = 1  # editing a copy decodes that copy's call only
+    assert calls[3]._answer is golden._UNSET
+    assert [d.path for d in Comparer().compare(rec, broken).diffs] == ["Life"]
+
+
+def test_recorder_after_hook_sees_each_call():
+    seen = []
+    recorder = golden.Recorder(FakeEngine(), "s")
+    recorder.after = lambda rec, index, method: seen.append((index, method))
+    recorder.call("loadXml", xml="<x/>")
+    recorder.call("stats")
+    assert seen == [(0, "loadXml"), (1, "stats")]

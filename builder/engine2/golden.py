@@ -39,17 +39,76 @@ KIND = "engine3-golden"
 LUA_RUN = "lua.run"  # engine.lua.run(code, chunk_name, *args): the preview installers (builder/preview) reach Lua directly
 
 
-@dataclass
+_UNSET = object()
+
+
 class Call:
-    method: str
-    args: Any  # the keyword arguments (a dict) for a bridge call; [code, chunk_name, *args] for lua.run
-    answer: Any = None
-    error: str | None = None  # "PobError: ..." / "LuaError: ..." when the call raised
-    ms: float = 0.0
+    """One recorded call: method, arguments, PoB's answer (or error), milliseconds.
+
+    A loaded recording keeps each call's arguments and answer as JSON TEXT (shared with every other call holding the
+    same text) and decodes them only when asked (POE2T19602: a 71,098-call recording decoded whole held 1.25 GB beside
+    its PoB). `args` / `answer` decode once and KEEP the objects (a caller may edit them, as tests do); `fresh_args()` /
+    `fresh_answer()` / `answer_text()` decode or read without keeping anything (the Player, the comparer)."""
+
+    __slots__ = ("method", "_args", "_answer", "_args_text", "_answer_text", "error", "ms")
+
+    def __init__(self, method: str, args: Any = None, answer: Any = None, error: str | None = None, ms: float = 0.0,
+                 args_text: str | None = None, answer_text: str | None = None) -> None:
+        self.method = method
+        self._args = _UNSET if args_text is not None else args
+        self._answer = _UNSET if answer_text is not None else answer
+        self._args_text, self._answer_text = args_text, answer_text
+        self.error = error  # "PobError: ..." / "LuaError: ..." when the call raised
+        self.ms = ms
+
+    @property
+    def args(self) -> Any:
+        if self._args is _UNSET:
+            self._args = json.loads(self._args_text)
+        return self._args
+
+    @args.setter
+    def args(self, value: Any) -> None:
+        self._args, self._args_text = value, None
+
+    @property
+    def answer(self) -> Any:
+        if self._answer is _UNSET:
+            self._answer = json.loads(self._answer_text)
+        return self._answer
+
+    @answer.setter
+    def answer(self, value: Any) -> None:
+        self._answer, self._answer_text = value, None
+
+    def fresh_args(self) -> Any:
+        return json.loads(self._args_text) if self._args is _UNSET else json.loads(json.dumps(self._args))
+
+    def fresh_answer(self) -> Any:
+        return json.loads(self.answer_text())
+
+    def answer_text(self) -> str:
+        """The answer as JSON text (the recorded text while the answer was never decoded and kept)."""
+        if self._answer is _UNSET:
+            return self._answer_text
+        return json.dumps(self._answer, separators=(",", ":"))
 
     def key(self) -> str:
         """The call as PoB receives it (method + arguments, keys sorted): two calls with one key are the same call."""
-        return self.method + "\0" + json.dumps(self.args, sort_keys=True)
+        args = json.loads(self._args_text) if self._args is _UNSET else self._args
+        return self.method + "\0" + json.dumps(args, sort_keys=True)
+
+    def __deepcopy__(self, memo: dict) -> "Call":
+        import copy
+
+        out = Call(self.method, error=self.error, ms=self.ms)
+        out._args = self._args if self._args is _UNSET else copy.deepcopy(self._args, memo)
+        out._answer = self._answer if self._answer is _UNSET else copy.deepcopy(self._answer, memo)
+        out._args_text, out._answer_text = self._args_text, self._answer_text
+        return out
+
+    def __repr__(self) -> str:
+        return f"Call({self.method!r}, error={self.error!r})"
 
 
 @dataclass
@@ -59,10 +118,25 @@ class Session:
 
 
 @dataclass
+class ModDump:
+    """PLAN §3.3's MODIFIER LEVEL: PoB's modifier store at one point of a session (tools/engine2/moddump.lua,
+    bridge.engine3ModDump over build.calcsTab.mainEnv): `dump` = {"actors": {"player" / "enemy" / "minion":
+    {"mods": [...], "conditions": {...}, "multipliers": {...}}}, "skills": [{"name", "mods": [...]}]}, each mod
+    {"name", "type", "value", "flags", "keywordFlags", "source", "tags"}. Taken outside the call script (it is not a call
+    the search makes), after the call numbered `at` (-1: before any) of `session`, labelled `label`."""
+
+    session: str
+    at: int
+    label: str
+    dump: Any
+
+
+@dataclass
 class Recording:
     build: dict
     meta: dict
     sessions: list[Session] = field(default_factory=list)
+    mods: list[ModDump] = field(default_factory=list)
 
     def session(self, name: str) -> Session:
         found = next((s for s in self.sessions if s.name == name), None)
@@ -166,7 +240,7 @@ class RawSession:
 
     def session(self) -> Session:
         t = self.texts.texts
-        return Session(self.name, [Call(m, json.loads(t[a]), None if r < 0 else json.loads(t[r]), e, ms)
+        return Session(self.name, [Call(m, error=e, ms=ms, args_text=t[a], answer_text=None if r < 0 else t[r])
                                    for m, a, r, e, ms in self.rows])
 
 
@@ -182,6 +256,7 @@ class Recorder:
         self._session = RawSession(session, self.texts)
         self.raw: list[RawSession] = [self._session]
         self.lua = _LuaProxy(self)
+        self.after: Any = None  # after(recorder, index, method): called after each recorded call (record_golden's dumps)
 
     @property
     def sessions(self) -> list[Session]:
@@ -191,6 +266,8 @@ class Recorder:
     def _row(self, method: str, args: Any, answer: Any, error: str | None, started: float) -> None:
         self._session.rows.append([method, self.texts.put(args), -1 if error is not None else self.texts.put(answer),
                                    error, round((time.perf_counter() - started) * 1000, 2)])
+        if self.after is not None and error is None:
+            self.after(self, len(self._session.rows) - 1, method)
 
     def call(self, method: str, **args: Any) -> Any:
         started = time.perf_counter()
@@ -215,19 +292,22 @@ def dumps(recording: Recording) -> bytes:
         rows = [[c.method, texts.put(c.args), -1 if c.error is not None else texts.put(c.answer), c.error, round(c.ms, 2)]
                 for c in session.calls]
         sessions.append({"name": session.name, "calls": rows})
-    return _pack(recording.build, recording.meta, texts, sessions)
+    return _pack(recording.build, recording.meta, texts, sessions, recording.mods)
 
 
-def dumps_raw(build: dict, meta: dict, raw: list[RawSession]) -> bytes:
+def dumps_raw(build: dict, meta: dict, raw: list[RawSession], mods: list[ModDump] = ()) -> bytes:
     """A recording straight from Recorders' raw sessions (one shared Texts), never decoded: what record_golden.py writes."""
     tables = {id(r.texts) for r in raw}
     if len(tables) != 1:
         raise ValueError("raw sessions from more than one Texts table")
-    return _pack(build, meta, raw[0].texts, [{"name": r.name, "calls": r.rows} for r in raw])
+    return _pack(build, meta, raw[0].texts, [{"name": r.name, "calls": r.rows} for r in raw], mods)
 
 
-def _pack(build: dict, meta: dict, texts: Texts, sessions: list[dict]) -> bytes:
-    doc = {"format": FORMAT, "kind": KIND, "build": build, "meta": meta, "texts": texts.texts, "sessions": sessions}
+def _pack(build: dict, meta: dict, texts: Texts, sessions: list[dict], mods=()) -> bytes:
+    """mods: each dump's text goes in the shared table too (a dump after reloading the same build repeats)."""
+    rows = [{"session": m.session, "at": m.at, "label": m.label, "dump": texts.put(m.dump)} for m in mods]
+    doc = {"format": FORMAT, "kind": KIND, "build": build, "meta": meta, "texts": texts.texts, "sessions": sessions,
+           "mods": rows}
     return zstandard.ZstdCompressor(level=12).compress(json.dumps(doc, separators=(",", ":")).encode("utf-8"))
 
 
@@ -240,10 +320,11 @@ def loads(raw: bytes) -> Recording:
     texts = doc["texts"]
     sessions = []
     for s in doc["sessions"]:
-        calls = [Call(m, json.loads(texts[a]), None if r < 0 else json.loads(texts[r]), e, ms)
-                 for m, a, r, e, ms in s["calls"]]
+        calls = [Call(m, error=e, ms=ms, args_text=texts[a], answer_text=None if r < 0 else texts[r])
+                 if r >= 0 else Call(m, error=e, ms=ms, args_text=texts[a]) for m, a, r, e, ms in s["calls"]]
         sessions.append(Session(s["name"], calls))
-    return Recording(doc["build"], doc["meta"], sessions)
+    mods = [ModDump(d["session"], d["at"], d["label"], json.loads(texts[d["dump"]])) for d in doc.get("mods", [])]
+    return Recording(doc["build"], doc["meta"], sessions, mods=mods)
 
 
 def save(recording: Recording, path: Path) -> Path:
@@ -285,10 +366,10 @@ class Player:
             raise Diverged(f"{method}: the session {self.session.name!r} has only {len(self.session.calls)} calls")
         call = self.session.calls[self.at]
         asked = Call(method, json.loads(json.dumps(args)))
-        if asked.key() != call.key():
+        recorded = call.key()
+        if asked.key() != recorded:
             raise Diverged(f"call {self.at} of {self.session.name!r}: asked {method} "
-                           f"{json.dumps(args, sort_keys=True)[:200]}, recorded {call.method} "
-                           f"{json.dumps(call.args, sort_keys=True)[:200]}")
+                           f"{json.dumps(args, sort_keys=True)[:200]}, recorded {recorded[:200]!r}")
         self.at += 1
         if call.error is not None:
             from builder.pob.engine import PobError
@@ -299,7 +380,7 @@ class Player:
         return call
 
     def call(self, method: str, **args: Any) -> Any:
-        return json.loads(json.dumps(self._next(method, args).answer))
+        return self._next(method, args).fresh_answer()
 
     def close(self) -> None:
         pass
@@ -317,7 +398,7 @@ class _PlayerLua:
         texts = [a.decode("utf-8") if isinstance(a, bytes) else a for a in args]
         self.calls += 1
         call = self._owner._next(LUA_RUN, [code, chunk_name, *texts])
-        return [item.encode("utf-8", "surrogateescape") for item in call.answer]
+        return [item.encode("utf-8", "surrogateescape") for item in call.fresh_answer()]
 
 
 def answer_with(engine: Any, recording: Recording, sessions: Iterable[str] | None = None,

@@ -29,11 +29,30 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from builder.engine2 import golden  # noqa: E402
-from builder.engine2.compare import Comparer, summary, text_summary  # noqa: E402
+from builder.engine2.compare import Comparer, compare_mods, summary, text_summary  # noqa: E402
 
 
 def _shape(path: str) -> str:
     return re.sub(r"\[\d+\]", "[]", re.sub(r"#\d+$", "#", path))
+
+
+def mods_report(first: golden.Recording, second: golden.Recording, limit: int = 30) -> dict:
+    """The modifier level: each dump of the first recording against the same dump (same session, call, label) of the
+    second, source by source (compare.compare_mods)."""
+    pairs, unpaired, rows, compared = 0, [], [], {}
+    for index, a in enumerate(first.mods):
+        b = second.mods[index] if index < len(second.mods) else None
+        if b is None or (a.session, a.at, a.label) != (b.session, b.at, b.label):
+            unpaired.append([a.session, a.at, a.label])
+            continue
+        pairs += 1
+        diffs, counts = compare_mods(a.dump, b.dump)
+        for area, n in counts.items():
+            compared[area] = compared.get(area, 0) + n
+        for d in diffs:
+            rows.append({"dump": [a.session, a.at, a.label], **d.row()})
+    return {"dumps": [len(first.mods), len(second.mods)], "pairs": pairs, "unpaired": unpaired,
+            "mods_compared": compared, "differences": len(rows), "examples": rows[:limit]}
 
 
 def determinism(first: golden.Recording, second: golden.Recording) -> dict:
@@ -58,7 +77,16 @@ def determinism(first: golden.Recording, second: golden.Recording) -> dict:
             "same_calls": calls_same, "raw_differences": len(raw.diffs),
             "after_rules": len(normal.diffs),
             "groups": sorted(groups.values(), key=lambda r: (-r["count"], r["method"], r["path"])),
-            "residue": [{"method": m, "path": p, "kind": k, "count": n} for (m, p, k), n in residue.most_common()]}
+            "residue": [{"method": m, "path": p, "kind": k, "count": n} for (m, p, k), n in residue.most_common()],
+            "mods": mods_report(first, second)}
+
+
+def _print_mods(m: dict) -> None:
+    print(f"modifier level: dumps {m['dumps']}, {m['pairs']} paired, unpaired {m['unpaired']}; "
+          f"{sum(m['mods_compared'].values())} modifiers compared {m['mods_compared']}; {m['differences']} differences")
+    for row in m["examples"]:
+        print(f"  {row['dump']} {row['store']} {row['source']!r} [{row['area']}]: only first {row['only_pob'][:2]} "
+              f"/ only second {row['only_candidate'][:2]}")
 
 
 def main() -> int:
@@ -80,7 +108,8 @@ def main() -> int:
         pob, cand = (golden.load(Path(f)) for f in args.files[:2])
         result = Comparer().compare(pob, cand)
         print(text_summary([result]))
-        out = {"summary": summary([result]), "diffs": [d.row() for d in result.diffs]}
+        out = {"summary": summary([result]), "diffs": [d.row() for d in result.diffs], "mods": mods_report(pob, cand)}
+        _print_mods(out["mods"])
     elif args.what == "folders":
         results, missing = [], []
         for path in sorted(Path(args.files[0]).glob("*.golden.json.zst")):
@@ -108,6 +137,7 @@ def main() -> int:
             print("  left after the rules:")
             for row in out["residue"]:
                 print(f"  {row['count']:5d} {row['method']} {row['path']} [{row['kind']}]")
+        _print_mods(out["mods"])
     else:
         rows = [json.loads(line) for line in Path(args.files[0]).read_text(encoding="utf-8").splitlines() if line.strip()]
         groups = collections.Counter((r["method"], _shape(r["path"]), r["kind"]) for r in rows)

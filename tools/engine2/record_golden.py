@@ -38,6 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "scratch" / "engine3" / "golden"
+MODDUMP = Path(__file__).resolve().with_name("moddump.lua")
 
 
 # -- the child: one build, one engine at a time ------------------------------------------------------------------------
@@ -54,7 +55,7 @@ class Run:
     """One recording: its sessions (one shared text table), each on its own engine, optionally shadowed against a
     first recording's session of the same name."""
 
-    def __init__(self, entry, against: Path | None, shadow_log: Path | None) -> None:
+    def __init__(self, entry, against: Path | None, shadow_log: Path | None, mods: bool = True) -> None:
         from builder.engine2 import golden
 
         self.golden = golden
@@ -64,6 +65,8 @@ class Run:
         self.first = golden.load(against) if against else None
         self.shadow_log = shadow_log
         self.shadow: dict = {}
+        self.dump_mods = mods
+        self.mods: list = []  # golden.ModDump: PoB's modifier store after each loadXml and at each session's end
 
     def engine(self, session: str):
         """A fresh PoB, recorded; shadowed by the first recording's session when there is one."""
@@ -71,6 +74,12 @@ class Run:
 
         pob = PobEngine()
         recorder = self.golden.Recorder(pob, session, texts=self.texts)
+        if self.dump_mods:
+            # (bridge.engine3ModDump, added at run time; run and called on the PoB itself, never through the Recorder:
+            # it is not a call the search makes, so the call script and the shadow's pairing stay as they were)
+            pob.lua.run(MODDUMP.read_text(encoding="utf-8"), "engine3_moddump")
+            recorder.after = lambda rec, index, method: (
+                self.dump(pob, session, index, f"after {method}") if method == "loadXml" else None)
         self.raw.extend(recorder.raw)
         if self.first is None:
             return pob, recorder
@@ -81,7 +90,13 @@ class Run:
         self.shadow[session] = shadow
         return pob, shadow
 
+    def dump(self, pob, session: str, index: int, label: str) -> None:
+        self.mods.append(self.golden.ModDump(session, index, label, pob.call("engine3ModDump")))
+
     def done(self, pob, session: str) -> None:
+        if self.dump_mods:
+            last = next((len(r) - 1 for r in self.raw if r.name == session), -1)
+            self.dump(pob, session, last, "end")
         pob.close()
         shadow = self.shadow.get(session)
         if shadow is not None:
@@ -145,7 +160,7 @@ def record_reference(run: Run, build: dict) -> None:
     build.update({"fair_dps": fair["dps"], "fair_short": fair["short"]})
 
 
-def child(name: str, out: Path, against: Path | None) -> int:
+def child(name: str, out: Path, against: Path | None, mods: bool = True) -> int:
     sys.path.insert(0, str(ROOT))
     import builder
 
@@ -158,7 +173,7 @@ def child(name: str, out: Path, against: Path | None) -> int:
     shadow_log = out / f"{name}.shadow.jsonl" if against else None
     if shadow_log is not None and shadow_log.exists():
         shadow_log.unlink()
-    run = Run(entry, against, shadow_log)
+    run = Run(entry, against, shadow_log, mods)
     xml = entry.xml()
     build = {"name": entry.name, "source": entry.source, "family": entry.family, "xml_sha256_16": golden.xml_digest(xml),
              "pid": os.getpid(), "pythonhashseed": os.environ.get("PYTHONHASHSEED")}
@@ -166,12 +181,18 @@ def child(name: str, out: Path, against: Path | None) -> int:
     build["seconds"] = round(time.perf_counter() - started, 1)
     if run.shadow:
         build["shadow"] = run.shadow
-    path = golden.write(golden.dumps_raw(build, golden.code_identity(), run.raw), out / f"{name}.golden.json.zst")
+    path = golden.write(golden.dumps_raw(build, golden.code_identity(), run.raw, run.mods), out / f"{name}.golden.json.zst")
     row = {"name": name, "file": str(path), "bytes": path.stat().st_size, "texts": len(run.texts.texts),
-           "sessions": {r.name: len(r) for r in run.raw}, "memory_mb_end": _memory_mb(),
+           "sessions": {r.name: len(r) for r in run.raw}, "mod_dumps": [[m.session, m.at, m.label, mod_count(m.dump)] for m in run.mods], "memory_mb_end": _memory_mb(),
            **{k: build.get(k) for k in ("fair_dps", "own_config_dps", "fresh_dps", "seconds", "shadow")}}
     print("ROW " + json.dumps(row, default=str), flush=True)
     return 0
+
+
+def mod_count(dump) -> int:
+    from builder.engine2.compare import mod_rows
+
+    return sum(len(rows) for rows in mod_rows(dump).values())
 
 
 # -- the driver ------------------------------------------------------------------------------------------------------
@@ -184,6 +205,7 @@ def main() -> int:
     parser.add_argument("--second-only", action="store_true",
                         help="only the second (shadowed) run of each build, against its first recording already in --out")
     parser.add_argument("--budget-min", type=float, default=8.0)
+    parser.add_argument("--no-mods", action="store_true", help="no modifier-store dumps (PLAN §3.3's first level)")
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--against", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -192,7 +214,7 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.child:
-        return child(args.child, out, Path(args.against) if args.against else None)
+        return child(args.child, out, Path(args.against) if args.against else None, mods=not args.no_mods)
     started = time.time()
     wanted = [n.strip() for n in args.builds.split(",") if n.strip()]
     plan = []
@@ -214,7 +236,7 @@ def main() -> int:
             continue
         folder.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--builds", name, "--out", str(folder),
-                   "--child", name] + (["--against", str(against)] if against else [])
+                   "--child", name] + (["--against", str(against)] if against else []) + (["--no-mods"] if args.no_mods else [])
         t0 = time.time()
         done = subprocess.run(command, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         sys.stdout.write(done.stdout[-4000:])
