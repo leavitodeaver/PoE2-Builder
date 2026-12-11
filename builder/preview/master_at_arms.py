@@ -27,6 +27,7 @@ Manifold Master 2 (its travel small grants 1 Passive Skill Point), the masteries
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from copy import deepcopy
@@ -423,6 +424,46 @@ THROWN_DUAL = {"Flare", "Molten Eruption", "Ice Burst"}
 DUAL_LESS = 0.30
 NOT_WEAPONS = ("shield", "buckler", "focus", "quiver")
 LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 5, 30 s)
+# (R10 NEWD5, AUDIT75 A67-117, an OVERCOUNT fixed) the card's other bounds (GGG's tree export 73854d1, node 635's
+# Conduit of the Stormy Seas): "Limit 5 Living Conduits", and the Living Bolt tab's "Cooldown Time: 0.25s | Attack
+# Speed: 25% of base". Each Living Conduit fires at min(1 / 0.25 s, 25% x the weapon's base attack rate) (the base
+# read as Weapon 1's base item's AttackRateBase, the build's attack speed modifiers NOT applied: LOW, RE-CHECK at 1.0),
+# so with at most 5 alive: Bolts a second = min(3 x Living Conduits a second, 5 x that rate). Row: no attack-speed
+# bound (the cooldown alone).
+LIVING_LIMIT = 5
+LIVING_BOLT_COOLDOWN = 0.25
+LIVING_BOLT_SPEED = 0.25
+
+
+def living_bolt_rate(base_rate: float | None) -> float:
+    """One Living Conduit's Bolts a second: its 0.25 s cooldown, and 25% of the weapon's base attack rate when read."""
+    cap = 1 / LIVING_BOLT_COOLDOWN
+    return min(cap, LIVING_BOLT_SPEED * base_rate) if base_rate and base_rate > 0 else cap
+
+
+def weapon_base_rate(build: Any) -> float | None:
+    """Weapon 1's base attack rate (its base item's AttackRateBase, under 1.0 items10.base_10's numbers); None unread."""
+    item = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    name = getattr(item, "base", None) if item is not None else None
+    if not name:
+        return None
+    try:
+        base = _bases_by_name().get(name)
+    except Exception:
+        return None
+    if not base or not isinstance(base.get("weapon"), dict):
+        return None
+    from builder.search.items10 import base_10
+
+    rate = (base_10(base).get("weapon") or {}).get("AttackRateBase")
+    return float(rate) if rate else None
+
+
+@functools.lru_cache(maxsize=1)
+def _bases_by_name() -> dict:
+    from builder.data import GameData
+
+    return {b["name"]: b for b in GameData().bases}
 
 
 def thrown_pct(sub: str, growth: float = THROWN_LEVEL_GROWTH) -> float:
@@ -446,16 +487,19 @@ THROWN_ELEMENT = {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks
 VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
 
 
-def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[float, str]:
+def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float,
+                base_rate: float | None = None) -> tuple[float, str]:
     """(hits on the boss a second, how): thrown_parts' rates summed."""
-    parts, how = thrown_parts(lesson, fans, tags, uses)
+    parts, how = thrown_parts(lesson, fans, tags, uses, base_rate)
     return sum(rate for _, rate in parts), how
 
 
-def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[list[tuple[str, float]], str]:
+def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
+                 base_rate: float | None = None) -> tuple[list[tuple[str, float]], str]:
     """([(sub-hit, hits on the boss a second)], how) of the chosen Lessons in War skill's own hits from the main skill's
     uses (`tags`: its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its
-    reach. Each sub-hit is a THROWN_L1 key (its own printed Attack Damage)."""
+    reach. Each sub-hit is a THROWN_L1 key (its own printed Attack Damage). `base_rate`: Weapon 1's base attack rate
+    (Living Bolts' 25% of base; None: the cooldown alone)."""
     life = SPHERE_SECONDS
     if lesson == "Forge of the Molten One":
         flares = min(uses, 1 / REDBLADE_EVERY) if "strike" in tags else 0.0
@@ -484,13 +528,20 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float) -> t
         # (R10 NEWD4, the 1.0 card: "Striking the Conduit Triggers Living Conduits ... Living Conduits disperse after 3
         # Bolts", limit 5, 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
         living = min(uses, CONDUIT_DURABILITY * conduits / life) if "strike" in tags else 0.0
-        bolts = LIVING_BOLTS * living
+        each_rate = living_bolt_rate(base_rate)
+        bolts = min(LIVING_BOLTS * living, LIVING_LIMIT * each_rate)
+        uncapped = min(LIVING_BOLTS * living, LIVING_LIMIT / LIVING_BOLT_COOLDOWN)
         return [("Brinerot Arc", arcs), ("Living Bolt", bolts)], (
             f"Brinerot Arcs: Projectiles through the Conduit"
             + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
             + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): {arcs:.2f}/s; "
-              f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each: "
-              f"{bolts:.2f}/s; chains: no second target on a lone boss")
+              f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each, at "
+              f"most 5 alive, each firing {each_rate:.2f}/s ("
+              + (f"25% of the weapon's base {base_rate:.2f} attacks a second, its 0.25 s cooldown at most: LOW"
+                 if base_rate else "the weapon's base attack rate unread: its 0.25 s cooldown alone")
+              + f"): {bolts:.2f}/s"
+              + (f" (row, no attack-speed bound: {uncapped:.2f}/s)" if abs(uncapped - bolts) > 1e-9 else "")
+              + "; chains: no second target on a lone boss")
     return [], ""
 
 
@@ -672,7 +723,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             else:
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
-        parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses)
+        parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
         dps = phys_dps = 0.0

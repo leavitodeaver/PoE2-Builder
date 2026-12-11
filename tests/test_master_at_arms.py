@@ -326,3 +326,26 @@ def test_malices_empowered_impale_from_the_builds_empowered_uses(monkeypatch):
     row["LedgerImpaleChance"] = 20.0
     rate["value"] = 0.5
     assert maa.malice_impale(Build(), stats, True)[0] == 0.0  # (1.0.0 line 565: hits that can Impale can't Extract)
+
+
+def test_living_bolts_keep_the_cards_limit_and_attack_speed():
+    """(R10 NEWD5, AUDIT75 A67-117) GGG's tree 73854d1, node 635's Conduit card: "Limit 5 Living Conduits", Living Bolt
+    "Cooldown Time: 0.25s | Attack Speed: 25% of base": Bolts a second = min(3 x Living Conduits, 5 x min(4, 0.25 x the
+    weapon's base rate)); the base unread: the cooldown alone (the old 3 x Strikes)."""
+    from types import SimpleNamespace
+
+    assert maa.living_bolt_rate(1.5) == pytest.approx(0.375) and maa.living_bolt_rate(None) == pytest.approx(4.0)
+    assert maa.living_bolt_rate(20.0) == pytest.approx(4.0)  # (the 0.25 s cooldown)
+    parts, how = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0, 1.5)
+    assert dict(parts)["Living Bolt"] == pytest.approx(5 * 0.375)  # (about 1.9, not 3)
+    assert "25% of the weapon's base 1.50" in how and "no attack-speed bound: 3.00/s" in how
+    slow, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 0.2, 1.5)
+    assert dict(slow)["Living Bolt"] == pytest.approx(0.6)  # (few Strikes: the Conduits' own 3 Bolts bind)
+    assert maa.weapon_base_rate(SimpleNamespace(equipped={})) is None
+    try:
+        bases = maa._bases_by_name()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    name = next(n for n, b in bases.items() if isinstance(b.get("weapon"), dict) and b["weapon"].get("AttackRateBase"))
+    held = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(base=name)})
+    assert maa.weapon_base_rate(held) and maa.weapon_base_rate(held) > 0
