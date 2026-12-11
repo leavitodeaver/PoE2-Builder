@@ -945,7 +945,10 @@ class Run:
         # and then planned 19 skeletons of at least 15 s each)
         if not (PROBE_FIT or getattr(self, "screen_extended", False)) or getattr(self, "cpu_clock", False):
             return skeletons, probe, finalize
-        fit = probes_that_fit(self.remaining() - finalize, probe, self.workers, len(skeletons))
+        # (AUDIT79 A67-151 / A67-145: fitted at the MINIMUM probe, not the planned one: a probe round that fits at
+        # MIN_PROBE is planned shorter, never cut; the planned probe (longer when time is plenty) cut a 600 s, 6-worker
+        # run's 12 skeletons to 6)
+        fit = probes_that_fit(self.remaining() - finalize, MIN_PROBE, self.workers, len(skeletons))
         if fit >= len(skeletons):
             return skeletons, probe, finalize
         kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))

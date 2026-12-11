@@ -201,3 +201,20 @@ def test_a_screen_extension_fits_the_probe_round_even_with_probe_fit_off():
     plain = make_run(600.0)
     plain.started -= 500.0
     assert plain.fit_probes(skeletons, *plain.plan(6))[0] == skeletons  # (no extension: unchanged)
+
+
+def test_a_screen_extension_with_time_left_keeps_every_skeleton_that_fits():
+    """AUDIT79 A67-151: 600 s, 6 workers, 12 skeletons, an extension that ended early (150 s used): all 12 fit at
+    MIN_PROBE, so none is dropped (the planned probe, ~23 s, had kept 6)."""
+    from types import SimpleNamespace
+
+    from builder.search.run import Run
+
+    run = make_run(600.0)
+    run.workers = 6
+    run.screen_extended = True
+    run.started -= 150.0
+    skeletons = [SimpleNamespace(main_skill=f"S{i % 4}", label=f"S{i % 4} w{i}") for i in range(12)]
+    probe, finalize = run.plan(12)
+    kept, _, _ = Run.fit_probes(run, skeletons, probe, finalize)
+    assert kept == skeletons
