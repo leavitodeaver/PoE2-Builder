@@ -1,7 +1,8 @@
-"""Saved build requests in a local SQLite file (data/requests.sqlite)."""
+"""Saved build requests in a local SQLite file (data/requests.sqlite, or POE2_REQUESTS_DB=<path>)."""
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -12,7 +13,10 @@ from builder.request.schema import BuildRequest
 
 class RequestStore:
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or DATA_ROOT / "requests.sqlite"
+        # (UI8; the manager 10 Dec) POE2_REQUESTS_DB=<path>: a test server keeps its own file, so it never writes into
+        # THE USER's saved requests (data/ is shared with the real list through the data junction)
+        override = os.environ.get("POE2_REQUESTS_DB", "").strip()
+        self.path = Path(path) if path else Path(override) if override else DATA_ROOT / "requests.sqlite"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.execute(
