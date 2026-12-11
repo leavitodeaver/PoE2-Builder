@@ -146,6 +146,30 @@ class OwnedItem(Model):
     slot: str | None = None
 
 
+class PickMod(Model):
+    """(SLOTS1) A must-have mod on a picked rare: one affix of this mod group (builder/request/slot_picks.slot_options
+    gives each slot's groups); the optimizer picks its tier."""
+
+    group: str = Field(min_length=1)
+    line: str = ""  # its text as the page shows it (display only)
+    min: float | None = None  # at least this value on the line's first number (not enforced yet: said in the result)
+
+
+class SlotPick(Model):
+    """(SLOTS1; THE USER 11 Dec 2026: "click on a slot, add whatever piece of gear you want in that slot, and then the
+    optimizer builds around those choices") One gear slot's pick, exactly one kind: `unique` (that unique), `base` (that
+    base, the optimizer fills its mods), `mods` (a rare with these mod groups, on `base` if given, the optimizer fills the
+    rest) or `text` (an exact item as the game copies it). The search keeps it in that slot. builder/request/slot_picks.py
+    checks it (Check request) and lists a slot's options."""
+
+    slot: str
+    unique: str | None = None
+    base: str | None = None
+    mods: list[PickMod] = []
+    text: str | None = None
+    owned: bool = False  # a unique or pasted item the user has: not priced
+
+
 class FocusKind(StrEnum):
     SLOT = "slot"  # one item slot (gear, flask, charm or a jewel socket: "Jewel <node id>")
     GROUP = "group"  # one skill group's supports (its active gem kept)
@@ -237,6 +261,8 @@ class BuildRequest(Model):
     # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2, where it does
     # nothing for the main skill (the result's first line says so). Default empty: set 1 only
     weapon_swap_items: list[str] = []
+    # (SLOTS1) per-slot picks from the inventory screen (SlotPick); a slot not listed: the optimizer decides
+    slot_picks: list[SlotPick] = []
 
     defence: DefenceStyle = DefenceStyle.ANY
     floors: Floors = Floors()

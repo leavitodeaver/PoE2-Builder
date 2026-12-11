@@ -47,6 +47,11 @@ def required_hand_items(ctx) -> list[tuple[str, str, str | None]]:
         option = ctx.unique_option(name)
         if option is not None and option.type in hands:
             found.append((name, option.type, option.sub_type if option.type == "Staff" else None))
+    # (SLOTS1) every pick in a weapon slot (a unique, a base, a pasted item): slot_picks.pick_problem checks its hand
+    from builder.request.slot_picks import picked_hand_items
+
+    listed = {name for name, _, _ in found}
+    found += [(name, kind, sub) for name, kind, sub, _ in picked_hand_items(ctx) if name not in listed]
     held = Counter(kind for _, kind, _ in found)
     for kind in getattr(ctx.compiled.request.require, "item_classes", None) or []:
         if kind in hands and not held[kind]:
@@ -65,7 +70,10 @@ def swap_ok(ctx, name: str, kind: str) -> bool:
     (skeletons.required_holders: the skill is used from set 2, so the item does its job there)."""
     from builder.search.skeletons import required_holders
 
+    from builder.request.slot_picks import picked_hand_items
+
     ticked = set(getattr(ctx.request, "weapon_swap_items", None) or [])
+    ticked |= {n for n, _, _, slot in picked_hand_items(ctx) if slot.endswith(" Swap")}  # (a swap-slot pick: chosen)
     return (name in ticked or kind in ticked or name.removeprefix("a ") in ticked
             or name in {unique for _, unique in required_holders(ctx)})
 
@@ -380,17 +388,24 @@ def choose(ctx, skeletons: list) -> tuple[list, list[str]]:
     items = required_hand_items(ctx)
     if not items and rings_needed(ctx) <= RING_SLOTS:
         return skeletons, []
-    first = [s for s in skeletons if not unheld(ctx, s, items) and not ring_problem(ctx, s.ascendancy)]
+    from builder.request.slot_picks import pick_problem
+
+    first = [s for s in skeletons if not unheld(ctx, s, items) and not ring_problem(ctx, s.ascendancy)
+             and not pick_problem(ctx, s)]
     if first:
         return first, []
-    fitted = [found for found, _ in (fit(ctx, s) for s in skeletons) if found is not None]
+    fitted = [found for found, _ in (fit(ctx, s) for s in skeletons) if found is not None and not pick_problem(ctx, found)]
     if fitted:
         return list({s.label: s for s in fitted}.values()), []
     if not skeletons:
         return skeletons, []
     fewest = min(len(unheld(ctx, s, items)) for s in skeletons)
-    return ([s for s in skeletons if len(unheld(ctx, s, items)) == fewest],
-            [no_arrangement(ctx, skeletons, items)])
+    closest = [s for s in skeletons if len(unheld(ctx, s, items)) == fewest]
+    if any(unheld(ctx, s, items) for s in closest) or not any(pick_problem(ctx, s) for s in closest):
+        return closest, [no_arrangement(ctx, skeletons, items)]
+    # (SLOTS1) every item is held, but not each pick in its own slot: the closest, and which pick sits where
+    return closest, [f"no legal weapon setup for {skeletons[0].main_skill} puts each picked weapon in its slot: "
+                     f"{pick_problem(ctx, closest[0])}. The closest build is delivered"]
 
 
 def carries(gem: dict | None, mechanic: str) -> bool:
