@@ -532,6 +532,18 @@ BUDGET_GUARD_MAX = 4
 CORPSE_PAIR_TRIALS = 3  # (supports taken out at most; LOW, a search-effort setting)
 
 
+# (FINALIZE1; BUILDTEST7 F3, 11 Dec: bt3's Arc and bt4's Earthquake delivered with 5 empty support sockets, each support
+# "+17.5% (it costs: Movement speed)", while on the DELIVERED build Elemental Focus is +16.7% DPS with every shortfall
+# unchanged (POE2T20659; bt4's Heavy Swing +27%, POE2T20661). finalize's fill judged the group BEFORE Gear.fill_empty put
+# the filler boots in, and the late fill (fill_open(unseen=True)) retried only groups whose GEMS changed, so the verdict
+# read on the build before stood as the reason.) Now each fill-log entry keeps the gear it was judged on (fill_stamp); the
+# late fill retries a group whose gear changed since, and open_sockets never states a verdict read on other gear.
+# POE2_SEARCH_FILL_STALE=0: the old fill log
+def fill_stale_on() -> bool:
+    """(FINALIZE1) POE2_SEARCH_FILL_STALE, ON by default (a correctness fix): "0" gives the old fill log."""
+    return os.environ.get("POE2_SEARCH_FILL_STALE", "1") != "0"
+
+
 def support_strict_on() -> bool:
     """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
     return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
@@ -1575,6 +1587,16 @@ class Gems:
     def _spirit_short(self) -> bool:
         return any(label == "Spirit" for label, _, _ in self.build.objective.deficits(self.build.stats))
 
+    def fill_stamp(self) -> int:
+        """(FINALIZE1) The gear a fill verdict was read on: every equipped item's slot and text (flasks and charms too)."""
+        equipped = getattr(self.build, "equipped", None) or {}
+        return hash(tuple(sorted((slot, getattr(o, "raw", None) or getattr(o, "name", None) or "")
+                                 for slot, o in equipped.items() if o is not None)))
+
+    def fill_stale(self, entry: dict | None) -> bool:
+        """(FINALIZE1) A fill-log entry read on other gear than the build wears now (the switch on)."""
+        return bool(entry) and fill_stale_on() and "stamp" in entry and entry["stamp"] != Gems.fill_stamp(self)
+
     def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None, unseen: bool = False) -> bool:
         """(SEARCH34) Real trials for every open socket of the groups of `kinds` (FILL_KINDS; comment at FILL_TRIALS).
         Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets).
@@ -1589,7 +1611,8 @@ class Gems:
             if group is None or not group["enabled"]:
                 continue
             index = group["index"]
-            if unseen and (index, tuple(g["name"] for g in group["gems"])) in self.fill_log:
+            seen = self.fill_log.get((index, tuple(g["name"] for g in group["gems"])))
+            if unseen and seen is not None and not Gems.fill_stale(self, seen):  # (FINALIZE1: a stale verdict is retried)
                 continue
             entry: dict = {"kind": kind, "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
             # (the group without each support it holds first, while its sockets are still open: filled first, a group
@@ -1606,6 +1629,7 @@ class Gems:
                 build.restore(snap)
                 entry["error"] = pob_error_line(error)
             group = next(g for g in build.groups() if g["index"] == index)
+            entry["stamp"] = Gems.fill_stamp(self)  # (FINALIZE1: the gear this verdict was read on)
             self.fill_log[(index, tuple(g["name"] for g in group["gems"]))] = entry
         return improved
 
@@ -1955,6 +1979,10 @@ class Gems:
                                       if dropped else ""))
             if entry is None:
                 reasons.append("not tried as delivered (finalize's fill never saw the group in this state)")
+            elif Gems.fill_stale(self, entry):
+                # (FINALIZE1, BUILDTEST7 F3: the verdict was read on other gear; never stated as this build's reason)
+                reasons.append("not tried as delivered: a later step changed the gear after the fill tried this group, "
+                               "and the late fill didn't try it again (its time ran out, or it is off)")
             else:
                 if entry.get("error"):  # (SEARCH72: a PoB error ended this group's fill; the build kept as it was)
                     reasons.append(f"PoB refused a trial ({entry['error']}): this group's fill stopped there")
