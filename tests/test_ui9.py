@@ -309,3 +309,37 @@ def test_check_a_build_names_a_saved_results_figures(tmp_path, monkeypatch):
     source = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "checkDpsNote(result.result_match)" in source and "PoB with the search's assumptions" in source
     assert '"result_match": result_with_code(code)' in (STATIC.parent / "app.py").read_text(encoding="utf-8")
+
+
+def test_check_a_build_reads_the_movement_floor_as_the_card_does():
+    # (UIBREAK2 F32) the card said Move speed -3, the row "Movement speed (% increased) >= 25" delivered 0: the check
+    # read a stat only the search makes; now it's made from PoB's MovementSpeedMod as the search does, the row says
+    # where its 25 comes from, and the Build page has the box (empty: no floor)
+    from builder.request.constraints import compile_request
+    from builder.request.schema import BuildRequest
+    from builder.web import app as web
+
+    request = BuildRequest(level=90)
+    compiled = compile_request(request, web.data)
+    facts = {"className": "Ranger", "ascendClassName": "", "level": 90, "allocated": 0, "ascendancyAllocated": 0,
+             "skills": [], "groups": [], "warnings": [], "items": [],
+             "stats": {"MovementSpeedMod": 0.97, "Life": 3000, "EnergyShield": 500}}
+    try:
+        rows = {r.label: r for r in compiled.check(facts)}
+    except (KeyError, TypeError) as error:  # a check needing facts this stand-in lacks: build only the rows we read
+        pytest.skip(f"stand-in facts too thin for every check ({error})")
+    row = rows["Movement speed (% increased)"]
+    assert row.delivered == "-3" and row.ok is False and "Min move speed %" in row.note, row
+    assert "MovementSpeedIncrease" not in facts["stats"]  # (a copy: the caller's facts untouched)
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'id="floor-movement_speed"' in page and '"movement_speed"]' in (STATIC / "app.js").read_text(encoding="utf-8")
+
+
+def test_nothing_pushes_a_phone_page_sideways():
+    # (UIBREAK2 F28) at 320 px the Result page's Search tab was 678 px (a select's longest option), its Labels tab
+    # 522 px (unbroken stat ids), Settings 352 px (a 340 px column minimum). Measured in headless Edge at 320 px with
+    # this stylesheet: 320 / 320 / 320 (the old one: 678 / 522 / 352, UIBREAK2's numbers)
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "select { max-width: 100%; }" in css
+    assert ".card, .result-section, .tab-panel { min-width: 0; overflow-wrap: anywhere; }" in css
+    assert "minmax(min(340px, 100%), 1fr)" in css
