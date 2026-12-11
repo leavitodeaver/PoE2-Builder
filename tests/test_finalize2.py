@@ -148,10 +148,10 @@ def test_spread_by_skill_keeps_every_main_skill_first():
     assert [s.label for s in order] == ["Arc w1", "Spark w1", "Arc w2", "Spark w2", "Arc w3"]
 
 
-def test_fit_probes_is_off_by_default():
+def test_fit_probes_is_on_by_default():
     from builder.search import run as run_module
 
-    assert run_module.PROBE_FIT is False  # (POE2T20709: the manager's call; POE2_SEARCH_PROBE_FIT=1 turns it on)
+    assert run_module.PROBE_FIT is True  # (FINALIZE3: the manager's ruling 13:03; POE2_SEARCH_PROBE_FIT=0 turns it off)
 
 
 def test_fit_probes_cuts_names_and_replans(monkeypatch):
@@ -165,6 +165,7 @@ def test_fit_probes_cuts_names_and_replans(monkeypatch):
     assert [s.label for s in kept] == ["Arc w1", "Arc w2"]
     assert any(n.startswith("The search had time to probe 2 of 6 skeletons") and "Arc w6" in n for n in run.notes)
     assert any(r["step"] == "probes" and r["done"] == 2 and r["of"] == 6 for r in run.unfinished)
+    assert f"Probe round: 2 of 6 skeletons probed for {probe2:.0f} s each." in run.notes
     assert finalize2 == pytest.approx(finalize)
 
 
@@ -184,11 +185,11 @@ def test_fit_probes_unchanged_when_it_fits_off_or_on_the_cpu_clock(monkeypatch):
     assert run.fit_probes(skeletons, *run.plan(6))[0] == skeletons
 
 
-def test_a_screen_extension_fits_the_probe_round_even_with_probe_fit_off():
+def test_a_screen_extension_fits_the_probe_round_even_with_probe_fit_off(monkeypatch):
     """POE2T20715: the extension keeps back two MIN_PROBE only; the probe round after it is fitted to that."""
     from builder.search import run as run_module
 
-    assert run_module.PROBE_FIT is False
+    monkeypatch.setattr(run_module, "PROBE_FIT", False)
     run = make_run(600.0)
     pool = Pool(lambda call, chunk: [] if call == 0 else [entry(s, 100.0) for s in chunk[:1]])
     run.skeletons(pool)

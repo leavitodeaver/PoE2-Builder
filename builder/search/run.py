@@ -294,7 +294,11 @@ MAX_PROBE = 60.0
 # CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before). OFF BY DEFAULT ("1" = on): on POE2T20709 (bt3,
 # 120 s, 1 worker) it probed 1 of 6 skeletons, unranked (100 DPS against POE2T20708's 169), to save ~90 s of a run whose
 # finalize tail alone took ~1,400 s: the overrun is finalize's untimed steps, not the probes (the manager's call)
-PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "0") == "1"
+# (FINALIZE3; the manager's RULING 11 Dec 13:03) ON by default again ("0" = every skeleton probed): fitted at MIN_PROBE
+# since 23b843c7b (AUDIT79-OK), it cuts only a round that can't fit even at 15 s probes, so no skeleton that fits is
+# dropped; with finalize's hard end in place the probe round was the run's biggest overrun (POE2T20719-20722: 6 x 15 s
+# probes walled 228-264 s of a 120 s run on 1 loaded worker). The result names how many were probed and how long
+PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
 PROBE_FIT_SHARE = 0.5
 PROBE_OVERRUN = 1.45
 
@@ -1010,6 +1014,7 @@ class Run:
         self.emit("status", message=f"Time for {fit} of {len(skeletons)} skeletons: probing "
                                     + ", ".join(s.label for s in kept))
         probe, finalize = self.plan(fit)
+        self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
     def execute(self) -> dict:
