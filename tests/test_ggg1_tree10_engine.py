@@ -12,7 +12,7 @@ import pytest
 from builder.pob import tree10
 
 SOURCES = (tree10.GGG_TREE_DIR / tree10.SOURCE_10 / "data.json", tree10.GGG_TREE_DIR / tree10.SOURCE_05 / "data.json")
-pytestmark = pytest.mark.skipif(not all(p.is_file() for p in SOURCES) and not (tree10.OUT_DIR / "tree.lua").is_file(),
+pytestmark = pytest.mark.skipif(not all(p.is_file() for p in SOURCES),
                                 reason="GGG's 1.0 export is not in data/ggg-tree (data/ is not committed)")
 FIELDS = ["Life", "Str", "Dex", "Int", "TotalDPS"]
 

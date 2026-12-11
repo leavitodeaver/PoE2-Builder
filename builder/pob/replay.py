@@ -93,12 +93,7 @@ def rules_tag() -> str:
         return "r10"
     from builder.pob import tree10
 
-    folder = os.environ.get(tree10.DIR_VARIABLE, "").strip() or str(tree10.OUT_DIR)
-    try:
-        stat = os.stat(os.path.join(folder, "tree.lua"))
-        stamp = hashlib.sha256(f"{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:8]
-    except OSError:
-        stamp = "none"
+    stamp = tree10.stamp() or "none"
     return "r10t10-" + stamp
 
 

@@ -55,6 +55,16 @@ TRAP_HOLD = ("It is announced 1.0 content, but can't be scored yet: what it does
              "use (no Hit, no page, or it works through other traps).")
 
 
+def real_tree() -> bool:
+    """(GGG1) Whether the search's engines build on PoB tree 1_0, GGG's own 1.0 tree (builder/pob/tree10.active():
+    POE2_TREE=1.0 and the 1.0 rules). There the Duelist, the Shadow and their four ascendancies, and the six 1.0 nodes on
+    older ascendancies (new_nodes.py), are real PoB classes and nodes: the virtual classes and virtual nodes here stand
+    down (master_at_arms.add_class / before_call, new_nodes.choose / points), and new_nodes' models read the real nodes."""
+    from builder.pob import tree10
+
+    return tree10.active()
+
+
 def on(request: Any) -> bool:
     """Whether a request sees the 1.0 content held here: always under the 1.0 rules (builder/rules10.py, the default
     from 8 Dec 2026: R10, THE USER "start building 1.0 changes in now"), else when the request asks for it

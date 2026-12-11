@@ -367,6 +367,22 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
             "min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y}
     for key in ("assets", "ddsCoords", "constants", "nodeOverlay", "connectionArt"):
         tree[key] = tmpl[key]
+    # An ascendancy that replaces another (Abyssal Lich: "replace" = "Lich") has no start node of its own: PoB's 0_5 tree
+    # makes the replaced one's start switchable, with an option per replacer (PassiveTree.lua 239-243 gives the option
+    # its startNodeId). GGG's export doesn't say so: the template's switch is kept where both start nodes match.
+    asc_names = {a["name"] for c in classes for a in c["ascendancies"]}
+    for nid, node in nodes.items():
+        tn = tmpl["nodes"].get(str(nid)) or {}
+        if node.get("isAscendancyStart") and tn.get("isAscendancyStart") and tn.get("isSwitchable") and not node.get("options"):
+            options = {name: dict(opt) for name, opt in (tn.get("options") or {}).items() if name in asc_names}
+            if options:
+                node["isSwitchable"] = True
+                node["options"] = options
+                notes.append("start %s: switchable to %s (PoB 0_5's replacing ascendancy)" % (nid, ", ".join(options)))
+    started = {n.get("ascendancyName") for n in nodes.values() if n.get("isAscendancyStart")}
+    started |= {name for n in nodes.values() if n.get("isAscendancyStart") for name in (n.get("options") or {})}
+    if asc_names - started:  # (PoB leaves such an ascendancy without startNodeId: the search can't place it)
+        raise KeyError("ascendancies without a start node: " + ", ".join(sorted(asc_names - started)))
     # Two nodes of one group both at orbit 0 (a choice's options sit on their parent; some masteries share their
     # notable's centre) would be drawn as an "Orbit0" arc (PassiveTree.lua 691: same group, same orbit, link orbit
     # 0), and PoB has no Orbit0 art: they are drawn straight. A node linked to itself (GGG's export lists 2) is dropped.

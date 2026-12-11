@@ -8,7 +8,7 @@ SOURCE_05 the 0.5 one it is placed against (ascendancy offsets). builder/pob/ggg
 version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on and POE2_TREE=1.0.
 
 When GGG pushes a newer export: put its data.json in data/ggg-tree/<new label>/, point SOURCE_10 at it, and the next
-engine start rebuilds the tree (the output is rebuilt whenever a source or the converter is newer than it).
+engine start builds the tree (data/pob-tree-1_0/<key>: one folder per converter, sources and template).
 POE2_TREE10_DIR=<folder holding a tree.lua> uses that folder instead; POE2_TREE10_DIR=off loads no 1_0 tree.
 """
 from __future__ import annotations
@@ -45,16 +45,46 @@ def ensure(pob_dir: Path = POB_DIR) -> Path | None:
     src10 = GGG_TREE_DIR / SOURCE_10 / "data.json"
     src05 = GGG_TREE_DIR / SOURCE_05 / "data.json"
     template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
-    out = OUT_DIR / "tree.lua"
     if not (src10.is_file() and src05.is_file() and template.is_file()):
-        return OUT_DIR if out.is_file() else None
-    converter = Path(__file__).with_name("ggg_tree.py")
-    newest = max(p.stat().st_mtime for p in (src10, src05, template, converter))
-    if not out.is_file() or out.stat().st_mtime < newest:
+        return None
+    out = out_dir(pob_dir)
+    if not (out / "tree.lua").is_file():
         from builder.pob import ggg_tree
 
         g10 = json.loads(src10.read_text(encoding="utf-8"))
         tree, _notes = ggg_tree.convert(g10, json.loads(template.read_text(encoding="utf-8")),
                                         json.loads(src05.read_text(encoding="utf-8")))
-        ggg_tree.write(tree, OUT_DIR)
-    return OUT_DIR
+        ggg_tree.write(tree, out)
+    return out
+
+
+def out_dir(pob_dir: Path = POB_DIR) -> Path:
+    """data/pob-tree-1_0/<key>: one folder per converter text, source pair and template (data/ is shared by every
+    worktree, and a worktree with another converter must not rebuild this one's tree: seen 10 Dec, a branch with an
+    older ggg_tree.py rebuilt the shared folder mid-run)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    digest.update(Path(__file__).with_name("ggg_tree.py").read_bytes())
+    template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
+    stat = template.stat() if template.is_file() else None
+    digest.update(f"{SOURCE_10}|{SOURCE_05}|{stat and stat.st_size}".encode())
+    return OUT_DIR / digest.hexdigest()[:12]
+
+
+def active() -> bool:
+    """New engines build on tree 1_0 now: wanted() and a 1_0 tree there to load (ensure(); the bridge registers it only
+    then). The search's tree data (builder/data GameData.tree), builder/preview's virtual classes and the 0.5-tree
+    shims follow this."""
+    return wanted() and ensure() is not None
+
+
+def stamp() -> str:
+    """A short stamp of the 1_0 tree.lua PoB reads (size + mtime): changes whenever the tree is rebuilt. "" without one."""
+    import hashlib
+
+    folder = ensure()
+    if folder is None or not (folder / "tree.lua").is_file():
+        return ""
+    stat = (folder / "tree.lua").stat()
+    return hashlib.sha256(f"{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:8]
