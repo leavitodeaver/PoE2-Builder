@@ -360,6 +360,13 @@ function liveEdited() {
 async function applyLive() {
   const run = liveRun;
   if (!run || !run.linked || run.busy) return;
+  // (UI8; UIBREAK1 F10) a number box holding unreadable text would send nothing for it: the run keeps its request
+  const unreadable = globalThis.unreadableNumbers?.() ?? [];
+  if (unreadable.length) {
+    run.showingError = true;
+    showIssues(unreadable.map((issue) => ({ ...issue, field: "not applied to the running search" })));
+    return;
+  }
   const now = snapshot();
   if (now === run.applied) { // back to what the run has: an earlier error no longer applies
     if (run.showingError) { showIssues(null); run.showingError = false; }

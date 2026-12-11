@@ -1042,10 +1042,24 @@ async function checkRequest() {
   } catch (error) {
     issues = [{ level: "error", field: "request", message: error.message }];
   }
-  if (seq === checkSeq) showProblems(issues);
+  if (seq === checkSeq) showProblems([...unreadableNumbers(), ...issues]);
 }
 
 const FIELD_WORDS = { request: "", "require.passives": "Passives", main_skill: "Main skill", ascendancies: "Ascendancies" };
+
+// (UI8; UIBREAK1 F10) a number field holding text the browser can't read as a number ("1e", "--5", "5-") shows the
+// text but its value is "", so readForm sent nothing for it (Level 95, a dropped floor) with no word: each such field
+// is an error at the button (Optimize doesn't start) until it is fixed or emptied
+function unreadableNumbers() {
+  const prefix = { resist: "Min resistance", maxhit: "Max hit taken" };
+  return [...$("request-form").querySelectorAll("input")]
+    .filter((input) => input.type === "number" && input.validity?.badInput)
+    .map((input) => {
+      const own = (input.closest("label")?.textContent ?? "").trim() || input.id;
+      const group = prefix[input.id.split("-")[0]];
+      return { level: "error", field: input.id, message: `${group ? `${group}, ${own}` : own}: what's typed there isn't a number (fix it or empty the box)` };
+    });
+}
 
 function showProblems(issues, flash = false) {
   const box = $("request-problems");
@@ -1072,6 +1086,8 @@ function showProblems(issues, flash = false) {
 
 async function optimize() {
   const request = readForm();
+  const unreadable = unreadableNumbers(); // (UI8; F10: even within the check's half second)
+  if (unreadable.length && !requestErrors.length) showProblems([...unreadable]);
   if (requestErrors.length) { showProblems(requestErrors, true); globalThis.Sounds?.play("ban"); return; }
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });

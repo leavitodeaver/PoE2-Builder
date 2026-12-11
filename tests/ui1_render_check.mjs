@@ -454,7 +454,29 @@ const treeSync = vm.runInContext(`(() => {
   out.loaded = snap();
   return out;
 })()`, context);
+// (UI8; UIBREAK1 F10) a number box holding text the browser can't read ("1e": value "", validity.badInput) is named
+// at the button and Optimize starts nothing, even inside the check's half second
+const badNumber = await (async () => {
+  const form = doc.getElementById('request-form');
+  const label = new El('label'); label.append('Level ');
+  const input = new El('input'); input.type = 'number'; input.id = 'level'; input.validity = { badInput: true };
+  label.append(input); form.append(label);
+  const resist = new El('label'); resist.append('Fire');
+  const fire = new El('input'); fire.type = 'number'; fire.id = 'resist-fire'; fire.validity = { badInput: true };
+  resist.append(fire); form.append(resist);
+  const issues = context.unreadableNumbers();
+  context.showProblems([]); // the last check said nothing (it ran before the typing)
+  const before = requests.length;
+  await context.optimize();
+  const posted = requests.slice(before).filter((u) => u.startsWith('/api/runs')).length;
+  const shown = doc.getElementById('request-problems').textContent;
+  input.validity = { badInput: false }; fire.validity = { badInput: false };
+  const after = context.unreadableNumbers().length;
+  label.remove(); resist.remove();
+  return { issues: issues.map((i) => i.message), posted, shown, after };
+})();
 console.log(JSON.stringify({
+  badNumber,
   treeSync,
   sounds,
   ui3,
