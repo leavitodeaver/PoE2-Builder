@@ -170,3 +170,24 @@ def test_kelaris_judgement_1_0_spelling():
     assert ledger.model_entry("Grants Skill: Covenant of K'Tash").id == "tree10a-model-infernal-covenant"
     found = models.djinn_commands_available({models.DJINNS["Kelari"]}, ["Grants Skill: Kelari's Judgement"])
     assert "Kelari's Judgment" in {c.name for c in found}
+
+
+def test_price_of_power_from_the_builds_power_charges():
+    from builder.search import tread_a
+    from builder.search.models import Skill
+
+    line = "Spells which do not already consume Power Charges consume a Power Charge if able to deal 40% more Damage"
+    assert ledger.model_entry(line).id == "tree10a-model-price-of-power"
+    spell = Skill("Spark", 1, True)
+    mods, notes = tread_a.price_of_power_model([line], spell, {"Spell"}, {"Speed": 4.0}, 1.0, "test")
+    assert mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE" and abs(mods[0]["value"] - 10.0) < 1e-6
+    # no Power Charge source: 0, said
+    mods, notes = tread_a.price_of_power_model([line], spell, {"Spell"}, {"Speed": 4.0}, 0.0, "")
+    assert mods == [] and notes[0]["value"] == 0
+    # a Spell that already consumes Power Charges: no change
+    mods, notes = tread_a.price_of_power_model([line], spell, {"Spell", "SkillConsumesPowerChargesOnUse"},
+                                               {"Speed": 4.0}, 1.0, "")
+    assert mods == []
+    # more charges than casts: every cast, 40%
+    mods, _ = tread_a.price_of_power_model([line], spell, {"Spell"}, {"Speed": 1.0}, 3.0, "")
+    assert abs(mods[0]["value"] - 40.0) < 1e-6

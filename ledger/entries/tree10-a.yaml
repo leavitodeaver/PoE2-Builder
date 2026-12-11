@@ -258,3 +258,19 @@
     skill data (RE-CHECK).
   sources: ["scratch/ggg1/work/data_055h.json, data_100p.json (node 25653)", "builder/search/models.py (COMMAND_RENAMED_10)"]
   status: proposed
+
+- id: tree10a-model-price-of-power
+  title: (1.0) Lich's Price of Power (builder/search/tread_a.py price_of_power_model)
+  kind: pob_gap
+  model: tread_a
+  match: '^Spells which do not already consume Power Charges consume a Power Charge if able to deal \d+(?:\.\d+)?% more Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node 2516). The main Spell's casts that find a Power Charge (the build's own Power Charge
+    gains a second over its casts a second, conditions._charge_rate, at most 1) deal the line's 40% more; the main Spell
+    is a Power Charge consumer in the charge model (conditions.py, as Steward of Kulemak's), so per-charge bonuses see
+    what it spends. A Spell that already consumes Power Charges: no change (its own exclusion). No Power Charge source:
+    0, said (no flat rate).
+  sources: ["data/pob-tree-1_0/tree.json (Price of Power 2516)", "builder/search/tread_a.py", "builder/search/conditions.py (STEWARD_OF_KULEMAK precedent)"]
+  status: proposed
