@@ -4844,6 +4844,99 @@ function BRIDGE_R10.charmSlotNames()
 	return names
 end
 
+-- (R10 UNIQ10) Pragmatism's 1.0 "Grants Wildwood Empowerment Bonuses based on your Charms" (game 27312575 Mods 18090;
+-- KeywordPopups 827 WildwoodEmpowerment: "Bonuses based on each of your Charms. Bonuses are different if the Charm is
+-- Unique ... You cannot benefit from multiple of the same Wildwood Empowerment Bonus"). Each charm in the build's charm
+-- slots gives its bonus all the time, used or not (Pragmatism's "Charms cannot be Used" stops the charms' own effects:
+-- PoB's CharmLimit OVERRIDE 0, CalcPerform's mergeCharms). The slots: Charm 1..N, N = the BASE charm slots the build has
+-- (the belt's, Pragmatism's "+(1-3) Charm Slots", ...) up to the cap, the OVERRIDE left out (it removes the use, not the
+-- slots). A unique charm gives its own name's bonus, any other charm its base's; a bonus twice counts once. The table
+-- (key -> its lines, the game's text) comes from builder/search/wildwood10.py through PobEngine.sync_rules; under 0.5
+-- it is empty. A line PoB parses whole is added to the calculation (every what-if, from its own charms); every line is
+-- listed in sourceLines ("wildwood:<key>") for the models that read text (timed charges, Consecrated Ground).
+BRIDGE_R10.wildwood = { line = "", bonuses = { }, parsed = { } }
+function BRIDGE_R10.setWildwood(line, bonuses)
+	BRIDGE_R10.wildwood = { line = (line or ""):lower(), bonuses = bonuses or { }, parsed = { } }
+end
+-- The bonuses the env's charms give: { { slot = i, key = k, lines = { ... } } ... } in slot order, each key once; nil
+-- when no equipped item has the Wildwood line
+function BRIDGE_R10.wildwoodFound(env)
+	local ww = BRIDGE_R10.wildwood
+	if ww.line == "" or not env or not env.player or not env.modDB or not next(ww.bonuses) then
+		return nil
+	end
+	local has = false
+	for _, item in pairs(env.player.itemList or { }) do
+		if type(item) == "table" and item.type ~= "Charm" then
+			for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+				for _, modLine in ipairs(item[kind] or { }) do
+					if type(modLine.line) == "string" and modLine.line:lower() == ww.line then
+						has = true
+					end
+				end
+			end
+		end
+	end
+	if not has then
+		return nil
+	end
+	local slots = math.min(env.modDB:Sum("BASE", nil, "CharmLimit"), BRIDGE_R10.charmCap())
+	local charms = { }
+	for item, index in pairs(env.itemSlotIndex or { }) do
+		if type(item) == "table" and item.type == "Charm" and index >= 1 and index <= slots then
+			charms[#charms + 1] = { item = item, slot = index }
+		end
+	end
+	table.sort(charms, function(a, b) return a.slot < b.slot end)
+	local out, seen = { }, { }
+	for _, c in ipairs(charms) do
+		local unique = c.item.rarity == "UNIQUE" or c.item.rarity == "RELIC"
+		local key = unique and c.item.title or c.item.baseName
+		if key and ww.bonuses[key] and not seen[key] then
+			seen[key] = true
+			out[#out + 1] = { slot = c.slot, key = key, lines = ww.bonuses[key] }
+		end
+	end
+	return out, slots
+end
+-- Each calculation (wrappedPerform): the found bonuses' whole-parsed lines into the player's modifiers, once per env
+function BRIDGE_R10.applyWildwood(env)
+	if not env or env.uniq10Wildwood then
+		return
+	end
+	env.uniq10Wildwood = true
+	local ww = BRIDGE_R10.wildwood
+	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
+		for _, line in ipairs(found.lines) do
+			local parsed = ww.parsed[line]
+			if parsed == nil then
+				local list, extra = modLib.parseMod(line)
+				parsed = (list and #list > 0 and not extra) and list or false
+				ww.parsed[line] = parsed
+			end
+			for _, mod in ipairs(parsed or { }) do
+				local copy = copyTable(mod)
+				copy.source = "Wildwood:" .. found.key
+				env.modDB:AddMod(copy)
+			end
+		end
+	end
+end
+-- For builder/search/wildwood10.py: the committed build's Wildwood state
+function bridge.wildwoodSlots()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local found, slots = BRIDGE_R10.wildwoodFound(env)
+	local out = { }
+	for _, f in ipairs(found or { }) do
+		local applied = { }
+		for _, line in ipairs(f.lines) do
+			applied[#applied + 1] = BRIDGE_R10.wildwood.parsed[line] and true or false
+		end
+		out[#out + 1] = { slot = f.slot, key = f.key, lines = f.lines, applied = applied }
+	end
+	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
+end
+
 -- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap(); loaded once, at the
 -- bridge's load (before the bridge wraps calcs.perform), into a table whose misses fall back to PoB's calcs, and only its
 -- perform taken: the module's other functions (and the bridge's wrappers of them, e.g. actionSpeedMod) stay PoB's. A
@@ -5409,6 +5502,7 @@ local function installDerived()
 	local perform = calcs.perform
 	wrappedPerform = function(env, ...)
 		setDerived(env)
+		BRIDGE_R10.applyWildwood(env)  -- (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses from this env's charms)
 		setAugmentCounts(env)
 		setNoCritReroll(env)
 		setBaseChanceSwap(env)
@@ -11467,6 +11561,12 @@ function bridge.sourceLines()
 	end
 	for _, entry in ipairs(overrideOrder) do
 		entry.share = math.min(entry.share, 1)
+	end
+	-- (R10 UNIQ10) Pragmatism's Wildwood Empowerment: each charm's bonus lines, as the build's own (BRIDGE_R10.wildwood)
+	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
+		for _, text in ipairs(found.lines) do
+			add("wildwood:" .. found.key, text)
+		end
 	end
 	return { lines = lines, shares = shares, overrides = overrideOrder }
 end

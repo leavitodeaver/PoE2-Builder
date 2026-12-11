@@ -27,6 +27,7 @@ from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
+from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
 from builder.search.context import ARMOUR_SLOTS, JEWELLERY_SLOTS, SLOT_TYPE, ItemOption, implicit_variant, implicit_variants
 from builder.search.flasks import (
     CHARM_SLOTS, FLASK_SLOTS, RECOVERY_FIELDS, Charges, charges_per_second, is_flask_slot,
@@ -3367,7 +3368,8 @@ class Gear:
                 if full and (locked := build.equipped.get(slot)) is not None:  # a required unique is still anointed
                     improved = self.commit_anoints(slot, locked, deadline) or improved
                 continue
-            if slot in CHARM_SLOTS and CHARM_SLOTS.index(slot) >= self.charges.charm_limit:
+            if slot in CHARM_SLOTS and CHARM_SLOTS.index(slot) >= wildwood10.charm_slots(  # (R10 UNIQ10: Pragmatism's
+                    build, self.charges.charm_limit):  # Wildwood charms give bonuses, unused)
                 if build.equipped.get(slot) is not None:  # the belt changed: a charm PoB no longer counts
                     self.put(slot, None)
                 continue
@@ -3750,7 +3752,8 @@ class Gear:
                 and self.restriction(s) is None and ((o := build.equipped.get(s)) is None or is_normal(o))]
         if not flasks:
             return gear
-        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:max(self.charges.charm_limit, 0)]]
+        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]  # (R10 UNIQ10:
+        # with Pragmatism's Wildwood Empowerment the build's charm slots, though Pragmatism makes charm_limit 0)
         return gear + [s for s in allowed if s in self.slots and s not in build.locked_slots and build.equipped.get(s) is None]
 
     def late_order(self, slots: list[str]) -> list[str]:

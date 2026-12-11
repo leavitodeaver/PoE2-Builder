@@ -911,7 +911,16 @@ UNIQUE_TEXT_10 = {
     # grant +6-8 to Spirit (previously +8-12)" (its Spirit variant; the other variants unchanged)
     "Against the Darkness": ("1515", [("Notable Passive Skills in Radius also grant +(8-12) to Spirit",
                                        "Notable Passive Skills in Radius also grant +(6-8) to Spirit")], []),
-    "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
+    # (R10 UNIQ10, lines 296-298; game 27312575 Mods 18088-18090 UniqueCannotUseCharms1 / UniqueGlobalAdditionalCharm2 /
+    # UniqueWildwoodEmpowerment1) the rework's other lines. The game renders "Charms cannot be Used": written in the
+    # wording PoB parses (ModParser 5664 "cannot use charms": CharmLimit OVERRIDE 0), the same rule. Its Wildwood line is
+    # read by builder/search/wildwood10.py and the bridge (BRIDGE_R10.wildwood). The Maji Platemail base (294) is in no
+    # base list yet: Explorer Armour kept (WAITS-1.0-DATA, as before)
+    "Pragmatism": ("295-298", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion"),
+                               ("-17% to Chaos Resistance", "+17% to Chaos Resistance"),
+                               ("Charms use no Charges", None)],
+                   ["Cannot use Charms", "+(1-3) Charm Slots",
+                    "Grants Wildwood Empowerment Bonuses based on your Charms"]),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
     # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)
     # Lifesprig's line is read by models.OVERGROW_MANA from the build's Mana spend (5880f5a89)

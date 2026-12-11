@@ -75,3 +75,62 @@ def test_a_commander_sword_rallies_under_1_0_only(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     implicit = items10.base_10(base)["implicit"].splitlines()
     assert implicit == ["Rallies for (10-12)% of Weapon Damage", items10.RALLY_STANDIN_10]
+
+
+# ---- Wildwood Empowerment (Pragmatism, 1.0): builder/search/wildwood10.py -------------------------------------------
+
+def test_wildwood_has_the_25_bonuses_of_the_1_0_buffs():
+    from builder.search import wildwood10
+
+    assert len(wildwood10.BONUSES) == 25
+    assert wildwood10.BONUSES["The Black Cat"] == ("Lightning Damage of Enemies Hitting you is Unlucky",)  # (value -1)
+    assert wildwood10.BONUSES["Ruby Charm"] == ("+20% to Fire Resistance", "5% less Fire Damage taken")
+    assert "The Fall of the Axe" in wildwood10.BONUSES
+
+
+def test_wildwood_is_pushed_under_1_0_only():
+    from builder.search import wildwood10
+
+    assert wildwood10.lua_call(False) == 'BRIDGE_R10.setWildwood("", { })'
+    on = wildwood10.lua_call(True)
+    assert on.startswith('BRIDGE_R10.setWildwood("Grants Wildwood Empowerment Bonuses based on your Charms", {')
+    assert '["Breath of the Mountains"] = {"Gain a Power Charge every 10 seconds"}' in on
+
+
+def test_pragmatism_carries_its_1_0_lines():
+    text = items10.UNIQUE_TEXT_10["Pragmatism"]
+    assert {"Cannot use Charms", "+(1-3) Charm Slots", "Grants Wildwood Empowerment Bonuses based on your Charms"} \
+        <= set(text[2])
+    assert ("Charms use no Charges", None) in text[1]
+
+
+class _Build:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def call(self, method, **_):
+        assert method == "wildwoodSlots"
+        return self.answer
+
+
+def test_wildwood_fills_the_builds_charm_slots_though_none_is_usable():
+    from builder.search import wildwood10
+
+    assert wildwood10.charm_slots(_Build({"active": True, "slots": 3, "bonuses": {}}), 0) == 3
+    assert wildwood10.charm_slots(_Build({"active": False, "slots": 0, "bonuses": {}}), 2) == 2
+    assert wildwood10.notes(_Build({"active": False, "slots": 0, "bonuses": {}})) == []
+
+
+def test_wildwood_notes_say_how_each_line_is_counted():
+    from builder.search import wildwood10
+
+    rows = wildwood10.notes(_Build({"active": True, "slots": 3, "bonuses": [
+        {"slot": 1, "key": "Ruby Charm", "lines": ["+20% to Fire Resistance"], "applied": [True]},
+        {"slot": 3, "key": "Breath of the Mountains", "lines": ["Gain a Power Charge every 10 seconds"], "applied": [False]},
+        {"slot": 2, "key": "Golden Charm", "lines": ["Damage of Rare and Unique enemies Hitting you is Unlucky"],
+         "applied": [False]}]}))
+    values = {r["label"]: r["value"] for r in rows}
+    assert "counted (PoB)" in values["Wildwood Empowerment (Charm 1: Ruby Charm)"]
+    assert "timed Power Charges" in values["Wildwood Empowerment (Charm 3: Breath of the Mountains)"]
+    assert "UNVERIFIED" in values["Wildwood Empowerment (Charm 2: Golden Charm)"]
+    assert "UNVERIFIED" in values["Wildwood Empowerment: what is not modelled"]
