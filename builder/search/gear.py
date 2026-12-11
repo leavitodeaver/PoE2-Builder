@@ -706,6 +706,32 @@ FLASK_VISIT_GUESS = 45.0
 FLASK_RESERVE_MAX = 0.3
 
 
+# (SEARCHB27; the manager 08:31, BUILDTEST7 F4a) THE COST-CUT BUILD'S MANA FLASK FIRST IN THE LATE FILL. In a short run the
+# full gear round gets almost no time (bt6, 300 s, 1 engine: each full round's slot loop 5.7-5.9 s for every slot,
+# POE2T17096's round log), so the flask slots, last, are never reached, and the late fill (Gear.late_fill, at most
+# LATE_FILL_SECONDS) put them after every gear slot (late_order: "their rolled affixes raised no score", read while the
+# screen was blind to them: SEARCHB26 / 0eac92859). A build whose main skill is cut to what its Mana pays
+# (mana_cap_scale < 1, Assumptions' Mana cap) gains most from a Mana flask: bt6 x1.79 (a magic Mana flask, POE2T17089),
+# bt9 x1.44 (Uhtred's Chalice, POE2T17088), bt02 x1.015 (cap 0.94, POE2T17090); one visit ~46 s with 1 engine (POE2T17093).
+# With the switch, such a build's EMPTY Mana flask slot (flasks.FLASK_SLOTS' "Mana" slot) goes first in late_order; the
+# keep test stays late_fill's. The build decides: no cut, no change. POE2_SEARCH_LATE_FLASK_FIRST: OFF until gated.
+SWITCH_LATE_FLASK_FIRST = "POE2_SEARCH_LATE_FLASK_FIRST"
+
+
+def cost_cut_flask_slots(build) -> list[str]:
+    """The empty Mana flask slot(s) of a build whose main skill's use is cut to what its Mana pays (LATE_FLASK_FIRST)."""
+    if os.environ.get(SWITCH_LATE_FLASK_FIRST, "0").strip() != "1":
+        return []
+    try:
+        cut = float(getattr(build, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
+    except (TypeError, ValueError):
+        return []
+    if not cut:
+        return []
+    return [s for s, pool in FLASK_SLOTS.items() if pool == "Mana" and s not in getattr(build, "locked_slots", ())
+            and (getattr(build, "equipped", None) or {}).get(s) is None]
+
+
 def flask_reserve_on() -> bool:
     """POE2_SEARCH_FLASK_RESERVE (OFF until gated; read at call time)."""
     return os.environ.get(SWITCH_FLASK_RESERVE, "0").strip() == "1"
@@ -3797,6 +3823,14 @@ class Gear:
         build = self.build
         gear = [s for s in slots if not is_flask_slot(s)]
         flasks = [s for s in slots if is_flask_slot(s)]  # (after the gear, in their own order: never screened)
+        first = [s for s in flasks if s in cost_cut_flask_slots(build)]  # (SEARCHB27: LATE_FLASK_FIRST's note)
+        if first:
+            flasks = [s for s in flasks if s not in first]
+            if len(gear) < 2:
+                return first + gear + flasks
+            gains = {slot: self.late_screen(slot) - build.score for slot in gear}
+            empty = {s for s in gear if build.equipped.get(s) is None}
+            return first + sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
         if len(gear) < 2:
             return gear + flasks
         gains = {slot: self.late_screen(slot) - build.score for slot in gear}
