@@ -385,11 +385,23 @@ def text_summary(results: list[Result], limit: int = 20) -> str:
 
 # -- the modifier level (PLAN §3.3: PoB's modifier store per source; golden.ModDump) --------------------------------------
 
-# A modifier's area by its source's kind (PoB writes "<Kind>:<id>:<name>"; first match wins). A first cut (ENGINE3, 10 Dec),
-# to refine on the recorded sources; anything else is A0 (the store itself).
-SOURCE_AREAS = (("Tree", "A3"), ("Passive", "A3"), ("Jewel", "A3"), ("Item", "A4"), ("Rune", "A4"), ("Flask", "A4"),
-                ("Charm", "A4"), ("Skill", "A2"), ("Gem", "A2"), ("Support", "A2"), ("Config", "A9"), ("Buff", "A9"),
-                ("Aura", "A9"), ("Curse", "A9"), ("Base", "A5"), ("Class", "A5"), ("Ascendancy", "A3"),
+# A modifier's area by its source's kind (PoB writes "<Kind>:<id>:<name>" or a bare kind; first match wins). Kinds seen in
+# POE2T19609's dumps (boneshatter_titan, spark_stormweaver): Base, Tree, Config, Assumption (ours: assumptions.py through
+# the bridge), Item, Quest, Unique, Quality, Many Sources, EnemyConfig, Conversion, Ledger, Boss, Skill, Weapon Set,
+# Strength / Dexterity / Intelligence, LifeRegen / ManaRegen, ailment and debuff names (Chill, Shock, Critical Weakness,
+# "<n> <Name> Touch Stacks", Trauma, bleed), item names (Helmet, Test Belt). Anything unmatched is A0 (the store).
+SOURCE_AREAS = (("Tree", "A3"), ("Passive", "A3"), ("Jewel", "A3"), ("Ascendancy", "A3"),
+                ("Item", "A4"), ("Unique", "A4"), ("Quality", "A4"), ("Rune", "A4"), ("Flask", "A4"), ("Charm", "A4"),
+                ("Weapon Set", "A4"),
+                ("Skill", "A2"), ("Gem", "A2"), ("Support", "A2"),
+                ("Config", "A9"), ("EnemyConfig", "A9"), ("Assumption", "A9"), ("Boss", "A9"), ("Buff", "A9"),
+                ("Aura", "A9"), ("Curse", "A9"),
+                ("Base", "A5"), ("Class", "A5"), ("Quest", "A5"), ("Strength", "A5"), ("Dexterity", "A5"),
+                ("Intelligence", "A5"),
+                ("Conversion", "A6"), ("Physical Damage", "A6"), ("Melee Damage", "A6"),
+                ("LifeRegen", "A10"), ("ManaRegen", "A10"),
+                ("Chill", "A7"), ("Shock", "A7"), ("Ignite", "A7"), ("Freeze", "A7"), ("Poison", "A7"), ("bleed", "A7"),
+                ("Bleed", "A7"), ("Critical Weakness", "A7"), ("Maximum Sustainable Trauma", "A7"),
                 ("Minion", "A11"), ("Totem", "A11"), ("Ledger", "A1"))
 
 
@@ -400,6 +412,8 @@ def _as_list(value: Any) -> list:
 
 def source_area(source: str) -> str:
     kind = (source or "").split(":", 1)[0]
+    if kind.endswith("Touch Stacks"):  # ("10 Wasting Touch Stacks": the Touch debuffs on the enemy)
+        return "A7"
     return next((area for prefix, area in SOURCE_AREAS if kind.startswith(prefix)), "A0")
 
 

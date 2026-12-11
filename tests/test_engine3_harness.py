@@ -383,3 +383,29 @@ def test_recorder_after_hook_sees_each_call():
     recorder.call("loadXml", xml="<x/>")
     recorder.call("stats")
     assert seen == [(0, "loadXml"), (1, "stats")]
+
+
+MODS_B = sorted((FIXTURES / "mods_b").glob("*.golden.json.zst")) if (FIXTURES / "mods_b").is_dir() else []
+
+
+@pytest.mark.skipif(not MODS_B, reason="no second dumped run in tests/fixtures/engine2/golden/mods_b")
+@pytest.mark.parametrize("path", MODS_B, ids=[p.name.split(".")[0] for p in MODS_B])
+def test_real_modifier_dumps_agree_between_two_pob_runs(path):
+    """PLAN §3.3's modifier level on real PoB (POE2T19609 = second/, POE2T19610 = mods_b/, two processes): the same 8
+    dumps (after each loadXml, each session's end), every source's modifiers equal as multisets, conditions and
+    multipliers equal; the player's store holds Tree, Item and Base modifiers."""
+    from builder.engine2.compare import compare_mods, mod_rows, source_area
+
+    first, second = golden.load(FIXTURES / "second" / path.name), golden.load(path)
+    assert [(m.session, m.at, m.label) for m in first.mods] == [(m.session, m.at, m.label) for m in second.mods]
+    assert len(first.mods) == 8 and first.mods[-1].label == "end"
+    for a, b in zip(first.mods, second.mods):
+        diffs, counts = compare_mods(a.dump, b.dump)
+        assert diffs == [], [d.row() for d in diffs[:3]]
+    player = mod_rows(first.mods[-1].dump)["player"]
+    assert {source_area(m["source"]) for m in player} >= {"A3", "A4", "A5"}
+    broken = copy.deepcopy(first.mods[-1].dump)
+    tree = next(m for m in broken["actors"]["player"]["mods"] if m["source"].startswith("Tree"))
+    tree["value"] = (tree["value"] + 1) if isinstance(tree["value"], (int, float)) else "changed"
+    diffs, _ = compare_mods(first.mods[-1].dump, broken)
+    assert [(d.store, d.source, d.area) for d in diffs] == [("player", tree["source"], "A3")]

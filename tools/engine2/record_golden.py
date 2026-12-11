@@ -211,7 +211,7 @@ def main() -> int:
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    out = Path(args.out)
+    out = Path(args.out).resolve()  # (absolute: a child chdirs into PoB's src/ when its engine boots; POE2T19610 wrote a relative --out there)
     out.mkdir(parents=True, exist_ok=True)
     if args.child:
         return child(args.child, out, Path(args.against) if args.against else None, mods=not args.no_mods)
