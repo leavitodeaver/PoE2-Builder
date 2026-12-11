@@ -2425,6 +2425,9 @@ function DERIVED.impale(out, a)
 	end
 	local average = num(out.AverageHit ~= nil and out.AverageHit or hand.AverageHit)
 	local extract, count = num(out.LedgerImpaleExtract), num(out.LedgerImpaleCount)
+	-- (R10 MODEL10) 1.0's "N% Surpassing chance to extract an additional Impale": Impales an Extracting hit takes
+	local each = num(out.LedgerImpaleExtractEach)
+	extract = extract * (each > 0 and each or 1)
 	if average <= 0 or extract <= 0 or count <= 0 then
 		return 0
 	end
@@ -3784,6 +3787,9 @@ local function setImpale(env)
 		extract = 1 - critShare
 	end
 	output.LedgerImpaleExtract = extract
+	-- (R10 MODEL10; builder/search/r10_models10.py's Impale note) Impales an Extracting hit takes: 1 + the summed
+	-- Surpassing chance (models.raw_mod LedgerImpaleExtraExtract BASE, from the 1.0 tree line), after the cap above
+	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")) / 100
 	if chance <= 0 and crit <= 0 then
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return
@@ -8997,7 +9003,7 @@ function bridge.useRates(args)
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
-					"LedgerImpaleCount", "LedgerImpaleExtract", "AverageHit", "TotalDPS",
+					"LedgerImpaleCount", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
 					-- (MECH88: each group's own ailment DPS, for the "Best <ailment> DPS" row when its source is used 0 times a
 					-- second: Assumptions.zero_use_ailments takes the next-best group's)
 					"PoisonDPS", "BleedDPS", "CorruptingBloodDPS", "BurningGroundDPS", "CausticGroundDPS",

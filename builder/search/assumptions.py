@@ -35,6 +35,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
+from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
@@ -1344,7 +1345,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                     orb: tuple[float, str] = (0.0, ""), far: bool = False,
                     verisium: tuple[float, str] = (0.0, ""),
                     extraction: tuple[float, str] = (0.0, ""),
-                    delays: dict[str, tuple[float, str]] | None = None) -> tuple[dict[str, float], list[str]]:
+                    delays: dict[str, tuple[float, str]] | None = None,
+                    flask: tuple[float, str] = (0.0, "")) -> tuple[dict[str, float], list[str]]:
     """Elemental Infusions per second by element ("Any": Verisium Infusions, usable as any element), and what makes them.
     `present`: the build's enabled skills by name; `lines`: its modifier lines; `ailments`: the resolver's active
     condition vars (which ailment Snap consumes), a set (each always up) or each var's share of the fight; `siphon`: Siphon Elements' Cold Remnants per second and how
@@ -1460,6 +1462,13 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     if extraction[0] > 0:  # (MECHC93: EXTRACTION_STAT's note; an add's Verisium Infusion Remnant, not self-driven)
         supply["Any"] += extraction[0] * remnants * gain
         used.append(f"Runic Extraction {extraction[0] * remnants * gain:.3f}/s Verisium ({extraction[1]})")
+    if flask[0] > 0:  # (R10 MODEL11: r10_models10.MANA_FLASK_INFUSION's note; gained, not a Remnant)
+        for e in ("Fire", "Cold", "Lightning"):
+            supply[e] += flask[0] * gain / 3
+        own += flask[0] * gain
+        used.append(f"Mana Flask uses {flask[0] * gain:.3f}/s random Elemental Infusions ({flask[1]})")
+    elif flask[1]:
+        used.append(f"Mana Flask uses: 0/s ({flask[1]})")
     if remnants != 1.0:
         used.append(f"x{remnants:g} Infusion Remnants (additional ones, collected twice, or pickups counting twice)")
     if gain != 1.0:
@@ -1826,6 +1835,11 @@ def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
     such a line."""
     from builder.search import flasks
 
+    if any(r10_models10.TOTEM_SLOW_POTENCY.match(t.strip()) for t in texts):  # (R10 MODEL10: "... while you have a Totem")
+        have, have_how = r10_models10.have_totem_share(build)
+        texts = r10_models10.totem_slow_texts(texts, have)
+        if not any(recovery_mod.CHARM_SLOW_POTENCY.match(t.strip()) for t in texts):
+            return texts, f"Slowing Potency 'while you have a Totem': {have_how}"
     if not any(recovery_mod.CHARM_SLOW_POTENCY.match(t.strip()) for t in texts):
         return texts, ""
     gain = flasks.Charges.of(build)
@@ -6861,7 +6875,8 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             else []), [note]
 
 
-def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], mana_uses=None) -> dict | None:
+def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], mana_uses=None,
+                    flask_rates=None) -> dict | None:
     """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
     Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
     (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses), each Mana Flask use with Blackfire Brew / Tempered Chalice
@@ -6885,7 +6900,9 @@ def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], m
         rate += each
         parts.append(f"your next Mana Flask use ({each:.3g} a second" + ("" if each > 0 else ": no Mana Flask use, 0")
                      + ")")
-    return {"Ignite": (rate, " or ".join(parts))} if parts else None
+    out = {"Ignite": (rate, " or ".join(parts))} if parts else {}
+    out = r10_models10.flask_removals(out, texts, flask_rates)  # (R10 MODEL10: 1.0's Mana Flask removals)
+    return out or None
 
 
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
@@ -6966,6 +6983,12 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
         others += crystal_impale_sources(build, choices, breakers_of)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
+    # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
+    stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
+    pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
+    necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
+    mods = mods + stack_mods + pinned_mods + necrotic_mods
+    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how) if p)
     poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
     blast = models.impale_explosion_factor(poisoned)
     if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)
@@ -9209,6 +9232,15 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.REFLECT_POISON_FIELDS)))
             build.self_poison += reflected
             hand_notes = hand_notes + reflect_notes
+        if getattr(build, "self_poison", 0.0) and any(r10_models10.LIFE_FLASK_POISON.match(t.strip()) for t in texts):
+            # (R10 MODEL12: 1.0's "Remove Poison on you when you use a Life Flask" at the build's Life Flask uses)
+            length = boss_hits.POISON_SECONDS * (number(seen.get("SelfPoisonDuration")) / 100
+                                                 if "SelfPoisonDuration" in seen else 1.0)
+            poison_cut, poison_cut_how = r10_models10.life_flask_poison_scale(
+                texts, lambda: passive_models.flask_uses(build), length)
+            build.self_poison *= poison_cut
+            hand_notes = hand_notes + [{"label": "Poison on you removed by Life Flasks*", "value": f"x{poison_cut:.2f}",
+                                        "confidence": "MEDIUM", "basis": poison_cut_how + "*"}]
         if any(p.match(t.strip()) for t in texts for p in (recovery_mod.PER_POISON_DAMAGE, recovery_mod.PER_POISON_SPEED,
                                                              recovery_mod.PER_POISON_CHAOS)):
             # (MECHC43, R33-19: the Fists of Stone "per Poison on you" lines, from your own reflected Poisons)
@@ -9217,7 +9249,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + poison_mods, hand_notes + poison_rows
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
         removals = ignite_removals(self.warcry_uses, found, texts,  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
-                                   lambda: mana_flask_uses(build))  # (MECHD34: the Mana Flask removal)
+                                   lambda: mana_flask_uses(build),  # (MECHD34: the Mana Flask's Ignite removal)
+                                   flask_rates=lambda: passive_models.flask_uses(build))  # (R10 MODEL10: 1.0's Shock removal)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
@@ -16179,19 +16212,19 @@ class Assumptions:
                 f"your {life:,.0f} maximum Life (KeywordPopups SavageHit): "
                 + (", ".join(f"{t} {v:.0%}" for t, v in savage.items()) or "none") + f"; {m.group(1)}% of maximum Life",
                 False, expiry))
-        if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t))), None):
+        if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
+                                              r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")
-            rate, amount, how = 0.0, 0.0, "no Life flask equipped"
+            rate, amount, how, what = 0.0, 0.0, "no Life flask equipped", f"{m.group(2)}% of the Life recovery"
             if option is not None:
                 info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
                 gain = flasks.Charges.of(build)
                 rate, how = flasks.uses_per_second(info, gain, option.raw, "Life")
                 length = flasks.duration(info, gain)
-                per_second = flasks.use_amount(info, gain, "Life", option.raw) / length if length > 0 else 0.0
-                amount = float(m.group(2)) / 100 * per_second
-                how = f"{option.name}: {per_second:,.0f} Life a second over {length:.2g} s, used {how}"
+                amount, what = r10_models10.drinker_amount(m, flasks.use_amount(info, gain, "Life", option.raw), length)
+                how = f"{option.name}, used {how}"
             out.append(recovery.event_guard("Heavy Drinker (Life flasks)", amount, rate, float(m.group(1)), texts, guard_pool,
-                                            f"{m.group(2)}% of the Life recovery a second; {how}", True, expiry))
+                                            f"{what}; {how}", True, expiry))
         if m := next((m for t in stripped if (m := recovery.WARD_TIMER_GUARD.match(t))), None):
             ward = number(build.call("stats", fields=["Ward"]).get("Ward"))
             every = float(m.group(1))
@@ -17452,22 +17485,24 @@ class Assumptions:
         LifeOnEventRecovery (recovery.restrict then applies Vaal Pact / Indigon)."""
         from builder.search import flasks
 
-        wanted = [(src, dst) for src, dst in (("Life", "Mana"), ("Mana", "Life"))
+        wanted = [(src, dst, 1.0, f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)")
+                  for src, dst in (("Life", "Mana"), ("Mana", "Life"))
                   if any(flasks.CROSS_FLASK[src].search(t) for t in lowered)]
+        wanted += [(src, dst, share, f"{share:.0%} of {src} Recovery from Flasks also applies to {dst} "  # (R10 MODEL11)
+                    f"({r10_models10.PREVIEW})") for (src, dst), share in r10_models10.cross_flask_shares(lowered).items()]
         if not wanted:
             return
         build = self.build
         equipped = getattr(build, "equipped", {}) or {}
         gain = flasks.Charges.of(build)
-        for src, dst in wanted:
+        for src, dst, share, how in wanted:
             slot = flasks.pool_slot(equipped, src)  # (MECHC96: the flask's base's pool)
             option = equipped.get(slot)
-            how = f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)"
             if option is None:
                 income.parts.append(f"{how}: 0, no {src} flask equipped")
                 continue
             info = build.call("flaskData", raws=[option.raw])["results"][0]
-            rate = flasks.recovery_per_second(info or {}, gain, src, option.raw, own=True) if info else 0.0
+            rate = share * flasks.recovery_per_second(info or {}, gain, src, option.raw, own=True) if info else 0.0
             if rate > 0:
                 income.add(f"{dst}OnEventRecovery", rate, f"{how} ({option.name}, as often as its charges and the "
                            f"{src} dips allow)")
@@ -18579,7 +18614,8 @@ class Assumptions:
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
-                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
+                                       delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
+                                       flask=r10_models10.mana_flask_infusions(build, lines))  # (R10 MODEL11)
         mods, notes = [], []
         for m in found:
             value, element, collected, seconds = float(m.group(1)), m.group(2).capitalize(), m.group(3).capitalize(), \
@@ -18621,7 +18657,8 @@ class Assumptions:
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
-                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
+                                       delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
+                                       flask=r10_models10.mana_flask_infusions(build, lines))  # (R10 MODEL11)
         keep = infusion_keep(lines, getattr(build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         # (COV76: COVU4's hook, models.ALT_KEEP_INFUSION's note) the main skill's own alternate-quality keep (Ice Nova,
         # Firestorm under Advanced Thaumaturgy), added to the build's lines' chance (one chance, MEDIUM), at most 1

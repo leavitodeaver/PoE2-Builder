@@ -4400,6 +4400,12 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
+    from builder.search import r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
+
+    if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
+        return blade
+    if (summoned := r10_models10.rage_on_totem_summon(text, stats)) is not None:  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+        return summoned
     stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
     stats[RAGE_STREAM_KEY] = None  # (POBA3F: RAGE_STREAM_KEY's note, set below for the boss's hits and kills)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
@@ -8352,6 +8358,12 @@ def break_amount_scale(lines: list[str], stats: dict) -> tuple[float, str]:
     if gem := number(stats.get("_break_inc_gem")):  # (MECH97: the main skill's own quality stat)
         inc += gem
         parts.append(f"{gem:+g}% increased from the skill's own quality")
+    from builder.search import r10_models10  # (R10 MODEL10: 1.0's "Critical Hits Break N% increased Armour")
+
+    crit_inc, crit_how = r10_models10.crit_break_increase(lines, stats)
+    if crit_inc:
+        inc += crit_inc
+        parts.append(crit_how)
     grown = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in lines if (m := BREAK_OVERGROWN.match(t.strip())))
     if grown:
@@ -9228,6 +9240,19 @@ def minion_wither_magnitude(texts: list[str], main: str, gem_names: set[str]) ->
         "minion figure, 5% a stack)")
 
 
+def elemental_ailing(stats: dict) -> tuple[float, str]:
+    """(R10 MODEL12, for r10_models10.exposure_kept) (share of the fight the boss carries any Elemental Ailment, which
+    ones): Ignited, Shocked, Chilled (hits and ground), Frozen, Electrocuted at the boxes' own shares, taken as independent
+    (assumptions.elemental_ailment_share's reading, with the Chilled box's ground Chill)."""
+    ups = {"Ignited": ailment_uptime(stats, "Ignite"), "Shocked": shock_share(stats), "Chilled": chilled_share(stats),
+           "Frozen": models.immobilised_share(stats, "Freeze")[0],
+           "Electrocuted": models.immobilised_share(stats, "Electrocute")[0]}
+    absent = 1.0
+    for up in ups.values():
+        absent *= 1.0 - min(1.0, max(0.0, number(up)))
+    return 1.0 - absent, ", ".join(f"{k} {number(v):.0%}" for k, v in ups.items() if number(v) > 0)
+
+
 def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9244,6 +9269,11 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         if not how:
             return 0.0, ""
         up = 1 - down
+        from builder.search import r10_models10  # (R10 MODEL12: 1.0's "Exposure ... does not expire" while ailing)
+        if any(r10_models10.EXPOSURE_KEPT.match(t.strip()) for t in lines):
+            up, kept = r10_models10.exposure_kept(lines, up, *elemental_ailing(stats))
+            if kept:
+                how.insert(0, kept)
         basis = (f"{element} Exposure (-{exposure_default() * BOSS_EXPOSURE_EFFECT:g}% {element} Resistance on the "
                  f"boss: the default -{exposure_default():g}%, 50% less on a Unique boss) up {up:.0%} of the fight "
                  f"({shared(up)}): " + "; ".join(how[:3]))
@@ -16662,6 +16692,8 @@ class Conditions:
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
                                                 extraction_remnants, extraction_shares)
 
+        from builder.search import r10_models10
+
         raw = self.build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT, EXTRACTION_STAT],  # (MECHC93: Runic Extraction)
                               levelStats=["Snap"])["skills"]  # (MECHC60; MECHC69: Snap's quality)
         groups = getattr(self.build, "groups", None)  # (MECHC50: SELFLESS_REMNANTS' note; none on a stand-in build)
@@ -16679,7 +16711,9 @@ class Conditions:
                                                                extraction_shares(self.build, present))  # (A60-54)
                                            if any((s.get("supportStats") or {}).get(EXTRACTION_STAT) for s in present.values())
                                            else (0.0, "")),
-                               delays=models.remnant_delays(self.build))  # (MECHD20: Remnant Potency's delay)
+                               delays=models.remnant_delays(self.build),  # (MECHD20: Remnant Potency's delay)
+                               flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
+                                   self.build, [line["text"] for line in lines]))
 
     def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
@@ -18398,6 +18432,15 @@ class Conditions:
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
             stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+        from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
+
+        if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
+            from types import SimpleNamespace
+
+            stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
+                self.build, SimpleNamespace(name=self.main_skill), stats)
+        if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+            stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)

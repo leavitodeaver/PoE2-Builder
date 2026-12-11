@@ -1809,6 +1809,10 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         effect = max(number(stats.get("SelfShockEffect")), 0.0) / 100 if "SelfShockEffect" in stats else 1.0
         rate = land * lightning * chance * kept
         shock_immune = immune_after(texts, "Shocked")
+        unremoved_shock = up(rate, length, shock_immune)
+        shock_removal, shock_removal_how = (removals or {}).get("Shock", (0.0, ""))
+        if shock_removal > 0:  # (R10 MODEL10: 1.0's "Remove Shock on you when you use a Mana Flask", removed_length)
+            length = removed_length(length, shock_removal)
         shocked = up(rate, length, shock_immune)
         # (MECHC90 / MECHC91: AUDIT55 A55-3; MECHD13's ground_on_you; RESEARCH89 R89-8) the boss's own Shocked Ground
         # while you stand in it (Atziri's lane, only with a 'while on Shocked Ground' line that keeps you there): Shocked
@@ -1856,6 +1860,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
             "basis": (f"{name}'s {land:.2f} landed hits/s (the defence cadence) x {lightning:.0%} Lightning x "
                       f"{chance:.0%} to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance "
                       f"stats) x {kept:.0%} not avoided = {rate * 60:.1f} Shocks a minute, {length:g} s each"
+                      + (f" (each removed by {shock_removal_how}: without it Shocked {unremoved_shock:.0%})"
+                         if shock_removal > 0 else "")
                       + (f", then no Shock for {shock_immune:g} s after each (without that: Shocked "
                          f"{up(rate, length):.0%})" if shock_immune else "")
                       + (f"; and the boss's Shocked Ground under you {g_shock:.0%} of the fight ({g_shock_how}; the "

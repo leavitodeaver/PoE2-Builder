@@ -1,0 +1,340 @@
+# MODEL10 (R10; scratch/manager/r10/tree10read/MODELS.tsv): 1.0 passive tree lines PoB can't read on tree "1_0" (GGG's
+# 1.0.0 preview export, poe2-skilltree-export 73854d1), read by models in builder/search/r10_models10.py. Every line here
+# is 1.0 text: on the 0.5 tree nothing matches. Labels: "1.0 PREVIEW (GGG 73854d1)"; recheck list:
+# scratch/manager/r10/recheck/MODEL10.md. One owner per line: TREADM1 is told of each line wired here.
+
+- id: tree10-models-crit-armour-break
+  title: '"Critical Hits Break N% increased Armour" (1.0) at the main skill''s crit share (r10_models10.CRIT_BREAK)'
+  kind: pob_gap
+  model: conditions
+  match: '^Critical Hits Break \d+(?:\.\d+)?% (increased|reduced) Armour$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 4 nodes on the 1_0 tree (TREAD4 CLAIMS 439). conditions.break_amount_scale adds the line's
+    increase x the main skill's crit chance (PoB CritChance) to the Break lines' increase: the Armour each of its Breaks
+    takes. Its Freeze / Electrocute Breaks share the one scale (an OVERCOUNT there, labelled); the other groups' Breaks
+    get none (an UNDERCOUNT). No crit: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (crit_break_increase)",
+            "builder/search/conditions.py (break_amount_scale)"]
+  status: proposed
+
+- id: tree10-models-buried-blade-limit
+  title: '"+N to Buried Blade Limit" (1.0) on the Buried Blade Limit and Blade Plunge''s channel cap (r10_models10.BLADE_LIMIT_LINE)'
+  kind: pob_gap
+  model: buried
+  match: '^\+\d+ to Buried Blade Limit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): "+3 to Buried Blade Limit" (1 node), "+1 to Buried Blade Limit" (2 nodes; TREAD4 CLAIMS
+    440). Summed onto builder/preview/buried.py's BLADE_LIMIT 10 (blade_supply: the Blades alive) and plunge.LIMIT 10
+    (Blade Plunge's Blades a channel: plunge_model, plunge_combo_dps), read as one limit (poe2db Blade Plunge "Limit 10
+    active"; MEDIUM). No Buried Blade maker in the build: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (blade_limit_bonus)",
+            "builder/preview/buried.py", "builder/preview/plunge.py"]
+  status: proposed
+
+- id: tree10-models-heavy-drinker-1-0
+  title: 'Heavy Drinker (1.0): "Life Flasks applied to you grant Guard for N seconds equal to N% of the Life Recovery they apply"'
+  kind: pob_gap
+  model: guard
+  match: '^Life Flasks applied to you grant Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of the Life Recovery they apply$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 530). The 0.5 line said "per Second" (model-read-heavy-drinker-guard); 1.0
+    says "they apply": the whole recovery of a use (flasks.use_amount), at the Life flask's uses (flasks.uses_per_second),
+    into recovery.event_guard as before (r10_models10.drinker_amount; MEDIUM).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (DRINKER_GUARD_10)",
+            "builder/search/assumptions.py (Heavy Drinker's event_guard)"]
+  status: proposed
+
+- id: tree10-models-totem-slow-potency
+  title: '"N% reduced Slowing Potency of Debuffs on You while you have a Totem" (1.0) as the plain line while a totem is out'
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(?:\.\d+)?% (increased|reduced) Slowing Potency of Debuffs on You while you have a Totem$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 552). assumptions.charm_slow_texts turns it into the plain "Slowing Potency
+    of Debuffs on You" line (recovery.SLOW_POTENCY: the boss's Chill on you, Overencumbrance) when the main skill is a
+    totem (PoB TotemLife > 0: PoB's own HaveTotem reading), else 0 (a pressed totem beside a non-totem main isn't read, an
+    UNDERCOUNT). PoB parses no Slowing Potency line (ModCache 1763, as recovery.SLOW_POTENCY's note).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (totem_slow_texts)",
+            "builder/search/assumptions.py (charm_slow_texts)"]
+  status: proposed
+
+# --- Impale 1.0 (r10_models10's Impale note; MODELS.tsv "Impale 1.0") ---
+- id: tree10-models-impale-surpassing-extract
+  title: '"N% Surpassing chance to extract an additional Impale" (1.0): Impales an Extracting hit takes (bridge setImpale LedgerImpaleExtractEach)'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% Surpassing chance to extract an additional Impale$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 15% (6 nodes), 25% (2; TREAD2 CLAIMS 161, TREAD3 360, TREAD4 556). models.impale_mods sums it
+    into the raw LedgerImpaleExtraExtract BASE; bridge setImpale publishes LedgerImpaleExtractEach = 1 + sum / 100, applied
+    after the 1.0 can't-extract cap by DERIVED.impale and models.impale_parts alike. Moves DPS only where Impales wait on
+    the boss (impale_others' strongest-first sum).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (IMPALE_SURPASS)",
+            "engine/bridge.lua (setImpale, DERIVED.impale)", "builder/search/models.py (impale_parts)"]
+  status: proposed
+
+- id: tree10-models-impale-maximum
+  title: '"You can apply +N Maximum Impales on targets" (1.0): the Impale limit for the per-Impale lines (r10_models10.impale_limit)'
+  kind: pob_gap
+  model: impale
+  match: '^You can apply \+\d+ Maximum Impales on targets$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): +2 (3 nodes), +5 (1; TREAD2 CLAIMS 176, TREAD4 556). The limit (20 under 1.0, 1.0.0 line
+    563) + N, read by impale_stack_mods' Impales-on-the-boss count. The steady-state Impale DPS sum doesn't read the
+    limit (models.py's Impale note: min(inflow, Extractions)), so without a per-Impale line it moves no number.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (IMPALE_MAX, impale_limit)"]
+  status: proposed
+
+- id: tree10-models-impale-per-extracted
+  title: '"N% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to M%" (1.0)'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 348). ImpaleEffect INC = min(M, N x the build's Extractions a second x 8)
+    (impale_flow over the main skill and impale_others' sources). The other groups' fixed Impale sum reads it a round
+    behind (as the resolve's other sources).
+  sources: ["builder/search/r10_models10.py (IMPALE_PER_EXTRACTED, impale_stack_mods)"]
+  status: proposed
+
+- id: tree10-models-poison-per-impale
+  title: '"N% increased Magnitude of Poison you inflict per Impale on target" (1.0) at the Impales on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Poison you inflict per Impale on target$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 214). AilmentMagnitude INC (Poison) = N x the Impales on the boss
+    (impales_on_target: the limit while the inflow is at or above the Extractions, else inflow / Extractions; MEDIUM).
+    PoB's own ImpaleStacks multiplier would overcount (CalcPerform 3186-3190, TREAD2's note): dropped.
+  sources: ["builder/search/r10_models10.py (POISON_PER_IMPALE, impale_stack_mods)"]
+  status: proposed
+
+- id: tree10-models-curse-per-impale
+  title: '"N% increased Magnitude of Curses you inflict on targets per Impale on them up to M%" (1.0) at the Impales on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Curses you inflict on targets per Impale on them up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 486). CurseEffect INC = min(M, N x the Impales on the boss).
+  sources: ["builder/search/r10_models10.py (CURSE_PER_IMPALE, impale_stack_mods)"]
+  status: proposed
+
+# --- Mana Flask removals (r10_models10.MANA_FLASK_REMOVES) ---
+- id: tree10-models-mana-flask-removes-ignite-shock
+  title: '"Remove Ignite / Shock on you when you use a Mana Flask" (1.0) at the build''s Mana Flask uses (boss_hits removals)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^Remove (Ignite|Shock) on you when you use a Mana Flask$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): Ignite 2 nodes, Shock 1 (TREAD3 CLAIMS 323, TREAD4 542). assumptions.ignite_removals adds
+    the Mana Flask's uses a second (passive_models.flask_uses) as removal events for the boss's Ignite / Shock on you
+    (boss_hits.boss_ailments_on_you, removed_length; Shock gained the same removal input). No Mana Flask: 0.
+    MODEL11: r10_models10 reads only the Shock line; the Ignite line's reader is MECHD34 ecca9a18f
+    (boss_hits.REMOVE_IGNITE_ON_MANA_FLASK in assumptions.ignite_removals, TRAIN177): one reader, never two.
+    This entry keeps matching both so PoB's own parse of either is dropped once.
+  sources: ["builder/search/r10_models10.py (flask_removals)", "builder/search/boss_hits.py (removed_length)"]
+  status: proposed
+
+# --- Buried Blades in your Presence (r10_models10.BLADES_WHILE / BLADES_PER; MODEL11) ---
+- id: tree10-models-buried-blades-presence
+  title: '"N% increased (Lightning) Damage while a / at least 5 Buried Blades in your Presence" and "N% increased Rage effect / Shock Magnitude per Buried Blade in your Presence" (1.0) at the build''s own Blades'
+  kind: pob_gap
+  model: buried
+  match: '^\d+(?:\.\d+)?% increased (?:(?:Lightning )?Damage while (?:a|at least \d+) Buried Blades? (?:is|are)|(?:Rage effect|Magnitude of Shock you inflict) per Buried Blade) in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 10 nodes (TREAD2 CLAIMS 159 / 207 / 217, TREAD3 351, TREAD4 485). builder/preview/buried.py's
+    blade_supply (the build's Earthrend / Rain of Steel / Blade Plunge at their own use rates) within the build's Presence
+    (PoB's PresenceRadius; you taken to stand at the boss, LOW): "while a / at least N" at the share of the fight with N
+    or more (Poisson around the average alive, MEDIUM-LOW; 0 above the limit), "per Buried Blade" x the average alive.
+    Read by r10_models10.blade_presence_model from preview.skills.skill_model (the 1.0 switch). No maker: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (blade_presence_model)",
+            "builder/preview/buried.py (blade_supply)"]
+  status: proposed
+
+# --- Flask recovery shares and Mana Regeneration on Mana flask recovery (MODEL11) ---
+- id: tree10-models-cross-flask-share
+  title: '"N% of Life / Mana Recovery from Flasks also applies to Mana / Life" (1.0) through the Azmeri Brew cross-flask reader at N%'
+  kind: pob_gap
+  model: flasks
+  match: '^\d+(?:\.\d+)?% of (?:Life|Mana) Recovery from Flasks also applies to (?:Life|Mana)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): "10% of Life Recovery from Flasks also applies to Mana" (TREAD3 CLAIMS 357), "30% of Mana
+    Recovery from Flasks also applies to Life" (TREAD4 CLAIMS 493). Assumptions.cross_flask_income (MECHC79's Azmeri Brew
+    reader: the source flask's own recovery a second at its charges and dips) at N% of it, into the other pool's
+    OnEventRecovery (r10_models10.cross_flask_shares). No flask of the source pool: 0, said.
+  sources: ["builder/search/r10_models10.py (cross_flask_shares)", "builder/search/assumptions.py (cross_flask_income)"]
+  status: proposed
+
+- id: tree10-models-mana-regen-to-flask-recovery
+  title: '"Increases and Reductions to Mana Regeneration Rate also apply to amount of Mana Recovered by Flasks" (1.0) on the Mana flask''s recovery'
+  kind: pob_gap
+  model: flasks
+  match: '^(?:Increases and Reductions to Mana Regeneration Rate also )?apply to amount of Mana Recovered by Flasks$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 528): two lines in the export and PoB's tree; this entry takes the second
+    half (and the joined form). flasks.Charges.of adds the build's increased Mana Regeneration Rate (PoB's ManaRegenInc)
+    to mana_recovery_inc, which recovery_per_second and use_amount read (r10_models10.mana_regen_flask_inc). A Mana flask
+    PoB counts whole (flasks.pob_counts_whole) doesn't see it: an UNDERCOUNT there, said.
+  sources: ["builder/search/r10_models10.py (mana_regen_flask_inc)", "builder/search/flasks.py (Charges.of)"]
+  status: proposed
+
+- id: tree10-models-rage-while-buried-blade
+  title: '"Gain N Rage on Melee Hit while a Buried Blade is in your Presence" (1.0) at the share of the fight with a Blade in your Presence'
+  kind: pob_gap
+  model: conditions
+  match: '^Gain \d+ Rage on .+? while a Buried Blade is in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 3 nodes, in no CLAIMS.tsv row (a TREAD gap, told to TREADM1). conditions._rage_gain read
+    it as the plain "Gain 1 Rage on Melee Hit" (the clause taken as part of the event): an OVERCOUNT for every melee build
+    with the nodes and no Blades. Now the plain line's gain x the share of the fight with at least one of the build's
+    Buried Blades in its Presence (r10_models10.rage_while_blade / blade_presence_share, set by the resolver as
+    stats["_blade_presence"]). No Blade maker: 0.
+  sources: ["builder/search/r10_models10.py (RAGE_WHILE_BLADE)", "builder/search/conditions.py (_rage_gain)"]
+  status: proposed
+
+- id: tree10-models-mana-flask-infusion
+  title: '"N% chance to gain a random Elemental Infusion when you use a Mana Flask" (1.0) at the build''s Mana Flask uses'
+  kind: pob_gap
+  model: infusion
+  match: '^\d+(?:\.\d+)?% chance to gain a random Elemental Infusion when you use a Mana Flask$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 332): the chance x the build's Mana Flask uses a second (passive_models.
+    flask_uses), a third each element, into assumptions.infusion_supply (`flask`, a self-driven source; the additional
+    Infusion chance applies, the additional Remnant lines don't). No Mana Flask: 0. r10_models10.mana_flask_infusions.
+  sources: ["builder/search/r10_models10.py (mana_flask_infusions)", "builder/search/assumptions.py (infusion_supply)"]
+  status: proposed
+
+- id: tree10-models-impale-pinned
+  title: '"Impales inflicted on targets Pinned by you have N% increased Magnitude" (1.0) at the boss''s Pinned share'
+  kind: pob_gap
+  model: impale
+  match: '^Impales inflicted on targets Pinned by you have \d+(?:\.\d+)?% increased Magnitude$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 255): ImpaleEffect INC x the share of the fight the boss is Pinned (the
+    resolver's Pinned box, build.enemy_shares, a round behind; MEDIUM: Impales spread evenly over the fight). No Pin: 0.
+    r10_models10.impale_pinned_mods, read in assumptions.impale beside MODEL10's Impale lines.
+  sources: ["builder/search/r10_models10.py (impale_pinned_mods)", "builder/search/assumptions.py (impale)"]
+  status: proposed
+
+- id: tree10-models-rage-on-totem-summon
+  title: '"Gain N Rage when you summon a Totem" at the build''s totem placements a second'
+  kind: pob_gap
+  model: conditions
+  match: '^Gain \d+(?:\.\d+)? Rage when you summon a Totem$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 383). conditions._rage_gain read the event as unmodelled (0, an UNDERCOUNT);
+    now N x build.totem_placements (Assumptions' totem block: the totems kept up, re-placed as they expire; a round
+    behind), via stats["_totem_summons"] (r10_models10.rage_on_totem_summon / totem_summons). A totem beside a non-totem
+    main isn't read (0, said).
+  sources: ["builder/search/r10_models10.py (TOTEM_SUMMON_RAGE)", "builder/search/conditions.py (_rage_gain)"]
+  status: proposed
+
+- id: tree10-models-bleed-per-hit-recently
+  title: '"N% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to M%" (1.0) at the main skill''s hits in the past 4 s'
+  kind: pob_gap
+  model: preview
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 213): no PoB parse, no reader before (0). The main skill's hits a second at
+    its share of the fight x 4 s x N%, capped, as AilmentMagnitude INC (Bleed); other skills' hits not counted (small
+    UNDERCOUNT). r10_models10.bleed_per_hit_model from preview.skills.skill_model (the 1.0 switch).
+  sources: ["builder/search/r10_models10.py (bleed_per_hit_model)", "builder/preview/skills.py (skill_model)"]
+  status: proposed
+
+- id: tree10-models-exposure-kept-while-ailment
+  title: '"Exposure you inflict does not expire on Enemies affected by an Elemental Ailment" (1.0) at the boss''s own ailment share'
+  kind: pob_gap
+  model: conditions
+  match: '^Exposure you inflict does not expire on Enemies affected by an Elemental Ailment$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 516): no PoB parse, no reader before (0). The Exposure boxes' share E
+    becomes 1 - (1 - E) x (1 - A x E), A the boss's share carrying any Elemental Ailment (Ignite, Chill, Freeze, Shock,
+    Electrocute: KeywordPopups ElementalAilments) from conditions' own shares, independent (conditions.elemental_ailing);
+    MEDIUM, leaning under where Exposure comes from the ailment itself. r10_models10.exposure_kept, read in
+    conditions._exposure_uptime.
+  sources: ["builder/search/r10_models10.py (exposure_kept)", "builder/search/conditions.py (_exposure_uptime, elemental_ailing)"]
+  status: proposed
+
+- id: tree10-models-impale-per-necrotic
+  title: '"N% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of M%" (1.0) at the build''s Necrotic Poisons on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 484): no PoB parse, no reader before (0). ImpaleEffect INC N% x the Necrotic
+    Poisons on the boss, capped: an every-Poison-Necrotic build's (models.all_poison_necrotic: Splinter of Lorrata's 1.0
+    line) are PoB's own Poison count of the main skill (PoisonStackPotential x PoisonStacksMax); gas clouds, Plague
+    Bearer and Quatl's Molt aren't read (0, said). r10_models10.impale_necrotic_mods, read in assumptions.impale.
+  sources: ["builder/search/r10_models10.py (impale_necrotic_mods)", "builder/search/assumptions.py (impale)"]
+  status: proposed
+
+- id: tree10-models-bleed-consumed-recently
+  title: '"N% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently" (1.0) at the build''s own Bleed consumptions'
+  kind: pob_gap
+  model: preview
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 350): no PoB parse, no reader before (0). AilmentMagnitude INC (Bleed) N% x
+    (1 - exp(-R x 4 s)), R the build's Bleed consumptions a second from conditions' consume resolver (build.consume_stats,
+    a round behind: the main skill's hits when it consumes Bleeding, the side consumers' rates; each taken to find a
+    Bleed, an upper bound). No consumer: 0. r10_models10.bleed_consumed_model from preview.skills.skill_model.
+  sources: ["builder/search/r10_models10.py (bleed_consumed_model)", "builder/preview/skills.py (skill_model)"]
+  status: proposed
+
+- id: tree10-models-life-flask-poison
+  title: '"Remove Poison on you when you use a Life Flask" (1.0) on the Poison the build inflicts on itself'
+  kind: pob_gap
+  model: assumptions
+  match: '^Remove Poison on you when you use a Life Flask$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 251, Viridi's Boon's second line). No pinnacle boss Poisons you (boss_hits'
+    Poison note, MEDIUM-HIGH), so it acts on the build's own Poison on itself (items' "+N% chance to be Poisoned",
+    reflected Poisons: build.self_poison) x (1 - exp(-f L)) / (f L), f the build's Life Flask uses a second
+    (passive_models.flask_uses), L the Poison's length on you. r10_models10.life_flask_poison_scale, read in Assumptions
+    after the self-Poison sum.
+  sources: ["builder/search/r10_models10.py (life_flask_poison_scale)", "builder/search/assumptions.py (self_poison)"]
+  status: proposed
