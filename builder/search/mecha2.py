@@ -71,7 +71,21 @@ def brittle_cold_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
 # to Critical Hit Chance": no change made (both written down; the note's "previously none" disagrees with the 0.5 data).
 # No double count when PoB 1.0 adds the flat part: the bridge overrides the skill's base damage with ours.
 BATTERSHOUT_FLAT_20 = (215.0, 322.0)  # (1.0.0 line 1180, level 20)
-BATTERSHOUT_FLAT_GROWTH = 1.055  # a level (LOW, provisional: PoB's incrementalEffectiveness 0.055; RE-CHECK at 1.0)
+BATTERSHOUT_FLAT_GROWTH = 1.055  # (the old reading, kept for reference only: no longer used)
+# (RECHECK3, 11 Dec: the 1.0 export settles the other levels, DIFFERENT below 20) TriggeredBattershoutExplosionPlayer's
+# secondary_minimum / maximum_base_physical_damage 0.8 / 1.2 x PoB's effectiveness (CalcTools.lua 189-192: the set's
+# BaseEffectiveness 1, IncrementalEffectiveness / DamageIncrementalEffectiveness at each level's ActorLevel, x
+# SkillDamageBaseEffectiveness 3.885), data/snapshot-27312575: level 20 214.9-322.4 (the note's 215-322, CONFIRMED),
+# level 19 186-280, 10 46-70, 1 3.1-4.7. The 5.5%-a-level reading overcounted every level below 20 (x2.7 at 10).
+# additional_base_critical_strike_chance 500 (5%): CONFIRMED, as PoB's 0.5 data. Its 40% of the broken Armour:
+# support_battershout_physical_damage_equal_to_%_of_broken_armour 40, CONFIRMED.
+BATTERSHOUT_FLAT_BY_LEVEL_1_0 = (
+    (3.1, 4.7), (5.3, 8.0), (8.5, 12.7), (12.0, 18.1), (16.1, 24.2), (20.7, 31.1), (26.0, 39.0), (31.9, 47.9),
+    (38.7, 58.1), (46.4, 69.6), (55.1, 82.7), (65.1, 97.6), (76.4, 114.6), (89.2, 133.8), (103.9, 155.8),
+    (120.6, 180.9), (139.7, 209.5), (161.5, 242.2), (186.4, 279.6), (214.9, 322.4), (247.6, 371.4), (285.1, 427.6),
+    (328.1, 492.1), (377.5, 566.3), (434.4, 651.7), (500.0, 750.0), (575.6, 863.4), (663.0, 994.4), (763.9, 1145.9),
+    (880.9, 1321.3), (1016.4, 1524.6), (1173.7, 1760.6), (1356.6, 2034.8), (1569.4, 2354.0), (1817.4, 2726.0),
+    (2106.8, 3160.2), (2445.0, 3667.6), (2840.9, 4261.4), (3304.9, 4957.3), (3849.4, 5774.1))  # (levels 1-40)
 
 
 def battershout_flat(level: float) -> tuple[float, str]:
@@ -79,10 +93,10 @@ def battershout_flat(level: float) -> tuple[float, str]:
     if not rules10.on():
         return 0.0, ""
     level = max(1.0, min(number(level) or 20.0, 40.0))
-    scale = BATTERSHOUT_FLAT_GROWTH ** (level - 20)
-    low, high = (v * scale for v in BATTERSHOUT_FLAT_20)
-    return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {level:g}; 215-322 at 20, "
-                              f"{BATTERSHOUT_FLAT_GROWTH - 1:.1%} a level otherwise, LOW, RE-CHECK at 1.0)")
+    at = int(level)  # (a gem level is whole: the table's row)
+    low, high = BATTERSHOUT_FLAT_BY_LEVEL_1_0[at - 1]
+    return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {at}; the 1.0 export's "
+                              "TriggeredBattershoutExplosionPlayer table)")
 
 
 # Thunderstep's Thunderous Impact (1.0.0 lines 343-346; an UNDERCOUNT: Shocked Ground the tool never made): "Now grants the
@@ -120,11 +134,13 @@ THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thu
 THUNDEROUS_IMPACT_LEVEL = 20
 THUNDEROUS_IMPACT_19 = {"mult": 4.43, "Physical": (139, 208), "Lightning": (35, 659)}  # (poe2db 1.0, level 19)
 LEVEL_20_CURVE = {"mult": 4.08 / 3.79, "min": 196 / 182, "max": 294 / 273}  # (Blood Explosion, level 19 -> 20)
-THUNDEROUS_IMPACT_MULT = THUNDEROUS_IMPACT_19["mult"] * LEVEL_20_CURVE["mult"]
+# (RECHECK3, 11 Dec: the 1.0 export, TriggeredThunderousImpactPlayer, data/snapshot-27312575) level 20: BaseMultiplier
+# 38700 (487%; level 19's 34300 = 443%, poe2db's: CONFIRMED), main_hand_weapon Physical 0.4-0.6 / Lightning 0.1-1.9 x
+# PoB's effectiveness 373.2 = 149-224 Physical, 37-709 Lightning (the curve's 150-224 / 38-710 within 1; its 4.77
+# multiplier was 2% low: DIFFERENT, now the file's 4.87), SpellCritChance 900 (9%), radius 22, 8 s: CONFIRMED.
+THUNDEROUS_IMPACT_MULT = 4.87
 THUNDEROUS_IMPACT_CRIT = 9.0
-THUNDEROUS_IMPACT_DAMAGE = {kind: (round(THUNDEROUS_IMPACT_19[kind][0] * LEVEL_20_CURVE["min"]),
-                                   round(THUNDEROUS_IMPACT_19[kind][1] * LEVEL_20_CURVE["max"]))
-                            for kind in ("Physical", "Lightning")}
+THUNDEROUS_IMPACT_DAMAGE = {"Physical": (149, 224), "Lightning": (37, 709)}
 LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
 JUMPING = "Jumping"
 

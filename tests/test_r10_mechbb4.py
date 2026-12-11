@@ -28,7 +28,9 @@ def test_r101_66_roar_hits_only_through_a_freeze(rules10):
 
 
 # ---- R101-69: Earthshatter's pillars 6 / 7 / 8 / 9 at levels 7-11 / 12-15 / 16-19 / 20 (MEDIUM-LOW) ----
-@pytest.mark.parametrize("level, pillars", [(7, 6), (11, 6), (12, 7), (15, 7), (16, 8), (19, 8), (20, 9), (21, 9), (3, 6)])
+#     (RECHECK3: the 1.0 export's per-level spike_slam_max_spikes replaces R101-69's even split)
+@pytest.mark.parametrize("level, pillars", [(4, 5), (5, 6), (8, 6), (9, 7), (12, 7), (13, 8), (16, 8), (17, 9), (20, 9),
+                                            (21, 10), (29, 11), (37, 12), (3, 5)])
 def test_r101_69_earthshatter_pillars_by_level(rules10, level, pillars):
     assert models.earthshatter_1_0(6, 6.0, level)[0] == pillars
 
@@ -102,9 +104,10 @@ def test_925_galvanic_rounds_damage_by_level(rules10):
         mods, notes = models.gem_damage_1_0(skill)
         assert not mods or "925" in notes[0]["basis"]
         return 1 + mods[0]["value"] / 100 if mods else 1.0
-    assert ratio(20) == pytest.approx(190 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
+    # (RECHECK3: the 1.0 export's GalvanicRoundsPlayer reads 109% at 20, not the note's 190%: x3.0 at every level)
+    assert ratio(20) == pytest.approx(109 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
     assert ratio(1) == pytest.approx(3.0, abs=1e-4)
-    assert 3.0 < ratio(10) < 190 / 36
+    assert 3.0 <= ratio(10) <= 109 / 36
     assert ratio(20, "Pulse") == pytest.approx(0.0)  # (R101-83: 1.0's Galvanic Rounds has no pulse)
     # the 1.0 name isn't keyed (PoB 0.5's "Galvanic Shards" is 1.0's Shockburst Shards: the names swap)
     assert models.gem_damage_1_0(models.Skill("Galvanic Shards", group=2, attack=True, gem_level=20)) == ([], [])
