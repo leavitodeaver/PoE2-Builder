@@ -19460,7 +19460,8 @@ class Assumptions:
                        f"{number(flask.get('chargesMax')):g}) of {main}'s {speed:.2f}: {share:.1%} of its attacks deal "
                        "the added damage")
 
-    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None) -> tuple[float, str]:
+    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None,
+                       exact: set[str] | frozenset[str] = frozenset()) -> tuple[float, str]:
         """(uses a second, how) of the build's Detonator skills outside the main group (GEM17, models.detonated_set_model):
         each enabled group holding a gem of PoB's "Detonator" skill type (as conditions' Oil lighters). A group the press
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
@@ -19477,8 +19478,9 @@ class Assumptions:
         gems = build.ctx.gems
 
         def sets_off(x: dict) -> bool:
-            if names is not None:
-                return any(n in str(x.get("name") or "") for n in names)
+            if names is not None:  # (RECHECK3C: a name in `exact` matches the whole gem name only: "Arc", not "Arctic")
+                return any((n == str(x.get("name") or "")) if n in exact else (n in str(x.get("name") or ""))
+                           for n in names)
             return conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
                    and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
@@ -21944,7 +21946,7 @@ class Assumptions:
                 det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
                            f"1736: limit modifiers now reach it; {base_limit:g} without)")
         if main.name == models.STORMBLAST:
-            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources())
+            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources(), exact=models.BEAM_SOURCES_1_0)
             share, more, sb_how = models.stormblast_1_0(uses, det_rate, arcs, det_limit, det_seconds, main.gem_level)
             det_how = f"{det_how}; arcing shots: {arcs_how}" + (f"; {sb_how}" if sb_how else "")
         if main.name == "Earthshatter":

@@ -216,7 +216,7 @@ def test_926_arcs_add_set_offs_and_the_detonated_part_is_30_more(monkeypatch):
     share, more, how = models.stormblast_1_0(1.0, 0.02, 0.6, None, None)
     assert share == pytest.approx(0.6)
     assert more == pytest.approx(1 + 0.3 * 0.2 / 0.6)
-    assert "arcing shots 40%" in how
+    assert "arcing shots and chaining Lightning beams 40%" in how  # (RECHECK3C: the beams named)
     # no arcs: the Detonated part is all of it: x1.3
     assert models.stormblast_1_0(1.0, 0.02, 0.0, None, None)[1] == pytest.approx(1.3)
     # capped together at 1, the parts scaled
@@ -236,10 +236,43 @@ def test_926_the_explosions_base_damage_by_level():
 
 
 def test_926_galvanic_rounds_by_both_names(monkeypatch):
-    assert models.arcing_sources() == {"Galvanic Rounds", "Shockburst Rounds"}
+    beams = {"Arc", "Lightning Arrow", "Ball Lightning", "Orb of Storms"}  # (RECHECK3C: the counted beam sources)
+    assert models.arcing_sources() == {"Galvanic Rounds", "Shockburst Rounds"} | beams
     monkeypatch.setattr(models, "POB_DATA_05", False)
-    assert models.arcing_sources() == {"Galvanic Rounds"}
+    assert models.arcing_sources() == {"Galvanic Rounds"} | beams
     assert models.stormblast_explosion_ratio(20) == 1.0
+
+
+def test_926_any_chaining_lightning_beam_sets_the_bolts_off(rules10):
+    """(RECHECK3C) the 1.0 text: '[Lightning] beams and [Detonator] Skills will cause these bolts to explode'. Arc /
+    Lightning Arrow / Ball Lightning / Orb of Storms count (exact gem names: Arctic Armour is no Arc); the conditional
+    and triggered beam sources are named as not counted."""
+    from types import SimpleNamespace
+    from builder.search.assumptions import Assumptions
+
+    class FakeBuild:
+        ctx = SimpleNamespace(gems={})
+        objective = SimpleNamespace(press_scales={}, press_choices={"Arc": 0.5, "Arctic Armour": 0.25,
+                                                                    "Galvanic Rounds": 1.0})
+
+        def groups(self):
+            return [{"index": i, "gems": [{"name": n}]} for i, n in
+                    ((0, "Stormblast Bolts"), (1, "Arc"), (2, "Arctic Armour"))]
+
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": []}
+            return {"rates": [{"name": {1: "Arc", 2: "Arctic Armour"}[i], "speed": 2.0} for i in kw["indices"]]}
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = FakeBuild()
+    rate, how = a.detonator_rate(0, models.arcing_sources(), exact=models.BEAM_SOURCES_1_0)
+    assert rate == pytest.approx(0.5, abs=1e-6)  # (Arc's chosen rate; Arctic Armour not matched)
+    # without `exact`, the substring match would take Arctic Armour too (the reason for it)
+    assert a.detonator_rate(0, models.arcing_sources())[0] == pytest.approx(0.75, abs=1e-6)
+    share, more, sb_how = models.stormblast_1_0(1.0, 0.0, 0.5, None, None, 20)
+    assert share == pytest.approx(0.5 * models.ARC_BOLTS_A_HIT / models.STORMBLAST_BOLTS_A_SHOT)
+    assert "chaining Lightning beams" in sb_how and "Ember Fusillade" in sb_how and "UNDERCOUNT" in sb_how
 
 
 def test_926_det_more_scales_the_set_off_part_only():

@@ -16163,6 +16163,25 @@ LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Ar
 STORMBLAST = "Stormblast Bolts"
 ARCING_SOURCES_1_0 = {"Galvanic Rounds"}
 ARCING_SOURCES_05_DATA = {"Shockburst Rounds"}  # (its 0.5 name in PoB's data, while POB_DATA_05)
+# (RECHECK3C, 11 Dec; RECHECK4's list for RECHECK3B's item (g), an UNDERCOUNT before) The 1.0 text sets the bolts off
+# by ANY chaining Lightning beam, not Galvanic Rounds' alone: ActiveSkills stormblast_bolts "[Lightning] beams and
+# [Detonator] Skills will cause these bolts to explode"; stormblast_bolts_ammo "... or if a [Lightning] beam has chained
+# to it" (data/snapshot-27312575). Which skills make such beams: (1) the implicit stat
+# is_source_of_chaining_lightning_damage on their stat sets (RECHECK4: uses.py over GrantedEffectStatSets; re-run here,
+# scratch/recheck3c/beamnames.py); (2) the 1.0 descriptions naming "[Chain|Chaining] [Lightning] beams" / bolts (Lightning
+# Arrow, Galvanic Rounds, Orb of Storms, Ember Fusillade, Living Bolt, Buried Blade, Voltaic Beam, Conduit, Lightning
+# Rod's "any Chaining Lightning beams can Chain to it", the same mechanic). The two agree; that the stat is what the game
+# keys the set-off on is UNVERIFIED (the wording only), LOW. COUNTED, each use a hit at ARC_BOLTS_A_HIT bolts as
+# Galvanic Rounds' (LOW): the skills that make beams on every use and that PoB's data carries, matched by EXACT gem name
+# ("Arc" must not catch Arctic Armour): Arc, Lightning Arrow, Ball Lightning, Orb of Storms (a use read as one beam
+# hit: the lower reading for the orbs' repeated bolts). NOT COUNTED (a labelled UNDERCOUNT, BEAM_SOURCES_NOT_COUNTED_1_0):
+# beams only on a condition, or from a triggered / granted skill whose rate isn't read here.
+BEAM_SOURCES_1_0 = {"Arc", "Lightning Arrow", "Ball Lightning", "Orb of Storms"}
+BEAM_SOURCES_NOT_COUNTED_1_0 = (
+    "Ember Fusillade (beams only when it consumes a Lightning Infusion), Charged Slash (chaining only from Ready Stance; "
+    "not in PoB's 0.5 data), Buried Blade / Blades of the Blackguard, Voltaic Beam, Conduit, Living Lightning's Living "
+    "Bolt, Valako's Charge, the Brinerot unique's skills and the Arc skeleton mage (triggered / granted / minion: their "
+    "rates not read here)")
 ARC_BOLTS_A_HIT = 2.0
 STORMBLAST_BOLTS_A_SHOT = 3.0
 STORMBLAST_DETONATOR_MORE_1_0 = 30.0
@@ -16174,8 +16193,10 @@ STORMBLAST_EXPLOSION_1_0 = ((9, 164 / 222), (20, 347 / 470))
 
 
 def arcing_sources() -> set[str]:
-    """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above)."""
-    return ARCING_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
+    """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above): Galvanic Rounds and the
+    counted chaining Lightning beam sources (BEAM_SOURCES_1_0, matched by exact name: Assumptions.detonator_rate's
+    `exact`)."""
+    return ARCING_SOURCES_1_0 | BEAM_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
 
 
 def stormblast_explosion_ratio(level: int | None) -> float:
@@ -16199,9 +16220,11 @@ def stormblast_1_0(uses: float, detonations: float, arcs: float, limit: float | 
         return 0.0, ratio, ""
     d_part = d * total / (d + a)
     more = ratio * (1 + STORMBLAST_DETONATOR_MORE_1_0 / 100 * d_part / total)
-    return total, more, (f"1.0 (line 926): Detonators {d:.0%}, arcing shots {a:.0%} (their {arcs:.2f} hits/s x "
-                         f"{ARC_BOLTS_A_HIT:g} bolts, LOW), {total:.0%} in all; the Detonated part's 30% more and the "
-                         f"Explosion's 1.0 base x{ratio:.3f} (PoB's data 0.5's): x{more:.3f} on the Explosion")
+    return total, more, (f"1.0 (line 926): Detonators {d:.0%}, arcing shots and chaining Lightning beams {a:.0%} "
+                         f"(their {arcs:.2f} hits/s x {ARC_BOLTS_A_HIT:g} bolts, LOW), {total:.0%} in all; the "
+                         f"Detonated part's 30% more and the Explosion's 1.0 base x{ratio:.3f} (PoB's data 0.5's): "
+                         f"x{more:.3f} on the Explosion. Beam sources not counted (an UNDERCOUNT): "
+                         f"{BEAM_SOURCES_NOT_COUNTED_1_0}")
 
 
 # 1.0 (R10 MECHBB2; 1.0.0 line 1702, an UNDERCOUNT before: "Fixed a bug where echoed warcries could not explode
