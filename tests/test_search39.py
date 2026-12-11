@@ -278,10 +278,15 @@ def test_the_seed_keeps_the_codes_own_main_group_when_it_holds_the_main_skill(en
 
 
 def test_olroths_boon_is_named_under_the_weapon_set_field_only():
-    """(the manager, 24 Nov 12:53, R56-13) its point is a Weapon Set point: out of the main field's help."""
+    """(the manager, 24 Nov 12:53, R56-13) its point is a Weapon Set point: out of the main field's help.
+    (TRAIN176 re-pin: ui-r10's UI3 replaced the two number fields with two checkboxes, THE USER 10 Dec "just have two
+    checkboxes- one for olroth's boon, one for the martyr extra point": Olroth's box is a Weapon Set point and feeds
+    extra_weapon_set_points; the Martyr's box, the main tree's point, doesn't name Olroth.)"""
     from pathlib import Path
 
-    html = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "index.html").read_text(encoding="utf-8")
-    main = re.search(r'<label title="([^"]*)">Extra passive points', html).group(1)
-    weapon = re.search(r'<label title="([^"]*)">Extra weapon-set points', html).group(1)
-    assert "put it in the next field, not here" in main and "Olroth's Boon (a rare" in weapon
+    static = Path(__file__).resolve().parents[1] / "builder" / "web" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    main = re.search(r'<label class="check" title="([^"]*)"><input id="martyr_point"', html).group(1)
+    weapon = re.search(r'<label class="check" title="([^"]*)"><input id="olroth_boon"', html).group(1)
+    assert "Olroth" not in main and "main tree" in main and "Weapon Set Passive Skill Point" in weapon
+    assert 'extra_weapon_set_points: $("olroth_boon").checked' in (static / "app.js").read_text(encoding="utf-8")
