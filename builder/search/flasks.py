@@ -92,6 +92,9 @@ class Charges:
     life_recovery_inc: float = 0.0
     mana_recovery_inc: float = 0.0
     charm_limit: int = 0
+    # (R10 MODEL12: 1.0's "Mana Flasks gain N charges per Second while they have less than M charges": N, M)
+    mana_low_charges: float = 0.0
+    mana_low_below: float = 0.0
     life_flask_blocked: bool = False  # "Flasks do not recover Life" (Sanguine Tides, UniqueLifeFlaskNoRecovery1)
     # What charm triggers need from the fight (trigger_rate): the boss's hits that land per second, the damage types it
     # deals, the build's Perfect Timing skills and the main skill's uses per second when it is one
@@ -382,6 +385,11 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, mana_recovery_inc=gain.mana_recovery_inc + regen_inc)
+        low, below = r10_models10.mana_low_charges(texts if texts is not None else _texts(build))  # (R10 MODEL12)
+        if low > 0:
+            from dataclasses import replace
+
+            gain = replace(gain, mana_low_charges=low, mana_low_below=below)
         return gain
 
     @classmethod
@@ -1147,8 +1155,13 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
         if pool == "Life" and gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note) the surplus over the buff's need
             scaled = gain.spent_charges * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
             granted += max(0.0, scaled - gain.spent_need)
-    return max(0.0, generated * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1) + granted
+    rate = max(0.0, generated * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1) + granted
                + stock_charges(info, gain))
+    if pool == "Mana" and info.get("kind") != "Charm" and gain.mana_low_charges > 0:
+        from builder.search import r10_models10  # (R10 MODEL12: 1.0's Mana Flask charges while under 10)
+
+        rate = r10_models10.low_charge_rate(rate, charges_per_use(info, gain), gain.mana_low_charges, gain.mana_low_below)
+    return rate
 
 
 # Sanguine Tides (MECHC86; the manager's 2 Dec 12:29 ruling 3: an UNDERCOUNT for a Blood Mage paying Life costs): "Gain 1

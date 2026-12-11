@@ -29891,20 +29891,37 @@ CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
 
-def consumes_to_remove(ailment: str) -> int:
-    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 for Freeze and Pin under 1.0)."""
-    return CONSUMES_UNIQUE_10 if rules10.on() and ailment in CONSUMED_MANY_10 else 1
+def consumes_to_remove(ailment: str, stats: dict | None = None) -> float:
+    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 for Freeze and Pin under 1.0; with
+    `stats` (its "_texts"), the 1.0 tree's "Surpassing chance per monster Power for Freeze ... Consumable +1 time" adds its
+    average, R10 MODEL12: r10_models10.FREEZE_EXTRA_CONSUME's note)."""
+    if not (rules10.on() and ailment in CONSUMED_MANY_10):
+        return 1
+    if ailment == "Freeze" and stats is not None:
+        from builder.search import r10_models10
+
+        extra = r10_models10.freeze_extra_consumes(stats.get("_texts") or (), stats)[0]
+        if extra > 0:
+            return CONSUMES_UNIQUE_10 + extra
+    return CONSUMES_UNIQUE_10
 
 
-def _nth(n: int) -> str:
+def _nth(n: float) -> str:
+    if n != int(n):  # (R10 MODEL12: an average count, the Surpassing extra Consume)
+        return f"{n:.2f}-th"
+    n = int(n)
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def consumed_last(rate: float, d: float, k: int) -> float:
+def consumed_last(rate: float, d: float, k: float) -> float:
     """E[min(the k-th of the uses at `rate` a second, random in time, d)]: (1 / r) x sum over n < k of P(Poisson(r d) > n);
-    k = 1 gives (1 - e^(-r d)) / r."""
+    k = 1 gives (1 - e^(-r d)) / r. A fractional k (R10 MODEL12: an average count) mixes floor(k) and floor(k) + 1."""
     if rate <= 0:
         return d
+    if k != int(k):
+        low = int(k)
+        return (1 - (k - low)) * consumed_last(rate, d, low) + (k - low) * consumed_last(rate, d, low + 1)
+    k = int(k)
     x, term, below, total = rate * d, math.exp(-rate * d), 0.0, 0.0
     for n in range(k):
         below += term
@@ -29945,7 +29962,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # lower reading, consistent with buildup pausing while Frozen, the user's 11 Nov rule; KeywordPopups Consume says
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
-        many = consumes_to_remove(ailment)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
+        many = consumes_to_remove(ailment, stats)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
         if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
             many = 1
         last = min(d, many / hits)
@@ -29956,7 +29973,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits:.2f} hits/s, {bosses.of(stats).name}'s threshold); "
                        f"consumed by {stats['_consumes'][ailment]} on the "
-                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many} Consumes)")
+                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many:g} Consumes)")
                        + f" ({last:.2f} s), then immune "
                        f"{CONSUME_IMMUNE:g} s (KeywordPopups Consume): one every {period:.2f} s: {share:.0%} (buildup "
                        f"during the immunity taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every "
@@ -29966,7 +29983,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # or d, (1 - e^(-r d)) / r on average with uses random in time; the bar refills from then (buildup paused while
         # Frozen) after the 1 s immunity (buildup during it taken as LOST: MECH81, RESEARCH26 R26-30 (c), as above; an
         # OVERCOUNT before, max(1 s, the refill))
-        rate, many = side[0], consumes_to_remove(ailment)
+        rate, many = side[0], consumes_to_remove(ailment, stats)
         last = consumed_last(rate, d, many)  # (1.0 line 566: until the 3rd use on a Unique)
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
@@ -29975,7 +29992,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits_per_second(stats):.2f} hits/s, "
                        f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]})"
-                       + (f", {many} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
+                       + (f", {many:g} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
                        f"{last:.2f} s of its {d:g} s on average, then immune {CONSUME_IMMUNE:g} s (KeywordPopups Consume) "
                        f"and the bar refills after it: one every {period:.2f} s: {share:.0%} (buildup during the immunity "
                        f"taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every {kept:.2f} s, "

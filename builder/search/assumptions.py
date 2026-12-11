@@ -666,6 +666,10 @@ HIS_GRAVE_COMMAND = "His Grave Command"  # (MECH105: the Unborn Lich's; unbuilt_
 STONEFIST_RECOUP_SPLIT = re.compile(r"^(\d+(?:\.\d+)?)% of damage taken from (?:enemies|targets) with an Open Weakness Recouped as "
                                     r"Life and Energy Shield$")
 SECOND_WIND, SECOND_WIND_PCT = "Second Wind III", 1.0  # (MECHC29, G4-6: restore_%_life_on_skill_use_per_1000_ms_cooldown)
+# (MODEL12; BUILDTEST5 bt28 (b), an UNDERCOUNT up to ~x3-4) main_cap's own DPS line, so mana_cap charges the main's cost at
+# the pace main_cap holds it to (main_press_share), not PoB's at-will cost a second: the two cuts then combine to the binding
+# one, min(press share, what the pools pay), not their product
+MAIN_PRESS_TAG = "MainPressCap"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
@@ -2171,6 +2175,13 @@ def zenith_share(stats: dict) -> tuple[float, str]:
 # its maximum. From what spends the Ward (build.ward_sustain: each Ward-cost skill's (planned, paid, cost) and the total
 # WardRecoveryPerSecond, Assumptions.ward_paid / models.ward_plan).
 LOW_WARD = 0.35
+
+
+def main_press_share(mods, main: str) -> float:
+    """(MODEL12) The share of PoB's at-will uses main_cap holds the main skill to: its MAIN_PRESS_TAG DPS line installed
+    in PoB (`mods`, the Assumptions' current mods), else 1."""
+    line = next((m for m in mods or () if m.get("tag") == MAIN_PRESS_TAG and m.get("skill") == main), None)
+    return min(1.0, max(0.0, 1 + number(line["value"]) / 100)) if line is not None else 1.0
 
 
 def elemental_ailment_share(stats: dict) -> tuple[float, str]:
@@ -13482,6 +13493,11 @@ class Assumptions:
                 return number(r.get("speed")), "its speed (POE2_CULL_SIDE_USES=0)"
             if r.get("triggered"):
                 return number(r.get("speed")), "PoB's trigger rate"
+            if number(r.get("minionSpeed")) > 0:
+                # (MODEL12; SCOREDRIFT1, a small UNDERCOUNT since TRAIN 168-170: a tamed Companion's group read as 0 presses)
+                # a minion attacks on its own: its counted skill's uses a second, PoB's minion Speed (useRates minionSpeed,
+                # as event_rates / side_crits read it); one minion (a Companion; more minions of one group not counted)
+                return number(r.get("minionSpeed")), "its minion's own attacks (PoB's minion Speed)"
             each, why, _ = conditions_mod.skill_use_rate(r, choices)
             # (SEARCH71; probe POE2T16956 on bt05's delivered build: Hand of Chayula's Culling Strike II priced at the
             # asked 2 presses a second while the player-time ledger gave it 0% of the fight, +4.6%: an OVERCOUNT) its
@@ -13491,16 +13507,20 @@ class Assumptions:
             if CULL_LEDGER_USES and granted is not None and granted < each - 1e-9:
                 return granted, f"{granted:.3g} uses a second (the player-time ledger's grant of the {each:.3g} asked)"
             return each, why
+
+        def chance(r: dict) -> float:  # (MODEL12: a minion's group lands its minion's hits)
+            got = r.get("minionHitChance") if number(r.get("minionSpeed")) > 0 else r.get("hitChance")
+            return number(got) or 100.0
         culling = [r for r in rates if number(r.get("cullMultiplier")) > 1.0
                    and abs(number(r.get("cullMultiplier")) - mult) <= 1e-3 * mult]
         if not culling:
             return None
         rated = [(r, *uses(r)) for r in culling]
-        best, each, why = max(rated, key=lambda x: x[1] * (number(x[0].get("hitChance")) or 100.0))
+        best, each, why = max(rated, key=lambda x: x[1] * chance(x[0]))
         count = next((number(e.get("count")) or 1.0 for e in (build.stats or {}).get("SkillDPS") or []
                       if e.get("name") == best.get("name")), 1.0)
         return {"name": best.get("name"), "mult": number(best["cullMultiplier"]),
-                "hits": each * (number(best.get("hitChance")) or 100.0) / 100.0, "rated": conditions_mod.CULL_SIDE_USES,
+                "hits": each * chance(best) / 100.0, "rated": conditions_mod.CULL_SIDE_USES,
                 "uses_how": why,
                 "hitDps": number(best.get("hitDPS")) * count, "split": best.get("cullSplit") or {}}
 
@@ -14121,7 +14141,7 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share)
-        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main)], [{
+        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=MAIN_PRESS_TAG)], [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
             "basis": f"PoB counts it used at will ({speed:.2f}/s); {cap.how} hold it to {cap.uses:.3g} uses/s "
                      "(the time between uses included)",
@@ -21040,6 +21060,8 @@ class Assumptions:
                 if ratio:
                     self.build.main_cost_share = 1.0
             self.build.totem_upkeep = (up, 1.0, how)
+        # (MODEL12, BUILDTEST5 bt28 (b): MAIN_PRESS_TAG's note) the main's own cost a second at the pace main_cap holds
+        press = main_press_share(getattr(self, "mods", None), main.name)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
@@ -21065,7 +21087,7 @@ class Assumptions:
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
-                           + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
+                           * press + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
         # (MECHB66, COV59's cost-cap audit: an OVERCOUNT direction) Energy Shield costs (Derange's "Supported Skills cost
@@ -21076,7 +21098,7 @@ class Assumptions:
         # cost read as a loss). Ward costs are Assumptions.ward_paid's; Rage costs MECH-C's (R61-4, MECHC64).
         es_fields = ("EnergyShieldRegenRecovery", "EnergyShieldLeechRate", "EnergyShieldOnHitRate",
                      *objective.ADDED_RECOVERY["EnergyShield"])
-        es_cost = placed_share * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
+        es_cost = placed_share * press * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
             self.build.call("stats", fields=[models.ES_COST_FIELD]).get(models.ES_COST_FIELD)))  # (not in Build.stats)
         es_fed = any(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["EnergyShield"])) > 0
                      for group in (feeders or {}).values() for f in group)

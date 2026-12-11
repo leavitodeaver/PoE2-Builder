@@ -248,3 +248,40 @@ def test_life_flask_poison_removal_reads_the_real_builds_life_flask(engine):
     print("PROBE MODEL12 life flask poison", uses, scale, how, flush=True)
     assert 0 < scale <= 1.0
     assert (scale < 1.0) == (uses["Life"][0] > 0)
+
+
+def test_freeze_extra_consume_lengthens_a_consumed_freeze_on_a_real_build(engine, monkeypatch):
+    from builder import rules10
+    from builder.search import conditions, models
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    build = _build(engine, "Frostbolt")
+    build.call("setAssumptions", mods=[models.raw_mod("ColdMin", "BASE", 20000), models.raw_mod("ColdMax", "BASE", 24000)],
+               fields=[])
+    stats = build.call("stats", fields=conditions.EVIDENCE_FIELDS)
+    build.call("setAssumptions", mods=[], fields=[])
+    line = "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed"
+    base = {**stats, "_consumes": {"Freeze": "Frostbolt (test)"}}
+    plain = models.immobilised_share({**base, "_texts": []}, "Freeze")
+    more = models.immobilised_share({**base, "_texts": [line]}, "Freeze")
+    print("PROBE MODEL12 freeze consume", stats.get("FreezeBuildupAvg"), plain, "|", more, flush=True)
+    assert stats.get("FreezeBuildupAvg") and "takes 3 Consumes" in plain[1] and "takes 4 Consumes" in more[1]
+    assert more[0] >= plain[0]
+
+
+def test_mana_low_charges_reach_a_real_builds_charge_gain(engine):
+    from dataclasses import replace
+
+    from builder.search import flasks
+
+    build = _build(engine, "Boneshatter")
+    gain = flasks.Charges.of(build)
+    low = replace(gain, mana_low_charges=0.5, mana_low_below=10)
+    ten = {"kind": "Flask", "chargesUsed": 10, "chargesMax": 60}  # (a use of 10: under 10 all the way up)
+    twenty = {"kind": "Flask", "chargesUsed": 20, "chargesMax": 60}
+    plain, more = flasks.charges_per_second(ten, gain, "Mana"), flasks.charges_per_second(ten, low, "Mana")
+    stuck = flasks.charges_per_second(twenty, low, "Mana")
+    print("PROBE MODEL12 mana low charges", gain.mana_flask, gain.flask, plain, more, stuck, flush=True)
+    assert gain.mana_low_charges == 0.0 and more > plain
+    if plain == 0:  # (no other gain against a lone boss: a 20-charge use is never reached, stuck at 10)
+        assert more == pytest.approx(0.5) and stuck == 0.0
