@@ -89,7 +89,9 @@ def test_the_model_applies_the_allocation(monkeypatch):
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
     assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4)[0])
     assert any(m.get("line") == "+200 to maximum Life" for m in mods)  # (Karui, PoB parses it)
-    assert any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" and m["scale"] == pytest.approx(6) for m in mods)
+    # (R10 NEWD5) Karui's 15% of the Life Cost: added by the shared Life Cost reader from sourceLines, not here too
+    assert not any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" for m in mods)
+    assert any(n["label"].startswith("Karui Artefacts' added Physical") and n["value"] == "+6.0" for n in notes)
     assert any(m.get("line") == "Physical Damage with Hits is Lucky" for m in mods)  # (Conviction)
     build.maa_alloc = {**maa.default_allocation(), "manifold": False, "tradition": None,
                        "lessons": "Forge of the Molten One", "fan": ["Heat Mirage", "Molten Offering"]}
@@ -349,3 +351,17 @@ def test_living_bolts_keep_the_cards_limit_and_attack_speed():
     name = next(n for n, b in bases.items() if isinstance(b.get("weapon"), dict) and b["weapon"].get("AttackRateBase"))
     held = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(base=name)})
     assert maa.weapon_base_rate(held) and maa.weapon_base_rate(held) > 0
+
+
+def test_karuis_life_cost_line_reaches_the_shared_reader():
+    """(R10 NEWD5) maa_model no longer adds Karui's 15% itself: the line must reach sourceLines (after_call, an unparsed
+    line) and match the shared reader (r10_mechb3.LIFE_COST_PHYSICAL), so it is counted exactly once."""
+    from builder.search import r10_mechb3
+
+    line = "Attacks gain added Physical damage equal to 15% of their Life Cost"
+    assert (maa.TRADITION_LINES["Karui"][1] == (line, False))
+    assert r10_mechb3.life_cost_percent([line]) == pytest.approx(15.0)
+    build = SimpleNamespace(virtual_ascendancy=maa.ASCENDANCY, equipped={},
+                            maa_alloc={**maa.default_allocation(), "tradition": "Karui"})
+    out = maa.after_call(build, "sourceLines", {"lines": []})
+    assert {"source": "passive:Karui Artefacts", "text": line} in out["lines"]

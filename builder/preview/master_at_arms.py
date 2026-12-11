@@ -771,14 +771,16 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 "Bloodhound's Mark (Heavy Stun buildup), which their own models read, and Herald of Blood "
                                 f"on kills{ASTERISK}")})
     # Traditions of Combat: Karui's added Physical from the Life Cost
+    # (R10 NEWD5, an OVERCOUNT fixed) its line "Attacks gain added Physical damage equal to 15% of their Life Cost" is
+    # in the build's sourceLines (after_call on tree 0_5, PoB's own node on 1_0), where the shared reader
+    # (r10_mechb3.life_cost_physical, ledger model-r10-mechbc1-life-cost-physical, assumptions.py) already adds it to
+    # the main Attack: this model added it a second time. A row only now.
     if alloc.get("tradition") == "Karui":
         cost = models.number(stats.get("LifeCost"))
-        if cost > 0:
-            mods.append(models.line("Adds 1 to 1 Physical Damage to Attacks", 0.15 * cost, skill=main.name,
-                                    tag="MasterAtArms"))
         notes.append({"label": f"Karui Artefacts' added Physical{ASTERISK}", "value": f"+{0.15 * cost:,.1f}",
                       "confidence": "MEDIUM",
-                      "basis": f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0){ASTERISK}"})
+                      "basis": (f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0): added by the shared Life Cost "
+                                f"reader (model-r10-mechbc1-life-cost-physical), counted once{ASTERISK}")})
     # Lessons in War
     lesson = alloc.get("lessons")
     if lesson and not lessons_usable(held):
