@@ -1,14 +1,18 @@
 """ENGINE2 (10 Dec 2026): the stat -> modifier tables for unique-item mods (ModItemExclusive), plain jewel mods (ModJewel)
 and corruption implicits (ModCorrupted) reproduce PoB's recorded parse of every line, with no PoB at test time.
-ENGINE1's join / fit / proof (statmap.prove), pointed at each PoB mod file (tools/engine2/derive_mods.py); PoB's
-parse recorded once (probe POE2T19551, tests/fixtures/engine2/<src>/pob_parse.json).
+ENGINE1's join / fit / proof (statmap.prove), pointed at each PoB mod file (tools/engine2/derive_mods.py), with the
+ITEM reading (sources.item_block: Item.lua keeps the lines of a block that parse, a line with text left over adds
+nothing, an empty list is read; numbers PoB keeps as text are {"$str": x}); PoB's parse recorded once (probe
+POE2T19551, tests/fixtures/engine2/<src>/pob_parse.json).
 
-Known gaps, counted here so they can only shrink (the report's next steps):
-  * `$str` numbers (PercentStat's percent "5"): ENGINE1's fit can't read them, so those blocks are `special`
-    (the tree table handles them: sources.strnums; port it here next);
-  * partial multi-line blocks (Item.lua keeps the lines that parse; ENGINE1's cluster is all-or-nothing): such a
-    unique's parsed line reads `unparsed` here;
-  * radius-jewel lines ("Notable Passive Skills in Radius also grant ..."): A3's transforms, not joined here.
+Every PoB-handled line of the coverage report is accounted for (test_every_pob_line_is_accounted_for). What is not
+reproduced, by kind, counted here so it can only shrink:
+  * set-aside: PoB's text no game description renders from the mod's stats today (derive_mods.set_aside): 74;
+  * special: Mage's Legacy (PoB names the modifier by the roll: LegacyOf<N>) x4; the value-gated Light Radius line;
+  * unparsed though the report says PoB: "+N to Level of all 0 Skills" x2 and "(1-33)" (the mod file shows the
+    stat's raw skill / keystone index; PoB's Uniques lists name them), and the Thorns corruption upgrade (parseMod
+    leaves " equal to N% of Item  on Equipped Body Armour" over: Item.lua adds nothing, an undercount);
+  * radius-jewel lines ("... in Radius also grant ..."): A3's transforms, 180, not joined here.
 """
 
 from __future__ import annotations
@@ -24,7 +28,10 @@ from builder.engine2 import statmap as sm
 
 SOURCES = ("exclusive", "jewel", "corrupted")
 # (minimum reproduced line-ends, maximum RIGHT-template lines not reproduced) per source, measured 10 Dec
-EXPECT = {"exclusive": (8800, 25), "jewel": (694, 6), "corrupted": (244, 0)}
+EXPECT = {"exclusive": (9074, 5), "jewel": (710, 0), "corrupted": (244, 0)}
+# PoB-handled lines per class, measured 10 Dec (reproduced is a floor, the rest ceilings)
+COVERAGE = {"exclusive": {"reproduced": 4414, "set-aside": 74, "special": 5, "unparsed": 4},
+            "jewel": {"reproduced": 179}, "corrupted": {"reproduced": 122}}
 
 
 @lru_cache(maxsize=None)
@@ -32,15 +39,11 @@ def load(src: str):
     join = json.loads((sources.FIX / src / "affix_join.json").read_text(encoding="utf-8"))
     parse = json.loads((sources.FIX / src / "pob_parse.json").read_text(encoding="utf-8"))
     rows = sm.read_table(sources.TABLES / f"statmap_{src}.tsv")
-    return join, parse, rows, sm.prove(join, parse, sm.StatMap(rows))
+    return join, parse, rows, sources.prove_items(join, parse, sm.StatMap(rows))
 
 
 def classes(src: str) -> dict[tuple[str, str], str]:
-    seen: dict[tuple[str, str], set] = {}
-    for r in load(src)[3]:
-        for t in r["texts"]:
-            seen.setdefault((r["mod"], t), set()).add(r["class"])
-    return {k: ("reproduced" if v == {"reproduced"} else "/".join(sorted(v))) for k, v in seen.items()}
+    return sources.line_classes(load(src)[3])
 
 
 @pytest.mark.parametrize("src", SOURCES)
@@ -73,6 +76,36 @@ def test_right_templates(src):
     bad = {c for (m, t), c in classes(src).items() if sm.template(t) in right and c != "reproduced"}
     n = sum(1 for (m, t), c in classes(src).items() if sm.template(t) in right and c != "reproduced")
     assert bad <= {"unparsed", "special"} and n <= EXPECT[src][1]
+
+
+@pytest.mark.parametrize("src", SOURCES)
+def test_every_pob_line_is_accounted_for(src):
+    """Every line the coverage report counts on PoB has a class; nothing is `none` but the jewels' radius lines."""
+    join, _, _, proof = load(src)
+    cov = sources.coverage_classes(join, proof)
+    counts = Counter(cov.values())
+    loose = [k for k, c in cov.items() if c == "none" and not (src == "jewel" and " in Radius " in k[1])]
+    assert not loose, loose[:5]
+    assert counts["reproduced"] >= COVERAGE[src]["reproduced"]
+    for cls, n in counts.items():
+        if cls not in ("reproduced", "none"):
+            assert n <= COVERAGE[src].get(cls, 0), (cls, n)
+    assert not any(c.startswith("wrapped:") or c == "partial-dropped" or "mismatch" in c for c in cov.values())
+
+
+def test_text_numbers_and_partial_blocks():
+    """Numbers PoB keeps as text are fitted as {"$str": x} (no block special for them any more), and a block whose
+    lines PoB reads only in part keeps the lines that parse ("Rampage" kept, "Melee Hits count as Rampage Kills" dropped)."""
+    for src in ("exclusive", "jewel"):
+        rows = load(src)[2]
+        assert any("$str" in r["value"] + r["tags"] + r["fields"] for r in rows if r["how"] in ("single", "multi"))
+        assert not [r for r in rows if r["how"] == "special" and "VALUE-GATED" not in r["note"]
+                    and "shape" not in r["note"]]
+    rows = [r for r in load("exclusive")[2] if r["stats"] == "melee_hits_grant_rampage_stacks"]
+    assert rows and rows[0]["how"] == "single" and rows[0]["note"].startswith("PARTIAL")
+    cls = classes("exclusive")
+    assert cls[("SimulatedRampageUnique__1", "Rampage")] == "reproduced"
+    assert cls[("SimulatedRampageUnique__1", "Melee Hits count as Rampage Kills")] == "partial-dropped"
 
 
 @pytest.mark.parametrize("src", SOURCES)

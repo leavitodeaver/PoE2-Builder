@@ -69,6 +69,101 @@ def block_reading(groups: list[dict]) -> dict:
             "dropped": [p for g in groups if not g["supported"] for p in g["places"]]}
 
 
+def item_groups(parts: list[str], parse: dict) -> list[dict] | None:
+    """PoB's reading of an item's lines (Classes/Item.lua 1238-1252) as tree_reading's groups: a line parseMod
+    leaves unsupported (no list, or text left over: Item.lua 1240 `not modList or extra`, the tree's `read`) is tried
+    joined with the NEXT line only; the joined parse is taken when it reads (both places), else the line stands
+    alone, unsupported. A line parsed to an EMPTY list with nothing over is read (it adds no modifier; Item.lua
+    then acts on some such lines by their text: socketed-item type, modifier magnitudes, 1279-1280 / 1256).
+    ENGINE1's statmap.pob_reading, with places kept and that read test. None when a text it needs isn't recorded."""
+    out, i, n = [], 0, len(parts)
+    while i < n:
+        if parts[i] not in parse:
+            return None
+        first = parse[parts[i]]
+        if read(first) or i + 1 >= n:
+            out.append({"places": [i], "supported": read(first), "mods": first["mods"] if read(first) else []})
+            i += 1
+            continue
+        joined = parts[i] + " " + parts[i + 1]
+        if joined not in parse:
+            return None
+        if read(parse[joined]):
+            out.append({"places": [i, i + 1], "supported": True, "mods": parse[joined]["mods"]})
+            i += 2
+        else:
+            out.append({"places": [i], "supported": False, "mods": []})
+            i += 1
+    return out
+
+
+def item_block(parts: list[str], parse: dict):
+    """One item description block as PoB's item holds it: every parsed line's modifiers, in order; a line left
+    unsupported or with text over (modLine.extra) adds NOTHING (Item.lua 2761 / 2785 add a line's modList only `if
+    not modLine.extra`), and the block's other lines still count (a PARTIAL block). Numbers PoB keeps as text become
+    {"$str": x} (strnums). Returns (supported = some line parses, canonical modifiers, dropped places) or None;
+    statmap.prove's `reading`."""
+    groups = item_groups(parts, parse)
+    if groups is None:
+        return None
+    r = block_reading(groups)
+    return r["supported"], [strnums(sm.canon(m)) for m in r["mods"]], r["dropped"]
+
+
+def prove_items(join: dict, parse: dict, table: sm.StatMap) -> list[dict]:
+    """ENGINE1's proof (statmap.prove) with the item reading above: the unique / jewel / corruption tables."""
+    return sm.prove(join, parse, table, reading=item_block)
+
+
+def line_classes(proof: list[dict]) -> dict[tuple[str, str], str]:
+    """(mod, PoB line) -> its class over both roll ends: `reproduced` only when every record says so; a line PoB
+    drops from a block whose other lines are reproduced is `partial-dropped`."""
+    seen: dict[tuple[str, str], set] = {}
+    for r in proof:
+        for t in r["texts"]:
+            cl = "partial-dropped" if (t in r.get("dropped", ()) and r["class"] == "reproduced") else r["class"]
+            seen.setdefault((r["mod"], t), set()).add(cl)
+    return {k: ("reproduced" if v == {"reproduced"} else "/".join(sorted(v))) for k, v in seen.items()}
+
+
+def coverage_classes(join: dict, proof: list[dict], status: str = "pob") -> dict[tuple[str, str], str]:
+    """Every coverage-report record of one status (the PoB-handled lines by default) of a mod source -> its class:
+    the proof's class of the line; for a line PoB's mod file WRAPS over 2+ lines (the report holds them joined),
+    the classes of those lines together; `set-aside` when the line (or its parts) is one the join set aside because
+    no game description renders it from the mod's stats (derive_mods.set_aside); `none` otherwise."""
+    cls = line_classes(proof)
+    out = {}
+    for m, mod in join["mods"].items():
+        texts = [x["text"] for x in mod["lines"]]
+        aside = mod.get("nomatch", [])
+        for rec in mod["coverage"]:
+            if rec["status"] != status:
+                continue
+            line = rec["line"]
+            if (m, line) in cls:
+                out[(m, line)] = cls[(m, line)]
+                continue
+            got = None
+            for seq, kind in ((texts, "lines"), (aside, "aside")):
+                for i in range(len(seq)):
+                    for j in range(i + 2, len(seq) + 1):
+                        if " ".join(seq[i:j]) == line:
+                            got = (kind, seq[i:j])
+                            break
+                    if got:
+                        break
+                if got:
+                    break
+            if line in aside or (got and got[0] == "aside"):
+                out[(m, line)] = "set-aside"
+            elif got:
+                parts = {cls.get((m, t), "none") for t in got[1]}
+                out[(m, line)] = "reproduced" if parts == {"reproduced"} else "wrapped:" + "/".join(sorted(parts))
+            else:
+                out[(m, line)] = "none"
+    return out
+
+
 def read(rec: dict) -> bool:
     """ProcessStats' test (`if not list or extra then` combine): parseMod gave a list and nothing left over. A
     list that is empty still counts (it adds no modifier); recordings without `has_list` fall back to supported."""

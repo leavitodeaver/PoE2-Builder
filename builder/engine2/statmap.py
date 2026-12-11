@@ -361,11 +361,22 @@ def joined_texts(parts: list[str]) -> list[str]:
     return [parts[i] + " " + parts[i + 1] for i in range(len(parts) - 1)]
 
 
-def prove(join: dict, parse: dict, table: StatMap) -> list[dict]:
+def _affix_reading(rolled: list[str], full: dict):
+    """ENGINE1's block reading: (supported = every line parses, PoB's modifiers, places PoB drops) or None."""
+    parses = pob_reading(rolled, full)
+    if parses is None:
+        return None
+    return all(p["supported"] for p in parses), [canon(x) for p in parses for x in p["mods"]], []
+
+
+def prove(join: dict, parse: dict, table: StatMap, reading=None) -> list[dict]:
     """One record per ModItem line block and roll end (lo / hi): the class of the table's answer against PoB's.
     reproduced: equal; unparsed: PoB leaves the line unsupported and the table says unparsed; special: the table
     holds the block as a special case; unrecorded: PoB's reading of the line (a joined pair, Item.lua) isn't in the
-    fixture yet; mismatch: anything else (a failure)."""
+    fixture yet; mismatch: anything else (a failure). `reading(rolled lines, full)` -> (supported, canonical PoB
+    modifiers, dropped line places) or None; ENGINE1's all-or-nothing reading by default (ENGINE2's item reading,
+    which keeps the lines that parse of a partial block: builder/engine2/sources.item_block)."""
+    reading = reading or _affix_reading
     full = parse["full"]
     out = []
     for mod_id, mod in sorted(join["mods"].items()):
@@ -377,14 +388,13 @@ def prove(join: dict, parse: dict, table: StatMap) -> list[dict]:
             for end in ("lo", "hi"):
                 mm = mod["lines"][places[0]][end + "_match"][0]
                 rolled = [mod["lines"][j][end] for j in places]
-                parses = pob_reading(rolled, full)
-                if parses is None:
+                read = reading(rolled, full)
+                if read is None:
                     out.append({"mod": mod_id, "block": key, "texts": texts, "end": end, "values": mm["values"],
                                 "supported": None, "how": None, "class": "unrecorded",
-                                "templates": [template(t) for t in texts]})
+                                "templates": [template(t) for t in texts], "dropped": []})
                     continue
-                supported = all(p["supported"] for p in parses)
-                pob = [canon(x) for p in parses for x in p["mods"]]
+                supported, pob, dropped = read
                 form = table.variant_form.get((key, str(mm["variant"]))) or table.mod_form.get((key, mod_id))
                 how = table.how.get((key, form)) if form else None
                 got = table.modifiers(key, mm["values"], mod_id, mm["variant"])
@@ -398,5 +408,5 @@ def prove(join: dict, parse: dict, table: StatMap) -> list[dict]:
                     cls = "mismatch"
                 out.append({"mod": mod_id, "block": key, "texts": texts, "end": end, "values": mm["values"],
                             "supported": supported, "how": how, "class": cls,
-                            "templates": [template(t) for t in texts]})
+                            "templates": [template(t) for t in texts], "dropped": [texts[p] for p in dropped]})
     return out

@@ -4,9 +4,10 @@
  "rows": 209,
  "blocks": 199,
  "forms": {
-  "fit": 178,
-  "special": 2,
-  "unparsed": 19
+  "fit": 184,
+  "unparsed": 15,
+  "empty": 4
  },
- "conflicts": []
+ "conflicts": [],
+ "partial_blocks": []
 }

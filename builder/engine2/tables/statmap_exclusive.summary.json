@@ -1,12 +1,13 @@
 {
  "snapshot": "snapshot-26744644",
  "pob_pin": "bb52d6b368307457eb9c54bb13f1829993d390b1",
- "rows": 2923,
+ "rows": 2940,
  "blocks": 2529,
  "forms": {
-  "unparsed": 986,
-  "fit": 1607,
-  "special": 7
+  "unparsed": 919,
+  "fit": 1690,
+  "empty": 69,
+  "special": 4
  },
  "conflicts": [
   "accuracy_rating",
@@ -49,7 +50,7 @@
   "local_display_cast_level_1_summon_lesser_shrine_on_kill_%",
   "local_flask_duration_+% + local_flask_consume_flask_duration_+%_when_used",
   "local_flask_gain_endurance_charges_on_use",
-  "local_unique_jewel_alternate_tree_version + local_unique_jewel_alternate_tree_seed + local_unique_jewel_alternate_tree_keystone + local_unique_jewel_alternate_tree_internal_revision",
+  "local_implicit_stat_magnitude_+%",
   "mana_regeneration_rate_+%",
   "max_power_charges",
   "maximum_rage",
@@ -69,5 +70,16 @@
   "you_and_allies_in_presence_attack_speed_+%",
   "you_and_allies_in_presence_cast_speed_+%",
   "you_and_allies_in_presence_cooldown_speed_+%"
+ ],
+ "partial_blocks": [
+  "disable_blessing_skills_and_display_socketed_aura_gems_reserve_no_mana",
+  "gain_divinity_ms_when_reaching_maximum_divine_charges",
+  "local_unique_jewel_alternate_tree_version + local_unique_jewel_alternate_tree_seed + local_unique_jewel_alternate_tree_keystone + local_unique_jewel_alternate_tree_internal_revision",
+  "melee_hits_grant_rampage_stacks",
+  "reserve_life_instead_of_loss_from_damage_for_x_ms",
+  "spell_projectile_skills_fire_X_additional_projectiles_in_a_circle",
+  "unique_body_armour_black_doubt_drain_%_mana_to_recover_life_until_full_and_dot_bypasses_es",
+  "unique_body_armour_item_rarity_only_+%",
+  "unique_gloves_item_rarity_only_+%"
  ]
 }

@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import derive_statmap as ds  # noqa: E402
 
+from builder.engine2 import sources  # noqa: E402
 from builder.engine2 import statmap as sm  # noqa: E402
 
 DATA = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data"
@@ -110,23 +111,64 @@ def set_aside(src: str) -> None:
     print("lines set aside (no description renders them):", moved)
 
 
+PARTIAL: dict[str, set] = {}  # (filled while deriving) block -> lines PoB drops from it
+_current = [""]
+
+
+def item_reading(parts: list[str], parse: dict) -> list[dict] | None:
+    """ds.sm_reading's replacement: the block as ONE parse for ENGINE1's cluster, read as PoB's item holds it
+    (sources.item_block: the lines that parse count, a line PoB leaves unsupported adds nothing; numbers PoB keeps as
+    text as {"$str": x}). The lines a partial block drops are remembered for the row's note."""
+    read = sources.item_block(parts, parse)
+    if read is None:
+        return None
+    supported, mods, dropped = read
+    if supported and dropped:
+        PARTIAL.setdefault(_current[0], set()).update(parts[p] for p in dropped)
+    return [{"supported": supported, "mods": mods}]
+
+
 def derive(src: str) -> None:
-    """ds.derive, with its fixed output paths (statmap_affix*) sent to a scratch root and moved to statmap_<src>*."""
+    """ds.derive, with its fixed output paths (statmap_affix*) sent to a scratch root and moved to statmap_<src>*,
+    and the item reading above in place of ENGINE1's all-or-nothing one."""
     point(src)
-    real_root, real_write = ds.ROOT, sm.write_table
+    PARTIAL.clear()
+    real_root, real_write, real_reading, real_points = ds.ROOT, sm.write_table, ds.sm_reading, ds.unit_points
     tmp = Path(tempfile.mkdtemp(prefix="engine2_"))
+
+    def unit_points(mod, desc, *args, **kw):
+        _current[0] = " + ".join(desc.stats)
+        return real_points(mod, desc, *args, **kw)
+
     try:
         (tmp / "builder" / "engine2" / "tables").mkdir(parents=True)
         ds.ROOT = tmp
         sm.write_table = lambda rows, path=None: real_write(rows, TABLES / f"statmap_{src}.tsv")
+        ds.sm_reading, ds.unit_points = item_reading, unit_points
         ds.derive()
         out = tmp / "builder" / "engine2" / "tables"
-        shutil.move(str(out / "statmap_affix.summary.json"), TABLES / f"statmap_{src}.summary.json")
+        summary = json.loads((out / "statmap_affix.summary.json").read_text(encoding="utf-8"))
+        summary["partial_blocks"] = sorted(PARTIAL)
+        (TABLES / f"statmap_{src}.summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
         shutil.move(str(out / "statmap_affix_wrong.tsv"), TABLES / f"statmap_{src}_wrong.tsv")
     finally:
-        ds.ROOT, sm.write_table = real_root, real_write
+        ds.ROOT, sm.write_table, ds.sm_reading, ds.unit_points = real_root, real_write, real_reading, real_points
         shutil.rmtree(tmp, ignore_errors=True)
+    partial_notes(src)
     value_gated(src)
+
+
+def partial_notes(src: str) -> None:
+    """The tree's PARTIAL note on every fitted row of a block PoB reads only in part."""
+    path = TABLES / f"statmap_{src}.tsv"
+    rows = sm.read_table(path)
+    for row in rows:
+        if row["stats"] in PARTIAL and row["how"] in ("single", "multi"):
+            row["note"] = ("PARTIAL: PoB parses only some of this description's lines and drops the others (Item.lua "
+                           "adds a line's modifiers only without text left over): dropped " +
+                           "; ".join(sorted(PARTIAL[row["stats"]])[:3]) + ("; " + row["note"] if row["note"] else ""))
+    sm.write_table(rows, path)
+    print("partial blocks:", len(PARTIAL))
 
 
 def value_gated(src: str) -> None:
@@ -140,7 +182,7 @@ def value_gated(src: str) -> None:
     parse = json.loads((FIX / src / "pob_parse.json").read_text(encoding="utf-8"))
     bad: dict[tuple[str, str], list[str]] = {}
     table = sm.StatMap(rows)
-    for r in sm.prove(join, parse, table):
+    for r in sources.prove_items(join, parse, table):
         if r["class"] == "mismatch" and r["supported"] is False:
             form = table.mod_form.get((r["block"], r["mod"]))
             bad.setdefault((r["block"], form), []).append(" / ".join(r["texts"]) + f" ({r['end']})")
