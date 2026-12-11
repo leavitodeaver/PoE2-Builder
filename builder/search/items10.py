@@ -20,7 +20,10 @@ a web search 8 Dec for the new prefix values found none; poe2db carries 0.5's ro
 """
 from __future__ import annotations
 
+import functools
+import json
 import re
+from pathlib import Path
 
 from builder import rules10
 
@@ -541,6 +544,50 @@ def two_hand_rows_are_05(mods: list[dict]) -> bool:
     return row is None or row.get("1") == TWO_HAND_05[1]
 
 
+# (RECHECK1, 11 Dec) The REAL 1.0 rows of the families whose 1.0 values the notes only sketched, from the 1.0 export
+# (data/snapshot-27312575 tables/Mods.json, build 27312575; builder/data/mods_rows_10.json, made by
+# scratch/recheck1/gen_rows10.py, text rendered with the export's own stat_descriptions.csd):
+#  1435 two-hand added damage (LocalAdded*DamageTwoHand*: e.g. T9 Physical (34-51) to (58-86), 0.5 (37-55) to (63-94);
+#       the x0.91 cut was close but not the rows);
+#  1507 maximum Life (IncreasedLife1-13: the SHARED rows changed too, e.g. IncreasedLife9 (140-159), 0.5 (120-149));
+#  1503 martial crit (new LocalIncreasedCriticalStrikeChance1-6 (10-16) ... (57-66)% increased; the old "+% to Critical
+#       Hit Chance" rows weight 0);
+#  1532 the belt Flask-charge prefix (BeltFlaskChargeGeneration1-5, levels 1-75, (0.3-0.35) ... (0.57-0.62) a second;
+#       was not built: an UNDERCOUNT);
+#  1387 caster MORE prefixes (MoreSpellDamageOn{Weapon,TwoHandWeapon,Focus}*, MoreSpellDamageAndMana*: wand (20-23) ...
+#       (52-57)% more, staff (32-37) ... (88-99)%, focus (10-12) ... (20-21)%; every 0.5 "increased Spell / element
+#       Damage" weapon prefix weight 0, the elemental ones with no MORE twin in the export).
+# Under the 1.0 rules each row replaces the pool's row of its id (after the guesses above, so none of them stacks on a
+# real row) and a new id is added. PoB's own group names are kept (the 1.0 family in "family_1_0"). Idempotent on
+# 1.0 data. NOT done here (FOR REL: the full 1.0 pool): every other family's 1.0 rows (e.g. the caster "+N to Level of
+# all <element> Spell Skills" weapon prefixes, which 1.0 re-tiers: GlobalFireSpellGemsLevelWeaponPrefix1-4 ...).
+ROWS_10_FILE = Path(__file__).resolve().parents[1] / "data" / "mods_rows_10.json"
+
+
+@functools.lru_cache(maxsize=1)
+def export_rows_10() -> tuple[dict, ...]:
+    """The 1.0 export's rows (ROWS_10_FILE), in the pool's row format."""
+    return tuple(json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["rows"])
+
+
+def export_rows_overlay_10(mods: list[dict]) -> list[dict]:
+    """`mods` with each export_rows_10() row replacing the row of its id, new ids appended (only on a pool that has
+    any of the families: the item pool; other pools untouched)."""
+    rows = {r["id"]: {k: v for k, v in r.items() if k != "family10"} for r in export_rows_10()}
+    if not any(m.get("id") in rows for m in mods):
+        return mods
+    seen = set()
+    out = []
+    for m in mods:
+        mid = m.get("id")
+        if mid in rows:
+            seen.add(mid)
+            out.append(dict(rows[mid]))
+        else:
+            out.append(m)
+    return out + [dict(r) for i, r in rows.items() if i not in seen]
+
+
 def mods_10(mods: list[dict]) -> list[dict]:
     """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
     global _TWO_HAND_CUT
@@ -548,8 +595,12 @@ def mods_10(mods: list[dict]) -> list[dict]:
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
-    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
-            for row in caster_level_10(mod)]
+    out = [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
+           for row in caster_level_10(mod)]
+    overlaid = export_rows_overlay_10(out)
+    if overlaid is not out:
+        _TWO_HAND_CUT = False  # (RECHECK1: the two-hand rows are the export's now: the Aldur conversion must not cut again)
+    return overlaid
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest

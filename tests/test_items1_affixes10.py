@@ -50,7 +50,9 @@ def test_10_rows(pools, monkeypatch):
     assert item["IncreasedCastSpeedTwoHand7"]["1"] == "(43-48)% increased Cast Speed"
     assert item["DamageWithBows6"]["1"] == "(41-45)% increased Damage with Bow Skills"
     assert item["IncreasedLife13"]["1"] == "+(225-250) to maximum Life"
-    assert item["IncreasedLife12"]["1"] == "+(222-232) to maximum Life" and item["IncreasedLife11"]["1"] == "+(175-189) to maximum Life"
+    # (RECHECK1: the 1.0 export's rows replace the guesses: the shared rows changed too)
+    assert item["IncreasedLife12"]["1"] == "+(200-224) to maximum Life" and item["IncreasedLife11"]["1"] == "+(180-199) to maximum Life"
+    assert item["IncreasedLife9"]["1"] == "+(140-159) to maximum Life"
     crit = dict(zip(item["CriticalMultiplier5"]["weightKey"], item["CriticalMultiplier5"]["weightVal"]))
     assert crit["gloves"] == 0
     fire9 = dict(zip(item["AddedFireDamage9"]["weightKey"], item["AddedFireDamage9"]["weightVal"]))
@@ -104,9 +106,13 @@ def test_crit_lines(pools, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     mods, _ = pools
     item = _by_id(items10.mods_10(mods["Item"]))
-    assert item["LocalCriticalStrikeChance6"]["1"] == "(57-66)% increased Critical Hit Chance"
-    assert item["LocalCriticalStrikeChance5"]["1"] == "(50-58)% increased Critical Hit Chance"  # (3.81-4.4) x 66/5
-    assert item["LocalCriticalStrikeChance1"]["1"] == "(13-20)% increased Critical Hit Chance"
+    # (RECHECK1: the 1.0 export: new LocalIncreasedCriticalStrikeChance1-6 rows, the old "+%" rows weight 0)
+    assert item["LocalIncreasedCriticalStrikeChance6"]["1"] == "(57-66)% increased Critical Hit Chance"
+    assert item["LocalIncreasedCriticalStrikeChance5"]["1"] == "(47-56)% increased Critical Hit Chance"
+    assert item["LocalIncreasedCriticalStrikeChance1"]["1"] == "(10-16)% increased Critical Hit Chance"
+    assert dict(zip(item["LocalIncreasedCriticalStrikeChance1"]["weightKey"],
+                    item["LocalIncreasedCriticalStrikeChance1"]["weightVal"]))["weapon"] == 1
+    assert not any(any(item[f"LocalCriticalStrikeChance{n}"]["weightVal"]) for n in range(1, 7))
     assert item["CriticalStrikeChance6"]["1"] == "(35-40)% increased Critical Hit Chance"
     assert item["AttackCriticalStrikeChance6"]["1"] == "(35-38)% increased Critical Hit Chance for Attacks"
     for n in range(1, 6):

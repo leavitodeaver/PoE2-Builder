@@ -1,0 +1,7386 @@
+{
+"_source": "data/snapshot-27312575 tables/Mods.json (build 27312575), RECHECK1 11 Dec 2026, scratch/recheck1/gen_rows10.py",
+"families": {
+"1435 two-hand added damage": "^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\\d+_*$",
+"1507 maximum Life": "^IncreasedLife\\d+_*$",
+"1503 martial crit (new local increased)": "^LocalIncreasedCriticalStrikeChance\\d+_*$",
+"1503 martial crit (old +% rows, weight 0 in 1.0)": "^LocalCriticalStrikeChance\\d+_*$",
+"1532 belt flask charges": "^BeltFlaskChargeGeneration\\d+_*$",
+"1387 caster more (new)": "^MoreSpellDamage(AndMana)?On(TwoHandWeapon|Weapon|Focus)\\d+_*$",
+"1387 caster increased (old, weight 0 in 1.0)": "^(SpellDamage(AndMana)?On(TwoHand)?Weapon|(Fire|Cold|Lightning|Chaos|Physical)DamagePrefixOn(TwoHand)?Weapon)\\d+_*$"
+},
+"rows": [
+{
+"id": "IncreasedLife1",
+"affix": "Hale",
+"group": "IncreasedLife",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(10-19) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(10-19) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife2",
+"affix": "Healthy",
+"group": "IncreasedLife",
+"level": 6,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(20-29) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(20-29) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife3",
+"affix": "Sanguine",
+"group": "IncreasedLife",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(30-39) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(30-39) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife4",
+"affix": "Stalwart",
+"group": "IncreasedLife",
+"level": 24,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(40-59) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(40-59) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife5",
+"affix": "Stout",
+"group": "IncreasedLife",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(60-69) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(60-79) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife6",
+"affix": "Robust",
+"group": "IncreasedLife",
+"level": 38,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(70-84) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(80-99) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife7",
+"affix": "Rotund",
+"group": "IncreasedLife",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(85-99) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(100-119) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife8",
+"affix": "Virile",
+"group": "IncreasedLife",
+"level": 54,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"ring",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(100-119) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(120-139) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife9",
+"affix": "Athlete's",
+"group": "IncreasedLife",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"gloves",
+"boots",
+"belt",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(120-149) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(140-159) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife10",
+"affix": "Fecund",
+"group": "IncreasedLife",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"shield",
+"helmet",
+"belt",
+"default"
+],
+"weightVal": [
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(150-174) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(160-179) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife11",
+"affix": "Vigorous",
+"group": "IncreasedLife",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"shield",
+"body_armour",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(175-189) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(180-199) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife12",
+"affix": "Rapturous",
+"group": "IncreasedLife",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(190-199) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(200-224) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "IncreasedLife13",
+"affix": "Prime",
+"group": "IncreasedLife",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"body_armour",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"resource",
+"life"
+],
+"statOrder": [
+887
+],
+"tradeHashes": {
+"3299347043": [
+"+(200-214) to maximum Life"
+]
+},
+"family10": "1507 maximum Life",
+"1": "+(225-250) to maximum Life",
+"family_1_0": "IncreasedLife"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand1",
+"affix": "Glinting",
+"group": "LocalPhysicalDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (2-3) to (5-7) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (2-3) to (5-7) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand2",
+"affix": "Burnished",
+"group": "LocalPhysicalDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (5-8) to (10-15) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (5-8) to (9-14) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand3",
+"affix": "Polished",
+"group": "LocalPhysicalDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (8-12) to (15-22) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (7-11) to (14-21) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand4",
+"affix": "Honed",
+"group": "LocalPhysicalDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (11-17) to (20-30) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (10-16) to (18-28) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand5",
+"affix": "Gleaming",
+"group": "LocalPhysicalDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (14-21) to (25-37) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (13-20) to (23-34) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand6",
+"affix": "Annealed",
+"group": "LocalPhysicalDamage",
+"level": 54,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (19-29) to (33-49) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (17-27) to (30-45) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand7",
+"affix": "Razor-sharp",
+"group": "LocalPhysicalDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (23-35) to (39-59) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (21-32) to (36-54) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand8",
+"affix": "Tempered",
+"group": "LocalPhysicalDamage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (29-44) to (50-75) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (27-41) to (46-69) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedPhysicalDamageTwoHand9",
+"affix": "Flaring",
+"group": "LocalPhysicalDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"bow",
+"two_hand_weapon",
+"default"
+],
+"weightVal": [
+0,
+1,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical",
+"attack"
+],
+"statOrder": [
+831
+],
+"tradeHashes": {
+"1940865751": [
+"Adds (37-55) to (63-94) Physical Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (34-51) to (58-86) Physical Damage",
+"family_1_0": "PhysicalDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand1",
+"affix": "Heated",
+"group": "LocalFireDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (2-4) to (5-7) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (2-4) to (5-7) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand2",
+"affix": "Smouldering",
+"group": "LocalFireDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (6-9) to (10-16) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (5-9) to (9-15) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand3",
+"affix": "Smoking",
+"group": "LocalFireDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (11-17) to (19-28) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (10-16) to (17-26) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand4",
+"affix": "Burning",
+"group": "LocalFireDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (19-27) to (30-42) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (17-25) to (27-39) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand5",
+"affix": "Flaming",
+"group": "LocalFireDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (30-37) to (45-56) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (27-34) to (41-52) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand6",
+"affix": "Scorching",
+"group": "LocalFireDamage",
+"level": 54,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (39-53) to (59-80) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (36-49) to (54-74) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand7",
+"affix": "Incinerating",
+"group": "LocalFireDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (56-70) to (84-107) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (51-64) to (77-98) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand8_",
+"affix": "Blasting",
+"group": "LocalFireDamage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (73-97) to (112-149) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (67-89) to (102-137) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand9",
+"affix": "Cremating",
+"group": "LocalFireDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (102-130) to (155-198) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (93-119) to (142-182) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedFireDamageTwoHand10",
+"affix": "Carbonising",
+"group": "LocalFireDamage",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire",
+"attack"
+],
+"statOrder": [
+832
+],
+"tradeHashes": {
+"709508406": [
+"Adds (135-156) to (205-236) Fire Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (123-143) to (187-216) Fire Damage",
+"family_1_0": "FireDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand1",
+"affix": "Frosted",
+"group": "LocalColdDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (2-3) to (4-6) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (2-3) to (4-6) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand2",
+"affix": "Chilled",
+"group": "LocalColdDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (5-8) to (9-14) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (5-8) to (8-13) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand3",
+"affix": "Icy",
+"group": "LocalColdDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (10-14) to (15-23) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (9-13) to (14-22) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand4",
+"affix": "Frigid",
+"group": "LocalColdDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (16-23) to (25-35) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (15-22) to (23-32) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand5",
+"affix": "Freezing",
+"group": "LocalColdDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (25-30) to (38-46) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (23-28) to (35-43) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand6",
+"affix": "Frozen",
+"group": "LocalColdDamage",
+"level": 54,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (32-43) to (49-66) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (29-40) to (45-61) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand7",
+"affix": "Glaciated",
+"group": "LocalColdDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (46-57) to (70-88) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (42-53) to (64-81) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand8",
+"affix": "Polar",
+"group": "LocalColdDamage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (60-80) to (92-121) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (55-74) to (84-111) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand9",
+"affix": "Entombing",
+"group": "LocalColdDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (84-107) to (126-161) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (77-98) to (115-148) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedColdDamageTwoHand10",
+"affix": "Crystalising",
+"group": "LocalColdDamage",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold",
+"attack"
+],
+"statOrder": [
+833
+],
+"tradeHashes": {
+"1037193709": [
+"Adds (112-124) to (168-189) Cold Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (102-114) to (154-173) Cold Damage",
+"family_1_0": "ColdDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand1_",
+"affix": "Humming",
+"group": "LocalLightningDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds 1 to (7-10) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds 1 to (6-10) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand2",
+"affix": "Buzzing",
+"group": "LocalLightningDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-2) to (19-27) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-2) to (17-25) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand3",
+"affix": "Snapping",
+"group": "LocalLightningDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-3) to (31-43) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-3) to (28-40) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand4",
+"affix": "Crackling",
+"group": "LocalLightningDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-4) to (53-76) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-4) to (48-70) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand5",
+"affix": "Sparking",
+"group": "LocalLightningDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-4) to (80-88) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-4) to (73-81) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand6",
+"affix": "Arcing",
+"group": "LocalLightningDamage",
+"level": 54,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-6) to (93-122) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-6) to (85-112) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand7",
+"affix": "Shocking",
+"group": "LocalLightningDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-8) to (128-162) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-8) to (117-149) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand8",
+"affix": "Discharging",
+"group": "LocalLightningDamage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-13) to (168-231) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-12) to (154-212) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand9",
+"affix": "Electrocuting",
+"group": "LocalLightningDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-16) to (239-300) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-15) to (219-275) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "LocalAddedLightningDamageTwoHand10",
+"affix": "Vapourising",
+"group": "LocalLightningDamage",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"one_hand_weapon",
+"crossbow",
+"sword",
+"axe",
+"mace",
+"warstaff",
+"talisman",
+"trap",
+"default"
+],
+"weightVal": [
+0,
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning",
+"attack"
+],
+"statOrder": [
+834
+],
+"tradeHashes": {
+"3336890334": [
+"Adds (1-19) to (310-358) Lightning Damage"
+]
+},
+"family10": "1435 two-hand added damage",
+"1": "Adds (1-18) to (283-328) Lightning Damage",
+"family_1_0": "LightningDamage"
+},
+{
+"id": "SpellDamageOnWeapon1",
+"affix": "Apprentice's",
+"group": "WeaponSpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(25-34)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon2",
+"affix": "Adept's",
+"group": "WeaponSpellDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(35-44)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon3",
+"affix": "Scholar's",
+"group": "WeaponSpellDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(45-54)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon4",
+"affix": "Professor's",
+"group": "WeaponSpellDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(55-64)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon5",
+"affix": "Occultist's",
+"group": "WeaponSpellDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(65-74)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon6",
+"affix": "Incanter's",
+"group": "WeaponSpellDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(75-89)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon7",
+"affix": "Glyphic",
+"group": "WeaponSpellDamage",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(90-104)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnWeapon8_",
+"affix": "Runic",
+"group": "WeaponSpellDamage",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(105-119)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon1",
+"affix": "Apprentice's",
+"group": "WeaponSpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(50-68)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon2",
+"affix": "Adept's",
+"group": "WeaponSpellDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(69-88)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon3",
+"affix": "Scholar's",
+"group": "WeaponSpellDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(89-108)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon4",
+"affix": "Professor's",
+"group": "WeaponSpellDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(109-128)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon5",
+"affix": "Occultist's",
+"group": "WeaponSpellDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(129-148)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon6",
+"affix": "Incanter's",
+"group": "WeaponSpellDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(149-188)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon7",
+"affix": "Glyphic",
+"group": "WeaponSpellDamage",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(189-208)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageOnTwoHandWeapon8",
+"affix": "Runic",
+"group": "WeaponSpellDamage",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(209-238)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "SpellDamageAndManaOnWeapon1",
+"affix": "Caster's",
+"group": "WeaponSpellDamageAndMana",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(17-20) to maximum Mana"
+],
+"2974417149": [
+"(15-19)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(15-19)% increased Spell Damage",
+"2": "+(17-20) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon2",
+"affix": "Conjuror's",
+"group": "WeaponSpellDamageAndMana",
+"level": 11,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(21-24) to maximum Mana"
+],
+"2974417149": [
+"(20-24)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(20-24)% increased Spell Damage",
+"2": "+(21-24) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon3",
+"affix": "Wizard's",
+"group": "WeaponSpellDamageAndMana",
+"level": 23,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(25-28) to maximum Mana"
+],
+"2974417149": [
+"(25-29)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-29)% increased Spell Damage",
+"2": "+(25-28) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon4",
+"affix": "Warlock's",
+"group": "WeaponSpellDamageAndMana",
+"level": 38,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(29-33) to maximum Mana"
+],
+"2974417149": [
+"(30-34)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(30-34)% increased Spell Damage",
+"2": "+(29-33) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon5",
+"affix": "Mage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(34-37) to maximum Mana"
+],
+"2974417149": [
+"(35-39)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-39)% increased Spell Damage",
+"2": "+(34-37) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon6",
+"affix": "Archmage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(38-41) to maximum Mana"
+],
+"2974417149": [
+"(40-44)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(40-44)% increased Spell Damage",
+"2": "+(38-41) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnWeapon7",
+"affix": "Lich's",
+"group": "WeaponSpellDamageAndMana",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(42-45) to maximum Mana"
+],
+"2974417149": [
+"(45-49)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-49)% increased Spell Damage",
+"2": "+(42-45) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon1",
+"affix": "Caster's",
+"group": "WeaponSpellDamageAndMana",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(34-40) to maximum Mana"
+],
+"2974417149": [
+"(30-38)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(30-38)% increased Spell Damage",
+"2": "+(34-40) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon2",
+"affix": "Conjuror's",
+"group": "WeaponSpellDamageAndMana",
+"level": 11,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(41-48) to maximum Mana"
+],
+"2974417149": [
+"(39-48)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(39-48)% increased Spell Damage",
+"2": "+(41-48) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon3",
+"affix": "Wizard's",
+"group": "WeaponSpellDamageAndMana",
+"level": 23,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(49-56) to maximum Mana"
+],
+"2974417149": [
+"(49-58)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(49-58)% increased Spell Damage",
+"2": "+(49-56) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon4",
+"affix": "Warlock's",
+"group": "WeaponSpellDamageAndMana",
+"level": 38,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(57-66) to maximum Mana"
+],
+"2974417149": [
+"(59-68)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(59-68)% increased Spell Damage",
+"2": "+(57-66) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon5",
+"affix": "Mage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 48,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(67-74) to maximum Mana"
+],
+"2974417149": [
+"(69-78)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-78)% increased Spell Damage",
+"2": "+(67-74) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon6",
+"affix": "Archmage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 63,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(75-82) to maximum Mana"
+],
+"2974417149": [
+"(79-88)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(79-88)% increased Spell Damage",
+"2": "+(75-82) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "SpellDamageAndManaOnTwoHandWeapon7",
+"affix": "Lich's",
+"group": "WeaponSpellDamageAndMana",
+"level": 79,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [
+871,
+892
+],
+"tradeHashes": {
+"1050105434": [
+"+(83-90) to maximum Mana"
+],
+"2974417149": [
+"(89-98)% increased Spell Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-98)% increased Spell Damage",
+"2": "+(83-90) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "FireDamagePrefixOnWeapon1",
+"affix": "Searing",
+"group": "FireDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(25-34)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon2",
+"affix": "Sizzling",
+"group": "FireDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(35-44)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon3",
+"affix": "Blistering",
+"group": "FireDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(45-54)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon4",
+"affix": "Cauterising",
+"group": "FireDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(55-64)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon5_",
+"affix": "Smouldering",
+"group": "FireDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(65-74)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon6",
+"affix": "Magmatic",
+"group": "FireDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(75-89)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon7_",
+"affix": "Volcanic",
+"group": "FireDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(90-104)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnWeapon8_",
+"affix": "Pyromancer's",
+"group": "FireDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(105-119)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon1",
+"affix": "Searing",
+"group": "FireDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(50-68)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon2___",
+"affix": "Sizzling",
+"group": "FireDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(69-88)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon3",
+"affix": "Blistering",
+"group": "FireDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(89-108)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon4",
+"affix": "Cauterising",
+"group": "FireDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(109-128)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon5",
+"affix": "Smouldering",
+"group": "FireDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(129-148)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon6",
+"affix": "Magmatic",
+"group": "FireDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(149-188)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon7",
+"affix": "Volcanic",
+"group": "FireDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(189-208)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "FireDamagePrefixOnTwoHandWeapon8_",
+"affix": "Pyromancer's",
+"group": "FireDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_fire_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(209-238)% increased Fire Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Fire Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon1",
+"affix": "Bitter",
+"group": "ColdDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(25-34)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon2",
+"affix": "Biting",
+"group": "ColdDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(35-44)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon3_",
+"affix": "Alpine",
+"group": "ColdDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(45-54)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon4",
+"affix": "Snowy",
+"group": "ColdDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(55-64)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon5_",
+"affix": "Hailing",
+"group": "ColdDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(65-74)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon6",
+"affix": "Arctic",
+"group": "ColdDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(75-89)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon7",
+"affix": "Crystalline",
+"group": "ColdDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(90-104)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnWeapon8",
+"affix": "Cryomancer's",
+"group": "ColdDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(105-119)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon1",
+"affix": "Bitter",
+"group": "ColdDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(50-68)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon2",
+"affix": "Biting",
+"group": "ColdDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(69-88)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon3",
+"affix": "Alpine",
+"group": "ColdDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(89-108)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon4_",
+"affix": "Snowy",
+"group": "ColdDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(109-128)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon5_",
+"affix": "Hailing",
+"group": "ColdDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(129-148)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon6",
+"affix": "Arctic",
+"group": "ColdDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(149-188)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon7",
+"affix": "Crystalline",
+"group": "ColdDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(189-208)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ColdDamagePrefixOnTwoHandWeapon8",
+"affix": "Cryomancer's",
+"group": "ColdDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_cold_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(209-238)% increased Cold Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Cold Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon1_",
+"affix": "Charged",
+"group": "LightningDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(25-34)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon2",
+"affix": "Hissing",
+"group": "LightningDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(35-44)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon3",
+"affix": "Bolting",
+"group": "LightningDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(45-54)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon4",
+"affix": "Coursing",
+"group": "LightningDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(55-64)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon5",
+"affix": "Striking",
+"group": "LightningDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(65-74)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon6",
+"affix": "Smiting",
+"group": "LightningDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(75-89)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon7",
+"affix": "Ionising",
+"group": "LightningDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(90-104)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnWeapon8",
+"affix": "Electromancer's",
+"group": "LightningDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(105-119)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon1",
+"affix": "Charged",
+"group": "LightningDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(50-68)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon2",
+"affix": "Hissing",
+"group": "LightningDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(69-88)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon3",
+"affix": "Bolting",
+"group": "LightningDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(89-108)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon4",
+"affix": "Coursing",
+"group": "LightningDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(109-128)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon5",
+"affix": "Striking",
+"group": "LightningDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(129-148)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon6",
+"affix": "Smiting",
+"group": "LightningDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(149-188)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon7",
+"affix": "Ionising",
+"group": "LightningDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(189-208)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "LightningDamagePrefixOnTwoHandWeapon8",
+"affix": "Electromancer's",
+"group": "LightningDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_lightning_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(209-238)% increased Lightning Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Lightning Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon1",
+"affix": "Impure",
+"group": "ChaosDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(25-34)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon2",
+"affix": "Tainted",
+"group": "ChaosDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(35-44)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon3",
+"affix": "Clouded",
+"group": "ChaosDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(45-54)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon4",
+"affix": "Darkened",
+"group": "ChaosDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(55-64)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon5",
+"affix": "Malignant",
+"group": "ChaosDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(65-74)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon6",
+"affix": "Vile",
+"group": "ChaosDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(75-89)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon7",
+"affix": "Twisted",
+"group": "ChaosDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(90-104)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnWeapon8",
+"affix": "Malevolent",
+"group": "ChaosDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(105-119)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon1",
+"affix": "Impure",
+"group": "ChaosDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(50-68)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon2",
+"affix": "Tainted",
+"group": "ChaosDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(69-88)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon3",
+"affix": "Clouded",
+"group": "ChaosDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(89-108)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon4",
+"affix": "Darkened",
+"group": "ChaosDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(109-128)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon5",
+"affix": "Malignant",
+"group": "ChaosDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(129-148)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon6",
+"affix": "Vile",
+"group": "ChaosDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(149-188)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon7",
+"affix": "Twisted",
+"group": "ChaosDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(189-208)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "ChaosDamagePrefixOnTwoHandWeapon8",
+"affix": "Malevolent",
+"group": "ChaosDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_chaos_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(209-238)% increased Chaos Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Chaos Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon1",
+"affix": "Punishing",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(25-34)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(25-34)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon2",
+"affix": "Unforgiving",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(35-44)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(35-44)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon3",
+"affix": "Vengeful",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(45-54)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(45-54)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon4",
+"affix": "Sadistic",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(55-64)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(55-64)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon5",
+"affix": "Pitiless",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(65-74)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(65-74)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon6",
+"affix": "Agonising",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(75-89)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(75-89)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon7",
+"affix": "Oppressor's",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(90-104)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(90-104)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnWeapon8",
+"affix": "Torturer's",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"wand",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(105-119)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(105-119)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon1",
+"affix": "Punishing",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(50-68)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(50-68)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon2",
+"affix": "Unforgiving",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(69-88)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(69-88)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon3",
+"affix": "Vengeful",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(89-108)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(89-108)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon4",
+"affix": "Sadistic",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(109-128)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(109-128)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon5",
+"affix": "Pitiless",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(129-148)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(129-148)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon6",
+"affix": "Agonising",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(149-188)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(149-188)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon7",
+"affix": "Oppressor's",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(189-208)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(189-208)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "PhysicalDamagePrefixOnTwoHandWeapon8",
+"affix": "Torturer's",
+"group": "PhysicalSpellDamageWeaponPrefix",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"no_physical_spell_mods",
+"staff",
+"default"
+],
+"weightVal": [
+0,
+0,
+0
+],
+"modTags": [
+"physical_damage",
+"damage",
+"physical"
+],
+"statOrder": [
+878
+],
+"tradeHashes": {
+"2768835289": [
+"(209-238)% increased Spell Physical Damage"
+]
+},
+"family10": "1387 caster increased (old, weight 0 in 1.0)",
+"1": "(209-238)% increased Spell Physical Damage",
+"family_1_0": "WeaponDamageTypePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon1",
+"affix": "Apprentice's",
+"group": "WeaponSpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(20-23)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon2",
+"affix": "Adept's",
+"group": "WeaponSpellDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(24-26)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon3",
+"affix": "Scholar's",
+"group": "WeaponSpellDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(27-31)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon4",
+"affix": "Professor's",
+"group": "WeaponSpellDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(32-36)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon5",
+"affix": "Occultist's",
+"group": "WeaponSpellDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(37-41)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon6",
+"affix": "Incanter's",
+"group": "WeaponSpellDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(42-46)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon7",
+"affix": "Glyphic",
+"group": "WeaponSpellDamage",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(47-51)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnWeapon8",
+"affix": "Runic",
+"group": "WeaponSpellDamage",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(52-57)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon1",
+"affix": "Apprentice's",
+"group": "WeaponSpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(32-37)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon2",
+"affix": "Adept's",
+"group": "WeaponSpellDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(38-43)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon3",
+"affix": "Scholar's",
+"group": "WeaponSpellDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(44-50)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon4",
+"affix": "Professor's",
+"group": "WeaponSpellDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(51-57)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon5",
+"affix": "Occultist's",
+"group": "WeaponSpellDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(58-66)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon6",
+"affix": "Incanter's",
+"group": "WeaponSpellDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(67-76)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon7",
+"affix": "Glyphic",
+"group": "WeaponSpellDamage",
+"level": 70,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(77-87)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnTwoHandWeapon8",
+"affix": "Runic",
+"group": "WeaponSpellDamage",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(88-99)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon1",
+"affix": "Caster's",
+"group": "WeaponSpellDamageAndMana",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(9-10)% more Spell Damage",
+"2": "+(17-20) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon2",
+"affix": "Conjuror's",
+"group": "WeaponSpellDamageAndMana",
+"level": 11,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(11-12)% more Spell Damage",
+"2": "+(21-24) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon3",
+"affix": "Wizard's",
+"group": "WeaponSpellDamageAndMana",
+"level": 23,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(13-15)% more Spell Damage",
+"2": "+(25-28) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon4",
+"affix": "Warlock's",
+"group": "WeaponSpellDamageAndMana",
+"level": 38,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(16-18)% more Spell Damage",
+"2": "+(29-33) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon5",
+"affix": "Mage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(19-21)% more Spell Damage",
+"2": "+(34-37) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon6",
+"affix": "Archmage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(22-24)% more Spell Damage",
+"2": "+(38-41) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnWeapon7",
+"affix": "Lich's",
+"group": "WeaponSpellDamageAndMana",
+"level": 80,
+"type": "Prefix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(25-28)% more Spell Damage",
+"2": "+(42-45) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon1",
+"affix": "Caster's",
+"group": "WeaponSpellDamageAndMana",
+"level": 2,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(11-14)% more Spell Damage",
+"2": "+(34-40) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon2",
+"affix": "Conjuror's",
+"group": "WeaponSpellDamageAndMana",
+"level": 11,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(15-18)% more Spell Damage",
+"2": "+(41-48) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon3",
+"affix": "Wizard's",
+"group": "WeaponSpellDamageAndMana",
+"level": 23,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(19-21)% more Spell Damage",
+"2": "+(49-56) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon4",
+"affix": "Warlock's",
+"group": "WeaponSpellDamageAndMana",
+"level": 38,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(22-25)% more Spell Damage",
+"2": "+(57-66) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon5",
+"affix": "Mage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 48,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(26-30)% more Spell Damage",
+"2": "+(67-74) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon6",
+"affix": "Archmage's",
+"group": "WeaponSpellDamageAndMana",
+"level": 63,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(31-34)% more Spell Damage",
+"2": "+(75-82) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageAndManaOnTwoHandWeapon7",
+"affix": "Lich's",
+"group": "WeaponSpellDamageAndMana",
+"level": 79,
+"type": "Prefix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"resource",
+"mana",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(35-40)% more Spell Damage",
+"2": "+(83-90) to maximum Mana",
+"family_1_0": "SpellDamageAndMana"
+},
+{
+"id": "MoreSpellDamageOnFocus1",
+"affix": "Apprentice's",
+"group": "WeaponSpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(10-12)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnFocus2",
+"affix": "Adept's",
+"group": "WeaponSpellDamage",
+"level": 12,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(13-15)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnFocus3",
+"affix": "Scholar's",
+"group": "WeaponSpellDamage",
+"level": 25,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(16-17)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnFocus4",
+"affix": "Professor's",
+"group": "WeaponSpellDamage",
+"level": 40,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(18-19)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "MoreSpellDamageOnFocus5",
+"affix": "Occultist's",
+"group": "WeaponSpellDamage",
+"level": 55,
+"type": "Prefix",
+"weightKey": [
+"focus",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1387 caster more (new)",
+"1": "(20-21)% more Spell Damage",
+"family_1_0": "WeaponCasterDamagePrefix"
+},
+{
+"id": "LocalCriticalStrikeChance1",
+"affix": "of Menace",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 1,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(1.01-1.5)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(1.01-1.5)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalCriticalStrikeChance2",
+"affix": "of Havoc",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 20,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(1.51-2.1)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(1.51-2.1)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalCriticalStrikeChance3",
+"affix": "of Disaster",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 30,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(2.11-2.7)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(2.11-2.7)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalCriticalStrikeChance4",
+"affix": "of Calamity",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 44,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(3.11-3.8)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(3.11-3.8)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalCriticalStrikeChance5",
+"affix": "of Ruin",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 59,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(3.81-4.4)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(3.81-4.4)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalCriticalStrikeChance6",
+"affix": "of Unmaking",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 73,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+0,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [
+944
+],
+"tradeHashes": {
+"518292764": [
+"+(4.41-5)% to Critical Hit Chance"
+]
+},
+"family10": "1503 martial crit (old +% rows, weight 0 in 1.0)",
+"1": "+(4.41-5)% to Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance1",
+"affix": "of Menace",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 1,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(10-16)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance2",
+"affix": "of Havoc",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 20,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(17-26)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance3",
+"affix": "of Disaster",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 30,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(27-36)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance4",
+"affix": "of Calamity",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 44,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(37-46)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance5",
+"affix": "of Ruin",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 59,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(47-56)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "LocalIncreasedCriticalStrikeChance6",
+"affix": "of Unmaking",
+"group": "LocalBaseCriticalStrikeChance",
+"level": 73,
+"type": "Suffix",
+"weightKey": [
+"weapon",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"attack",
+"critical"
+],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1503 martial crit (new local increased)",
+"1": "(57-66)% increased Critical Hit Chance",
+"family_1_0": "CriticalStrikeChanceIncrease"
+},
+{
+"id": "BeltFlaskChargeGeneration1",
+"affix": "Lush",
+"group": "FlaskChargeGeneration",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"belt",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1532 belt flask charges",
+"1": "Flasks gain (0.3-0.35) charges per Second",
+"family_1_0": "FlaskChargeGeneration"
+},
+{
+"id": "BeltFlaskChargeGeneration2",
+"affix": "Flourishing",
+"group": "FlaskChargeGeneration",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"belt",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1532 belt flask charges",
+"1": "Flasks gain (0.37-0.42) charges per Second",
+"family_1_0": "FlaskChargeGeneration"
+},
+{
+"id": "BeltFlaskChargeGeneration3",
+"affix": "Fecund",
+"group": "FlaskChargeGeneration",
+"level": 32,
+"type": "Prefix",
+"weightKey": [
+"belt",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1532 belt flask charges",
+"1": "Flasks gain (0.43-0.48) charges per Second",
+"family_1_0": "FlaskChargeGeneration"
+},
+{
+"id": "BeltFlaskChargeGeneration4",
+"affix": "Verdant",
+"group": "FlaskChargeGeneration",
+"level": 55,
+"type": "Prefix",
+"weightKey": [
+"belt",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1532 belt flask charges",
+"1": "Flasks gain (0.5-0.55) charges per Second",
+"family_1_0": "FlaskChargeGeneration"
+},
+{
+"id": "BeltFlaskChargeGeneration5",
+"affix": "Sylvan",
+"group": "FlaskChargeGeneration",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"belt",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [],
+"statOrder": [],
+"tradeHashes": {},
+"family10": "1532 belt flask charges",
+"1": "Flasks gain (0.57-0.62) charges per Second",
+"family_1_0": "FlaskChargeGeneration"
+}
+]
+}
