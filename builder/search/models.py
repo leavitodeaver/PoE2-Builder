@@ -26422,7 +26422,8 @@ GRANTS_SKILL = re.compile(r"^Grants Skill: (.+)$", re.I)
 # (R10 MECHBC1, 1.0.0 line 781) "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to
 # "Ruzhan's Gambit"": a 1.0 grant line names the Command by its new name; the model keeps the 0.5 name (its key in
 # DJINN_COMMANDS, the press tables and inner.py), so both read as one.
-COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap"}
+# (TREAD1) GGG's 1.0.0 preview tree (GGG 73854d1) spells node 25653 "Kelari's Judgement" (0.5: "Kelari's Judgment").
+COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap", "Kelari's Judgement": "Kelari's Judgment"}
 
 
 def djinn_commands_available(djinns: set[str], texts: list[str]) -> list[DjinnCommand]:
