@@ -46930,6 +46930,34 @@ GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 77
 GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 109 / 36)), "Pulse": ((20, 0.0),)}
 GEM_DAMAGE_LINE_1_0["Shockburst Rounds"] = 925
 
+# RECHECK3B (11 Dec; RECHECK3's MECHBB3 970 / MECHBB4-5 917 verdicts: the linear stand-ins missed between the notes'
+# levels, ~2% over mid-range for Essence Drain, x1.175 vs the export's 1.128 at 13 for the Cloud, and above 20 they held
+# 20's ratio: x1.27 where the export reads x1.93 at 40). THE 1.0 EXPORT's ratio at every gem level 1-40
+# (data/snapshot-27312575 vs data/game-26650308): Essence Drain's DoT (EssenceDrainDotPlayer, the floats unchanged, its
+# effectiveness through PoB's formula, CalcTools 189-192: the notes' 3 / 20 / 30 to the digit; 1.0 also adds
+# base_decay_to_inflict_per_minute 0.5, a Decay part not modelled: a GAP, named in RECHECK3B's report), Gas Grenade's
+# Cloud / Explosion (ToxicGrenadeCloudPlayer / ToxicGrenadeCloudExplosionPlayer BaseMultiplier, the notes' 5 / 20 to the
+# %). gem_damage_level_ratio reads them as before (linear between whole levels).
+GEM_DAMAGE_LEVELS_1_0["Essence Drain"]["Damage over Time"] = (
+    (1, 0.8471), (2, 0.8512), (3, 0.8568), (4, 0.8628), (5, 0.8692), (6, 0.8761), (7, 0.8835), (8, 0.8913), (9, 0.8995),
+    (10, 0.9083), (11, 0.9175), (12, 0.9273), (13, 0.9376), (14, 0.9484), (15, 0.9597), (16, 0.9717), (17, 0.9842), (18,
+    0.9973), (19, 1.0111), (20, 1.0255), (21, 1.0406), (22, 1.0564), (23, 1.0729), (24, 1.0901), (25, 1.1081), (26,
+    1.1269), (27, 1.1465), (28, 1.1671), (29, 1.1885), (30, 1.2108), (31, 1.2341), (32, 1.2584), (33, 1.2838), (34,
+    1.3102), (35, 1.3378), (36, 1.3666), (37, 1.3967), (38, 1.4280), (39, 1.4607), (40, 1.4949))
+GEM_DAMAGE_LEVELS_1_0["Gas Grenade"]["Poison Cloud"] = (
+    (1, 1.0667), (2, 1.0667), (3, 1.0601), (4, 1.0650), (5, 1.0642), (6, 1.0678), (7, 1.0706), (8, 1.0769), (9, 1.0828),
+    (10, 1.0942), (11, 1.1037), (12, 1.1143), (13, 1.1283), (14, 1.1454), (15, 1.1616), (16, 1.1790), (17, 1.1992), (18,
+    1.2216), (19, 1.2465), (20, 1.2729), (21, 1.2985), (22, 1.3249), (23, 1.3538), (24, 1.3818), (25, 1.4106), (26,
+    1.4420), (27, 1.4724), (28, 1.5032), (29, 1.5347), (30, 1.5671), (31, 1.5997), (32, 1.6344), (33, 1.6681), (34,
+    1.7029), (35, 1.7392), (36, 1.7753), (37, 1.8135), (38, 1.8516), (39, 1.8905), (40, 1.9304))
+GEM_DAMAGE_LEVELS_1_0["Gas Grenade"]["Explosion"] = (
+    (1, 1.2000), (2, 1.2061), (3, 1.1967), (4, 1.2000), (5, 1.1972), (6, 1.1992), (7, 1.1961), (8, 1.1978), (9, 1.1966),
+    (10, 1.2013), (11, 1.2012), (12, 1.2000), (13, 1.1979), (14, 1.2005), (15, 1.2014), (16, 1.2009), (17, 1.1992), (18,
+    1.2008), (19, 1.2007), (20, 1.2010), (21, 1.2000), (22, 1.1997), (23, 1.1997), (24, 1.2000), (25, 1.1991), (26,
+    1.2006), (27, 1.2008), (28, 1.1998), (29, 1.1997), (30, 1.2002), (31, 1.2001), (32, 1.2005), (33, 1.2004), (34,
+    1.1998), (35, 1.1999), (36, 1.1999), (37, 1.2004), (38, 1.2001), (39, 1.2000), (40, 1.2000))
+GEM_DAMAGE_ENDS_ONLY_1_0.discard("Gas Grenade")  # (every level read now)
+
 
 def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
     """The ratio at `level` from (level, ratio) points: linear between, the nearest outside (20 when unread)."""

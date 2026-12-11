@@ -332,8 +332,9 @@ def test_1046_repulsion_under_0_5(rules05):
 
 
 # ---- 1.0.0 line 970: Essence Drain's DoT by gem level ----
-@pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 16.5 / 19.3), (1, 16.5 / 19.3),
-                                          (25, (454.8 / 443.5 + 2368.1 / 1955.8) / 2)])
+# (RECHECK3B: the 1.0 export's ratio at every level; 20 / 30 as the notes, 3 within 0.2% of their rounded 16.5 / 19.3)
+@pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 0.8568), (1, 0.8471),
+                                          (25, 1.1081), (40, 1.4949)])
 def test_970_essence_drain_dot(rules10, level, ratio):
     mods, notes = models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Damage over Time",
                                               gem_level=level))
