@@ -27,3 +27,26 @@ def test_poison_on_you_lasts_4_seconds_under_1_0(monkeypatch):
     assert boss_hits.poison_seconds() == 4.0 and length() == pytest.approx(4.0)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert boss_hits.poison_seconds() == 2.0 and length() == pytest.approx(2.0)
+
+
+def test_movement_speed_penalty_lines_have_one_owner():
+    """(RECHECK2, the manager 10:32: an overcount risk) the plain "N% increased / reduced / more / less Movement Speed
+    Penalty from using Skills while moving" lines belong to POBAFIX5's model entry alone; no-effect-movement-speed keeps
+    the conditional wordings and the other movement-only lines."""
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    entries = {e["id"]: e for f in ("models-pobafix5.yaml", "pob-gaps-no-effect.yaml")
+               for e in yaml.safe_load((root / f).read_text(encoding="utf8"))}
+    model = re.compile(entries["model-pobafix5-action-move-penalty-lines"]["match"])
+    none = re.compile(entries["no-effect-movement-speed"]["match"])
+    for line in ("5% increased Movement Speed Penalty from using Skills while moving",
+                 "(10-15)% reduced Movement Speed Penalty from using Skills while moving",
+                 "40% less Movement Speed Penalty from using Skills while moving"):
+        assert model.search(line) and not none.search(line), line
+    for line in ("5% reduced Movement Speed Penalty from using Fire Skills while moving", "10% increased Movement Speed",
+                 "20% reduced Movement Speed Penalty from using Skills while moving while Actively Blocking"):
+        assert none.search(line) and not model.search(line), line
