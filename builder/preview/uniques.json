@@ -148,10 +148,36 @@
     "(COV75, the manager's 8 Dec 22:27 decision on A67-19) adopted from NEWS1's 9fb70bf28 into COV75's file (A67-15: builder/preview/uniques.json is COV75's); NEWS1 removes its copy on r10-news"
    ],
    "confidence": "LOW"
+  },
+  {
+   "name": "Benevolence",
+   "base": "Commander Sword",
+   "type": "One Hand Sword",
+   "key": "Benevolence, Commander Sword",
+   "raw": "Benevolence\nCommander Sword\nLevelReq: 54\nImplicits: 1\nRallies for (10-12)% of Weapon Damage\nGrants Skill: Level (1-20) Tear Through Reality\n+(10-15)% to Critical Hit Chance\nAdds (73-157) to (271-367) Chaos damage\n(200-300)% increased Magnitude of Ignite inflicted with this weapon\nChaos Incarnate\n",
+   "assumptions": [
+    "the lines and their roll ranges are the 1.0 game files' (build 27312575: Mods rows UniqueGrantsTearThroughReality1, UniqueKeeperOfTheFlame1 and the unique's local rows; checked line by line against the friend's card in scratch/manager/research/uniques-1-0-GAME.md 114-130), not one card's rolls",
+    "'Rallies for (10-12)% of Weapon Damage' is the Commander Sword's BASE implicit (SwordImplictRallyAura1 / 2; data/pob-data-1_0 Bases/sword.lua 134), so it is the item's implicit here",
+    "the base's weapon numbers are PoB 0.5's Commander Sword (36-60 Physical, 1.5 attacks a second); 1.0's is 40-54 at 1.45 (pob-data-1_0 Bases/sword.lua 136; the card: 40-54, 1.45): x1.06 on the base's Physical part, all of it converted to Chaos, until the 1.0 base data is live (RE-CHECK at the overlay)",
+    "THE USER's rule (8 Dec): an item-granted skill level rolls up to 20: 'Level (1-20)'"
+   ],
+   "not_modelled": [
+    "Tear Through Reality (a granted 1.0 skill with no data in the tool yet: it grants nothing, an UNDERCOUNT)"
+   ],
+   "modelled": [
+    "Chaos Incarnate: the ledger entry uniq10-chaos-incarnate (ledger/entries/uniq10-1-0-uniques.yaml): attacks' Physical / Lightning / Cold / Fire converted to Chaos, Chaos from attacks ignites, attack Ignites deal Chaos (against Chaos resistance)",
+    "Rallies: the ledger entry uniq10-rally (allies in your Presence, i.e. minions: added attack damage of N% of the main-hand weapon's damage; the wielder gains nothing)",
+    "the (200-300)% Ignite magnitude with this weapon: PoB's own parse ('magnitude of ignite' + 'inflicted with this weapon', ModParser 797 / 1724)"
+   ],
+   "sources": [
+    "game build 27312575 (data/game-27312575): KeywordPopups 593 KeystoneChaosIncarnate, 1096 RallyAura; Mods 5166 UniqueKeeperOfTheFlame1 (keystone_chaos_incarnate), 1829 / 1830 SwordImplictRallyAura1 / 2",
+    "scratch/manager/research/uniques-1-0-GAME.md (Benevolence, card-checked: Commander Sword, Requires Level 54, 44 Str, 62 Dex)",
+    "R10 UNIQ10 (11 Dec 2026): taken off left_out_for_now now that 1.0's keystone text is known"
+   ],
+   "confidence": "HIGH (the game files' lines and ranges); MEDIUM for the Rally reading (the ledger entry's note)"
   }
  ],
  "left_out_for_now": {
-  "Benevolence": "its 'Keystone: Chaos Incarnate' has no published text (PoB knows no such keystone; checked: PoB ModCache.lua, poe2db's page shows only the name): a keystone's drawback unknown could make it an OVERCOUNT, so it waits for the keystone's text (UNVERIFIED either way)",
   "the other 10 new / 12 changed uniques": "not read yet (RESEARCH53 R53-1 E / F list them)"
  }
 }

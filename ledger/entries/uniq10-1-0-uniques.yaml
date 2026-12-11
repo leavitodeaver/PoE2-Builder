@@ -3,6 +3,67 @@
 # no Imperial Sword; PoB 0.5's uniques have no "Chaos Incarnate" or "Rallies" line; ModParser has no pattern for either),
 # so a 0.5 build never carries them and the 0.5 rules are unchanged.
 
+- id: uniq10-chaos-incarnate
+  title: 'Chaos Incarnate (1.0 keystone on Benevolence): attacks convert to Chaos, Chaos ignites, attack Ignites deal Chaos'
+  kind: pob_gap
+  match: '^Chaos Incarnate$'
+  replace:
+    - "Convert 100% of Physical Damage of Attack Skills to Chaos Damage"
+    - "Convert 100% of Lightning Damage of Attack Skills to Chaos Damage"
+    - "Convert 100% of Cold Damage of Attack Skills to Chaos Damage"
+    - "Convert 100% of Fire Damage of Attack Skills to Chaos Damage"
+    - "LedgerSkillType:Attack Your Chaos Damage can Ignite"
+    - "LedgerSkillType:Attack Ignite you inflict deals Chaos Damage instead of Fire Damage"
+  confidence: datamined
+  notes: >-
+    The 1.0 keyword (game build 27312575, KeywordPopups 593 KeystoneChaosIncarnate): "100% of Attack Damage Converted to
+    Chaos / Chaos Damage from Attacks Contributes to Flammability and Ignite Magnitudes / Ignite Inflicted with Attacks
+    deals Chaos Damage instead of Fire Damage". Carried by Mods 5166 UniqueKeeperOfTheFlame1 (stat keystone_chaos_incarnate,
+    with a visual-only play_makoto_chaos_slash_effects_on_strikes); its stat description renders the plain line "Chaos
+    Incarnate" (PoB 1.0 export stat_descriptions.lua 247285). No passive node carries it (checked: PassiveSkills ids and
+    names matching chaos.?incarnate / KeeperOfTheFlame: none), so PoB can't read it as a tree keystone and nothing counts
+    it twice. On 1.0's unique list only Benevolence has UniqueKeeperOfTheFlame1 (checked: Mods rows with the stat: 5166
+    only; scratch/manager/research/uniques-1-0-GAME.md).
+    PoB 0.5 reads the three parts as: (1) ModParser 3761 "convert N% of X damage of attack skills to Y damage" (X Damage
+    ConvertTo Chaos BASE 100, ModFlag.Attack) for each of Physical / Lightning / Cold / Fire: every type an attack deals
+    ends as Chaos (PoB's chain Physical > Lightning > Cold > Fire > Chaos; a skill's own conversion is taken first, as the
+    keyword Conversion says, "inherent to Skills occurs first", and its output is then converted too). (2) ModParser 3944
+    ChaosCanIgnite on SkillType Attack (the bridge's tagged ledger lines): CalcOffence 5012 lets Chaos add to the attack's
+    Flammability (ignite chance) and its Ignite's source damage. (3) ModParser 3998 IgniteToChaos on SkillType Attack:
+    CalcOffence 5363-5372 takes the Ignite against the boss's Chaos resistance and Chaos / over-time damage taken instead of
+    Fire. Spells are untouched (both flags carry the Attack type; the conversion lines ModFlag.Attack).
+    What scales the Chaos Ignite (KeywordPopups 24 Ignite, 1.0 text): its magnitude is 20% a second of the Chaos the hit
+    dealt, "using the final damage dealt by the Hit" (so every modifier of the attack hit's Chaos damage scales it:
+    increased / more Chaos, Attack, Melee, Sword, weapon damage, crits) and "not further affected by any modifiers to the
+    damage you deal"; then Ignite magnitude / effect / duration modifiers (Benevolence's own (200-300)% with this weapon
+    among them); the boss side: its Chaos resistance, Chaos and over-time damage taken (Withered); Penetration and other
+    hit-only modifiers don't apply. Fire damage modifiers, Fire exposure and Fire penetration stop mattering (no Fire is
+    left). UNVERIFIED: whether "Damage over Time" / "Chaos Damage over Time" multipliers the 1.0 tree may carry apply to
+    the Chaos Ignite (the keyword says magnitude isn't further affected by damage modifiers; PoB applies none).
+  sources: ["game 27312575 KeywordPopups 593, Mods 5166, Stats keystone_chaos_incarnate",
+            "data/pob-data-1_0/game-27312575/Data/ModItemExclusive.lua 2898",
+            "PoB ModParser.lua 3761, 3944, 3998; CalcOffence.lua 5012, 5363"]
+  status: proposed
+
+- id: uniq10-ignite-magnitude-this-weapon
+  title: '"N% increased Magnitude of Ignite inflicted with this weapon" (Benevolence): on its attacks'' Ignites'
+  kind: pob_gap
+  match: '^(\d+)% increased Magnitude of Ignite inflicted with this weapon$'
+  replace: ["LedgerSkillType:Attack {1}% increased Magnitude of Ignite"]
+  confidence: theory
+  notes: >-
+    PoB parses the line (ModParser 797 "magnitude of ignite" + 1724 "inflicted with this weapon": AilmentMagnitude INC N,
+    KeywordFlag.Ignite, ModFlag.Weapon, Condition {Hand}Attack) but never applies it: an Ignite's calculation (CalcOffence
+    5206-5214, its cfg) carries neither ModFlag.Weapon nor the hand's attack condition. Probe POE2T21151: a mace attack
+    with Chaos Incarnate's lines, IgniteDPS 0.2292 with and without "250% increased Magnitude of Ignite inflicted with this
+    weapon" (an UNDERCOUNT of up to x4 on Benevolence's Ignite). A line in PoB's ModCache (an older unique's) isn't a gap
+    row, so this applies only where the audit finds the line ignored (Benevolence: coverage.preview_unique_gaps).
+    Stand-in: the magnitude on Attack Ignites (SkillType Attack). LABELLED: a second weapon's attacks in the off hand
+    (dual wielding) get it too, an OVERCOUNT there (PoB's off-hand Ignite has its own cfg, but no tag the bridge can add
+    tells the two hands apart: UNVERIFIED how often such a build exists; with Chaos Incarnate's sword in the main hand).
+  sources: ["probe POE2T21151 (scratch/uniq10/probe2.py)", "PoB ModParser.lua 797, 1724; CalcOffence.lua 5206-5214"]
+  status: proposed
+
 - id: uniq10-rally
   title: '"Rallies for N% of Weapon Damage" (1.0, Commander / Imperial Sword implicit): allies in your Presence gain it'
   kind: pob_gap
