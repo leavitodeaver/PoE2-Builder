@@ -65,3 +65,74 @@
   sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (totem_slow_texts)",
             "builder/search/assumptions.py (charm_slow_texts)"]
   status: proposed
+
+# --- Impale 1.0 (r10_models10's Impale note; MODELS.tsv "Impale 1.0") ---
+- id: tree10-models-impale-surpassing-extract
+  title: '"N% Surpassing chance to extract an additional Impale" (1.0): Impales an Extracting hit takes (bridge setImpale LedgerImpaleExtractEach)'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% Surpassing chance to extract an additional Impale$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 15% (6 nodes), 25% (2; TREAD2 CLAIMS 161, TREAD3 360, TREAD4 556). models.impale_mods sums it
+    into the raw LedgerImpaleExtraExtract BASE; bridge setImpale publishes LedgerImpaleExtractEach = 1 + sum / 100, applied
+    after the 1.0 can't-extract cap by DERIVED.impale and models.impale_parts alike. Moves DPS only where Impales wait on
+    the boss (impale_others' strongest-first sum).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (IMPALE_SURPASS)",
+            "engine/bridge.lua (setImpale, DERIVED.impale)", "builder/search/models.py (impale_parts)"]
+  status: proposed
+
+- id: tree10-models-impale-maximum
+  title: '"You can apply +N Maximum Impales on targets" (1.0): the Impale limit for the per-Impale lines (r10_models10.impale_limit)'
+  kind: pob_gap
+  model: impale
+  match: '^You can apply \+\d+ Maximum Impales on targets$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): +2 (3 nodes), +5 (1; TREAD2 CLAIMS 176, TREAD4 556). The limit (20 under 1.0, 1.0.0 line
+    563) + N, read by impale_stack_mods' Impales-on-the-boss count. The steady-state Impale DPS sum doesn't read the
+    limit (models.py's Impale note: min(inflow, Extractions)), so without a per-Impale line it moves no number.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (IMPALE_MAX, impale_limit)"]
+  status: proposed
+
+- id: tree10-models-impale-per-extracted
+  title: '"N% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to M%" (1.0)'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 348). ImpaleEffect INC = min(M, N x the build's Extractions a second x 8)
+    (impale_flow over the main skill and impale_others' sources). The other groups' fixed Impale sum reads it a round
+    behind (as the resolve's other sources).
+  sources: ["builder/search/r10_models10.py (IMPALE_PER_EXTRACTED, impale_stack_mods)"]
+  status: proposed
+
+- id: tree10-models-poison-per-impale
+  title: '"N% increased Magnitude of Poison you inflict per Impale on target" (1.0) at the Impales on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Poison you inflict per Impale on target$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 214). AilmentMagnitude INC (Poison) = N x the Impales on the boss
+    (impales_on_target: the limit while the inflow is at or above the Extractions, else inflow / Extractions; MEDIUM).
+    PoB's own ImpaleStacks multiplier would overcount (CalcPerform 3186-3190, TREAD2's note): dropped.
+  sources: ["builder/search/r10_models10.py (POISON_PER_IMPALE, impale_stack_mods)"]
+  status: proposed
+
+- id: tree10-models-curse-per-impale
+  title: '"N% increased Magnitude of Curses you inflict on targets per Impale on them up to M%" (1.0) at the Impales on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Curses you inflict on targets per Impale on them up to \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 486). CurseEffect INC = min(M, N x the Impales on the boss).
+  sources: ["builder/search/r10_models10.py (CURSE_PER_IMPALE, impale_stack_mods)"]
+  status: proposed

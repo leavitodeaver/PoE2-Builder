@@ -55,3 +55,20 @@ def test_totem_slowing_potency_on_a_real_totem_main_and_not_on_a_plain_main(engi
     scale, why = conditions.break_amount_scale(["Critical Hits Break 25% increased Armour"], stats)
     print("PROBE MODEL10 crit break", crit, scale, why, flush=True)
     assert crit > 0 and scale == pytest.approx(1 + 0.25 * min(crit, 100) / 100)
+
+
+def test_the_bridge_publishes_impales_an_extracting_hit_takes(engine):
+    from builder.search import models, r10_models10
+
+    build = _build(engine, "Boneshatter")
+    fields = ["LedgerImpaleExtract", "LedgerImpaleExtractEach"]
+    before = build.call("stats", fields=fields)
+    mods = r10_models10.impale_extra_mods(["15% Surpassing chance to extract an additional Impale",
+                                           "25% Surpassing chance to extract an additional Impale"])
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=fields)
+    print("PROBE MODEL10 impale", before, after, flush=True)
+    assert float(before["LedgerImpaleExtractEach"]) == pytest.approx(1.0)
+    assert float(after["LedgerImpaleExtractEach"]) == pytest.approx(1.4)
+    assert models.impale_parts({**after, "AverageHit": 1, "TotalDPS": 1})["extract"] == pytest.approx(
+        1.4 * float(after["LedgerImpaleExtract"]))

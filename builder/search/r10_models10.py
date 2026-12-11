@@ -130,3 +130,113 @@ def have_totem_share(build: Any) -> tuple[float, str]:
         return 1.0, "the main skill is a totem (kept placed: PoB's 'while you have a Totem')"
     return 0.0, ("the main skill isn't a totem: 'while you have a Totem' 0 (a totem pressed beside it isn't read, an "
                  "UNDERCOUNT)")
+
+
+# --- Impale 1.0 --------------------------------------------------------------------------------------------------------
+# (CLAIMS 161, 176, 214, 348, 360, 486, 556: 13 nodes; MODELS.tsv "Impale 1.0") GGG's 1.0 tree lines, read beside the
+# MECH76 / MECHBB1 Impale model (models.impale_model / impale_others / bridge DERIVED.impale and setImpale):
+# - "N% Surpassing chance to extract an additional Impale": an Extracting hit takes 1 + N / 100 Impales on average (Surpassing:
+#   whole hundreds certain, the rest a chance; KeywordPopups Surpassing, 1.0 PREVIEW), applied AFTER the 1.0 can't-extract cap
+#   (bridge setImpale's LedgerImpaleExtractEach, read by DERIVED.impale and models.impale_parts alike). It moves DPS only
+#   where Impales wait on the boss (the inflow above the Extractions: impale_others' strongest-first sum).
+# - "You can apply +N Maximum Impales on targets": the limit, 20 under 1.0 (1.0.0 line 563; 60 before), on the stack count
+#   below. The steady-state DPS sum doesn't read the limit (models.py's Impale note): it moves only the per-Impale lines.
+# - Impales on the boss (the stack the per-Impale lines read): inflow above the Extractions: the limit (they never expire on
+#   the boss); else inflow / Extractions (each waits ~1 / Extractions s for the next Extracting hit: Little's law, MEDIUM).
+# - "N% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to M%": N x Extractions a second
+#   x 8, capped, as ImpaleEffect INC (a round behind for the other groups' fixed Impale sum, as the resolve's sources are).
+# - "N% increased Magnitude of Poison you inflict per Impale on target": AilmentMagnitude INC (Poison) x the stack.
+# - "N% increased Magnitude of Curses you inflict on targets per Impale on them up to M%": CurseEffect INC x the stack.
+# Not read here: "20% reduced Life Regeneration Rate of targets per Impale Extracted" (no boss preset regenerates, R39-9:
+# no-effect), the Necrotic Poison and Pinned Impale lines (their own uptimes: model-needed, MODELS.tsv).
+IMPALE_SURPASS = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance to extract an additional Impale$", re.I)
+IMPALE_MAX = re.compile(r"^You can apply \+(\d+) Maximum Impales on targets$", re.I)
+IMPALE_PER_EXTRACTED = re.compile(r"^(\d+(?:\.\d+)?)% increased Impale Magnitude per Impale you have extracted in the past "
+                                  r"8 seconds, up to (\d+(?:\.\d+)?)%$", re.I)
+POISON_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison you inflict per Impale on target$", re.I)
+CURSE_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Curses you inflict on targets per Impale on them "
+                              r"up to (\d+(?:\.\d+)?)%$", re.I)
+IMPALE_EXTRA_FIELD = "LedgerImpaleExtraExtract"
+IMPALE_LIMIT_10, IMPALE_LIMIT_05, PAST_8S = 20.0, 60.0, 8.0
+
+
+def _sum(pattern: re.Pattern, lines: Iterable[str]) -> float:
+    return sum(_num(m.group(1)) for t in lines if (m := pattern.match((t or "").strip())))
+
+
+def impale_extra_mods(lines: Iterable[str]) -> list[dict]:
+    """The Surpassing extra-Extraction lines as the modifier bridge setImpale sums (LedgerImpaleExtractEach)."""
+    from builder.search.models import raw_mod
+
+    extra = _sum(IMPALE_SURPASS, lines)
+    return [raw_mod(IMPALE_EXTRA_FIELD, "BASE", extra)] if extra > 0 else []
+
+
+def impale_limit(lines: Iterable[str]) -> float:
+    from builder import rules10
+
+    return (IMPALE_LIMIT_10 if rules10.on() else IMPALE_LIMIT_05) + _sum(IMPALE_MAX, lines)
+
+
+def impale_flow(main_row: dict | None, others: list) -> tuple[float, float]:
+    """(Impales inflicted on the boss a second, Extractions a second) over the main skill and impale_others' sources,
+    as impale_others counts them."""
+    from builder.search import models
+
+    inflow, capacity = 0.0, 0.0
+    if main_row:
+        m = models.impale_parts(main_row)
+        inflow += m["hits"] * m["inflict"]
+        capacity += m["hits"] * m["extract"]
+    for _name, uses, row in others:
+        o = models.impale_parts(row)
+        speed = _num(row.get("speed"))
+        hits = uses * (o["hits"] / speed if speed > 0 and o["hits"] > 0 else models.hit_fraction(row))
+        if hits > 0:
+            inflow += hits * o["inflict"]
+            capacity += hits * o["extract"]
+    return inflow, capacity
+
+
+def impales_on_target(inflow: float, capacity: float, limit: float) -> float:
+    """The average Impales on the boss (the note above)."""
+    if inflow <= 0:
+        return 0.0
+    if capacity <= 0 or inflow >= capacity:
+        return limit
+    return min(limit, inflow / capacity)
+
+
+def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> tuple[list[dict], str]:
+    """(mods, how) for the per-Impale and per-Extraction lines at the build's own Impale flow (the note above)."""
+    from builder.search.models import raw_mod
+
+    lines = [(t or "").strip() for t in lines]
+    if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
+        return [], ""
+    limit = impale_limit(lines)
+    stack = impales_on_target(inflow, capacity, limit)
+    extracted = min(inflow, capacity)
+    mods, parts = [], []
+    for t in lines:
+        if m := IMPALE_PER_EXTRACTED.match(t):
+            v = min(_num(m.group(2)), _num(m.group(1)) * extracted * PAST_8S)
+            if v > 0:
+                mods.append(raw_mod("ImpaleEffect", "INC", v))
+            parts.append(f"{v:g}% increased Impale Magnitude ({extracted:.2f} Extractions a second x 8 s x {m.group(1)}%, "
+                         f"up to {m.group(2)}%)")
+        elif m := POISON_PER_IMPALE.match(t):
+            v = _num(m.group(1)) * stack
+            if v > 0:
+                mods.append(raw_mod("AilmentMagnitude", "INC", v, keywords=["Poison"]))
+            parts.append(f"{v:.1f}% increased Poison Magnitude ({m.group(1)}% x {stack:.2f} Impales on the boss)")
+        elif m := CURSE_PER_IMPALE.match(t):
+            v = min(_num(m.group(2)), _num(m.group(1)) * stack)
+            if v > 0:
+                mods.append(raw_mod("CurseEffect", "INC", v))
+            parts.append(f"{v:.1f}% increased Curse Magnitude ({m.group(1)}% x {stack:.2f} Impales on the boss, up to "
+                         f"{m.group(2)}%)")
+    how = (f"Impales on the boss {stack:.2f} ({inflow:.2f} inflicted a second, {capacity:.2f} Extractions a second, limit "
+           f"{limit:g}: the limit while the inflow is at or above the Extractions, else inflow / Extractions; MEDIUM; "
+           f"{PREVIEW}): " + "; ".join(parts))
+    return mods, how

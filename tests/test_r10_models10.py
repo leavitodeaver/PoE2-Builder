@@ -92,7 +92,7 @@ def test_the_ledger_routes_each_line_to_its_model_and_drops_pobs_parse():
     ours = [e for e in entries() if e.id.startswith("tree10-models-")]
     assert all(e.raw.get("replace") == [] for e in ours)
     # (each regex in the module matches exactly its entry's lines)
-    for e in ours:
+    for e in (e for e in ours if e.id in lines.values()):
         assert re.search(e.raw["match"], next(t for t, i in lines.items() if i == e.id))
 
 
@@ -129,3 +129,50 @@ def test_harmony_withins_1_0_totem_cost_efficiency_stands_down_on_tree_1_0(monke
     monkeypatch.setattr(tree10, "active", lambda: True)
     mods, notes = models.harmony_model(Inp(), {"ManaUnreserved": 10, "Life": 100}, "Fireball")
     assert not eff(mods) and not any("Cost Efficiency" in n["label"] for n in notes)
+
+
+def test_impale_surpassing_extraction_scales_the_extracting_share_after_the_1_0_cap():
+    from builder.search import models, r10_models10
+
+    mods = r10_models10.impale_extra_mods(["15% Surpassing chance to extract an additional Impale",
+                                           "25% Surpassing chance to extract an additional Impale"])
+    assert mods and mods[0]["name"] == "LedgerImpaleExtraExtract" and mods[0]["value"] == 40
+    assert models.impale_mods(["15% Surpassing chance to extract an additional Impale"])[-1]["value"] == 15
+    row = {"AverageHit": 100.0, "TotalDPS": 200.0, "CritChance": 0.0, "LedgerImpaleExtract": 1.0,
+           "LedgerImpaleExtractEach": 1.4}
+    assert models.impale_parts(row)["extract"] == pytest.approx(1.4)
+    assert models.impale_parts({**row, "LedgerImpaleExtractEach": None})["extract"] == pytest.approx(1.0)
+
+
+def test_impales_on_the_boss_and_the_per_impale_lines(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_models10
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    lines = ["You can apply +2 Maximum Impales on targets", "You can apply +5 Maximum Impales on targets"]
+    assert r10_models10.impale_limit(lines) == 27
+    assert r10_models10.impales_on_target(0.0, 1.0, 20) == 0.0
+    assert r10_models10.impales_on_target(2.0, 1.0, 20) == 20  # (more inflicted than Extracted: the stack fills)
+    assert r10_models10.impales_on_target(0.5, 2.0, 20) == pytest.approx(0.25)
+    texts = lines + ["4% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to 40%",
+                     "1% increased Magnitude of Poison you inflict per Impale on target",
+                     "2% increased Magnitude of Curses you inflict on targets per Impale on them up to 20%"]
+    mods, how = r10_models10.impale_stack_mods(texts, 2.0, 1.0)
+    got = {m["name"]: m["value"] for m in mods}
+    assert got == {"ImpaleEffect": 32, "AilmentMagnitude": 27, "CurseEffect": 20}  # (1 a second x 8 x 4%; 27 x 1%; cap)
+    assert "Impales on the boss 27.00" in how
+    assert r10_models10.impale_stack_mods(lines, 2.0, 1.0) == ([], "")  # (the limit alone moves nothing)
+
+
+def test_the_impale_lines_route_to_the_impale_model():
+    from builder.ledger import model_entry, translate
+
+    for line, eid in {
+            "15% Surpassing chance to extract an additional Impale": "tree10-models-impale-surpassing-extract",
+            "You can apply +2 Maximum Impales on targets": "tree10-models-impale-maximum",
+            "4% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to 40%":
+                "tree10-models-impale-per-extracted",
+            "1% increased Magnitude of Poison you inflict per Impale on target": "tree10-models-poison-per-impale",
+            "2% increased Magnitude of Curses you inflict on targets per Impale on them up to 20%":
+                "tree10-models-curse-per-impale"}.items():
+        assert model_entry(line).id == eid and translate(line)[1] == [], line
