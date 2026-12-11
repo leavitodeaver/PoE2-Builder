@@ -639,7 +639,8 @@ def test_the_knights_nodes_are_held_ready_with_their_source(engine):
     # (60122) in, Empowered Attack Damage out: 8 smalls + 7 notables)
     assert len(nodes) == 15 and sum(n["kind"] == "notable" for n in nodes) == 7
     names = {n["name"] for n in nodes}
-    assert all(n.get("after") in names for n in nodes if n["kind"] == "notable")
+    # (TRAIN177: NEWD4 c5df48f11 links Lead the Crusade after "Glory Generation (second) or Banner Area": either path)
+    assert all(set(n.get("after", "").split(" or ")) <= names for n in nodes if n["kind"] == "notable")
     assert all(n["lines"] and n["confidence"] and n["dps"] for n in nodes)
     texts = [t for n in nodes for t in n.get("pob_text") or []]
     parsed = engine.call("parseLines", lines=texts)["results"]
