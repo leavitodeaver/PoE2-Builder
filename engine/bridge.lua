@@ -4721,6 +4721,82 @@ function BRIDGE_R10.installPurityCharge()
 	end
 end
 
+-- (GGG5, the manager 11 Dec 10:43; GGG4's research, r10/recheck/GGG4.md; UNDERCOUNT) The Kalguuran Expedition's endgame
+-- Boons: three permanent rewards PoB has nowhere (Data/QuestRewards.lua lists the campaign only). The 1.0 game shows them
+-- as quest-reward passives (snapshot-27312575 PassiveSkills: QuestFlagRewardPassiveLogbookQuestRune2Used_ 44745 Vorana's
+-- Boon base_resist_all_elements_% 5; ...Rune3Used 7753 Uhtred's Boon base_spirit 10; ...Rune4Used__ 57906 Medved's Boon
+-- maximum_life_+% 5 and maximum_mana_+% 5; each "Complete Expedition Remnant encounters", quest flags 1544-1546). The
+-- same three were already in the 0.5 game as right-click items (snapshot-26744644 BaseItemTypes
+-- Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune2-4, ClientStrings ItemFunctionLogbookQuestRune2-4: "Grants
+-- +5% to all Elemental Resistances" / "+10 to Maximum Spirit" / "5% increased maximum Life and Mana", the same text in
+-- both builds), so they are NOT new in 1.0 and 0.5 misses them too; applied under the 1.0 rules only (the manager's scope:
+-- 0.5 unchanged; BRIDGE_R10.ENDGAME_BOONS_05 = true would give them to 0.5 as well). The fourth, Olroth's Boon
+-- (LogbookQuestRune1: one Weapon Set Passive Skill Point), is a point, not a stat: not here. Added each time PoB builds
+-- the player's env (wrappedInitEnv's tagRunes), as fixed rewards like PoB's own checkboxes (defaultState true): an
+-- endgame character is assumed to have finished the three encounters (the tool scores endgame builds: Endgame
+-- resistance penalty); a build's config input "questEndgameSkip<name>" = true drops one (tests / a campaign request).
+BRIDGE_R10.ENDGAME_BOONS = {
+	{ name = "Vorana's Boon", lines = { "+5% to all Elemental Resistances" } },
+	{ name = "Uhtred's Boon", lines = { "+10 to Spirit" } },
+	{ name = "Medved's Boon", lines = { "5% increased maximum Life", "5% increased maximum Mana" } },
+}
+BRIDGE_R10.ENDGAME_BOONS_05 = false
+
+function BRIDGE_R10.endgameBoonsOn()
+	return BRIDGE_R10.on() or BRIDGE_R10.ENDGAME_BOONS_05 == true
+end
+
+-- The boons this build takes now: { name, lines } in table order (none when the rules don't give them)
+function BRIDGE_R10.endgameBoons(input)
+	local taken = { }
+	if not BRIDGE_R10.endgameBoonsOn() then
+		return taken
+	end
+	for _, boon in ipairs(BRIDGE_R10.ENDGAME_BOONS) do
+		if not (input and input["questEndgameSkip" .. boon.name] == true) then
+			taken[#taken + 1] = boon
+		end
+	end
+	return taken
+end
+
+-- PoB may hand initEnv its previous env back (Calcs.lua 121 / 432: specEnv.env, the accelerated rebuilds), keeping that
+-- env's modDB: each boon's mods (parsed once, kept on the boon) go in once per modDB (the same mod table already in that
+-- modDB's list: nothing added). A line PoB can't parse adds nothing (BRIDGE_R10.boonMods returns what parsed).
+function BRIDGE_R10.boonMods(boon)
+	if not boon.mods then
+		local list = { }
+		for _, line in ipairs(boon.lines) do
+			local mods, extra = modLib.parseMod(line)
+			if mods and not extra then
+				for _, mod in ipairs(mods) do
+					local own = copyTable(mod)
+					list[#list + 1] = modLib.setSource(own, "Quest:Endgame: " .. boon.name)
+				end
+			end
+		end
+		boon.mods = list
+	end
+	return boon.mods
+end
+
+function BRIDGE_R10.addEndgameBoons(env, input)
+	if not (env and env.modDB and env.modDB.mods) then
+		return
+	end
+	for _, boon in ipairs(BRIDGE_R10.endgameBoons(input)) do
+		for _, mod in ipairs(BRIDGE_R10.boonMods(boon)) do
+			local present = false
+			for _, held in ipairs(env.modDB.mods[mod.name] or { }) do
+				present = present or held == mod
+			end
+			if not present then
+				env.modDB:AddMod(mod)
+			end
+		end
+	end
+end
+
 -- (R10 POBA2D, the manager's grant 10 Dec 05:04; 1.0.0 line 556: "Exposure now applies -30% to Elemental Resistances if
 -- not otherwise specified (previously -20%)"; UNDER) An Exposure that names no value lowers resistances by 30 under the
 -- 1.0 rules, 20 under 0.5 (builder/search/conditions.EXPOSURE_DEFAULT_10 / _05 hold the same numbers; a pure test keeps
@@ -7160,6 +7236,8 @@ installRadiusModel = function()
 		local function tagRunes(env, ...)
 			if type(env) == "table" and build and buildArg == build then
 				env.bridgeCharacterRunes = characterRuneCount(override)
+				-- (GGG5) the Expedition's endgame Boons under the 1.0 rules (BRIDGE_R10.addEndgameBoons, above)
+				BRIDGE_R10.addEndgameBoons(env, build.configTab and build.configTab.input)
 				helmetConditions(env)  -- (MECH90: Tolerant Equipment)
 				-- (MECHC72; COV64 via the manager 27 Nov 19:55) Gem Studded (Gemling Legionnaire, node 30996): "For each
 				-- colour of Socketed Support Gem that is most numerous, gain: Red ... Blue ... Green ...". On a tie PoB's
@@ -11256,12 +11334,18 @@ function bridge.questOptions()
 			quests[#quests + 1] = {
 				var = "quest" .. quest.Description .. quest.Area .. quest.Info,
 				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+				info = quest.Info,
 				options = quest.Options,
 				current = build.configTab.input["quest" .. quest.Description .. quest.Area .. quest.Info],
 			}
 		end
 	end
-	return { quests = quests }
+	-- (GGG5) the fixed endgame Boons this build takes (none under the 0.5 rules): { name, text }
+	local boons = { }
+	for _, boon in ipairs(BRIDGE_R10.endgameBoons(build.configTab.input)) do
+		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
+	end
+	return { quests = quests, boons = boons }
 end
 
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a

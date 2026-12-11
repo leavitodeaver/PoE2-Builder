@@ -19546,8 +19546,20 @@ class Conditions:
         return improved
 
     def quests(self) -> dict[str, str]:
+        """The quest rewards as the result shows them: {label: the option taken, or "None"}. Under the 1.0 rules (GGG5)
+        each choice is named as the 1.0 game names it (QUEST_NAMES_10; PoB 0.5's label in brackets), the Seven Pillars
+        is left out (gone, quest_gone_at_10) and the fixed endgame Boons the engine adds (BRIDGE_R10.addEndgameBoons) are
+        listed with their stats."""
         config = self.build.call("getConfig")["input"]
-        return {q["label"]: config.get(q["var"]) or "None" for q in self.build.call("questOptions")["quests"]}
+        got = self.build.call("questOptions")
+        out = {}
+        for q in got["quests"]:
+            if rules10.on() and quest_gone_at_10(q):
+                continue
+            out[quest_label_10(q) if rules10.on() else q["label"]] = config.get(q["var"]) or "None"
+        for boon in got.get("boons") or []:
+            out[f"{boon['name']} (endgame Expedition)"] = boon["text"]
+        return out
 
 
 def quest_gone_at_10(quest: dict) -> bool:
@@ -19555,6 +19567,33 @@ def quest_gone_at_10(quest: dict) -> bool:
     bonus 1.0 removed from every character (1.0.0.md line 597). The other Interlude rewards: their content "moved
     elsewhere" (line 24), so they stay (where they moved: UNVERIFIED until the 1.0 data)."""
     return "Seven Pillars" in (quest.get("var") or "") or "Seven Pillars" in (quest.get("label") or "")
+
+
+# (GGG5) PoB 0.5's choice rewards (Data/QuestRewards.lua's Info) under their 1.0 names: the 1.0 game's quest-reward
+# passives (snapshot-27312575 PassiveSkills, Id QuestFlagRewardPassive*), matched by their stats, which are the same as
+# PoB's options in every case (checked: Kabala / Sun Clan Relic 30% Charm charges / duration + 1 Charm slot; Venom Draught
+# of Stone / the Veil / Clarity 25 / 30 / 25; Kaom's / Rakiata's Lesson 30, 15 / 12 / 12; the Tattoos 5 / 5; Goddess of
+# Justice 30 / 30). The fixed rewards (PoB's checkboxes: Beira, King in the Mists, Candlemass, Sisters of Garukhan,
+# Ignagduk, Blackjaw, Silent Hall, Molten Shrine, Lythara) match their 1.0 passives too (Head of the Winter Wolf, Gembloom
+# Skull, Candlemass' Essence, Sisters of Garukhan, Gemrot Skull, The Flame Core, Eye of Hinekora, Mysterious Vial,
+# Gemcrust Skull: 10 / 30 / 20 / 10 / 30 / 10 / 5% / 5% / 40) and aren't listed in the result.
+QUEST_NAMES_10 = {
+    "Medallion": "Clan Relics",
+    "Venom Draught": "Venom Draught",
+    "Tribal Medicine": "Karui Lesson",
+    "Tawhoa's Test": "Tattoo of Tawhoa",
+    "Tasalio's Test": "Tattoo of Tasalio",
+    "Ngamahu's Test": "Tattoo of Ngamahu",
+    "Goddess of Justice": "Goddess of Justice",
+}
+
+
+def quest_label_10(quest: dict) -> str:
+    """(GGG5) A choice reward's label under the 1.0 rules: the 1.0 name, PoB 0.5's label after it; PoB's own label when
+    the 1.0 name isn't known (a reward PoB adds later)."""
+    info = quest.get("info") or (re.search(r"\(([^()]*)\)\s*$", quest.get("label") or "") or [None, None])[1]
+    name = QUEST_NAMES_10.get(info or "")
+    return f"{name} (PoB: {quest['label']})" if name else quest["label"]
 
 
 # Gloomform's "You have a Smoke Cloud around you while stationary" (COVU2, 5 Dec 2026; the coverage ranking's open row
