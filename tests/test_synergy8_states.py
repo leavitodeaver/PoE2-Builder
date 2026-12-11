@@ -66,3 +66,15 @@ def test_an_elemental_main_finds_the_ailment_builders_as_payoff_partners(gems):
     payoffs = {r.name for r in complements.payoff_relevance({"Elemental Armament III": gems["Elemental Armament III"],
                                                              "Pin II": gems["Pin II"]}, built)}
     assert payoffs == {"Elemental Armament III", "Pin II"}
+
+
+@pytest.mark.parametrize("text, state", [
+    # (1.0.0 line 587: "Enemy" became "Target" in most skill text; the 1.0 preview Haemorrhage's own description)
+    ("Three extended slashes; Bleeding targets are Ruptured; a gore explosion on Bleeding targets", "Bleed"),
+    ("40% more Damage against Stunned Targets", "Heavy Stun"),
+    ("20% more Damage against Burning Targets", "Ignite"),
+    ("25% more Damage against Immobilised Targets", "Immobilised"),
+    ("40% more Damage against Bleeding Enemies", "Bleed"),  # (0.5's wording still reads)
+])
+def test_the_text_reads_take_targets_as_well_as_enemies(text, state):
+    assert state in complements.main_reads([{"name": "x", "description": text}])
