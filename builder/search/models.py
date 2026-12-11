@@ -2533,25 +2533,6 @@ ICE_ARMOUR_SECONDS_1_0 = 4.0
 POB_DATA_05 = True
 
 
-_POB_DATA_05_SEEN: dict[tuple, bool] = {}
-
-
-def pob_data_05() -> bool:
-    """(PBEXPORT2, the manager's ruling 11 Dec 12:13: one switch) PoB's game data in force is 0.5's: POB_DATA_05 and the
-    1.0 data overlay not loaded (builder.pob.data10.active(), the decision that also sets the bridge's
-    BRIDGE_POB_DATA_10). On the overlay PoB already reads 1.0's numbers, so the 1.0 corrections these models make to
-    PoB's 0.5 values would count twice. Asked once per setting (the overlay is chosen at engine boot)."""
-    if not POB_DATA_05:
-        return False
-    from builder.pob import data10
-
-    key = tuple(os.environ.get(v, "") for v in ("POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_RULES")) + (
-        str(data10.OUT_DIR),)
-    if key not in _POB_DATA_05_SEEN:
-        _POB_DATA_05_SEEN[key] = not data10.active()
-    return _POB_DATA_05_SEEN[key]
-
-
 def command_table() -> dict[str, list[tuple[str, float, float]]]:
     """COMMANDS under the rules in force: 1.0's cooldowns (COMMANDS_1_0) on 1.0's rules."""
     if not rules10.on():
@@ -2572,7 +2553,7 @@ def ice_armour_seconds() -> float:
 
 def sniper_cooldown_scale() -> float:
     """x on PoB's Gas Arrow Command cooldown: 4 / 6 under 1.0 while PoB's data is 0.5's (line 986), else 1."""
-    return COMMANDS_1_0["Skeletal Sniper"]["Gas Arrow"] / SNIPER_COOLDOWN if rules10.on() and pob_data_05() else 1.0
+    return COMMANDS_1_0["Skeletal Sniper"]["Gas Arrow"] / SNIPER_COOLDOWN if rules10.on() and POB_DATA_05 else 1.0
 
 
 PLAYER_COMMAND_CAST = {  # (MECHD28, R102-8) the player's Command use time, s (GrantedEffects Command*Player CastTime)
@@ -16159,12 +16140,12 @@ STORMBLAST_EXPLOSION_1_0 = ((9, 267 / 222), (20, 632 / 470))
 
 def arcing_sources() -> set[str]:
     """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above)."""
-    return ARCING_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if pob_data_05() else set())
+    return ARCING_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
 
 
 def stormblast_explosion_ratio(level: int | None) -> float:
     """The Explosion's 1.0 base damage over 0.5's at gem `level` (None: 20), 1 once PoB's data is 1.0's."""
-    if not pob_data_05():
+    if not POB_DATA_05:
         return 1.0
     (lo, r_lo), (hi, r_hi) = STORMBLAST_EXPLOSION_1_0
     level = hi if level is None else min(max(int(level), lo), hi)
@@ -46382,7 +46363,7 @@ EARTHSHATTER_SECONDS_1_0, EARTHSHATTER_SECONDS_05 = 8.0, 6.0
 
 def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[float, float, str]:
     """(base Limit, duration, how) of Earthshatter's pillars under 1.0 (the comment above); as given otherwise."""
-    if not rules10.on() or not pob_data_05() or base != 6:
+    if not rules10.on() or not POB_DATA_05 or base != 6:
         return base, seconds, ""
     lo, few, hi, many = EARTHSHATTER_PILLARS_1_0
     at = number(level) or hi
@@ -46861,7 +46842,7 @@ def item_use_time_lines(texts: Iterable[str]) -> list[tuple[str, float, bool, st
 
 def item_use_time_1_0(skill: Skill | None, texts: Iterable[str]) -> tuple[list[dict], list[dict]]:
     """The build's item lines' added time on `skill` (the comment above)."""
-    if skill is None or not rules10.on() or not pob_data_05() or skill.triggered or skill.minion:
+    if skill is None or not rules10.on() or not POB_DATA_05 or skill.triggered or skill.minion:
         return [], []
     mods, rows = [], []
     for kind, seconds, scales, text in item_use_time_lines(texts):
@@ -47007,10 +46988,10 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
     pob_base = number(roar.get("skillBaseMin")) + number(roar.get("skillBaseMax"))
     at_level = number(roar.get("levelBaseMin")) + number(roar.get("levelBaseMax"))
     fix = at_level / pob_base if pob_base > 0 and at_level > pob_base else 1.0
-    ratio = shattering_roar_hit_scale(level) if rules10.on() and pob_data_05() else 1.0
+    ratio = shattering_roar_hit_scale(level) if rules10.on() and POB_DATA_05 else 1.0
     hit *= fix * ratio
     cooldown = number(roar.get("Cooldown")) or SHATTERING_ROAR_COOLDOWN
-    if rules10.on() and pob_data_05():  # (PoB's data holds 0.5's 8 s; 1.0's 3 s, the minion's recovery kept)
+    if rules10.on() and POB_DATA_05:  # (PoB's data holds 0.5's 8 s; 1.0's 3 s, the minion's recovery kept)
         cooldown *= shattering_roar_cooldown() / SHATTERING_ROAR_COOLDOWN
     every = max(cooldown, SHATTERING_ROAR_CAST, COMMAND_CAST)
     if read_rate is not None and read_rate <= 0:
@@ -47091,7 +47072,7 @@ GALVANIC_SHOCK_MORE_1_0 = 400.0  # % more chance to Shock (925)
 def galvanic_rounds_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
     """1.0's Galvanic Rounds over PoB's 0.5 data (the comment above): its group's 400% more chance to Shock, and the
     note on the beams (no boss hit on a lone boss; rows)."""
-    if skill is None or not rules10.on() or not pob_data_05() or skill.name != GALVANIC_ROUNDS_05_DATA:
+    if skill is None or not rules10.on() or not POB_DATA_05 or skill.name != GALVANIC_ROUNDS_05_DATA:
         return [], []
     return in_group([raw_mod("EnemyShockChance", "MORE", GALVANIC_SHOCK_MORE_1_0, skill.name, tag="Galvanic10")],
                     skill.group, {skill.name}), [{
@@ -47109,7 +47090,7 @@ def galvanic_rounds_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
 
 def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
     """1.0's base-damage change of `skill`'s gem over PoB's 0.5 data (the comment above): its group's Damage MORE."""
-    if skill is None or not rules10.on() or not pob_data_05():
+    if skill is None or not rules10.on() or not POB_DATA_05:
         return [], []
     if skill.name in MINION_DAMAGE_1_0:
         more = MINION_DAMAGE_1_0[skill.name]
@@ -47273,7 +47254,7 @@ def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tu
     of Gas Grenade's cloud under 1.0 (the comment above); (`radius`, None, "") otherwise. (R10 MECHBB5, AUDIT66 A66-49,
     an OVERCOUNT at the merge: this used to return the radius already grown to its mean, which RAMP16's cloud_growth_stay
     then grew again; now RAMP16's mechanism grows it, once, at the 1.0 rate.)"""
-    if not rules10.on() or not pob_data_05() or radius <= 0:
+    if not rules10.on() or not POB_DATA_05 or radius <= 0:
         return radius, None, ""
     at = number(level) or 20
     lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
@@ -50538,12 +50519,12 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
     ten = rules10.on()
     rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM)"
             + (f"; 1.0 (line 1052): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
-               f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if pob_data_05() else " (PoB's data)") if ten else
+               f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
                f"; \"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling "
                f"one every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the "
                "headline"))
     more = ([raw_mod("Damage", "MORE", 100 * (ARCTIC_BURST_1_0 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
-            if ten and pob_data_05() else [])
+            if ten and POB_DATA_05 else [])
     base = (f"{boss}'s hits reaching you {landed + blocked:.3g} a second (landed {landed:.3g}, Deflected ones in it, "
             f"+ Blocked {blocked:.3g}: R48-2; evaded ones not; one a damaging use, LOW), {share:.0%} melee "
             f"({share_how}); a burst at most every {cooldown:g} s (its cooldown) and one a stage gained ({gain:g} s)")
