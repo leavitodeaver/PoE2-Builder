@@ -7,6 +7,9 @@ r"""ENGINE3 (PLAN area H): offline checks on golden recordings. No PoB.
         Two PoB recordings of the same build (record_golden.py --twice): EVERY output that differs, raw (strict: no
         tolerance, no normalising), each marked whether a pob_nondeterminism.tsv rule explains it; then whether the
         two runs made the same calls at all (our Python's own determinism).
+    python -X utf8 tools/engine2/golden_check.py folders <pob folder> <candidate folder> [--json out.json]
+        Every <name>.golden.json.zst in the first folder against its twin in the second: the per-area summary across
+        builds ("A6: matches on N of M builds") and each build's unexplained differences.
     python -X utf8 tools/engine2/golden_check.py shadow <name.shadow.jsonl>
         A live shadow log (record_golden.py --shadow), grouped by call and path.
     python -X utf8 tools/engine2/golden_check.py info <golden.json.zst>
@@ -60,7 +63,7 @@ def determinism(first: golden.Recording, second: golden.Recording) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("what", choices=["compare", "determinism", "shadow", "info"])
+    parser.add_argument("what", choices=["compare", "folders", "determinism", "shadow", "info"])
     parser.add_argument("files", nargs="+")
     parser.add_argument("--json")
     args = parser.parse_args()
@@ -78,6 +81,20 @@ def main() -> int:
         result = Comparer().compare(pob, cand)
         print(text_summary([result]))
         out = {"summary": summary([result]), "diffs": [d.row() for d in result.diffs]}
+    elif args.what == "folders":
+        results, missing = [], []
+        for path in sorted(Path(args.files[0]).glob("*.golden.json.zst")):
+            twin = Path(args.files[1]) / path.name
+            if not twin.exists():
+                missing.append(path.name)
+                continue
+            results.append(Comparer().compare(golden.load(path), golden.load(twin)))
+        print(text_summary(results))
+        if missing:
+            print(f"no candidate for: {missing}")
+        out = {"summary": summary(results), "missing": missing,
+               "builds": {r.build: {"calls": r.calls, "unexplained": [d.row() for d in r.unexplained()][:200]}
+                          for r in results}}
     elif args.what == "determinism":
         first, second = (golden.load(Path(f)) for f in args.files[:2])
         out = determinism(first, second)
