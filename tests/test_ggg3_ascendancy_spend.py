@@ -207,6 +207,29 @@ def test_a67_148_a_free_node_is_optional_so_a_locked_restriction_still_spends_po
     assert allocations == [[5, 7]]
 
 
+def test_a67_148_a_locked_body_armour_still_gets_its_ascendancy_points():
+    """(GGG4; the manager 09:36) Smith of Kitava's shape: free 7 (Smith's Masterwork, "Can only use a Normal Body
+    Armour") next to the start, paid 8 behind it, paid branch 5 - 6 beside it; 2 points; the body armour slot locked
+    (a required unique). Allocations holding 7 are filtered, so one without it must exist and be taken (ea30f56b6
+    forced 7 into every allocation: none survived and no point was spent; the real 1_0 Smith graph: 10 of 44,994
+    allocations leave the Masterwork out, scratch/ggg3/smith_fixed.py)."""
+    class _Free(_Build):
+        def call(self, method, **kw):
+            if method == "freeNodes":
+                return {"ids": [7]}
+            return super().call(method, **kw)
+
+    asc = {1: [7, 5], 7: [1, 8], 8: [7], 5: [1, 6], 6: [5]}
+    build = _Free(set(), {5: 1.0, 6: 1.0, 8: 5.0}, {5: 1.0, 6: 1.0, 8: 5.0})
+    build.locked_slots = {"Body Armour"}
+    tree = _tree(build, asc, {7: "Notable", 8: "Notable", 5: "Notable", 6: "Notable"}, [],
+                 {7: ["Can only use a Normal Body Armour"]})
+    del tree.narrowed_allocations
+    tree.ascendancy_points = lambda: 2
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {5, 6}
+
+
 def test_a67_149_the_next_point_is_valued_on_the_frontier_now():
     """(GGG4) The node grow() just allocated (value 9, still in the kept candidates) must not set the next point's worth:
     the frontier is evaluated afresh (2 a point)."""
