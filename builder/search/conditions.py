@@ -9179,6 +9179,19 @@ def minion_wither_magnitude(texts: list[str], main: str, gem_names: set[str]) ->
         "minion figure, 5% a stack)")
 
 
+def elemental_ailing(stats: dict) -> tuple[float, str]:
+    """(R10 MODEL12, for r10_models10.exposure_kept) (share of the fight the boss carries any Elemental Ailment, which
+    ones): Ignited, Shocked, Chilled (hits and ground), Frozen, Electrocuted at the boxes' own shares, taken as independent
+    (assumptions.elemental_ailment_share's reading, with the Chilled box's ground Chill)."""
+    ups = {"Ignited": ailment_uptime(stats, "Ignite"), "Shocked": shock_share(stats), "Chilled": chilled_share(stats),
+           "Frozen": models.immobilised_share(stats, "Freeze")[0],
+           "Electrocuted": models.immobilised_share(stats, "Electrocute")[0]}
+    absent = 1.0
+    for up in ups.values():
+        absent *= 1.0 - min(1.0, max(0.0, number(up)))
+    return 1.0 - absent, ", ".join(f"{k} {number(v):.0%}" for k, v in ups.items() if number(v) > 0)
+
+
 def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9195,6 +9208,11 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         if not how:
             return 0.0, ""
         up = 1 - down
+        from builder.search import r10_models10  # (R10 MODEL12: 1.0's "Exposure ... does not expire" while ailing)
+        if any(r10_models10.EXPOSURE_KEPT.match(t.strip()) for t in lines):
+            up, kept = r10_models10.exposure_kept(lines, up, *elemental_ailing(stats))
+            if kept:
+                how.insert(0, kept)
         basis = (f"{element} Exposure (-{exposure_default():g}% {element} Resistance) up {up:.0%} of the fight "
                  f"({shared(up)}): " + "; ".join(how[:3]))
         return _box(up, basis)

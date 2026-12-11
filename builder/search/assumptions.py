@@ -6959,8 +6959,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
-    mods = mods + stack_mods + pinned_mods
-    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how) if p)
+    necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
+    mods = mods + stack_mods + pinned_mods + necrotic_mods
+    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how) if p)
     poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
     blast = models.impale_explosion_factor(poisoned)
     if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)

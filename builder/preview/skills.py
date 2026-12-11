@@ -230,6 +230,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     bleed_mods, bleed_notes, _bleed_added = bleed_per_hit_model(build, main, stats)
     mods += bleed_mods
     notes += bleed_notes
+    from builder.search.r10_models10 import bleed_consumed_model  # (R10 MODEL12: 1.0's "if consumed Bleeding Recently")
+
+    consumed_mods, consumed_notes, _consumed_added = bleed_consumed_model(build, main, stats)
+    mods += consumed_mods
+    notes += consumed_notes
     from builder.preview.master_at_arms import maa_model  # (R10 NEWD1: the Master at Arms, 1.0 preview)
 
     maa_mods, maa_notes, maa_added = maa_model(build, main, stats)
