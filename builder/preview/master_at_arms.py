@@ -573,11 +573,6 @@ def _bases_by_name() -> dict:
     return {b["name"]: b for b in GameData().bases}
 
 
-# (RECHECK2 reconciliation, AUDIT80: recheck-5's ec526117c's level-20 rows; the 1.0 data at 20) rows only (A80-19 open)
-THROWN_L20 = {"Flare": 163.0, "Molten Eruption": 326.0, "Ice Burst": 326.0, "Icy Slam": 326.0, "Living Bolt": 40.0,
-              "Brinerot Arc": 187.0}
-
-
 def thrown_pct(sub: str) -> float:
     """A sub-hit's Attack Damage % at level 15, the installed 1.0 gem data (THROWN_L15)."""
     return THROWN_L15[sub]
@@ -910,7 +905,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
-        dps = phys_dps = low_dps = high_dps = 0.0
+        dps = phys_dps = low_dps = 0.0
         each = []
         for sub, rate in parts:
             if rate <= 0:
@@ -922,12 +917,11 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             dps += rate * one * weapons
             phys_dps += rate * phys * weapons
             low_dps += rate * one * weapons * THROWN_L1[sub] / pct
-            high_dps += rate * one * weapons * THROWN_L20[sub] / pct
             each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% (L15; {THROWN_L1[sub]:g}% at level 1)"
                         + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
                         + (f" [{one_how}]" if one_how and not each else ""))
         added += dps
-        rows = f"level 1 {low_dps:,.0f}; level 20 {high_dps:,.0f}"
+        rows = f"level 1 {low_dps:,.0f}"
         rows += (f"; scored as {element} (the cards: 'Converts 100% of Physical damage to {element} damage' on each "
                  f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",

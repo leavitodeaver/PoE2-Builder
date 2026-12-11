@@ -110,17 +110,12 @@ L1_PCT = {"explosion": 240.0, "wave": 80.0, "Maraketh Standard": 60.0, "Karui St
           "Kalguuran Standard": 40.0}
 L15_PCT = {"explosion": 744.0, "wave": 196.0, "Maraketh Standard": 159.0, "Karui Standard": 371.0,
            "Kalguuran Standard": 124.0}
-# (RECHECK2 reconciliation, AUDIT80: recheck-5's 4155545fb's level-20 rows, under this file's keys; the 1.0 data's
-# BaseMultiplier at 20, checked by AUDIT80 against the PoB 1.0 overlay) rows only: the headline stays level 15 (A80-19,
-# the granted level by the character's level, is open)
-L20_PCT = {"explosion": 1168.0, "wave": 250.0, "Maraketh Standard": 217.0, "Karui Standard": 507.0,
-           "Kalguuran Standard": 195.0}
 WAVE_L1, WAVE_COOLDOWN, EXPLOSION_L1 = 80.0, 0.25, 240.0  # (cooldown: GrantedEffectsPerLevel 250 ms, 1.0 CONFIRMED)
 
 
 def growth_rows(dps: float, key: str) -> str:
-    """The level-1 and level-20 rows of a skill's L15 DPS (its own 1.0 data growth, L1_PCT / L20_PCT over L15_PCT)."""
-    return (f"level 1 {dps * L1_PCT[key] / L15_PCT[key]:,.0f}, level 20 {dps * L20_PCT[key] / L15_PCT[key]:,.0f}")
+    """The level-1 row of a skill's L15 DPS (its own 1.0 data growth, L15_PCT / L1_PCT)."""
+    return f"level 1 {dps * L1_PCT[key] / L15_PCT[key]:,.0f}"
 SHRINE_SECONDS = 20.0
 
 # (R10 NEWD4) Bannerlord's five Standards, from the level-1 cards in GGG's 1.0.0 preview tree export (73854d1, node 36189;
