@@ -52,8 +52,8 @@ class State:
 # MAP table. A state missing here is a search-reach gap, never a dropped mechanic: the own-damage ranking still offers
 # every skill)
 STATES: tuple[State, ...] = (
-    State("Heavy Stun", read_stats=r"crushing_blow|heavy_stun(?!_decay)|against_heavy_stunned|stunned_enem|on_stunned\b",
-          read_text=r"heavy stun|primed for stun|\bstunned enem|crushing blow",
+    State("Heavy Stun", read_stats=r"crushing_blow|heavy_stun(?!_decay)|against_heavy_stunned|stunned_(?:enem|target)|on_stunned\b",
+          read_text=r"heavy stun|primed for stun|\bstunned (?:enem|target)|crushing blow",
           build_stats=r"stun_multiplier|stun_damage", generic_hits=True,
           not_stats=r"cannot_cause_stun(?!_but_allow_stun_buildup)|crushing_blow",
           fill="HeavyStunned", note="every damaging hit builds the Heavy Stun bar but Cold (models.stun_uncold). A Crushing "
@@ -70,7 +70,7 @@ STATES: tuple[State, ...] = (
           read_text=r"\bshocked\b", build_stats=r"shock_chance|chance_to_shock|shocked_ground|can_shock|shock_effect",
           generic_types=frozenset({"Lightning"}), not_stats=r"never_shock|never_freeze_shock_ignite", fill="Shocked"),
     State("Ignite", read_stats=r"ignited|vs_burning|consume_ignite|consuming_aggravated_ignite|_on_ignite|per_ignite",
-          read_text=r"\bignited\b|\bburning enem", build_stats=r"ignite_chance|chance_to_ignite|can_ignite|burning_ground",
+          read_text=r"\bignited\b|\bburning (?:enem|target)", build_stats=r"ignite_chance|chance_to_ignite|can_ignite|burning_ground",
           generic_types=frozenset({"Fire"}), not_stats=r"never_ignite|never_freeze_shock_ignite", fill="Ignited"),
     State("Electrocute", read_stats=r"electrocuted|freeze_or_electrocute", read_text=r"\belectrocuted\b",
           build_stats=r"can_electrocute|electrocutes_as_though|electrocute_multiplier"),
@@ -87,13 +87,13 @@ STATES: tuple[State, ...] = (
     State("Poison", read_stats=r"poisoned|vs_poisoned|per_poison_stack|stored_poison|poison_consumed|active_poison",
           read_text=r"\bpoisoned\b", build_stats=r"chance_to_poison|poison_on_hit|poisons_without_hit",
           not_stats=r"cannot_poison"),
-    State("Bleed", read_stats=r"bleeding_enem|vs_bleeding|consume_bleed|blood_loss", read_text=r"\bbleeding enem",
+    State("Bleed", read_stats=r"bleeding_(?:enem|target)|vs_bleeding|consume_bleed|blood_loss", read_text=r"\bbleeding (?:enem|target)",
           build_stats=r"chance_to_inflict_bleeding|bleed_on_hit|aggravate_bleeding", not_stats=r"cannot_cause_bleeding"),
     State("Blind", read_stats=r"blinded", read_text=r"\bblinded\b", build_stats=r"chance_to_blind|blind_on_hit",
           not_stats=r"cannot_inflict_blind"),
     State("Exposure", read_stats=r"exposure(?!_for)", read_text=r"\bexposure\b",
           build_stats=r"exposure_on_hit|inflict_exposure|exposure_magnitude|oil_exposure|exposure_compounding"),
-    State("Withered", read_stats=r"withered_enem|per_wither", read_text=r"\bwithered\b",
+    State("Withered", read_stats=r"withered_(?:enem|target)|per_wither", read_text=r"\bwithered\b",
           build_stats=r"wither_on_hit|withered_base_duration|withered_on_hit|withering_presence"),
     State("Impale", read_stats=r"impaled|consume_impale", read_text=r"\bimpaled?\b",
           build_stats=r"impale_on_hit|impale_chance|can_impale", not_stats=r"cannot_impale"),
@@ -133,7 +133,7 @@ STATES: tuple[State, ...] = (
     # against affected targets to have +0.5% to Critical Hit Chance, and can stack up to 20 times". Builders: the player
     # stat ids holding the keyword (Stats.json: 43 'intimidat', 6 'critical_weakness'; the stun-duration line on an
     # Intimidated enemy reads it, never builds it)
-    State("Intimidate", read_stats=r"intimidated_enem|vs_intimidated|you_intimidate_have", read_text=r"\bintimidated\b",
+    State("Intimidate", read_stats=r"intimidated_(?:enem|target)|vs_intimidated|you_intimidate_have", read_text=r"\bintimidated\b",
           build_stats=r"intimidat(?!e_have_stun)"),
     State("Critical Weakness", read_stats=r"per_critical_weakness|vs_critical_weakness",
           read_text=r"\bcritical weakness\b", build_stats=r"critical_weakness"),
@@ -145,6 +145,44 @@ STATES: tuple[State, ...] = (
           read_text=r"\bempowered (?:attacks?|skills?)\b", build_types=frozenset({"Warcry"}),
           build_stats=r"empowers_next_x|empowers_per_strike|empower_barrage",
           not_stats=r"cannot_be_empowered_by_warcries"),
+)
+
+
+def _joined(names: tuple[str, ...], attr: str, *more: str) -> str:
+    """(SYNERGY8) One regex: the `attr` patterns of the STATES named, plus `more`."""
+    return "|".join(f"(?:{p})" for p in [getattr(s, attr) for s in STATES if s.name in names] + list(more) if p)
+
+
+# (SYNERGY8, 11 Dec) Two states a main reads as a SUM of other states, so their builders are every builder of the parts.
+# Found by scanning every player gem's stat ids and descriptions (data/pob-bb52d6b368 gems.json, game 26650308 stat sets)
+# for conditions no read pattern above covered: scratch/synergy8/tools/scan_reads.py.
+# - Immobilised (KeywordPopups 'Immobilised', game 26650308: "A target is immobilised if it cannot move, for example due
+#   to being Frozen, Pinned, Heavy Stunned, or Electrocuted"). Readers: active_skill_damage_+%_final_vs_immobilised_enemies,
+#   melee_damage_ / damage_ / critical_strike_chance_+%_vs_immobilised_enemies (Pin II: "Can no longer be obtained" in 1.0,
+#   1.0.0 line 1300), the Tactician's Siege Ballista aura (tactician_artillery_ballista_aura_damage_+%_final_vs_immobilised_
+#   enemies), the culling threshold vs Immobilised. Builders: those of Freeze / Pin / Heavy Stun / Electrocute and the
+#   "immobilisation multiplier" (Immobilisation buildup) stats. models.immobilised_share prices it.
+# - Elemental Ailments (KeywordPopups 'ElementalAilments': "Ignite, Chill, Freeze, Shock, and Electrocute"). Readers: per
+#   elemental ailment on the target (Elemental Armament III / Elemental Assault; Azmerian Swarms' per DIFFERENT ailment;
+#   damage_+%_per_enemy_elemental_ailment). 1.0.0 line 1233: Elemental Armament III becomes Elemental Conflux, whose
+#   Supported Skills "Cannot inflict Elemental Ailments" yet "Deal 5% more Attack Damage for each Elemental Ailment on
+#   Enemies they Hit": the main can only read them from OTHER skills, a complement's textbook case.
+#   (assumptions.py's Elemental Armament reader counts the ailments on the boss from every source.)
+STATES = STATES + (
+    State("Immobilised", read_stats=r"immobilised_(?:enem|target)|vs_immobilised", read_text=r"\bimmobilised (?:enem|target)",
+          build_stats=_joined(("Freeze", "Pin", "Electrocute", "Heavy Stun"), "build_stats",
+                              r"immobilisation_multiplier|immobilisation_buildup"),
+          generic_types=frozenset({"Cold"}), generic_hits=True,
+          not_stats=r"cannot_immobilise_enemies|cannot_cause_stun(?!_but_allow_stun_buildup)",
+          note="Frozen, Pinned, Heavy Stunned or Electrocuted (KeywordPopups); any damaging hit fills the Heavy Stun bar "
+               "(GENERIC), a Cold one the Freeze bar"),
+    State("Elemental Ailments",
+          read_stats=r"per_(?:different_)?elemental_ailment|per_enemy_elemental_ailment|elemental_ailment_on_target",
+          read_text=r"\b(?:for )?each (?:different )?elemental ailment on\b|elemental ailments? on (?:the )?(?:enem|target)",
+          build_stats=_joined(("Ignite", "Chill", "Freeze", "Shock", "Electrocute"), "build_stats"),
+          generic_types=frozenset({"Fire", "Cold", "Lightning"}),
+          not_stats=r"cannot_inflict_elemental_ailments|never_freeze_shock_ignite",
+          note="Ignite, Chill, Freeze, Shock, Electrocute (KeywordPopups); 1.0's Elemental Conflux can't inflict them itself"),
 )
 STATE_NAMES = tuple(s.name for s in STATES)
 FULL_FILL = 0.995  # (conditions.FULL_UPTIME: from 99.5% simply on: a builder adds nothing to a full state)
