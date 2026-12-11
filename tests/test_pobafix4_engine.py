@@ -79,3 +79,17 @@ def test_crit_poison_magnitude_only_on_crit_poisons(engine):
     # PoB alone: +35% on every Poison; with ours: +35% x the crit share only
     assert float(lined["PoisonMagnitudeEffect"]) == pytest.approx(
         float(plain["PoisonMagnitudeEffect"]) + 0.35 * (1 - share), abs=0.01)
+
+
+def test_flat_taken_from_attack_hits_at_the_bosss_mix(engine):
+    """Ranks 139 / 456: PoB's "Average" takes "-40 Physical Damage taken from Attack Hits" at 1/2 (-20 a hit); the
+    default worst-case pinnacle takes the reduction at the lowest attack share (Zarokh's 28%: -11.2)."""
+    line = "-40 Physical Damage taken from Attack Hits"
+    # (one engine: read each build before the next is made)
+    _, plain_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength"))
+    plain = plain_build.call("stats", fields=["PhysicaltakenFlat"])
+    _, lined_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength", line))
+    lined = lined_build.call("stats", fields=["PhysicaltakenFlat"])
+    print("ATTACK FLAT plain", plain, "lined", lined)
+    assert float(lined["PhysicaltakenFlat"]) - float(plain.get("PhysicaltakenFlat") or 0.0) == pytest.approx(
+        -40 * 0.28, abs=0.5)
