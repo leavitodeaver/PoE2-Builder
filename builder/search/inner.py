@@ -6769,8 +6769,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE3, F41: the trials end by the hard end too, and past their window bare_fill tries a short list)
     if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds, hard_end=hard.end):
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
+        parts = getattr(search.gear, "fill_seconds", None) or {}  # (FINALIZE3: where the step's time went)
         trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
-                                   if cut else ""), round(build.score, 4)])
+                                   if cut else "")
+                      + (" [" + ", ".join(f"{k} {v:.1f} s" for k, v in parts.items()) + "]" if parts else ""),
+                      round(build.score, 4)])
     if short := getattr(search.gear, "bare_short", None):  # (FINALIZE3, F41 (b))
         unfinished.note(build, "fillers", ", ".join(short), detail=(
             f"the time ran out before these slots' full fill: each got the best of only its {gear_module.BARE_SHORT} "
@@ -6879,6 +6882,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     with_life_es(with_boss_recovery(facts["stats"]))  # recovery against the boss, for the (optional) recovery floor and the report
     build.objective.prepare(facts["stats"])  # what the checks see: Darkness in maximum hit taken
     excluded, excluded_names = build.objective.excluded(build.stats)
+    trace.append(["recovery / checks' stats", round(build.score, 4)])  # (FINALIZE3: POE2T20720's 122 s, where)
     blind_spots = build.call("unsupportedInBuild")["lines"]
     # and what the coverage audit finds beyond PoB's own gap list: no-op lines and unread gem stats
     blind_spots += build_blind_spots(build.call("sourceLines")["lines"],
@@ -6888,6 +6892,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The tree as the exported code has it, checked against the game's allocation rules (bridge
     # treeCheck): every passive reachable from the class start or through a socketed jewel
     tree_check = reloaded["treeCheck"]
+    trace.append(["blind spots", round(build.score, 4)])  # (FINALIZE3)
     assumptions += search.jewels.radius_notes()  # the larger Time-Lost radius (custom model)
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)
@@ -6897,6 +6902,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
+    trace.append(["notes / 1.0 item rows", round(build.score, 4)])  # (FINALIZE3)
     if hard.past():  # (FINALIZE3, F41: an explanation, not a check: past the hard end it is cut, said)
         why_items, why_items_error = {}, "not made: the run's time limit came first"
         hard.cut(build, "why each item", "the run's time limit came before the per-item explanations (what each item "

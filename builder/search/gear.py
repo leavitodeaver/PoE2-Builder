@@ -3542,10 +3542,13 @@ class Gear:
 
         build, objective = self.build, self.build.objective
         self.late_rows = []
+        self.fill_seconds = {}  # (FINALIZE3: each part's seconds, finalize's "fillers" trace row)
+        mark = clock.now()
         if seconds and late_fill_on():
             late_end = clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds)
             self.late_fill(late_end if hard_end is None else min(late_end, hard_end), reweigh, rescore)
         tried = {row["slot"] for row in self.late_rows}
+        self.fill_seconds["late fill"], mark = clock.now() - mark, clock.now()
         filled = []
         # (FINALIZE2, F41) the scored trials' window; None: unbounded (the switch off, or no finalize seconds given)
         stop = (clock.now() + max(FILLERS_MIN_SECONDS, FILLERS_RATIO * seconds)
@@ -3612,8 +3615,10 @@ class Gear:
                 self.settle()
                 if reweigh is not None:
                     reweigh()
+        self.fill_seconds["trials"], mark = clock.now() - mark, clock.now()
         if NO_EMPTY_SLOT:  # (FINALIZE3, F41 (b): past the trials' window, a short list)
             filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
+            self.fill_seconds["bare fill"] = clock.now() - mark
         self.fillers = filled
         return filled
 
@@ -3649,8 +3654,13 @@ class Gear:
                 self.bare_short.append(slot)
             before, base_stats, spent = build.score, dict(build.stats), build.spent()
             hard = hard_count(objective.deficits(base_stats))
+            mark = clock.now()
+            scored = self.deltas(slot, [o.raw for o in options])
+            times = getattr(self, "fill_seconds", None)
+            if isinstance(times, dict):  # (FINALIZE3: the what-ifs' share of the step, in finalize's trace)
+                times["bare what-ifs"] = times.get("bare what-ifs", 0.0) + clock.now() - mark
             ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
-                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
+                             for o, (score, stats) in zip(options, scored)
                              if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
             if not ranked:
                 self.empty_left[slot] = (f"every one of the {len(options)} items "
@@ -3677,7 +3687,10 @@ class Gear:
                         "dps_with": objective.dps(build.stats), "bare": True,
                         **({"short": len(options)} if slot in self.bare_short else {})})
         if short and weigh is not None and put_any:
+            mark = clock.now()
             weigh()
+            if isinstance(getattr(self, "fill_seconds", None), dict):
+                self.fill_seconds["bare reweigh"] = clock.now() - mark
         return out
 
     def filler_rows(self) -> list[dict]:
