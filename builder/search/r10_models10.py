@@ -791,3 +791,124 @@ def low_charge_rate(base: float, per_use: float, extra: float, below: float) -> 
         return g
     high = max(0.0, c - below) / g if c > below else 0.0
     return max(g, c / (low + high))
+
+
+# --- Fragment Skills (R10 MODEL13, 1.0: ~55 nodes) ------------------------------------------------------------------------
+# 1.0 KeywordPopups "Fragment" (data/snapshot-27312575, build 27312575): "Fragments are the Projectiles from Fragment
+# skills. They fly a short distance when fired, and Detonate to deal damage in an area. If multiple Fragments are fired at
+# the same time, only one of them can damage a single enemy. Fragment skills are Triggered skills ...". The Fragment
+# skills are the ActiveSkills typed Fragment (checked: recheck_lookup.py type Fragment on the 1.0 snapshot, 14 ids):
+# every "Ice Fragments" (ice_fragments_attack / _with_cooldown / _spell, triggered_ice_fragments_attack_on_hit, the
+# Frozen Spite / From the Grave / Splintering Ice ones), Haemocrystals, Bloodmoon Crystals and Flesh Chunks (4 ids);
+# Fragmentation Rounds, Shockburst Shards and Incendiary Shot are NOT typed Fragment. PoB 0.23.1 knows "Ice Fragments"
+# (EscapeShot / Shred / Ice-Tipped Arrows / Fragments of the Past / Freezing Salvo children: their rows read PoB's own
+# TotalDPS) and "Haemocrystals" (scored 0 by PoB, by models.haemocrystals_model instead); Bloodmoon Crystals and Flesh
+# Chunks aren't in PoB's skill data (no row: their lines move nothing, an UNDERCOUNT for builds using them, said).
+# PoB has no Fragment skill type or "Fragment Skills" text (checked: ModParser.lua, no "fragment"), so each line is
+# written as a PoB modifier tagged to each Fragment skill NAME (models.raw_mod's SkillName tag; "Ice Fragments" is a
+# hidden skill, so PoB's "<skill> has" text form can't name it). Stats (1.0 PassiveSkills; Mods JewelFragmentDamage):
+#   fragment_skill_damage_+% (10 / 12, Congelation 50; jewel 10-15)        -> Damage INC on the rows
+#   fragment_skill_area_of_effect_+% (8)                                     -> AreaOfEffect INC
+#   fragment_skill_hit_damage_freeze_multiplier_+% (15 / 25 / 35)            -> EnemyFreezeBuildup INC
+#   fragment_skill_detonation_time_+% (-10 / +10, Congelation +30, Avalanche -30) -> DetonationTime INC: a Fragment skill
+#     is Triggered (its rate is its trigger's), so its fuse only delays the damage: 0 DPS change (said), except through
+#   fragment_skill_area_of_effect_+%_per_second_of_detonation_time (Glaciated 10): Area INC = 10 x the skill's own fuse
+#     in seconds (1.0 base_skill_detonation_time: Ice Fragments 2.5 s on every PoB-known variant, Haemocrystals 1.5 s,
+#     x (1 + the build's Detonation Time lines)); continuous seconds (UNVERIFIED whether whole seconds: a row);
+#   ice_fragment_%_chance_to_explode_twice (Shattering Claws 20): a second Detonation, read as a second hit on the boss
+#     (MEDIUM; Damage MORE x(1 + chance)); the stat id says ICE Fragments, the text "Fragments": headline Ice Fragments
+#     only, the text's reading (Haemocrystals too) a row (the two sources disagree; both written);
+#   fragment_skills_fire_X_additional_projectiles (Avalanche 1), ..._if_no_fragments_triggered_recently (Hoarfrost 3):
+#     "only one of them can damage a single enemy" (the Fragment popup): +0 on a single boss (said; adds only).
+FRAGMENT_SKILLS = ("Ice Fragments", "Haemocrystals")  # (the PoB-known Fragment skill names; the comment above)
+FRAGMENT_SKILLS_NO_POB = ("Bloodmoon Crystals", "Flesh Chunks")
+FRAGMENT_FUSE_S = {"Ice Fragments": 2.5, "Haemocrystals": 1.5}  # (1.0 GrantedEffectStatSets base_skill_detonation_time)
+FRAG_DAMAGE = re.compile(r"^Fragment Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
+FRAG_AREA = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I)
+FRAG_FREEZE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Freeze Buildup$", re.I)
+FRAG_FUSE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Detonation Time$", re.I)
+FRAG_AREA_PER_FUSE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect per second "
+                                r"of Detonation Time$", re.I)
+FRAG_TWICE = re.compile(r"^Fragments have a (\d+(?:\.\d+)?)% chance to Detonate a second time$", re.I)
+FRAG_PROJ = re.compile(r"^Fragment Skills fire (\d+) additional Projectiles?(?: if no Fragments have been triggered "
+                       r"Recently)?$", re.I)
+FRAGMENT_LINES = (FRAG_DAMAGE, FRAG_AREA, FRAG_FREEZE, FRAG_FUSE, FRAG_AREA_PER_FUSE, FRAG_TWICE, FRAG_PROJ)
+
+
+def _signed(pattern: re.Pattern, lines: Iterable[str]) -> float:
+    """Sum of an '(N)% (increased|reduced)' pattern, reduced negative."""
+    return sum(_num(m.group(1)) * (-1 if m.group(2).lower() == "reduced" else 1)
+               for t in lines if (m := pattern.match((t or "").strip())))
+
+
+def fragment_sums(lines: Iterable[str]) -> dict:
+    """The build's Fragment lines summed: damage / area / freeze / fuse / area_per_s (INC %), twice (chance %),
+    projectiles (count, read as 0 on a boss)."""
+    lines = [t for t in lines if t]
+    return {"damage": _signed(FRAG_DAMAGE, lines), "area": _signed(FRAG_AREA, lines), "freeze": _signed(FRAG_FREEZE, lines),
+            "fuse": _signed(FRAG_FUSE, lines), "area_per_s": _signed(FRAG_AREA_PER_FUSE, lines),
+            "twice": min(100.0, _sum(FRAG_TWICE, lines)), "projectiles": _sum(FRAG_PROJ, lines)}
+
+
+def fragment_fuse(name: str, fuse_inc: float) -> float:
+    """The Fragment skill's Detonation Time (s): its 1.0 base x (1 + the build's Detonation Time lines)."""
+    return FRAGMENT_FUSE_S.get(name, 0.0) * max(1 + fuse_inc / 100, 0.0)
+
+
+def fragment_area_inc(name: str, sums: dict, whole: bool = False) -> float:
+    """Area INC on one Fragment skill: its plain Area lines + the per-second-of-Detonation-Time lines x its fuse."""
+    fuse = fragment_fuse(name, sums.get("fuse", 0.0))
+    return sums.get("area", 0.0) + sums.get("area_per_s", 0.0) * (math.floor(fuse + 1e-9) if whole else fuse)
+
+
+def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's Fragment lines (comment above): PoB modifiers tagged to each Fragment skill name;
+    `skills` the build's active skills (names), for the note only. ([], []) without a Fragment line."""
+    from builder.search.models import raw_mod
+
+    lines = [t for t in lines if t]
+    if not any(p.match(t.strip()) for t in lines for p in FRAGMENT_LINES):
+        return [], []
+    s = fragment_sums(lines)
+    mods: list[dict] = []
+    for name in FRAGMENT_SKILLS:
+        if s["damage"]:
+            mods.append(raw_mod("Damage", "INC", s["damage"], skill=name))
+        if (area := fragment_area_inc(name, s)):
+            mods.append(raw_mod("AreaOfEffect", "INC", area, skill=name))
+        if s["freeze"]:
+            mods.append(raw_mod("EnemyFreezeBuildup", "INC", s["freeze"], skill=name))
+        if s["fuse"]:
+            mods.append(raw_mod("DetonationTime", "INC", s["fuse"], skill=name))
+    if s["twice"] > 0:
+        mods.append(raw_mod("Damage", "MORE", s["twice"], skill="Ice Fragments"))
+    names = {getattr(k, "name", k) for k in skills or ()}
+    have = [n for n in FRAGMENT_SKILLS if n in names]
+    parts = [f"{s['damage']:+g}% Damage" if s["damage"] else "",
+             f"{s['freeze']:+g}% Freeze Buildup" if s["freeze"] else "",
+             f"{s['fuse']:+g}% Detonation Time (a Triggered Fragment's fuse only delays its damage: 0 DPS)"
+             if s["fuse"] else "",
+             ("Area " + ", ".join(f"{n} {fragment_area_inc(n, s):+.1f}% (fuse {fragment_fuse(n, s['fuse']):.2f} s)"
+                                  for n in FRAGMENT_SKILLS)) if s["area"] or s["area_per_s"] else "",
+             f"Ice Fragments x{1 + s['twice'] / 100:.2f} (a {s['twice']:g}% chance to Detonate a second time, read as a "
+             f"second hit, MEDIUM)" if s["twice"] else "",
+             f"+{s['projectiles']:g} Fragment Projectiles: +0 on a single boss (\"only one of them can damage a single "
+             f"enemy\": the 1.0 Fragment popup)" if s["projectiles"] else ""]
+    rows = []
+    if s["area_per_s"]:
+        rows.append("Area per WHOLE second of Detonation Time: " + ", ".join(
+            f"{n} {fragment_area_inc(n, s, whole=True):+.1f}%" for n in FRAGMENT_SKILLS))
+    if s["twice"]:
+        rows.append(f"if the second Detonation can't hit the same boss: x1.00; if it reaches every Fragment (the text "
+                    f"says 'Fragments', the stat id ice_fragment_): Haemocrystals x{1 + s['twice'] / 100:.2f} too")
+    note = {"label": "Fragment Skills (1.0 tree / jewel lines)*", "value": "; ".join(p for p in parts if p),
+            "confidence": "MEDIUM",
+            "basis": (f"PoB modifiers tagged to {' and '.join(FRAGMENT_SKILLS)} (the Fragment skills PoB knows; "
+                      f"{', '.join(FRAGMENT_SKILLS_NO_POB)} aren't in PoB: unscored). "
+                      + (f"This build's Fragment rows: {', '.join(have)}. " if have else
+                         "No Fragment skill among this build's active skills: these lines move nothing here. ")
+                      + "Haemocrystals reads them in its own model. " + " | ".join(rows)
+                      + (" | " if rows else "") + "1.0 data 27312575 (KeywordPopups Fragment, PassiveSkills)"),
+            "play": ("Fragment lines only scale Triggered Fragment skills (Ice Fragments, Haemocrystals, Bloodmoon "
+                     "Crystals, Flesh Chunks): take them only with one of those in the build.")}
+    return mods, [note]
