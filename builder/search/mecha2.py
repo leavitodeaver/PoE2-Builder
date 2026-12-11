@@ -181,12 +181,44 @@ def thunderous_landings(texts: list[str], leapers: dict[str, tuple[set, float]])
 # the range's top, the level-20 roll)
 GRANTED_LEVEL = r"Level (\d+|\(\d+-\d+\))"
 FLAMEWALKER_SKILL_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Flamewalker\b", re.I)
-FLAMEWALKER_GROUND_SECONDS = 4.0  # (KeywordPopups IgnitedGround's default; LOW, provisional, RE-CHECK at 1.0)
+# (RECHECK3B, 11 Dec; RECHECK3's MECHAB1 213 / 317 verdicts) THE 1.0 EXPORT (data/snapshot-27312575):
+# specific_skill_stat_descriptions/flamewalker.csd: "Drops [IgnitedGround|Ignited Ground] while moving, which lasts 6
+# seconds and [Ignite|Ignites] as though dealing {0} to {1} [Fire] Damage" (0.5's provisional 4 s, Ignited Ground's
+# default, was an UNDERCOUNT; its Ignite's damage was unread); radiance.csd: "[Ignite|Ignites] as though dealing {0} to {1}
+# [Fire] damage" (not the old aura's 200). The {0} / {1}: GrantedEffectStatSets FlamewalkerPlayer (BaseEffectiveness 7.8)
+# / RadiancePlayer (7.5), both IncrementalEffectiveness 0.17, DamageIncrementalEffectiveness 0.0106, the floats
+# secondary_minimum / maximum_base_fire_damage 0.8 / 1.2 at all 40 levels, through PoB's spell-damage formula
+# (CalcTools.lua 189-192) at each level's ActorLevel. The mean of {0} and {1} by gem level 1-40 below (scratch/recheck3b/
+# secondary_fire.py): Flamewalker 24-36 (1), 1011-1516 (19), 1172-1758 (20); Radiance 23-35 (1), 972-1458 (19), 1127-1690
+# (20). The level is the granting line's (granted_level; "(1-20)" reads 20). The build's modifiers aren't applied to it
+# (as for the other "as though dealing" grounds).
+FLAMEWALKER_GROUND_SECONDS = 6.0
+FLAMEWALKER_FIRE_BY_LEVEL_1_0 = (
+    30.3, 44.1, 63.8, 86.3, 112.1, 141.5, 175.2, 213.6, 257.6, 307.8, 365.3, 431.2, 506.6, 593.2, 692.5, 806.7, 938.1,
+    1089.3, 1263.7, 1465.0, 1697.5, 1966.6, 2278.3, 2639.9, 3059.8, 3548.2, 4116.9, 4780.2, 5554.8, 6460.8, 7521.9,
+    8766.6, 10228.8, 11949.3, 13976.8, 16369.7, 19198.5, 22547.9, 26520.4, 31239.5)
+RADIANCE_FIRE_BY_LEVEL_1_0 = (
+    29.1, 42.4, 61.3, 83.0, 107.8, 136.1, 168.4, 205.4, 247.7, 296.0, 351.3, 414.6, 487.1, 570.4, 665.9, 775.7, 902.0,
+    1047.4, 1215.1, 1408.6, 1632.2, 1891.0, 2190.7, 2538.3, 2942.1, 3411.7, 3958.6, 4596.3, 5341.2, 6212.3, 7232.6,
+    8429.4, 9835.4, 11489.7, 13439.2, 15740.1, 18460.1, 21680.7, 25500.4, 30037.9)
+
+
+def level_fire(table: tuple[float, ...], level: int) -> float:
+    """The mean Fire a level-`level` skill Ignites as though dealing (a table above; clamped to 1-40, 20 for 0)."""
+    level = int(level) or 20
+    return table[min(max(level, 1), len(table)) - 1]
 
 
 def flamewalker_trail(text: str) -> float:
     """(R10 MECHAB1) The seconds Birth of Fury's 1.0 Flamewalker trail lasts if `text` grants the skill, else 0."""
     return FLAMEWALKER_GROUND_SECONDS if FLAMEWALKER_SKILL_LINE.search(text or "") else 0.0
+
+
+def flamewalker_fire(text: str) -> float | None:
+    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line."""
+    if not FLAMEWALKER_SKILL_LINE.search(text or ""):
+        return None
+    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, granted_level(text))
 
 
 # Radiant Grief's 1.0 lines (1.0.0 lines 313-317; UNDERCOUNTs). poe2db 8 Dec, Radiant_Grief's 1.0 block: "Increases and
@@ -216,10 +248,9 @@ def granted_level(text: str) -> int:
     """The level a "Grants Skill: Level N" / "Level (a-b)" line grants: N, or b (the level-20 roll); 0 for no line."""
     m = re.search(GRANTED_LEVEL, text or "", re.I)
     return int(re.findall(r"\d+", m.group(1))[-1]) if m else 0
-RADIANCE_BASE_FIRE = 200.0  # (LOW, provisional: the 0.5 aura's 200; RE-CHECK at 1.0)
-# (THE USER's level-20 rule, 8 Dec) Radiance and Flamewalker carry no per-level number here (the 200 above is the old
-# aura's, the trail's 4 s Ignited Ground's default): nothing to carry to level 20 until their 1.0 numbers exist; their
-# lines are read at any level or roll (GRANTED_LEVEL, granted_level gives 20 for "(1-20)").
+RADIANCE_BASE_FIRE = 200.0  # (the 0.5 aura's; no longer read: RADIANCE_FIRE_BY_LEVEL_1_0, RECHECK3B)
+# (THE USER's level-20 rule, 8 Dec) their lines are read at any level or roll (GRANTED_LEVEL, granted_level gives 20 for
+# "(1-20)"), and the 1.0 export's per-level damage (FLAMEWALKER_ / RADIANCE_FIRE_BY_LEVEL_1_0) at that level.
 
 
 def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[dict], list[dict]]:
@@ -245,13 +276,15 @@ def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mo
         return 0.0, "", 0.0
     scale = max(number(light_mod), 0.0) ** 0.5 if number(light_mod) > 0 else 1.0
     radius = number(presence_m) * scale
-    head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0: your {number(presence_m):.1f} m Presence x "
-            f"{scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealt {RADIANCE_BASE_FIRE:g} Base Fire "
-            "Damage, the old aura's; row: a 2 m pulse would " + ("reach" if number(boss_m) <= 2.0 else "miss")
-            + " the boss")
+    level = granted_level(line) or 20
+    fire = level_fire(RADIANCE_FIRE_BY_LEVEL_1_0, level)
+    head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0 (its reach): your {number(presence_m):.1f} m "
+            f"Presence x {scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealing {fire:,.0f} Fire on "
+            f"average at level {level} (the 1.0 export's radiance.csd / RadiancePlayer, RECHECK3B); row: a 2 m pulse "
+            "would " + ("reach" if number(boss_m) <= 2.0 else "miss") + " the boss")
     if radius >= number(boss_m):
-        return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", RADIANCE_BASE_FIRE
-    return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", RADIANCE_BASE_FIRE
+        return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", fire
+    return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", fire
 
 
 # Empire's Grasp's 1.0 line (1.0.0 lines 409-411; an UNDERCOUNT): "Now grants Sundered Armour on Knocking back enemies with
