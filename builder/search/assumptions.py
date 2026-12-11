@@ -10509,6 +10509,14 @@ class Assumptions:
             # (R10 MECHBB3, 1.0.0 lines 915 / 916: what Explosive Shot / Shockburst Shards no longer do)
             lost_mods, lost_notes = models.lost_abilities_1_0(timed)
             hand_mods, hand_notes = hand_mods + lost_mods, hand_notes + lost_notes
+            if (rules10.on() and main is not None and main.name == models.EXPLOSIVE_SHOT
+                    and (timed.name, timed.group) == (main.name, main.group)):
+                # (RECHECK3E: its 1.0 explosion on the boss Ignited by the build's other groups, a round behind)
+                es_stats = build.call("stats", fields=["Speed", "HitChance"])
+                es_hits = number(es_stats.get("Speed")) * min(number(es_stats.get("HitChance")) or 100.0, 100.0) / 100
+                es_mods, es_notes = models.explosive_shot_explosion_1_0(
+                    es_hits, getattr(build, "ignite_sources", None) or [])
+                hand_mods, hand_notes = hand_mods + es_mods, hand_notes + es_notes
             # (R10 MECHBB4, 1.0.0 line 925: Galvanic Rounds' Shock; the bridge drops its CannotShock)
             gr_mods, gr_notes = models.galvanic_rounds_1_0(timed)
             hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes

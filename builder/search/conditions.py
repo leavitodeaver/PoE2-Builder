@@ -9877,6 +9877,16 @@ def bell_feed(build, names: set[str]) -> dict:
                                       "as a way to play, MEDIUM)")}
 
 
+def ignite_source_magnitudes(rows: dict, others: list[tuple[str, float, float, float]]) -> list[tuple[str, float, float]]:
+    """(RECHECK3E: models.explosive_shot_explosion_1_0) [(name, PoB's IgniteDPS of that source, the share of the fight
+    its Ignites are absent: periodic_absent over its hits)] for ignite_others' sources, matched to their rows by name."""
+    by_name: dict[str, float] = {}
+    for row in rows.values():
+        if row.get("name"):
+            by_name[row["name"]] = max(by_name.get(row["name"], 0.0), number(row.get("IgniteDPS")))
+    return [(n, by_name[n], periodic_absent(c, h * d)) for n, h, c, d in others if by_name.get(n, 0.0) > 0]
+
+
 def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                   choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
     """([(name, hits per second, chance per hit, Ignite duration in s)], how) for the build's other groups that Ignite
@@ -18654,6 +18664,7 @@ class Conditions:
         # (MECH75) the other groups' Ignites on the boss, from the same rows: ailment_uptime adds them to the main skill's
         others, others_how = ignite_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
                                            models.press_choices(self.build))
+        self.build.ignite_sources = ignite_source_magnitudes(hit_rows, others)  # (RECHECK3E: Explosive Shot, 1.0)
         # (MECHC46) the other groups' hits and crits for the generic on-Hit charge lines (GENERIC_HIT's note)
         flagged = {e["name"] for e in raw["skills"] if not e.get("disabled") and (
             number((e.get("supportStats") or {}).get(MULTI_CHARGE_STAT))

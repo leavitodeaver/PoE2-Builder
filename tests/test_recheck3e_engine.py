@@ -45,3 +45,26 @@ def test_byrnabas_worn_gives_the_storm_caster_row(engine, monkeypatch):
     print(slots.get("Belt"))
     row = models.storm_caster_gap_row(slots)
     assert row is not None and "UNDERCOUNT" in row["value"]
+
+
+def test_explosive_shot_main_gets_its_1_0_explosion_row(engine, monkeypatch):
+    """Assumptions end to end (real PoB): an Explosive Shot main beside a Fire spell group gets the 1.0 explosion row;
+    with an Ignite source read (build.ignite_sources, a round behind) its value is positive."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    payload = make_payload(BuildRequest(main_skill="Explosive Shot", level=90, objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Explosive Shot"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup(quests=False)
+    search.build.call("addSkillGroup", text="Flame Wall 20/0 1")
+    search.assumptions.apply()
+    search.assumptions.apply()
+    rows = [n for n in search.assumptions.active if n.get("label", "").startswith("Explosive Shot: 1.0 explosion")]
+    sources = getattr(search.build, "ignite_sources", None)
+    print(rows, sources)
+    assert len(rows) == 1, [n.get("label") for n in search.assumptions.active]
+    assert (rows[0]["value"] > 0) == bool(sources), (rows, sources)

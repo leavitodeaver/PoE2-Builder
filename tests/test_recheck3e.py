@@ -94,3 +94,24 @@ def test_poison_spores_pustule_takes_the_supported_skills_level(monkeypatch):
                            {"name": "Poison Spores", "support": True, "level": 1}]}}
     row = models.pustule_rates_1_0([{"index": 2}], "Poison Spores", [2], groups)[0]
     assert row["storedPoisonPerPercent"] == pytest.approx(11070 / 300) and "gem level 18" in row["_level10"]
+
+
+# --- Explosive Shot's 1.0 explosion on an Ignited boss (the 1.0 export: 50% of the Ignite's Magnitude, explosive_shot.csd)
+def test_explosive_shot_explosion_reads_the_strongest_ignite_up(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # two sources: 1,000/s up 50% (absent 0.5), 400/s up 80% (absent 0.2): expected 1000 x 0.5 + 400 x 0.8 x 0.5 = 660
+    mods, rows = models.explosive_shot_explosion_1_0(2.0, [("Weak", 400.0, 0.2), ("Strong", 1000.0, 0.5)])
+    assert rows[0]["value"] == pytest.approx(0.5 * 660 * 2.0, abs=0.1)
+    assert models.added_total(mods) == pytest.approx(660.0, rel=1e-6)
+    none_mods, none_rows = models.explosive_shot_explosion_1_0(2.0, [])
+    assert none_mods == [] and none_rows[0]["value"] == 0 and "no other group" in none_rows[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.explosive_shot_explosion_1_0(2.0, [("Strong", 1000.0, 0.5)]) == ([], [])
+
+
+def test_ignite_source_magnitudes_match_rows_by_name():
+    from builder.search import conditions
+
+    rows = {2: {"name": "Flame Wall", "IgniteDPS": 900.0}, 3: {"name": "Spark", "IgniteDPS": 0.0}}
+    got = conditions.ignite_source_magnitudes(rows, [("Flame Wall", 1.0, 0.5, 4.0), ("Spark", 2.0, 0.1, 4.0)])
+    assert got == [("Flame Wall", 900.0, conditions.periodic_absent(0.5, 4.0))]

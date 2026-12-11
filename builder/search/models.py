@@ -47339,12 +47339,57 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
 # counted (an UNDERCOUNT, named; RE-CHECK at 1.0). Keyed by PoB's 0.5 names (POB_DATA_05) and the 1.0 ones.
 LOST_1_0 = {
     "Explosive Shot": (915, ("CannotIgnite",), "can no longer Ignite",
-                       "its explosion on an Ignited enemy (a portion of that Ignite's damage a second)"),
+                       "its explosion on an Ignited enemy (a portion of that Ignite's damage a second: counted in its own row since RECHECK3E, explosive_shot_explosion_1_0)"),
     "Galvanic Shards": (916, ("CannotShock", "CannotElectrocute", "CannotChain"),
                         "can no longer Shock, build up Electrocution or Chain (renamed Shockburst Shards)",
                         "its pulse on a Shocked enemy (more damage and area with the fragments that hit)"),
 }
 LOST_1_0["Shockburst Shards"] = LOST_1_0["Galvanic Shards"]
+
+# (RECHECK3E, 11 Dec 2026; an UNDERCOUNT before: LOST_1_0's "not counted") Explosive Shot's 1.0 explosion on an Ignited
+# enemy. The 1.0 export: ExplosiveShotPlayer's Explosion set carries explosive_shot_do_secondary_explode_on_hitting_ignited_
+# enemy ("Causes Secondary Explosion on hitting an Ignited target", explosive_shot.csd) and never_ignite; the secondary
+# explosion's set ExplosiveShotIgnitedExplosionPlayer carries explosive_shot_secondary_explosion_ignite_damage_per_second_
+# %_as_unscaled_fire_damage 50 ("Deals 50% of Ignite Magnitude as unscalable Fire damage") at every level; 1.0.0 line 915
+# the same in words. PoB 0.5's data has neither set. So: each Explosive Shot use that hits the boss while it is Ignited
+# deals 50% of the Ignite's damage a second once. The Ignite is the build's OTHER groups' (Explosive Shot can't Ignite):
+# conditions.ignite_source_magnitudes (ignite_others' sources, each with its PoB IgniteDPS and the share of the fight its
+# Ignites are absent). One Ignite applies at a time, the strongest (KeywordPopups Debuff: "only the copy with the
+# strongest effect applies"), so the expected magnitude takes the strongest source while it is up, else the next.
+# PoB's IgniteDPS is after the boss's Fire Resistance; the explosion's Fire damage taken as mitigated the same once (the
+# reading, MEDIUM: "unscalable" read as no damage modifiers, resistance still applying, UNVERIFIED). One explosion a use
+# (the lower reading: extra projectiles each hitting would make more, not counted). No Ignite source: 0, said.
+EXPLOSIVE_SHOT = "Explosive Shot"
+EXPLOSIVE_SHOT_IGNITE_SHARE_1_0 = 0.5  # (explosive_shot_secondary_explosion_ignite_damage_per_second_% 50)
+
+
+def explosive_shot_explosion_1_0(hits: float, sources: list[tuple[str, float, float]]) -> tuple[list[dict], list[dict]]:
+    """(RECHECK3E) Explosive Shot's 1.0 secondary explosion (the note above) as an added DPS and its row: `hits` the
+    main skill's uses a second that hit, `sources` [(name, PoB's IgniteDPS, share of the fight it is absent)]."""
+    if not rules10.on():
+        return [], []
+    ranked = sorted(((n, d, min(max(a, 0.0), 1.0)) for n, d, a in sources or [] if d > 0), key=lambda s: -s[1])
+    expected, none_up, parts = 0.0, 1.0, []
+    for name, dps, absent in ranked:
+        expected += dps * (1 - absent) * none_up
+        none_up *= absent
+        parts.append(f"{name} {dps:,.0f}/s up {1 - absent:.0%}")
+    added = EXPLOSIVE_SHOT_IGNITE_SHARE_1_0 * expected * max(hits, 0.0)
+    if not ranked:
+        basis = ("1.0: each hit on an Ignited enemy sets off a secondary explosion of 50% of the Ignite's magnitude "
+                 "(the 1.0 export, explosive_shot.csd; 1.0.0 line 915). Explosive Shot can't Ignite and no other group "
+                 "of the build Ignites the boss: 0")
+    else:
+        basis = (f"1.0: each hit on an Ignited enemy sets off a secondary explosion of 50% of the Ignite's magnitude "
+                 f"(the 1.0 export, explosive_shot.csd; 1.0.0 line 915): {hits:.2f} hits/s x 50% x the boss's "
+                 f"expected Ignite {expected:,.0f}/s (the strongest up applies: {'; '.join(parts)}). PoB's IgniteDPS "
+                 "is after the boss's Fire Resistance, the explosion read as mitigated once (MEDIUM); one explosion "
+                 "a use (extra projectiles not counted)")
+    row = {"label": "Explosive Shot: 1.0 explosion on an Ignited boss*", "value": round(added, 1),
+           "confidence": "MEDIUM", "basis": basis,
+           "play": ("Keep the boss Ignited with another skill: Explosive Shot can't Ignite in 1.0"
+                    + (f" (without it +0, with it +{added:,.1f} DPS)" if added > 0 else ""))}
+    return ([added_input("ExplosiveShotIgnited", added)] if added > 0 else []), [row]
 
 
 def lost_abilities_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
