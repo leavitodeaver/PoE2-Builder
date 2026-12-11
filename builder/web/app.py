@@ -27,6 +27,7 @@ from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
 from builder.request import schema
 from builder import preview
+from builder import rules10
 from builder.request.constraints import FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
@@ -202,6 +203,9 @@ def options() -> dict:
         # (UI6, additive) THEME1's themes (builder/search/themes.py, branch theme-1) when that module is present: the
         # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
         **({"themes": themes_list} if (themes_list := theme_options()) else {}),
+        # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
+        # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
+        "rules_1_0": rules10.on(),
     }
 
 

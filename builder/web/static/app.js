@@ -1893,6 +1893,9 @@ async function start() {
     // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
     exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
+  // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
+  // would say it excludes something it doesn't: it shows only on a server running the 0.5 rules (POE2_RULES=0.5)
+  $("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];

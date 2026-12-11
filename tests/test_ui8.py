@@ -71,3 +71,20 @@ def test_impossible_floors_are_named_before_the_run():
     assert [(f, lvl) for f, lvl, _ in found] == [("rules.resist_cap", "warning")] * 2 + [("rules.max_hit_negative", "warning")]
     assert "Fire resistance floor 1000%" in found[0][2] and "Chaos resistance floor 91%" in found[1][2]
     assert "Physical max-hit floor -5" in found[2][2] and "Did you mean 5?" in found[2][2]
+
+
+def test_preview_box_only_on_a_0_5_server(monkeypatch):
+    # (UIBREAK1 F19) under the 1.0 rules (the default) the 1.0 content is always in (preview.on), so the page hides the
+    # 'Include 1.0 preview content' box; a server on the 0.5 rules still shows it (preview_1_0 still turns it on there)
+    import pathlib
+
+    from builder import preview
+    from builder.web import app as web
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert web.options()["rules_1_0"] is True and preview.on(BuildRequest())
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert web.options()["rules_1_0"] is False
+    assert not preview.on(BuildRequest()) and preview.on(BuildRequest(preview_1_0=True))
+    page = (pathlib.Path(web.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    assert '$("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;' in page
