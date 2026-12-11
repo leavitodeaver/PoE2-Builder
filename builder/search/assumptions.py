@@ -9523,7 +9523,8 @@ class Assumptions:
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
                 texts, number(pyro10_seen.get("Mana")), pyro10_income,
                 number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
-                "Spell" in pyro10_types and "Channel" not in pyro10_types, name)
+                "Spell" in pyro10_types and "Channel" not in pyro10_types, name,
+                int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only

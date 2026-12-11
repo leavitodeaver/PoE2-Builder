@@ -10275,7 +10275,9 @@ APPARITION_LESS_BY_LEVEL = (-60, -60, -59, -59, -58, -58, -57, -57, -56, -56, -5
 
 def apparition_level(char_level: int) -> int:
     """The Abyssal Apparition's gem level at a character level (see above); 1 when the level is unknown (0)."""
-    return max([i + 1 for i, req in enumerate(APPARITION_LEVEL_REQ) if req <= max(char_level, 0)] or [1])
+    from builder.search import granted_level  # (the manager 11 Dec 10:57: ONE shared rule; the same table)
+
+    return granted_level.granted_skill_level(char_level, unknown=1)
 APPARITION_ENTRY = "model-gem29-abyssal-apparition"
 
 

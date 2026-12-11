@@ -96,18 +96,18 @@ def test_pyromantic_pact_1_0_skill_fire_for_mana(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     # 1000 Mana, 2 casts a second: single extra 136/s, doubled 272/s; cost 50/s; regen 400 pays the doubled cost
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 52)
     got = {(m["name"], m.get("skill")): m["value"] for m in mods}
     assert got[("DamageGainAsFire", None)] == 5.0
     assert got[("DamageGainAsFire", "Fireball")] == pytest.approx(80.0)  # (4% x 10 x 2)
     assert got[("ManaCost", "Fireball")] == pytest.approx(136.0)  # (6.8% x 1000 x 2)
     # regen 250: pays the single (186) not the doubled (322): hovers at the 65% edge, doubled (250-186)/136 of the time
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 250.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 250.0, 50.0, 2.0, True, "Fireball", 52)
     share = (250 - 186) / 136
     fire = next(m["value"] for m in mods if m["name"] == "DamageGainAsFire" and m.get("skill") == "Fireball")
     assert fire == pytest.approx(4 * 6.5 * (1 + share), abs=1e-3)
     # regen 100: can't pay the single cost: no Fire; on (100/186) x 1 < off (1.0): the buff left off
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 100.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 100.0, 50.0, 2.0, True, "Fireball", 52)
     assert [(m["name"], m.get("skill")) for m in mods] == [("DamageGainAsFire", None)] and rows[0]["value"].startswith("off")
     # not a Spell: the node's 5% only
     mods, _ = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, False, "Boneshatter")
@@ -116,7 +116,7 @@ def test_pyromantic_pact_1_0_skill_fire_for_mana(monkeypatch):
     mods, _ = pact10.pact_10(["Grants Skill: Pyromantic Pact"], 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
     assert ("DamageGainAsFire", None) not in {(m["name"], m.get("skill")) for m in mods}
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball") == ([], [])
+    assert pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 52) == ([], [])
 
 
 def test_olroth_resolve_1_0_line_and_its_ward_loss():
@@ -864,3 +864,19 @@ def test_catharsis_main_stands_volatilitys_cycle_down(monkeypatch):
     assert assumptions.catharsis_spends({"Catharsis"}, None, texts, 0.0) is False
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert assumptions.catharsis_spends({"Catharsis", "Lightning Arrow"}, main, texts, 100.0) is False
+
+
+def test_granted_skill_level_is_pobs_rule_and_sets_the_pacts_cost(monkeypatch):
+    """The manager's ruling (11 Dec 10:57): a passive-granted skill's level is PoB's rule (the highest gem level the
+    character level allows), ONE shared function; the Pact's 1.0 cost by level from the export (800 - 10 a level)."""
+    from builder.search import granted_level, models, pact10
+
+    assert [granted_level.granted_skill_level(c) for c in (1, 52, 77, 78, 84, 89, 90, 100)] == [1, 13, 17, 18, 19, 19,
+                                                                                              20, 20]
+    assert granted_level.granted_skill_level(0) == 20 and models.apparition_level(0) == 1
+    assert models.apparition_level(90) == 20 and models.apparition_level(84) == 19
+    assert pact10.pact_cost_share(13) == pytest.approx(0.068) and pact10.pact_cost_share(20) == pytest.approx(0.061)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 90)
+    assert next(m["value"] for m in mods if m["name"] == "ManaCost") == pytest.approx(122.0)  # (6.1% x 1000 x 2)
+    assert "gem level 20 at character level 90" in rows[0]["basis"] and "UNVERIFIED" in rows[0]["basis"]

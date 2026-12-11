@@ -40,7 +40,14 @@ PACT_COST_OF_MAX = 0.068  # (poe2db 1.0, 8 Dec 2026, provisional) additional cos
 # pyromantic_pact_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost runs 800 (level 1) down 10 a level to 610
 # (20) and 410 (40): 6.8% is exactly level 13's, the level poe2db's 1.0 page shows. The level the ascendancy node grants
 # (PassiveSkills AscendancyWitch1Notable9, GrantedSkill 753) is in no exported field (UNVERIFIED; the same open question
-# as Blood Reservoir's, RECHECK5): level 13 kept, LOW on the level; per level: 8.0% - 0.1% x (level - 1).
+# as Blood Reservoir's, RECHECK5); per level: 8.0% - 0.1% x (level - 1). PACT_COST_OF_MAX is no longer read.
+# (the manager's ruling, 11 Dec 10:57) The level now comes from granted_level.granted_skill_level (PoB's rule: the
+# highest gem level the character level allows, UNVERIFIED for 1.0), and the cost from the export's table by level.
+
+
+def pact_cost_share(gem_level: int) -> float:
+    """The 1.0 export's extra cost (share of maximum Mana a cast) at a Pact gem level (8.0% at 1, -0.1% a level)."""
+    return (800 - 10 * (min(max(int(gem_level), 1), 40) - 1)) / 10000
 PACT_HIGH_DOUBLE = 2.0  # (1.0.0 line 753: "both doubled while you have High Mana")
 HIGH_MANA = 0.65  # MEDIUM-LOW (RESEARCH101 R101-39): the note above
 PACT_TAG = "PyromanticPact10"
@@ -54,15 +61,21 @@ def has_pact(texts: list[str]) -> bool:
 
 
 def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts: float, spell: bool,
-            main: str | None) -> tuple[list[dict], list[dict]]:
+            main: str | None, char_level: int = 0) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for the 1.0 Pact (the note above); ([], []) without the node or under the 0.5 rules.
     `max_mana`, `regen` (Mana a second), `cost` (the main skill's ManaPerSecondCost), `casts` (its uses a second): PoB's;
-    `spell`: the main skill is a non-Channelling Spell."""
+    `spell`: the main skill is a non-Channelling Spell; `char_level` the character's (the granted level)."""
     from builder import rules10
     from builder.search import models
 
     if not rules10.on() or not has_pact(texts):
         return [], []
+    from builder.search import granted_level
+
+    level = granted_level.granted_skill_level(char_level)
+    cost_share = pact_cost_share(level)
+    level_how = (f"gem level {level} at character level {int(char_level)}" if char_level else
+                 f"gem level {level} (character level unread)") + f": {granted_level.GRANTED_LEVEL_LABEL}"
     mods, rows = [], []
     if any(PACT_05_NODE.search(str(t)) for t in texts):
         mods.append(models.raw_mod("DamageGainAsFire", "BASE", PACT_NODE_FIRE, tag=PACT_TAG))
@@ -72,7 +85,7 @@ def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts:
                                "non-Channelling Spells, and the main skill isn't one (or casts nothing): off"),
                      "confidence": "HIGH (the note's number)", "play": ""})
         return mods, rows
-    single = casts * PACT_COST_OF_MAX * max_mana
+    single = casts * cost_share * max_mana
     regen, cost = max(regen, 0.0), max(cost, 0.0)
     if regen >= cost + PACT_HIGH_DOUBLE * single:
         share, held, case = 1.0, max_mana, "regeneration pays the doubled cost: Mana full, High all fight"
@@ -88,14 +101,14 @@ def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts:
     paid_off = min(1.0, regen / cost) if cost > 0 else 1.0
     on = paid_on * (1 + fire / 100) >= paid_off
     if on:
-        mods.append(models.raw_mod("ManaCost", "BASE", PACT_COST_OF_MAX * max_mana * double, main, tag=PACT_TAG))
+        mods.append(models.raw_mod("ManaCost", "BASE", cost_share * max_mana * double, main, tag=PACT_TAG))
         if fire > 0:
             mods.append(models.raw_mod("DamageGainAsFire", "BASE", fire, main, tag=PACT_TAG))
     rows.append({"label": "Pyromantic Pact (1.0): Mana for Fire*",
-                 "value": (f"on: {fire:.1f}% of {main}'s Damage as extra Fire, +{PACT_COST_OF_MAX * double:.1%} of "
+                 "value": (f"on: {fire:.1f}% of {main}'s Damage as extra Fire, +{cost_share * double:.1%} of "
                            f"maximum Mana a cast" if on else "off: its extra cost outweighs its Fire"),
                  "basis": (f"{case} (the build's {regen:,.1f} Mana income a second against {cost:,.1f} cost + "
-                           f"{casts:.2f} casts x {PACT_COST_OF_MAX:.1%} of {max_mana:,.0f} maximum Mana; High Mana read "
+                           f"{casts:.2f} casts x {cost_share:.1%} of {max_mana:,.0f} maximum Mana ({level_how}); High Mana read "
                            f"at {HIGH_MANA:.0%}, MEDIUM-LOW: RESEARCH101 R101-39). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
                            f"(1 + Fire): on {paid_on:.0%} x {1 + fire / 100:.3f}, off {paid_off:.0%}. Plus the node's "
                            f"{PACT_NODE_FIRE:g}% of Damage as extra Fire (1.0.0 line 753)"),
