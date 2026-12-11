@@ -603,6 +603,44 @@ THROWN_ELEMENT = {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks
 VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
 
 
+# (RECHECK5B, the manager's START HERE item 2; RECHECK5's finding 5) Each thrown object lasts its own duration: the
+# Conduit 30 s, the Sphere and the Tempest 10 s (1.0 files 27312575 / GGG's cards); all three skills have a 6 s cooldown
+# (GrantedEffectsPerLevel RedbladeForgePlayer / MutewindTempestPlayer / BrinerotConduitPlayer: Cooldown 6000, 1 use).
+# Before, every object's durability was spread over 10 s (SPHERE_SECONDS), so the Conduit's 10 Hits went over 10 s, not
+# 30. Now (the play that feeds it): an object spent before it expires is thrown again as soon as the cooldown allows, and
+# one that isn't spent lasts its duration: a throw every max(cooldown, min(duration, capacity / its hits a second)), so
+# its hits a second are min(the supply, capacity / that period). Moves DPS UP (an UNDERCOUNT before) for a build that
+# spends an object in under 10 s (the 6 s cooldown, not the old 10 s, bounds it: x10/6 at most), unchanged for a slower
+# feeder (the supply itself: a Conduit fed under 1/3 Hit a second expires unspent after 30 s, as before after 10 s). The
+# 30 s alone, under the old one-throw-a-duration reading, would have cut the Conduit to 10 Hits / 30 s; with the re-throw
+# it never binds below the old rate. The throws' own use time follows the same rate (lesson_throws, was one a 10 s: a
+# small cost UP). Whether a new throw replaces a live object: as before (taken: one object at a time).
+LESSON_SECONDS = {"Forge of the Molten One": SPHERE_SECONDS, "Tempest of the Snowy Peaks": SPHERE_SECONDS,
+                  "Conduit of the Stormy Seas": 30.0}
+
+
+def spent_period(capacity: float, supply: float, seconds: float) -> float:
+    """Seconds between throws of an object holding `capacity` hits, fed `supply` a second, lasting `seconds`."""
+    spent = capacity / supply if supply > 0 else float("inf")
+    return max(LESSON_COOLDOWN, min(seconds, spent))
+
+
+def spent_cap(capacity: float, supply: float, seconds: float) -> float:
+    """Hits a second on such objects: the supply, at most their capacity once a throw period (note above)."""
+    if supply <= 0 or capacity <= 0:
+        return 0.0
+    return min(supply, capacity / spent_period(capacity, supply, seconds))
+
+
+def lesson_throws(lesson: str, fans: list[str], tags: set[str], uses: float, base_rate: float | None = None) -> float:
+    """Throws a second: one a duration at least, one a cooldown at most, and one per object's capacity used up."""
+    seconds = LESSON_SECONDS.get(lesson, SPHERE_SECONDS)
+    used = _THROWN_USED.get(lesson)
+    parts = dict(thrown_parts(lesson, fans, tags, uses, base_rate)[0])
+    each = [rate / cap for name, cap in (used(fans) if used else []) if (rate := parts.get(name, 0.0)) > 0]
+    return min(1 / LESSON_COOLDOWN, max([1 / seconds] + each))
+
+
 def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float,
                 base_rate: float | None = None) -> tuple[float, str]:
     """(hits on the boss a second, how): thrown_parts' rates summed."""
@@ -616,21 +654,21 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
     uses (`tags`: its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its
     reach. Each sub-hit is a THROWN_L1 key (its own printed Attack Damage). `base_rate`: Weapon 1's base attack rate
     (Living Bolts' 25% of base; None: the cooldown alone)."""
-    life = SPHERE_SECONDS
+    life = LESSON_SECONDS.get(lesson, SPHERE_SECONDS)
     if lesson == "Forge of the Molten One":
         flares = min(uses, 1 / REDBLADE_EVERY) if "strike" in tags else 0.0
-        eruptions = min(uses, SPHERE_DURABILITY / life) if "slam" in tags else 0.0
+        eruptions = spent_cap(SPHERE_DURABILITY, uses, life) if "slam" in tags else 0.0
         return [("Flare", flares), ("Molten Eruption", eruptions)], (
             f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) {flares:.2f}/s; Molten Eruptions: a "
             f"Slam each, 6 a Sphere (its durability) {eruptions:.2f}/s")
     if lesson == "Tempest of the Snowy Peaks":
         tempests, durability = (3, 6) if "Myriad Flurry" in fans else (1, TEMPEST_DURABILITY)
-        bursts = min(uses, tempests * durability / 2 / life) if "slam" in tags else 0.0
+        bursts = spent_cap(tempests * durability / 2, uses, life) if "slam" in tags else 0.0
         slams = 0.0
         if "Avalanche" in fans and "projectile" in tags and "Myriad Flurry" not in fans:
-            slams = min(uses / durability, tempests / life)  # (a Tempest destroyed by Projectiles: 1 each)
+            slams = spent_cap(tempests, uses / durability, life)  # (a Tempest destroyed by Projectiles: 1 each)
         elif "Avalanche" in fans and "projectile" in tags:
-            slams = min(uses / durability, tempests / life)
+            slams = spent_cap(tempests, uses / durability, life)
         return [("Ice Burst", bursts), ("Icy Slam", slams)], (
             f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) {bursts:.2f}/s; "
             f"Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not counted: the Tempest's copied Projectiles "
@@ -640,17 +678,17 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
         through = uses if "projectile" in tags else 0.0
         if "Lightning Strikes" in fans and "strike" in tags:
             through += uses
-        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * conduits / life)
+        arcs = spent_cap(CONDUIT_DURABILITY * conduits, min(through, 1 / ARC_EVERY), life)
         # (R10 NEWD4, the 1.0 card: "Striking the Conduit Triggers Living Conduits ... Living Conduits disperse after 3
         # Bolts", limit 5, 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
-        living = min(uses, CONDUIT_DURABILITY * conduits / life) if "strike" in tags else 0.0
+        living = spent_cap(CONDUIT_DURABILITY * conduits, uses, life) if "strike" in tags else 0.0
         each_rate = living_bolt_rate(base_rate)
         bolts = min(LIVING_BOLTS * living, LIVING_LIMIT * each_rate)
         uncapped = min(LIVING_BOLTS * living, LIVING_LIMIT / LIVING_BOLT_COOLDOWN)
         return [("Brinerot Arc", arcs), ("Living Bolt", bolts)], (
             f"Brinerot Arcs: Projectiles through the Conduit"
             + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
-            + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): {arcs:.2f}/s; "
+            + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW; a Conduit lasts 30 s, a spent one thrown again on the 6 s cooldown): {arcs:.2f}/s; "
               f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each, at "
               f"most 5 alive, each firing {each_rate:.2f}/s ("
               + (f"25% of the weapon's base {base_rate:.2f} attacks a second, its 0.25 s cooldown at most: LOW"
@@ -659,6 +697,16 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
               + (f" (row, no attack-speed bound: {uncapped:.2f}/s)" if abs(uncapped - bolts) > 1e-9 else "")
               + "; chains: no second target on a lone boss")
     return [], ""
+
+
+# (RECHECK5B) the parts that use up an object, with its capacity, for lesson_throws
+_THROWN_USED = {
+    "Forge of the Molten One": lambda fans: [("Molten Eruption", SPHERE_DURABILITY)],
+    "Tempest of the Snowy Peaks": lambda fans: [
+        ("Ice Burst", (3 * 6 if "Myriad Flurry" in fans else TEMPEST_DURABILITY) / 2)],
+    "Conduit of the Stormy Seas": lambda fans: [
+        ("Brinerot Arc", CONDUIT_DURABILITY * (2 if "Deadly Current" in fans else 1))],
+}
 
 
 def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
@@ -824,7 +872,9 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 f"73854d1, node 635); Weapon 1 is {held[0] if held else 'empty'}: no throw, 0{ASTERISK}")})
         lesson = None
     if lesson:
-        share = (1 / uses) / SPHERE_SECONDS if uses > 0 else 0.0  # (a throw a 10 s sphere, at the main's attack time)
+        # (a throw at the main's attack time; RECHECK5B: as often as lesson_throws says, was one a 10 s)
+        share = ((1 / uses) * lesson_throws(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
+                 if uses > 0 else 0.0)
         if share > 0:
             mods.append({**models.raw_mod("DPS", "MORE", -100 * share, main.name),
                          models.PLAYER_TIME_KEY: f"{lesson}'s throws"})
