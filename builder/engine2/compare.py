@@ -435,6 +435,8 @@ def mod_rows(dump: Any) -> dict[str, list[dict]]:
                 out[f"{who}.parent"] = _as_list(actor.get("parent"))
     for skill in _as_list(dump.get("skills")):
         out[f"skill {skill.get('index')} {skill.get('name')}"] = _as_list(skill.get("mods"))
+        if skill.get("base"):  # (its baseSkillModList chain: moddump.lua after POE2T19610)
+            out[f"skill {skill.get('index')} {skill.get('name')} base"] = _as_list(skill.get("base"))
     return out
 
 

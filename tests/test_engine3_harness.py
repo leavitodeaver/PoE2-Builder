@@ -409,3 +409,43 @@ def test_real_modifier_dumps_agree_between_two_pob_runs(path):
     tree["value"] = (tree["value"] + 1) if isinstance(tree["value"], (int, float)) else "changed"
     diffs, _ = compare_mods(first.mods[-1].dump, broken)
     assert [(d.store, d.source, d.area) for d in diffs] == [("player", tree["source"], "A3")]
+
+
+def test_moddump_lua_on_a_fake_env():
+    """tools/engine2/moddump.lua in a bare LuaJIT state (PoB's runtime, no PoB loaded): on a mainEnv shaped like PoB's
+    (an actor ModDB keyed by name; a skill's skillModList whose parent is its baseSkillModList, whose parent is the
+    actor's modDB), it dumps the actor's mods with their sources and tags, and each skill's own list plus the base chain
+    up to (not including) the actor's store."""
+    from builder import POB_DIR
+    from builder.pob.lua import LuaState
+
+    if not (POB_DIR / "runtime" / "lua51.dll").exists():
+        pytest.skip("no PoB runtime")
+    lua = LuaState(POB_DIR / "runtime")
+    try:
+        code = (ROOT / "tools" / "engine2" / "moddump.lua").read_text(encoding="utf-8")
+        lua.run("bridge = {}", "init")
+        lua.run(code, "moddump")
+        out = lua.run('''
+            local function m(name, source, value, tag) local t = {name = name, type = "BASE", value = value,
+                flags = 0, keywordFlags = 0, source = source}; if tag then t[1] = tag end; return t end
+            local db = {mods = {Life = {m("Life", "Item:3:Helmet", 50)}, Damage = {m("Damage", "Tree:12", 10,
+                {type = "Condition", var = "FullLife"})}}, conditions = {FullLife = true}, multipliers = {Rage = 3}}
+            local base = {m("Speed", "Skill:SupportX", 5), parent = db}
+            local skillList = {m("CritChance", "Skill:Spark", 2), parent = base}
+            local player = {modDB = db}
+            local skill = {skillModList = skillList, actor = player, activeEffect = {grantedEffect = {name = "Spark"}},
+                slotName = "Weapon 1"}
+            player.activeSkillList = {skill}; player.mainSkill = skill
+            build = {calcsTab = {mainEnv = {player = player, enemy = {modDB = {mods = {}}}}}}
+            local d = bridge.engine3ModDump({})
+            local p = d.actors.player
+            local tags = 0
+            for _, x in ipairs(p.mods) do if x.source == "Tree:12" then tags = #x.tags end end
+            return tostring(#p.mods), tostring(#d.skills[1].mods), tostring(#d.skills[1].base),
+                d.skills[1].base[1].source, tostring(d.skills[1].main), tostring(tags), tostring(p.multipliers.Rage),
+                tostring(d.actors.minion == nil)
+        ''', "fake")
+    finally:
+        lua.close()
+    assert [x.decode() for x in out] == ["2", "1", "1", "Skill:SupportX", "true", "1", "3", "true"]

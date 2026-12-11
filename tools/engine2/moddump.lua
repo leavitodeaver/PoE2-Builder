@@ -63,12 +63,22 @@ bridge.engine3ModDump = function(args)
 				parent = db.parent and store(db.parent) or nil }
 		end
 	end
+	-- A skill's skillModList is a ModList whose parent is its baseSkillModList (CalcPerform.lua 1205,
+	-- CalcActiveSkill.lua 290), whose parent is the actor's modDB (CalcActiveSkill.lua 510-512): the skill's own
+	-- modifiers are the chain up to (not including) the actor's modDB, dumped above. POE2T19609 dumped skillModList
+	-- alone (5 modifiers for Boneshatter): `base` adds the rest of the chain.
 	local skills = { }
 	for i, skill in ipairs(env.player and env.player.activeSkillList or { }) do
 		local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+		local actorDB = skill.actor and skill.actor.modDB or (env.player and env.player.modDB)
+		local base, depth, list = { }, 0, skill.skillModList and skill.skillModList.parent
+		while list and list ~= actorDB and depth < 8 do
+			for _, m in ipairs(store(list)) do base[#base + 1] = m end
+			list, depth = list.parent, depth + 1
+		end
 		skills[#skills + 1] = { index = i, name = effect and effect.name or "?",
 			slot = skill.slotName or (skill.socketGroup and skill.socketGroup.slot) or "",
-			main = (skill == env.player.mainSkill), mods = store(skill.skillModList) }
+			main = (skill == env.player.mainSkill), mods = store(skill.skillModList), base = base }
 	end
 	return { actors = actors, skills = skills }
 end
