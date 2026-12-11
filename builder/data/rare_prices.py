@@ -53,6 +53,16 @@ SWITCH_THIN_SAMPLES = "POE2_SEARCH_THIN_SAMPLES"
 def thin_samples_kept() -> bool:
     """POE2_SEARCH_THIN_SAMPLES: "1" (the default) keeps thin samples in the fit; "0" drops them (read at call time)."""
     return os.environ.get(SWITCH_THIN_SAMPLES, "1").strip() != "0"
+# (BUILDTEST8 F9, 11 Dec) The ceiling on any rare's estimate. The fit is log-linear with a convex stack term, fitted on 1-3
+# samples a slot; extrapolated to six top-tier lines it priced a rare crossbow at 3,289,234 divines (BUILDTEST7 bt8:
+# weapon base 0.091 x T1 3.17^6 x stack 13.77^4, Forbidden Rites' model; the only bound was exp(20)). THE USER's rule:
+# never fail on joke prices. So no estimate exceeds CEILING_FACTOR x the dearest well-listed trade sample (at least
+# FULL_SUPPORT listings: a lone listing is no market price), and never less than CEILING_MIN. Both numbers are a LABELLED
+# ASSUMPTION (LOW): how far above the dearest price seen a rare can sell is the market's call and no sample gives it;
+# the shopping list says so on a capped item. Forbidden Rites: the dearest is a [1, 1, 1] ring at 173 div (546 listed),
+# so the ceiling is 1,730 div
+CEILING_FACTOR = 10.0
+CEILING_MIN = 1000.0  # divines
 # Crafting a rare jewel (0.5): the materials, priced from poe.ninja's exchange by these names
 CRAFT_MATERIALS = ("Chaos Orb", "Exalted Orb", "Divine Orb", "Potent Liquid Contempt", "Potent Liquid Ferocity",
                    "Omen of Sinistral Erasure", "Omen of Dextral Erasure")
@@ -157,6 +167,17 @@ class RarePriceModel:
     samples: dict = field(default_factory=dict)  # category -> samples used
     spread: float | None = None  # residual standard deviation (log space)
     materials: dict = field(default_factory=dict)  # crafting material prices (divine), from the payload
+    top_price: float | None = None  # (F9) the dearest well-listed trade sample of the fit (divine); None: no samples
+
+    def ceiling(self) -> float | None:
+        """(F9) The most any rare's estimate may be, in divines (None: no priced sample, e.g. the uncalibrated prior,
+        whose stack factor is 1, so nothing explodes)."""
+        return None if self.top_price is None else max(CEILING_MIN, CEILING_FACTOR * self.top_price)
+
+    def capped(self, price: float | None) -> bool:
+        """(F9) Whether a rare at this price sits at the ceiling."""
+        cap = self.ceiling()
+        return cap is not None and price is not None and price >= cap * 0.999
 
     def price(self, slot: str, affixes, craft: bool = True) -> float:
         """Price of a rare in this slot; `affixes` are objects with a `tier` (or tiers). A rare
@@ -170,7 +191,10 @@ class RarePriceModel:
         tops = sum(1 for a in affixes if a.top) if all(hasattr(a, "top") for a in affixes) else None
         stack = max(0, tops - 2) if tops is not None else stacked(tiers)
         log_price += self.params.get("stack", {}).get("t1", 0.0) * stack
-        return max(MIN_PRICE, math.exp(min(log_price, 20.0)))
+        price = math.exp(min(log_price, 20.0))
+        if (cap := self.ceiling()) is not None:
+            price = min(price, cap)
+        return max(MIN_PRICE, price)
 
     def jewel(self, slot: str, affixes, roll: float = 0.7) -> dict:
         """A rare jewel's budget price and what it rests on. A crafted jewel (4 + the effect line)
@@ -201,7 +225,11 @@ class RarePriceModel:
             return {"price": max(MIN_PRICE, craft["total"]), "basis": "crafting", "market": market, "craft": craft}
         return {"price": market, "basis": "market", "market": market, "craft": craft}
 
-    def confidence(self, slot: str) -> str:
+    def confidence(self, slot: str, price: float | None = None) -> str:
+        if self.capped(price):  # (F9) say plainly that this price is the ceiling, not a market price
+            return (f"capped at {self.ceiling():,.0f} divine: the model's estimate for this many top-tier affixes ran "
+                    f"past {CEILING_FACTOR:g}x the dearest trade sample ({self.top_price:,.4g} divine), so the real "
+                    f"price is a guess: check the trade site")
         if self.fitted_at is None:
             return "estimate (uncalibrated)"
         count = self.samples.get(category(slot), 0)
@@ -224,14 +252,17 @@ class RarePriceModel:
 
     def payload(self) -> dict:
         return {"params": self.params, "fitted_at": self.fitted_at, "league": self.league,
-                "samples": self.samples, "spread": self.spread}
+                "samples": self.samples, "spread": self.spread, "top_price": self.top_price}
 
     @classmethod
     def from_payload(cls, payload: dict | None) -> "RarePriceModel":
         if not payload:
             return cls()
+        top = payload.get("top_price")
+        if top is None and payload.get("samples_detail"):  # (F9) a model saved before top_price: its stored samples
+            top = top_price([s for s in payload["samples_detail"] if isinstance(s, dict)])
         return cls(payload["params"], payload.get("fitted_at"), payload.get("league"),
-                   dict(payload.get("samples") or {}), payload.get("spread"))
+                   dict(payload.get("samples") or {}), payload.get("spread"), top_price=top)
 
     @classmethod
     def load(cls, league: str | None) -> "RarePriceModel":
@@ -264,6 +295,14 @@ def use(model: RarePriceModel) -> None:
 
 def active() -> RarePriceModel:
     return _active
+
+
+def top_price(samples: list[dict]) -> float | None:
+    """(F9) The dearest priced sample backed by at least FULL_SUPPORT listings (a sample with no count counts as full);
+    with none such, the dearest priced sample at all; None with no priced sample."""
+    priced = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")]
+    full = [s["price"] for s in priced if (s.get("listed") or FULL_SUPPORT) >= FULL_SUPPORT]
+    return max(full or [s["price"] for s in priced], default=None)
 
 
 def fit(samples: list[dict], league: str | None = None, now: float | None = None, min_listed: int = 0) -> RarePriceModel:
@@ -311,7 +350,7 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
     counts: dict[str, int] = {}
     for sample in usable:
         counts[sample["category"]] = counts.get(sample["category"], 0) + 1
-    return RarePriceModel(params, now or time.time(), league, counts, spread)
+    return RarePriceModel(params, now or time.time(), league, counts, spread, top_price=top_price(usable))
 
 
 def solve(a: list[list[float]], b: list[float]) -> list[float]:

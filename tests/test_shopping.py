@@ -784,3 +784,29 @@ def test_a_1_0_focus_rolls_no_element_damage_prefix(monkeypatch) -> None:
     groups = {a.group for a in pool}
     assert not groups & {"FireDamageWeaponPrefix", "ColdDamageWeaponPrefix", "LightningDamageWeaponPrefix"}
     assert any(a.id.startswith("MoreSpellDamageOnFocus") for a in pool)
+
+
+def test_rare_estimates_are_capped_and_labelled() -> None:
+    # (BUILDTEST8 F9) BUILDTEST7's bt8: Forbidden Rites' model (one weapon sample) priced a six-T1 crossbow at 3,289,234
+    # divines. No estimate passes CEILING_FACTOR x the dearest well-listed sample (at least CEILING_MIN), and it says so
+    samples = [{"category": "ring", "tiers": [1, 1, 1], "price": 173.0, "listed": 546},
+               {"category": "ring", "tiers": [1, 1], "price": 0.0022, "listed": 1541},
+               {"category": "weapon", "tiers": [3, 3], "price": 0.0995, "listed": 83},
+               {"category": "helmet", "tiers": [1, 1, 1, 1, 1], "price": 90000.0, "listed": 1}]  # a lone listing: no market
+    model = rare_prices.fit(samples, "Test", now=1_800_000_000)
+    assert model.top_price == 173.0
+    cap = model.ceiling()
+    assert cap == pytest.approx(max(rare_prices.CEILING_MIN, rare_prices.CEILING_FACTOR * 173.0))
+    crossbow = model.price("Weapon 1", [1] * 6)
+    assert crossbow == pytest.approx(cap)
+    assert model.confidence("Weapon 1", crossbow).startswith("capped at 1,730 divine")
+    cheap = model.price("Ring 1", [1, 1])
+    assert cheap < cap and not model.confidence("Ring 1", cheap).startswith("capped")
+    # The ceiling travels to the workers, and a model saved before it reads it from its stored samples
+    again = rare_prices.RarePriceModel.from_payload(json.loads(json.dumps(model.payload())))
+    assert again.ceiling() == pytest.approx(cap)
+    old = {k: v for k, v in model.payload().items() if k != "top_price"}
+    assert rare_prices.RarePriceModel.from_payload({**old, "samples_detail": samples}).ceiling() == pytest.approx(cap)
+    # No priced sample (the uncalibrated prior): no ceiling, and nothing explodes there
+    assert rare_prices.RarePriceModel().ceiling() is None
+    assert rare_prices.RarePriceModel().price("Weapon 1", [1] * 6) < 1000
