@@ -132,6 +132,44 @@ STATES: tuple[State, ...] = (
           build_stats=r"empowers_next_x|empowers_per_strike|empower_barrage",
           not_stats=r"cannot_be_empowered_by_warcries"),
 )
+
+
+def _joined(names: tuple[str, ...], attr: str, *more: str) -> str:
+    """(SYNERGY8) One regex: the `attr` patterns of the STATES named, plus `more`."""
+    return "|".join(f"(?:{p})" for p in [getattr(s, attr) for s in STATES if s.name in names] + list(more) if p)
+
+
+# (SYNERGY8, 11 Dec) Two states a main reads as a SUM of other states, so their builders are every builder of the parts.
+# Found by scanning every player gem's stat ids and descriptions (data/pob-bb52d6b368 gems.json, game 26650308 stat sets)
+# for conditions no read pattern above covered: scratch/synergy8/tools/scan_reads.py.
+# - Immobilised (KeywordPopups 'Immobilised', game 26650308: "A target is immobilised if it cannot move, for example due
+#   to being Frozen, Pinned, Heavy Stunned, or Electrocuted"). Readers: active_skill_damage_+%_final_vs_immobilised_enemies,
+#   melee_damage_ / damage_ / critical_strike_chance_+%_vs_immobilised_enemies (Pin II: "Can no longer be obtained" in 1.0,
+#   1.0.0 line 1300), the Tactician's Siege Ballista aura (tactician_artillery_ballista_aura_damage_+%_final_vs_immobilised_
+#   enemies), the culling threshold vs Immobilised. Builders: those of Freeze / Pin / Heavy Stun / Electrocute and the
+#   "immobilisation multiplier" (Immobilisation buildup) stats. models.immobilised_share prices it.
+# - Elemental Ailments (KeywordPopups 'ElementalAilments': "Ignite, Chill, Freeze, Shock, and Electrocute"). Readers: per
+#   elemental ailment on the target (Elemental Armament III / Elemental Assault; Azmerian Swarms' per DIFFERENT ailment;
+#   damage_+%_per_enemy_elemental_ailment). 1.0.0 line 1233: Elemental Armament III becomes Elemental Conflux, whose
+#   Supported Skills "Cannot inflict Elemental Ailments" yet "Deal 5% more Attack Damage for each Elemental Ailment on
+#   Enemies they Hit": the main can only read them from OTHER skills, a complement's textbook case.
+#   (assumptions.py's Elemental Armament reader counts the ailments on the boss from every source.)
+STATES = STATES + (
+    State("Immobilised", read_stats=r"immobilised_enem|vs_immobilised", read_text=r"\bimmobilised (?:enem|target)",
+          build_stats=_joined(("Freeze", "Pin", "Electrocute", "Heavy Stun"), "build_stats",
+                              r"immobilisation_multiplier|immobilisation_buildup"),
+          generic_types=frozenset({"Cold"}), generic_hits=True,
+          not_stats=r"cannot_immobilise_enemies|cannot_cause_stun(?!_but_allow_stun_buildup)",
+          note="Frozen, Pinned, Heavy Stunned or Electrocuted (KeywordPopups); any damaging hit fills the Heavy Stun bar "
+               "(GENERIC), a Cold one the Freeze bar"),
+    State("Elemental Ailments",
+          read_stats=r"per_(?:different_)?elemental_ailment|per_enemy_elemental_ailment|elemental_ailment_on_target",
+          read_text=r"\b(?:for )?each (?:different )?elemental ailment on\b|elemental ailments? on (?:the )?(?:enem|target)",
+          build_stats=_joined(("Ignite", "Chill", "Freeze", "Shock", "Electrocute"), "build_stats"),
+          generic_types=frozenset({"Fire", "Cold", "Lightning"}),
+          not_stats=r"cannot_inflict_elemental_ailments|never_freeze_shock_ignite",
+          note="Ignite, Chill, Freeze, Shock, Electrocute (KeywordPopups); 1.0's Elemental Conflux can't inflict them itself"),
+)
 STATE_NAMES = tuple(s.name for s in STATES)
 FULL_FILL = 0.995  # (conditions.FULL_UPTIME: from 99.5% simply on: a builder adds nothing to a full state)
 GAME_TABLES = ("GrantedEffects", "GrantedEffectStatSets", "GrantedEffectStatSetsPerLevel", "Stats")
