@@ -1111,15 +1111,18 @@ function scheduleCheck() {
   checkTimer = setTimeout(checkRequest, 500);
 }
 
-async function checkRequest() {
+async function checkRequest(request = readForm()) {
   const seq = ++checkSeq;
+  const unreadable = unreadableNumbers();
   let issues;
   try {
-    issues = (await api("/api/validate", { method: "POST", body: readForm() })).issues;
+    issues = (await api("/api/validate", { method: "POST", body: request })).issues;
   } catch (error) {
     issues = [{ level: "error", field: "request", message: error.message }];
   }
-  if (seq === checkSeq) showProblems([...unreadableNumbers(), ...issues]);
+  const all = [...unreadable, ...issues];
+  if (seq === checkSeq) showProblems(all);
+  return all; // (UI8; F16: Optimize decides on this request's own check)
 }
 
 const FIELD_WORDS = { request: "", "require.passives": "Passives", main_skill: "Main skill", ascendancies: "Ascendancies" };
@@ -1162,10 +1165,12 @@ function showProblems(issues, flash = false) {
 }
 
 async function optimize() {
+  // (UI8; UIBREAK1 F16) decide on a check of exactly the request it would send, not the last one (up to half a second
+  // old: a fix refused, an illegal edit posted, a failed start keeping it blocked); the check also covers F10's boxes
   const request = readForm();
-  const unreadable = unreadableNumbers(); // (UI8; F10: even within the check's half second)
-  if (unreadable.length && !requestErrors.length) showProblems([...unreadable]);
-  if (requestErrors.length) { showProblems(requestErrors, true); globalThis.Sounds?.play("ban"); return; }
+  clearTimeout(checkTimer);
+  const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
+  if (errors.length) { showProblems(errors, true); globalThis.Sounds?.play("ban"); return; }
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";

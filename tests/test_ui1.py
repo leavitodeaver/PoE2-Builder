@@ -186,6 +186,11 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F16) Optimize decides on a fresh check: a fixed form starts, a newly illegal one posts nothing,
+    # a failed start doesn't keep it blocked
+    fc = page["freshCheck"]
+    assert fc["fixed"] == 1 and fc["illegal"]["runs"] == 1 and "Arc is both required and banned" in fc["illegal"]["shown"], fc
+    assert fc["failed"]["runs"] == 2 and fc["retried"] == 3, fc
     # (UI8; the manager's ruling) a stale Save asks in the page; Cancel sends nothing more, Overwrite sends overwrite,
     # Save as new sends no id; the opened version goes out with every Save
     st = page["staleSave"]

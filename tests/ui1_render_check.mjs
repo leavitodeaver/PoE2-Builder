@@ -594,6 +594,41 @@ const staleSave = await (async () => {
   context.fetch = oldFetch;
   return { posts, asked, cancelled, overwritten, asNew };
 })();
+// (UI8; UIBREAK1 F16, F15) Optimize decides on a fresh check of the request it sends; a start the server refuses (409:
+// a run already going) is said as such, not as "can't be met", and doesn't keep Optimize blocked
+const freshCheck = await (async () => {
+  const oldFetch = context.fetch;
+  let legal = true;
+  let runs = 0;
+  let busy = false;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    const reply = (ok, status, body) => Promise.resolve({ ok, status, statusText: '', json: () => Promise.resolve(body) });
+    if (u === '/api/validate') return reply(true, 200, { issues: legal ? [] : [{ level: 'error', field: 'rules.x', message: 'Arc is both required and banned' }] });
+    if (u === '/api/runs' && init.method === 'POST') { runs += 1; return busy ? reply(false, 409, { detail: 'a run is going' }) : reply(true, 200, { id: 'r1' }); }
+    return reply(true, 200, {});
+  };
+  context.pollRun = () => {}; // (no run to follow here)
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const box = doc.getElementById('request-problems');
+  // (a) the last check said 'blocked', the form is fixed since: the click starts the run
+  context.showProblems([{ level: 'error', field: 'rules.x', message: 'stale problem' }]);
+  await context.optimize(); await settle();
+  const fixed = runs;
+  // (b) the last check said nothing, the form is illegal now: nothing posted, the fresh problem shown
+  legal = false;
+  context.showProblems([]);
+  await context.optimize(); await settle();
+  const illegal = { runs, shown: box.textContent };
+  // (c) a 409 from /api/runs: said as a failed start; the next click tries again
+  legal = true; busy = true;
+  await context.optimize(); await settle();
+  const failed = { runs, shown: box.textContent };
+  busy = false;
+  await context.optimize(); await settle();
+  context.fetch = oldFetch;
+  return { fixed, illegal, failed, retried: runs };
+})();
 // (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
 const ownedChange = vm.runInContext(`(() => {
   let changes = 0;
@@ -629,6 +664,7 @@ console.log(JSON.stringify({
   excludedPick,
   pinLists,
   staleSave,
+  freshCheck,
   ownedChange,
   badNumber,
   treeSync,
