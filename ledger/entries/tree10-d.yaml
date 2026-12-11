@@ -400,3 +400,33 @@
     Decay: NEWD / MECH's, named in soul.py's rows as not counted).
   sources: ["builder/preview/soul.py decay_sources / decay_inflicted", "builder/search/models.py decay_on_target", "1.0.0 lines 545, 824"]
   status: proposed
+
+- id: tree10-d-shapeshift-heavy-stun-intimidate-model-read
+  title: '"Enemies you Heavy Stun while Shapeshifted are Intimidated for N seconds" (conditions: the main skill''s Heavy Stuns of the boss)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Enemies|Targets) you Heavy Stun while Shapeshifted are Intimidated for \d+(?:\.\d+)? seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by conditions.py's debuff uptimes (MECH85, "heavy stun" in the trigger): Intimidate up min(1, the main skill's
+    Heavy Stuns of the boss a second x N s), only when the main skill is a Shapeshift form's skill. The same line on 0.5
+    (Bashing Beast; new_in_1_0 "no").
+  sources: ["builder/search/conditions.py ~6810 (MECH85)", "builder/search/models.py heavy_stun_rate"]
+  status: proposed
+
+- id: tree10-d-undead-minion-crit-regen-no-effect
+  title: '"Enemies your Undead Minions Critically Hit have N% reduced Life Regeneration Rate for M seconds" (no effect: the tool''s bosses don''t regenerate)'
+  kind: pob_gap
+  match: '^(?:Enemies|Targets) your Undead Minions Critically Hit have \d+% reduced Life Regeneration Rate for \d+ seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). It lowers the boss's Life regeneration only, and no score reads a boss's regeneration: the
+    tool's fight takes bosses not to regenerate (models.py ~9401, Corrupted Blood's note: "bosses don't regenerate (no
+    Life Recovery removes it)"; checked: builder/search grep for a boss / enemy Life regeneration reader
+    (regenerat, LifeRegen with boss / enemy): none; bosses.py ~1585: "no preset has an ES recharge / regeneration mod or skill"). Second
+    source: PoB's boss config has no boss regeneration either (ConfigOptions: no enemy life regen option used by
+    CalcOffence's DPS). If a boss model with regeneration lands, this becomes its input (direction: UNDERCOUNT).
+  sources: ["builder/search/models.py ~9401", "builder/search/bosses.py (preset fields)"]
+  status: proposed

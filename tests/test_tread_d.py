@@ -153,3 +153,14 @@ def test_decay_inflicted_scales_each_source():
     assert out == [("Herald of Chayula", pytest.approx(13.4), 1.0)]
     assert "34% increased Decay inflicted" in how[-1]
     assert soul.decay_sources(_Build([], [("Herald of Chayula", 10.0, 1.0)]))[0] == [("Herald of Chayula", 10.0, 1.0)]
+
+
+@pytest.mark.parametrize("line, entry", [
+    ("Enemies you Heavy Stun while Shapeshifted are Intimidated for 6 seconds",
+     "tree10-d-shapeshift-heavy-stun-intimidate-model-read"),
+    ("Enemies your Undead Minions Critically Hit have 75% reduced Life Regeneration Rate for 4 seconds",
+     "tree10-d-undead-minion-crit-regen-no-effect"),
+])
+def test_closed_without_a_line(line, entry):
+    found = translate(line, tree=True)
+    assert found is not None and found[0].id == entry and found[1] == []
