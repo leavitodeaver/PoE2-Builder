@@ -542,7 +542,7 @@ class Run:
             if result is None:
                 continue
             self.evals_done += result.get("evals", 0)
-            merge_unloadable(self.unloadable_gems, result.get("unloadable_gems"))
+            merge_unloadable(self.__dict__.setdefault("unloadable_gems", {}), result.get("unloadable_gems"))  # (a stub Run too)
             # Every search's result, for comparing a run's lines: where it ended, its main group, the steps that ran
             # past the task's deadline (the hard stop caps them), its wall time, the time its clock left out, each
             # phase's seconds, evaluations and gain, its requirement raises and its reverts; the requirements

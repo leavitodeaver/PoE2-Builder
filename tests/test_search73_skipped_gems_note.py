@@ -23,5 +23,5 @@ def test_run_result_wiring_is_present():
     from builder.search import inner, run
     src = inspect.getsource(run.Run.result)
     assert "unloadable_row" in src and "skipped_gems" in src
-    assert "merge_unloadable(self.unloadable_gems" in inspect.getsource(run)
+    assert "merge_unloadable(self.__dict__.setdefault(\"unloadable_gems\"" in inspect.getsource(run)
     assert inspect.getsource(inner).count('"unloadable_gems": dict(getattr(build, "unloadable_gems"') == 2
