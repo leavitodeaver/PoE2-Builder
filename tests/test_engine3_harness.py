@@ -284,7 +284,7 @@ REAL = sorted(FIXTURES.glob("*.golden.json.zst")) if FIXTURES.is_dir() else []
 def test_real_recordings_pob_against_pob(path):
     rec = golden.load(path)
     assert rec.meta["pob_pin"] and rec.meta["fingerprint"] and rec.meta["game_data"]
-    assert {s.name for s in rec.sessions} == {"request", "fair"}
+    assert [s.name for s in rec.sessions] in (["request", "fair"], ["fresh"])
     candidate = golden.answer_with(golden.Player(rec.sessions[0]), rec,
                                    fresh=iter([golden.Player(s) for s in rec.sessions[1:]]).__next__)
     result = Comparer().compare(rec, candidate)

@@ -120,48 +120,86 @@ class _LuaProxy:
 
     def run(self, code: str, chunk_name: str, *args: str | bytes) -> list[bytes]:
         texts = [a.decode("utf-8") if isinstance(a, bytes) else a for a in args]
-        call = Call(LUA_RUN, [code, chunk_name, *texts])
         started = time.perf_counter()
         try:
             out = self._owner._engine.lua.run(code, chunk_name, *args)
         except Exception as error:
-            call.error = f"{type(error).__name__}: {error}"
-            call.ms = (time.perf_counter() - started) * 1000
-            self._owner._session.calls.append(call)
+            self._owner._row(LUA_RUN, [code, chunk_name, *texts], None, f"{type(error).__name__}: {error}", started)
             raise
-        call.answer = [item.decode("utf-8", "surrogateescape") if isinstance(item, bytes) else item for item in out]
-        call.ms = (time.perf_counter() - started) * 1000
-        self._owner._session.calls.append(call)
+        answer = [item.decode("utf-8", "surrogateescape") if isinstance(item, bytes) else item for item in out]
+        self._owner._row(LUA_RUN, [code, chunk_name, *texts], answer, None, started)
         return out
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._owner._engine.lua, name)
 
 
+class Texts:
+    """Every distinct JSON text once (an index per text): a recording's arguments and answers repeat a lot (the same
+    stats answer after a read-only call, the same build XML), and text is far smaller than the decoded objects. A
+    Recorder holds only these while PoB runs (POE2T19600: a recording holding decoded answers, beside two engines,
+    passed the probe server's 2 GB)."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self.index: dict[str, int] = {}
+
+    def put(self, value: Any) -> int:
+        text = json.dumps(value, separators=(",", ":"))
+        found = self.index.get(text)
+        if found is None:
+            found = self.index[text] = len(self.texts)
+            self.texts.append(text)
+        return found
+
+
+class RawSession:
+    """A session as the Recorder keeps it: rows [method, args index, answer index (-1: raised), error, ms] into Texts."""
+
+    def __init__(self, name: str, texts: Texts) -> None:
+        self.name = name
+        self.texts = texts
+        self.rows: list[list] = []
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def session(self) -> Session:
+        t = self.texts.texts
+        return Session(self.name, [Call(m, json.loads(t[a]), None if r < 0 else json.loads(t[r]), e, ms)
+                                   for m, a, r, e, ms in self.rows])
+
+
 class Recorder:
     """Stands in for an engine (PobEngine, ReplayEngine, a pool worker's): every .call and lua.run goes to it unchanged
-    and is recorded with its answer, in the current session. The caller's code sees exactly the engine's answers (a
-    fresh copy is recorded: a caller that edits what it got can't change the recording)."""
+    and is recorded with its answer (as JSON text: a caller that edits what it got can't change the recording), in the
+    current session. The caller's code sees exactly the engine's answers. `texts`: share one table between Recorders
+    whose sessions go in one file."""
 
-    def __init__(self, engine: Any, session: str) -> None:
+    def __init__(self, engine: Any, session: str, texts: Texts | None = None) -> None:
         self._engine = engine
-        self._session = Session(session)
-        self.sessions: list[Session] = [self._session]
+        self.texts = texts or Texts()
+        self._session = RawSession(session, self.texts)
+        self.raw: list[RawSession] = [self._session]
         self.lua = _LuaProxy(self)
 
+    @property
+    def sessions(self) -> list[Session]:
+        """The sessions decoded (for tests and small recordings; record_golden.py writes the raw form)."""
+        return [raw.session() for raw in self.raw]
+
+    def _row(self, method: str, args: Any, answer: Any, error: str | None, started: float) -> None:
+        self._session.rows.append([method, self.texts.put(args), -1 if error is not None else self.texts.put(answer),
+                                   error, round((time.perf_counter() - started) * 1000, 2)])
+
     def call(self, method: str, **args: Any) -> Any:
-        call = Call(method, json.loads(json.dumps(args)))
         started = time.perf_counter()
         try:
             answer = self._engine.call(method, **args)
         except Exception as error:
-            call.error = f"{type(error).__name__}: {error}"
-            call.ms = (time.perf_counter() - started) * 1000
-            self._session.calls.append(call)
+            self._row(method, args, None, f"{type(error).__name__}: {error}", started)
             raise
-        call.ms = (time.perf_counter() - started) * 1000
-        call.answer = json.loads(json.dumps(answer))
-        self._session.calls.append(call)
+        self._row(method, args, answer, None, started)
         return answer
 
     def __getattr__(self, name: str) -> Any:  # boot_seconds, log_tail, close, read_hits ...
@@ -171,25 +209,25 @@ class Recorder:
 # -- the file -------------------------------------------------------------------------------------------------------
 
 def dumps(recording: Recording) -> bytes:
-    texts: list[str] = []
-    index: dict[str, int] = {}
-
-    def put(value: Any) -> int:
-        text = json.dumps(value, sort_keys=False, separators=(",", ":"))
-        found = index.get(text)
-        if found is None:
-            found = index[text] = len(texts)
-            texts.append(text)
-        return found
-
+    texts = Texts()
     sessions = []
     for session in recording.sessions:
-        rows = []
-        for c in session.calls:
-            rows.append([c.method, put(c.args), -1 if c.error is not None else put(c.answer), c.error, round(c.ms, 2)])
+        rows = [[c.method, texts.put(c.args), -1 if c.error is not None else texts.put(c.answer), c.error, round(c.ms, 2)]
+                for c in session.calls]
         sessions.append({"name": session.name, "calls": rows})
-    doc = {"format": FORMAT, "kind": KIND, "build": recording.build, "meta": recording.meta, "texts": texts,
-           "sessions": sessions}
+    return _pack(recording.build, recording.meta, texts, sessions)
+
+
+def dumps_raw(build: dict, meta: dict, raw: list[RawSession]) -> bytes:
+    """A recording straight from Recorders' raw sessions (one shared Texts), never decoded: what record_golden.py writes."""
+    tables = {id(r.texts) for r in raw}
+    if len(tables) != 1:
+        raise ValueError("raw sessions from more than one Texts table")
+    return _pack(build, meta, raw[0].texts, [{"name": r.name, "calls": r.rows} for r in raw])
+
+
+def _pack(build: dict, meta: dict, texts: Texts, sessions: list[dict]) -> bytes:
+    doc = {"format": FORMAT, "kind": KIND, "build": build, "meta": meta, "texts": texts.texts, "sessions": sessions}
     return zstandard.ZstdCompressor(level=12).compress(json.dumps(doc, separators=(",", ":")).encode("utf-8"))
 
 
@@ -209,10 +247,14 @@ def loads(raw: bytes) -> Recording:
 
 
 def save(recording: Recording, path: Path) -> Path:
+    return write(dumps(recording), path)
+
+
+def write(data: bytes, path: Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
-    temporary.write_bytes(dumps(recording))
+    temporary.write_bytes(data)
     os.replace(temporary, path)
     return path
 
