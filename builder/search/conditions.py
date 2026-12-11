@@ -14227,10 +14227,12 @@ INFUSION_CONSUMERS = {
 }
 # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data) the 1.0 consumers (game 27312575 GrantedEffectStatSets with
 # active_skill_consumes_(a_)<element>_infusion, as the test reads them): + Shard of Winter (Cold), Candlemaker's Incinerate
-# (Fire), Arohongui's Bloodmoon (Cold) (an UNDERCOUNT before: their uses took none of the build's Infusions); - Spark
-# (Empowered Sparks: 1.0.0 notes line 1236, "renamed to Charged Sparks ... It can no longer consume" Infusions; its stat
-# set has no consume stat in 27312575). "[DNT] Lightning Tendrils" (unreleased, DNT) is left out. 0.5 unchanged above.
-INFUSION_CONSUMERS_10 = {**{k: v for k, v in INFUSION_CONSUMERS.items() if k != "Spark"},
+# (Fire), Arohongui's Bloodmoon (Cold) (an UNDERCOUNT before: their uses took none of the build's Infusions). Spark STAYS
+# (R10 MODEL16, AUDIT82 A67-162: 1.0.0 notes line 1236 is about the Empowered Sparks SUPPORT, renamed Charged Sparks; the
+# 1.0 Spark gem itself still "Consumes a Cold Infusion if possible" (checked: PoB 1.0 data act_int.lua Spark's
+# description + SkillType.ConsumesInfusion; game 27312575 GrantedEffectStatSets SparkColdInfusedPlayer, the infused form,
+# as IceNovaColdInfusedPlayer). "[DNT] Lightning Tendrils" (unreleased, DNT) is left out. 0.5 unchanged above.
+INFUSION_CONSUMERS_10 = {**INFUSION_CONSUMERS,
                          "Shard of Winter": ("Cold",), "Candlemaker's Incinerate": ("Fire",),
                          "Arohongui's Bloodmoon": ("Cold",)}
 INFUSION_CONSUMERS_05 = INFUSION_CONSUMERS

@@ -2328,6 +2328,10 @@ def test_infusion_consumers_match_the_game_files():
         ids = [x for k in ("ImplicitStats", "ConstantStats") for x in r.get(k) or [] if isinstance(x, int)]
         if els := {consume[i] for i in ids if i in consume}:
             found[r["Id"]] = els
+        # (R10 MODEL16, A67-162) a skill's infused form "<Skill><Element>InfusedPlayer" (1.0 Spark: SparkColdInfusedPlayer,
+        # no consume stat) marks the skill a consumer of that element
+        if m := re.fullmatch(r"(\w+?)(Fire|Cold|Lightning|Chaos)InfusedPlayer", r["Id"]):
+            found.setdefault(m.group(1) + "Player", set()).add(m.group(2))
     effects = {g["Id"]: g for g in rows("GrantedEffects")}
     actives = rows("ActiveSkills")
     named = {}
