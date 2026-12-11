@@ -1153,3 +1153,68 @@ def readied_mods(lines: Iterable[str], main_name: str | None, r: float, used: fl
                      "Prowess): hold it after it ends, then use the main skill from the stance. Without one: x1.000; "
                      f"here {r:.0%} of the main skill's uses are Readied.")}
     return mods, [note]
+
+
+# (R10 MODEL14; GEMMAP1's model-needed 1.0 gems, the manager 11:12) Premeditation and Potential: two 1.0 supports whose one
+# stat PoB's 1.0 export maps to nothing (data/pob-data-1_0/game-27312575: sup_str.lua SupportEmpoweredDamagePlayer,
+# sup_int.lua SupportPotentialPlayer; no SkillStatMap entry), so each counted 0. Both live in 1.0 (checked: poe2db's
+# current pages carry no removal / engraving note, read 11 Dec 2026; no patch note removes either; the 1.0 SkillGems
+# rows are CraftingTypes [] like Leverage / First Blood, which are live, so that column decides nothing).
+# - Premeditation (support_empowered_damage_+%_final 15; "Skills Empowered by Supported Skills deal 15% more Damage";
+#   requireSkillTypes EmpowersOtherSkill): the main skill's uses Empowered by a Premeditation-supported skill, at the
+#   build's own rate (Assumptions.empowered_uses with that support: Warcries at PoB's Empower count, Unleash one per use,
+#   Mana Tempest at its storm's uptime, others one per use, LOW), as a share s of its uses: Damage x (1 + 15% x s).
+#   No such Empowerer, or the main skill isn't what it Empowers: x1, said.
+# - Potential (skill_consume_power_charge_to_gain_critical_strike_chance_+%_final 40, skill_cannot_generate_power_charges;
+#   "Supported Skills will consume a Power Charge on use if possible, and will be much more likely to Critically Hit if
+#   they do"): the supported skill joins the build's Power Charge consumers (conditions: PoB adds
+#   SkillConsumesPowerChargesOnUse at run time, the gem data lacks it, as Creeping Chill's), and the share s of its uses
+#   that find a charge is the charge model's flow to it (conditions.charges_reaching, a round behind): Critical Hit
+#   chance x (1 + 40% x s), on the main skill. No Power Charge source: 0 (no flat rate). NOT read: "Supported Skills
+#   cannot generate Power Charges" (an OVERCOUNT where the supported skill's own hits are the build's Power Charge
+#   source, e.g. "on Critical Hit" lines: the charge model doesn't split gains by skill; said in the note).
+PREMEDITATION = "Premeditation"
+PREMEDITATION_STAT = "support_empowered_damage_+%_final"
+PREMEDITATION_MORE = 15.0  # (the 1.0 gem's constant; read from PoB's supportStats when it gives it)
+POTENTIAL = "Potential"
+POTENTIAL_STAT = "skill_consume_power_charge_to_gain_critical_strike_chance_+%_final"
+POTENTIAL_MORE = 40.0
+
+
+def premeditation_mods(main_name: str | None, empowered: float, uses: float, more: float,
+                       how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Premeditation (the comment above): Damage MORE more x the Empowered share of the main's uses."""
+    from builder.search.models import raw_mod
+
+    if not main_name:
+        return [], []
+    share = min(max(empowered / uses, 0.0), 1.0) if uses > 0 else 0.0
+    value = more * share
+    mods = [raw_mod("Damage", "MORE", value, skill=main_name)] if value > 0 else []
+    return mods, [{"label": "Premeditation: more damage on Empowered uses (1.0 gem)*",
+                   "value": f"x{1 + value / 100:.3f} ({more:g}% x {share:.0%} of the main skill's uses Empowered)",
+                   "confidence": "MEDIUM" if share > 0 else "LOW",
+                   "basis": how + ". 1.0 data 27312575 (SupportEmpoweredDamagePlayer; PoB maps no stat for it)",
+                   "play": ("Premeditation goes on a skill that Empowers others (a Warcry, Unleash, Mana Tempest ...): "
+                            "use it before the main skill. Without an Empowered use: x1.000.")}]
+
+
+def potential_mods(main_name: str | None, reached: float, asks: float, more: float,
+                   how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Potential on the main skill (the comment above): CritChance MORE more x the share of its uses
+    that consume a Power Charge (reached / asks, the charge model's flow)."""
+    from builder.search.models import raw_mod
+
+    if not main_name:
+        return [], []
+    share = min(max(reached / asks, 0.0), 1.0) if asks > 0 else 0.0
+    value = more * share
+    mods = [raw_mod("CritChance", "MORE", value, skill=main_name)] if value > 0 else []
+    return mods, [{"label": "Potential: more Critical Hit chance on uses that consume a Power Charge (1.0 gem)*",
+                   "value": f"x{1 + value / 100:.3f} Critical Hit chance ({more:g}% x {share:.0%} of uses)",
+                   "confidence": "MEDIUM" if share > 0 else "LOW",
+                   "basis": (how + "; not read: 'Supported Skills cannot generate Power Charges' (an overcount where "
+                             "this skill's own hits make the build's Power Charges). 1.0 data 27312575 "
+                             "(SupportPotentialPlayer; PoB maps no stat for it)"),
+                   "play": ("Potential spends a Power Charge each use: the build needs a Power Charge source other than "
+                            "the supported skill. Without charges: x1.000.")}]

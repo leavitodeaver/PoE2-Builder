@@ -17097,6 +17097,26 @@ class Conditions:
         rate = min(spear, flow[0] * spear / total)
         return rate, f"{rate:.2f} of its {spear:.2f} throws/s Frenzy-Charged ({flow[1]})"
 
+    def _potential_skills(self, gem_types: dict) -> list[str]:
+        """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
+        Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
+        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer)."""
+        from builder.search import r10_models10
+
+        found = []
+        for g in self.build.call("groups")["groups"]:
+            if g.get("enabled") is False:
+                continue
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            if r10_models10.POTENTIAL not in names:
+                continue
+            for n in names:
+                types = set(gem_types.get(n) or ())
+                if ("Hit" in types and not types & {"Triggered", "Persistent", "UsedByProxy",
+                                                    "SkillConsumesPowerChargesOnUse"} and n not in found):
+                    found.append(n)
+        return found
+
     def _creeping_chill_skills(self) -> list[str]:
         """(MECH93) The Ice Crystal skills sharing an enabled group with an enabled Creeping Chill support
         (CREEPING_CHILL_MAKERS), Midnight Zenith left out (CREEPING_CHILL's note)."""
@@ -17766,6 +17786,12 @@ class Conditions:
                     # (MECHC46, an OVERCOUNT before: the main crystal skill at its share of the fight, as above)
                     consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
+        for name in self._potential_skills(gem_types):  # (R10 MODEL14: the 1.0 Potential support makes the skills it
+            # supports spend a Power Charge a use; PoB adds SkillConsumesPowerChargesOnUse at run time, as Creeping Chill;
+            # r10_models10.POTENTIAL's note)
+            if name not in (consumers.get("Power") or {}):
+                consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                           if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems

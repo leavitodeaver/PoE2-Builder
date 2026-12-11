@@ -8134,6 +8134,25 @@ class Assumptions:
                 line_texts, main.name, *r10_models10.readied_share(
                     main.name, number(models.at_main_share(stats).get("Speed")), r10rd_enter), sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
+        r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
+        r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731
+            x.get("name") == gem and x.get("enabled", True) for x in g.get("gems") or [])]
+        if main is not None and r10_has(r10_models10.PREMEDITATION):  # (R10 MODEL14: the 1.0 Premeditation support)
+            r10pm_more = max((number((s_.get("supportStats") or {}).get(r10_models10.PREMEDITATION_STAT))
+                              for s_ in build.call("activeSkills", supportStats=[r10_models10.PREMEDITATION_STAT])["skills"]
+                              if not s_.get("disabled")), default=0.0) or r10_models10.PREMEDITATION_MORE
+            r10pm_uses, r10pm_how = self.empowered_uses(stats, r10_models10.PREMEDITATION)
+            r10pm_mods, r10pm_notes = r10_models10.premeditation_mods(
+                main.name, r10pm_uses, number(stats.get("Speed")), r10pm_more, r10pm_how)
+            stat_mods, stat_notes = stat_mods + r10pm_mods, stat_notes + r10pm_notes
+        if main is not None and any(g.get("index") == main.group for g in r10_has(r10_models10.POTENTIAL)):
+            # (R10 MODEL14: the 1.0 Potential support on the main skill; its Power Charges from the charge model's flow,
+            # conditions' Potential consumers, a round behind)
+            r10pt_reached, r10pt_how = conditions_mod.charges_reaching(build, "Power", main.name)
+            r10pt_asks = number(((getattr(build, "charge_wanted", None) or {}).get("Power") or {}).get(main.name))
+            r10pt_mods, r10pt_notes = r10_models10.potential_mods(
+                main.name, r10pt_reached, r10pt_asks, r10_models10.POTENTIAL_MORE, r10pt_how)
+            stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
