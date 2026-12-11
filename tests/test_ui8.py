@@ -88,3 +88,42 @@ def test_preview_box_only_on_a_0_5_server(monkeypatch):
     assert not preview.on(BuildRequest()) and preview.on(BuildRequest(preview_1_0=True))
     page = (pathlib.Path(web.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
     assert '$("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;' in page
+
+
+def test_two_tabs_saving_one_request(tmp_path, monkeypatch):
+    # (the manager's ruling 10 Dec) tab A and tab B open request 1; B saves; A's Save is stale: 409, then A chooses
+    import sqlite3
+
+    import pytest
+    from fastapi import HTTPException
+
+    from builder.web import app as web
+
+    monkeypatch.setattr(web, "store", RequestStore(tmp_path / "r.sqlite"))
+    made = web.save_request(web.SaveBody(request=BuildRequest(name="one").model_dump()))
+    assert made["version"] == 1
+    a = web.get_request(made["id"])
+    b = web.get_request(made["id"])
+    assert a["saved_version"] == b["saved_version"] == 1
+    saved_b = web.save_request(web.SaveBody(id=made["id"], version=1, request=BuildRequest(name="B's").model_dump()))
+    assert saved_b["version"] == 2
+    with pytest.raises(HTTPException) as stale:
+        web.save_request(web.SaveBody(id=made["id"], version=1, request=BuildRequest(name="A's").model_dump()))
+    assert stale.value.status_code == 409 and stale.value.detail["stale"] and "another tab" in stale.value.detail["message"]
+    assert web.store.get(made["id"]).name == "B's"  # nothing overwritten
+    # Overwrite: A's copy wins; Save as new: a second entry, B's kept
+    over = web.save_request(web.SaveBody(id=made["id"], version=1, overwrite=True, request=BuildRequest(name="A's").model_dump()))
+    assert over["id"] == made["id"] and over["version"] == 3 and web.store.get(made["id"]).name == "A's"
+    new = web.save_request(web.SaveBody(id=None, version=1, request=BuildRequest(name="A's copy").model_dump()))
+    assert new["id"] != made["id"] and new["version"] == 1
+    # a page that sends no version (older page) overwrites as before; the GET body loads back as a request
+    assert web.save_request(web.SaveBody(id=made["id"], request=BuildRequest(name="old page").model_dump()))["version"] == 4
+    body = web.get_request(made["id"])
+    body.pop("saved_version")
+    assert BuildRequest.model_validate(body).name == "old page"
+    # a file from before versions gains the column, every row at version 1
+    old = tmp_path / "old.sqlite"
+    with sqlite3.connect(old) as db:
+        db.execute("CREATE TABLE requests (id INTEGER PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, updated_at REAL NOT NULL)")
+        db.execute("INSERT INTO requests VALUES (7, 'x', ?, 0)", (BuildRequest(name="x").model_dump_json(),))
+    assert RequestStore(old).version(7) == 1

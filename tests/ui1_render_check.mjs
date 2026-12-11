@@ -554,6 +554,46 @@ const mainSwitch = vm.runInContext(`(() => {
   document.getElementById("chips-require-skills").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove Spark").fire("click");
   return { before, away, back, sparkCleared: !("Spark" in skillPins) };
 })()`, context);
+// (UI8; the manager's ruling) two tabs, one request: a stale Save asks Overwrite / Save as new / Cancel in the page,
+// each choice sends what it says; the opened version goes out with Save
+const staleSave = await (async () => {
+  const posts = [];
+  let stale = true;
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    if (u === '/api/requests' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      posts.push({ id: body.id, version: body.version, overwrite: body.overwrite });
+      if (stale && !body.overwrite && body.id !== null) {
+        return Promise.resolve({ ok: false, status: 409, statusText: 'Conflict', json: () => Promise.resolve({ detail:
+          { stale: true, current: 2, message: 'This request changed in another tab since you opened it.' } }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ id: body.id ?? 9, issues: [], version: body.id === null ? 1 : 3 }) });
+    }
+    if (u === '/api/requests/5') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+      name: 'Opened', require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {}, saved_version: 1 }) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const issues = doc.getElementById('issues');
+  const buttons = () => issues.querySelectorAll('button');
+  await context.openRequest(5);
+  await context.save();
+  await settle();
+  const asked = { text: issues.textContent, buttons: buttons().map((b) => b.textContent) };
+  buttons().find((b) => b.textContent === 'Cancel').fire('click');
+  const cancelled = issues.hidden;
+  await context.save(); await settle();
+  buttons().find((b) => b.textContent === 'Overwrite').fire('click'); await settle();
+  const overwritten = vm.runInContext('({ id: currentId, version: currentVersion })', context);
+  await context.openRequest(5);
+  await context.save(); await settle();
+  buttons().find((b) => b.textContent === 'Save as new').fire('click'); await settle();
+  const asNew = vm.runInContext('({ id: currentId, version: currentVersion })', context);
+  context.fetch = oldFetch;
+  return { posts, asked, cancelled, overwritten, asNew };
+})();
 // (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
 const ownedChange = vm.runInContext(`(() => {
   let changes = 0;
@@ -588,6 +628,7 @@ console.log(JSON.stringify({
   copiesFlip,
   excludedPick,
   pinLists,
+  staleSave,
   ownedChange,
   badNumber,
   treeSync,

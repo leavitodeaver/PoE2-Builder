@@ -36,7 +36,7 @@ from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
-from builder.web.store import RequestStore
+from builder.web.store import RequestStore, StaleVersion
 from builder.web import gameart, treeart
 from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
@@ -410,19 +410,28 @@ def get_request(request_id: int) -> dict:
     request = store.get(request_id)
     if request is None:
         raise HTTPException(404, "no such request")
-    return request.model_dump()
+    # (UI8, additive) the row's version: the page sends it back with Save, so a stale copy isn't silently overwritten
+    return {**request.model_dump(), "saved_version": store.version(request_id)}
 
 
 class SaveBody(BaseModel):
     id: int | None = None
     request: dict
+    # (UI8) the version the page opened (GET's saved_version): a row saved since then is a 409 'stale' unless
+    # overwrite is set (the user chose Overwrite); absent: no check (older pages)
+    version: int | None = None
+    overwrite: bool = False
 
 
 @app.post("/api/requests")
 def save_request(body: SaveBody) -> dict:
     request = parse_request(body.request)
-    request_id, recreated = store.save_reporting(request, body.id)
-    reply = {"id": request_id, "issues": issues_of(request)}
+    try:
+        request_id, recreated, version = store.save_checked(request, body.id, None if body.overwrite else body.version)
+    except StaleVersion as stale:
+        raise HTTPException(409, detail={"stale": True, "current": stale.current, "message":
+                                         "This request changed in another tab since you opened it."})
+    reply = {"id": request_id, "issues": issues_of(request), "version": version}
     if recreated:
         # (UI8; UIBREAK1 F13) its saved copy was deleted elsewhere: it was saved again as a new entry
         reply["note"] = "Its saved copy had been deleted (in another tab or the Library), so it was saved again as a new entry."

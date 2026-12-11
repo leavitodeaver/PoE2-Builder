@@ -57,8 +57,10 @@ async function api(path, init = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ") : detail || response.statusText;
-    throw new Error(message);
+    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ")
+      : detail?.message || detail || response.statusText;
+    // (UI8) the status and the detail ride along: a caller can tell a stale Save (409) from a refused request
+    throw Object.assign(new Error(message), { status: response.status, detail });
   }
   return body;
 }
@@ -889,8 +891,10 @@ async function refreshSaved() {
 }
 
 async function openRequest(id) {
-  writeForm(await api(`/api/requests/${id}`));
+  const { saved_version: version, ...request } = await api(`/api/requests/${id}`);
+  writeForm(request);
   currentId = id;
+  currentVersion = version ?? null; // (UI8)
   refreshSaved();
 }
 
@@ -903,21 +907,39 @@ async function deleteRequest(entry) {
 
 function newRequest() {
   currentId = null;
+  currentVersion = null; // (UI8)
   writeForm(structuredClone(options.defaults));
   refreshSaved();
 }
 
-async function save() {
+// (UI8; the manager's ruling 10 Dec: two tabs with one request) the version this tab opened; a Save from a stale copy
+// asks: Overwrite / Save as new / Cancel. choice: null (a plain Save), "overwrite" or "new"
+let currentVersion = null;
+
+async function save(choice = null) {
   try {
     const request = readForm();
-    const result = await api("/api/requests", { method: "POST", body: { id: currentId, request } });
+    const result = await api("/api/requests", { method: "POST", body: {
+      id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
     currentId = result.id;
+    currentVersion = result.version ?? null;
     markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
     showIssues(result.issues, result.note ? `Saved. ${result.note}` : "Saved."); // (UI8; F13)
     refreshSaved();
   } catch (error) {
+    if (error.status === 409 && error.detail?.stale) { askStale(error.message); return; }
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
+}
+
+/** (UI8) A stale Save: the choice, in the page (no browser dialog). */
+function askStale(message) {
+  const list = $("issues");
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  list.replaceChildren(el("li", { class: "error stale-save" }, `${message} `,
+    button("Overwrite", () => save("overwrite")), " ", button("Save as new", () => save("new")), " ",
+    button("Cancel", () => showIssues(null))));
+  list.hidden = false;
 }
 
 async function validate() {
@@ -1921,7 +1943,7 @@ async function start() {
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
   $("new-request").addEventListener("click", newRequest);
-  $("save").addEventListener("click", save);
+  $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
   $("inspect").addEventListener("click", inspect);
   $("optimize").addEventListener("click", optimize);
