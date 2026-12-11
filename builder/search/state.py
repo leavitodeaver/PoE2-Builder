@@ -410,6 +410,16 @@ POOL_LINE = re.compile(r"\bmana\b|\blife\b|energy shield|\bcosts?\b", re.I)
 # visit, only where a model reads the item or the pool cut is on. POE2_SEARCH_FLASK_RESCORE_ALL=0: old.
 FLASK_RESCORE_ALL = os.environ.get("POE2_SEARCH_FLASK_RESCORE_ALL", "1") != "0"
 FLASK_RESCORE_TOP = 16  # (LOW, a search-effort bound: a flask / charm slot's candidates plus their off copies)
+# (SEARCHB27; the manager's Q2 ruling) Any slot: up to TIED_TOP cases whose what-if TIES with the last of the RESCORE_TOP
+# trials (within TIE_LN) also get a trial, as the extra flask trials do (none started past the slot's deadline). Before,
+# list order decided which of them was tried. Measured on the gear slots (tools: scratch/searchb27/tieprobe.py): bt9
+# POE2T17088 0 of 10 slots; bt6 POE2T17089 1 of 10 (Boots, 2 at the cut); bt02 POE2T17090 4 of 10 (Body Armour 14, Gloves
+# 3, Boots 31, Ring 1 4 at the cut, mostly at the base score: the what-if sees nothing of them). Each trial costs a
+# settle (~9 s on bt9), and before its deadline a slot's trials take time the later slots lose, so OFF until gated
+# ("1" on); TIED_TOP = 3 (LOW, a search-effort bound).
+TIED_TRIALS = os.environ.get("POE2_SEARCH_TIED_TRIALS", "0") == "1"
+TIE_LN = 1e-9
+TIED_TOP = 3
 
 
 class Build:
@@ -1100,8 +1110,13 @@ class Build:
         # runs up to FLASK_RESCORE_TOP trials (~9 s each on bt9) past it
         ranked = sorted(touched, key=lambda i: -scored[i][0])
         guaranteed = ranked[:self.RESCORE_TOP]
-        extra = ([i for i in ranked if "active" in cases[i] and i not in set(guaranteed)][
-                 :max(0, FLASK_RESCORE_TOP - len(guaranteed))] if FLASK_RESCORE_ALL else [])
+        # (SEARCHB27; the manager's Q2 ruling 05:58 / 08:31) then up to TIED_TOP cases TIED with the last of those on the
+        # what-if (the quick score can't order them, so list order chose the trial): TIED_TRIALS' note; same deadline rule
+        cut = scored[guaranteed[-1]][0] if TIED_TRIALS and len(guaranteed) == self.RESCORE_TOP else None
+        tied = [i for i in ranked[len(guaranteed):] if cut is not None and abs(scored[i][0] - cut) <= TIE_LN][:TIED_TOP]
+        flasks_left = ([i for i in ranked if "active" in cases[i] and i not in set(guaranteed) and i not in set(tied)]
+                       if FLASK_RESCORE_ALL else [])
+        extra = (tied + flasks_left)[:max(0, FLASK_RESCORE_TOP - len(guaranteed))]
         best = guaranteed + extra
         limit = getattr(self, "item_trial_deadline", None)
         limit = limit if limit is not None else getattr(self, "stop_at", None)
