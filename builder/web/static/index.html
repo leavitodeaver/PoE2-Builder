@@ -76,6 +76,8 @@
             <label class="check" title="The Martyr of the First Edict's free Passive Skill Point (+1 to the main tree): claimed at the Site of the Chosen once your league has a Martyr (someone sacrificed a level 100 character) and you've beaten the Arbiter of Ash. Untick for a character before that, or a new league without a Martyr yet. (Research R54-7 / R71-4.)"><input id="martyr_point" type="checkbox" checked> Martyr's extra point</label>
             <label class="check" title="Olroth's Boon (a 10-rune Remnant): 'Grants one Weapon Set Passive Skill Point' (poe2db; research R56-13): +1 to each weapon set's allowance."><input id="olroth_boon" type="checkbox"> Olroth's Boon</label>
             <label class="check"><input id="hardcore" type="checkbox"> Hardcore</label>
+            <!-- (UI7; THE USER 10 Dec) Solo self-found beside Hardcore; the gear-tier select stays in Budget & goal -->
+            <label class="check"><input id="ssf" type="checkbox"> Solo self-found</label>
           </div>
           <p id="league-note" class="notice" role="note" hidden></p>
           <div id="class-cards" class="class-cards" role="group" aria-label="Class (the same as the Class field)"></div>
@@ -137,7 +139,6 @@
           <div class="grid">
             <label title="The whole build's spend. Any one item may take all of it. Leave it empty for the best build with costs ignored.">Budget (divines) <input id="divines" type="number" min="0" step="any" placeholder="None: costs ignored"></label>
             <label title="Solo self-found only: how far your own crafted gear goes (no trade prices). When trading, the budget decides the gear.">Gear tier, solo self-found only <select id="gear_tier"></select></label>
-            <label class="check"><input id="ssf" type="checkbox"> Solo self-found</label>
             <label>Optimize for <select id="objective"></select></label>
             <label>Minimum DPS <input id="dps_gate" type="number" min="0" placeholder="None"></label>
             <label>Search time (minutes) <input id="effort_minutes" type="number" min="1" max="240"></label>
