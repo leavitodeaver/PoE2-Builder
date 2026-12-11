@@ -417,8 +417,12 @@ class SaveBody(BaseModel):
 @app.post("/api/requests")
 def save_request(body: SaveBody) -> dict:
     request = parse_request(body.request)
-    request_id = store.save(request, body.id)
-    return {"id": request_id, "issues": issues_of(request)}
+    request_id, recreated = store.save_reporting(request, body.id)
+    reply = {"id": request_id, "issues": issues_of(request)}
+    if recreated:
+        # (UI8; UIBREAK1 F13) its saved copy was deleted elsewhere: it was saved again as a new entry
+        reply["note"] = "Its saved copy had been deleted (in another tab or the Library), so it was saved again as a new entry."
+    return reply
 
 
 @app.delete("/api/requests/{request_id}")

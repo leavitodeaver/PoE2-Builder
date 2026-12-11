@@ -858,7 +858,7 @@ async function save() {
   try {
     const result = await api("/api/requests", { method: "POST", body: { id: currentId, request: readForm() } });
     currentId = result.id;
-    showIssues(result.issues, "Saved.");
+    showIssues(result.issues, result.note ? `Saved. ${result.note}` : "Saved."); // (UI8; F13)
     refreshSaved();
   } catch (error) {
     showIssues([{ level: "error", field: "request", message: error.message }]);

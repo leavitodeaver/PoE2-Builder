@@ -38,15 +38,29 @@ class RequestStore:
         return BuildRequest.model_validate_json(row[0]) if row else None
 
     def save(self, request: BuildRequest, request_id: int | None = None) -> int:
+        return self.save_reporting(request, request_id)[0]
+
+    def save_reporting(self, request: BuildRequest, request_id: int | None = None) -> tuple[int, bool]:
+        """Save; (id, recreated): recreated when request_id's row was gone (deleted in another tab or the Library),
+        so it was saved as a new entry (UI8; UIBREAK1 F13: it used to report a save that wrote nothing)."""
         body = request.model_dump_json()
         with self._connect() as db:
             if request_id is not None:
-                db.execute("UPDATE requests SET name = ?, body = ?, updated_at = ? WHERE id = ?",
-                           (request.name, body, time.time(), request_id))
-                return request_id
-            cursor = db.execute("INSERT INTO requests (name, body, updated_at) VALUES (?, ?, ?)",
-                                (request.name, body, time.time()))
-            return cursor.lastrowid
+                cursor = db.execute("UPDATE requests SET name = ?, body = ?, updated_at = ? WHERE id = ?",
+                                    (request.name, body, time.time(), request_id))
+                if cursor.rowcount:
+                    return request_id, False
+            # A new id is never a deleted one's (the table has no AUTOINCREMENT, so SQLite would reuse the highest):
+            # a tab still holding a deleted id must not overwrite someone else's new request
+            db.execute("CREATE TABLE IF NOT EXISTS id_high (v INTEGER NOT NULL)")
+            high = db.execute("SELECT MAX(v) FROM id_high").fetchone()[0] or 0
+            top = db.execute("SELECT MAX(id) FROM requests").fetchone()[0] or 0
+            new_id = max(high, top, request_id or 0) + 1
+            db.execute("INSERT INTO requests (id, name, body, updated_at) VALUES (?, ?, ?, ?)",
+                       (new_id, request.name, body, time.time()))
+            db.execute("DELETE FROM id_high")
+            db.execute("INSERT INTO id_high (v) VALUES (?)", (new_id,))
+            return new_id, request_id is not None
 
     def delete(self, request_id: int) -> None:
         with self._connect() as db:
