@@ -112,8 +112,15 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
     forbidden = ctx.compiled.filters.forbidden_item_classes
     offhand_choice = Offhand.ANY if swap else Offhand(ctx.request.offhand)
     archetypes, problems = _with_offhands(skill, mains, problems, rules, forbidden, offhand_choice)
-    if ctx.request.weapon_type and not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
-        archetypes = [a for a in archetypes if a[2] == "Shield"]  # (SEARCHB7: a named main hand beside the skill's Shield)
+    # (SEARCHB7: a named main hand beside the skill's Shield.) (BUILDTEST6 bt3, POE2T20602: with NO weapon named, an Attack
+    # needing a Shield and listing no weapon (Shield Charge, Shield Wall) took every melee fallback with any off hand, so
+    # 7 of its 9 skeletons (a Focus, a Sceptre, a mace off hand, a Warstaff or a Two Hand Mace alone) can't use it: PoB
+    # disables it and bt3 was delivered "all requirements met" with its main at 0 DPS beside a Warstaff. The Shield rule
+    # holds whether or not a weapon is named.)
+    if not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
+        archetypes = [a for a in archetypes if a[2] == "Shield"]
+        if not archetypes and not problems:
+            problems.append(f"{skill} needs a Shield in the off hand, and no weapon setup the request allows holds one")
     off = None if swap else owned_in(ctx, "Weapon 2")
     if off is not None and archetypes:  # (SEARCHB3) the user's own off hand fixes it
         archetypes = [a for a in archetypes if a[2] == off.type]
