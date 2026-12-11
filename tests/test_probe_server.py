@@ -1013,3 +1013,18 @@ def test_two_handovers_in_a_row_each_take_the_free_server_lock(tmp_path, queue_d
         assert _wait(lambda: not any(b.get("state") != "gone" for b in ps.servers(spool)), 90)
         info = ps._read_json(spool / "keeper.json")
         assert _wait(lambda: not info or not ps._alive(int(info["pid"])), 30)
+
+
+def test_the_client_echoes_any_character_to_a_cp1252_stdout(monkeypatch):
+    # (UI10; the manager 11 Dec 09:15) POE2T18941: a probe's answer holding '\u2264', echoed to a stdout redirected to
+    # a file (cp1252 on Windows), crashed the client with UnicodeEncodeError though the probe itself ended fine
+    import io
+
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="")
+    monkeypatch.setattr(sys, "stdout", stream)
+    client._write("Budget \u2264 20 divine\n")
+    assert raw.getvalue() == b"Budget ? 20 divine\n"
+    client._utf8_streams()  # the command line switches its streams to UTF-8: the character itself
+    client._write("\u2264\n")
+    assert raw.getvalue().endswith("\u2264\n".encode("utf-8"))
