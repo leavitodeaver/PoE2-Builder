@@ -89,7 +89,7 @@ _TWO_HAND_CUT = True  # (mods_10 sets it from the pool it reads: False once the 
 # Those that SCALE a 0.5 number (applied twice on 1.0 data) come first; the rest set absolute values or match 0.5 text,
 # so on 1.0 data they do nothing or name a row that's gone (their tests then say so)
 DROP_AT_EXPORT_10 = (
-    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)", "stonefist.HANDWRAPS_10_SCALE (scales the 0.5 tiers)",
+    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)",
     "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
     "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
     "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
@@ -1129,22 +1129,14 @@ def unique_10(unique: dict) -> dict:
 
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
-    Fists of Stone's PROVISIONAL lines (stonefist.provisional_10), and for each staff / wand / focus holding an increased
+    for each staff / wand / focus holding an increased
     damage prefix the label plus the assumption row SCORED: the item re-scored with each such line as MORE at
     MORE_SPELL_SHARE_10 (an item what-if, build.item_deltas). 0.5: none."""
     from builder import rules10
 
     if not rules10.on():
         return []
-    rows = []
-    gloves = equipped.get("Gloves")
-    if gloves is not None and getattr(gloves, "raw", "") and build._has_stonefist():
-        from builder.search import stonefist
-
-        label = stonefist.provisional_10(stonefist.transform(gloves.raw, mods)[0])
-        if label:
-            rows.append({"label": "Fists of Stone (1.0)", "value": "provisional numbers", "basis": label,
-                         "confidence": "LOW"})
+    rows = []  # (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's, stonefist.lines_10)
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""
         if not raw:
