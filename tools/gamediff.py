@@ -479,25 +479,33 @@ ANIM_EXTS = {".amd", ".ao"}
 
 
 def parse_amd(text: str) -> dict:
-    """{animation name: {"mode": "once" | "loop", "ms": length}} from a rig .amd's animation list."""
+    """{animation name: {"mode": "once" | "loop" | "loopnoint" | ..., "ms": length}} from a rig .amd's animation list
+    (any mode word: AUDIT74 A67-110 found 1,117 'loopnoint' animations a once|loop reading dropped)."""
     return {m.group(1): {"mode": m.group(2), "ms": int(m.group(3))}
-            for m in re.finditer(r'"([^"]+)"\s*\n\s*(once|loop)\s*\n\s*(\d+)', text)}
+            for m in re.finditer(r'"([^"]+)"\s*\n\s*([A-Za-z]\w*)\s*\n\s*(\d+)', text)}
 
 
 def parse_ao(text: str) -> dict:
     """An .ao: {"events": {(component, animation): [{"type", "name", "time", "end_time"}]}, "rig": the .amd path its
     AnimationController names, "rest": the text outside the event arrays (for a line diff), "errors": [...]}."""
     events, errors, rest, last = {}, [], [], 0
+    # whole-line // comments are not game data: dropped first, or a commented-out "//animations = '[" block would
+    # start a match that swallows the real array after it (grimcorruptedmutewindbanditman's Melee)
+    text = re.sub(r"(?m)^[ 	]*//.*$", "", text)
     for m in re.finditer(r"(\w+)\s*=\s*'(\[.*?\])'", text, re.S):
         rest.append(text[last:m.start()])
         last = m.end()
         comp = re.findall(r"^\s*([A-Za-z_]\w*)\s*\n\s*\{", text[:m.start()], re.M)
         component = comp[-1] if comp else "?"
-        body = re.sub(r",(\s*[}\]])", r"\1", m.group(2))  # the client's few trailing commas
+        # whole-line // comments (commented-out events: 8 Mutewind bandit files), then the client's trailing commas
+        body = re.sub(r"(?m)^[ \t]*//.*$", "", m.group(2))
+        body = re.sub(r",(\s*[}\]])", r"\1", body)
         try:
             anims = json.loads(body)
         except ValueError as e:
+            # (AUDIT74 A67-110) never drop it: its raw text joins "rest", so the line diff still shows a change
             errors.append(f"{component}.{m.group(1)}: {str(e)[:80]}")
+            rest.append(f"\n{component}.{m.group(1)} (unparsed) = '{m.group(2)}'\n")
             continue
         for a in anims if isinstance(anims, list) else []:
             if not isinstance(a, dict):
@@ -505,17 +513,24 @@ def parse_ao(text: str) -> dict:
             evs = events.setdefault((component, str(a.get("name"))), [])
             for e in a.get("events") or []:
                 if isinstance(e, dict):
-                    evs.append({"type": e.get("type"), "name": e.get("name"), "time": e.get("time"),
-                                "end_time": e.get("end_time")})
+                    # "id" names an event (a parent's, for an override); {"id": N, "delete": true} deletes the
+                    # inherited event N (AUDIT74 A67-110: 5,327 in 23 files)
+                    evs.append({"type": e.get("type") or ("delete" if e.get("delete") else None), "name": e.get("name"),
+                                "time": e.get("time"), "end_time": e.get("end_time"), "id": e.get("id"),
+                                "delete": bool(e.get("delete"))})
     rest.append(text[last:])
     rig = re.search(r'metadata\s*=\s*"([^"]+\.amd)"', text)
     return {"events": events, "rig": rig.group(1).lower() if rig else None, "rest": "".join(rest), "errors": errors}
 
 
 def _event_keys(evs: list[dict]) -> dict:
-    """(type, name, k) -> event: the k-th event of the same type and name in one animation."""
+    """An animation's events by key: an event with an id by (type, "id", id) (a delete: ("delete", "id", id)); the rest
+    by (type, name, k), the k-th event of the same type and name."""
     seen, out = Counter(), {}
     for e in evs:
+        if e.get("id") is not None:
+            out[(e["type"] or "?", "id", e["id"])] = e
+            continue
         k = (e["type"], e["name"])
         out[(e["type"], e["name"], seen[k])] = e
         seen[k] += 1
@@ -546,9 +561,13 @@ def diff_ao(old: str, new: str) -> dict:
             if k[0] in COSMETIC_EVENTS:
                 out["cosmetic"][kind] += 1
                 continue
-            out["gameplay"].append({"component": key[0], "animation": key[1], "type": k[0], "name": k[1], "n": k[2],
-                                    "kind": kind, "old": [x["time"], x["end_time"]] if x else None,
-                                    "new": [y["time"], y["end_time"]] if y else None})
+            name = f"id {k[2]}" if k[1] == "id" and not (x or y).get("name") else (x or y).get("name")
+            if x and y and (x["time"], x["end_time"]) == (y["time"], y["end_time"]):
+                kind = "changed"  # same times, another field (its name, a delete flag ...)
+            out["gameplay"].append({"component": key[0], "animation": key[1], "type": k[0] or "?", "name": name,
+                                    "n": k[2], "kind": kind, "old": [x["time"], x["end_time"]] if x else None,
+                                    "new": [y["time"], y["end_time"]] if y else None,
+                                    "delete": [bool(x and x.get("delete")), bool(y and y.get("delete"))]})
     out["cosmetic"] = dict(out["cosmetic"])
     other = diff_text_file(a["rest"], b["rest"], cap=20)
     out["other_lines"] = other if other["plus"] or other["minus"] else None
@@ -1148,7 +1167,7 @@ def markdown(result: dict, rows_read: int = 60, rows_unread: int = 8) -> str:
         an = result["anim"]
         timing = {k: d for k, d in an.items() if d["status"] != "changed" or d.get("changed") or d.get("added")
                   or d.get("removed") or d.get("gameplay") or d.get("animations_added") or d.get("animations_removed")
-                  or d.get("rig")}
+                  or d.get("rig") or d.get("errors")}
         out += ["", "## monsters / bosses: animation timing (.amd lengths, .ao event times)", "",
                 f"{len(an)} animation files differ; {len(timing)} with a timing change (an animation's length, a "
                 "gameplay event added / removed / retimed, an animation added / removed). Cosmetic events (sound, "
@@ -1168,8 +1187,16 @@ def markdown(result: dict, rows_read: int = 60, rows_unread: int = 8) -> str:
             if isinstance(d.get("removed"), dict) and d["removed"]:
                 parts.append("animations removed: " + ", ".join(list(d["removed"])[:6]))
             for e in d.get("gameplay", [])[:12]:
-                parts.append(f"{e['animation']} {e['type'].replace('EventType', '')} {e['name']}: {e['kind']} "
+                if (e.get("delete") or [False, False]) != [False, False] or e["type"] == "delete":
+                    parts.append(f"{e['animation']} deletes inherited event {e['name']}: {e['kind']} "
+                                 f"(delete {'yes' if e['delete'][0] else 'no'} -> {'yes' if e['delete'][1] else 'no'})")
+                    continue
+                parts.append(f"{e['animation']} {str(e['type']).replace('EventType', '')} {e['name']}: {e['kind']} "
                              f"{e['old'][0] if e['old'] else '-'} -> {e['new'][0] if e['new'] else '-'} s")
+            if d.get("errors"):
+                parts.append("NOT PARSED (compared as text lines: "
+                             + (f"+{d['other_lines']['plus']} -{d['other_lines']['minus']}" if d.get("other_lines") else
+                                "no line change") + "): " + "; ".join(d["errors"][:4]))
             if d.get("animations_added"):
                 parts.append("event lists added: " + ", ".join(d["animations_added"][:6]))
             if d.get("animations_removed"):

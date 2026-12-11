@@ -287,3 +287,74 @@ def test_animation_timing_is_a_blind_spot_when_a_side_lacks_the_set(tmp_path):
     old, new = pair_folders(tmp_path)
     r = gd.run(old, new, log=lambda *_: None)
     assert r["anim"] == {} and "not compared" in r["blind"]["animation timing"]
+
+
+# ---- AUDIT74 A67-110: loopnoint, delete overrides, arrays that don't parse
+
+def test_a_loopnoint_animation_is_compared():
+    old = 'version 5\n1\n"run_01"\n\tloopnoint\n\t900\n\t0\n\t0\n\t0\n'
+    d = gd.diff_amd(old, old.replace("900", "750"))
+    assert d["changed"] == [{"animation": "run_01", "old": {"mode": "loopnoint", "ms": 900},
+                             "new": {"mode": "loopnoint", "ms": 750}}]
+
+
+AO_DEL = """AnimationController
+{
+\tanimations = '[
+\t\t{ "name": "attack_01", "events": [
+\t\t\t{ "type": "StandardEventType", "time": 1.0, "name": "hit" },
+\t\t\t%s
+\t\t] }
+\t]'
+}
+"""
+
+
+def test_which_inherited_event_is_deleted_is_compared_and_reported():
+    one = AO_DEL % '{ "id": 111, "delete": true }'
+    other = AO_DEL % '{ "id": 222, "delete": true }'
+    a = gd.parse_ao(one)
+    assert a["events"][("AnimationController", "attack_01")][1] == {
+        "type": "delete", "name": None, "time": None, "end_time": None, "id": 111, "delete": True}
+    d = gd.diff_ao(one, other)  # a different parent event deleted: one restored, one removed
+    got = sorted((e["name"], e["kind"]) for e in d["gameplay"])
+    assert got == [("id 111", "removed"), ("id 222", "added")]
+    d2 = gd.diff_ao(AO_DEL % "", one)  # a delete added: listed, and the report renders it (it used to raise)
+    assert [(e["type"], e["kind"]) for e in d2["gameplay"]] == [("delete", "added")]
+    md = gd.markdown({"old": "a", "new": "b", "tables": [], "csd": {}, "files": {}, "seconds": {},
+                      "blind": {"tables only one side exported": {"old only": [], "new only": []}},
+                      "anim": {"x.ao": {"status": "changed", **d2, "users": ["The Boss"]}}})
+    assert "deletes inherited event id 111: added" in md
+
+
+AO_BAD = """SoundEvents
+{
+\t//animations = '[
+\t//\t{ "name": "old_01", "events": [] }
+\t//]'
+}
+
+Melee
+{
+\tanimations = '[
+\t\t{ "name": "attack_01", "events": [ { "type": "StandardEventType", "time": %s, "name": "hit" } ] },
+\t\t//{ "name": "commented_01", "events": [] },
+\t\t%s
+\t]'
+}
+"""
+
+
+def test_commented_lines_are_skipped_and_an_unparsable_array_is_still_compared():
+    ok = AO_BAD % ("1.0", '{ "name": "idle_01", "events": [] }')
+    a = gd.parse_ao(ok)
+    assert a["errors"] == []  # the commented block and line don't break (or swallow) the real array
+    assert set(a["events"]) == {("Melee", "attack_01"), ("Melee", "idle_01")}
+    bad_old, bad_new = AO_BAD % ("1.0", "{ broken"), AO_BAD % ("1.5", "{ broken")
+    d = gd.diff_ao(bad_old, bad_new)
+    assert d["errors"] and d["errors"][0].startswith("Melee.animations")
+    assert d["other_lines"] and any("1.5" in l for l in d["other_lines"]["lines"])  # the raw text's change is seen
+    md = gd.markdown({"old": "a", "new": "b", "tables": [], "csd": {}, "files": {}, "seconds": {},
+                      "blind": {"tables only one side exported": {"old only": [], "new only": []}},
+                      "anim": {"x.ao": {"status": "changed", **d, "users": []}}})
+    assert "NOT PARSED" in md and "Melee.animations" in md
