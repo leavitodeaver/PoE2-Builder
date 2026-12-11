@@ -617,14 +617,15 @@ def test_the_guide_names_the_level_20_roll(monkeypatch):
 
 # --- AUDIT66 A66-33's lines and MECH147's line 381 note (the manager 8 Dec 23:16): each reader's regex, copied -----------
 A66_33_READERS = {
-    "Meginord's Girdle": [r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",  # r10-mechc2 GLORY_DURING_LIFE_FLASK
-                          r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b",  # r10-mechc2 FLASK_ENDS
+    # (RECHECK1: the 1.0 export's wording, Mods UniqueGenerateGloryIfLifeFlaskUsed1 / ...RageOnLifeFlaskEnded...)
+    "Meginord's Girdle": [r"^skills which require glory generate (\d+(?:\.\d+)?) glory every (?:(\d+(?:\.\d+)?) )?seconds? if you have used a life flask recently$",  # r10-mechc2 GLORY_IF_LIFE_FLASK_RECENTLY
+                          r"\bwhen (?:an?|any) (life |mana )?flask(?:'s)?(?: effect)? ends\b",  # r10-mechc2 FLASK_ENDS
                           r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b"],  # r10-mechc2 ATTRIBUTE_AT_LEAST
     "Hinekora's Sight": [r"^Inevitable Attack Critical (?:Hits|Strikes)$"],  # r10-mechb3 INEVITABLE_ATTACK_CRITS
     "Doedre's Tenure": [r"^(?:(Spells|Attacks|Skills) have )?\+(\d+(?:\.\d+)?) seconds? to (Total|Added) (Cast|Attack) Time$"],  # r10-mechb2 ITEM_USE_TIME
     "Quatl's Molt": [r"^Grants Skill: Level (\d+) Serpent Bearer$"],
-    "Midnight Braid": [r"^Gain Arcane Surge on using a Mana Flask$"],
-    "Blackflame": [r"^Withered you inflict also increased Fire Hit Damage Taken$"],  # (MECH147 conditions.py:10021, line 381)
+    "Midnight Braid": [r"^Gain Arcane Surge when you use a Mana Flask$"],  # (RECHECK1: Mods UniqueArcaneSurgeOnManaFlask1)
+    "Blackflame": [r"^Withered you inflict also increases Fire Hit Damage Taken$"],  # (RECHECK1: the 1.0 Mods wording)
 }
 
 
