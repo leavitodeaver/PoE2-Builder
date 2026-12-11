@@ -544,7 +544,7 @@ def test_the_1_0_texts_drop_what_mechab1_names(monkeypatch):
     raws = _raws(monkeypatch, None)
     assert "Ignited as though dealt" not in raws["Radiant Grief"] and "+(30-50) to maximum Life" in raws["Radiant Grief"]
     assert "Drop Ignited Ground while moving" not in raws["Birth of Fury"]
-    assert "Low Life" in next(l for l in raws["Myris Uxor"].splitlines() if "Executioner" in l)
+    assert next(l for l in raws["Myris Uxor"].splitlines() if "Executioner" in l) == "You have Executioner"  # (RECHECK3D: Mods UniqueHasExecutioner1)
     assert "(80-100)% increased Evasion Rating" in raws["Thunderstep"]
 
 

@@ -1137,12 +1137,13 @@
     "game files build 26650308: UniqueStashLayout 53 (Words 1559 'Myris Uxor')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nMyris Uxor\nCovert Hood\nEvasion: 463\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Covert Hood\n{base:1}Covert Hood\nQuality: 20\nLevelReq: 56\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(100-150) to Accuracy Rating\n{range:0.5}+(40-60) to maximum Mana\nGrants the Executioner Buff, which grants 100% increased Culling Strike Threshold and 100% increased Damage against Enemies on Low Life",
+   "raw_1_0": "Rarity: UNIQUE\nMyris Uxor\nCovert Hood\nEvasion: 463\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Covert Hood\n{base:1}Covert Hood\nQuality: 20\nLevelReq: 56\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(100-150) to Accuracy Rating\n{range:0.5}+(40-60) to maximum Mana\nYou have Executioner",
    "sources_1_0": [
     "1.0.0 patch notes line 463: It no longer grants 100% increased Culling Strike Threshold.",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "Its line 462 is MECH-A's: not changed here.",
-    "MECHAB1 (1.0.0 line 462): 'Now grants the Executioner Buff, which grants 100% increased Culling Strike Threshold as well as damage against enemies on low life.' The wording and the damage's 100% are PROVISIONAL (MECHAB1's EXECUTIONER_LOW_LIFE_INC, MEDIUM-LOW); PoB reads nothing of the line (leftover text), so only mecha2.EXECUTIONER_LINE counts it."
+    "MECHAB1 (1.0.0 line 462): 'Now grants the Executioner Buff, which grants 100% increased Culling Strike Threshold as well as damage against enemies on low life.' The wording and the damage's 100% are PROVISIONAL (MECHAB1's EXECUTIONER_LOW_LIFE_INC, MEDIUM-LOW); PoB reads nothing of the line (leftover text), so only mecha2.EXECUTIONER_LINE counts it.",
+    "RECHECK3D (11 Dec 2026): the line is the 1.0 export's own words, 'You have Executioner' (Mods UniqueHasExecutioner1, has_executioner_buff 1); the buff's 100% / 100% (Damage with Hits against Enemies on Low Life) are the 1.0 KeywordPopups Executioner's: CONFIRMED."
    ]
   },
   {

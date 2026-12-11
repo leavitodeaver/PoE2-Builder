@@ -325,9 +325,16 @@ def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tu
 # from bosses.cull_threshold / PoB's CullMultiplier) and Damage INC under the enemy's LowLife condition (PoB's
 # conditionEnemyLowLife box, which Search.weigh_life weighs at the boss's Low Life share once the build has a "low life"
 # line: the item's 1.0 line must name Low Life (FOR COV75), else the damage part stays off, the lower reading).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 23) The 1.0 files settle it: the item line is "You have
+# Executioner" (Mods UniqueHasExecutioner1, stat has_executioner_buff 1; the 1.0 PoB overlay's ModItemExclusive.lua 2964),
+# held while worn (no trigger; the 20 s is the Guillotine's), and the 1.0 KeywordPopups Executioner reads "The Executioner
+# Buff grants 100% increased Culling Strike Threshold and 100% increased Damage with Hits against Enemies that are on Low
+# Life" (both 100s CONFIRMED). The damage part is Hits only: PoB's ModFlag.Hit (before: all damage, so a DoT or ailment
+# build's Low Life damage was an OVERCOUNT). Its Low Life weighing: Search.weigh_life now also runs for this line (the
+# real line names no Low Life, so the damage part was never weighed on a real copy: an UNDERCOUNT there).
 EXECUTIONER_LINE = re.compile(r"\b(?:grants?|you have)(?: the)? Executioner\b", re.I)
 EXECUTIONER_CULL_INC = 100.0  # (1.0.0 line 462)
-EXECUTIONER_LOW_LIFE_INC = 100.0  # (best judgment: the note's 100% read as both parts; RE-CHECK at 1.0)
+EXECUTIONER_LOW_LIFE_INC = 100.0  # (the 1.0 KeywordPopups Executioner: "100% increased Damage with Hits"; RECHECK3D)
 
 
 def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
@@ -335,13 +342,13 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
     if not any(EXECUTIONER_LINE.search(t) for t in texts):
         return [], []
     return ([models.raw_mod("CullPercent", "INC", EXECUTIONER_CULL_INC),
-             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife")],
+             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife", mod_flags=["Hit"])],
             [{"label": "Executioner (Myris Uxor, 1.0)*",
               "value": f"{EXECUTIONER_CULL_INC:g}% increased Culling Strike Threshold, {EXECUTIONER_LOW_LIFE_INC:g}% "
-                       "increased Damage against the boss on Low Life",
-              "confidence": "MEDIUM-LOW (1.0.0 line 462; RE-CHECK at 1.0: the damage part's size)",
-              "basis": "the buff held all fight while worn; its damage part read as the note's 100% (row: 50% if smaller, "
-                       "not scored); the Low Life part weighed at the boss's Low Life share (Search.weigh_life)"}])
+                       "increased Damage with Hits against the boss on Low Life",
+              "confidence": "HIGH (the 1.0 KeywordPopups Executioner; Mods UniqueHasExecutioner1)",
+              "basis": "the buff held all fight while worn ('You have Executioner'); its damage part on Hits only, "
+                       "weighed at the boss's Low Life share (Search.weigh_life)"}])
 
 
 # The Sentry's 1.0 line (1.0.0 lines 516-517; an UNDERCOUNT): "No longer grants Accuracy Rating. It now grants your ignites

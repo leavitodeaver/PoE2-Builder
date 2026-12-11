@@ -91,3 +91,22 @@ def test_the_tools_1_0_copies_carry_the_export_words(name, line, monkeypatch):
     raw = next(r["raw"] for r in tool_uniques_for_rules() if r["name"] == name)
     plain = "\n".join(l.replace("{version:3}", "") for l in raw.splitlines())
     assert line in plain
+
+
+# --- (b) OVERCOUNTS: Executioner's damage on Hits only; Boneshatter's charges on Heavy Stuns only ----------------------
+def test_executioner_damage_is_hits_only_and_held_while_worn():
+    """The 1.0 KeywordPopups Executioner: "100% increased Culling Strike Threshold and 100% increased Damage with Hits
+    against Enemies that are on Low Life"; the item line is "You have Executioner" (Mods UniqueHasExecutioner1)."""
+    mods, notes = mecha2.executioner_mods(["You have Executioner"])
+    cull, dmg = mods
+    assert cull["name"] == "CullPercent" and cull["value"] == 100
+    assert dmg["name"] == "Damage" and dmg["value"] == 100 and dmg["modFlags"] == ["Hit"]
+    assert dmg["enemyCondition"] == "LowLife" and "Hits" in notes[0]["value"]
+
+
+def test_the_executioner_line_turns_on_the_low_life_weighing():
+    import inspect
+    from builder.search import inner
+    src = inspect.getsource(inner)
+    assert "mecha2.EXECUTIONER_LINE.search(t) for t in lines" in src
+    assert not conditions.LOW_LIFE_LINE.search("You have Executioner")  # (why the line needs its own trigger)

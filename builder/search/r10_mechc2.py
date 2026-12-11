@@ -194,10 +194,13 @@ def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
 # 1.0.0 line 898: "Sniper's Mark: Now grants 1 Frenzy Charge when the Mark is consumed on a Normal or Magic monster, 2 when
 # Consumed on a Rare monster, and 3 when Consumed on a Unique monster." The boss is a Unique (every preset), so 3 a
 # Stun / a consume; the preset's adds (Normal / Magic / Rare) aren't stunned or marked here (the lone-boss reading).
-# Boneshatter's Stuns: the main skill's Heavy + Light Stuns of the boss (models.stun_rate, from the build's own buildup
-# and hit size); "Stuns" taken to mean both (UNVERIFIED: the line says "Stuns", which in PoE2 covers Light and Heavy
-# Stuns; the Heavy-only reading is the row). As a SIDE skill its Stuns aren't rated (they share the boss's one stun bar):
-# 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
+# Boneshatter's Stuns: the main skill's HEAVY Stuns of the boss (models.heavy_stun_rate, from the build's own buildup).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 33) The 1.0 game text settles the note's "Stuns": the
+# 1.0 export's ActiveSkills boneshatter reads "[HeavyStun|Heavy Stunning] enemies creates a Shockwave ... and granting
+# an [Charges|Endurance Charge], with higher [Rarity] monsters granting additional [Charges]" (the game data wins for
+# the rule, the manager's ruling 11 Dec 10:00; the patch note's "Stuns" written down). Before: Heavy + Light Stuns
+# (models.stun_rate), an OVERCOUNT by the Light Stun share. As a SIDE skill its Stuns aren't rated (they share the
+# boss's one stun bar): 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
 # lower of crits and Mark uses) x 3.
 CHARGES_PER_UNIQUE_10 = 3.0  # (1.0.0 lines 898, 953: a Unique monster)
 BONESHATTER = "Boneshatter"
@@ -209,12 +212,11 @@ def boneshatter_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tup
     if not rules10.on() or kind != "Endurance" or stats.get("_main_skill") != BONESHATTER:
         return []
     from builder.search import models
-    stuns, how = models.stun_rate(stats, melee=True)
-    heavy = models.heavy_stun_rate(stats)[0]
-    rate = CHARGES_PER_UNIQUE_10 * stuns
-    return [("Boneshatter: Endurance Charges when it Stuns (1.0)", "Endurance", (rate, (
-        f"1.0.0 line 953: {CHARGES_PER_UNIQUE_10:g} a Stun of the boss (a Unique) x {stuns:.3f} Stuns/s ({how}); "
-        f"Heavy Stuns only (if Light Stuns don't count, UNVERIFIED): {CHARGES_PER_UNIQUE_10 * heavy:.3f}/s")))]
+    heavy, how = models.heavy_stun_rate(stats)[:2]
+    rate = CHARGES_PER_UNIQUE_10 * heavy
+    return [("Boneshatter: Endurance Charges when it Heavy Stuns (1.0)", "Endurance", (rate, (
+        f"the 1.0 gem text (ActiveSkills boneshatter: on Heavy Stunning; 1.0.0 line 953): {CHARGES_PER_UNIQUE_10:g} a "
+        f"Heavy Stun of the boss (a Unique) x {heavy:.3f} Heavy Stuns/s ({how}); Light Stuns grant none")))]
 
 
 def mark_consume_count() -> float:

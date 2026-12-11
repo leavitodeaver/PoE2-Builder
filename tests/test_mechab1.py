@@ -179,8 +179,8 @@ def test_myris_uxors_executioner_raises_the_cull_threshold_and_low_life_damage()
     mods, notes = mecha2.executioner_mods(["Grants the Executioner Buff, which grants 100% increased Culling Strike "
                                            "Threshold and 100% increased Damage against Enemies on Low Life"])
     assert mods == [models.raw_mod("CullPercent", "INC", 100.0),
-                    models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife")]
-    assert "RE-CHECK at 1.0" in notes[0]["confidence"]
+                    models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife", mod_flags=["Hit"])]
+    assert "KeywordPopups" in notes[0]["confidence"]  # (RECHECK3D: the 1.0 keyword settles both 100s, Hits only)
     assert mecha2.executioner_mods(["40% increased Damage with Hits against Enemies that are on Low Life"]) == ([], [])
     assert mecha2.executioner_mods(["Executioner's Guillotine"]) == ([], [])
 
