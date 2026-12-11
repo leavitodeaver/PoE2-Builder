@@ -378,11 +378,48 @@ def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
     return out
 
 
+# (R10 NEWD5; the manager 10 Dec 23:42, TREAD1) PoB's tree 1_0 (GGG's 1.0.0 preview export 73854d1): the Knight's nodes are
+# PoB's own; NODES' names by node id (the export's links: 60949 the Glory Generation next to the start, 62406 the one
+# after Glorious Entrance; 55891 / 60122 the Armour and Evasion before / after Honourbound). The picks are their own
+# allocated nodes (real PoB POE2T15094: Bannerlord of the Maraketh 20710, Crusade of Justice 48839).
+REAL_NODES = {3731: "Banner Duration", 36189: "Bannerlord", 60949: "Glory Generation", 7040: "Glorious Entrance",
+              62406: "Glory Generation (second)", 30474: "Banner Area", 52121: "Lead the Crusade",
+              55891: "Armour and Evasion", 39210: "Honourbound", 60122: "Armour and Evasion (second)", 14460: "Oathsworn",
+              15395: "Companion Damage", 52006: "Esteemed Mentor", 19198: "Block", 60095: "Righteous Bastion"}
+REAL_STANDARDS = {20710: "Maraketh Standard", 21650: "Karui Standard", 44073: "Vaal Standard", 55212: "Ezomyte Standard",
+                  4106: "Kalguuran Standard"}
+REAL_CRUSADE = {48839: 1, 996: 2}
+
+
+def real_allocation(passives: list[dict]) -> dict:
+    """(R10 NEWD5) The allocation dict (default_allocation's keys) of the Knight nodes PoB holds on tree 1_0; a choice
+    with no pick taken: None (no Standard, no Crusade option)."""
+    from builder.preview.master_at_arms import _ids
+
+    ids = _ids(passives)
+    return {"nodes": [name for node, name in REAL_NODES.items() if node in ids],
+            "standard": next((name for node, name in REAL_STANDARDS.items() if node in ids), None),
+            "crusade": next((option for node, option in REAL_CRUSADE.items() if node in ids), None), "real": True}
+
+
 def is_knight(build: Any) -> bool:
-    return getattr(build, "virtual_ascendancy", None) == ASCENDANCY
+    """A Knight: the virtual one (tree 0_5), or (R10 NEWD5) PoB's own on tree 1_0."""
+    from builder.preview.master_at_arms import real_passives
+
+    if getattr(build, "virtual_ascendancy", None) == ASCENDANCY:
+        return True
+    return real_passives(build, ASCENDANCY) is not None
 
 
 def allocation(build: Any) -> dict:
+    """The build's Knight allocation: (R10 NEWD5) on tree 1_0 the nodes PoB holds (read each call, never stored as
+    knight_alloc), else the virtual one."""
+    from builder.preview.master_at_arms import real_passives
+
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:
+        passives = real_passives(build, ASCENDANCY)
+        if passives is not None:
+            return real_allocation(passives)
     alloc = getattr(build, "knight_alloc", None)
     if not alloc:
         alloc = build.knight_alloc = default_allocation()
@@ -474,11 +511,12 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     if main is None or not is_knight(build):
         return [], [], 0.0
     alloc = allocation(build)
+    real = bool(alloc.get("real"))
     have = set(alloc.get("nodes") or [])
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
-    for _node, text, parsed in lines_of(alloc):
+    for _node, text, parsed in ([] if real else lines_of(alloc)):  # (R10 NEWD5: on tree 1_0 PoB applies its own lines)
         if parsed:
             mods.append(models.line(text, 1.0, tag="Knight"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
@@ -498,10 +536,27 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                   "basis": (f"{ASCENDANCY} (1.0 preview, GGG's screenshots): {', '.join(n for n in NODES if n in have)}"
                             + (f"; Bannerlord: {alloc.get('standard')}" if "Bannerlord" in have else "")
                             + (f"; Lead the Crusade: option {alloc.get('crusade') or 1}" if "Lead the Crusade" in have else "")
-                            + f"; {points(alloc)} of {POINTS} points. A Duelist is scored as a Mercenary (the same start, "
-                            f"1.0.0 line 827) with these nodes applied by the tool; RE-CHECK at the 11 Dec data{ASTERISK}")})
+                            + f"; {points(alloc)} of {POINTS} points. "
+                            + ("On PoB's 1.0 tree (GGG's 1.0.0 preview export 73854d1): the nodes are PoB's own, read "
+                               "from the build's allocation; PoB applies the lines it parses"
+                               + ("; Bannerlord taken with no Standard picked: none" if "Bannerlord" in have and
+                                  not alloc.get("standard") else "") if real else
+                               "A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these nodes "
+                               "applied by the tool")
+                            + f"; RE-CHECK at the 11 Dec data{ASTERISK}")})
     # Lead the Crusade
-    if "Lead the Crusade" in have:
+    if "Lead the Crusade" in have and real:
+        # (R10 NEWD5) on tree 1_0 the picked option is PoB's own node: TREAD1's ledger tree10a-single-rare-unique-presence
+        # (-taken) rewrites its "single Rare or Unique" line into PoB's "a Rare or Unique Enemy in your Presence", which
+        # PoB gates by the boss's distance itself: not added here as well (it would count twice)
+        option = alloc.get("crusade")
+        notes.append({"label": f"Lead the Crusade{ASTERISK}", "value": f"option {option}" if option else 0,
+                      "confidence": "MEDIUM-HIGH",
+                      "basis": ((f"Crusade of {'Justice' if option == 1 else 'Faith'} taken: PoB applies its lines (the "
+                                 f"'single Rare or Unique' half through TREAD1's 1.0 ledger entry), gated by the boss "
+                                 f"in your Presence ({where})") if option else
+                                "no Crusade option picked: only its 3 Glory every 2 s") + ASTERISK})
+    elif "Lead the Crusade" in have:
         option = alloc.get("crusade") or 1
         if option == 1:
             if inside:
@@ -624,7 +679,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"{1 + factor:.2f} then, from {crit:.0%} at x{multi:.2f}); the rest are defence / loot "
                                     f"(rows only); RE-CHECK at 1.0{ASTERISK}")})
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
-    if "Bannerlord" in have:  # (R10 NEWD4: the Standards from GGG's tree export; were GAPs at 0, STANDARD_L1's note)
+    if "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
         standard = alloc.get("standard") or STANDARDS[0]
         std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend)
         mods += std_mods
@@ -674,7 +729,7 @@ def choose(tree: Any, passes: int = 3) -> bool:
     """master_at_arms.choose's rule for the Knight: each option scored on the build through resolve, steepest ascent
     from the current allocation, up to `passes` times; once per main skill; ties keep the current one."""
     build = tree.build
-    if not is_knight(build):
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:  # (R10 NEWD5: on tree 1_0 the search's own round)
         return False
     main = (build.call("summary") or {}).get("mainSkill")
     if getattr(build, "knight_chosen_for", None) == main:

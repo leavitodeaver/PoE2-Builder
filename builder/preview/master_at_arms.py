@@ -345,11 +345,86 @@ def after_call(build: Any, method: str, result: Any) -> Any:
     return result
 
 
+# (R10 NEWD5; THE USER's top priority via TREAD1, the manager 10 Dec 23:42) On PoB's tree 1_0 (GGG's 1.0.0 preview export
+# 73854d1, GGG1's loader: builder.preview.real_tree()) the Duelist and its ascendancies are PoB's own, so there is no
+# virtual allocation: the models read the nodes the build has ACTUALLY taken (facts' passives), by node id. Real PoB
+# (probe POE2T15094, scratch/newd5/probe_facts10.py) shows each choice's pick as its own allocated node (Blackguard
+# Training 19496, Vaal Artefacts 1718, Brinerot 20051, Restraint 60964, ...) and every node line in sourceLines.
+REAL_FORMATIVE = {19496: "Blades of the Blackguard", 49529: "Blood of the Arena", 52303: "Sand of the Dunes"}
+REAL_TRADITION = {1718: "Vaal", 37: "Maraketh", 49874: "Karui"}
+REAL_DEFENCE = {60964: "Rage", 14514: "Leech Overflow", 25284: "Deflect"}
+REAL_LESSONS = {19007: "Forge of the Molten One", 19993: "Tempest of the Snowy Peaks", 20051: "Conduit of the Stormy Seas"}
+REAL_FANS = {52449: "Forged in Pain", 15479: "Heat Mirage", 29066: "From the Ashes", 15234: "Molten Offering",
+             40578: "Myriad Flurry", 26959: "Avalanche", 54987: "One with Winter", 38214: "Mountain's Favour",
+             2349: "Deadly Current", 5252: "Lightning Strikes", 9029: "The Storm Lord", 62321: "Tsoatha's Blessing"}
+REAL_MANIFOLD = 50042
+# (every Weapon Mastery's only parent is Manifold Master 50042: checked, the export's in-links, Duelist1.cards.txt)
+REAL_MASTERIES = {32805: "Ruin", 49122: "Pinpoint", 18378: "Bombardment", 18262: "Consideration", 8478: "Malice",
+                  46444: "Determination", 13437: "Conviction"}
+
+
+def real_passives(build: Any, ascendancy: str) -> list[dict] | None:
+    """(R10 NEWD5) On PoB's tree 1_0: facts' passives of `ascendancy` when the build IS that ascendancy (its name kept in
+    build.class_ascendancy: set by before_call's setClass, read from facts after a loadXml); None off tree 1_0, for
+    another ascendancy, or without a bridge."""
+    from builder.preview import real_tree
+
+    if not real_tree():
+        return None
+    known = getattr(build, "class_ascendancy", None)
+    if known is not None and known != ascendancy:
+        return None
+    try:
+        facts = build.call("facts", fields=[])
+    except Exception:
+        return None
+    build.class_ascendancy = facts.get("ascendClassName") or ""
+    if build.class_ascendancy != ascendancy:
+        return None
+    return [p for p in facts.get("passives") or [] if p.get("ascendancy") == ascendancy]
+
+
+def _ids(passives: list[dict]) -> set[int]:
+    out = set()
+    for p in passives:
+        try:
+            out.add(int(p.get("id")))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def real_allocation(passives: list[dict], held: list[str] | None = None) -> dict:
+    """(R10 NEWD5) The allocation dict (default_allocation's keys) of the Master at Arms nodes PoB holds on tree 1_0. Two
+    or more Weapon Masteries (one free a Weapon Set): `mastery` the first that applies to `held` (else the first),
+    `masteries` all of them (only the main skill's set's weapons are scored: the others' Masteries an UNDERCOUNT, said)."""
+    ids = _ids(passives)
+
+    def one(table: dict) -> str | None:
+        return next((name for node, name in table.items() if node in ids), None)
+
+    masteries = [name for node, name in REAL_MASTERIES.items() if node in ids]
+    usable = [m for m in masteries if held is not None and mastery_applies(m, held)]
+    return {"formative": one(REAL_FORMATIVE), "tradition": one(REAL_TRADITION), "defence": one(REAL_DEFENCE),
+            "lessons": one(REAL_LESSONS), "fan": [name for node, name in REAL_FANS.items() if node in ids],
+            "manifold": REAL_MANIFOLD in ids, "mastery": (usable or masteries or [None])[0], "masteries": masteries,
+            "real": True}
+
+
 def is_master(build: Any) -> bool:
-    return getattr(build, "virtual_ascendancy", None) == ASCENDANCY
+    """A Master at Arms: the virtual one (tree 0_5), or (R10 NEWD5) PoB's own on tree 1_0."""
+    if getattr(build, "virtual_ascendancy", None) == ASCENDANCY:
+        return True
+    return real_passives(build, ASCENDANCY) is not None
 
 
 def allocation(build: Any) -> dict:
+    """The build's Master at Arms allocation: (R10 NEWD5) on tree 1_0 the nodes PoB holds (real_allocation, read each
+    call, never stored as maa_alloc), else the virtual one."""
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:
+        passives = real_passives(build, ASCENDANCY)
+        if passives is not None:
+            return real_allocation(passives, held_weapons(build))
     alloc = getattr(build, "maa_alloc", None)
     if not alloc:
         alloc = build.maa_alloc = default_allocation()
@@ -629,11 +704,14 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     if main is None or not is_master(build):
         return [], [], 0.0
     alloc = allocation(build)
+    real = bool(alloc.get("real"))
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
     held = held_weapons(build)
-    for node, text, parsed in lines_of(alloc, held):
+    # (R10 NEWD5) on tree 1_0 PoB holds the nodes: it applies the lines it parses itself, and the 1_0 ledger entries
+    # (TREAD1's tree10-a: the Martial Weapons requirement cut, ...) rewrite others; only the virtual nodes are sent here
+    for node, text, parsed in ([] if real else lines_of(alloc, held)):
         if parsed:
             mods.append(models.line(text, 1.0, tag="MasterAtArms"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
@@ -649,9 +727,16 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
              + (f", Manifold Master + Weapon Mastery: {alloc['mastery']}" if alloc.get("manifold") else "")
              + f"; {points(alloc)} of {POINTS} points)")
     notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
-                  "basis": (f"{taken}. A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these "
-                            f"nodes applied by the tool: the lines PoB parses as passives, the others read by the "
-                            f"tool's models or below; RE-CHECK at the 11 Dec data{ASTERISK}")})
+                  "basis": ((f"{taken}. On PoB's 1.0 tree (GGG's 1.0.0 preview export 73854d1): the nodes are PoB's own, "
+                             f"read from the build's allocation; PoB applies the lines it parses, the rest are read by "
+                             f"the tool's models or below"
+                             + (f"; {len(alloc['masteries'])} Weapon Masteries taken ({', '.join(alloc['masteries'])}): "
+                                f"only {alloc['mastery']}, for the main skill's weapons, is scored (the other Weapon "
+                                f"Sets' an UNDERCOUNT)" if len(alloc.get("masteries") or []) > 1 else "")
+                             + f"; RE-CHECK at the 11 Dec data{ASTERISK}") if real else
+                            (f"{taken}. A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these "
+                             f"nodes applied by the tool: the lines PoB parses as passives, the others read by the "
+                             f"tool's models or below; RE-CHECK at the 11 Dec data{ASTERISK}"))})
     # Formative Years
     if alloc["formative"] == "Blades of the Blackguard":
         label = f"Blades of the Blackguard{ASTERISK}"
@@ -831,7 +916,7 @@ def choose(tree: Any, passes: int = 3) -> bool:
     from the current allocation (every option one change away, within the 8 points; the best taken; again, up to
     `passes` times). Once per main skill (a later round keeps it). Ties keep the current one. True when it changed."""
     build = tree.build
-    if not is_master(build):
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:  # (R10 NEWD5: on tree 1_0 the search's own round)
         return False
     main = (build.call("summary") or {}).get("mainSkill")
     if getattr(build, "maa_chosen_for", None) == main:
