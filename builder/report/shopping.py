@@ -428,7 +428,7 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             if kind == "rare":
                 entry["model_category"] = rare_prices.category(slot)
                 if gear.get("price") is not None:
-                    entry["confidence"] = model.confidence(slot)
+                    entry["confidence"] = model.confidence(slot, price)
             crafted_ids = {mod_id for ids in JEWEL_CRAFTS.values() for mod_id in ids} | set(MELANCHOLY_CRAFTS) | ANCIENT_CRAFTS
             effect = next(((m.group(1), m.group(2)) for line in gear["affixes"] if (m := EFFECT.search(line))), None)
             mods = []  # (affix entry, mod) for the crafting estimate
