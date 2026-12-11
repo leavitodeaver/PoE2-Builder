@@ -4009,8 +4009,12 @@ REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)
 
 # (MECHC103, R10, 1.0.0 line 267) 1.0: "Recover 4 Life for every 0.5 Life Recovery per second from Regeneration (previously
 # 1 life for every 0.2). This change affects existing versions": under the 1.0 rules a copy still showing 0.5's 1 per 0.2
-# is read as 4 per 0.5 (x1.6 the burst); a 1.0 copy's own numbers are read as they are.
-REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.5)
+# is read as the 1.0 line; a 1.0 copy's own numbers are read as they are.
+# (RECHECK1, 11 Dec: the 1.0 export, data/snapshot-27312575 Mods UniqueRecoverLifeBasedOnRegen1 = "Every 4 seconds,
+# Recover 4 Life for every 0.2 Life Recovery per second from Regeneration": its stat
+# recover_4_life_per_x_life_regeneration_per_minute_every_4_seconds = 12 per minute = 0.2 a second. The notes' "0.5" is
+# not the game's: 4 per 0.2 (x4 the 0.5 burst; the notes' reading was x1.6, an UNDERCOUNT). Data wins for numbers.)
+REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:

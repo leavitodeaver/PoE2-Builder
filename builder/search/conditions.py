@@ -11514,8 +11514,12 @@ GROUND_OF = {"Shocked": "Lightning", "Chilled": "Cold", "Ignited": "Fire"}
 # Wind Skills which can be boosted by Elemental Ground Surfaces have a: 25-50% chance to count as being boosted by Ignited
 # Ground, 25-50% ... Shocked Ground, and 25-50% ... Chilled Ground" (NEW). Each such chance is read as the share of the
 # wind skill's uses boosted by that element (a roll per use: UNVERIFIED against a roll per skill; the mean is the same
-# either way over a fight), combined with the element's ground as independent. Its exact 1.0 wording is the note's: the
-# regex takes "N% chance to count as being boosted by <element> Ground" wherever it sits in the line.
+# either way over a fight), combined with the element's ground as independent. The regex takes "N% chance to count as
+# being boosted by <element> Ground" wherever it sits in the line. (RECHECK1, 11 Dec; the manager's 10:24 ruling: the
+# 1.0 export's UniqueLoreweaveTheTamingElementalGroundBoost1 is ONE line with each chance FIXED at 33% ("Wind Skills
+# which can be boosted by Elemental Ground Surfaces have: 33% chance ... Ignited / Shocked / Chilled Ground"; stats
+# wind_skills_count_as_empowered_by_*_ground_chance_% = [33, 33]); poe2db shows (25-50)% each. Game data wins for
+# numbers: 33%. The regex reads the 1.0 wording as it is.)
 WIND_GROUND_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% chance to count as being boosted by (Ignited|Shocked|Chilled) Ground",
                                 re.I)
 
@@ -13753,7 +13757,10 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # normal x (1 - c) + inverted x c), so the boss's Frozen share of the fight (build.ailment_uptimes["Frozen"], the Frozen
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
-# lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
+# lines it now grants and not the Penetration). (RECHECK1, 11 Dec: the 1.0 export still has the row
+# UniqueColdResistancePenetration1 "Damage Penetrates 75% Cold Resistance" (the files map no unique to its mods), and
+# poe2db's 1.0 page still lists it: the better reading is that it STAYS; the r10-items overlay that dropped it was
+# reverted by TRAIN177, so on this base PoB's own text keeps it.)
 FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
                            r"inverted$", re.I)
 

@@ -187,14 +187,20 @@ def test_briskwrap_consumes_spare_corpses_for_flask_charges(monkeypatch):
     assert flasks.brisk_corpse_charges(object(), gain, ["Other"]) is gain
 
 
-def test_igniferis_1_0_reads_4_life_per_0_5_regeneration_on_old_copies_too(monkeypatch):
-    """1.0.0 line 267 (an UNDERCOUNT; "affects existing versions"): 4 Life per 0.5 regeneration every 4 s."""
+def test_igniferis_1_0_reads_4_life_per_0_2_regeneration_on_old_copies_too(monkeypatch):
+    """1.0.0 line 267 ("affects existing versions"), the numbers from the 1.0 export (RECHECK1:
+    UniqueRecoverLifeBasedOnRegen1, 4 Life per 0.2 regeneration every 4 s; the notes said 0.5)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     for line in ("Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from Regeneration",
-                 "Every 4 seconds, Recover 4 Life for every 0.5 Life Recovery per second from Regeneration"):
+                 "Every 4 seconds, Recover 4 Life for every 0.2 Life Recovery per second from Regeneration"):
         income = recovery.Income()
         recovery.regen_burst_income(income, [line], 50.0)
-        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.5 * 4 / 4)
+        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.2 * 4 / 4)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    income = recovery.Income()
+    recovery.regen_burst_income(income, ["Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from "
+                                         "Regeneration"], 50.0)
+    assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.2 * 1 / 4)
 
 
 def test_bristleboar_life_regeneration_per_rage_held():
