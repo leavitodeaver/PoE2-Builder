@@ -50,3 +50,14 @@ def test_movement_speed_penalty_lines_have_one_owner():
     for line in ("5% reduced Movement Speed Penalty from using Fire Skills while moving", "10% increased Movement Speed",
                  "20% reduced Movement Speed Penalty from using Skills while moving while Actively Blocking"):
         assert none.search(line) and not model.search(line), line
+
+
+def test_knight_and_master_at_arms_carry_recheck5s_level_20_rows():
+    """(RECHECK2 reconciliation, the manager 10:33) recheck-5's level-20 values kept as rows under recheck-2's keys."""
+    from builder.preview import knight, master_at_arms as maa
+
+    assert knight.L20_PCT == {"explosion": 1168.0, "wave": 250.0, "Maraketh Standard": 217.0, "Karui Standard": 507.0,
+                              "Kalguuran Standard": 195.0}
+    assert set(knight.L20_PCT) == set(knight.L15_PCT) == set(knight.L1_PCT)
+    assert knight.growth_rows(196.0, "wave") == "level 1 80, level 20 250"
+    assert maa.THROWN_L20["Flare"] == 163.0 and set(maa.THROWN_L20) == set(maa.THROWN_L15)
