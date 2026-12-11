@@ -236,3 +236,31 @@ def test_skills_granted_by_display_only_implicit_mods_become_grants_skill_lines(
     assert "Shortsword\"] = {\r\n\ttype = \"One Hand Sword\",\r\n\timplicitModTypes" in out  # the sword left out
     assert regen.display_skill_implicits(tmp_path / "src", tables) == {}  # once
     assert "SwordImplicitDisplayOffHandParry1" in regen.DISPLAY_SKILLS_LEFT_OUT
+
+
+def test_1_0_added_attack_times_reach_the_overlay_as_pobs_own_stat(tmp_path):
+    """(AUDIT83 A80-30) 1.0's Added Attack Time (GrantedEffectsPerLevel column 23, ms) has no column in PoB's skills.lua,
+    so the overlay's Boneshatter had none and attacked ~x1.5 too fast. Written into every stat set's constantStats as
+    PoB's additional_weapon_base_attack_time_ms; CRLF kept; once; a value that varies by level is listed, not written."""
+    tables = tmp_path / "tables"
+    tables.mkdir()
+    (tables / "GrantedEffects.json").write_text(json.dumps([{"Id": "BoneshatterPlayer"}, {"Id": "OddPlayer"},
+                                                            {"Id": "FireballPlayer"}]), encoding="utf-8")
+    (tables / "GrantedEffectsPerLevel.json").write_text(json.dumps(
+        [{"GrantedEffect": 0, "Level": 1, "_unnamed23": 450}, {"GrantedEffect": 0, "Level": 20, "_unnamed23": 450},
+         {"GrantedEffect": 1, "Level": 1, "_unnamed23": 100}, {"GrantedEffect": 1, "Level": 2, "_unnamed23": 200},
+         {"GrantedEffect": 2, "Level": 1, "_unnamed23": 0}]), encoding="utf-8")
+    skills = tmp_path / "src" / "Data" / "Skills"
+    skills.mkdir(parents=True)
+    sets = "\t\t[%d] = {\n\t\t\tconstantStats = {\n\t\t\t\t{ \"x\", 1 },\n\t\t\t},\n\t\t},\n"
+    text = ('skills["BoneshatterPlayer"] = {\n\tstatSets = {\n' + sets % 1 + sets % 2 + "\t}\n}\n"
+            'skills["FireballPlayer"] = {\n\tstatSets = {\n' + sets % 1 + "\t}\n}\n"
+            'skills["OddPlayer"] = {\n\tstatSets = {\n' + sets % 1 + "\t}\n}\n")
+    (skills / "act_str.lua").write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    assert regen.added_attack_times(tmp_path / "src", tables) == ({"BoneshatterPlayer": 450}, ["OddPlayer"])
+    out = (skills / "act_str.lua").read_bytes().decode("utf-8")
+    line = '\t\t\t\t{ "additional_weapon_base_attack_time_ms", 450 },\r\n'
+    assert out.count(line) == 2 and "\n" not in out.replace("\r\n", "")
+    fireball = out[out.index('skills["FireballPlayer"]'):]
+    assert "additional_weapon_base_attack_time_ms" not in fireball
+    assert regen.added_attack_times(tmp_path / "src", tables) == ({}, ["OddPlayer"])  # once

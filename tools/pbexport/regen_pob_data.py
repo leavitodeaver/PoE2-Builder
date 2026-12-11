@@ -350,6 +350,60 @@ def display_skill_implicits(src: Path, tables: Path) -> dict[str, int]:
     return added
 
 
+# (PBEXPORT2, AUDIT83 A80-30) 1.0 replaced Total Attack Time with Added Attack Time (1.0.0 line 852). The game files hold it
+# per granted effect in GrantedEffectsPerLevel's unnamed column 23 (ms; checked on 27312575: BoneshatterPlayer 450,
+# EarthquakePlayer 200, WhirlingAssaultPlayer 1500, one value at every level for each of the 35 *Player effects that
+# have one), but PoB's skills.lua has no column for it, so the overlay's skills carried no added time and over the
+# overlay models.added_attack_time_1_0 (which corrects PoB's 0.5 Total Attack Time) finds nothing to correct: every such
+# skill attacked too fast (Boneshatter ~x1.5). Written here as PoB's own stat additional_weapon_base_attack_time_ms
+# (SkillStatMap 603: Speed BASE / 1000 on attacks, summed into the base time before the speed division, the 1.0 rule)
+# into each stat set's constantStats of the skill, so PoB counts it itself and the model's correction stays off (its
+# tells read 1.0 data). A skill whose value differs by level is left alone and listed (none on 27312575).
+ADDED_TIME_COLUMNS = ("AddedAttackTime", "_unnamed23")
+
+
+def added_attack_times(src: Path, tables: Path) -> tuple[dict[str, int], list[str]]:
+    """{granted effect id: ms} written into src/Data/Skills/*.lua, and the ids left alone (value varies by level).
+    Idempotent."""
+    effects = json.loads((tables / "GrantedEffects.json").read_text(encoding="utf-8"))
+    levels = json.loads((tables / "GrantedEffectsPerLevel.json").read_text(encoding="utf-8"))
+    seen: dict[str, set] = {}
+    for row in levels:
+        value = next((row[c] for c in ADDED_TIME_COLUMNS if row.get(c)), 0)
+        ge = row.get("GrantedEffect")
+        ge = ge.get("index") if isinstance(ge, dict) else ge
+        if value and isinstance(ge, int) and ge < len(effects):
+            seen.setdefault(effects[ge]["Id"], set()).add(int(value))
+    times = {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+    varies = sorted(k for k, v in seen.items() if len(v) > 1)
+    written: dict[str, int] = {}
+    head = re.compile(r'^skills\["([^"]+)"\] = \{$', re.M)
+    for path in sorted((src / "Data" / "Skills").glob("*.lua")):
+        raw = path.read_bytes().decode("utf-8")
+        crlf = "\r\n" in raw
+        text = raw.replace("\r\n", "\n")
+        heads = list(head.finditer(text))
+        out, last = [], 0
+        for k, m in enumerate(heads):
+            ms = times.get(m.group(1))
+            end = heads[k + 1].start() if k + 1 < len(heads) else len(text)
+            if not ms:
+                continue
+            block = text[m.start():end]
+            if '"additional_weapon_base_attack_time_ms"' in block:
+                continue
+            new = block.replace("\t\t\tconstantStats = {\n",
+                                f'\t\t\tconstantStats = {{\n\t\t\t\t{{ "additional_weapon_base_attack_time_ms", {ms} }},\n')
+            if new != block:
+                written[m.group(1)] = ms
+                out.append(text[last:m.start()] + new)
+                last = end
+        if out:
+            text = "".join(out) + text[last:]
+            path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    return written, varies
+
+
 def keep_read_constants(src: Path, vendor_src: Path | None = None, tables: Path | None = None) -> list[str]:
     """(PBEXPORT2, the 1.0 sweep, 11 Dec) Data/Misc.lua's constant tables (data.characterConstants, data.gameConstants
     ...) are regenerated from the game; a key the new build DROPPED but PoB's code still reads becomes nil (1.0:
@@ -545,6 +599,10 @@ def main() -> int:
           + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
     constants_kept = keep_read_constants(src, tables=new_bases.parent if new_bases else None)
     display_skills = display_skill_implicits(src, new_bases.parent) if new_bases else {}
+    added_times, added_times_vary = added_attack_times(src, new_bases.parent) if new_bases else ({}, [])
+    print(f"PBEXPORT2 1.0 Added Attack Times written as additional_weapon_base_attack_time_ms: {len(added_times)} skills"
+          + (f"; WARNING left alone (value varies by level): {', '.join(added_times_vary)}" if added_times_vary else ""),
+          flush=True)
     print(f"PBEXPORT2 skills 1.0 grants through display-only implicit mods, written as 'Grants Skill:' lines: "
           f"{display_skills} (left out: {'; '.join(DISPLAY_SKILLS_LEFT_OUT.values())})", flush=True)
     print(f"PBEXPORT2 constants this build dropped that PoB reads, PoB's value kept (UNVERIFIED for this build): "
@@ -584,7 +642,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
