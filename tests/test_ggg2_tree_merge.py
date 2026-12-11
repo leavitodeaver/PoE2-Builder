@@ -164,3 +164,42 @@ def test_choice_options_are_requirable():
     data = SimpleNamespace(tree=tree)
     names = constraints.passive_names(data)
     assert "Bannerlord of the Karui" in names and "Bannerlord" in names and "Attack Damage" not in names
+
+
+def _choice_graph():
+    """(AUDIT78's a134/prove.py graph) start 1 - 3 - 4 (choose-one parent) - options 5, 6; and 1 - 7 (a notable)."""
+    adjacency = {1: [3, 7], 3: [1, 4], 4: [3, 5, 6], 5: [4], 6: [4], 7: [1]}
+    nodes = {1: {}, 3: {}, 4: {"isMultipleChoice": True}, 5: {"isMultipleChoiceOption": True},
+             6: {"isMultipleChoiceOption": True}, 7: {}}
+    options = {i: [j for j in adjacency[i] if nodes[j].get("isMultipleChoiceOption")]
+               for i in adjacency if nodes[i].get("isMultipleChoice")}
+    core = {i: [j for j in adjacency[i] if not nodes[j].get("isMultipleChoiceOption")]
+            for i in adjacency if not nodes[i].get("isMultipleChoiceOption")}
+    from builder.search.tree import Tree
+
+    tree = object.__new__(Tree)
+    tree.ascendancy_points = lambda: 3
+    return tree, adjacency, core, options
+
+
+def _allocations(required, banned):
+    from builder.search.tree import ascendancy_choices
+
+    tree, adjacency, core, options = _choice_graph()
+    core, options, required = ascendancy_choices(core, options, set(required), set(banned))
+    return [set(a) for a in tree.allocations(1, core, options, required, adjacency)]
+
+
+def test_a_required_option_is_allocated():
+    """(AUDIT78 A67-134) a required choose-one option: every allocation holds it and its parent (before: none at all)."""
+    found = _allocations({5}, set())
+    assert found and all({4, 5} <= a and 6 not in a for a in found)
+    free = _allocations(set(), set())
+    assert any(5 in a for a in free) and any(6 in a for a in free)  # (no requirement: both options tried, as before)
+
+
+def test_banned_passives_leave_the_ascendancy_round():
+    """(AUDIT78 A67-135) a banned option is never picked; a banned node is never allocated nor passed through."""
+    assert all(6 not in a for a in _allocations(set(), {6})) and any(5 in a for a in _allocations(set(), {6}))
+    assert all(not {3, 4, 5, 6} & a for a in _allocations(set(), {3}))  # (3 is the only way to the parent)
+    assert all(7 not in a for a in _allocations(set(), {7}))
