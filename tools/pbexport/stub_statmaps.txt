@@ -1,0 +1,138 @@
+-- GEMMAP1: hand statMaps for gems PoB's templates don't name (PBEXPORT1's auto stubs). stub_new_skills.lua reads this
+-- file (PBEXPORT1_STUB_STATMAPS, set by regen_pob_data.py) and puts each set's lines into the stub block, so every
+-- regeneration (release day included) re-applies them. Template syntax, as in PoB's Export/Skills/*.txt:
+--   #skill <GrantedEffect id> / #set <stat set id> / [#flags ...] / statMap = { ... }, / #skillEnd
+-- A set named here takes these lines only (no borrowed ones). "-- left: <stat> <why>" names a stat deliberately left
+-- unmapped (counted by our model layer, or a behaviour PoB has no modifier for), so classify_stubs.py doesn't list it as
+-- needing a hand. Every mapping: the stat's game text (Data/StatDescriptions), the PoB modifier PoB itself uses for the
+-- same wording elsewhere, and the real-PoB proof (GEMMAP1 report).
+-- Never map a stat our ledger / model layer already reads (classify_stubs.py class "ours"): it would count twice.
+
+-- Ancestral Call III: "Supported Skills deal {0}% less Damage" (gem_stat_descriptions, -30). PoB already reads the
+-- boost interval (ancestral_call_spirit_strike_interval_ms 1000, SkillStatMap -> AncestralCallCooldown), so without
+-- this the stub had the faster boost and no penalty (an OVERCOUNT). Same wording -> mod("Damage", "MORE") as
+-- SkillStatMap's damage_+%_final.
+#skill SupportAncestralCallPlayerThree
+#set SupportAncestralCallPlayerThree
+statMap = {
+	["support_ancestral_call_damage_+%_final"] = {
+		mod("Damage", "MORE", nil),
+	},
+},
+-- left: support_ancestral_call_strike_is_ancestral_boosted the boost itself: PoB's calcAncestralBoost reads it through the interval stat (ledger gems-gem69 for I / II)
+#skillEnd
+
+-- Fusillade: "Supported Skills have {0}% less Skill Speed" (-20). SkillStatMap's skill_speed_+% -> Speed INC, so the
+-- final form -> Speed MORE. Its +4 projectiles (number_of_additional_projectiles) are global already.
+#skill SupportFusilladePlayer
+#set SupportFusilladePlayer
+statMap = {
+	["support_fusillade_skill_speed_+%_final"] = {
+		mod("Speed", "MORE", nil),
+	},
+},
+-- left: projectiles_rain "fire an Arrow upwards which then hits the Ground": how many of the rained arrows hit one boss is a model (PoB scores one projectile a use on a single target)
+-- left: skill_can_only_use_bow a restriction (bow attacks only), not a number
+#skillEnd
+
+-- Greatwood II: "Totems created by Supported Skills have {0}% more Life" (+30). SkillStatMap's totem_life_+%_final ->
+-- TotemLife MORE. Its per-Totem damage / area / regeneration and the one-Totem limit are our layer's (ledger
+-- gems-gem67 / covp3, models.greatwood_model, bridge.lua number_of_totems_allowed_is_1): not mapped here.
+#skill SupportGreatwoodPlayerTwo
+#set SupportGreatwoodPlayerTwo
+statMap = {
+	["support_greatwood_maximum_life_+%_final"] = {
+		mod("TotemLife", "MORE", nil),
+	},
+},
+-- left: number_of_totems_allowed_is_1 our layer's (bridge.lua / models.TOTEM_ONE_STAT)
+-- left: supported_by_greatwood a marker with no text of its own; the effects are the other stats
+#skillEnd
+
+-- Infusion (SupportBuffedHeraldPlayer): "Supported Skills have {0}% more Buff effect" (+30; stat_descriptions). PoB's
+-- buff calc (CalcPerform, GlobalEffect Buff) multiplies by modStore:More(skillCfg, "BuffEffect"), the skill's own list.
+-- (PBEXPORT2) Stubbed since the merge (bacfbfed6) and resolves by name (POE2T20252), but its number is NOT YET PROVEN:
+-- on 0.5 the Heralds' damage buffs carry no value in PoB's data (act_int.lua herald_of_ice_cold_damage_+% has an empty
+-- level list), so a Herald + Infusion moves nothing (POE2T20256: Frostbolt + Herald of Ice 126 with and without). The
+-- form is PoB's own for buff effect (SkillStatMap skill_buff_effect_+% -> BuffEffect INC), "more" -> MORE. Re-prove on
+-- the 1.0 overlay with a Herald whose buff has a value.
+#skill SupportBuffedHeraldPlayer
+#set SupportBuffedHeraldPlayer
+statMap = {
+	["support_buffed_heralds_buff_effect_+%_final"] = {
+		mod("BuffEffect", "MORE", nil),
+	},
+},
+#skillEnd
+
+-- (PBEXPORT2) Rime (SupportRimePlayer): "{0}% more effect of Chill inflicted by Supported Skills" (gem_stat_descriptions;
+-- constant -30, so 30% less). Same wording -> mod("EnemyChillMagnitude", "MORE") as SkillStatMap's
+-- active_skill_chill_effect_+%_final. Its Freeze line is left (below). NOT VISIBLE on 0.5: PoB applies EnemyChillMagnitude
+-- MORE only to ChillingArea / NonHitChill skills (CalcOffence 5685 ChillEffectMod, CalcPerform 1338), and no 0.5 skill PoB
+-- holds has those types (POE2T20254: Ice Nova + Rime unchanged); hit Chills ignore it in PoB, and our conditions.chill_effect
+-- reads PoB's ChillEffectMod (1 without it): an OVERCOUNT of Rime's Chill on hits, for the model lane.
+#skill SupportRimePlayer
+#set SupportRimePlayer
+statMap = {
+	["support_winterblast_chill_effect_+%_final"] = {
+		mod("EnemyChillMagnitude", "MORE", nil),
+	},
+},
+-- left: chilled_ground_applies_%_freeze_multiplier_taken "Hits against Enemies in Chilled Ground created by Supported Skills build up Freeze as though dealing 20% more Damage": needs the boss's share in the SUPPORTED skill's own Chilled Ground, which our chilled-ground model doesn't count (conditions.chilled_ground: skills' own ground not counted) and PoB's enemy OnChilledGround box can't tell apart (any source would turn it on: an OVERCOUNT). For the model lane (MODEL10)
+#skillEnd
+
+-- (PBEXPORT2) Excoriate (SupportExcoriatePlayer): "Supported Skills deal {0}% more Melee Damage for each Elemental
+-- Ailment on Enemies they Hit" (constant 10). One MORE of 10% x the count, not one MORE per ailment (that would compound,
+-- 1.1^n): the count is a skill-local multiplier summed from the enemy's ailment boxes (the group's value = 1 each).
+-- Elemental Ailments = Ignite, Chill, Freeze, Shock, Electrocute (KeywordPopups ElementalAilments, snapshot-26744644);
+-- PoB's enemy conditions Ignited / Chilled / Frozen / Shocked / Electrocuted (ModParser's "against electrocuted enemies").
+-- Its other stat, cannot_inflict_elemental_ailments, is PoB's global map already: the ailments come from the build's other
+-- skills, whose boxes our layer / the config sets.
+#skill SupportExcoriatePlayer
+#set SupportExcoriatePlayer
+statMap = {
+	["support_elemental_assault_melee_damage_+%_final_per_elemental_ailment_on_target"] = {
+		mod("Damage", "MORE", nil, ModFlag.Melee, 0, { type = "Multiplier", var = "ExcoriateEnemyElementalAilment" }),
+		{
+			value = 1,
+			mod("Multiplier:ExcoriateEnemyElementalAilment", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
+			mod("Multiplier:ExcoriateEnemyElementalAilment", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Chilled" }),
+			mod("Multiplier:ExcoriateEnemyElementalAilment", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
+			mod("Multiplier:ExcoriateEnemyElementalAilment", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Shocked" }),
+			mod("Multiplier:ExcoriateEnemyElementalAilment", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Electrocuted" }),
+		},
+	},
+},
+#skillEnd
+
+-- (PBEXPORT2) Stats our own layer reads (no PoB mapping: it would count twice). A block with only "left" lines.
+#skill UnbreakableSupportPlayer
+#set UnbreakableSupportPlayer
+-- left: support_unbreakable_light_stun_threshold_+%_final_while_performing_action ours: models.UNBREAKABLE_LIGHT_STAT (action_light_stun_lost's more_pct); a PoB StunThreshold map would also raise the Heavy Stun bar
+-- left: support_stability_heavy_stun_threshold_+%_final_while_performing_action ours: recovery.UNBREAKABLE_HEAVY
+#skillEnd
+
+#skill SupportDevastatePlayer
+#set SupportDevastatePlayer
+-- left: fully_break_enemies_armour_on_heavy_stun ours: conditions.BREAK_STATS (a Full Break per Heavy Stun)
+#skillEnd
+
+#skill SupportEnduranceChargeOnArmourBreak
+#set SupportEnduranceChargeOnArmourBreak
+-- left: chance_to_gain_endurance_charge_on_armour_break_% ours: conditions.py (MECHC53, at the build's Full Breaks)
+#skillEnd
+
+#skill SupportOutmaneuverPlayer
+#set SupportOutmaneuverPlayer
+-- left: armour_break_physical_damage_%_dealt_as_armour_break_vs_parried_enemies ours: conditions.BREAK_STATS, read as a labelled 0 until the model lane rates the Parried uptime (MODEL10)
+#skillEnd
+
+#skill SupportTumultPlayer
+#set SupportTumultPlayer
+-- left: skill_consume_frenzy_charge_to_armour_break_for_%_of_physical_damage ours: conditions.BREAK_STATS, read as a labelled 0 until the model lane rates the Frenzy Charge gains (MODEL10)
+#skillEnd
+
+#skill SupportFlowPlayer
+#set SupportFlowPlayer
+-- left: combo_falloff_speed_+% ours: models.COMBO_FALLOFF_STAT (assumptions.combo_facts' falloff)
+#skillEnd

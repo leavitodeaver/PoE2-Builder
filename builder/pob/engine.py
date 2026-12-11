@@ -268,6 +268,10 @@ class PobEngine:
         tight = boot_gc()
         if tight:
             lua.run(BOOT_GC_BEFORE % (gc_pause(), gc_pause()), "boot_gc_before")
+        from builder.pob import data10  # (PBEXPORT1) PoB data regenerated from the 1.0 files, over src/Data
+
+        if data10.active() and (overlay := data10.overlay_dir()) is not None:
+            self._run_file(lua, ENGINE_DIR / "data10.lua", overlay.resolve().as_posix())
         self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix())
         from builder.pob import tree10  # (GGG1) PoB tree "1_0" from GGG's 1.0 export, read by bridge.lua's GGG1 block
 

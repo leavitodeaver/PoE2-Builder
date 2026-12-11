@@ -1,0 +1,230 @@
+"""Regenerate Path of Building's game data (src/Data) from an installed game with PoB's OWN export scripts, headless,
+into a PoB data overlay (builder/pob/data10.py) (PBEXPORT1).
+
+    python -X utf8 tools/pbexport/regen_pob_data.py --work <folder> [--game <install>] [--label <name>]
+        [--schema <dat-schema schema.min.json>] [--no-stubs] [--no-publish] [--rounds 4] [scripts ... | all]
+
+In <work> (never in the shared vendor checkout; the game folder is only read):
+ 1. src/      a fresh copy of PoB's src from vendor (made once; a git repo whose first commit is PoB as shipped, so
+              `git -C <work> diff` shows what the new game files change);
+ 2. ggpk/     raw game files: every table PoB's GGPKData lists and every stat description (tools/pbexport/
+              extract_raw.mjs, standing in for PoB's bun_extract_file.exe), junctioned as src/Export/ggpk;
+ 3. spec      with --schema: tools/pbexport/schema_check.py lists tables whose PoB layout no longer fits the game
+              file, spec_from_schema.py rebuilds those from dat-schema with PoB's column names
+              (spec_align_0_5.json), and the export uses <work>/spec_fixed.lua;
+ 4. stubs     unless --no-stubs: tools/pbexport/stub_new_skills.lua adds skill blocks for gems PoB's templates don't
+              name (list: <work>/pbexport1_stubs.tsv);
+ 5. export    PoB's scripts (default: all), then the files they asked for and couldn't find (monster .ot files)
+              are extracted and the export repeated, up to --rounds times;
+ 6. publish   unless --no-publish: builder.pob.data10.publish(): the files that differ from PoB's own src/Data
+              go to data/pob-data-1_0/<label>/ and current.txt names it. Engines load them only under the 1.0 rules
+              with POE2_POB_DATA=1.0.
+Exit: 0 done; 2 extraction failed; 3 a script failed or files still missing (the overlay is still published,
+see the logs in <work>).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]  # the checkout (or worktree) holding this file
+sys.path.insert(0, str(ROOT))
+TOOLS = Path(__file__).resolve().parent
+MAIN = Path(r"C:\PROJECTS\PoE2 Builder")  # worktrees have no tools/node: the main checkout's
+NODE = next(iter(sorted([*(ROOT / "tools" / "node").glob("node-*/node.exe"),
+                         *(MAIN / "tools" / "node").glob("node-*/node.exe")])), None)
+# (PBEXPORT2) classify_stubs.py reads our ledger (yaml ...): the project venv's Python, not the one running this (a bare
+# `python` in a queue booking is the system one, without the project's packages)
+VENV_PY = next((p for p in (ROOT / ".venv" / "Scripts" / "python.exe", MAIN / ".venv" / "Scripts" / "python.exe")
+                if p.is_file()), Path(sys.executable))
+STEAM = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2")
+VENDOR_POB = ROOT / "vendor" / "PathOfBuilding-PoE2"
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+
+
+def run(cmd: list, log: Path | None = None, env: dict | None = None) -> int:
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    kw = dict(creationflags=NO_WINDOW, env=env)
+    if log is None:
+        return subprocess.run([str(c) for c in cmd], **kw).returncode
+    with open(log, "w", encoding="utf-8") as out:
+        return subprocess.run([str(c) for c in cmd], stdout=out, stderr=subprocess.STDOUT, **kw).returncode
+
+
+def needed_lists(src: Path) -> dict:
+    """Parse PoB's own GGPKData:GetNeededFiles (a PoB update's list is followed automatically)."""
+    text = (src / "Export" / "Classes" / "GGPKData.lua").read_text(encoding="utf-8")
+    dats = [m + "c64" for m in re.findall(r'^\s*"(Data/[^"]+\.dat)"', text, re.M)]
+    its = re.findall(r'^\s*"(Metadata/Items/[^"]+\.it)"', text, re.M)
+    csd = [r.replace("\\\\", "\\") for r in re.findall(r'"(\^Data/StatDescriptions/[^"]+)"', text)]
+    return {"files": dats + its, "regex": csd, "roots": ["data/statdescriptions"], "skipExisting": True}
+
+
+def missing_from(log: Path) -> list[str]:
+    names = set()
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"Cannot Find File: .*?\\ggpk\\(.+?)\s*$", line)
+        if m:
+            names.add(m.group(1).replace("\\", "/"))
+    return sorted(names)
+
+
+def fresh_src(work: Path) -> Path:
+    src = work / "src"
+    if not src.exists():
+        shutil.copytree(VENDOR_POB / "src", src, ignore=shutil.ignore_patterns("ggpk"))
+        (src / "Export" / "ggpk").mkdir(exist_ok=True)
+        git = ["git", "-C", str(work)]
+        subprocess.run([*git, "init", "-q"], check=True, creationflags=NO_WINDOW)
+        (work / ".git" / "info" / "exclude").write_text("src/Export/ggpk\n*.log\n*.json\n*.tsv\nggpk/\nspec_fixed.lua\n")
+        subprocess.run([*git, "add", "-A", "src"], check=True, creationflags=NO_WINDOW, capture_output=True)
+        subprocess.run([*git, "-c", "user.name=pbexport", "-c", "user.email=none", "commit", "-qm",
+                        "PoB src as shipped (vendor)"], check=True, creationflags=NO_WINDOW)
+    return src
+
+
+def link_ggpk(src: Path, ggpk: Path) -> None:
+    link = src / "Export" / "ggpk"
+    if link.exists() and link.resolve() == ggpk.resolve():
+        return
+    if link.exists():
+        leftover = [p for p in link.iterdir() if p.name.lower() != "readme.md"]
+        if leftover:
+            raise SystemExit(f"{link} holds files; move them first")
+        for p in link.iterdir():
+            p.unlink()
+        link.rmdir()
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(ggpk)], check=True, creationflags=NO_WINDOW,
+                   capture_output=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--work", required=True, type=Path)
+    ap.add_argument("--game", type=Path, default=STEAM)
+    ap.add_argument("--label", help="overlay label (default: game-<Steam build id>)")
+    ap.add_argument("--schema", type=Path, help="a dat-schema schema.min.json: fix PoB layouts that no longer fit")
+    ap.add_argument("--align", type=Path, default=TOOLS / "spec_align_0_5.json")
+    ap.add_argument("--no-stubs", action="store_true")
+    ap.add_argument("--no-publish", action="store_true")
+    ap.add_argument("--no-current", action="store_true", help="publish without naming it in current.txt (rehearsals)")
+    ap.add_argument("--skip-base-extract", action="store_true")
+    ap.add_argument("--rounds", type=int, default=4)
+    ap.add_argument("scripts", nargs="*", default=["all"])
+    a = ap.parse_args()
+    work = a.work.resolve()
+    if "vendor" in [p.lower() for p in work.parts]:
+        raise SystemExit("refusing: --work is inside the shared vendor checkout")
+    if NODE is None:
+        raise SystemExit("no portable Node.js under tools/node (here or in the main checkout)")
+    started = time.time()
+    work.mkdir(parents=True, exist_ok=True)
+    src = fresh_src(work)
+    ggpk = work / "ggpk"
+    ggpk.mkdir(exist_ok=True)
+
+    if not a.skip_base_extract:
+        lst = work / "base_list.json"
+        lst.write_text(json.dumps(needed_lists(src)))
+        if run([NODE, TOOLS / "extract_raw.mjs", a.game, ggpk, lst]):
+            return 2
+    link_ggpk(src, ggpk)
+
+    spec_args = []
+    if a.schema:
+        if run([sys.executable, "-X", "utf8", TOOLS / "schema_check.py", "--spec", src / "Export" / "spec.lua",
+                "--ggpk", ggpk, "--schema", a.schema, "--out", work / "schema_check.json"]) not in (0, 1):
+            return 3
+        if run([sys.executable, "-X", "utf8", TOOLS / "spec_from_schema.py", "--spec", src / "Export" / "spec.lua",
+                "--ggpk", ggpk, "--schema", a.schema, "--align", a.align, "--out", work / "spec_fixed.lua",
+                "--report", work / "spec_fix.json"]):
+            return 3
+        spec_args = ["--spec", work / "spec_fixed.lua"]
+
+    pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
+    # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
+    env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"))
+    env.pop("PBEXPORT1_STUB_BORROW", None)
+    result = 0
+    for rnd in range(1, a.rounds + 2):
+        log = work / f"export_round{rnd}.log"
+        rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, *a.scripts],
+                 log, env)
+        miss = missing_from(log)
+        print(f"round {rnd}: exit {rc}, {len(miss)} files asked for and missing", flush=True)
+        if not miss or rnd > a.rounds:
+            result = 0 if (rc == 0 and not miss) else 3
+            break
+        lst = work / f"missing_round{rnd}.json"
+        lst.write_text(json.dumps({"files": miss, "skipExisting": True}))
+        if run([NODE, TOOLS / "extract_raw.mjs", a.game, ggpk, lst]):
+            return 2
+        still = json.loads((ggpk / "extract-report.json").read_text())["missing"]
+        if len(still) == len(miss):
+            print(f"none of the {len(miss)} missing files are in the game; stopping", flush=True)
+            result = 3 if rc else 0
+            break
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
+            print(line)
+
+    mapped = "not run"  # (PBEXPORT2) the borrowed-statMap pass, recorded in the manifest
+    if not a.no_stubs and (work / "pbexport1_stubs.tsv").is_file():
+        # (GEMMAP1) classify the stubs (what calculates, what needs a hand: <work>/gemmap1_classes.tsv, ranked;
+        # per stat: gemmap1_stats.tsv), write the borrowed statMaps, and re-export the skills with them
+        borrow = work / "gemmap1_borrow.txt"
+        if run([VENV_PY, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src,
+                "--emit-borrow", borrow]) == 0 and borrow.is_file():
+            env["PBEXPORT1_STUB_BORROW"] = str(borrow)
+            log = work / "export_borrow.log"
+            rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, "skills"],
+                     log, env)
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
+                    print(line)
+            if rc:
+                result = 3
+            mapped = "failed (skills re-export)" if rc else "ok"
+            run([VENV_PY, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src])  # the final classes
+        else:
+            mapped = "failed (classify_stubs.py): the stubs carry the hand statMaps only"
+            print("GEMMAP1 WARNING: classify_stubs.py failed; the stubs carry the hand statMaps only (manifest "
+                  "stub_mappings says so)")
+
+    if not a.no_publish:
+        from builder.pob import data10
+
+        label = a.label
+        build = "?"
+        manifest = a.game.parents[1] / "appmanifest_2694490.acf" if len(a.game.parents) > 1 else None
+        if manifest and manifest.is_file():
+            m = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(encoding="utf-8", errors="replace"))
+            build = m.group(1) if m else "?"
+        label = label or f"game-{build}"
+        pob_head = subprocess.run(["git", "-C", str(VENDOR_POB), "rev-parse", "--short", "HEAD"], capture_output=True,
+                                  text=True, creationflags=NO_WINDOW).stdout.strip()
+        out = data10.publish(src, label, {
+            "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
+            "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "scripts": a.scripts, "exit": result,
+            # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
+            # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
+            "checks": {"export": "ok" if result == 0 else "failed", "sweep": None}}, make_current=not a.no_current)
+        files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
+        print(f"published {len(files)} files to {out} ({'NOT current: --no-current' if a.no_current else 'current'}); "
+              f"engines use it under the 1.0 rules with POE2_POB_DATA=1.0"
+              f"{' once it is named in current.txt' if a.no_current else ''}")
+    print(f"done in {time.time() - started:.0f} s, exit {result}")
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

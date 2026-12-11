@@ -4986,7 +4986,11 @@ def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
     slower = sum(float(m.group(1)) for line in build.call("sourceLines").get("lines") or []
                  if str(line.get("source", "")).startswith(("passive:", "item:"))
                  and (m := models.COMBO_SLOWER.match(str(line.get("text", "")).strip())))
-    return {"any_attack": use.has_passive(usage_mod.MARTIAL_MASTER), "falloff": -slower,  # (GEM42, R59-8)
+    # (PBEXPORT2) Flow on a Combo-keeping skill: its own "lose Combo N% slower" (models.COMBO_FALLOFF_STAT, negative);
+    # the strongest one where several skills carry it (one Combo count: MEDIUM)
+    flow = min((number(s.support_stats.get(models.COMBO_FALLOFF_STAT)) for s in skills
+                if number(s.support_stats.get(conditions_mod.COMBO_MAX_STAT))), default=0.0)
+    return {"any_attack": use.has_passive(usage_mod.MARTIAL_MASTER), "falloff": -slower + min(flow, 0.0),  # (GEM42, R59-8)
             "gain": 1.0 + adept + min(chance, 100.0) / 100.0,
             "groups": {g: 1.0 + adept + min(chance + use.group_combo_chance(g), 100.0) / 100.0 for g in groups}}
 
@@ -9335,7 +9339,7 @@ class Assumptions:
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
-        action_raise, action_immune = 0.0, False
+        action_raise, action_immune, action_more = 0.0, False, 0.0
         if main is not None and stunned > 0:
             action_level = next(
                 (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
@@ -9343,10 +9347,15 @@ class Assumptions:
             action_raise = models.number(action_level.get(models.ACTION_STUN_STAT))
             action_immune = (models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
                              or models.number(action_level.get(models.ACTIVE_BLOCK_UNSTUNNABLE_STAT)) > 0)  # (MECHD15)
-        if action_raise > 0 or action_immune:
+            # (PBEXPORT2) a supporting Unbreakable's Light Stun "more" (models.UNBREAKABLE_LIGHT_STAT)
+            action_more = models.number(next(
+                ((s.get("supportStats") or {}) for s in build.call(
+                    "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"]
+                 if s.get("name") == main.name and not s.get("disabled")), {}).get(models.UNBREAKABLE_LIGHT_STAT))
+        if action_raise > 0 or action_immune or action_more > 0:
             action_lost, action_how, action_rows = models.action_light_stun_lost(
                 light_read, action_raise, main_time_share(build, main, hits=False),
-                lambda r: recovery_mod.light_stun_lost(r)[0], action_immune)
+                lambda r: recovery_mod.light_stun_lost(r)[0], action_immune, more_pct=action_more)
             stunned = action_lost
             for light_row in stun_rows:
                 light_row["value"] = f"{action_lost:.1%} of the fight (Speed x{1 - action_lost:.3f}); " + light_row["value"]

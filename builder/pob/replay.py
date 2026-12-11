@@ -86,17 +86,22 @@ def rules_tag() -> str:
     """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05".
     (GGG1) Under the 1.0 rules with POE2_TREE=1.0 a new engine's builds are on PoB tree 1_0 (builder/pob/tree10.py):
     "r10t10-" and a stamp of that tree file, so its answers are never replayed for a 0_5 engine, or after the tree is
-    rebuilt."""
+    rebuilt.
+    (PBEXPORT1) With PoB data regenerated from the 1.0 files in force (builder/pob/data10.py: POE2_POB_DATA=1.0),
+    "-d10-" and the overlay's stamp follow, so those answers are never replayed for an engine on PoB's own data."""
     if not rules10.on():
         return "r05"
     from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
+    from builder.pob import data10
 
+    # (PBEXPORT1) engines started with PoB data regenerated from the 1.0 files: "-d10-" and the overlay's stamp
+    data = ("-d10-" + data10.stamp()) if data10.active() else ""
     if tree_switch() is None:
-        return "r10"
+        return "r10" + data
     from builder.pob import tree10
 
     stamp = tree10.stamp() or "none"
-    return "r10t10-" + stamp
+    return "r10t10-" + stamp + data
 
 
 def fingerprint(pob_dir: Path = POB_DIR) -> str:
