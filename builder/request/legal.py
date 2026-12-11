@@ -142,9 +142,13 @@ RULES = {r.id: r for r in (
          f"PoB caps every maximum resistance at {MAX_RESIST_CAP} (Modules/Data.lua 249 MaxResistCap; CalcDefence.lua 954: "
          "min(MaxResistCap, the build's maximum)) and the floor is read on the capped resistance (constraints.RESIST_STAT), "
          "so a floor above it can't be met in PoB.",
-         "PoB lets an OVERRIDE bypass the cap ('your maximum resistances are N%', ModParser 5219); no unique or tree "
-         "node in PoB's data carries that line (checked: PoB Data/Uniques, TreeData, data/pob uniques), but the game's "
-         "1.0 data and a second source aren't checked (UNVERIFIED for 1.0): a warning, not a block."),
+         "PoB lets an OVERRIDE bypass the cap ('Your Maximum Resistances are N%', ModParser 5219). The mods that carry "
+         "it, all BELOW 90: UniqueMaximumResistancesOverride1 (75-80%) and UniqueMaximumResistancesOverride1BigRange "
+         "(50-82%), the second rolled by Loreweave (Ornate Ringmail; PoB Data/Uniques/Special/Generated.lua 273-286, "
+         "ModCache 9982-9984) (checked: the game's Mods table, both exports 26476662 / 26650308, every Id with "
+         "'MaximumResistancesOverride': these two only; PoB ModItemExclusive.lua 1622-1623; AUDIT74 A67-114 found "
+         "Loreweave, which UI8's first search missed by reading only the plain unique lists). The 1.0 data isn't "
+         "exported yet (UNVERIFIED for 1.0): a warning, not a block."),
     Rule("max_hit_negative", WARNING, "A negative max-hit floor",
          "A max-hit floor is the smallest hit of that type the build must survive; a negative one is met by every build.",
          "None: it changes nothing, so it's a warning only (the field may simply hold a typo)."),

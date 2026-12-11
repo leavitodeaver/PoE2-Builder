@@ -191,3 +191,12 @@ def test_every_named_mechanic_has_a_description():
     assert walls["tooltip"].startswith("Skills that raise a wall. For example ") and "Flame Wall" in walls["tooltip"]
     assert walls["note"] == "this tool's wording: the game has no definition for it"
     assert not any(e.get("note", "").startswith("this tool") for e in named if e["id"] == "fire")
+
+
+def test_resist_cap_evidence_names_loreweave():
+    # (AUDIT74 A67-114) the override line exists (Loreweave, 50-82%), every value below 90: the evidence says so
+    from builder.request import legal
+
+    rule = legal.RULES["resist_cap"]
+    assert "Loreweave" in rule.exceptions and "50-82%" in rule.exceptions and "75-80%" in rule.exceptions
+    assert "no unique" not in rule.exceptions and rule.level == legal.WARNING
