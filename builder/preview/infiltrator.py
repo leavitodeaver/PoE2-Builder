@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +75,12 @@ def allocated(build: Any) -> frozenset[str]:
         passives = build.call("facts", fields=[]).get("passives") or []
     except Exception:  # (a stand-in build without the read: none)
         return frozenset()
-    return frozenset(str(p.get("name")) for p in passives if p.get("ascendancy") == INFILTRATOR)
+    # (TREAD1) GGG's 1.0.0 preview tree (1_0, GGG 73854d1) names the three heist targets "Target: Maligaro's Workshop",
+    # "Target: The Lord's Labyrinth", "Target: Cadigan's Forge": read without the prefix, as this module names them
+    return frozenset(TARGET_PREFIX.sub("", str(p.get("name"))) for p in passives if p.get("ascendancy") == INFILTRATOR)
+
+
+TARGET_PREFIX = re.compile(r"^Target: ")
 
 
 def heist_option(build: Any) -> str | None:
