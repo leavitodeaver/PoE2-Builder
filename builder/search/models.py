@@ -13195,26 +13195,55 @@ DISCHARGE_UPTIMES = {"Ignite": "Ignited", "Shock": "Shocked", "Freeze": "Frozen"
 # (the notes give none; poe2db 8 Dec: the 0.5 page): under the 1.0 rules the hit stays PoB 0.5's Intelligence-based one
 # as a LABELLED stand-in (LOW; WAITS-1.0-DATA: TriggeredElementalDischargePlayer's GrantedEffectsPerLevel / stat set in
 # the 11 Dec export), not 0 (CLAUDE.md: never zero on an unknown).
-DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage now scales with the supported gem's level, not your "
-                         "Intelligence; the 1.0 numbers aren't out, so PoB 0.5's Intelligence-based hit stands in (LOW)")
+DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage scales with the supported gem's level, not your "
+                         "Intelligence: PoB 0.5's Intelligence-based hit rescaled per element to the 1.0 export's base "
+                         "damage at that level (RECHECK3B)")
 # (AUDIT65 A65-56) The stand-in must not reward Intelligence, which 1.0 takes out of the hit: PoB 0.5's base damage is a
 # straight % of Int (sup_int.lua spell_{min,max}imum_base_{fire,cold,lightning}_damage_as_%_of_intelligence, PercentStat
 # Int; every other scaling multiplies it), so under 1.0 the hit is read at DISCHARGE_INT_10 Intelligence, whatever the
 # build has: gear and passive Intelligence buy nothing. PROVISIONAL, LOW, a flat stand-in (no source gives 1.0's per-level
 # hit; WAITS-1.0-DATA), named in the report for the manager; the note's row gives the hit at the build's own Int.
-DISCHARGE_INT_10 = 150.0
+DISCHARGE_INT_10 = 150.0  # (the old stand-in; no longer read: RECHECK3B's per-level base below)
+# RECHECK3B (11 Dec; RECHECK3's MECHBC1 1234 verdict: the 150-Int stand-in read ~316 a discharge at every level, x5.3
+# UNDER at gem level 20 and OVER at low levels). THE 1.0 EXPORT (data/snapshot-27312575, GrantedEffectStatSets
+# TriggeredElementalDischargePlayer): the %-of-Intelligence stats are gone; the floats spell_minimum / maximum_base_fire
+# 0.8 / 1.2, _cold 2 / 3, _lightning 0.1 / 1.9 at all 40 levels, BaseEffectiveness 2, IncrementalEffectiveness 0.17,
+# DamageIncrementalEffectiveness 0.0106: PoB's spell formula (CalcTools 189-192) at each level's ActorLevel gives the
+# effectiveness below (level 20: 375.6, so Fire 301-451, Cold 751-1127, Lightning 38-714). 0.5's base (game-26650308,
+# one level): Fire 40-60%, Cold 80-120%, Lightning 1-120% of Intelligence (PoB 0.5's sup_int.lua; its effectiveness 1 at
+# ActorLevel 1). PoB's hit is linear in that base (every other modifier multiplies it), so each element's hit is
+# rescaled by (1.0 base at the level) / (0.5 base at the build's Int): Int buys nothing, the level does. The level: the
+# supported spell gem's own (bridge groups' gem level; +levels from items / passives not read: the lower reading, said).
+DISCHARGE_EFF_BY_LEVEL_1_0 = (
+    7.77, 11.30, 16.35, 22.13, 28.74, 36.29, 44.92, 54.78, 66.04, 78.93, 93.67, 110.56, 129.90, 152.10, 177.57, 206.85,
+    240.53, 279.31, 324.02, 375.63, 435.26, 504.26, 584.18, 676.89, 784.56, 909.78, 1055.62, 1225.69, 1424.31, 1656.60,
+    1928.69, 2247.84, 2622.78, 3063.93, 3583.78, 4197.35, 4922.69, 5781.52, 6800.10, 8010.12)
+DISCHARGE_FLOAT_MEAN_10 = {"Fire": 1.0, "Cold": 2.5, "Lightning": 1.0}  # (the floats' (min + max) / 2)
+DISCHARGE_INT_MEAN_05 = {"Fire": 0.50, "Cold": 1.00, "Lightning": 0.605}  # (0.5: (min% + max%) / 2 of Intelligence)
 
 
-def discharge_hits_10(hits: dict[str, float], intelligence: float) -> tuple[dict[str, float], str]:
-    """(the per-element hits, how) under 1.0 (A65-56, see DISCHARGE_INT_10): PoB's hit, which is linear in the build's
-    Intelligence, rescaled to DISCHARGE_INT_10; unchanged under 0.5 or when Int isn't read."""
+def discharge_base_10(level: int | None) -> dict[str, float]:
+    """Elemental Discharge's 1.0 mean base hit per element at a gem level (20 when unknown; clamped to 1-40)."""
+    level = int(level) if level else 20
+    eff = DISCHARGE_EFF_BY_LEVEL_1_0[min(max(level, 1), len(DISCHARGE_EFF_BY_LEVEL_1_0)) - 1]
+    return {k: eff * v for k, v in DISCHARGE_FLOAT_MEAN_10.items()}
+
+
+def discharge_hits_10(hits: dict[str, float], intelligence: float, level: int | None = None
+                      ) -> tuple[dict[str, float], str]:
+    """(the per-element hits, how) under 1.0 (see DISCHARGE_EFF_BY_LEVEL_1_0): PoB 0.5's hit, linear in the build's
+    Intelligence, rescaled per element to the 1.0 base at the supported gem's `level`; unchanged under 0.5 or when Int
+    isn't read."""
     if not rules10.on() or intelligence <= 0:
         return hits, ""
-    f = DISCHARGE_INT_10 / intelligence
-    return ({k: v * f for k, v in hits.items()},
-            f"the stand-in hit read at a fixed {DISCHARGE_INT_10:g} Intelligence (x{f:.2f} of PoB's at your "
-            f"{intelligence:g}: 1.0 drops the Int scaling, so Int buys nothing; PROVISIONAL, LOW; row: at your own Int "
-            f"x{1 / f:.2f} this)")
+    base = discharge_base_10(level)
+    f = {k: base[k] / (DISCHARGE_INT_MEAN_05[k] * intelligence) for k in base}
+    shown = int(level) if level else 20
+    return ({k: v * f.get(k, 1.0) for k, v in hits.items()},
+            f"1.0's base hit at the supported gem's level {shown}" + ("" if level else " (unread: 20)")
+            + f" (Fire {base['Fire']:,.0f}, Cold {base['Cold']:,.0f}, Lightning {base['Lightning']:,.0f} on average, "
+            f"the 1.0 export) in place of 0.5's at your {intelligence:g} Intelligence (x{f['Cold']:.2f} of PoB's 0.5 "
+            "hit; Intelligence buys nothing; +levels to the gem not read, the lower reading)")
 
 
 def ailment_up_of(build) -> tuple[dict[str, float], str]:
@@ -13251,8 +13280,8 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
     `cooldown`: the triggered skill's cooldown after recovery (PoB's Cooldown on its useRates row, else 1 s)."""
     label, conf = f"{DISCHARGE_SKILL}*", "MEDIUM"
     on = f"{DISCHARGE_SKILL} on {spell}" if spell else DISCHARGE_SKILL
-    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234, the hit a labelled stand-in)
-        conf, how = "LOW", "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
+    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234; RECHECK3B: the 1.0 export's base by level)
+        how = "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
     missing = 1.0
     for ailment in DISCHARGE_BOXES:
         missing *= 1.0 - min(1.0, max(0.0, ailment_up.get(ailment, 0.0)))

@@ -5152,7 +5152,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
                    None) or {}
-        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence)
+        supported = each["skills"][spot - 1]["name"]  # (RECHECK3B: 1.0 scales the hit with this gem's level)
+        level = next((g.get("level") for g in each.get("gems") or () if g.get("name") == supported
+                      and not g.get("support")), None)
+        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence,
+                                                         int(models.number(level)) or None)
         how = "; ".join(x for x in (up_how, int_how) if x)
         dps, these = models.elemental_discharge_model(
             element_hits, spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
