@@ -39665,6 +39665,105 @@ def orb_of_storms_note(main: Skill | None, stats: dict, orb: dict | None = None)
              "confidence": "UNVERIFIED"}]
 
 
+# (MODEL15; BUILDTEST9 F4 on bt31, the manager 11 Dec 13:21, an UNDERCOUNT of ~x0.14 there) Orb of Storms as the MAIN
+# skill, from the build's own casts (THE USER's no-flat-rates rule). Before, the main Orb was scored at PoB's count, one
+# bolt per Orb CAST at its at-will Speed, so the cost cap charged a full Orb cast for every bolt (bt31: 0.97 casts/s,
+# 157.6 Mana/s against 22.0 income, x0.143) and the bolts the other Spells' casts fire were never counted. The game
+# (orb_cycle's note: a bolt every 4 s and when you cast a Spell near the Orb, at most 6 an Orb, 12 s, one Orb) gives
+# these ways to play it, and the build's own Mana and Spells decide which:
+# - CYCLE (MEDIUM, orb_cycle's): one Orb a life, recast as it ends; its bolts are its timer bolts plus the casts of the
+#   build's other pressed Spells (not triggered, not channelled; at their own press rates, press_group_rate with the
+#   search's chosen rates) made standing in its radius (orb_stand_share; the user's in-game test, MECHB44), with the boss
+#   walking out of its reach (bosses.stay_share, MECHB72). Mana: one Orb cast a life;
+# - RECAST EVERY T s (UNVERIFIED, R26-56 (b), the note above): each recast fires one bolt from the Orb it replaces, the
+#   Orb fires its timer bolts in between and the other Spells' casts near it add theirs (at most its maximum an Orb), at
+#   any T the Mana income pays (cost / T at most the income left after the other presses: Assumptions.mana_cap's) and
+#   below the Orb's duration; tried at the shortest such T and just after each timer bolt (4, 8 s: a recast there
+#   loses no timer bolt). AT WILL (T = 1 / PoB's Speed, with the Mana for it): PoB's own count, x1, the other Spells
+#   not added (they'd take the casting time: the ledger's reading, as before).
+# The headline takes the most bolts a second (a play strategy the build picks, CLAUDE.md). Its DPS is PoB's
+# one-bolt-a-cast DPS x bolts / Speed, its cost a second PoB's x Orb casts / Speed (Assumptions.mana_cap; the cap still
+# cuts what the pools can't pay). Played at a set rate (not at will) the Orb's damage needs no casting time of its own
+# (Assumptions.main_free reads ORB_MAIN_TAG), so the feeders' time isn't taken off it; its own casts' time (one cast
+# every T s, under 10% of the fight) isn't charged (an overcount of that small share, said). Not read (said): the Orb's
+# Infusion Remnants still come from assumptions.orb_remnants' timer-only cycle (an undercount with feeders or recasts).
+ORB_MAIN_TAG = "OrbMain"
+
+
+def orb_main_plan(orb: dict, budget: float | None, spend: float, spells: dict[str, float] | None = None,
+                  near: "tuple[float, str] | bool" = True, boss: dict | None = None) -> dict:
+    """(MODEL15) The main Orb of Storms' play (see above) from its `useRates` row `orb` (speed, orbMaxHits,
+    orbBoltFrequency, duration, cast time), the Mana income a second left for its casts `budget` (None: not read, at
+    will), PoB's Mana cost a second at its Speed `spend`, the other pressed Spells' casts `spells` ({name: /s}), the
+    standing share `near` (orb_stand_share's) and `boss` (orb_cycle's walk-off). {} where PoB gives it no Speed; else
+    {"play": "cycle" | "recast" | "at will", "bolts", "casts" (Orb casts a second), "dps" (x PoB's DPS), "cost" (x PoB's
+    cost a second), "mods", "notes"}."""
+    speed = number(orb.get("speed"))
+    if speed <= 0:
+        return {}
+    hits = number(orb.get("orbMaxHits")) or ORB_MAX_BOLTS
+    every = number(orb.get("orbBoltFrequency")) / 1000 or ORB_BOLT_EVERY
+    duration = number(orb.get("duration")) or ORB_DURATION
+    row = {**orb, "orbMaxHits": hits, "orbBoltFrequency": every * 1000, "duration": duration}
+    presses, bolts, _ = orb_cycle(row, None, 0.0, spells=spells, near=near, boss=boss)
+    alone_presses, alone, _ = orb_cycle(row, None, 0.0, spells=None, near=near, boss=boss)  # (the row: timer bolts)
+    stand = near[0] if isinstance(near, tuple) else (1.0 if near else 0.0)
+    fed = sum(number(v) for v in (spells or {}).values()) * stand  # (casts near the Orb a second)
+    each = spend / speed if spend > 0 else 0.0  # (Mana an Orb cast)
+    if each <= 0 or budget is None:
+        fastest, paid = speed, ("it costs no Mana" if each <= 0 else "the Mana income not read")
+    else:
+        fastest = max(0.0, min(speed, budget / each))
+        paid = (f"the Mana income left for it, {budget:,.1f}/s, pays {fastest:.3f} Orb casts/s at {each:,.1f} Mana "
+                f"each (PoB's Speed {speed:.2f}/s)")
+    options = [("cycle", bolts, presses)]
+    if fastest >= speed - 1e-9:
+        options.append(("at will", speed, speed))  # (PoB's own count)
+    if fastest > 0:
+        shortest = 1 / fastest
+        for gap in sorted({shortest, *(k * every for k in range(1, int(duration / every + 1e-9) + 1))}):
+            if gap < shortest - 1e-9 or gap >= duration - 1e-9 or gap <= 1 / speed + 1e-9:
+                continue  # (unpaid; the Orb's own cycle; or at will, above)
+            per = min(hits, 1 + fed * gap + math.floor(gap / every + 1e-9))
+            options.append(("recast", per / gap, 1 / gap))
+
+    def paid_bolts(option: tuple) -> float:  # (the bolts the Mana pays for: the cost cap's cut, as mana_cap makes it)
+        if each <= 0 or budget is None or option[2] <= 0:
+            return option[1]
+        return option[1] * max(0.0, min(1.0, budget / (option[2] * each)))
+    play, got, casts = max(options, key=lambda o: (paid_bolts(o) + 1e-12 * (o[0] == "cycle"), -o[2]))
+    dps, cost = got / speed, casts / speed
+    conf = {"cycle": "MEDIUM", "at will": "UNVERIFIED", "recast": "UNVERIFIED"}[play]
+    named = ", ".join(f"{k} {number(v):.2f}/s" for k, v in (spells or {}).items() if number(v) > 0) or "none"
+    recasts = [o for o in options if o[0] == "recast"]
+    best_recast = max(recasts, key=lambda o: o[1]) if recasts else None
+    how = {"cycle": "one Orb a life", "at will": "recast at will (PoB's count)",
+           "recast": f"recast every {1 / casts:.2f} s" if casts > 0 else "recast"}[play]
+    note = {"label": "Orb of Storms (the main skill): bolts per second*",
+            "value": (f"{got:.3f}/s, {how}: x{dps:.3f} of PoB's one bolt a cast at {speed:.2f}/s ({casts:.3f} Orb "
+                      f"casts/s, x{cost:.3f} of PoB's cost a second)"),
+            "basis": (f"from the build's own casts (no flat rate). ONE ORB A LIFE: {bolts:.3f} bolts/s ({presses:.3f} "
+                      f"Orbs/s: {int(math.floor(duration / every + 1e-9))} timer bolts an Orb plus the other pressed "
+                      f"Spells' casts near it ({named}) at {stand:.0%} of the fight standing in its radius"
+                      + (f" ({near[1]})" if isinstance(near, tuple) and near[1] else "")
+                      + f"; at most {hits:g} bolts an Orb, a bolt every {every:g} s, {duration:.2f} s, recast as it ends"
+                      + (f"; the boss walking out of its {ORB_REACH:g} m reach counted (MECHB72)" if boss is not None else "")
+                      + f"). RECAST ({paid}; each recast "
+                      "fires one bolt from the Orb it replaces: UNVERIFIED, R26-56 (b); the timer bolts and the "
+                      "Spells cast near it in between): "
+                      + (f"best every {1 / best_recast[2]:.2f} s, {best_recast[1]:.3f} bolts/s" if best_recast else
+                         "no interval the Mana pays below its duration")
+                      + (f"; at will {speed:.2f} bolts/s (PoB's count)" if fastest >= speed - 1e-9 else "")
+                      + f". The headline takes the most bolts the Mana pays for ({how}). Rows: no Spell cast near it, one Orb a life: "
+                      f"{alone:.3f} bolts/s ({alone_presses:.3f} Orbs/s); without a bolt on recast, recasting gains "
+                      "nothing over the cycle. Not read: its Infusion Remnants beyond orb_remnants' timer-only cycle "
+                      "(an undercount); its own casts' time at a set rate (MODEL15)"),
+            "confidence": conf}
+    # (not at will: the line always, even at x1, as Assumptions.main_free reads its tag)
+    mods = [] if play == "at will" else [raw_mod("DPS", "MORE", 100 * (dps - 1), ORB_OF_STORMS, tag=ORB_MAIN_TAG)]
+    return {"play": play, "bolts": got, "casts": casts, "dps": dps, "cost": cost, "mods": mods, "notes": [note]}
+
+
 # Orb of Storms as a side skill (MECHB28; GEM6's point 1, MECHB27's design): the main Spell's casts near the Orb fire its
 # bolts. The game (OrbOfStormsPlayer's constant stats, GrantedEffectStatSets 92, build 26476662): a bolt every
 # orb_of_storms_base_bolt_frequency_ms 4000 and "when you cast a Spell near the Orb", at most

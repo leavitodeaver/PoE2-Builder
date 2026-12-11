@@ -10481,8 +10481,13 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + side_leap_mods, hand_notes + side_leap_notes
         if main is not None and main.name == models.ORB_OF_STORMS and main.group is not None:  # (MECH-B: its recast
             # bolt, labelled; MECHB29: its bolts, frequency and duration from its own useRates row)
-            orb_rows = build.call("useRates", indices=[main.group])["rates"]
-            hand_notes = hand_notes + models.orb_of_storms_note(main, stats, orb_rows[0] if orb_rows else None)
+            plan = getattr(self, "orb_plan", None)  # (MODEL15: mana_cap's models.orb_main_plan, this pass's)
+            if plan:
+                hand_mods, hand_notes = hand_mods + plan["mods"], hand_notes + plan["notes"]
+                hit_cut(build, plan["mods"], main.name)  # (its hits are its bolts)
+            else:
+                orb_rows = build.call("useRates", indices=[main.group])["rates"]
+                hand_notes = hand_notes + models.orb_of_storms_note(main, stats, orb_rows[0] if orb_rows else None)
         hand_notes = hand_notes + models.coursing_current_note(found)  # (MECH-B: 0 on a lone boss, as PoB scores it)
         if any(models.SHRAPNEL_SKILL in names for names in supports.values()):  # (MECHB33, GEM14: wired; 0 with its
             # reason until the presets carry add Life and a Pin share on the adds, never a flat guess)
@@ -12853,6 +12858,39 @@ class Assumptions:
         from builder.search import bosses
         return models.orb_stand_share(models.dodge_roll(texts, stats), metres, bosses.moving_ceiling(stats))
 
+    def orb_main_inputs(self, main: "models.Skill") -> tuple[dict, dict[str, float], tuple[float, str], dict] | None:
+        """(MODEL15, models.orb_main_plan) For a main Orb of Storms: (its useRates row, {other pressed Spell: casts a
+        second}, the standing share, the boss) read from the PoB state being scored (no state carried from another
+        pass); None where its row isn't read. The other Spells: the pressed groups (pressed_group, as rate_presses)
+        whose skill is a Spell the player casts (not triggered by data, not channelled), at their own press rates
+        (models.press_group_rate with Cadence's pace and the search's chosen rates; walking caps not read)."""
+        build = self.build
+        if main.group is None:
+            return None
+        groups = build.call("groups")
+        pressed = {g["index"] for g in groups["groups"] if g["index"] != main.group
+                   and pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))}
+        rows = build.call("useRates", indices=sorted(pressed | {main.group}))["rates"]
+        orb = next((r for r in rows if r["index"] == main.group), None)
+        if orb is None:
+            return None
+        fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
+                 if s_.get("triggered") and not s_.get("disabled")}
+        paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
+                 and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
+        choices = models.press_choices(build)
+        spells: dict[str, float] = {}
+        for r in rows:
+            if (r["index"] not in pressed or not r.get("spell") or r.get("triggered") or r.get("channel")
+                    or (r.get("index"), r.get("name")) in fired or number(r.get("speed")) <= 0):
+                continue
+            each = models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+            if each > 0:
+                spells[str(r.get("name"))] = spells.get(str(r.get("name")), 0.0) + each
+        near = self.orb_stand(rows, main.group) if spells else (1.0, "")
+        boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+        return orb, spells, near, boss
+
     def rate_presses(self, keep_fight: bool = True) -> list[dict]:
         """Pressed non-main skills in Full DPS count at their real use, the main skill at the time they leave it
         (models.press_model; objective.Objective.press_scales). Returns the notes. `keep_fight` (MECHB105, below): keep
@@ -13089,6 +13127,12 @@ class Assumptions:
             return None
         if row.get("triggered"):
             return f"{row['name']} is triggered (by data), not cast"
+        # (MODEL15: models.orb_main_plan's note) a main Orb of Storms played at a set rate (one Orb a life or a paced recast): its bolts come from its
+        # timer and the other Spells' casts, not its own casts (the installed line's tag: restored with the PoB state)
+        if row.get("name") == models.ORB_OF_STORMS and any(
+                m.get("tag") == models.ORB_MAIN_TAG and m.get("skill") == models.ORB_OF_STORMS
+                for m in getattr(self, "mods", None) or ()):
+            return f"{row['name']} is cast at a set rate (an Orb a life or a paced recast): its bolts come from its timer, recasts and the other Spells' casts"
         # (TIME5; MECHB95 on a6a5efecd0, the manager's ruling 2 Dec 23:06: an UNDERCOUNT) a skill a totem USES is a
         # totem main too, not only the skill that places it: PoE2's Spell Totem is a meta gem (PoB act_str.lua
         # SummonMetaTotemSpellTotemPlayer summons; SupportMetaTotemSpellTotemPlayer adds UsedByTotem / UsedByProxy to the
@@ -20816,6 +20860,7 @@ class Assumptions:
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
+        self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
         if main is None or main.summon is not None or main.minion is not None:
             return [], []
         stats = Assumptions.cap_stats(self.build)
@@ -20982,9 +21027,23 @@ class Assumptions:
         # the search's added Energy Shield recovery (objective.ADDED_RECOVERY); not its Recharge, which "Further loss of
         # Energy Shield" interrupts (KeywordPopups ESRecharge): a cost paid every use keeps resetting it (MEDIUM-LOW: a
         # cost read as a loss). Ward costs are Assumptions.ward_paid's; Rage costs MECH-C's (R61-4, MECHC64).
+        # (MODEL15; BUILDTEST9 F4: models.orb_main_plan's note) a main Orb of Storms: its cost a second is PoB's x the
+        # Orb casts its play makes / PoB's Speed (one Orb a life fed by the other Spells' casts, or recast as the Mana
+        # income above pays), read from this PoB state
+        orb_k = 1.0
+        if main.name == models.ORB_OF_STORMS and not main.triggered and "Mana" in pools:
+            got_in = self.orb_main_inputs(main)
+            if got_in is not None:
+                orb_row, orb_spells, orb_near, orb_boss = got_in
+                income, _how, spend = pools["Mana"]
+                self.orb_plan = models.orb_main_plan(orb_row, income, spend, orb_spells, orb_near, orb_boss) or None
+                if self.orb_plan:
+                    orb_k = self.orb_plan["cost"]
+                    pools = {k: (v[0], v[1], v[2] * orb_k) for k, v in pools.items()}
+                    self.build.main_cost_share = orb_k  # (objective.sustain's floor: MAIN_COST_SHARE)
         es_fields = ("EnergyShieldRegenRecovery", "EnergyShieldLeechRate", "EnergyShieldOnHitRate",
                      *objective.ADDED_RECOVERY["EnergyShield"])
-        es_cost = placed_share * press * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
+        es_cost = orb_k * placed_share * press * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
             self.build.call("stats", fields=[models.ES_COST_FIELD]).get(models.ES_COST_FIELD)))  # (not in Build.stats)
         es_fed = any(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["EnergyShield"])) > 0
                      for group in (feeders or {}).values() for f in group)
