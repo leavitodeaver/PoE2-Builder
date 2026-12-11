@@ -102,7 +102,7 @@ function prepareTree(raw) {
   const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter(Boolean)))].sort();
   return {
     nodes, byId, layers, nameCount, classes, allClasses, ascendancies: raw.ascendancies, layerNames, rules, switchable,
-    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames,
+    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames, label: raw.label || null,
   };
 }
 
@@ -745,6 +745,10 @@ class PassiveTree {
 
   attach(data) {
     this.data = data;
+    // (TREE10UI) which tree this is when the server names one (POE2_TREE=1.0: GGG's 1.0 preview tree)
+    if (data.label && !this.root.querySelector(".tree-version")) {
+      this.root.prepend(h("p", { class: "tree-version hint", role: "note" }, `Showing the ${data.label}.`));
+    }
     this.main.setEmpty("");
     this.main.setLayer(data.layers.get(MAIN_LAYER));
     if (this.ascSelect) this.fillAscendancies();

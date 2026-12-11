@@ -66,6 +66,8 @@ def tree_payload(tree: dict, rules: dict | None = None) -> dict:
                      icon_id(n.get("icon")), frame_id(n), n.get("iconSize") or 0, n.get("frameSize") or 0, variants or None])
     return {
         "version": tree.get("treeVersion"),
+        # (TREE10UI, additive) which tree this is, for the page to say (GGG's 1.0 preview tree carries one; PoB's none)
+        **({"label": tree["label"]} if tree.get("label") else {}),
         "classes": [{"name": name, "start": start} for name, start in class_starts.items()],
         "ascendancies": ascendancies,
         "icons": icons, "frames": frame_sets,

@@ -27,6 +27,23 @@ WEAPON_TYPES = {
 OFFHAND_TYPES = {"Shield", "Focus", "Quiver"}
 
 
+def tree_file_override() -> Path | None:
+    """(TREE10UI) The tree file POE2_TREE_FILE names, or the converted 1.0 tree when POE2_TREE=1.0; None: PoB's dump.
+    The 1.0 tree is a look-only preview for the page: the search's engine (PoB 0.5) doesn't know its node ids."""
+    import os
+
+    if os.environ.get("POE2_TREE_FILE"):
+        return Path(os.environ["POE2_TREE_FILE"])
+    if os.environ.get("POE2_TREE", "").strip() in ("1.0", "1_0", "1"):
+        from builder.data.tree10 import SOURCE_COMMIT
+
+        path = DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json"
+        if not path.exists():
+            raise FileNotFoundError(f"no 1.0 tree at {path}; run `python -m builder.data.tree10 <GGG data.json>`")
+        return path
+    return None
+
+
 def tool_uniques() -> list[dict]:
     """The uniques the tool adds where PoB's list has none (builder/data/tool_uniques.json, with their sources)"""
     return json.loads(Path(__file__).with_name("tool_uniques.json").read_text(encoding="utf-8"))["uniques"]
@@ -178,6 +195,11 @@ class GameData:
 
     @cached_property
     def tree(self) -> dict:
+        """PoB's tree dump; (TREE10UI) or GGG's 1.0 tree converted by builder/data/tree10.py when POE2_TREE=1.0 (or
+        POE2_TREE_FILE=<tree.json>) is set. Default unchanged."""
+        alt = tree_file_override()
+        if alt is not None:
+            return json.loads(alt.read_text(encoding="utf-8"))
         return self._part("tree")
 
     @cached_property
