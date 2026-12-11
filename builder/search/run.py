@@ -747,6 +747,8 @@ class Run:
         if granted:
             self.emit("status", message=f"Also screening {len(granted)} skills an item base, a unique or a passive "
                                         "grants")
+        if required and screen:  # (SLOTS1; THE USER 11 Dec: a required item is part of THE BUILD, not parked in swap)
+            screen = self.set_one_screen(screen, required)
         for skill, why in SCREEN_HELD.items():  # (SEARCHD7: a known overcount as a main skill, said in the result)
             if self.ctx.allowed_gem(skill):
                 self.notes.append(f"{skill} {why}.")
@@ -809,6 +811,23 @@ class Run:
         if not shortlist:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
+
+    def set_one_screen(self, screen: list[Skeleton], required: list) -> list[Skeleton]:
+        """(SLOTS1; THE USER 11 Dec 2026: a required Benevolence went to weapon swap "instead of the primary") With no
+        main skill named, only setups whose hands hold every required hand item (set 1, or set 2 only where
+        required_items.swap_ok allows it) are screened, when any is; the rest go, and the result says how many. None:
+        all stay, and the run's problems say which game rule stops them (required_items.choose / no_arrangement)."""
+        holding = [s for s in screen if not required_items.unheld(self.ctx, s, required)]
+        what = ", ".join(f"{name} ({kind})" for name, kind, _ in required)
+        if not holding:
+            self.notes.append(f"No main skill setup the screen tried holds the required {what} in weapon set 1; the "
+                              "closest are screened and the problems below say which rule stops it.")
+            return screen
+        if len(holding) < len(screen):
+            skills = len({s.main_skill for s in holding})
+            self.notes.append(f"Required {what}: no main skill is named, so the screen tried only the {len(holding)} "
+                              f"setups ({skills} skills) that hold it in weapon set 1, where the main skill uses it.")
+        return holding
 
     def resolve_seed(self) -> None:
         """The request's PoB code, or the code behind a pasted share link; dropped with a note if
@@ -1384,6 +1403,8 @@ class Run:
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
                                  f"one ({len(reasons)} requirement{'s' if len(reasons) > 1 else ''} not met, listed below). The cheapest "
                                  "relaxations say what to change; more search time can also help.")
+        for note in reversed(final.get("swap_first") or []):  # (SLOTS1: a ticked item in weapon swap, the first line)
+            self.notes.insert(0, note[0].upper() + note[1:] + ".")
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({

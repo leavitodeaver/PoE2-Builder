@@ -1066,7 +1066,14 @@ class Search:
                     f"{option.name} is worn on weapon set 2 ({slot}): it adds nothing to this build's damage, because no "
                     "skill the build uses is on weapon set 2 (the main skill needs set 1's weapons; the search doesn't "
                     "plan swap play around it yet)")
-            if note not in self.problems:
+            # (SLOTS1) an item the user ticked "may go in weapon swap" is where they allowed it: not an unmet requirement,
+            # but the result's FIRST line says it (the brief: "sits in swap and does nothing for the main skill")
+            ticked = set(getattr(self.ctx.request, "weapon_swap_items", None) or [])
+            if option.name in ticked or option.type in ticked:
+                first = self.__dict__.setdefault("swap_first", [])
+                if note not in first:
+                    first.append(note)
+            elif note not in self.problems:
                 self.problems.append(note)
 
     def require_ring_passive(self) -> None:
@@ -6587,6 +6594,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
+        "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
         "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),

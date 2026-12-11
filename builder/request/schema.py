@@ -232,6 +232,11 @@ class BuildRequest(Model):
     owned_augments: list[str] = []
     offhand: Offhand = Offhand.ANY
     weapon_swap: WeaponSwap = WeaponSwap.MAY
+    # (SLOTS1; THE USER 11 Dec: a required Benevolence went to weapon swap "instead of the primary") a required hand item
+    # (a name from require.uniques, or an item class from require.item_classes) goes in WEAPON SET 1. Listing it here is
+    # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2, where it does
+    # nothing for the main skill (the result's first line says so). Default empty: set 1 only
+    weapon_swap_items: list[str] = []
 
     defence: DefenceStyle = DefenceStyle.ANY
     floors: Floors = Floors()
@@ -299,6 +304,11 @@ class BuildRequest(Model):
         for name in self.owned_augments:
             if name not in self.require.augments:
                 problems.append(f"{name} is marked owned but isn't a required augment")
+        for name in self.weapon_swap_items:  # (SLOTS1) the "may go in weapon swap" tick sits on a required item
+            if name not in self.require.uniques and name not in self.require.item_classes:
+                problems.append(f"{name} may go in weapon swap, but it isn't a required unique or item class")
+            elif self.weapon_swap == WeaponSwap.NEVER:
+                problems.append(f"{name} may go in weapon swap, but the request forbids weapon swap")
         for name in self.banned_ascendancies:
             if name in self.ascendancies:
                 problems.append(f"{name} is both required and banned (ascendancies)")

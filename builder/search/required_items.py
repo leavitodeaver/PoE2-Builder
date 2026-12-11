@@ -4,8 +4,12 @@ tell you I want in the build'"; memory poe2-build-priorities: "never silently re
 A required unique or item class that goes in a hand (a weapon, a Shield, a Focus, a Quiver) decides which skeletons are
 legal: one whose hands can't hold it is never searched while another one can. In order:
 1. weapon set 1 holds every required hand item (a required Wand: a Wand main hand);
-2. else, when the request allows weapon swap, weapon set 2 holds what set 1 can't (the main skill needs another weapon);
+2. else weapon set 2 holds what set 1 can't, ONLY for an item the user ticked "may go in weapon swap"
+   (request.weapon_swap_items), or the unique a required skill comes from (that skill is then used from set 2);
 3. else no legal arrangement exists, and `no_arrangement` says which rule of the game stops it.
+(SLOTS1; THE USER 11 Dec 2026, of a required Benevolence put in weapon swap: "it put it in as a weapon swap instead of the
+primary". Rule 2 used to take ANY required hand item to set 2 whenever the request allowed a swap: the letter of the
+requirement, not its intent, since an item in set 2 does nothing for a main skill used from set 1.)
 Rings: a third required ring needs the ascendancy passive that adds a ring slot (gear.extra_ring_passive).
 Before this, Gear.setup and Search.setup_seed placed each required unique into whatever skeleton the search happened to pick
 and logged "fits no slot of this skeleton" when it didn't fit (THE USER's Liminal Coil beside a Sceptre + Focus,
@@ -55,22 +59,40 @@ def _set_hands(weapon, sub, offhand) -> list[tuple[str | None, str | None]]:
     return [(weapon, sub), (offhand, None)]
 
 
+def swap_ok(ctx, name: str, kind: str) -> bool:
+    """(SLOTS1) Whether a required hand item may sit in weapon set 2: the user ticked "may go in weapon swap" on it
+    (request.weapon_swap_items: its unique name or its item class), or it is the unique a required skill comes from
+    (skeletons.required_holders: the skill is used from set 2, so the item does its job there)."""
+    from builder.search.skeletons import required_holders
+
+    ticked = set(getattr(ctx.request, "weapon_swap_items", None) or [])
+    return (name in ticked or kind in ticked or name.removeprefix("a ") in ticked
+            or name in {unique for _, unique in required_holders(ctx)})
+
+
+def _take(free: list, item) -> bool:
+    _, kind, sub = item
+    at = next((i for i, (t, s) in enumerate(free) if t == kind and (sub is None or s in (None, sub))), None)
+    if at is None:
+        return False
+    free.pop(at)
+    return True
+
+
 def unheld(ctx, skeleton, items: list | None = None) -> list[tuple[str, str, str | None]]:
-    """The required hand items this skeleton's hands can't hold (each hand holds one item; a Staff's sub-type must match)."""
+    """The required hand items this skeleton's hands can't hold (each hand holds one item; a Staff's sub-type must match).
+    (SLOTS1) Weapon set 2's hands hold only items allowed there (swap_ok); every other one needs a set 1 hand, and is
+    placed first so an allowed item never takes its set 1 hand."""
     items = required_hand_items(ctx) if items is None else items
-    hands = _set_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand)
-    if skeleton.swap:
-        hands += _set_hands(skeleton.swap_weapon, skeleton.swap_sub, skeleton.swap_offhand)
-    free = [h for h in hands if h[0] is not None]
-    left = []
-    for item in items:
-        _, kind, sub = item
-        at = next((i for i, (t, s) in enumerate(free) if t == kind and (sub is None or s in (None, sub))), None)
-        if at is None:
-            left.append(item)
-        else:
-            free.pop(at)
-    return left
+    one = [h for h in _set_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand) if h[0] is not None]
+    two = ([h for h in _set_hands(skeleton.swap_weapon, skeleton.swap_sub, skeleton.swap_offhand) if h[0] is not None]
+           if skeleton.swap else [])
+    ok = [swap_ok(ctx, name, kind) for name, kind, _ in items]
+    left = set()
+    for index in sorted(range(len(items)), key=lambda i: ok[i]):  # (set-1-only items first)
+        if not _take(one, items[index]) and not (ok[index] and _take(two, items[index])):
+            left.add(index)
+    return [item for index, item in enumerate(items) if index in left]
 
 
 def line_uniques(ctx, passive: str) -> list[str]:
@@ -260,6 +282,10 @@ def fit(ctx, skeleton) -> tuple[object | None, str | None]:
     policy = WeaponSwap(ctx.request.weapon_swap)
     what = ", ".join(f"{name} ({kind})" for name, kind, _ in left)
     rule = rules_text(ctx, [kind for _, kind, _ in left] + [skeleton.weapon])
+    if policy != WeaponSwap.NEVER and (unticked := [f"{n} ({k})" for n, k, _ in left if not swap_ok(ctx, n, k)]):
+        return None, (f"{', '.join(unticked)} can't go beside {_hands_text(skeleton)} ({rule}); a required item goes in "
+                      "weapon set 1, where the main skill uses it (tick 'may go in weapon swap' on it to allow weapon "
+                      "set 2, where it does nothing for the main skill)")
     if policy == WeaponSwap.NEVER:
         return None, f"{what} can't go beside {_hands_text(skeleton)} ({rule}), and the request forbids weapon swap"
     if skeleton.swap:
@@ -339,6 +365,10 @@ def no_arrangement(ctx, skeletons: list, items: list) -> str:
     if WeaponSwap(ctx.request.weapon_swap) == WeaponSwap.NEVER:
         text += ("; weapon set 2 would hold the rest, but the request forbids weapon swap" if swap
                  else "; the request forbids weapon swap")
+    elif swap and (unticked := sorted({n for s in swap for n, k, _ in unheld(ctx, s, items) if not swap_ok(ctx, n, k)})):
+        text += (f"; weapon set 2 would hold the rest, but a required item goes in weapon set 1, where the main skill "
+                 f"uses it: tick 'may go in weapon swap' on {', '.join(unticked)} to allow set 2 (there it does nothing "
+                 "for the main skill)")
     else:
         text += "; weapon set 2 can't hold the rest either"
     return text + ". The closest build is delivered: it holds as many of them as one setup can"
