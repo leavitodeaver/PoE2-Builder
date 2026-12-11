@@ -479,7 +479,8 @@ def main() -> int:
         files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
         print(f"published {len(files)} files to {out} ({'NOT current: --no-current' if a.no_current else 'current'}); "
               f"engines use it under the 1.0 rules with POE2_POB_DATA=1.0"
-              f"{' once it is named in current.txt' if a.no_current else ''}")
+              f"{' once it is named in current.txt' if a.no_current else ''}; by default only after the sweep AND the "
+              f"manager's approval marker (data/pob-data-1_0/APPROVED, builder.pob.data10.approved)")
     print(f"done in {time.time() - started:.0f} s, exit {result}")
     return result
 

@@ -44,9 +44,15 @@ def test_off_by_default_until_the_overlays_checks_pass(env, tmp_path):
         env.delenv("POE2_POB_DATA")
 
 
-def test_on_by_default_once_the_checks_pass_and_off_is_the_fallback(env, tmp_path):
+def _approve(out: Path, label: str, stamp: str) -> None:
+    (out / data10.APPROVAL_FILE).write_text(f"{label} {stamp}\n", encoding="utf-8")
+
+
+def test_on_by_default_once_the_checks_pass_and_off_is_the_fallback(env, monkeypatch, tmp_path):
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
     over = _overlay(tmp_path / "o", {"Data/Gems.lua": "return 1"}, {"export": "ok", "sweep": {"report": "r.md"}})
     env.setenv("POE2_POB_DATA_DIR", str(over))
+    _approve(tmp_path, "o", data10.stamp_of(over))
     assert data10.checks_passed() and data10.active()
     assert replay.rules_tag() == "r10-d10-" + data10.stamp()
     env.setenv("POE2_POB_DATA", "off")
@@ -67,8 +73,40 @@ def test_recording_the_sweep_completes_the_checks(env, monkeypatch, tmp_path):
     (tmp_path / "current.txt").write_text("game-1\n", encoding="utf-8")
     assert not data10.active()
     assert data10.main(["sweep", "game-1", "scratch/x/READINESS.md"]) == 0
-    assert data10.checks_passed() and data10.active()
+    assert data10.checks_passed() and not data10.active()  # the sweep alone never switches it on (ruling 11 Dec 12:13)
     assert data10.manifest()["checks"]["sweep"]["report"] == "scratch/x/READINESS.md"
+    _approve(tmp_path, "game-1", data10.stamp())
+    assert data10.active()
+
+
+def test_the_overlay_is_on_by_default_only_with_the_managers_approval_of_that_very_overlay(env, monkeypatch, tmp_path,
+                                                                                           capsys):
+    # the manager's ruling 11 Dec 12:13: current.txt + a clean export + the sweep + live.json switched the overlay on
+    # for every lane by themselves (11:44-11:56). Now the default also needs OUT_DIR/APPROVED = "<label> <stamp>".
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
+    over = _overlay(tmp_path / "game-1", {"Data/Gems.lua": "return 1"}, {"export": "ok", "sweep": {"report": "r"}})
+    (tmp_path / "current.txt").write_text("game-1\n", encoding="utf-8")
+    assert data10.checks_passed() and not data10.approved() and not data10.active()
+    assert replay.rules_tag() == "r10"
+    for wrong in ("", "game-1", "game-2 " + data10.stamp(), "game-1 00000000"):  # empty, no stamp, other label / stamp
+        (tmp_path / data10.APPROVAL_FILE).write_text(wrong, encoding="utf-8")
+        assert not data10.active(), wrong
+    assert data10.main(["approval-line", "game-1"]) == 0  # prints the line, writes nothing
+    line = capsys.readouterr().out.splitlines()[0]
+    assert line == "game-1 " + data10.stamp() and not data10.active()
+    (tmp_path / data10.APPROVAL_FILE).write_text(line + "\n", encoding="utf-8")
+    assert data10.active() and replay.rules_tag() == "r10-d10-" + data10.stamp()
+    # the overlay re-made (its manifest, so its stamp, changes): the old approval no longer counts
+    info = json.loads((over / "manifest.json").read_text(encoding="utf-8"))
+    info["files"] = info["files"] + ["Data/Misc.lua"]
+    (over / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+    assert data10.checks_passed() and not data10.active()
+    # forcing (POE2_POB_DATA=1.0, the sweep's way in) still works without an approval; "off" still wins
+    env.setenv("POE2_POB_DATA", "1.0")
+    assert data10.active()
+    (tmp_path / data10.APPROVAL_FILE).write_text(f"game-1 {data10.stamp()}", encoding="utf-8")
+    env.setenv("POE2_POB_DATA", "off")
+    assert not data10.active()
 
 
 def test_on_only_under_the_10_rules(env, tmp_path):
@@ -162,6 +200,8 @@ def _stub_overlay(tmp_path, monkeypatch, live: dict | None, build="999"):
         (root / "data" / f"game-{build}" / "live.json").write_text(
             json.dumps({"gems": {n: {"status": s} for n, s in live.items()}}), encoding="utf-8")
     monkeypatch.setenv("POE2_POB_DATA_DIR", str(over))
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path)  # the manager's approval of this overlay (ruling 11 Dec 12:13)
+    _approve(tmp_path, "o", data10.stamp_of(over))
     return over
 
 

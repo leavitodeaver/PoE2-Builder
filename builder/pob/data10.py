@@ -9,7 +9,11 @@ files from the overlay (everything else from src/Data as always) in engines star
   - POE2_POB_DATA=1.0 (forced on), or
   - POE2_POB_DATA unset and the overlay's checks passed (THE DEFAULT, the manager's ruling 11 Dec 00:22): its export ran
     clean (every script ok, 0 files missing: written by tools/pbexport/regen_pob_data.py) AND the readiness sweep was
-    run on it (recorded with `python -X utf8 -m builder.pob.data10 sweep <label> <report path>`);
+    run on it (recorded with `python -X utf8 -m builder.pob.data10 sweep <label> <report path>`), AND the manager
+    approved this very overlay (the manager's ruling 11 Dec 12:13, after it went live by itself 11:44-11:56):
+    data/pob-data-1_0/APPROVED, written only by the manager, holds "<label> <stamp>" (`python -X utf8 -m
+    builder.pob.data10 approval-line <label>` prints it; it doesn't write it), so no data run or sweep switches the
+    overlay on by itself, and a regenerated overlay (new stamp) needs a new approval;
   POE2_POB_DATA=off turns it off whatever the checks say (the fallback);
 - an overlay there: POE2_POB_DATA_DIR=<folder holding Data/ and manifest.json>, else the label named in
   data/pob-data-1_0/current.txt. No overlay (today, before release day): off, so nothing changes.
@@ -29,6 +33,7 @@ from pathlib import Path
 from builder import POB_DIR, ROOT
 
 OUT_DIR = ROOT / "data" / "pob-data-1_0"
+APPROVAL_FILE = "APPROVED"  # in OUT_DIR: "<label> <stamp>", written by the manager only (approved())
 VARIABLE = "POE2_POB_DATA"  # "1.0": forced on (1.0 rules); "off": off; unset: on once the overlay's checks passed
 DIR_VARIABLE = "POE2_POB_DATA_DIR"  # a folder holding Data/ and manifest.json; "off" = none
 STUBS_FILE = "stubs.tsv"  # the skills the overlay ADDS (stub_new_skills.lua): template, effect id, gem name, kind
@@ -77,7 +82,20 @@ def wanted() -> bool:
         return True
     if setting:  # "off" (or anything else): off
         return False
-    return checks_passed()
+    return checks_passed() and approved()
+
+
+def approved(folder: Path | None = None) -> bool:
+    """The manager's approval marker (OUT_DIR/APPROVED) names this overlay: its first line is "<label> <stamp>" with the
+    overlay folder's name and its current stamp_of(), so an approval doesn't carry over to a re-made overlay."""
+    folder = folder if folder is not None else overlay_dir()
+    if folder is None:
+        return False
+    try:
+        line = (OUT_DIR / APPROVAL_FILE).read_text(encoding="utf-8").strip().splitlines()[0].split()
+    except (OSError, IndexError):
+        return False
+    return line == [folder.name, stamp_of(folder)]
 
 
 def overlay_dir() -> Path | None:
@@ -103,8 +121,11 @@ def stamp() -> str:
     """A short stamp of the overlay in use: its manifest without "checks" (so recording the sweep doesn't move the
     dump folder or the recorded answers' tag; the data's own files and labels do). "" without one."""
     folder = overlay_dir()
-    if folder is None:
-        return ""
+    return stamp_of(folder) if folder is not None else ""
+
+
+def stamp_of(folder: Path) -> str:
+    """stamp() of the overlay in <folder>."""
     data = {k: v for k, v in manifest(folder).items() if k != "checks"}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
 
@@ -196,8 +217,9 @@ def stub_gems_not_live(folder: Path | None = None) -> dict[str, str]:
 
 
 def record_sweep(label: str, report: str) -> Path:
-    """Record that the readiness sweep was run on overlay <label> (its report's path): with a clean export, that
-    makes the overlay the default under the 1.0 rules."""
+    """Record that the readiness sweep was run on overlay <label> (its report's path). With a clean export that
+    passes the checks; the overlay becomes the default under the 1.0 rules only once the manager also approves it
+    (approved())."""
     import time
 
     folder = OUT_DIR / label
@@ -219,11 +241,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"sweep recorded on {folder}; checks passed: {checks_passed(folder)} "
               f"(export: {(manifest(folder).get('checks') or {}).get('export')})")
         return 0
+    if len(args) == 2 and args[0] == "approval-line":
+        folder = OUT_DIR / args[1]
+        if not manifest(folder):
+            raise SystemExit(f"no overlay manifest in {folder}")
+        print(f"{args[1]} {stamp_of(folder)}")
+        print(f"(the manager writes this line to {OUT_DIR / APPROVAL_FILE}; checks passed now: {checks_passed(folder)})")
+        return 0
     if args == ["status"] or not args:
         folder = overlay_dir()
-        print(f"overlay: {folder}; checks: {manifest(folder).get('checks')}; active now: {active()}")
+        print(f"overlay: {folder}; checks: {manifest(folder).get('checks')}; approved: {approved()}; "
+              f"active now: {active()}")
         return 0
-    print("usage: python -X utf8 -m builder.pob.data10 [status | sweep <label> <readiness report path>]")
+    print("usage: python -X utf8 -m builder.pob.data10 [status | sweep <label> <readiness report path> | "
+          "approval-line <label>]")
     return 2
 
 
