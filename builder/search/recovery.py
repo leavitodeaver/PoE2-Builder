@@ -5540,8 +5540,13 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
     if not rules10.on() or not main or not have:
         return [], []
     best = max(have, key=lambda g: MYSTICISM_10[g])
+    # (GAP4, 11 Dec) the 0.5 increased is cancelled only while PoB's data is 0.5's (models.pob_data_05): the 1.0 PoB data
+    # overlay's Mysticism I / II carry no support_spell_damage_spirit_cost_spell_damage_+%_on_full_energy_shield (checked:
+    # data/pob-data-1_0/game-27312575/Data/Skills/sup_int.lua, skill_mysticism_effect_+% / _lingers_x_ms instead), so the
+    # cancel would take off 30-40% increased that PoB never applied there (an UNDERCOUNT)
+    old05 = models.pob_data_05()
     mods = [models.line("1% increased Spell Damage while on Full Energy Shield", -MYSTICISM_INC_05[g], tag="Mysticism10")
-            for g in have]
+            for g in have if old05]
     mods.append(models.line("1% more Spell Damage while on Full Energy Shield", MYSTICISM_10[best], tag="Mysticism10"))
     mana_cost = max(_num(stats.get("ManaCost")), 0.0)
     if mana_cost > 0:
@@ -5549,9 +5554,10 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                  models.raw_mod("ESCostNoMult", "BASE", mana_cost, main, tag="Mysticism10", condition="FullEnergyShield")]
     return mods, [{"label": f"{best} (1.0)*", "value": f"{MYSTICISM_10[best]:g}% more Spell Damage and Mana costs "
                    f"({mana_cost:,.1f} a use) paid from Energy Shield, while on Full Energy Shield",
-                   "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
+                   "basis": ("1.0.0 lines 1289-1290; " + ("PoB's 0.5 reading (" + ", ".join(
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
-                             "replaced; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
+                             "replaced" if old05 else "PoB's 1.0 data has no 0.5 increased to replace")
+                             + "; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
                    "confidence": ("MEDIUM; an Energy Shield cost restarts Recharge's delay (RESEARCH101 "
                                   "R101-37, MEDIUM-HIGH) (RE-CHECK at 1.0)"),
                    "play": "Stay on full Energy Shield: each spell's cost comes off it"}]

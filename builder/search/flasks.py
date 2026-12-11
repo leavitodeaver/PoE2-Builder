@@ -1076,7 +1076,13 @@ BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blo
 # Charges gained" as the kill charges do (UNVERIFIED, MEDIUM-LOW). Charm / Life / Mana Bounty aren't in the 1.0 notes:
 # they stand (checked: 1.0.0.md 'Bounty' lines 739-740 Primal Bounty, 1191-1192 only). One Bounty-family support per
 # skill (R102-17), so a group with the reworked Bounty has no other Bounty more.
-BOUNTY_10_NAMES = {"Bounty", "Bounty I", "Bounty II"}
+# (GAP4, 11 Dec) Bounty II is NOT reworked: the 1.0 game files keep it with its 0.5 stats (checked: the 1.0 PoB data
+# overlay regenerated from build 27312575, data/pob-data-1_0/game-27312575/Data/Skills/sup_dex.lua 595-616: "Bounty II",
+# support_{mana_flask,life_flask,charm}_charges_gained_+%_final_from_killing_blow 100 each, beside the reworked "Bounty"'s
+# gain_X_flask_and_charm_charges_on_kill 5 / ..._after_4_seconds_after_on_kill 10). "Can no longer be obtained" stops new
+# drops; a socketed copy keeps its 100% more (read from PoB's stats, as under 0.5), not zeroed on an UNVERIFIED reading
+# (CLAUDE.md). And the flat charges are counted ONCE, by bounty_charges (bounty_kill_more's note). One name set for both.
+BOUNTY_10_NAMES = ("Bounty", "Bounty I")
 BOUNTY_10_FLAT = 5.0 + 10.0
 
 
@@ -1091,7 +1097,7 @@ def bounty_10(build) -> tuple[str | None, float]:
              if g.get("support") and g.get("enabled", True) and g.get("name") in BOUNTY_10_NAMES]
     if not names:
         return None, 0.0
-    return names[0], (0.0 if names[0] == "Bounty II" else BOUNTY_10_FLAT)
+    return names[0], BOUNTY_10_FLAT
 
 
 def bounty_kill_more(build, gain: Charges) -> Charges:
@@ -1101,9 +1107,13 @@ def bounty_kill_more(build, gain: Charges) -> Charges:
 
     from builder.search.conditions import main_entry
 
-    reworked, flat = bounty_10(build)
+    reworked, _ = bounty_10(build)
     if reworked is not None:
-        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0, bounty_flat=flat)
+        # (GAP4, 11 Dec, an OVERCOUNT x2 fixed) the flat 5 + 10 charges a kill are counted ONCE, by bounty_charges
+        # (MECHC103, Charges.bounty, raised as R101-38 rules), which runs in the same pass before this: setting
+        # bounty_flat here too (MECHD30) put them into kill_charges a second time in every pool. Here only the 0.5
+        # "more" is taken away; bounty_flat stays 0 (kept as a field for other callers).
+        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0, bounty_flat=0.0)
     rows = build.call("activeSkills", levelStats=[gain.main_skill], supportStats=list(BOUNTY_STATS.values()))["skills"]
     sup = main_entry(build, gain.main_skill, rows).get("supportStats") or {}
     more = {pool: max(float(sup.get(stat) or 0.0), 0.0) for pool, stat in BOUNTY_STATS.items()}
@@ -3029,8 +3039,9 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
 # R101-38, MEDIUM: the headline; the unraised reading a row). Kill-only ("from kills") modifiers: not applied to it
 # (R101-38: UNVERIFIED; the flasks' increases read here are the general ones). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
 # (a rate over the fight: a small overcount, named).
-BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
-BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
+# (GAP4, 11 Dec) the one place the flat charges are counted (MECHD30's bounty_kill_more no longer adds them again);
+# the names: BOUNTY_10_NAMES above (Bounty II keeps its 0.5 more: not reworked in the 1.0 files).
+BOUNTY_10_CHARGES = BOUNTY_10_FLAT  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
 
 
 def bounty_charges(build, gain: "Charges") -> "Charges":

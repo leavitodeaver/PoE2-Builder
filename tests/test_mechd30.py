@@ -146,7 +146,8 @@ def test_the_charm_path_reads_the_empowered_threshold_too(monkeypatch):
 
 def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     """(AUDIT66 A66-56; 1.0.0 lines 1191-1192) the reworked Bounty: no "more", 5 + 10 charges per add kill in each of the
-    Life Flask, Mana Flask and Charm pools; Bounty II nothing; under 0.5 the old more stands."""
+    Life Flask, Mana Flask and Charm pools, counted ONCE (GAP4: bounty_charges adds them, bounty_kill_more only takes the
+    more away); Bounty II not reworked (the 1.0 files keep its 100% more, GAP4); under 0.5 the old more stands."""
     from dataclasses import replace
 
     from builder.search import flasks
@@ -158,12 +159,16 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     base = replace(flasks.Charges.from_bridge({}), add_kills=0.2, kill_more_life=50.0, main_skill="Spark")
-    got = flasks.bounty_kill_more(fake("Bounty I"), base)
-    assert got.kill_more_life == 0.0 and got.bounty_flat == pytest.approx(15.0)
+    # (the pass's order: bounty_charges, then bounty_kill_more; flasks.py ~299)
+    got = flasks.bounty_kill_more(fake("Bounty I"), flasks.bounty_charges(fake("Bounty I"), base))
+    assert got.kill_more_life == 0.0 and got.bounty_flat == 0.0 and got.bounty == pytest.approx(0.2 * 15.0)
     plain = flasks.kill_charges(replace(base, kill_more_life=0.0))
-    assert flasks.kill_charges(got, "Life") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.kill_charges(got, "Charm") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.bounty_kill_more(fake("Bounty II"), base).bounty_flat == 0.0
+    assert flasks.kill_charges(got, "Life") == pytest.approx(plain)
+    # (GAP4: the flat 15 a kill once in each pool, not twice)
+    assert flasks.charges_per_second({"kind": "Flask"}, got, "Life") == pytest.approx(plain + 0.2 * 15.0)
+    assert flasks.charges_per_second({"kind": "Charm"}, got, None) == pytest.approx(plain + 0.2 * 15.0)
+    assert flasks.bounty_10(fake("Bounty II")) == (None, 0.0)  # (its 0.5 more stands: read from PoB's stats)
+    assert flasks.bounty_charges(fake("Bounty II"), base) is base
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)

@@ -432,6 +432,8 @@ def cast_time_10(skill: Skill) -> Skill:
     row = CAST_TIME_10.get(skill.name)
     if row is None or not rules10.on() or abs(skill.cast_time - row[0]) > 1e-9:
         return skill
+    if not pob_data_05():  # (GAP4: over the 1.0 PoB data overlay its times are 1.0's; the 0.5-time tell kept as well)
+        return skill
     old, added, new = row
     if added > 0 and skill.total_time_added < added - 1e-9 and skill.total_time_added > 1e-9:
         return skill  # (the data's +s isn't the 0.5 one: leave it)
@@ -21720,7 +21722,10 @@ TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Tote
 def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
     """(the factor on a totem skill's 0.5 placement Mana cost under the rules in force, how): TOTEM_PLACE_COST_1_0's under
     1.0, else (1, "")."""
-    if not rules10.on() or name not in TOTEM_PLACE_COST_1_0:
+    # (GAP4, 11 Dec) only while PoB's data is 0.5's (pob_data_05): the 1.0 PoB data overlay already charges 1.0's cost
+    # (checked: data/pob-data-1_0/game-27312575 act_str.lua Shockwave Totem level 1 Mana 4, vendor PoB 15; Ancestral
+    # Warrior Totem no cost, vendor 13-91), so x0.3 again would be an OVERCOUNT of the cut
+    if not rules10.on() or name not in TOTEM_PLACE_COST_1_0 or not pob_data_05():
         return 1.0, ""
     k, line = TOTEM_PLACE_COST_1_0[name]
     return k, (f"1.0.0 line {line}: {name} " + ("has no Mana cost to place" if k == 0 else
@@ -56822,7 +56827,10 @@ ALT_KEEP_10_SCALE = {"Hammer of the Gods": 20 / 50, "Walking Calamity": 20 / 50,
 def alt_keep_10(name: str | None, percent: float) -> float:
     """(A66-46, above) a skill's own alternate-quality keep chance `percent` (PoB's 0.5 levelStats value) as the rules
     in force read it: x ALT_KEEP_10_SCALE[name] under 1.0, unchanged under 0.5 or for a skill not in the list."""
-    if not rules10.on():
+    # (GAP4, 11 Dec) only while PoB's data is 0.5's (pob_data_05): the 1.0 PoB data overlay already holds 1.0's rates
+    # (checked: data/pob-data-1_0/game-27312575 altQualityStats: Hammer of the Gods chance_to_not_consume_glory_% 1 a
+    # point, vendor 2.5; Ice Nova chance_to_not_consume_infusion_% 1, vendor 2), so scaling again would cut them twice
+    if not rules10.on() or not pob_data_05():
         return percent
     return percent * ALT_KEEP_10_SCALE.get(name or "", 1.0)
 

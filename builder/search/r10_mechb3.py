@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from builder import rules10
-from builder.search.models import Skill, number, raw_mod
+from builder.search.models import Skill, number, pob_data_05, raw_mod
 
 # Phasing (1.0.0 line 1311; PATCH1 row 1311, an OVERCOUNT): "Projectile Acceleration II: Has been renamed to Phasing. It
 # no longer grants Supported Skills have 40% more Projectile Speed, or Projectiles from Supported Skills have 40% chance
@@ -105,7 +105,9 @@ BURST_NOVA_ENTRY = "model-r10-mechbc1-burst-nova-cooldown"
 def burst_nova_model(main: Skill | None, group_gems: list[dict]) -> tuple[list[dict], list[dict]]:
     """(R10, 1.0.0 line 1291) Burst Nova's 4 s cooldown on a main skill PoB 0.5 data gives Nova Projectiles II's 8 s:
     CooldownRecovery MORE 100 on it (see above); nothing under 0.5 rules or once the data is 1.0's."""
-    if not rules10.on() or main is None:
+    # (GAP4, 11 Dec) the 1.0 PoB data overlay's Burst Nova carries cooldown 4 (checked: data/pob-data-1_0/game-27312575
+    # sup_dex.lua "Burst Nova" levels [1] cooldown = 4): off there by pob_data_05() as well as by the 0.5 name
+    if not rules10.on() or main is None or not pob_data_05():
         return [], []
     if not any(g.get("name") == BURST_NOVA_OLD and g.get("enabled", True) for g in group_gems):
         return [], []
@@ -202,8 +204,10 @@ GRANTED_10 = {
 
 def granted_skills_10(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
     """(R10) PoB mods and a note for each unique-granted skill of GRANTED_10 the build uses (see above); none under
-    POE2_RULES=0.5."""
-    if not rules10.on():
+    POE2_RULES=0.5, or over the 1.0 PoB data overlay (GAP4, 11 Dec: it already holds them, e.g. Starfall's Small Star
+    critChance 11, vendor PoB 8: data/pob-data-1_0/game-27312575 other.lua TheStarsAnswerCometPlayer; adding +3 again
+    would be an OVERCOUNT)."""
+    if not rules10.on() or not pob_data_05():
         return [], []
     mods: list[dict] = []
     notes: list[dict] = []

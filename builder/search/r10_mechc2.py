@@ -178,9 +178,11 @@ def rage_per_second(name: str, table: dict[str, float]) -> float:
 
 def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): 1.0's ~6% more damage on Rampage as the main skill (none under 0.5 or for another main)."""
-    if not rules10.on() or main != RAMPAGE:
-        return [], []
     from builder.search import models
+    # (GAP4, 11 Dec) only while PoB's data is 0.5's (models.pob_data_05): the 1.0 PoB data overlay holds 1.0's damage
+    # (checked: data/pob-data-1_0/game-27312575 act_str.lua Rampage level 20 baseMultiplier 3.27, vendor PoB 3.06: x1.069)
+    if not rules10.on() or main != RAMPAGE or not models.pob_data_05():
+        return [], []
     return [models.raw_mod("Damage", "MORE", RAMPAGE_MORE_10, skill=RAMPAGE, tag="R10Rampage")], [{
         "label": "Rampage: 1.0's damage*", "value": f"{RAMPAGE_MORE_10:g}% more Damage",
         "basis": ("1.0.0 line 998: 'approximately 6% more damage at all levels' over 0.5's gem data (and 4 Rage a second, "
@@ -491,9 +493,12 @@ def usage_rules_10(rules: dict):
 def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Combo Finisher I / II on the main skill's group, under 1.0, while PoB's data still holds 0.5's
     count (so 0.5's More): a Damage MORE on the main skill of (1 + new) / (1 + old) - 1, one each."""
-    if not rules10.on() or not main:
-        return [], []
     from builder.search import models
+    # (GAP4, 11 Dec) off over the 1.0 PoB data overlay (models.pob_data_05), not only by the Combo-count tell: the
+    # overlay's gems carry 1.0's More (checked: data/pob-data-1_0/game-27312575 sup_dex.lua 1393-1394 / 1425-1426:
+    # 6 Combo + 40%, 8 Combo + 50%), and the tell reads the bridge's usageRules, which may lag the overlay
+    if not rules10.on() or not main or not models.pob_data_05():
+        return [], []
     mods, notes = [], []
     for name in gems:
         if name not in COMBO_MORE_10:

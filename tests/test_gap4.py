@@ -1,0 +1,98 @@
+"""GAP4 (11 Dec 2026): every 0.5 -> 1.0 correction over PoB's data follows the 1.0 PoB data overlay through ONE helper,
+models.pob_data_05() (GAP3's): applied once while PoB's data is 0.5's, not at all over the overlay (which already holds
+1.0's numbers), so no correction applies twice. Plus the reworked Bounty's flat charges, counted once."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import models
+from builder.search.models import Skill
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    return monkeypatch
+
+
+def both(monkeypatch, call):
+    """(call() with PoB's 0.5 data, call() over the 1.0 overlay)."""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    old = call()
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    return old, call()
+
+
+def test_burst_nova_once(rules10):
+    from builder.search import r10_mechb3
+
+    spark = Skill(name="Spark", spell=True)
+    old, new = both(rules10, lambda: r10_mechb3.burst_nova_model(spark, [{"name": "Nova Projectiles II"}]))
+    assert len(old[0]) == 1 and old[0][0]["value"] == pytest.approx(100.0)
+    assert new == ([], [])
+
+
+def test_granted_skills_once(rules10):
+    from builder.search import r10_mechb3
+
+    skills = [Skill("Coiling Bolts", 1, spell=True), Skill("Starfall", 2, spell=True)]
+    old, new = both(rules10, lambda: r10_mechb3.granted_skills_10(skills))
+    assert len(old[0]) == 1 + 6
+    assert new == ([], [])
+
+
+def test_cast_time_once(rules10):
+    rules10.setattr(models, "POB_DATA_05", True)
+    assert models.cast_time_10(Skill("Snap", 1, spell=True, cast_time=0.5)).cast_time == pytest.approx(0.75)
+    rules10.setattr(models, "POB_DATA_05", False)
+    # (over the overlay a 0.5-looking time isn't PoB's 0.5 data: left as read)
+    assert models.cast_time_10(Skill("Snap", 1, spell=True, cast_time=0.5)).cast_time == pytest.approx(0.5)
+
+
+def test_totem_place_cost_once(rules10):
+    old, new = both(rules10, lambda: models.totem_place_cost_1_0("Shockwave Totem")[0])
+    assert old == pytest.approx(0.3) and new == 1.0
+
+
+def test_alt_keep_once(rules10):
+    old, new = both(rules10, lambda: models.alt_keep_10("Hammer of the Gods", 20.0))
+    assert old == pytest.approx(8.0) and new == pytest.approx(20.0)
+
+
+def test_rampage_once(rules10):
+    from builder.search import r10_mechc2
+
+    old, new = both(rules10, lambda: r10_mechc2.rampage_mods("Rampage"))
+    assert old[0][0]["value"] == pytest.approx(6.0)
+    assert new == ([], [])
+
+
+def test_combo_finisher_once(rules10):
+    from builder.search import r10_mechc2
+
+    rules = {"Combo Finisher I": {"stats": {"support_combo_finisher_required_number_of_combo_stacks": 3}}}
+    old, new = both(rules10, lambda: r10_mechc2.combo_finisher_mods("Spark", ["Combo Finisher I"], rules))
+    assert old[0][0]["value"] == pytest.approx((1.4 / 1.25 - 1) * 100)
+    assert new == ([], [])
+
+
+def test_mysticism_cancels_the_05_increased_only_over_05_data(rules10):
+    from builder.search import recovery
+
+    def call():
+        return recovery.mysticism_10({"ManaCost": 0.0}, "Spark", ["Mysticism I"])
+
+    old, new = both(rules10, call)
+    assert [m["scale"] for m in old[0]] == [-30.0, recovery.MYSTICISM_10["Mysticism I"]]
+    assert [m["scale"] for m in new[0]] == [recovery.MYSTICISM_10["Mysticism I"]]
+    assert "no 0.5 increased" in new[1][0]["basis"]
+
+
+def test_the_05_rules_never_apply_them(monkeypatch):
+    from builder.search import r10_mechc2
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    assert r10_mechc2.rampage_mods("Rampage") == ([], [])
+    assert models.totem_place_cost_1_0("Shockwave Totem")[0] == 1.0
+    assert models.alt_keep_10("Hammer of the Gods", 50.0) == 50.0
