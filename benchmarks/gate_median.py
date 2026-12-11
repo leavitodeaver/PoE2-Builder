@@ -68,6 +68,9 @@ def load(paths: list[str]) -> dict[str, list[dict]]:
     for path in paths:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         for row in data["rows"]:
+            if row.get("void"):  # (SEARCHB26: a short pool's run is no reading: left out, and said)
+                print(f"[VOID] {row['name']} in {Path(path).name}: {row['void']}: left out")
+                continue
             floors = floors_kind(row)
             feasible = bool(row["feasible_fair_floors"] if floors == "refloored" else row["feasible"])
             runs.setdefault(row["name"], []).append({

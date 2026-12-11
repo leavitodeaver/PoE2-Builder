@@ -47,7 +47,7 @@ from builder.search.assumptions import Assumptions
 from builder.search.context import Context, make_payload
 from builder.search.state import Build
 from builder.search.objective import Objective
-from builder.search.run import optimize
+from builder.search.run import optimize, short_pool
 
 REFERENCE_DIR = ROOT / "benchmarks" / "reference"
 RESULT_DIR = ROOT / "benchmarks" / "results"
@@ -677,6 +677,11 @@ def main() -> None:
                     print("run note:", note, flush=True)
         failing = [c["label"] for c in result.get("checks", []) if c["ok"] is False]
         judged = verdict(dps, bool(result.get("feasible")), reference_dps, fair["dps"], args.author_toggles)
+        # (SEARCHB26; the manager 10 Dec 20:07) a pool short of the engines asked did less work than the arm it's compared
+        # with (17053 / 17055: 1 of 3 beside another gate run): no verdict, the row says VOID and why
+        void = short_pool(result)
+        if void:
+            judged["passed"] = None
         passed = judged["passed"]
         rare_check = legality.check_gear(result.get("gear"))
         rows.append({"name": name, "skeleton": result.get("label"), "dps": dps, **judged,
@@ -685,6 +690,7 @@ def main() -> None:
                      "reasons": result.get("reasons"), "request": request.model_dump(mode="json"), "code": result.get("code"),
                      "play_guide": result.get("play_guide"), "evaluations": result.get("evaluations"),
                      "wall_seconds": result.get("wall_seconds"), "workers": result.get("workers"),
+                     "workers_asked": result.get("workers_asked"), "void": void,
                      "checks": result.get("checks"), "reapply_drift": result.get("reapply_drift"),
                      "open_sockets": result.get("open_sockets"), "final_regrow": result.get("final_regrow"),  # (each floor's row: the sustain and recovery rows' delivered values)
                      "illegal_rares": rare_check["illegal_rares"], "rare_findings": rare_check["findings"]})
@@ -699,7 +705,7 @@ def main() -> None:
             rows[-1].update({"reference_dps_legal": legal["dps"], "ratio_legal": dps / legal["dps"] if legal["dps"] else None,
                              "reference_legal_broken": legal["broken"], "reference_legal_changes": legal["changes"],
                              "reference_legal_short": legal["short"]})
-        print(f"[{'PASS' if passed else 'FAIL'}] {name} {result.get('label')}: {dps:,.0f} vs the reference scored the "
+        print(f"[{'VOID: ' + void if void else 'PASS' if passed else 'FAIL'}] {name} {result.get('label')}: {dps:,.0f} vs the reference scored the "
               f"search's way {fair['dps']:,.0f} (x{dps / fair['dps'] if fair['dps'] else 0:.2f}) and with its author's "
               f"toggles {reference_dps:,.0f} (x{dps / reference_dps:.2f}); verdict on the "
               + ("toggled" if args.author_toggles else "fair") + " one; "
@@ -725,7 +731,9 @@ def main() -> None:
     out.write_text(json.dumps({"seconds": args.seconds, "cpu_clock": args.cpu, "work_clock": args.work, "seed_base": args.seed_base,
                                "hash_seed": os.environ.get("PYTHONHASHSEED"), "commit": commit(), "boss": BOSS, "verdict": "toggled" if args.author_toggles else "fair",
                                "priced_on": prices.league, "price_warnings": prices.warnings, "rows": rows}, indent=1), encoding="utf-8")
-    print(f"gate 4: {sum(r['passed'] for r in rows)}/{len(rows)} pass; illegal rares: "
+    voids = sum(bool(r["void"]) for r in rows)
+    print(f"gate 4: {sum(bool(r['passed']) for r in rows)}/{len(rows)} pass"
+          + (f"; VOID {voids} (short pool: no verdict; run again on a full pool)" if voids else "") + "; illegal rares: "
           f"{sum(r['illegal_rares'] for r in rows)}; wrote {out.relative_to(ROOT)}")
 
 
