@@ -1163,7 +1163,8 @@ def annotate_blind_spots(lines: list[dict]) -> list[dict]:
 
     annotated = []
     for line in lines:
-        translated = translate(line["line"])
+        # (TREADM1, AUDIT77 A67-129: a passive line skips items_only entries, as the bridge does: Entry.on_tree)
+        translated = translate(line["line"], tree=str(line.get("source") or "").startswith("passive:"))
         if entry := model_entry(line["line"]):
             # builder/search/models.py: its effect is in the result's assumptions
             model = model_name(entry.raw["model"])
