@@ -305,13 +305,22 @@ def listing(names: list[str] | set[str]) -> str:
 # Passive names -----------------------------------------------------------------------------------
 
 
+def requirable(node: dict) -> bool:
+    """A node a request may require or ban by name: a notable or keystone, or (GGG2) an option of a choose-one node
+    (isMultipleChoiceOption: PoB types them Normal; 1.0's Redblade, Bannerlord of the Karui, ...; 0.5's Bleeding
+    Concoction, Choice of Power, ...). The search's ascendancy round allocates options and keeps the required ones
+    (builder/search/tree.py _ascendancy_round: options per multiple-choice node, `required` by name), and the page
+    offers 1.0's options as pickable nodes (TREE10UI)."""
+    return node["type"] in ("Keystone", "Notable") or bool(node.get("isMultipleChoiceOption"))
+
+
 def passive_names(data: GameData) -> list[str]:
     """Every notable and keystone name a request may require or ban: the tree's, plus the versions
     of a few nodes near the class starts that some classes get instead (Vile Wounds is Eagle Eye
     for a Huntress)."""
-    names = {n["name"] for n in data.tree["nodes"] if n["type"] in ("Keystone", "Notable") and n["name"]}
+    names = {n["name"] for n in data.tree["nodes"] if requirable(n) and n["name"]}
     for node in data.tree["nodes"]:
-        if node["type"] in ("Keystone", "Notable"):
+        if requirable(node):
             names |= {v["name"] for v in (node.get("variants") or {}).values() if v.get("name")}
     return sorted(names)
 
@@ -330,7 +339,7 @@ def passive_rules(data: GameData) -> dict[str, dict]:
     groups = ascendancy_groups(data)
     found: dict[str, dict] = {}
     for node in data.tree["nodes"]:
-        if node["type"] not in ("Keystone", "Notable") or not node["name"]:
+        if not requirable(node) or not node["name"]:
             continue
         variants = node.get("variants") or {}
         # (MECH141, JEWEL17's find) a variant keyed by an ASCENDANCY (Abyssal Lich's options on Lich's nodes; the tree
