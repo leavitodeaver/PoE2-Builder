@@ -43233,7 +43233,12 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
                   + (f" and up to +{rad_max / 10:g} m burst at 0.1 m per {rad_per:,.0f} (whole steps)" if ground else
                      " (its radius: the Pustule sits on the boss, no effect on a lone boss)")
                   + f"; over what pustule_cap counts: x{head:.3f}. " + rows_text
-                  + (". A Toxic Growth PoB calculates at its Pustules set isn't scaled here" if ground else "")),
+                  + (". A Toxic Growth PoB calculates at its Pustules set isn't scaled here" if ground else "")
+                  + ("" if unit == PUSTULE_EXPIRE_SCALE else
+                     ". 1.0: the bonus read as growing linearly to its full amount at the stat's damage taken (MEDIUM, "
+                     "the manager's 14:42 ruling; the text says only 'up to'). What changes it: a bonus that comes in "
+                     "steps or on a curve would make Pustules that burst before the full amount worth less (steps) or "
+                     "more (an early-rising curve)")),
         "play": (f"Overgrow its Pustules (Thunderstorm over the boss, Boundless Growth, Idol of Yeena): without it "
                  f"x{expected(share=0.0):.3f}, with every Pustule Overgrown x{expected(share=1.0):.3f}"),
         "confidence": "LOW-MEDIUM (game files give the stats by level; the expiry stat's units and whole radius steps "
@@ -47357,7 +47362,7 @@ LOST_1_0["Shockburst Shards"] = LOST_1_0["Galvanic Shards"]
 # Ignites are absent). One Ignite applies at a time, the strongest (KeywordPopups Debuff: "only the copy with the
 # strongest effect applies"), so the expected magnitude takes the strongest source while it is up, else the next.
 # PoB's IgniteDPS is after the boss's Fire Resistance; the explosion's Fire damage taken as mitigated the same once (the
-# reading, MEDIUM: "unscalable" read as no damage modifiers, resistance still applying, UNVERIFIED). One explosion a use
+# reading, the manager's 14:42 ruling: "unscalable" = not scaled by modifiers, still mitigated, UNVERIFIED). One explosion a use
 # (the lower reading: extra projectiles each hitting would make more, not counted). No Ignite source: 0, said.
 EXPLOSIVE_SHOT = "Explosive Shot"
 EXPLOSIVE_SHOT_IGNITE_SHARE_1_0 = 0.5  # (explosive_shot_secondary_explosion_ignite_damage_per_second_% 50)
@@ -47383,7 +47388,8 @@ def explosive_shot_explosion_1_0(hits: float, sources: list[tuple[str, float, fl
         basis = (f"1.0: each hit on an Ignited enemy sets off a secondary explosion of 50% of the Ignite's magnitude "
                  f"(the 1.0 export, explosive_shot.csd; 1.0.0 line 915): {hits:.2f} hits/s x 50% x the boss's "
                  f"expected Ignite {expected:,.0f}/s (the strongest up applies: {'; '.join(parts)}). PoB's IgniteDPS "
-                 "is after the boss's Fire Resistance, the explosion read as mitigated once (MEDIUM); one explosion "
+                 "is after the boss's Fire Resistance, the explosion mitigated once by it (unscalable = not scaled by "
+                 "modifiers, still mitigated: the manager's 14:42 ruling, UNVERIFIED); one explosion "
                  "a use (extra projectiles not counted)")
     row = {"label": "Explosive Shot: 1.0 explosion on an Ignited boss*", "value": round(added, 1),
            "confidence": "MEDIUM", "basis": basis,
