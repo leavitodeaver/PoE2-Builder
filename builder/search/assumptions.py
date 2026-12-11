@@ -9909,6 +9909,23 @@ class Assumptions:
             # (MECHC52, the manager 18:15: MIXED: its "hit_cut" key, 1 + the share of casts copied, a RAISE multiplied
             # into the other cuts; the readers clamp the product at 1, so alone it keeps PoB's rate, the lower reading)
             hit_cut(build, app_mods, main.name if main else None)
+        from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
+
+        if tread_a.price_of_power_more(texts) > 0:
+            pop_types = set(skill_types_of(build.ctx, name))
+            pop_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
+            pop_gains, pop_found = 0.0, []
+            for t in texts:
+                if not tread_a.PRICE_OF_POWER.match(t.strip()) and not models.APPARITION_LINE.match(t.strip()) and (
+                        r := conditions_mod._charge_rate(t, "Power", pop_stats)) is not None:
+                    pop_gains += r[0]
+                    pop_found.append(f"{t[:50]} ({r[0]:.2g}/s)")
+            if main is not None and main.name in self.inhibited():  # (as the Apparition's: Inhibitor blocks it)
+                pop_gains, pop_found = 0.0, ["Inhibitor supports the main Spell: it can't consume a Power Charge"]
+            pop_mods, pop_notes = tread_a.price_of_power_model(
+                texts, main, pop_types, pop_stats, pop_gains, "; ".join(pop_found[:3]), forbidden,
+                steward=any(models.APPARITION_LINE.match(t.strip()) for t in texts))
+            hand_mods, hand_notes = hand_mods + pop_mods, hand_notes + pop_notes
         # (MECHB89) a main Grim Pillars scored on its Explosion: grim_pillars_model takes the early share itself
         own_early = {models.GRIM_PILLARS} if (main is not None and main.name == models.GRIM_PILLARS
                                              and main.stat_set == "Explosion"
