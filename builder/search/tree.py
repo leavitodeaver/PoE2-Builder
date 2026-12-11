@@ -46,6 +46,11 @@ ASCENDANCY_CASES = 1500  # most allocations scored exactly in one round
 STRENGTH, DEXTERITY, INTELLIGENCE = 1, 2, 3
 GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+)$")
 TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an assumption uses
+# (GGG3, BUILDTEST7 F7) when the round's best allocation loses on the real calculation, the next best few (by the what-if,
+# each with a set of notables the lost ones don't all hold) are tried for real before giving up
+FALLBACKS = 3
+# (GGG3) an ascendancy node granting main-tree passive points (1.0: "Grants 1 Passive Skill Point", 5 nodes on the 1_0 tree)
+GRANTS_POINTS = re.compile(r"^Grants (\d+) Passive Skill Points?$")
 # Traveller's Wisdom: "Attribute Passive Skills can instead grant 5% increased Damage / Armour,
 # Evasion and Energy Shield / Cost Efficiency" (bridge attribute options 4-6). It is worth nothing
 # until the attribute nodes choose, so the ascendancy round tries it for real.
@@ -883,7 +888,13 @@ class Tree:
                 scored[k] = (build.score, scored[k][1])
                 build.restore(snap)
             scored = [(-math.inf, x) if k in set(fresh) - set(trial) else (s, x) for k, (s, x) in enumerate(scored)]
-        best_score, best_ids = max(zip((s for s, _ in scored), allocations), key=lambda x: x[0])
+        # (GGG3, bt5) a node granting a main-tree point is worth what one more main-tree point adds (point_value); a what-if
+        # can't see it (the point isn't spent until the tree grows), so it scored 0 and a full allocation never beat the held
+        # 7-point one; and on a tie the allocation spending more points wins ("every ascendancy node used")
+        extra = self.granted_points_bonus(current, nodes)
+        scored = [(s + extra(ids), x) for (s, x), ids in zip(scored, allocations)]
+        spent = lambda ids: sum(1 for i in ids if not nodes[i].get("isMultipleChoiceOption"))
+        best_score, best_ids = max(zip((s for s, _ in scored), allocations), key=lambda x: (x[0], spent(x[1])))
         # Nodes granting a skill an assumption depends on (e.g. a Remnant source) only show their
         # worth once the assumption updates: try the best few such allocations for real
         if self.resolve is not None and self.relevant_skill is not None:
@@ -896,8 +907,8 @@ class Tree:
                     snap = build.snapshot() if self.anchored or self.snapshot_reverts() else None
                     self.swap(current, ids)
                     self.resolve()
-                    if build.score > best_score:
-                        best_score, best_ids = build.score, ids
+                    if build.score + extra(ids) > best_score:
+                        best_score, best_ids = build.score + extra(ids), ids
                     if snap is not None:
                         build.restore(snap)  # (a re-add would leave the passives under a Path node behind)
                         continue
@@ -937,26 +948,66 @@ class Tree:
                               holding), key=lambda x: x[0])[1]
                 if self.unlock_trial(ids, best_ids, current, deadline):
                     return True
-        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required):
+        # (GGG3, bt5) points left unspent with an allocation spending more that scores no worse: take it
+        spends_more = spent(best_ids) > spent(current) and best_score >= build.score - EPSILON
+        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required
+                                           and not spends_more):
             return False
         before = build.score
-        restricts = self.enforce is not None and bool(set(restricting) & set(best_ids))
-        snap = build.snapshot() if restricts or self.anchored or self.snapshot_reverts() else None
-        self.swap(current, best_ids)
-        if restricts:
-            self.enforce()
-        if self.resolve is not None:
-            self.resolve()
-        self.round += 1
-        if not missing_required and build.worse(before) and snap is not None:
-            build.restore(snap)  # (the gear the restriction took off comes back too)
-            return False
-        if not missing_required and build.worse(before):
-            build.allocate(remove=best_ids, add=previous)
+        tries = [best_ids]
+        if not missing_required:  # (GGG3, BUILDTEST7 F7: the next best when the best loses for real)
+            ranked = sorted(zip((s for s, _ in scored), allocations), key=lambda x: -x[0])
+            tries += [ids for s, ids in ranked if s > before + EPSILON and sorted(ids) != current][:FALLBACKS * 4]
+        lost_notables: list[set[int]] = []
+        tried = 0
+        for ids in tries:
+            notables = {i for i in ids if nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
+            if lost_notables and (tried > FALLBACKS or any(lost <= notables for lost in lost_notables)):
+                continue  # (holds every notable of an allocation that already lost: skip)
+            tried += 1
+            bonus = extra(ids)
+            restricts = self.enforce is not None and bool(set(restricting) & set(ids))
+            snap = build.snapshot() if restricts or self.anchored or self.snapshot_reverts() else None
+            self.swap(current, ids)
+            if restricts:
+                self.enforce()
             if self.resolve is not None:
                 self.resolve()
-            return False
-        return build.score > before + EPSILON or missing_required
+            self.round += 1
+            if missing_required:
+                return True
+            if ids is best_ids and spends_more and best_score <= before + EPSILON:
+                lost = build.score + bonus < before - EPSILON  # (a spend-only change: no gain was promised)
+            else:
+                lost = build.worse(before - bonus)
+            if not lost:
+                return build.score + bonus > before + EPSILON or spent(ids) > spent(current)
+            if snap is not None:
+                build.restore(snap)  # (the gear the restriction took off comes back too)
+            else:
+                build.allocate(remove=ids, add=previous)
+                if self.resolve is not None:
+                    self.resolve()
+            lost_notables.append(notables)
+        return False
+
+    def granted_points_bonus(self, current: list[int], nodes: dict) -> Callable[[list[int]], float]:
+        """(GGG3, bt5) ids -> the score the main-tree points its nodes grant add beyond `current`'s (GRANTS_POINTS), each
+        worth point_value(). 0 for every allocation when no ascendancy node grants points."""
+        grants = {i: int(m.group(1)) for i, n in nodes.items() if n.get("ascendancy")
+                  for line in (n.get("stats") or []) if (m := GRANTS_POINTS.match(line))}
+        if not grants:
+            return lambda ids: 0.0
+        value = self.point_value()
+        held = sum(grants.get(i, 0) for i in current)
+        return lambda ids: value * (sum(grants.get(i, 0) for i in ids) - held)
+
+    def point_value(self) -> float:
+        """(GGG3) What one more main-tree point adds to the score: the best gain per point among the tree's candidates as
+        last evaluated (the grow step's what-ifs; possibly a round old, an estimate), at least 0; 0 with none evaluated.
+        It is the build's own next point, not a flat number."""
+        values = [c.value for c in getattr(self, "candidates", {}).values() if c.stamp >= 0 and math.isfinite(c.value)]
+        return max(0.0, max(values, default=0.0))
 
     def path_anchored(self, facts: dict, adjacency: dict[int, list[int]]) -> dict[int, set[int]]:
         """(SEARCHB8; PREVIEW3's lead, 23 Nov) {allocated ascendancy node: the allocated main-tree passives reachable only

@@ -1,0 +1,110 @@
+"""(GGG3) The ascendancy round on the points it leaves unspent and on a best allocation that loses for real:
+- bt5 (Master at Arms, tree 1_0): the build held 7 of 8 points; every full allocation was the held 7 plus a node the
+  what-if scores 0 ("Grants 1 Passive Skill Point": the point isn't spent until the tree grows), so none beat the build
+  and the round kept 7. Now a tie goes to the allocation spending more, and a point-granting node is worth what one more
+  main-tree point adds (Tree.point_value: the grow step's best gain per point).
+- BUILDTEST7 F7 (bt10 Chronomancer): the best what-if lost for real and nothing else was tried (8 points unspent); now
+  the next best few are tried. Pure: a stand-in build (tests/test_search66_ascend_snapshot.py's)."""
+from types import SimpleNamespace
+
+from builder.search.tree import Candidate, Tree
+
+POINT = "Grants 1 Passive Skill Point"
+
+
+class _Build:
+    def __init__(self, alloc, value, whatif):
+        self.alloc, self.value_of, self.whatif = set(alloc), value, whatif
+        self.score = self.value()
+        self.locked_slots: set[str] = set()
+
+    def value(self):
+        return sum(self.value_of.get(i, 0.0) for i in self.alloc)
+
+    def resolve(self):
+        self.score = self.value()
+
+    def call(self, method, **_):
+        if method == "conqueredNodes":
+            return {"nodes": []}
+        return {"ascendClassName": "Master at Arms", "className": "Duelist",
+                "passives": [{"id": i} for i in sorted(self.alloc | {1})]}
+
+    def node_deltas(self, cases):
+        return [(sum(self.whatif.get(i, 0.0) for i in (self.alloc - set(c["remove"])) | set(c["add"])), {})
+                for c in cases]
+
+    def allocate(self, remove=(), add=()):
+        self.alloc -= set(remove)
+        self.alloc |= {i for i in add if i != 1}
+        self.score = self.value()
+
+    def snapshot(self):
+        return (set(self.alloc), self.score)
+
+    def restore(self, snap):
+        self.alloc, self.score = set(snap[0]), snap[1]
+
+    def worse(self, before):
+        return self.score < before - 1e-9
+
+
+def _tree(build, asc, kinds, allocations, stats=None):
+    tree = Tree.__new__(Tree)
+    nodes = {i: {"linked": asc.get(i, []), "stats": (stats or {}).get(i, []), "ascendancy": "Master at Arms",
+                 "type": kinds.get(i, "Normal")} for i in asc}
+    nodes[1]["type"] = "AscendClassStart"
+    nodes[100] = {"linked": [], "stats": []}
+    tree.build, tree.round, tree.candidates = build, 0, {}
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, asc), forbidden_nodes=lambda *a: set(),
+                               data=SimpleNamespace(tree={"classes": [{"name": "Duelist", "startNode": 100}]}))
+    tree.required_names, tree.relevant_skill, tree.fill_granted, tree.enforce = set(), None, None, None
+    tree.class_name, tree.ascendancy = None, None
+    tree.resolve = build.resolve
+    tree.narrowed_allocations = lambda *args: [list(a) for a in allocations]
+    return tree
+
+
+ASC = {1: [5, 7], 5: [1], 7: [1]}
+
+
+def test_a_tie_spends_the_unspent_point():
+    build = _Build({5}, {5: 4.0}, {5: 4.0})
+    tree = _tree(build, ASC, {5: "Notable"}, [[5, 7]], {7: [POINT]})
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {5, 7}
+
+
+def test_a_point_granting_node_is_worth_the_next_main_tree_point():
+    """A held 4-point notable 6 vs a node 7 granting a main-tree point the grow step values at 5 a point."""
+    asc = {1: [6, 7], 6: [1], 7: [1]}
+    build = _Build({6}, {6: 4.0}, {6: 4.0})
+    tree = _tree(build, asc, {6: "Notable"}, [[6], [7]], {7: [POINT]})
+    tree.candidates = {200: Candidate(200, (200,), value=5.0, gain=5.0, stamp=0)}
+    assert tree.point_value() == 5.0
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {7}
+    # (no evaluated candidates: the point is worth 0 and the notable stays)
+    build = _Build({6}, {6: 4.0}, {6: 4.0})
+    tree = _tree(build, asc, {6: "Notable"}, [[6], [7]], {7: [POINT]})
+    assert tree.point_value() == 0.0
+    assert not tree.ascendancy_round(None)
+    assert build.alloc == {6}
+
+
+def test_f7_the_next_best_is_tried_when_the_best_loses_for_real():
+    asc = {1: [5, 6, 8], 5: [1], 6: [1], 8: [1]}
+    kinds = {5: "Notable", 6: "Notable", 8: "Notable"}
+    build = _Build({5}, {5: 4.0, 6: 0.0, 8: 6.0}, {5: 4.0, 6: 9.0, 8: 7.0})  # (6's what-if overcounts: it loses)
+    tree = _tree(build, asc, kinds, [[6], [8], [5]])
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {8}
+
+
+def test_f7_gives_the_build_back_when_every_try_loses():
+    asc = {1: [5, 6, 8], 5: [1], 6: [1], 8: [1]}
+    kinds = {5: "Notable", 6: "Notable", 8: "Notable"}
+    build = _Build({5}, {5: 4.0, 6: 0.0, 8: 1.0}, {5: 4.0, 6: 9.0, 8: 7.0})
+    tree = _tree(build, asc, kinds, [[6], [8], [5]])
+    assert not tree.ascendancy_round(None)
+    assert build.alloc == {5} and build.score == 4.0
