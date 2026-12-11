@@ -41,19 +41,25 @@ NODES: dict[str, tuple[tuple[str, ...], list[tuple[str, bool]]]] = {
     "Bannerlord": (("Banner Duration",), []),  # (its line is the chosen Standard: STANDARDS)
     "Glory Generation": ((), [("Skills which require Glory generate 1 Glory every 2 seconds", False)]),
     "Glorious Entrance": (("Glory Generation",), [("Grants Skill: Liberator's Chariot", False)]),
-    # (poe2db prints "Skill which require ..." on the second: taken as the first's text, a typo, so GLORY_FLAT reads it)
-    "Glory Generation (second)": (("Glorious Entrance", "Bannerlord"),
+    # (R10 NEWD4: the links and smalls as in GGG's 1.0.0 preview tree export 73854d1, scratch/ggg1/asc/Duelist2.cards.txt;
+    # 1.0 PREVIEW: subject to change. Glorious Entrance 7040 -> Glory Generation 62406 -> Lead the Crusade 52121, and
+    # Bannerlord 36189 -> Banner Area 30474 -> Lead the Crusade: poe2db's layout had Bannerlord reach the second Glory
+    # Generation. Honourbound 39210 -> Armour and Evasion 60122 -> Oathsworn 14460: there is NO "Empowered Attack Damage"
+    # small (poe2db's; checked: every Duelist2 node and override in the file), so its 20% increased Empowered Attack
+    # Damage is gone (an OVERCOUNT fixed).)
+    "Glory Generation (second)": (("Glorious Entrance",),
                                   [("Skills which require Glory generate 1 Glory every 2 seconds", False)]),
-    "Lead the Crusade": (("Glory Generation (second)",),
+    "Banner Area": (("Bannerlord",), [("Banner Skills have 15% increased Area of Effect", True)]),
+    "Lead the Crusade": (("Glory Generation (second)", "Banner Area"),
                          [("Skills which require Glory generate 3 Glory every 2 seconds", False)]),  # (+ CRUSADE)
     "Armour and Evasion": ((), [("15% increased Armour and Evasion Rating", True)]),
     "Honourbound": (("Armour and Evasion",), [("Grants Skill: Honourbound Blade", False),
                                               ("Gain 4 Valour every 2 seconds while a Rare or Unique monster is in "
                                                "your Presence", False),
                                               ("Gain 4 Valour per 10 Glory consumed", False)]),
-    "Empowered Attack Damage": (("Honourbound",), [("Empowered Attacks deal 20% increased Damage", True)]),
-    "Oathsworn": (("Empowered Attack Damage",), [("When you become Honourbound, gain a random non-damaging Shrine buff "
-                                                  "for 20 seconds", False)]),
+    "Armour and Evasion (second)": (("Honourbound",), [("15% increased Armour and Evasion Rating", True)]),
+    "Oathsworn": (("Armour and Evasion (second)",), [("When you become Honourbound, gain a random non-damaging Shrine "
+                                                      "buff for 20 seconds", False)]),
     "Companion Damage": ((), [("Companions deal 15% increased Damage", True)]),
     "Esteemed Mentor": (("Companion Damage",), [("Grants Skill: Summon Squire", False)]),
     "Block": ((), [("8% increased Block chance", True)]),
@@ -88,7 +94,7 @@ def default_allocation() -> dict:
     """The allocation a fresh Knight starts from (choose() improves it): the damage branch (Glory, the Chariot, Lead
     the Crusade 1) and Honourbound to Oathsworn: 8 points."""
     return {"nodes": ["Glory Generation", "Glorious Entrance", "Glory Generation (second)", "Lead the Crusade",
-                      "Armour and Evasion", "Honourbound", "Empowered Attack Damage", "Oathsworn"],
+                      "Armour and Evasion", "Honourbound", "Armour and Evasion (second)", "Oathsworn"],
             "standard": STANDARDS[0], "crusade": 1}
 
 

@@ -48,8 +48,14 @@ def test_the_layout_and_the_eight_points():
     alloc = knight.default_allocation()
     assert knight.legal(alloc) and knight.points(alloc) == knight.POINTS
     assert not knight.legal({**alloc, "nodes": ["Oathsworn"]})  # (needs Honourbound's branch)
-    assert knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Glory Generation (second)",
-                                            "Lead the Crusade"]})  # (Lead the Crusade through Bannerlord too)
+    # (R10 NEWD4, GGG tree 73854d1) Lead the Crusade through Bannerlord's Banner Area 30474, not the Glory small
+    assert knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Banner Area", "Lead the Crusade"]})
+    assert not knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Glory Generation (second)",
+                                                "Lead the Crusade"]})
+    assert "Empowered Attack Damage" not in knight.NODES  # (no such small in the file: the OVERCOUNT gone)
+    assert knight.NODES["Oathsworn"][0] == ("Armour and Evasion (second)",)
+    assert ("Banner Area", "Banner Skills have 15% increased Area of Effect", True) in knight.lines_of(
+        {"nodes": ["Banner Duration", "Bannerlord", "Banner Area"]})
     for option in knight.options(alloc):
         assert knight.legal(option) and knight.points(option) <= knight.POINTS
     assert any(o["crusade"] == 2 for o in knight.options(alloc))
@@ -104,7 +110,9 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert knight.is_knight(build) and not maa.is_master(build)
     mods, notes, added = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)
     assert any(m.get("name") == "Damage" and m.get("type") == "MORE" and m.get("value") == 15 for m in mods)
-    assert any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)  # (PoB parses it)
+    # (R10 NEWD4, GGG tree 73854d1: no Empowered Attack Damage small; the second Armour and Evasion instead)
+    assert not any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)
+    assert sum(m.get("line") == "15% increased Armour and Evasion Rating" for m in mods) == 2
     uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
     assert added == pytest.approx(uses * 3000)  # (A67-61: the weapon's own 558% hit, not the main's supported hit)
     assert any(m.get("playerTime") for m in mods)  # (the charges' time taken from the main)
