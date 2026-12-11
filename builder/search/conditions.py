@@ -2021,7 +2021,20 @@ NEARBY_AURA = (r"^\s*nearby enemies (?:are blinded|are hindered, with \d+% \w+ m
 DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?:\.\d+)? ?m|\bfurther than (\d+(?:\.\d+)?) ?m|"
                            rf"\bsurrounded\b|{NEARBY_AURA}", re.I)
 
-PRESENCE_LINE = re.compile(rf"\bin your presence\b|{NEARBY_AURA}", re.I)
+# (RECHECK1, 11 Dec: the 1.0 export) the bridge now gates each Nearby aura by its own radius from the game's
+# BuffTemplates.AuraRadius (bridge.lua's parseMod wrapper), not by your Presence: a build with one tries close range
+# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge.
+PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
+NEARBY_AURA_RADIUS = ((re.compile(r"^\s*nearby enemies are blinded\s*$", re.I), 2.5),
+                      (re.compile(r"^\s*nearby enemies are hindered, with \d+% \w+ movement speed\s*$", re.I), 3.5),
+                      (re.compile(r"^\s*nearby enemies are covered in ash\s*$", re.I), 3.0),
+                      (re.compile(r"^\s*nearby enemies take \d+ lightning damage per second\s*$", re.I), 3.2),
+                      (re.compile(r"^\s*nearby enemies cannot deal critical hits\s*$", re.I), 6.0))
+
+
+def nearby_aura_radius(text: str) -> float | None:
+    """The radius in metres of a "Nearby Enemies ..." item aura (BuffTemplates.AuraRadius / 10), or None."""
+    return next((metres for pattern, metres in NEARBY_AURA_RADIUS if pattern.match(text or "")), None)
 OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
@@ -2063,6 +2076,9 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
             edge = math.floor(presence_radius * 10) / 10
             if PRESENCE_LINE.search(text) and MELEE_DISTANCE < edge < natural:
                 found.append(edge)
+            aura = nearby_aura_radius(text)  # (RECHECK1) a Nearby aura's own edge
+            if aura is not None and MELEE_DISTANCE < aura < natural:
+                found.append(aura)
         # (MECH88, MECHC39's routed item: Lioneye's Glare's "if no enemies are in your Presence") a line that wants the
         # boss OUT of the Presence also tries just beyond its edge (0.5 m past it, as "further than N m"), within the
         # projectiles' reach, whether or not that's nearer than the natural distance (a wider Presence pushes it out)

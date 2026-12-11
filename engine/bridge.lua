@@ -192,18 +192,28 @@ do
 		-- CasterOffHandNearbyEnemiesAreCoveredInAshImplicit___, LightningDegenAuraUniqueDisplay__1,
 		-- NearbyEnemiesCannotCritUnique__1); our own injected "Nearby Enemies take N% increased ... / deal N% reduced
 		-- Damage" lines don't match. POE2_NEARBY_ANY_DISTANCE=1: PoB's reading (the "any distance" row).
+		-- (RECHECK1, 11 Dec: the 1.0 export, build 27312575) "Nearby" has no KeywordPopups entry, but each of these item
+		-- auras carries its own radius in the game's BuffTemplates.AuraRadius (10 units a metre, PoB's enemyDistance
+		-- units): BlindAuraUnique__1 25, NearbyEnemiesAreHinderedUnique__1 35, LightningDegenAuraUnique__1 32,
+		-- NearbyEnemiesCannotCritUnique__1 60, CoverInAshNearbyEnemies 30 (the same in 0.5's BuffTemplates; the Covered
+		-- in Ash carrier CasterOffHandNearbyEnemiesAreCoveredInAshImplicit___ is gone from the 1.0 Mods). So the gate is
+		-- the boss within that aura's radius (PoB's enemyDistance), not your Presence (RESEARCH103's LOW-MEDIUM reading).
+		-- Whether Presence / aura area modifiers grow these radii: UNVERIFIED (not in the files); taken as fixed.
 		if list and bridge_env("POE2_NEARBY_ANY_DISTANCE") ~= "1" and type(line) == "string" then
 			local lower = line:lower()
-			if lower:match("^nearby enemies are blinded$") or lower:match("^nearby enemies are hindered, with %d+%% %a+ movement speed$")
-					or lower:match("^nearby enemies are covered in ash$") or lower:match("^nearby enemies take %d+ lightning damage per second$")
-					or lower:match("^nearby enemies cannot deal critical hits$") then
+			local radius = (lower:match("^nearby enemies are blinded$") and 25)
+				or (lower:match("^nearby enemies are hindered, with %d+%% %a+ movement speed$") and 35)
+				or (lower:match("^nearby enemies are covered in ash$") and 30)
+				or (lower:match("^nearby enemies take %d+ lightning damage per second$") and 32)
+				or (lower:match("^nearby enemies cannot deal critical hits$") and 60)
+			if radius then
 				for _, mod in ipairs(list) do
 					local tagged = false  -- (AUDIT71's NIT: once only, as gate() checks; PoB hands back a copy anyway)
 					for _, tag in ipairs(mod) do
-						tagged = tagged or (tag.type == "Condition" and tag.var == "EnemyInPresence")
+						tagged = tagged or (tag.type == "MultiplierThreshold" and tag.var == "enemyDistance")
 					end
 					if not tagged then
-						mod[#mod + 1] = { type = "Condition", var = "EnemyInPresence" }
+						mod[#mod + 1] = { type = "MultiplierThreshold", var = "enemyDistance", threshold = radius, upper = true }
 					end
 				end
 			end
