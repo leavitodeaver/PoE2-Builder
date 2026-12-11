@@ -131,7 +131,7 @@ def dump_tree10(target: Path | None = None) -> Path:
         raise RuntimeError(f"the engine's new build was on tree {payload.get('treeVersion')!r}, not 1_0")
     payload["tree10Stamp"] = tree10.stamp()
     out = target / tree10_file(payload["tree10Stamp"])
-    tmp = out.with_suffix(".tmp")
+    tmp = out.with_suffix(f".{os.getpid()}.tmp")  # (two workers dumping at once: AUDIT76 nit)
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, out)
     return out
