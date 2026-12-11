@@ -1794,7 +1794,8 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			local skill = env and env.player and env.player.mainSkill
 			if skill and skill.skillModList then
-				local names = { "EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration" }
+				local names = { "EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration",
+					"EnemyElectrocuteDuration" }  -- (R10 TREAD2: the 1.0 tree's "increased Electrocution Duration", a raw ledger mod)
 				local inc = skill.skillModList:Sum("INC", skill.skillCfg, unpack(names))
 					+ (env.enemyDB and env.enemyDB:Sum("INC", nil, "SelfAilmentDuration", "SelfElementalAilmentDuration") or 0)
 				value = math.max(0, (1 + inc / 100) * skill.skillModList:More(skill.skillCfg, unpack(names)))

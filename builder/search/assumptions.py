@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
@@ -8350,6 +8351,17 @@ class Assumptions:
                 consume_all=(getattr(build, "consume_all", None) or {}).get("Endurance"), wanted=wanted,
                 forbidden=set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + recent_mods, hand_notes + recent_notes
+        if any(r10_tread_b.CHARGE_8S.match(t.strip()) for t in texts):
+            # (R10 TREAD2: the 1.0 preview tree's "consumed a Charge in the past 8 seconds" lines, r10_tread_b's note)
+            t8_kinds = {k for *_, k in r10_tread_b.charge_8s_lines(texts)}
+            t8_held = build.call("stats", fields=[r10_tread_b.REMOVABLE_FIELDS[k] for k in sorted(t8_kinds)])
+            t8_mods, t8_notes = r10_tread_b.charge_8s_model(
+                texts, getattr(build, "charge_flow", None) or {},
+                {k: t8_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in t8_kinds},
+                {k: sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get(k) or {}).values())
+                 for k in t8_kinds},
+                forbidden=set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
         # (MECHC103, R10, 1.0.0 line 279: The Biting Gale's Deflect all Hits; recovery.BITING_GALE_DEFLECT's note) own names
         gale_mods, gale_notes = recovery_mod.biting_gale_deflect(
             texts, (getattr(build, "charge_flow", None) or {}).get("Endurance"),

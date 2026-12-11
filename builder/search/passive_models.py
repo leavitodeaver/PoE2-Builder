@@ -361,6 +361,31 @@ FLASK_USED_LINES = {
     "Mana": (re.compile(r"^([\d.]+)% increased Cast Speed if you've used a Mana Flask Recently$", re.I),
              "1% increased Cast Speed", RECENTLY, "% increased Cast Speed"),
 }
+# (R10 TREAD2, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "if you've used a Life / Mana Flask in the past 8 seconds"
+# lines, which PoB's parser reads not at all (GGG1's tree10_unparsed.tsv): the same reading, an 8 s window. A key's pool
+# is its part before ":" (the flask whose uses count). Only the 1.0 tree carries these texts, so no rules10 switch is
+# needed (0.5's tree has none of them: checked, GGG1's 0_5 unparsed rows and the 0.5.5h export hold no "in the past 8
+# seconds" flask line). Potent Port / Spell Damage and Mana Flask Recovery (Spell Damage), Distilled Power / Lavianga's
+# Brew (Mana Cost Efficiency of Attacks: one game line PoB splits after "if you've", so the first half is matched alone
+# too), Weary Traveller (Deflection), Hale Traveller (Evasion), Succour (Life Regeneration rate), Altered Brain
+# Chemistry (Mana Recovery rate).
+FLASK_PAST_8 = r" in the past 8 seconds"
+FLASK_USED_LINES.update({
+    "Mana:Spell Damage": (re.compile(r"^([\d.]+)% increased Spell Damage if you've used a Mana Flask" + FLASK_PAST_8 + "$", re.I),
+                          "1% increased Spell Damage", 8.0, "% increased Spell Damage"),
+    "Mana:Attack cost": (re.compile(r"^([\d.]+)% increased Mana Cost Efficiency of Attacks if you've(?: used a Mana Flask"
+                                    + FLASK_PAST_8 + ")?$", re.I),
+                         "1% increased Mana Cost Efficiency of Attacks", 8.0, "% increased Mana Cost Efficiency of Attacks"),
+    "Mana:Recovery": (re.compile(r"^([\d.]+)% increased Mana Recovery Rate if you've used a Mana Flask" + FLASK_PAST_8 + "$", re.I),
+                      "1% increased Mana Recovery rate", 8.0, "% increased Mana Recovery rate"),
+    "Life:Deflection": (re.compile(r"^([\d.]+)% increased Deflection Rating if you've used a Life Flask" + FLASK_PAST_8 + "$", re.I),
+                        "1% increased Deflection Rating", 8.0, "% increased Deflection Rating"),
+    "Life:Evasion": (re.compile(r"^([\d.]+)% increased Evasion Rating if you've used a Life Flask" + FLASK_PAST_8 + "$", re.I),
+                     "1% increased Evasion Rating", 8.0, "% increased Evasion Rating"),
+    "Life:Regeneration": (re.compile(r"^([\d.]+)% increased Life Regeneration rate if you've used a Life Flask" + FLASK_PAST_8
+                                     + "$", re.I), "1% increased Life Regeneration rate", 8.0,
+                          "% increased Life Regeneration rate"),
+})
 
 
 def flask_uses(build) -> dict[str, tuple[float, str]]:
@@ -388,7 +413,8 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
     """The tree's "if you've used a Life / Mana Flask" lines at the share of the fight the build's flask uses keep them
     on (PoB's parse of them is dropped by the pob_wrong entry)."""
     mods, notes = [], []
-    for pool, (pattern, text, window, what) in FLASK_USED_LINES.items():
+    for key, (pattern, text, window, what) in FLASK_USED_LINES.items():
+        pool = key.split(":")[0]  # (TREAD2: "Life:Evasion" is a Life Flask line)
         value = sum(float(m.group(1)) for t in tree_texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
