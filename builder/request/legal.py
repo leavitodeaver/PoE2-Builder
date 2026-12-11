@@ -36,6 +36,7 @@ OWNED_SLOT_CLASS = {"Ring 1": "Ring", "Ring 2": "Ring", "Ring 3": "Ring"}
 MASTER_AT_ARMS, DUELIST = "Master at Arms", "Duelist"
 THIRD_SET_NOTE = ("a third weapon set needs Master at Arms' Manifold Master; the tool can't fill a third set yet (PoB 0.5 "
                   "has two), so weapons beyond two sets won't be used until 1.0's PoB")
+MAX_RESIST_CAP = 90  # PoB's MaxResistCap (Modules/Data.lua 249): see RULES["resist_cap"]
 LIMIT_LINE = re.compile(r"^Limited to: (\d+)(?: (\w+))?$")
 
 
@@ -136,6 +137,17 @@ RULES = {r.id: r for r in (
     Rule("buttons", WARNING, "More required skills you press than the button cap",
          "Counted with the search's own button rule (constraints.presses).",
          "A required skill may end up socketed in a meta or triggered (not pressed): a warning."),
+    # (UI8; UIBREAK1 F9) floors no build reaches were accepted with no word
+    Rule("resist_cap", WARNING, "A resistance floor above the highest maximum resistance",
+         f"PoB caps every maximum resistance at {MAX_RESIST_CAP} (Modules/Data.lua 249 MaxResistCap; CalcDefence.lua 954: "
+         "min(MaxResistCap, the build's maximum)) and the floor is read on the capped resistance (constraints.RESIST_STAT), "
+         "so a floor above it can't be met in PoB.",
+         "PoB lets an OVERRIDE bypass the cap ('your maximum resistances are N%', ModParser 5219); no unique or tree "
+         "node in PoB's data carries that line (checked: PoB Data/Uniques, TreeData, data/pob uniques), but the game's "
+         "1.0 data and a second source aren't checked (UNVERIFIED for 1.0): a warning, not a block."),
+    Rule("max_hit_negative", WARNING, "A negative max-hit floor",
+         "A max-hit floor is the smallest hit of that type the build must survive; a negative one is met by every build.",
+         "None: it changes nothing, so it's a warning only (the field may simply hold a typo)."),
 )}
 
 
@@ -285,6 +297,16 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
         if len(pressed) > request.max_buttons:
             out.append(Found("buttons", f"{len(pressed)} required skills you press ({', '.join(pressed)}) and a cap of "
                                         f"{request.max_buttons} buttons: some must be triggered or socketed in a meta."))
+    # (UI8; UIBREAK1 F9) floors past what PoB can compute
+    floors = request.floors
+    for damage, floor in floors.resists.items():
+        if floor is not None and floor > MAX_RESIST_CAP:
+            out.append(Found("resist_cap", f"{str(getattr(damage, 'value', damage)).capitalize()} resistance floor {floor}%: "
+                                           f"PoB caps maximum resistance at {MAX_RESIST_CAP}%, so no build it computes reaches it."))
+    for damage, floor in floors.max_hit.items():
+        if floor is not None and floor < 0:
+            out.append(Found("max_hit_negative", f"{str(getattr(damage, 'value', damage)).capitalize()} max-hit floor {floor}: "
+                                                 f"every build meets a negative floor, so it asks nothing. Did you mean {-floor}?"))
     return out
 
 

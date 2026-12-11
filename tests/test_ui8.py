@@ -51,3 +51,23 @@ def test_save_endpoint_says_when_it_saved_a_new_entry(tmp_path, monkeypatch):
     lost = web.save_request(web.SaveBody(id=made["id"], request=body))
     assert lost["id"] != made["id"] and "deleted" in lost["note"]
     assert [r["id"] for r in web.list_requests()] == [lost["id"]]
+
+
+def test_impossible_floors_are_named_before_the_run():
+    # (UIBREAK1 F9) a resistance floor over PoB's cap and a negative max-hit floor: warnings (not blocks: the cap's
+    # override has no 1.0 check yet), named by type; the default 75s and a floor of exactly 90 say nothing
+    from builder.data import GameData
+    from builder.request.constraints import compile_request
+
+    data = GameData()
+    rules = lambda request: [(i.field, i.level, i.message) for i in compile_request(request, data).issues
+                             if i.field in ("rules.resist_cap", "rules.max_hit_negative")]
+    assert rules(BuildRequest()) == []
+    edge = BuildRequest.model_validate({"floors": {"resists": {"fire": 90, "cold": 75, "lightning": 75, "chaos": 75}}})
+    assert rules(edge) == []
+    high = BuildRequest.model_validate({"floors": {"resists": {"fire": 1000, "cold": 75, "lightning": 75, "chaos": 91},
+                                                   "max_hit": {"physical": -5}}})
+    found = rules(high)
+    assert [(f, lvl) for f, lvl, _ in found] == [("rules.resist_cap", "warning")] * 2 + [("rules.max_hit_negative", "warning")]
+    assert "Fire resistance floor 1000%" in found[0][2] and "Chaos resistance floor 91%" in found[1][2]
+    assert "Physical max-hit floor -5" in found[2][2] and "Did you mean 5?" in found[2][2]
