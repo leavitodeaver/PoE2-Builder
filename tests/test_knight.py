@@ -86,8 +86,7 @@ class _Fake(SimpleNamespace):
         if method == "weaponDamage":
             return {"found": True, "damage": {"Physical": [100, 200]}, "crit": 5, "type": "One Hand Sword"}
         if method == "grantedAttackHit":
-            assert kwargs["mult"] == pytest.approx(5.58)
-            return {"AverageDamage": 3000.0}
+            return {"AverageDamage": 3000.0 * kwargs["mult"] / 5.58}  # (R10 NEWD4: Explosion / Waves too)
         raise KeyError(method)
 
 
@@ -114,7 +113,13 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert not any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)
     assert sum(m.get("line") == "15% increased Armour and Evasion Rating" for m in mods) == 2
     uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
-    assert added == pytest.approx(uses * 3000)  # (A67-61: the weapon's own 558% hit, not the main's supported hit)
+    # (A67-61: the weapon's own 558% hit, not the main's supported hit; R10 NEWD4: + the crash Explosion, 240% x 3.1)
+    chariot = next(n for n in notes if n["label"].startswith("Liberator's Chariot"))
+    assert float(chariot["value"].split()[0].replace(",", "")) == pytest.approx(uses * 3000 * (1 + 240 / 180), abs=1)
+    wave = next(n for n in notes if n["label"].startswith("Honourbound's Waves of Justice"))
+    assert "80% on the level-1 card" in wave["basis"] and float(wave["value"].split()[0].replace(",", "")) > 0
+    assert added == pytest.approx(uses * 3000 * (1 + 240 / 180) + float(wave["value"].split()[0].replace(",", "")),
+                                  abs=2)
     assert any(m.get("playerTime") for m in mods)  # (the charges' time taken from the main)
     labels = [n["label"] for n in notes]
     assert any(label.startswith("Honourbound's Waves of Justice") for label in labels)
@@ -127,7 +132,8 @@ def test_the_model_applies_the_allocation(monkeypatch):
     # a spell main: no Glory from its hits; the flat Glory lines still fill it (2.5 a second)
     spell = _build(("spell",))
     uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
-    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(uses * 3000)
+    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(
+        uses * 3000 * (1 + 240 / 180))  # (no Strike: no Wave)
     assert knight.glory_consumed(build, "Boneshatter", stats) > 0  # (A67-74: read now, not stored by knight_model)
 
 

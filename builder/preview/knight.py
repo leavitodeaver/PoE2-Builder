@@ -87,6 +87,19 @@ CHARIOT_POWER_SHARE = 1.0 * 0.5  # "100% of Monster Power as Glory when you Hit 
 CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s"
 # Honourbound (R103-3 (1)): 4 Valour every 2 s with a Rare / Unique in your Presence; 4 per 10 Glory consumed
 VALOUR_PER_2S, VALOUR_PER_10_GLORY, VALOUR_PER_STRIKE = 4.0, 4.0, 5.0
+# (R10 NEWD4; were GAPs, R103-5) the level-1 numbers GGG's 1.0.0 preview tree export prints (73854d1; 1.0 PREVIEW:
+# subject to change): Honourbound 39210's Wave of Justice "Attack Damage: 80%", cooldown 0.25 s, 5 m wave; Glorious
+# Entrance 7040's Explosion tab "Attack Damage: 240%", 2.4 m, "Explodes when Charge ends near Enemies or Terrain" (its
+# Charge 180% at L1 against the screenshot's 558% at L15). The tool reads the Chariot at L15, so best judgment (LOW,
+# RE-CHECK at the 11 Dec gem data): the Knight's other skills grow as the Chariot does, x3.1; rows level 1 and Sand of
+# the Dunes' growth (x2.35).
+KNIGHT_GROWTH = CHARIOT_PCT / 180.0
+KNIGHT_GROWTH_ROWS = (("level 1", 1.0), ("Sand of the Dunes' growth", 47.0 / 20.0))
+WAVE_L1, WAVE_COOLDOWN, EXPLOSION_L1 = 80.0, 0.25, 240.0
+
+
+def growth_rows(dps: float) -> str:
+    return ", ".join(f"{name} {dps * g / KNIGHT_GROWTH:,.0f}" for name, g in KNIGHT_GROWTH_ROWS)
 SHRINE_SECONDS = 20.0
 
 
@@ -282,6 +295,14 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                          models.PLAYER_TIME_KEY: "Liberator's Chariot's charges"})
         charge_hit, charge_how = chariot_hit(build)
         dps = chariot_uses * charge_hit
+        # (R10 NEWD4) the crash Explosion: one a charge (the charge ends at the boss), the weapon's own hit at 240% L1
+        from builder.preview.master_at_arms import granted_weapon_hit
+
+        boom_pct = EXPLOSION_L1 * KNIGHT_GROWTH
+        boom, _ = granted_weapon_hit(build, "LiberatorsChariotExplosion", "Liberator's Chariot", boom_pct,
+                                     ["Melee", "Area", "Physical"]) if chariot_uses > 0 else (0.0, "")
+        boom_dps = chariot_uses * boom
+        dps += boom_dps
         upper = chariot_uses * hit * CHARIOT_PCT / own if attack and own > 0 else 0.0
         inc_said = f" x {1 + glory['inc'] / 100:.2f} (increased Glory generation)" if glory["inc"] else ""
         added += dps
@@ -292,8 +313,11 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
                                 f"charges a second, each one hit: {charge_how}; and "
                                 f"{use_time:.2f} s of the fight (one attack time + 0.10 s, LOW: the charge's length "
-                                f"isn't published). Not counted (GAPs, no numbers anywhere): the crash Explosion, the "
-                                f"Banner Aura placed when the charge ends; its 400% more Stun buildup. Upper row: "
+                                f"isn't published). The crash Explosion, one a charge at {boom_pct:g}% (240% on the "
+                                f"level-1 card, GGG tree 73854d1, x{KNIGHT_GROWTH:.2f} as the Charge grows: LOW): "
+                                f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows {growth_rows(boom_dps)}). "
+                                f"Not counted: the Banner Aura placed when the charge ends (Stun only); its 400% more "
+                                f"Stun buildup. Upper row: "
                                 f"{main.name}'s hit scaled by {CHARIOT_PCT:g}% / its {own:.0f}% (its supports carried "
                                 f"over, A67-61): {upper:,.0f} DPS{ASTERISK}"),
                       "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
@@ -308,13 +332,29 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s; " + (
                    f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s spend it in {held:.1f} s"
                    if math.isfinite(held) else "no Strike spends it: Honourbound the rest of the fight"))
-        notes.append({"label": f"Honourbound's Waves of Justice{ASTERISK}", "value": 0, "confidence": "LOW",
+        # (R10 NEWD4: the damage from GGG's tree export, 80% at L1, was a GAP) a Wave a Strike while Honourbound, at
+        # most one every 0.25 s (its cooldown), the weapon's own hit (the Chariot's route)
+        from builder.preview.master_at_arms import granted_weapon_hit
+
+        share = held / cycle if math.isfinite(cycle) and cycle > 0 else 0.0
+        wave_rate = min(waves, 1 / WAVE_COOLDOWN) * share
+        wave_pct = WAVE_L1 * KNIGHT_GROWTH
+        wave, wave_how = granted_weapon_hit(build, "WaveOfJustice", "Honourbound Blade", wave_pct,
+                                            ["Melee", "Area", "Physical"]) if wave_rate > 0 else (0.0, "")
+        wave_dps = wave_rate * wave
+        added += wave_dps
+        notes.append({"label": f"Honourbound's Waves of Justice{ASTERISK}", "value": f"{wave_dps:,.0f} DPS",
+                      "confidence": "LOW",
                       "basis": (f"{how}; Glory consumed: the Chariot's only (other Glory skills' not added: an "
                                 f"UNDERCOUNT of Valour) (maximum Valour {most:g}: poe2db's Valour keyword, "
                                 f"provisional; the player's own maximum UNVERIFIED); Waves of Justice "
-                                f"{waves * (held / cycle if math.isfinite(cycle) and cycle > 0 else 0):.2f} a second on "
-                                f"average. Their damage is published nowhere (a GAP, an UNDERCOUNT): 0 until the 11 Dec "
-                                f"data; {where}{ASTERISK}")})
+                                f"{wave_rate:.2f} a second on average (one every 0.25 s at most), each {wave:,.0f} at "
+                                f"{wave_pct:g}% ({wave_how or 'none'}): 80% on the level-1 card (GGG's 1.0.0 preview tree "
+                                f"73854d1, node 39210) x{KNIGHT_GROWTH:.2f} as the Chariot grows (LOW, RE-CHECK at the "
+                                f"11 Dec gem data); rows {growth_rows(wave_dps)}; the 5 m wave taken to reach the boss; "
+                                f"{where}{ASTERISK}"),
+                      "play": f"Once Honourbound, keep Striking: each Strike spends 5 Valour on a Wave of "
+                              f"Justice{ASTERISK}"})
         if "Oathsworn" in have:
             # (RESEARCH104 R104-8, MEDIUM / LOW-MEDIUM) The Hammer of Faith's words, so its pool and weights
             # (conditions.SHRINE_WEIGHTS, R26-39 / R37-10); one roll a becoming Honourbound, 20 s
