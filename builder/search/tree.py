@@ -896,6 +896,11 @@ class Tree:
                                       current):
                     return True
         missing_required = bool(required - set(current) - {start})
+        # (RECHECK2, 11 Dec) a build over its point budget (1.0 virtual nodes now hold a point: ascendancy_points() < the
+        # points PoB has spent) must take the best in-budget allocation even when it scores lower: before, the 8-point
+        # allocation outscored every 7-point one and was kept, so the build scored 8 real points + the virtual node, one
+        # point more than the game gives (an OVERCOUNT; test_new_nodes' Loyal Pack test, failing on f83ca7c19)
+        over = len(current) > self.ascendancy_points() and bool(getattr(build, "new_nodes", None))
         traveller = next((i for i in adjacency if nodes[i].get("name") == TRAVELLERS_WISDOM), None)
         if traveller is not None and traveller not in current and traveller not in best_ids:
             with_traveller = [(s, ids) for (s, _), ids in zip(scored, allocations) if traveller in ids]
@@ -918,7 +923,7 @@ class Tree:
                               holding), key=lambda x: x[0])[1]
                 if self.unlock_trial(ids, best_ids, current, deadline):
                     return True
-        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required):
+        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required and not over):
             return False
         before = build.score
         restricts = self.enforce is not None and bool(set(restricting) & set(best_ids))
@@ -929,15 +934,15 @@ class Tree:
         if self.resolve is not None:
             self.resolve()
         self.round += 1
-        if not missing_required and build.worse(before) and snap is not None:
+        if not missing_required and not over and build.worse(before) and snap is not None:
             build.restore(snap)  # (the gear the restriction took off comes back too)
             return False
-        if not missing_required and build.worse(before):
+        if not missing_required and not over and build.worse(before):
             build.allocate(remove=best_ids, add=previous)
             if self.resolve is not None:
                 self.resolve()
             return False
-        return build.score > before + EPSILON or missing_required
+        return build.score > before + EPSILON or missing_required or over
 
     def path_anchored(self, facts: dict, adjacency: dict[int, list[int]]) -> dict[int, set[int]]:
         """(SEARCHB8; PREVIEW3's lead, 23 Nov) {allocated ascendancy node: the allocated main-tree passives reachable only
