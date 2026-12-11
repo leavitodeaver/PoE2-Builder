@@ -976,18 +976,22 @@ let currentVersion = null;
 
 /** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
 async function copyName(name) {
-  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => String(entry.name).trim().toLowerCase())); // (UI10; F38)
   const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
   for (let n = 1; ; n += 1) {
     const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
-    if (!taken.has(candidate)) return candidate;
+    if (!taken.has(candidate.trim().toLowerCase())) return candidate;
   }
 }
 
-/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null. */
+/** (UI10; UIBREAK3 F38) Names compared as a person reads them: case and outer spaces don't count. */
+const sameName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null.
+ * (UI10; F38) 'UIBREAK3 dup' and 'uibreak3 DUP' are the same name. */
 async function nameTaken(name) {
   const saved = await api("/api/requests").catch(() => []);
-  return (Array.isArray(saved) ? saved : []).find((entry) => entry.name === name && entry.id !== currentId) || null;
+  return (Array.isArray(saved) ? saved : []).find((entry) => sameName(entry.name, name) && entry.id !== currentId) || null;
 }
 
 async function save(choice = null, target = null) {

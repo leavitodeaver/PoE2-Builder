@@ -217,6 +217,8 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert clash["asked"]["buttons"] == ["Replace it", "Save as new", "Cancel"], clash
     assert clash["posts"] == [{"id": None, "overwrite": False, "name": "My build (copy)"},
                               {"id": 7, "overwrite": True, "name": "My build"}], clash["posts"]
+    # (UI10; UIBREAK3 F38) 'my build' in other case / spaces asks too, nothing sent
+    assert clash["caseAsked"]["posted"] == 0 and 'already called "My build"' in clash["caseAsked"]["text"], clash["caseAsked"]
     # (UI9; UIBREAK2 F30) a refused workers change: the select back to the server's 10, a plain error line
     assert page["workersFail"]["value"] == "10", page["workersFail"]
     assert page["workersFail"]["error"].startswith("Couldn't change the workers (") and "still uses 10" in page["workersFail"]["error"]

@@ -816,8 +816,15 @@ const nameClash = await (async () => {
   doc.getElementById('name').value = 'My build';
   await context.save(); await settle();
   buttons().find((b) => b.textContent === 'Replace it').fire('click'); await settle();
+  // (UI10; UIBREAK3 F38) a name differing only by case (and outer spaces) is the same name: it asks too
+  vm.runInContext('currentId = null; currentVersion = null', context);
+  doc.getElementById('name').value = '  MY BUILD ';
+  issues.replaceChildren();
+  const before = posts.length;
+  await context.save(); await settle();
+  const caseAsked = { text: issues.textContent, posted: posts.length - before };
   context.fetch = oldFetch;
-  return { asked, posts };
+  return { asked, posts, caseAsked };
 })();
 // (UI10; UIBREAK3 F36) the Library's 'New request' and a row's open ask before discarding unsaved edits, then show
 // the form; with nothing unsaved they don't ask
