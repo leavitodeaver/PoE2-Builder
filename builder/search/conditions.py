@@ -8184,6 +8184,18 @@ BREAK_STATS = {
     # main skill's Freeze + Electrocute rate (models.buildup_rate). (checked: game 26650308 Stats ids holding
     # "armour_on_freeze": this one, on SupportBreachlordsRift's stat set only; PoB's other.lua the same.)
     "support_break_%_armour_on_freeze_or_electrocute": "Break {}% of Armour when Freezing or Electrocuting",
+    # (PBEXPORT2, GEMMAP1's hand batch: supports PoB's data lacks until the 1.0 overlay's stubs; gem_stat_descriptions'
+    # wording each). Devastate (SupportDevastatePlayer, a level stat): "Supported Skills Fully Break Armour when
+    # inflicting a Heavy Stun": a Full Break per Heavy Stun (heavy_stun_rate, _armour_break_source).
+    "fully_break_enemies_armour_on_heavy_stun": "Fully Break Armour when inflicting a Heavy Stun",
+    # Outmaneuver (SupportOutmaneuverPlayer, 25): against Parried enemies only; Tumult (SupportTumultPlayer, 50): consumes a
+    # Frenzy Charge a use. Neither rate is read yet (the Parried uptime: parry_plan; the Frenzy Charges gained: the
+    # build's own): _armour_break_source's "isn't modelled (0, labelled)", now shown instead of silently absent. FOR the
+    # model lane (MODEL10's list): rate them from the build's parries / Frenzy Charge gains.
+    "armour_break_physical_damage_%_dealt_as_armour_break_vs_parried_enemies":
+        "Break Armour on Hit against Parried Enemies equal to {}% of Physical Damage dealt",
+    "skill_consume_frenzy_charge_to_armour_break_for_%_of_physical_damage":
+        "Consume a Frenzy Charge on use to Break Armour equal to {}% of Physical Damage dealt",
 }
 BREAK_DAMAGE = {"physical": ("Physical",), "fire": ("Fire",), "chaos": ("Chaos",), "hit": models.DAMAGE_TYPES,
                 "damage from hits": models.DAMAGE_TYPES}

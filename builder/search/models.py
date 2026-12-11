@@ -27877,6 +27877,13 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
 # dodges, avoidance, Deflection lines, Stun Recovery), the main skill's share (press and busy choices); other skills'
 # own while-using lines (Parry, Raise Shield) are the Heavy Stun readers'.
 ACTION_STUN_STAT = "active_skill_stun_threshold_+%_while_performing_action"
+# (PBEXPORT2, GEMMAP1's hand batch) Unbreakable (UnbreakableSupportPlayer, a gem PoB's data lacks until the 1.0 overlay's
+# stubs): gem_stat_descriptions "{0}% more Stun Threshold for Light Stuns while using Supported Skills" (constant 200).
+# The same reading as ACTION_STUN_STAT, but a "more": x(1 + N%) exactly, on top of the increase. Not a PoB statMap: PoB's
+# StunThreshold is also the Heavy Stun bar's threshold (recovery's heavy readers), which this line doesn't touch; its
+# Heavy Stun twin (support_stability_..., +30) is recovery.UNBREAKABLE_HEAVY's. (checked: the stat id in PoB's src and
+# ours: no reader before this; gem_stat_descriptions' text.)
+UNBREAKABLE_LIGHT_STAT = "support_unbreakable_light_stun_threshold_+%_final_while_performing_action"
 # (MECHD14, the template skill_cannot_be_stunned, 19.5) A skill whose use can't be interrupted by a Stun: no stat text
 # (checked: no .csd line holds it); its carriers (GrantedEffectStatSets implicit) are, besides Tempest Bell's sets (and
 # Temporal Rift / Explosive Demise in PoB's dump), ~60 MONSTER charges and suicide explosions (Table Charge,
@@ -27896,22 +27903,29 @@ ACTIVE_BLOCK_UNSTUNNABLE_STAT = "active_block_cannot_be_stunned"
 
 
 def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of: Callable[[dict], float],
-                           immune: bool = False) -> tuple[float, str, list[tuple[str, float]]]:
+                           immune: bool = False, more_pct: float = 0.0) -> tuple[float, str, list[tuple[str, float]]]:
     """(share of the fight lost to Light Stuns on you, how, rows) with the main skill's own "N% increased Stun Threshold
     while using Skill" (`raise_pct`), or `immune` (UNSTUNNABLE_STAT: no Light Stun while using it), over its `share` of
-    the fight; `lost_of(stats)` is the plain reading (recovery.light_stun_lost's share). The notes above."""
+    the fight; `lost_of(stats)` is the plain reading (recovery.light_stun_lost's share); `more_pct`: a supporting
+    Unbreakable's "N% more Stun Threshold for Light Stuns while using" (UNBREAKABLE_LIGHT_STAT). The notes above."""
     plain = lost_of(stats)
     share = min(max(share, 0.0), 1.0)
-    if (raise_pct <= 0 and not immune) or share <= 0 or plain <= 0:
+    if (raise_pct <= 0 and more_pct <= 0 and not immune) or share <= 0 or plain <= 0:
         return plain, "", []
     if immune:
         raised, what = 0.0, ("the main skill can't be Stunned while you use it (skill_cannot_be_stunned, PoB reads none; "
                              "MEDIUM: the stat has no text, read by its monster carriers' meaning)")
     else:
-        scale = 1 + raise_pct / 100
+        scale = (1 + max(raise_pct, 0.0) / 100) * (1 + max(more_pct, 0.0) / 100)
         raised = lost_of({**stats, "StunThreshold": number(stats.get("StunThreshold")) * scale})
-        what = (f"the main skill's {raise_pct:g}% increased Stun Threshold while using it (its own stat, PoB reads none): "
-                f"x{scale:.2f}, the upper reading (in the game it adds to your other increases, MEDIUM)")
+        parts = []
+        if raise_pct > 0:
+            parts.append(f"the main skill's {raise_pct:g}% increased Stun Threshold while using it (its own stat, PoB "
+                         "reads none; the upper reading: in the game it adds to your other increases, MEDIUM)")
+        if more_pct > 0:
+            parts.append(f"Unbreakable's {more_pct:g}% more Stun Threshold for Light Stuns while using it (a 'more': "
+                         "exact)")
+        what = " and ".join(parts) + f": x{scale:.2f}"
     lost = share * raised + (1 - share) * plain
     return lost, (f"{what}, for its {share:.0%} of the fight: {plain:.1%} -> {lost:.1%} of the fight lost to Light "
                   "Stuns"), [("without the main skill's while-using line (as before)", plain),

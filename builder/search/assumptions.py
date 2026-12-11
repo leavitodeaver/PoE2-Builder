@@ -9273,7 +9273,7 @@ class Assumptions:
                       if shield_taps else 0.0}
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
-        action_raise, action_immune = 0.0, False
+        action_raise, action_immune, action_more = 0.0, False, 0.0
         if main is not None and stunned > 0:
             action_level = next(
                 (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
@@ -9281,10 +9281,15 @@ class Assumptions:
             action_raise = models.number(action_level.get(models.ACTION_STUN_STAT))
             action_immune = (models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
                              or models.number(action_level.get(models.ACTIVE_BLOCK_UNSTUNNABLE_STAT)) > 0)  # (MECHD15)
-        if action_raise > 0 or action_immune:
+            # (PBEXPORT2) a supporting Unbreakable's Light Stun "more" (models.UNBREAKABLE_LIGHT_STAT)
+            action_more = models.number(next(
+                ((s.get("supportStats") or {}) for s in build.call(
+                    "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"]
+                 if s.get("name") == main.name and not s.get("disabled")), {}).get(models.UNBREAKABLE_LIGHT_STAT))
+        if action_raise > 0 or action_immune or action_more > 0:
             action_lost, action_how, action_rows = models.action_light_stun_lost(
                 light_read, action_raise, main_time_share(build, main, hits=False),
-                lambda r: recovery_mod.light_stun_lost(r)[0], action_immune)
+                lambda r: recovery_mod.light_stun_lost(r)[0], action_immune, more_pct=action_more)
             stunned = action_lost
             for light_row in stun_rows:
                 light_row["value"] = f"{action_lost:.1%} of the fight (Speed x{1 - action_lost:.3f}); " + light_row["value"]
