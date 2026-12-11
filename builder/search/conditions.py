@@ -4400,6 +4400,10 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
+    from builder.search import r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
+
+    if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
+        return blade
     stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
     stats[RAGE_STREAM_KEY] = None  # (POBA3F: RAGE_STREAM_KEY's note, set below for the boss's hits and kills)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
@@ -18310,6 +18314,13 @@ class Conditions:
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
             stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+        from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
+
+        if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
+            from types import SimpleNamespace
+
+            stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
+                self.build, SimpleNamespace(name=self.main_skill), stats)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
