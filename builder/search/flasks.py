@@ -2970,7 +2970,20 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
 # (models.diadem_take) does, an overcount of the skill where both are present, named). Each consume: the rolled Life /
 # Mana Flask charges, before "increased Flask Charges gained" (added with Gorge's). The Frenzy Charge: FOR MECHCB1.
 # "when you Consume a Corpse" lines on OTHER carriers are read at the same consumes (the line's words, any carrier).
-BRISK_TICK = re.compile(r"^Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHC103 57) The REAL 1.0 line puts the period last: the 1.0
+# export's Mods UniqueConsumeNearbyCorpse1, stat unique_body_armour_consume_nearest_corpse_in_presence_every_x_seconds 3,
+# "Consume a Corpse in your Presence every 3 seconds" (the 1.0 PoB overlay's ModItemExclusive.lua 2941, the same). The
+# note's order alone was read, so a real 1.0 Briskwrap's tick counted 0 (an UNDERCOUNT of its flask charges). Both orders
+# are read now. ("Every 3 seconds, Consume a Corpse in your Presence to gain 1 Defiler" is another line: the anchors keep
+# it out.)
+BRISK_TICK = re.compile(r"^(?:Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence|Consume a Corpse in your "
+                        r"Presence every (\d+(?:\.\d+)?) seconds?)$", re.I)
+
+
+def _brisk_every(text: str) -> float | None:
+    """The N of a Briskwrap tick line (either order), or None."""
+    m = BRISK_TICK.match(str(text).strip())
+    return float(m.group(1) or m.group(2)) if m else None
 BRISK_CHARGES = re.compile(r"^Gain \+?(\d+(?:\.\d+)?) (Life|Mana) Flask Charges? when you Consume a Corpse$", re.I)
 
 
@@ -2995,7 +3008,7 @@ def corpse_users(build) -> float:
 
 def brisk_consumes(texts: list[str], corpses: float, asked: float) -> tuple[float, str]:
     """(corpses a second the tick consumes, how): min(1 / N, the corpses the skills leave)."""
-    every = [float(m.group(1)) for t in texts or () if (m := BRISK_TICK.match(str(t).strip()))]
+    every = [e for t in texts or () if (e := _brisk_every(t)) is not None]
     if not every:
         return 0.0, ""
     tick = sum(1 / e for e in every if e > 0)

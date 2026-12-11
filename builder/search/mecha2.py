@@ -325,9 +325,16 @@ def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tu
 # from bosses.cull_threshold / PoB's CullMultiplier) and Damage INC under the enemy's LowLife condition (PoB's
 # conditionEnemyLowLife box, which Search.weigh_life weighs at the boss's Low Life share once the build has a "low life"
 # line: the item's 1.0 line must name Low Life (FOR COV75), else the damage part stays off, the lower reading).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 23) The 1.0 files settle it: the item line is "You have
+# Executioner" (Mods UniqueHasExecutioner1, stat has_executioner_buff 1; the 1.0 PoB overlay's ModItemExclusive.lua 2964),
+# held while worn (no trigger; the 20 s is the Guillotine's), and the 1.0 KeywordPopups Executioner reads "The Executioner
+# Buff grants 100% increased Culling Strike Threshold and 100% increased Damage with Hits against Enemies that are on Low
+# Life" (both 100s CONFIRMED). The damage part is Hits only: PoB's ModFlag.Hit (before: all damage, so a DoT or ailment
+# build's Low Life damage was an OVERCOUNT). Its Low Life weighing: Search.weigh_life now also runs for this line (the
+# real line names no Low Life, so the damage part was never weighed on a real copy: an UNDERCOUNT there).
 EXECUTIONER_LINE = re.compile(r"\b(?:grants?|you have)(?: the)? Executioner\b", re.I)
 EXECUTIONER_CULL_INC = 100.0  # (1.0.0 line 462)
-EXECUTIONER_LOW_LIFE_INC = 100.0  # (best judgment: the note's 100% read as both parts; RE-CHECK at 1.0)
+EXECUTIONER_LOW_LIFE_INC = 100.0  # (the 1.0 KeywordPopups Executioner: "100% increased Damage with Hits"; RECHECK3D)
 
 
 def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
@@ -335,13 +342,13 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
     if not any(EXECUTIONER_LINE.search(t) for t in texts):
         return [], []
     return ([models.raw_mod("CullPercent", "INC", EXECUTIONER_CULL_INC),
-             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife")],
+             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife", mod_flags=["Hit"])],
             [{"label": "Executioner (Myris Uxor, 1.0)*",
               "value": f"{EXECUTIONER_CULL_INC:g}% increased Culling Strike Threshold, {EXECUTIONER_LOW_LIFE_INC:g}% "
-                       "increased Damage against the boss on Low Life",
-              "confidence": "MEDIUM-LOW (1.0.0 line 462; RE-CHECK at 1.0: the damage part's size)",
-              "basis": "the buff held all fight while worn; its damage part read as the note's 100% (row: 50% if smaller, "
-                       "not scored); the Low Life part weighed at the boss's Low Life share (Search.weigh_life)"}])
+                       "increased Damage with Hits against the boss on Low Life",
+              "confidence": "HIGH (the 1.0 KeywordPopups Executioner; Mods UniqueHasExecutioner1)",
+              "basis": "the buff held all fight while worn ('You have Executioner'); its damage part on Hits only, "
+                       "weighed at the boss's Low Life share (Search.weigh_life)"}])
 
 
 # The Sentry's 1.0 line (1.0.0 lines 516-517; an UNDERCOUNT): "No longer grants Accuracy Rating. It now grants your ignites
@@ -355,8 +362,14 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # Ignite's damage a second up and its duration down by the same factor, so PoB's average Ignite DPS rises only where the
 # Ignite is kept up: a rarely-up Ignite deals the same total, sooner; POE2T16100). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
 # bonus (both MEDIUM, small). No Ignite: 0, said.
-SENTRY_LINE = re.compile(r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?"
-                         r"(\d+)%", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 27) The REAL 1.0 line: the 1.0 export's Mods
+# UniqueIgnitesFasterBurnPerRecentIgnite1, stat ignites_you_inflict_deal_damage_+%_faster_per_ignite_inflicted_recently_up_
+# to_200% 10, "Ignites you inflict deal Damage 10% faster per Ignite you\nhave inflicted Recently, up to a maximum of 200%"
+# (the 1.0 PoB overlay's ModItemExclusive.lua 6400: two item lines). The note's wording had no "you inflict" and one line,
+# so a real 1.0 Sentry counted 0 (an UNDERCOUNT). Now "you inflict" is optional and the two lines are joined
+# (models.join_split_lines). PoB applies neither fragment (Item.lua skips a line with leftover text), so no double count.
+SENTRY_LINE = re.compile(r"Ignites (?:you inflict )?deal Damage (\d+)% faster per Ignite you\s+have inflicted Recently, "
+                         r"up to (?:a maximum of )?(\d+)%", re.I)
 RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds; conditions.RECENTLY)
 
 
@@ -376,7 +389,7 @@ def ignites_a_second(stats: dict) -> tuple[float, str]:
 
 def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for The Sentry's 1.0 line at `rate` Ignites inflicted a second (the note above)."""
-    m = next((m for t in texts if (m := SENTRY_LINE.search(t))), None)
+    m = next((m for t in models.join_split_lines(list(texts)) if (m := SENTRY_LINE.search(t))), None)
     if m is None:
         return [], []
     each, cap = float(m.group(1)), float(m.group(2))

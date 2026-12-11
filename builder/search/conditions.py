@@ -693,6 +693,12 @@ def _event_kind_of(gem: dict, kind: str) -> bool:
     return kind == "Trapped" and any(str(t).strip().lower() == "trap" for t in tags)
 
 
+def _r10_mechc2():
+    """builder.search.r10_mechc2, imported late (it imports this module's neighbours)."""
+    from builder.search import r10_mechc2
+    return r10_mechc2
+
+
 def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
     """(events per second, how) for a line's event from the build's own skills (stats["_events"]), or None if the line
     names none of EVENT_WORDS (or the table wasn't built)."""
@@ -1351,7 +1357,14 @@ GENERIC_HIT = re.compile(r"^\s*on (critical )?hit\s*$", re.I)
 # the blend under PoB's hit chance stands. A MISSED Attack spends the charge too (RESEARCH37 R37-7, MEDIUM: worded on
 # the Attack, as "consume a Power Charge on use"): the headline, on use; only hits spending is the row
 # (build.nebuloch_found[2]).)
-NEBULOCH_CRIT = re.compile(r"^Attacks consume an Endurance Charge to Critically Hit$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 50) the 1.0 client prints the same mod
+# (UniqueConsumeEnduranceChargeAlwaysCrit1) as "Damaging Attacks which do not already consume Endurance Charges consume
+# an Endurance Charges if able to Critically Hit" (the 1.0 export's stat description; the 1.0 PoB overlay's
+# ModItemExclusive.lua 2783 and its Uniques/mace.lua Nebuloch, the same; "Charges" sic). An existing Nebuloch copied from
+# 1.0 carries that text, which the 0.5 pattern missed (its spend and crits counted 0: an UNDERCOUNT). Both read.
+NEBULOCH_CRIT = re.compile(r"^(?:Attacks consume an Endurance Charge to Critically Hit|Damaging Attacks which do not "
+                           r"already consume Endurance Charges consume an Endurance Charges? if able to Critically Hit)$",
+                           re.I)
 CHARGE_WHILE_BLEEDING = re.compile(r"\bcharges? on hit while bleeding\b", re.I)
 
 
@@ -18237,7 +18250,9 @@ class Conditions:
         life_flask_up = self.life_flask_up() if any(DURING_LIFE_FLASK.search(t) for t in texts) else None
         item_uses = self._item_uses(lines, events) if any(
             ON_USE.search(line["text"]) and line["source"].startswith(USED_SLOTS) for line in lines) or any(
-            FLASK_EVENT.search(t) for t in texts) else {}
+            FLASK_EVENT.search(t) for t in texts) or any(  # (RECHECK3D: Meginord's 1.0 lines read the Life Flask uses
+            _r10_mechc2().FLASK_ENDS.search(t) or _r10_mechc2().GLORY_IF_LIFE_FLASK_RECENTLY.match(t.strip())
+            for t in texts) else {}
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         # (MECH99: keep the share set above, with build.main_hit_cut: this rebuilt dict used to reset it to the uncut
         # self._main_share(), so every reader below (Shocked Ground, Compounding, Flammability, the ailment uptimes) kept

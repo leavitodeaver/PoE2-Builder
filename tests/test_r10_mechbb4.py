@@ -71,7 +71,7 @@ def test_mean_growth_edges():
 def test_871_872_molten_aftershock_rules(rules10):
     for name in ("Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer", "Starborn Onslaught"):
         gap, less, branches, how = models.molten_aftershock_1_0(name)
-        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "RE-CHECK at 1.0" in how
+        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "the 1.0 export" in how  # (RECHECK3D)
     assert models.molten_aftershock_1_0("Sunder")[:3] == (0.2, 1.0, True)
 
 
@@ -446,12 +446,12 @@ def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirit
 
 
 # ---- the manager 07:21: under 1.0 (line 868) every use of a totem's skill costs you: read once, uncut ----
-def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
+def test_1_0_a_spell_totems_spell_costs_each_use_and_placing_is_free(rules10):
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # POE2T14350's build under 1.0: Fireball 104 a use at Speed 0.4667 (one totem: no count line), 1 totem
-    # (totem_model's line absent): 48.5 a second for the uses + 104 x 0.249 (its per-placement cost at the
-    # replacement rate, MECHC103's rule-5 reading) + the Spell Totem's 121 x 0.249
+    # (totem_model's line absent): 48.5 a second for the uses; (RECHECK3D) placing costs nothing in 1.0: the Spell
+    # Totem's 121 x0 (the 1.0 export: no cost) and Fireball's own cost no longer charged a placement
     stats = {"ManaCost": 104.0, "ManaPerSecondCost": 155.48, "TotemPlacementSpeed": 1.495, "TotemDuration": 0.0,
              "ManaRegenRecovery": 17.0, "Speed": 0.4667}
     spell = Skill("Fireball", group=1, spell=True, by_totem=True)
@@ -463,11 +463,12 @@ def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
                                           if method == "useRates" else base_call(method, **kw))
     mods, notes = Assumptions.mana_cap(me, spell, {}, [spell, totem])
     per = 2 / 8.019
-    spend = 104 * 0.4667 + 104 * per + 121 * per
+    assert per > 0
+    spend = 104 * 0.4667
     assert mods[0]["value"] == pytest.approx(100 * (17 / spend - 1), abs=0.3), (mods, notes)
-    assert "line 868" in notes[0]["basis"]
+    assert "line 868" in notes[0]["basis"] and "places for no cost in 1.0" in notes[0]["basis"]
     ratio = me.build.totem_cost_ratio["Mana"]
-    assert ratio == pytest.approx((155.48 * per / 1.495 + 104 * 0.4667) / 155.48, abs=1e-3)
+    assert ratio == pytest.approx(104 * 0.4667 / 155.48, abs=1e-3)
     assert me.build.main_cost_share == 1.0  # (objective reads PoB's figure with the ratio's MORE: whole)
     # recovery.totem_cost_10 gives PoB that ratio as a MORE on the cost
     from builder.search import recovery

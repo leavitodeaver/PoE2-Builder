@@ -194,10 +194,13 @@ def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
 # 1.0.0 line 898: "Sniper's Mark: Now grants 1 Frenzy Charge when the Mark is consumed on a Normal or Magic monster, 2 when
 # Consumed on a Rare monster, and 3 when Consumed on a Unique monster." The boss is a Unique (every preset), so 3 a
 # Stun / a consume; the preset's adds (Normal / Magic / Rare) aren't stunned or marked here (the lone-boss reading).
-# Boneshatter's Stuns: the main skill's Heavy + Light Stuns of the boss (models.stun_rate, from the build's own buildup
-# and hit size); "Stuns" taken to mean both (UNVERIFIED: the line says "Stuns", which in PoE2 covers Light and Heavy
-# Stuns; the Heavy-only reading is the row). As a SIDE skill its Stuns aren't rated (they share the boss's one stun bar):
-# 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
+# Boneshatter's Stuns: the main skill's HEAVY Stuns of the boss (models.heavy_stun_rate, from the build's own buildup).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 33) The 1.0 game text settles the note's "Stuns": the
+# 1.0 export's ActiveSkills boneshatter reads "[HeavyStun|Heavy Stunning] enemies creates a Shockwave ... and granting
+# an [Charges|Endurance Charge], with higher [Rarity] monsters granting additional [Charges]" (the game data wins for
+# the rule, the manager's ruling 11 Dec 10:00; the patch note's "Stuns" written down). Before: Heavy + Light Stuns
+# (models.stun_rate), an OVERCOUNT by the Light Stun share. As a SIDE skill its Stuns aren't rated (they share the
+# boss's one stun bar): 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
 # lower of crits and Mark uses) x 3.
 CHARGES_PER_UNIQUE_10 = 3.0  # (1.0.0 lines 898, 953: a Unique monster)
 BONESHATTER = "Boneshatter"
@@ -209,12 +212,11 @@ def boneshatter_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tup
     if not rules10.on() or kind != "Endurance" or stats.get("_main_skill") != BONESHATTER:
         return []
     from builder.search import models
-    stuns, how = models.stun_rate(stats, melee=True)
-    heavy = models.heavy_stun_rate(stats)[0]
-    rate = CHARGES_PER_UNIQUE_10 * stuns
-    return [("Boneshatter: Endurance Charges when it Stuns (1.0)", "Endurance", (rate, (
-        f"1.0.0 line 953: {CHARGES_PER_UNIQUE_10:g} a Stun of the boss (a Unique) x {stuns:.3f} Stuns/s ({how}); "
-        f"Heavy Stuns only (if Light Stuns don't count, UNVERIFIED): {CHARGES_PER_UNIQUE_10 * heavy:.3f}/s")))]
+    heavy, how = models.heavy_stun_rate(stats)[:2]
+    rate = CHARGES_PER_UNIQUE_10 * heavy
+    return [("Boneshatter: Endurance Charges when it Heavy Stuns (1.0)", "Endurance", (rate, (
+        f"the 1.0 gem text (ActiveSkills boneshatter: on Heavy Stunning; 1.0.0 line 953): {CHARGES_PER_UNIQUE_10:g} a "
+        f"Heavy Stun of the boss (a Unique) x {heavy:.3f} Heavy Stuns/s ({how}); Light Stuns grant none")))]
 
 
 def mark_consume_count() -> float:
@@ -410,8 +412,12 @@ def combo_required(name: str, value: float) -> float:
 # Damage as extra Chaos Damage" (its PROVISIONAL wording, tool_uniques.json raw_1_0), N x build.nebuloch_found. Here the
 # charge flow counts that line as an Endurance consumer, as MECHC46 counts the 0.5 crit line (conditions.NEBULOCH_CRIT),
 # so nebuloch_found is set for it. Both lines stay read: imported 0.5 copies keep the crit line (existing items unaffected).
-NEBULOCH_SPEND_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
-                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+# (RECHECK3D, 11 Dec 2026) and the REAL 1.0 wording (models.NEBULOCH_CHAOS_10's note: "Damaging Attacks which do not
+# already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as Chaos damage")
+NEBULOCH_SPEND_10 = re.compile(r"^(?:Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume "
+                               r"Endurance Charges consume an Endurance Charges? if able to Gain \d+(?:\.\d+)?% of "
+                               r"damage as (?:extra )?Chaos damage)$", re.I)
 
 
 def nebuloch_spends(text: str, crit: re.Pattern) -> bool:
@@ -697,7 +703,12 @@ def blood_reservoir_10(build) -> tuple[float, list[dict]]:
 # "during_flask" reads N a second x the share of the fight a Life Flask is active, stats["_life_flask_up"] (FOR MECHC103:
 # its flask model's effect share; absent, 0 with a note: no source read). The text comes with the item's 1.0 copy (its
 # provisional text: FOR COV75); the readers match both wordings: "Life Flasks" / "Life Flask effect".
-FLASK_ENDS = re.compile(r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b", re.I)
+# (RECHECK1) the real 1.0 wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1): "Gain (5-30) Rage when any
+# Life Flask effect ends if you have at least 200 Strength"
+FLASK_ENDS = re.compile(r"\bwhen (?:an?|any) (life |mana )?flask(?:'s)?(?: effect)? ends\b", re.I)
+GLORY_IF_LIFE_FLASK_RECENTLY = re.compile(r"^skills which require glory generate (\d+(?:\.\d+)?) glory every "
+                                          r"(?:(\d+(?:\.\d+)?) )?seconds? if you have used a life flask recently$", re.I)
+RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds)
 ATTRIBUTE_AT_LEAST = re.compile(r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b", re.I)
 ATTRIBUTE_FIELDS = {"strength": "Str", "dexterity": "Dex", "intelligence": "Int"}
 GLORY_DURING_LIFE_FLASK = re.compile(r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",
@@ -720,7 +731,18 @@ def flask_end_event(when: str, stats: dict) -> tuple[float, str] | None:
 
 
 def glory_during_life_flask(text: str, stats: dict) -> tuple[float, str] | None:
-    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line."""
+    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line. (RECHECK1)
+    Also the real 1.0 line (Mods UniqueGenerateGloryIfLifeFlaskUsed1): "Skills which require Glory generate 10 Glory
+    every second if you have used a Life Flask Recently": N a second x the share of the fight within 4 s (KeywordPopups
+    Recently) of a Life Flask use, min(1, 4 x the build's Life Flask uses a second) (uses spread evenly: a player who
+    wants the line spaces them, MEDIUM); no Life Flask used: 0, said."""
+    if m := GLORY_IF_LIFE_FLASK_RECENTLY.match(text.strip()):
+        rate, how = (stats.get("_events") or {}).get("LifeFlask", (0.0, "no Life Flask used"))
+        share = min(1.0, RECENTLY_S * float(rate or 0.0))
+        every = float(m.group(2) or 1)
+        return (float(m.group(1)) / every * share,
+                f"{m.group(1)} every {every:g} s x a Life Flask used in the past {RECENTLY_S:g} s {share:.0%} "
+                f"({float(rate or 0.0):.2f} uses a second: {how})")
     if not (m := GLORY_DURING_LIFE_FLASK.match(text.strip())):
         return None
     up = stats.get("_life_flask_up")

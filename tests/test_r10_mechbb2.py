@@ -37,11 +37,13 @@ def test_1038_whirling_assault_1_s_total_to_1_5_s_added(rules10):
     wa = Skill("Whirling Assault", group=3, attack=True, attack_time_added=1.0, speed_mult=2.0,
                attack_speed_multiplier=-15)
     mods, notes = models.added_attack_time_1_0(wa)
-    assert [m["name"] for m in mods if m.get("name")] == ["TotalAttackTime", "Speed"]
-    assert mods[0]["value"] == pytest.approx(-1.0) and mods[1]["value"] == pytest.approx(1.5)  # (A67-31: Speed BASE)
+    named = [m for m in mods if m.get("name")]
+    assert [m["name"] for m in named] == ["TotalAttackTime", "Speed"]
+    assert named[0]["value"] == pytest.approx(-1.0) and named[1]["value"] == pytest.approx(1.5)  # (A67-31: Speed BASE)
     assert _use_delta(mods, 2.0) == pytest.approx(1.5 / 2.0 - 1.0, abs=1e-6)
-    # (its -15% isn't one of the "100% of base" lines: no SkillData)
-    assert not any(m.get("kind") == "SkillData" for m in mods)
+    # (RECHECK3D: its -15% is 0 in the 1.0 export, WhirlingAssaultPlayer AttackSpeedMultiplier -15 -> 0, though no
+    # patch-note line says so: the game data wins)
+    assert [m["value"] for m in mods if m.get("kind") == "SkillData"] == [0.0]
 
 
 def test_965_sunder_loses_its_penalty_and_gains_0_7_s_added(rules10):
@@ -216,7 +218,7 @@ def test_926_arcs_add_set_offs_and_the_detonated_part_is_30_more(monkeypatch):
     share, more, how = models.stormblast_1_0(1.0, 0.02, 0.6, None, None)
     assert share == pytest.approx(0.6)
     assert more == pytest.approx(1 + 0.3 * 0.2 / 0.6)
-    assert "arcing shots 40%" in how
+    assert "arcing shots and chaining Lightning beams 40%" in how  # (RECHECK3C: the beams named)
     # no arcs: the Detonated part is all of it: x1.3
     assert models.stormblast_1_0(1.0, 0.02, 0.0, None, None)[1] == pytest.approx(1.3)
     # capped together at 1, the parts scaled
@@ -236,10 +238,43 @@ def test_926_the_explosions_base_damage_by_level():
 
 
 def test_926_galvanic_rounds_by_both_names(monkeypatch):
-    assert models.arcing_sources() == {"Galvanic Rounds", "Shockburst Rounds"}
+    beams = {"Arc", "Lightning Arrow", "Ball Lightning", "Orb of Storms"}  # (RECHECK3C: the counted beam sources)
+    assert models.arcing_sources() == {"Galvanic Rounds", "Shockburst Rounds"} | beams
     monkeypatch.setattr(models, "POB_DATA_05", False)
-    assert models.arcing_sources() == {"Galvanic Rounds"}
+    assert models.arcing_sources() == {"Galvanic Rounds"} | beams
     assert models.stormblast_explosion_ratio(20) == 1.0
+
+
+def test_926_any_chaining_lightning_beam_sets_the_bolts_off(rules10):
+    """(RECHECK3C) the 1.0 text: '[Lightning] beams and [Detonator] Skills will cause these bolts to explode'. Arc /
+    Lightning Arrow / Ball Lightning / Orb of Storms count (exact gem names: Arctic Armour is no Arc); the conditional
+    and triggered beam sources are named as not counted."""
+    from types import SimpleNamespace
+    from builder.search.assumptions import Assumptions
+
+    class FakeBuild:
+        ctx = SimpleNamespace(gems={})
+        objective = SimpleNamespace(press_scales={}, press_choices={"Arc": 0.5, "Arctic Armour": 0.25,
+                                                                    "Galvanic Rounds": 1.0})
+
+        def groups(self):
+            return [{"index": i, "gems": [{"name": n}]} for i, n in
+                    ((0, "Stormblast Bolts"), (1, "Arc"), (2, "Arctic Armour"))]
+
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": []}
+            return {"rates": [{"name": {1: "Arc", 2: "Arctic Armour"}[i], "speed": 2.0} for i in kw["indices"]]}
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = FakeBuild()
+    rate, how = a.detonator_rate(0, models.arcing_sources(), exact=models.BEAM_SOURCES_1_0)
+    assert rate == pytest.approx(0.5, abs=1e-6)  # (Arc's chosen rate; Arctic Armour not matched)
+    # without `exact`, the substring match would take Arctic Armour too (the reason for it)
+    assert a.detonator_rate(0, models.arcing_sources())[0] == pytest.approx(0.75, abs=1e-6)
+    share, more, sb_how = models.stormblast_1_0(1.0, 0.0, 0.5, None, None, 20)
+    assert share == pytest.approx(0.5 * models.ARC_BOLTS_A_HIT / models.STORMBLAST_BOLTS_A_SHOT)
+    assert "chaining Lightning beams" in sb_how and "Ember Fusillade" in sb_how and "UNDERCOUNT" in sb_how
 
 
 def test_926_det_more_scales_the_set_off_part_only():

@@ -151,15 +151,16 @@ def test_rampage_05_numbers_kept(rules05):
 
 
 def test_boneshatter_gains_3_endurance_charges_a_stun_of_the_boss_in_1_0(rules10, monkeypatch):
-    """1.0.0 line 953: 3 Endurance Charges a Stun of a Unique (the boss), Boneshatter as the main skill."""
+    """1.0.0 line 953: 3 Endurance Charges a HEAVY Stun of a Unique (the boss), Boneshatter as the main skill (RECHECK3D:
+    the 1.0 gem text grants them on Heavy Stunning; Light Stuns none)."""
     from builder.search import conditions, models
     monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (0.2, "test stuns"))
     monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.05, "test heavy"))
     got = r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Boneshatter"})
-    assert got[0][1] == "Endurance" and got[0][2][0] == pytest.approx(0.6) and "0.150/s" in got[0][2][1]
+    assert got[0][1] == "Endurance" and got[0][2][0] == pytest.approx(0.15) and "test heavy" in got[0][2][1]
     assert r10_mechc2.boneshatter_charge_gains("Frenzy", {"_main_skill": "Boneshatter"}) == []
     assert r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Sunder"}) == []
-    assert conditions._r10_skill_charge_gains("Endurance", {"_main_skill": "Boneshatter"})[0][2][0] == pytest.approx(0.6)
+    assert conditions._r10_skill_charge_gains("Endurance", {"_main_skill": "Boneshatter"})[0][2][0] == pytest.approx(0.15)
     assert r10_mechc2.mark_consume_count() == 3.0
 
 
@@ -490,6 +491,24 @@ def test_meginords_glory_during_life_flasks():
     assert models.glory_lines([MEGINORD_GLORY], {"_life_flask_up": (0.5, "test")})["flat"] == pytest.approx(5.0)
     lines = models.glory_lines([MEGINORD_GLORY], {})
     assert lines["flat"] == 0.0 and "isn't read" in lines["unread"][0]
+
+
+MEGINORD_RAGE_10 = "Gain 20 Rage when any Life Flask effect ends if you have at least 200 Strength"
+MEGINORD_GLORY_10 = "Skills which require Glory generate 10 Glory every second if you have used a Life Flask Recently"
+
+
+def test_meginords_real_1_0_lines():
+    """(RECHECK1) the 1.0 export's wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1,
+    UniqueGenerateGloryIfLifeFlaskUsed1): Rage on any Life Flask's effect ending; Glory while a Life Flask was used in
+    the past 4 s (Recently), min(1, 4 x uses a second)."""
+    from builder.search import conditions, models
+    stats = {"_events": {"LifeFlask": (0.1, "every 10 s")}, "Str": 250}
+    assert conditions._named_event(MEGINORD_RAGE_10.lower().split(" rage ", 1)[1], stats)[0] == 0.1
+    assert models.glory_lines([MEGINORD_GLORY_10], stats)["flat"] == pytest.approx(10 * 0.4)
+    fast = {"_events": {"LifeFlask": (0.5, "every 2 s")}}
+    assert models.glory_lines([MEGINORD_GLORY_10], fast)["flat"] == pytest.approx(10.0)
+    lines = models.glory_lines([MEGINORD_GLORY_10], {})
+    assert lines["flat"] == 0.0 and lines["unread"]
 
 
 def test_evidence_fields_keep_every_field_beside_str():

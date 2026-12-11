@@ -10597,6 +10597,19 @@ BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of y
 # attack time 1000 -> ~714 ms, x1.4 the rate, which works as a MORE with increased attack speed; 3 swarms stay out once
 # spawned; RE-CHECK at 1.0). 1.0 data (no duration): PoB's.
 SWARM_ATTACK_MORE_1_0 = 40.0
+# (RECHECK3C, 11 Dec; RECHECK3's MECHBB3 line-46 verdict) THE 1.0 EXPORT (data/snapshot-27312575): MonsterVarieties
+# RavenousSwarmPlayerSummoned AttackSpeed 1000 -> 700 ms: x1000/700 = +42.9% (the note's "40% faster" rounds it), and
+# RavenousSwarmPlayer ravenous_swarm_maximum_swarm_count 3 + (level - 1) // 8: 3 (1-8), 4 (9-16), 5 (17-24), 6 (25-32),
+# 7 (33-40), where 0.5 had a constant 3 (PoB's 0.5 data still reads 3: an UNDERCOUNT of x5/3 at gem level 20). While
+# PoB's data is 0.5's (the swarms still carry a duration: the same tell as above) the cap is the export's at the gem's
+# level (unread: 20). Not modelled: RavenousSwarmAttack's new Armour Break on hit (a GAP, named in the row).
+SWARM_ATTACK_MORE_1_0 = 100 * (1000 / 700 - 1)
+
+
+def swarm_cap_1_0(level: float | None) -> float:
+    """Ravenous Swarm's 1.0 swarms at once at gem `level` (None: 20), from the export (above)."""
+    at = int(min(max(number(level) or 20.0, 1.0), 40.0))
+    return 3.0 + (at - 1) // 8
 
 
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
@@ -10629,6 +10642,8 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
             reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10
             alive = min(cap, duration / interval) if duration > 0 else 1.0
             if rules10.on():  # (R10 MECHBB1, line 982: no expiry, so the cap; 0.5 data: the 40% faster attacks)
+                if duration > 0:  # (RECHECK3C: 0.5 data's constant 3: the export's cap by level)
+                    cap = swarm_cap_1_0(skill.gem_level)
                 alive = cap
                 if duration > 0 and (reach <= 0 or metres <= reach + radius):
                     mods.append(raw_mod("Speed", "MORE", SWARM_ATTACK_MORE_1_0, skill.name, minion=True,
@@ -10643,8 +10658,10 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
                           f"{duration:.2f} s, at most {cap:g}: min({cap:g}, {duration:.2f} / {interval:.2f}) = {alive:.2f} "
                           f"alive (R39-13; PoB scores one)"
                           + (f"; 1.0 (1.0.0 line 982): swarms no longer expire, so all {cap:g} are alive"
-                             + (f", and attack {SWARM_ATTACK_MORE_1_0:g}% faster (PoB's data still 0.5's)" if duration > 0
-                                else "") if rules10.on() else "")
+                             + (f", and attack {SWARM_ATTACK_MORE_1_0:.1f}% faster (the 1.0 export: up to {cap:g} "
+                                f"swarms at gem level {skill.gem_level or 20:g}, attacks every 700 ms, was 1000; PoB's "
+                                "data still 0.5's). Not modelled: their new Armour Break on hit (a GAP)"
+                                if duration > 0 else "") if rules10.on() else "")
                           + ("" if near else
                           f"; but they attack only within {reach:g} m of you and the boss is {metres:g} m away ({where}, "
                           f"its radius {radius:g} m): none hits it") + ". The ramp-up at the fight's start not counted"),
@@ -16244,6 +16261,25 @@ LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Ar
 STORMBLAST = "Stormblast Bolts"
 ARCING_SOURCES_1_0 = {"Galvanic Rounds"}
 ARCING_SOURCES_05_DATA = {"Shockburst Rounds"}  # (its 0.5 name in PoB's data, while POB_DATA_05)
+# (RECHECK3C, 11 Dec; RECHECK4's list for RECHECK3B's item (g), an UNDERCOUNT before) The 1.0 text sets the bolts off
+# by ANY chaining Lightning beam, not Galvanic Rounds' alone: ActiveSkills stormblast_bolts "[Lightning] beams and
+# [Detonator] Skills will cause these bolts to explode"; stormblast_bolts_ammo "... or if a [Lightning] beam has chained
+# to it" (data/snapshot-27312575). Which skills make such beams: (1) the implicit stat
+# is_source_of_chaining_lightning_damage on their stat sets (RECHECK4: uses.py over GrantedEffectStatSets; re-run here,
+# scratch/recheck3c/beamnames.py); (2) the 1.0 descriptions naming "[Chain|Chaining] [Lightning] beams" / bolts (Lightning
+# Arrow, Galvanic Rounds, Orb of Storms, Ember Fusillade, Living Bolt, Buried Blade, Voltaic Beam, Conduit, Lightning
+# Rod's "any Chaining Lightning beams can Chain to it", the same mechanic). The two agree; that the stat is what the game
+# keys the set-off on is UNVERIFIED (the wording only), LOW. COUNTED, each use a hit at ARC_BOLTS_A_HIT bolts as
+# Galvanic Rounds' (LOW): the skills that make beams on every use and that PoB's data carries, matched by EXACT gem name
+# ("Arc" must not catch Arctic Armour): Arc, Lightning Arrow, Ball Lightning, Orb of Storms (a use read as one beam
+# hit: the lower reading for the orbs' repeated bolts). NOT COUNTED (a labelled UNDERCOUNT, BEAM_SOURCES_NOT_COUNTED_1_0):
+# beams only on a condition, or from a triggered / granted skill whose rate isn't read here.
+BEAM_SOURCES_1_0 = {"Arc", "Lightning Arrow", "Ball Lightning", "Orb of Storms"}
+BEAM_SOURCES_NOT_COUNTED_1_0 = (
+    "Ember Fusillade (beams only when it consumes a Lightning Infusion), Charged Slash (chaining only from Ready Stance; "
+    "not in PoB's 0.5 data), Buried Blade / Blades of the Blackguard, Voltaic Beam, Conduit, Living Lightning's Living "
+    "Bolt, Valako's Charge, the Brinerot unique's skills and the Arc skeleton mage (triggered / granted / minion: their "
+    "rates not read here)")
 ARC_BOLTS_A_HIT = 2.0
 STORMBLAST_BOLTS_A_SHOT = 3.0
 STORMBLAST_DETONATOR_MORE_1_0 = 30.0
@@ -16255,8 +16291,10 @@ STORMBLAST_EXPLOSION_1_0 = ((9, 164 / 222), (20, 347 / 470))
 
 
 def arcing_sources() -> set[str]:
-    """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above)."""
-    return ARCING_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
+    """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above): Galvanic Rounds and the
+    counted chaining Lightning beam sources (BEAM_SOURCES_1_0, matched by exact name: Assumptions.detonator_rate's
+    `exact`)."""
+    return ARCING_SOURCES_1_0 | BEAM_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
 
 
 def stormblast_explosion_ratio(level: int | None) -> float:
@@ -16280,9 +16318,11 @@ def stormblast_1_0(uses: float, detonations: float, arcs: float, limit: float | 
         return 0.0, ratio, ""
     d_part = d * total / (d + a)
     more = ratio * (1 + STORMBLAST_DETONATOR_MORE_1_0 / 100 * d_part / total)
-    return total, more, (f"1.0 (line 926): Detonators {d:.0%}, arcing shots {a:.0%} (their {arcs:.2f} hits/s x "
-                         f"{ARC_BOLTS_A_HIT:g} bolts, LOW), {total:.0%} in all; the Detonated part's 30% more and the "
-                         f"Explosion's 1.0 base x{ratio:.3f} (PoB's data 0.5's): x{more:.3f} on the Explosion")
+    return total, more, (f"1.0 (line 926): Detonators {d:.0%}, arcing shots and chaining Lightning beams {a:.0%} "
+                         f"(their {arcs:.2f} hits/s x {ARC_BOLTS_A_HIT:g} bolts, LOW), {total:.0%} in all; the "
+                         f"Detonated part's 30% more and the Explosion's 1.0 base x{ratio:.3f} (PoB's data 0.5's): "
+                         f"x{more:.3f} on the Explosion. Beam sources not counted (an UNDERCOUNT): "
+                         f"{BEAM_SOURCES_NOT_COUNTED_1_0}")
 
 
 # 1.0 (R10 MECHBB2; 1.0.0 line 1702, an UNDERCOUNT before: "Fixed a bug where echoed warcries could not explode
@@ -21838,7 +21878,18 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
 # has been reduced by 70%". PoB's 0.5 data charges both their 0.5 placement Mana (its ManaCost on the summoner), which the
 # Mana cap, the totems kept up and the placing spend read: under rules10 that cost is x0 / x0.3 (HIGH: stated numbers).
 # A totem's other costs (its skill's cost a use, line 868) aren't these. 0.5: x1.
-TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963")}
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHC103 37) The 1.0 export: the placing skills of Spell Totem
+# (SummonMetaTotemSpellTotemPlayer) and the Ballista (SummonMetaTotemBallistaPlayer, "Summon Ballista Totem") have no
+# cost (GrantedEffects CostTypes [], snapshot-27312575; Spell Totem's was [0], a Mana cost, in 0.5's snapshot-26744644;
+# Ancestral Warrior Totem's the same, line 952 above). So under 1.0 placing them costs nothing (x0), and the socketed
+# skill's own cost, which PoB 0.5 charges at each placement (Assumptions.mana_cap's main_placed), is paid only at its
+# uses (line 868; mana_cap's totem_use_spend): mana_cap drops that per-placement charge where the placing skill's
+# factor here is 0 (it was kept as an UNVERIFIED rule-5 cost: an OVERCOUNT of the spend). Totems that are skills with
+# their own cost in 1.0 (Shockwave Totem 30 Mana at 20, Siege Ballista 121, Artillery Ballista 95: CostTypes [0]) keep
+# it: whether it is their placement's cost or their use's is UNVERIFIED (unchanged).
+TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963"),
+                        "Spell Totem": (0.0, "the 1.0 export: no cost"),
+                        "Summon Ballista Totem": (0.0, "the 1.0 export: no cost")}
 
 
 def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
@@ -21847,8 +21898,9 @@ def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
     if not rules10.on() or name not in TOTEM_PLACE_COST_1_0:
         return 1.0, ""
     k, line = TOTEM_PLACE_COST_1_0[name]
-    return k, (f"1.0.0 line {line}: {name} " + ("has no Mana cost to place" if k == 0 else
-                                                  f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+    where = f"1.0.0 line {line}" if line[:1].isdigit() else line
+    return k, (f"{where}: {name} " + ("has no Mana cost to place" if k == 0 else
+                                       f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
 
 
 def totem_place_rate(stats: dict) -> tuple[float, str]:
@@ -47009,7 +47061,7 @@ LEAP_SIDE = os.environ.get("POE2_LEAP_SIDE", "1") != "0"
 # only past them); Embrace the Fall's base-time rework (line 466); a skill's own other changes in the same line (Hand of
 # Chayula's 100% of base, line 1030; the Mace skills' new added times, line 949 ff.: their rows').
 ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line of 852's rule, one entry each)
-    "Shattering Spite": 0.45,  # 377, Atziri's Contempt (was 0.35 s Total)
+    "Shattering Spite": 0.5,  # 377, Atziri's Contempt (was 0.35 s Total; the note says 0.45, the 1.0 export 500 ms: RECHECK3D)
     # 466, Soaring Midnight: a 1.5 s BASE time, no added time (BASE_ATTACK_TIME_1_0)
     "Embrace The Fall": 0.0, "Embrace the Fall": 0.0,
     "Righteous Descent": 2.5,  # 515 (was 2 s Total)
@@ -47033,6 +47085,8 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
     "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
     "Earthshatter": 0.1,  # 955 (new; R10 MECHBB3)
     "Molten Blast": 0.2,  # 960 (new; R10 MECHBB4; its Ignite's Armour Break: MECHAB1's)
+    "Boneshatter": 0.45,  # 949 (new; RECHECK3D: the 1.0 export, BoneshatterPlayer 450 ms)
+    "Earthquake": 0.2,  # (new; RECHECK3D: the 1.0 export, EarthquakePlayer 200 ms; no patch-note line read)
 }
 # The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
 # total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
@@ -47044,7 +47098,21 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
 # of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
 SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula",
                      "Earthshatter",  # (R10 MECHBB3: 955, 80% -> 100%; PoB's data -20)
-                     "Molten Blast"}  # (R10 MECHBB4: 960, 75% -> 100%; PoB's data -25, act_str.lua MoltenBlastPlayer)
+                     "Molten Blast",  # (R10 MECHBB4: 960, 75% -> 100%; PoB's data -25, act_str.lua MoltenBlastPlayer)
+                     # (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHBB3 11, and a sweep of every *Player
+                     # granted effect's level-20 AttackSpeedMultiplier, snapshot-26744644 vs snapshot-27312575:
+                     # scratch/recheck3d/speed_sweep.py) the same 1.0 change, missed before (UNDERCOUNTS of their rate):
+                     "Boneshatter",  # (-40 -> 0, + 0.45 s Added Attack Time; 1.0.0 line 949)
+                     "Whirling Assault",  # (-15 -> 0)
+                     "Earthquake",  # (-25 -> 0, + 0.2 s Added Attack Time)
+                     "Lightning Arrow",  # (-10 -> 0)
+                     "Rolling Magma"}  # (-15 -> 0)
+# (RECHECK3D, the same sweep) 1.0 attack speed multipliers that moved but not to 100% of base: {skill: (0.5's, 1.0's)},
+# applied while PoB's data still reads the 0.5 value. Blade Dance (BladeDancePlayer -15 -> -20, an OVERCOUNT if PoB had
+# it) isn't in PoB 0.5's data; the default attacks (MeleeAxeAxePlayer and the like, 0 -> +30) aren't a build's main:
+# both named, not read.
+ATTACK_SPEED_1_0 = {"Elemental Sundering": (-45.0, -20.0), "Glacial Cascade": (-25.0, -20.0),
+                    "Stormcaller Arrow": (-20.0, -10.0)}
 # (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
@@ -47059,16 +47127,19 @@ def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
         return [], []
     old = skill.attack_time_added
     asm = number(skill.attack_speed_multiplier)
-    slow05 = skill.name in SPEED_OF_BASE_1_0 and asm < 0
+    target = (0.0 if skill.name in SPEED_OF_BASE_1_0 and asm < 0 else
+              ATTACK_SPEED_1_0[skill.name][1] if skill.name in ATTACK_SPEED_1_0
+              and abs(asm - ATTACK_SPEED_1_0[skill.name][0]) < 1e-6 else None)
+    slow05 = target is not None
     if old <= 0 and not slow05:
         return [], []
     new = ADDED_ATTACK_TIME_1_0.get(skill.name, old)
     m = skill.speed_mult
     mods, parts = [], []
     if slow05:  # (the data's own penalty goes: the weapon's rate x 1 / (1 + asm / 100))
-        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackSpeedMultiplier", "value": 0})
-        parts.append(f"an Attack Speed of 100% of base (0.5's data: {100 + asm:g}%), x{100 / (100 + asm):.2f} its base "
-                     "rate")
+        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackSpeedMultiplier", "value": target})
+        parts.append(f"an Attack Speed of {100 + target:g}% of base (0.5's data: {100 + asm:g}%), "
+                     f"x{(100 + target) / (100 + asm):.2f} its base rate")
     base_new = BASE_ATTACK_TIME_1_0.get(skill.name)
     if base_new and old > 0:
         mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackTime", "value": base_new * 1000})
@@ -47695,6 +47766,8 @@ MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury
 MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 = frozenset({"Volcanic Fissure", "Fury of the Mountain", "Starborn Onslaught"})
 MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
 MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
+# (RECHECK3D 255331f8a read the same sets from the 1.0 export: one copy kept, RECHECK4's above (RECHECK2's
+# reconciliation, 11 Dec).)
 
 
 def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
@@ -47704,9 +47777,10 @@ def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
     if not rules10.on() or name not in MOLTEN_FISSURE_SKILLS_1_0:
         return MOLTEN_AFTERSHOCK_GAP_05, 1.0, True, ""
     return (MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_LESS_1_0, False,
-            f"1.0.0 lines 871 / 872: {name}'s Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; best "
-            "judgment, MEDIUM-LOW, RE-CHECK at 1.0: every Aftershock it deals, the slam's chance-made ones too; row: only "
-            f"its Molten Fissures'), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
+            f"1.0.0 lines 871 / 872: {name}'s Fissure Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; "
+            + ("every Aftershock it deals: the stat is on its main set" if name in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 else
+               "its slam's own Aftershocks at full damage: the stat is on its Fissure set only")
+            + f", the 1.0 export), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
             "before), and a Fissure with its branches is one Fissure for hitting a target")
 
 
@@ -57012,6 +57086,14 @@ def poison_kill_life(texts: list[str], life: float, kills: float, poisons: tuple
 SPLIT_LINES = (  # (each fragment's pattern, in order); the joined line is the fragments joined by single spaces
     (r"\d+(?:\.\d+)?% Surpassing chance per (?:enemy|target) Power to gain", r"Mountain's Teachings on Immobilising (?:an enemy|a target) if",
      r"you have the Way of the Mountain Ascendancy Passive Skill"),
+    # (RECHECK3D, 11 Dec 2026) two 1.0 unique lines whose stat description holds a line break (the 1.0 export's
+    # stat_descriptions; the 1.0 PoB overlay's ModItemExclusive.lua 6400 / 2550 hold each as two lines): The Sentry's
+    # UniqueIgnitesFasterBurnPerRecentIgnite1 (mecha2.SENTRY_LINE) and Olroth's Resolve's UniqueFlaskWardGainedAsGuard2
+    # (recovery.WARD_END_GUARD_10). Read only as one line before, so a real 1.0 copy counted 0 (UNDERCOUNTS).
+    (r"Ignites you inflict deal Damage \d+(?:\.\d+)?% faster per Ignite you",
+     r"have inflicted Recently, up to a maximum of \d+(?:\.\d+)?%"),
+    (r"Lose \d+(?:\.\d+)?% of current Runic Ward when Effect ends to gain",
+     r"\d+(?:\.\d+)?% of that amount as Guard for \d+(?:\.\d+)? seconds"),
 )
 _SPLIT_LINES = tuple(tuple(re.compile(f"^{p}$", re.I) for p in run) for run in SPLIT_LINES)
 _TREE_MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
@@ -59841,8 +59923,17 @@ wire_raise_taps()
 # read (an undercount, labelled, as the 0.5 line's side crits). Until the charge flow counts this line as an Endurance
 # consumer (FOR MECH-C: conditions' consumers / nebuloch_found match NEBULOCH_CRIT only), found is None: 0, said.
 NEBULOCH_CHAOS_GAIN_10 = 150.0  # (1.0.0 line 287: "150% of damage as extra Chaos Damage"; PROVISIONAL until 11 Dec's Mods)
-NEBULOCH_CHAOS_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage"
-                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 50) The REAL 1.0 line: the 1.0 export's Mods
+# UniqueConsumeEnduranceChargeChaosDamage1, stat attack_consume_endurance_charge_to_gain_%_of_damage_as_chaos 150, "Damaging
+# Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as
+# Chaos damage" (the 1.0 PoB overlay's ModItemExclusive.lua 2784, the same; "Charges" sic). The note's wording alone was
+# read, so a real 1.0 Nebuloch's gain and spend counted 0 (an UNDERCOUNT). Both wordings are read now (the 150 is the
+# export's: NEBULOCH_CHAOS_GAIN_10 CONFIRMED). The real line says "Damaging Attacks which do not already consume Endurance
+# Charges": an Attack that spends charges by itself isn't helped (not read: the charge flow counts every Attack, MEDIUM).
+NEBULOCH_CHAOS_10 = re.compile(r"^(?:Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume "
+                               r"Endurance Charges consume an Endurance Charges? if able to Gain (\d+(?:\.\d+)?)% of "
+                               r"damage as (?:extra )?Chaos damage)$", re.I)
 NEBULOCH_CHAOS_ENTRY = "uniques-cov75-nebuloch-1-0-chaos"
 
 
@@ -59852,7 +59943,7 @@ def nebuloch_chaos_model(texts: list[str], main: str | None, found: tuple | None
     hit = next((NEBULOCH_CHAOS_10.match(t.strip()) for t in texts if NEBULOCH_CHAOS_10.match(t.strip())), None)
     if hit is None or not main:
         return [], []
-    pct = float(hit.group(1))
+    pct = float(hit.group(1) or hit.group(2))
     label = "Nebuloch (1.0): Attacks spend an Endurance Charge to gain Chaos damage*"
     if not found:
         return [], [{"label": label, "value": "+0 (not read yet)", "confidence": "LOW", "entry": NEBULOCH_CHAOS_ENTRY,

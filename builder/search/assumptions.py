@@ -16175,7 +16175,7 @@ class Assumptions:
         from builder.search import boss_hits, flasks, objective, recovery
 
         build, out = self.build, []
-        stripped = [t.strip() for t in texts]
+        stripped = [t.strip() for t in models.join_split_lines(list(texts))]  # (RECHECK3D: Olroth's 1.0 two-line mod)
         life = number(stats.get("Life"))
         # (MECHC42, RESEARCH33 R33-6: "Maximum amount of Guard is based on maximum Energy Shield instead" caps EVERY Guard
         # source at 200% of maximum Energy Shield, not of Life: MEDIUM; before, only Decree of Flight's own Guard read it)
@@ -16231,9 +16231,9 @@ class Assumptions:
                 vanguard_level = max((number(g.get("level")) for g in (vanguard_group or {}).get("gems") or []
                                       if not g.get("support")), default=1.0)
                 light_amt, extra_amt = recovery.vanguard_10_amounts(name, vanguard_level)
-                # (AUDIT66 A66-25: 1.0's text drops 0.5's "additional": a Heavy Stun grants the Heavy amount alone, the
-                # lower reading for a defence line, the headline; the sum is a row)
-                heavy_amt = extra_amt
+                # (RECHECK3C: the 1.0 game file keeps "additional": a Heavy Stun grants both; AUDIT66 A66-25's Heavy
+                # amount alone, from the notes' wording, is the row)
+                heavy_amt = light_amt + extra_amt
             if vanguard:
                 hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
@@ -16247,10 +16247,11 @@ class Assumptions:
                                          False, expiry)
             out.append(recovery.event_guard(
                 name, amount, rate, recovery.VANGUARD_SECONDS, texts, guard_pool,
-                (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the note's ends read "
-                 f"linearly, LOW; RE-CHECK at 1.0): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount alone: "
-                 f"1.0 drops \"additional\", the lower reading, A66-25; ROW, the two added: "
-                 f"{light_amt + heavy_amt:,.0f} a Heavy Stun)" if vanguard_rules.on() else
+                (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the 1.0 export's "
+                 f"SupportVanguardPlayer table): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the "
+                 f"Stun amount plus the additional {heavy_amt - light_amt:,.0f}: the 1.0 text's \"additional\"; ROW, the "
+                 f"Heavy amount alone, the notes' wording, A66-25: {heavy_amt - light_amt:,.0f} a Heavy Stun)"
+                 if vanguard_rules.on() else
                  f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
                  f"{strength:,.0f} Strength: {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the game's "
                  f"'additional', MEDIUM-HIGH)") + f"; Heavy Stuns {hrate:.3f}/s ({hhow}); Light Stuns {lrate:.3f}/s ({lhow}); a "
@@ -19515,7 +19516,8 @@ class Assumptions:
                        f"{number(flask.get('chargesMax')):g}) of {main}'s {speed:.2f}: {share:.1%} of its attacks deal "
                        "the added damage")
 
-    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None) -> tuple[float, str]:
+    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None,
+                       exact: set[str] | frozenset[str] = frozenset()) -> tuple[float, str]:
         """(uses a second, how) of the build's Detonator skills outside the main group (GEM17, models.detonated_set_model):
         each enabled group holding a gem of PoB's "Detonator" skill type (as conditions' Oil lighters). A group the press
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
@@ -19532,8 +19534,9 @@ class Assumptions:
         gems = build.ctx.gems
 
         def sets_off(x: dict) -> bool:
-            if names is not None:
-                return any(n in str(x.get("name") or "") for n in names)
+            if names is not None:  # (RECHECK3C: a name in `exact` matches the whole gem name only: "Arc", not "Arctic")
+                return any((n == str(x.get("name") or "")) if n in exact else (n in str(x.get("name") or ""))
+                           for n in names)
             return conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
                    and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
@@ -21065,7 +21068,14 @@ class Assumptions:
             if summoner_cost > 0 or summoner_skill is not None and summoner_skill.name != main.name:
                 # (the main isn't the summoner: its own cost stays PoB's, at the replacement rate where PoB charges it a
                 # placement; the placements' cost is added to the spend)
-                if main_placed and duration > 0:
+                free_place = (rules10.on() and summoner_skill is not None  # (RECHECK3D: models.TOTEM_PLACE_COST_1_0)
+                              and models.totem_place_cost_1_0(summoner_skill.name)[0] == 0)
+                if main_placed and free_place:
+                    placed_share = 0.0
+                    how += (f"; {main.name}'s own cost, which PoB 0.5 charges a placement, isn't charged: "
+                            f"{summoner_skill.name} places for no cost in 1.0 (the 1.0 export) and {main.name}'s cost "
+                            "is paid at each use (line 868)")
+                elif main_placed and duration > 0:
                     placed_share = models.totem_cost_share(main_rate, placements)
                     how += (f"; {main.name}'s own cost, which PoB charges a placement ({number(own.get('ManaCost')):,.0f} "
                             f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (PoB's reading, likely not "
@@ -22001,7 +22011,7 @@ class Assumptions:
                 det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
                            f"1736: limit modifiers now reach it; {base_limit:g} without)")
         if main.name == models.STORMBLAST:
-            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources())
+            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources(), exact=models.BEAM_SOURCES_1_0)
             share, more, sb_how = models.stormblast_1_0(uses, det_rate, arcs, det_limit, det_seconds, main.gem_level)
             det_how = f"{det_how}; arcing shots: {arcs_how}" + (f"; {sb_how}" if sb_how else "")
         if main.name == "Earthshatter":

@@ -6,7 +6,11 @@ import pytest
 from builder.data import tool_uniques, tool_uniques_for_rules
 from builder.search import conditions, models
 
-NEB_10_LINE = "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage"
+# (RECHECK3D) the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1; "Charges" sic); the note's
+# wording (NEB_NOTE_LINE) stays read
+NEB_10_LINE = ("Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to "
+               "Gain 150% of damage as Chaos damage")
+NEB_NOTE_LINE = "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage"
 
 
 # --- Nebuloch (1.0.0 lines 286-288) -----------------------------------------------------------------------------------
@@ -30,7 +34,8 @@ def test_nebuloch_keeps_its_0_5_text_under_the_0_5_rules(monkeypatch):
 
 def test_the_1_0_line_is_not_the_0_5_forced_crit_line():
     assert not conditions.NEBULOCH_CRIT.match(NEB_10_LINE)
-    assert models.NEBULOCH_CHAOS_10.match(NEB_10_LINE)
+    assert models.NEBULOCH_CHAOS_10.match(NEB_10_LINE) and models.NEBULOCH_CHAOS_10.match(NEB_NOTE_LINE)
+    assert not conditions.NEBULOCH_CRIT.match(NEB_NOTE_LINE)
     assert models.NEBULOCH_CHAOS_10.match("Attacks consume an Endurance Charge to gain 150% of Damage with Hits as Extra "
                                           "Chaos Damage")
     assert not models.NEBULOCH_CHAOS_10.match("Attacks consume an Endurance Charge to Critically Hit")
@@ -241,7 +246,7 @@ READERS_D = {
     "Belly of the Beast": [r"^life (?:recovery|recovered) from flasks can overflow(?: maximum life)?$"],  # recovery OVERFLOW_LINES
     "Olroth's Resolve": [r"^Lose (\d+(?:\.\d+)?)% of (?:your )?Current Runic Ward when (?:its |the )?Effect ends to "
                          r"gain (\d+(?:\.\d+)?)% of that amount as Guard for (\d+(?:\.\d+)?) seconds$"],  # mech3-rb WARD_END_GUARD_10
-    "Briskwrap": [r"^Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence$",  # mech3-rb flasks.BRISK_TICK
+    "Briskwrap": [r"^Consume a Corpse in your Presence every (\d+(?:\.\d+)?) seconds?$",  # flasks.BRISK_TICK (RECHECK3D: 1.0's order)
                   r"^Gain \+?(\d+(?:\.\d+)?) (Life|Mana) Flask Charges? when you Consume a Corpse$"],  # flasks.BRISK_CHARGES
     "Bristleboar": [r"^Rage grants (\d+(?:\.\d+)?) Life Regenerat(?:ed|ion) per second$"],  # mech3-rb recovery.RAGE_LIFE_REGEN
     "Corona of the Red Sun": [r"^Leech ([\d.]+)% of (\w+) Attack Damage as Life against (\w+) Enemies$",  # mech3-rb bridge parseMod
@@ -267,7 +272,7 @@ GONE_D = {  # a 0.5 line gone from the 1.0 text
 @pytest.mark.parametrize("name", sorted(READERS_D))
 def test_the_1_0_text_carries_the_line_each_model_reads(name, monkeypatch):
     import re
-    lines10 = _resolved(_raws(monkeypatch, None)[name])
+    lines10 = models.join_split_lines(_resolved(_raws(monkeypatch, None)[name]))  # (RECHECK3D: two-line 1.0 mods)
     for pattern in READERS_D[name]:
         assert any(re.search(pattern, line, re.I) for line in lines10), (name, pattern)
     if name in GONE_D:
@@ -517,7 +522,8 @@ MECHAB1_READERS = {
     "Radiant Grief": [r"Increases and Reductions to Light Radius also apply to Ignite Magnitude",  # LIGHT_RADIUS_IGNITE_LINE
                       r"Grants Skill: Level (\d+) Radiance\b"],  # RADIANCE_LINE
     "Myris Uxor": [r"\b(?:grants?|you have)(?: the)? Executioner\b"],  # EXECUTIONER_LINE
-    "The Sentry": [r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?(\d+)%"],
+    "The Sentry": [r"Ignites (?:you inflict )?deal Damage (\d+)% faster per Ignite you\s+have inflicted Recently, "
+                   r"up to (?:a maximum of )?(\d+)%"],  # (RECHECK3D: the 1.0 text, two lines joined)
     "Birth of Fury": [r"Grants Skill: Level (\d+) Flamewalker\b"],  # FLAMEWALKER_SKILL_LINE
     "Thunderstep": [r"Skills which leap into the air Trigger Thunderous Impact when you land"],  # THUNDEROUS_IMPACT_LINE
     "Empire's Grasp": [r"(?:Inflict|grants?) Sundered Armour (?:when you|on) Knock(?:ing)? ?Back"],  # KNOCKBACK_SUNDER_LINE
@@ -528,6 +534,7 @@ MECHAB1_READERS = {
 def test_mechab1s_lines_are_in_the_1_0_text_only(name, monkeypatch):
     import re
     lines10, lines05 = _resolved(_raws(monkeypatch, None)[name]), _resolved(_raws(monkeypatch, "0.5")[name])
+    lines10, lines05 = models.join_split_lines(lines10), models.join_split_lines(lines05)  # (RECHECK3D)
     for pattern in MECHAB1_READERS[name]:
         assert any(re.search(pattern, line, re.I) for line in lines10), (name, pattern)
         assert not any(re.search(pattern, line, re.I) for line in lines05), (name, pattern)
@@ -537,7 +544,7 @@ def test_the_1_0_texts_drop_what_mechab1_names(monkeypatch):
     raws = _raws(monkeypatch, None)
     assert "Ignited as though dealt" not in raws["Radiant Grief"] and "+(30-50) to maximum Life" in raws["Radiant Grief"]
     assert "Drop Ignited Ground while moving" not in raws["Birth of Fury"]
-    assert "Low Life" in next(l for l in raws["Myris Uxor"].splitlines() if "Executioner" in l)
+    assert next(l for l in raws["Myris Uxor"].splitlines() if "Executioner" in l) == "You have Executioner"  # (RECHECK3D: Mods UniqueHasExecutioner1)
     assert "(80-100)% increased Evasion Rating" in raws["Thunderstep"]
 
 
@@ -617,14 +624,15 @@ def test_the_guide_names_the_level_20_roll(monkeypatch):
 
 # --- AUDIT66 A66-33's lines and MECH147's line 381 note (the manager 8 Dec 23:16): each reader's regex, copied -----------
 A66_33_READERS = {
-    "Meginord's Girdle": [r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",  # r10-mechc2 GLORY_DURING_LIFE_FLASK
-                          r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b",  # r10-mechc2 FLASK_ENDS
+    # (RECHECK1: the 1.0 export's wording, Mods UniqueGenerateGloryIfLifeFlaskUsed1 / ...RageOnLifeFlaskEnded...)
+    "Meginord's Girdle": [r"^skills which require glory generate (\d+(?:\.\d+)?) glory every (?:(\d+(?:\.\d+)?) )?seconds? if you have used a life flask recently$",  # r10-mechc2 GLORY_IF_LIFE_FLASK_RECENTLY
+                          r"\bwhen (?:an?|any) (life |mana )?flask(?:'s)?(?: effect)? ends\b",  # r10-mechc2 FLASK_ENDS
                           r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b"],  # r10-mechc2 ATTRIBUTE_AT_LEAST
     "Hinekora's Sight": [r"^Inevitable Attack Critical (?:Hits|Strikes)$"],  # r10-mechb3 INEVITABLE_ATTACK_CRITS
     "Doedre's Tenure": [r"^(?:(Spells|Attacks|Skills) have )?\+(\d+(?:\.\d+)?) seconds? to (Total|Added) (Cast|Attack) Time$"],  # r10-mechb2 ITEM_USE_TIME
     "Quatl's Molt": [r"^Grants Skill: Level (\d+) Serpent Bearer$"],
-    "Midnight Braid": [r"^Gain Arcane Surge on using a Mana Flask$"],
-    "Blackflame": [r"^Withered you inflict also increased Fire Hit Damage Taken$"],  # (MECH147 conditions.py:10021, line 381)
+    "Midnight Braid": [r"^Gain Arcane Surge when you use a Mana Flask$"],  # (RECHECK1: Mods UniqueArcaneSurgeOnManaFlask1)
+    "Blackflame": [r"^Withered you inflict also increases Fire Hit Damage Taken$"],  # (RECHECK1: the 1.0 Mods wording)
 }
 
 
