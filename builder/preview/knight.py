@@ -15,7 +15,8 @@ Mercenary with no ascendancy, read back as a Duelist); this module holds the Kni
   Glory the Chariot consumes; Strikes spend it), Oathsworn's Shrine buff share of that cycle.
 GAPS (no numbers on any source, R103-5): the Chariot's Banner tab (Stun only), the Standards' buffs (Allies only) and
 Ezomyte's Curse: rows at 0, said (UNDERCOUNTs), never silent. (R10 NEWD4: Wave of Justice, the Chariot's Explosion and
-the Standards' damage are now modelled from GGG's 1.0.0 preview tree export 73854d1: STANDARD_L1's note.)
+the Standards' damage are now modelled from GGG's 1.0.0 preview tree export 73854d1: STANDARD_L1's note; RECHECK2, 11 Dec:
+their level-15 numbers now come from the installed 1.0 gem data, L15_PCT.)
 
 The layout (R103-3, MEDIUM-HIGH; the minors' places from knight.json's 'after', MEDIUM): five branches from the start;
 Lead the Crusade after Glorious Entrance OR Bannerlord (through the second Glory Generation, LOW: one shared small taken,
@@ -85,7 +86,11 @@ STANDARD_RATES = {"Maraketh Standard": (3, 2.2, "Whirlwinds"), "Karui Standard":
 CHARIOT_PCT = 558.0
 CHARIOT_GLORY = 100.0  # "Requires 100 Glory to use"
 CHARIOT_POWER_SHARE = 1.0 * 0.5  # "100% of Monster Power as Glory when you Hit with an Attack", "50% less ... Unique"
-CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s"
+# (RECHECK2, 11 Dec: the installed 1.0, 27312575) a charge takes a FIXED 0.5 s: GrantedEffectsPerLevel MountedChargePlayer
+# AttackTime 500 at every level and its stat set's base_minimum_channel_time_ms 500 (a floor attack speed can't cut),
+# not "the main's attack time + 0.10 s" (the preview card's "Added Attack Time"). Was the old reading's ~0.6-1.1 s:
+# a charge cost more of the fight than it does (an UNDERCOUNT).
+CHARIOT_TIME = 0.5
 # Honourbound (R103-3 (1)): 4 Valour every 2 s with a Rare / Unique in your Presence; 4 per 10 Glory consumed
 VALOUR_PER_2S, VALOUR_PER_10_GLORY, VALOUR_PER_STRIKE = 4.0, 4.0, 5.0
 # (R10 NEWD4; were GAPs, R103-5) the level-1 numbers GGG's 1.0.0 preview tree export prints (73854d1; 1.0 PREVIEW:
@@ -94,19 +99,30 @@ VALOUR_PER_2S, VALOUR_PER_10_GLORY, VALOUR_PER_STRIKE = 4.0, 4.0, 5.0
 # Charge 180% at L1 against the screenshot's 558% at L15). The tool reads the Chariot at L15, so best judgment (LOW,
 # RE-CHECK at the 11 Dec gem data): the Knight's other skills grow as the Chariot does, x3.1; rows level 1 and Sand of
 # the Dunes' growth (x2.35).
+# (RECHECK2, 11 Dec) THE 1.0 GEM DATA replaces the x3.1 growth: each skill's own level-15 damage
+# (GrantedEffectStatSetsPerLevel BaseMultiplier, snapshot-27312575; L1 -> L15): the Charge MountedChargePlayer 180 -> 558,
+# its Explosion MountedChargeExplosionPlayer 240 -> 744, Wave of Justice HonourboundBladeShockwavePlayer 80 -> 196 (was
+# 248: an OVERCOUNT), the Maraketh Whirlwind CulturalBannerMarakethWhirlwindPlayer 60 -> 159 (was 186: OVERCOUNT), the
+# Karui protrusion CulturalBannerKaruiStonePlayer 140 -> 371 (was 434: OVERCOUNT), the Kalguuran Runemark
+# CulturalBannerKalguurRuneExplosionPlayer 40 -> 124 (was 124). KNIGHT_GROWTH stays only for the old reading's arithmetic.
 KNIGHT_GROWTH = CHARIOT_PCT / 180.0
-KNIGHT_GROWTH_ROWS = (("level 1", 1.0), ("Sand of the Dunes' growth", 47.0 / 20.0))
-WAVE_L1, WAVE_COOLDOWN, EXPLOSION_L1 = 80.0, 0.25, 240.0
+L1_PCT = {"explosion": 240.0, "wave": 80.0, "Maraketh Standard": 60.0, "Karui Standard": 140.0,
+          "Kalguuran Standard": 40.0}
+L15_PCT = {"explosion": 744.0, "wave": 196.0, "Maraketh Standard": 159.0, "Karui Standard": 371.0,
+           "Kalguuran Standard": 124.0}
+WAVE_L1, WAVE_COOLDOWN, EXPLOSION_L1 = 80.0, 0.25, 240.0  # (cooldown: GrantedEffectsPerLevel 250 ms, 1.0 CONFIRMED)
 
 
-def growth_rows(dps: float) -> str:
-    return ", ".join(f"{name} {dps * g / KNIGHT_GROWTH:,.0f}" for name, g in KNIGHT_GROWTH_ROWS)
+def growth_rows(dps: float, key: str) -> str:
+    """The level-1 row of a skill's L15 DPS (its own 1.0 data growth, L15_PCT / L1_PCT)."""
+    return f"level 1 {dps * L1_PCT[key] / L15_PCT[key]:,.0f}"
 SHRINE_SECONDS = 20.0
 
 # (R10 NEWD4) Bannerlord's five Standards, from the level-1 cards in GGG's 1.0.0 preview tree export (73854d1, node 36189;
 # variants Maraketh 20710, Karui 21650, Vaal 44073, Ezomyte 55212, Kalguuran 4106; 1.0 PREVIEW: subject to change;
 # scratch/ggg1/asc/Duelist2.cards.txt). Their rates stay STANDARD_RATES' L15 screenshot numbers (the tool's level for
-# the Knight's skills); their damage percentages are the level-1 cards' x KNIGHT_GROWTH (LOW, as Wave of Justice).
+# the Knight's skills; L15 rates CONFIRMED in the 1.0 data, RECHECK2); their damage percentages are L15_PCT, the installed
+# 1.0 gem data (RECHECK2, 11 Dec; were the level-1 cards' x KNIGHT_GROWTH).
 # - How often: the build's OWN Banner placements (no flat rate): each Banner skill's placements a second and the time it
 #   stands in the boss's area, read by Conditions.banner_placements (the same reading the BannerPlanted box uses: Glory
 #   uses x 1.0's 10 s x its duration modifiers x the melee stay share), one per type at a time (1.0.0 lines 625 / 1050);
@@ -133,10 +149,19 @@ STANDARD_L1 = {"Maraketh Standard": {"pct": 60.0, "stages": 3, "per_stage": 1.5,
                "Karui Standard": {"pct": 140.0, "limit": 10},
                "Vaal Standard": {"dot": 10.1, "limit": 3},
                "Kalguuran Standard": {"pct": 40.0, "base": (1.0, 8.0), "limit": 20}}
+# (RECHECK2, 11 Dec) the Runemark's own Lightning base at L15: CulturalBannerKalguurRuneExplosionPlayer's float stats
+# main_hand_weapon_min / max_lightning_damage 0.1 / 1.9 x PoB's CalcTools effectiveness (SkillDamageBaseEffectiveness
+# 3.885 x base 1.1 x (1 + 0.2735 x (actor level - 1)); actor level 64.2 at gem L15): 7.8-148.4 (level 1: 0.4-8.1, the
+# card's 1-8). The old reading kept level 1's 1-8 (an UNDERCOUNT). Absolute values LOW (PoB's formula), the ratio solid.
+KALGUUR_BASE_L15 = (7.8, 148.4)
 CHARIOT_BANNER_SECONDS, BANNER_DURATION_NODE = 10.0, 0.25
 CHARGING_RECOVERY = 1.0  # "Standards are Triggered while Charging with 100% increased Cooldown Recovery Rate"
-VAAL_DOT_GROWTH = 2664.0 / 117.0  # PoB ContagionPlayer's chaos damage a minute, level 15 over level 1 (soul.CONTAGION_CURVE)
-EZOMYTE_LESS_L15 = 20.0  # (the L15 screenshot's "20% less Magnitudes"; the level-1 card: 55% less)
+# (RECHECK2, 11 Dec) the Blood Field's own growth: CulturalBannerVaalBloodPoolPlayer base_physical_damage_to_deal_per_minute
+# x PoB's effectiveness (base 9.35, incremental 0.17, damage-incremental 0.0126): 940.64 at L15 over 36.33 at L1 = x25.9
+# (was Contagion's x22.8: an UNDERCOUNT). The level-1 card's 10.1 a second kept as the base (LOW).
+VAAL_DOT_GROWTH = 940.64 / 36.33
+EZOMYTE_LESS_L15 = 41.0  # (RECHECK2: SupportCulturalBannerEzomytePlayer support_blasphemy_curse_effect_+%_final -41 at
+# L15 (-55 L1, -36 L20), 27312575; the preview screenshot's "20% less" was wrong)
 
 
 def standard_rate(made: float, every: float, recovery: float, sources: list[dict]) -> float:
@@ -278,7 +303,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
     if standard == "Ezomyte Standard":
         return [], [{"label": label, "value": 0, "confidence": "LOW",
                      "basis": (f"Banner Auras also apply the socketed Curse to enemies in them, at {EZOMYTE_LESS_L15:g}% "
-                               f"less Magnitudes (L15; 55% less at level 1). The search doesn't socket a Curse into a "
+                               f"less Magnitudes (L15, the 1.0 gem data; 55% less at level 1). The search doesn't socket a Curse into a "
                                f"granted skill, and a build that casts its own Curse already has it at full Magnitude on "
                                f"the boss: so 0. Its gain (the Curse without casting it: the cast time saved) isn't "
                                f"counted (an UNDERCOUNT for a Curse build); {tail}{ASTERISK}")}], 0.0
@@ -290,7 +315,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
              + "; ".join(how) + f": {rate:.3f} {what} a second")
     added, notes, play = 0.0, [], ""
     if standard == "Maraketh Standard":
-        pct = spec["pct"] * KNIGHT_GROWTH
+        pct = L15_PCT[standard]
         full = maraketh_factor(spec["stages"])
         rate = min(rate, spec["limit"] * recovery / (spec["stages"] - 1))  # (the limit while each waits 2 s)
         hit, hit_how = granted_weapon_hit(build, "MarakethWhirlwind", standard, pct * full, ["Area"]) if rate > 0 \
@@ -304,10 +329,10 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  f"Banner adds ONE stage a second shared by its Whirlwinds (the card's 'add a stage to a Whirlwind ... "
                  f"every second', read like its 'create a Whirlwind every 2.2 s'; AUDIT77 A67-123, LOW): "
                  f"{full_rate:.3f} a second reach 3 stages (at most a placement's standing seconds x recovery / 2), "
-                 f"the other {rate - full_rate:.3f} collapse at stage 1. {pct:g}% (60% on the card "
-                 f"x{KNIGHT_GROWTH:.2f}) x{full:g} at 3 stages (+150% more per extra stage) = {hit:,.0f} a hit, x1 at "
+                 f"the other {rate - full_rate:.3f} collapse at stage 1. {pct:g}% (L15; 60% at "
+                 f"level 1: the 1.0 gem data) x{full:g} at 3 stages (+150% more per extra stage) = {hit:,.0f} a hit, x1 at "
                  f"stage 1 ({hit_how or 'none'}). Rows: every Whirlwind gains its own stage a second (all at 3 stages) "
-                 f"{each_reading:,.0f}; all collapsed at stage 1 {rate * hit / full:,.0f}; {growth_rows(added)}; never "
+                 f"{each_reading:,.0f}; all collapsed at stage 1 {rate * hit / full:,.0f}; {growth_rows(added, standard)}; never "
                  f"on the boss 0. Not counted: its Slow and Blind on the "
                  f"boss; its Evasion buff (Allies only: 'You do not count as your own Ally', KeywordPopups); 'Elemental "
                  f"Whirlwinds' (what makes one isn't printed); {tail}")
@@ -323,29 +348,28 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
             count, cry_how = 0.0, f"Warcries not read ({type(error).__name__})"
         cries = count / conditions.RECENTLY
         booms = karui_explosions(rate, cries)
-        pct = spec["pct"] * KNIGHT_GROWTH
+        pct = L15_PCT[standard]
         hit, hit_how = granted_weapon_hit(build, "KaruiExplosion", standard, pct, ["Melee", "Slam", "Area"]) \
             if booms > 0 else (0.0, "")
         added = booms * hit
         basis = (f"{where}. A Warcry near them shatters them all (at most {spec['limit']} a Warcry): the build's "
-                 f"Warcries {cries:.3f}/s ({cry_how}), so {booms:.3f} explosions a second, each {pct:g}% (140% on the card "
-                 f"x{KNIGHT_GROWTH:.2f}) = {hit:,.0f} a hit ({hit_how or 'none'}); the boss taken within 1 m of each "
-                 f"(the Banner planted at it, LOW). No Warcry: 0. Rows: {growth_rows(added)}; none reach the boss 0. "
+                 f"Warcries {cries:.3f}/s ({cry_how}), so {booms:.3f} explosions a second, each {pct:g}% (L15; 140% at level "
+                 f"1: the 1.0 gem data) = {hit:,.0f} a hit ({hit_how or 'none'}); the boss taken within 1 m of each "
+                 f"(the Banner planted at it, LOW). No Warcry: 0. Rows: {growth_rows(added, standard)}; none reach the boss 0. "
                  f"Not counted: its Armour buff (Allies only: 'You do not count as your own Ally', KeywordPopups); {tail}")
         play = (f"Warcry beside the Karui protrusions at the boss: without a Warcry 0, with your Warcries "
                 f"{added:,.0f} DPS{ASTERISK}")
     elif standard == "Kalguuran Standard":
-        pct = spec["pct"] * KNIGHT_GROWTH
-        lo, hi = spec["base"]
+        pct = L15_PCT[standard]
+        lo, hi = KALGUUR_BASE_L15
         hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
                                        ["Area", "Lightning"]) if rate > 0 else (0.0, "")
         added = rate * hit
         basis = (f"{where}. Each Runemark set off by the boss (it fights in the Banner's area; 0.5 m activation, limit "
-                 f"{spec['limit']}: best judgment, LOW), a hit of {pct:g}% (40% on the card x{KNIGHT_GROWTH:.2f}) on its "
-                 f"own {lo:g}-{hi:g} Lightning (level 1's base kept, LOW: an UNDERCOUNT if the base grows too) = "
-                 f"{hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added)}; the base growing along "
-                 f"Contagion's curve instead (x{VAAL_DOT_GROWTH:.1f}, the 40% kept) "
-                 f"{added / KNIGHT_GROWTH * VAAL_DOT_GROWTH:,.0f}; none set off (a boss standing still) 0. Not counted: its "
+                 f"{spec['limit']}: best judgment, LOW), a hit of {pct:g}% (L15; 40% at level 1: the 1.0 gem data) on "
+                 f"its own {lo:g}-{hi:g} Lightning (L15, the 1.0 data's base through PoB's effectiveness formula: LOW) "
+                 f"= {hit:,.0f} ({hit_how or 'none'}). Rows: level 1's 1-8 base kept "
+                 f"{added * 4.5 / (sum(KALGUUR_BASE_L15) / 2):,.0f}; none set off (a boss standing still) 0. Not counted: its "
                  f"Electrocution buildup; its 30 Guard and 10% of Damage as extra Lightning (Allies only, 'You do not "
                  f"count as your own Ally', KeywordPopups: your minions / Squire, not modelled); {tail}")
         play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
@@ -355,7 +379,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         added = up * dot
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
                  f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
-                 f"{VAAL_DOT_GROWTH:.1f}, Contagion's damage-over-time curve to level 15, LOW; one field at a time, as "
+                 f"{VAAL_DOT_GROWTH:.1f}, the Blood Field's own growth to level 15 in the 1.0 data, LOW; one field at a time, as "
                  f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
                  f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card); "
@@ -505,7 +529,7 @@ def chariot_spend(build: Any, main_name: str | None, stats: dict, texts: list[st
     chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     uses = models.number(models.at_main_share(stats).get("Speed"))
     hits = uses * chance if "attack" in _tags(build, main_name) else 0.0
-    use_time = (1 / uses if uses > 0 else 1.0) + CHARIOT_ADDED_TIME
+    use_time = CHARIOT_TIME
     charges, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
     return {"uses": charges, "per_s": per_s, "use_time": use_time, "hits": hits, "glory": glory}
 
@@ -615,7 +639,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # (R10 NEWD4) the crash Explosion: one a charge (the charge ends at the boss), the weapon's own hit at 240% L1
         from builder.preview.master_at_arms import granted_weapon_hit
 
-        boom_pct = EXPLOSION_L1 * KNIGHT_GROWTH
+        boom_pct = L15_PCT["explosion"]
         boom, _ = granted_weapon_hit(build, "LiberatorsChariotExplosion", "Liberator's Chariot", boom_pct,
                                      ["Melee", "Area", "Physical"]) if chariot_uses > 0 else (0.0, "")
         boom_dps = chariot_uses * boom
@@ -629,10 +653,11 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"{inc_said}"
                                 f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
                                 f"charges a second, each one hit: {charge_how}; and "
-                                f"{use_time:.2f} s of the fight (one attack time + 0.10 s, LOW: the charge's length "
-                                f"isn't published). The crash Explosion, one a charge at {boom_pct:g}% (240% on the "
-                                f"level-1 card, GGG tree 73854d1, x{KNIGHT_GROWTH:.2f} as the Charge grows: LOW): "
-                                f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows {growth_rows(boom_dps)}). "
+                                f"{use_time:.2f} s of the fight (MountedChargePlayer's fixed 500 ms attack time and "
+                                f"500 ms minimum channel, the 1.0 data). The crash Explosion, one a charge at {boom_pct:g}% (L15, the 1.0 gem "
+                                f"data; 240% at level 1): "
+                                f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows "
+                                f"{growth_rows(boom_dps, 'explosion')}). "
                                 f"Not counted: the Banner Aura placed when the charge ends (Stun only); its 400% more "
                                 f"Stun buildup. Upper row: "
                                 f"{main.name}'s hit scaled by {CHARIOT_PCT:g}% / its {own:.0f}% (its supports carried "
@@ -655,7 +680,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
 
         share = held / cycle if math.isfinite(cycle) and cycle > 0 else 0.0
         wave_rate = min(waves, 1 / WAVE_COOLDOWN) * share
-        wave_pct = WAVE_L1 * KNIGHT_GROWTH
+        wave_pct = L15_PCT["wave"]
         wave, wave_how = granted_weapon_hit(build, "WaveOfJustice", "Honourbound Blade", wave_pct,
                                             ["Melee", "Area", "Physical"]) if wave_rate > 0 else (0.0, "")
         wave_dps = wave_rate * wave
@@ -666,9 +691,8 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"UNDERCOUNT of Valour) (maximum Valour {most:g}: poe2db's Valour keyword, "
                                 f"provisional; the player's own maximum UNVERIFIED); Waves of Justice "
                                 f"{wave_rate:.2f} a second on average (one every 0.25 s at most), each {wave:,.0f} at "
-                                f"{wave_pct:g}% ({wave_how or 'none'}): 80% on the level-1 card (GGG's 1.0.0 preview tree "
-                                f"73854d1, node 39210) x{KNIGHT_GROWTH:.2f} as the Chariot grows (LOW, RE-CHECK at the "
-                                f"11 Dec gem data); rows {growth_rows(wave_dps)}; the 5 m wave taken to reach the boss; "
+                                f"{wave_pct:g}% ({wave_how or 'none'}): L15 in the 1.0 gem data (HonourboundBladeShockwavePlayer; "
+                                f"80% at level 1); rows {growth_rows(wave_dps, 'wave')}; the 5 m wave taken to reach the boss; "
                                 f"{where}{ASTERISK}"),
                       "play": f"Once Honourbound, keep Striking: each Strike spends 5 Valour on a Wave of "
                               f"Justice{ASTERISK}"})

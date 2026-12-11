@@ -48,16 +48,33 @@ NEW_NODES: dict[str, tuple[NewNode, ...]] = {
                            NewNode("Shared Teachings", "Dreamer's Path", None, "785"),
                            NewNode("Herald of the Dreamer", "Herald of Chayula", None, "786")),
 }
-CONFIDENCE = "MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's place and cost LOW (a point each)"
+# (RECHECK2, 11 Dec: the installed 1.0 tree, PassiveSkills + graph in snapshot-27312575) each of the six sits behind a
+# small: Dominion of Blood 65518 <- 47442 <- Sanguimancy; Loyal Pack 10694 <- 770 <- Loyal Hellhound; Vassal of K'Tash
+# 13174 <- 23880 <- start; Order of the Keepers 18826 <- 17923 <- start; Shared Teachings 41076 <- 25779 <- Order of the
+# Keepers; Herald of the Dreamer 34817 <- 32771 <- start. So each costs 2 points (Shared Teachings 2 after Order of the
+# Keepers). This virtual path (the 0.5 tree under the 1.0 rules only; tree 1_0 allocates the real nodes) still charges
+# one point: an UNDERCOUNT of the cost, said in CONFIDENCE. Shared Teachings already scores 0 without Order of the Keepers.
+CONFIDENCE = ("MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's cost here one point, the 1.0 tree's two "
+              "(each behind a small; Shared Teachings after Order of the Keepers: RECHECK2), an UNDERCOUNT of the cost")
 
 HELLHOUND = "Loyal Hellhound"
 HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Command: Instability, L20
-HOUND_REVIVE = 7.5  # 1.0.0 line 589: non-Companion minions revive after 7.5 s (the hound: line 754)
+# (RECHECK2, 11 Dec) the installed 1.0's KeywordPopups [Reviving]: "Each Minion that dies adds up to 8 seconds to the
+# Reviving Minion timer": the 1st death starts it at 8 s, the 2nd adds 4 (8/2), the 3rd 2.67 ...; [Companion]: Companions
+# are Reviving Minions. So a lone death revives after 8 s, the hound's (was 7.5, 1.0.0 line 589: a small OVERCOUNT) and
+# the Keeper's (was the 15 s Companion timer: an UNDERCOUNT). Several deaths at once share the timer (not modelled: the
+# presses read one hound at a time, staggered, LOW).
+HOUND_REVIVE = 8.0
 COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
 DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
-WRATH_PER_DECAY = 13.0  # (R103-4: poe2db L20 "13 Chaos per Decay"; GGG's tree 73854d1 card at level 4: 1) Dreamer's Wrath
+# (RECHECK2, 11 Dec) the installed 1.0 data: HeraldOfChayulaExplosionPlayer's CONSTANT skill_deal_X_chaos_damage_per_
+# decay_consumed = 1 ("Deals 1 Chaos damage per Decay Consumed"), no per-level stat (checked: its GrantedEffectStatSets
+# row's ConstantStats and every GrantedEffectStatSetsPerLevel row of the set: no float / additional stat). poe2db's L20
+# "13" isn't in the files: kept as a row (was the headline: an OVERCOUNT x13 if the files are right).
+WRATH_PER_DECAY = 1.0
+WRATH_PER_DECAY_POE2DB = 13.0
 DREAMERS_PATH_COOLDOWN = 1.0
-KEEPER_REVIVE = 15.0  # 1.0.0 line 589: a Companion revives after 15 s (the card: "after a short delay", LOW)
+KEEPER_REVIVE = 8.0  # (RECHECK2: KeywordPopups [Reviving], a lone death; was 1.0.0 line 589's 15 s Companion timer)
 
 
 def _rules_on() -> bool:
@@ -247,7 +264,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                f"{ASTERISK}",
                       "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{hounds} hound{'s' if hounds > 1 else ''}, each exploding once a revival "
-                                f"({HOUND_REVIVE:g} s, 1.0.0 line 589; revival-speed modifiers not read): "
+                                f"({HOUND_REVIVE:g} s, the 1.0 Reviving keyword for a lone death; revival-speed modifiers not read): "
                                 f"{hounds / HOUND_REVIVE:.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
                                 f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
                                 f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
@@ -271,8 +288,8 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
             added += rate * boom
             buttons.append("Dreamer's Path")
             notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
-                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the Companion timer, 1.0.0 line "
-                                    f"589; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
+                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the 1.0 Reviving keyword for a "
+                                    f"lone death; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
                                     f"(531-797, poe2db L20, provisional) through the boss's {resist:g}% Chaos "
                                     f"resistance; instant. Not counted: spell damage modifiers (base only, an UNDERCOUNT), "
                                     f"Flame Training (no numbers anywhere: a GAP){ASTERISK}"),
@@ -332,10 +349,14 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                  f"off your non-Herald Attack hits ({main.name}: {hits:.2f} a second), consuming its "
                                  f"Decay: {fed:,.1f} Decay a second from the build's sources ("
                                  + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
-                                 + f") x {WRATH_PER_DECAY:g} Chaos per Decay (poe2db L20; the card's level 4: 1) through "
+                                 + f") x {WRATH_PER_DECAY:g} Chaos per Decay (the 1.0 data's constant; poe2db's L20 says "
+                                 f"{WRATH_PER_DECAY_POE2DB:g}) through "
                                  f"the boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 "
-                                 f"further explosions find no Decay left on a lone boss: LOW). Rows: at the card's "
-                                 f"level-4 value {wrath / WRATH_PER_DECAY:,.0f}. Not counted: attack / Chaos damage "
+                                 f"further explosions find no Decay left on a lone boss: LOW). Rows: at poe2db's "
+                                 f"L20 {WRATH_PER_DECAY_POE2DB:g} a Decay {wrath * WRATH_PER_DECAY_POE2DB:,.0f}. In 1.0 "
+                                 f"the passive explosion needs an Attack Killing Blow (none on a lone boss): the boss's "
+                                 f"explosions come from Dreamer's Wrath presses (0.5 s each; few needed, each consuming "
+                                 f"the whole pool: their time not charged, LOW). Not counted: attack / Chaos damage "
                                  f"modifiers on the explosion (base only, an UNDERCOUNT). One Decay pool: Soul "
                                  f"Extraction is scored only as a Spell main, when no attack hit sets the Herald off "
                                  f"(AUDIT75 A67-120){ASTERISK}") if hits > 0 else

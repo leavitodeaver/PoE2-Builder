@@ -112,12 +112,12 @@ def test_the_model_applies_the_allocation(monkeypatch):
     # (R10 NEWD4, GGG tree 73854d1: no Empowered Attack Damage small; the second Armour and Evasion instead)
     assert not any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)
     assert sum(m.get("line") == "15% increased Armour and Evasion Rating" for m in mods) == 2
-    uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
+    uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, knight.CHARIOT_TIME, 20.0)
     # (A67-61: the weapon's own 558% hit, not the main's supported hit; R10 NEWD4: + the crash Explosion, 240% x 3.1)
     chariot = next(n for n in notes if n["label"].startswith("Liberator's Chariot"))
     assert float(chariot["value"].split()[0].replace(",", "")) == pytest.approx(uses * 3000 * (1 + 240 / 180), abs=1)
     wave = next(n for n in notes if n["label"].startswith("Honourbound's Waves of Justice"))
-    assert "80% on the level-1 card" in wave["basis"] and float(wave["value"].split()[0].replace(",", "")) > 0
+    assert "80% at level 1" in wave["basis"] and float(wave["value"].split()[0].replace(",", "")) > 0
     assert added == pytest.approx(uses * 3000 * (1 + 240 / 180) + float(wave["value"].split()[0].replace(",", "")),
                                   abs=2)
     assert any(m.get("playerTime") for m in mods)  # (the charges' time taken from the main)
@@ -131,7 +131,7 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert any("Upper row" in n["basis"] for n in notes if n["label"].startswith("Liberator's Chariot"))
     # a spell main: no Glory from its hits; the flat Glory lines still fill it (2.5 a second)
     spell = _build(("spell",))
-    uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
+    uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, knight.CHARIOT_TIME, 20.0)
     assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(
         uses * 3000 * (1 + 240 / 180))  # (no Strike: no Wave)
     assert knight.glory_consumed(build, "Boneshatter", stats) > 0  # (A67-74: read now, not stored by knight_model)
@@ -260,7 +260,7 @@ def test_the_valour_defence_reads_this_passs_glory_spend(monkeypatch):
     stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
     build = _build()
     fresh = knight.glory_consumed(build, "Boneshatter", stats)
-    uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
+    uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, knight.CHARIOT_TIME, 20.0)
     assert fresh == pytest.approx(uses * 100)  # (before any knight_model pass: the first pass reads it too)
     assert knight.chariot_spend(build, "Boneshatter", stats)["uses"] == pytest.approx(uses)
     build.knight_alloc = {**build.knight_alloc, "nodes": [n for n in build.knight_alloc["nodes"]
@@ -309,7 +309,7 @@ def _standard(monkeypatch, standard):
 def test_maraketh_whirlwinds_collapse_on_the_boss_from_the_chariots_banners(monkeypatch):
     row, _, uses, stands, charge = _standard(monkeypatch, "Maraketh Standard")
     made = uses * (3 + stands / 2.2 + charge * 2 / 2.2)
-    hit = 3000 * (60 * knight.KNIGHT_GROWTH * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
+    hit = 3000 * (knight.L15_PCT['Maraketh Standard'] * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
     # (AUDIT77 A67-123) ONE stage a second shared: at most stands / 2 of a placement's Whirlwinds reach 3 stages, the
     # rest collapse at stage 1 (x1 of x4); the old every-Whirlwind reading stays a row
     full = uses * min(3 + stands / 2.2 + charge * 2 / 2.2, stands / 2)
@@ -334,9 +334,9 @@ def test_maraketh_stages_are_shared_by_the_banners_whirlwinds():
 def test_kalguuran_runemarks_hit_on_their_own_base(monkeypatch):
     row, _, uses, stands, charge = _standard(monkeypatch, "Kalguuran Standard")
     made = uses * (6 + stands / 0.75 + charge * 2 / 0.75)
-    hit = 3000 * (40 * knight.KNIGHT_GROWTH / 100) / 5.58
+    hit = 3000 * (knight.L15_PCT['Kalguuran Standard'] / 100) / 5.58
     assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(made * hit, abs=1)
-    assert "1-8 Lightning" in row["basis"]
+    assert "7.8-148.4 Lightning" in row["basis"]
 
 
 def test_karui_needs_the_builds_warcries(monkeypatch):
@@ -347,7 +347,7 @@ def test_karui_needs_the_builds_warcries(monkeypatch):
     monkeypatch.setattr(assumptions, "warcries_used_recently", lambda build: (4.0, "test: one a second", 4.0))
     row, _, uses, stands, charge = _standard(monkeypatch, "Karui Standard")
     made = uses * (3 + stands / 1.4 + charge * 2 / 1.4)
-    hit = 3000 * (140 * knight.KNIGHT_GROWTH / 100) / 5.58
+    hit = 3000 * (knight.L15_PCT['Karui Standard'] / 100) / 5.58
     assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(min(made, 10.0) * hit, abs=1)
 
 

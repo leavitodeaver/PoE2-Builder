@@ -222,7 +222,10 @@ def test_the_thrown_sub_hits_as_printed_on_ggg_s_tree():
     the three sub-hits whose tabs say so."""
     assert maa.THROWN_L1 == {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0,
                              "Living Bolt": 15.0, "Brinerot Arc": 60.0}
-    assert maa.thrown_pct("Flare") == pytest.approx(45 * 47 / 20)
+    # (RECHECK2) the installed 1.0 gem data's level-15 values replace the x2.35 growth
+    assert maa.thrown_pct("Flare") == 119.0 and maa.thrown_pct("Living Bolt") == 33.0
+    assert maa.THROWN_L15 == {"Flare": 119.0, "Molten Eruption": 238.0, "Ice Burst": 238.0, "Icy Slam": 238.0,
+                              "Living Bolt": 33.0, "Brinerot Arc": 147.0}
     assert maa.dual_wielding(["One Hand Sword", "One Hand Sword"]) and not maa.dual_wielding(["One Hand Sword", "Shield"])
     assert not maa.dual_wielding(["Two Hand Sword"]) and maa.THROWN_DUAL == {"Flare", "Molten Eruption", "Ice Burst"}
 
@@ -250,11 +253,11 @@ def test_vampiric_boost_and_the_thrown_hits_in_the_model(monkeypatch):
     boost = next(m for m in mods if m.get("name") == "PhysicalDamage")
     assert boost["value"] == pytest.approx(30 / 12, abs=1e-3)  # (one Strike in 12: 2/s over 6 s)
     # (Flares at 45% x 2.35 of the weapon's 10 in the fake bridge; R10 NEWD4, GGG tree 73854d1)
-    assert added == pytest.approx((1 / 0.6) * 10 * 45 * 47 / 20)
+    assert added == pytest.approx((1 / 0.6) * 10 * 119)  # (RECHECK2: Flare 119% at L15, the 1.0 data)
     build.equipped["Weapon 2"] = SimpleNamespace(raw="", type="One Hand Sword")  # (dual wielding: x2 at 30% less)
     assert maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)[2] == pytest.approx(
-        (1 / 0.6) * 10 * 45 * 47 / 20 * 1.4)
-    assert any("BEST JUDGMENT" in n["basis"] for n in notes)
+        (1 / 0.6) * 10 * 119 * 1.4)  # (RECHECK2: Flare 119% at L15)
+    assert any("1.0 gem data" in n["basis"] for n in notes)
 
 
 def test_node_granted_buttons_are_one_list():
@@ -331,7 +334,7 @@ def test_malices_empowered_impale_from_the_builds_empowered_uses(monkeypatch):
 
 
 def test_living_bolts_keep_the_cards_limit_and_attack_speed():
-    """(R10 NEWD5, AUDIT75 A67-117) GGG's tree 73854d1, node 635's Conduit card: "Limit 5 Living Conduits", Living Bolt
+    """(R10 NEWD5, AUDIT75 A67-117) GGG's tree 73854d1, node 635's Conduit card: "Limit 5 Living Conduits" (1.0 data: 8, RECHECK2), Living Bolt
     "Cooldown Time: 0.25s | Attack Speed: 25% of base": Bolts a second = min(3 x Living Conduits, 5 x min(4, 0.25 x the
     weapon's base rate)); the base unread: the cooldown alone (the old 3 x Strikes)."""
     from types import SimpleNamespace
@@ -339,8 +342,9 @@ def test_living_bolts_keep_the_cards_limit_and_attack_speed():
     assert maa.living_bolt_rate(1.5) == pytest.approx(0.375) and maa.living_bolt_rate(None) == pytest.approx(4.0)
     assert maa.living_bolt_rate(20.0) == pytest.approx(4.0)  # (the 0.25 s cooldown)
     parts, how = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0, 1.5)
-    assert dict(parts)["Living Bolt"] == pytest.approx(5 * 0.375)  # (about 1.9, not 3)
-    assert "25% of the weapon's base 1.50" in how and "no attack-speed bound: 3.00/s" in how
+    assert dict(parts)["Living Bolt"] == pytest.approx(8 * 0.375)  # (RECHECK2: the 1.0 Limit 8 x 0.375)
+    # (RECHECK2: at the 1.0 Limit 8, 8 x 0.375 = 3.0 no longer binds below the Conduits' own 3 Bolts a Strike)
+    assert "25% of the weapon's base 1.50" in how and "at most 8 alive" in how
     slow, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 0.2, 1.5)
     assert dict(slow)["Living Bolt"] == pytest.approx(0.6)  # (few Strikes: the Conduits' own 3 Bolts bind)
     assert maa.weapon_base_rate(SimpleNamespace(equipped={})) is None

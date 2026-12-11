@@ -59148,7 +59148,10 @@ DECAY_ENTRY = "model-mech147-decay"
 # inflict an amount a HIT rather than a second: Decay a second = the amount x the build's qualifying hits a second
 # (decay_from_hits), a (name, rate, 1.0) source for decay_on_target like the per-second ones. Herald of Chayula (1.0.0
 # line 786, the Acolyte of Chayula's Herald of the Dreamer; poe2db L20, R103-4, MEDIUM): "10 Decay" per non-Herald Attack
-# Hit; increased Decay inflicted not read (none numbered yet: see above).
+# Hit; increased Decay inflicted not read (none numbered yet: see above). (RECHECK2, 11 Dec: the installed 1.0 data)
+# HeraldOfChayulaPlayer's skill_grants_apply_X_decay_on_hit_with_non_herald_attacks is a LEVEL-SCALED float (1 x PoB's
+# effectiveness: L20 / L1 = x26.4, as Contagion's base_decay_to_inflict_per_minute, x48), so the amount grows with the
+# gem level; the files don't settle poe2db's absolute "10 at L20" (UNVERIFIED, kept).
 DECAY_PER_HIT_10 = {"Herald of Chayula": 10.0}
 
 

@@ -513,19 +513,31 @@ THROWN_L1 = {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Sla
 # growth as Sand of the Dunes, 20% at L1 -> 47% at L15 (x2.35); rows: level 1 (x1) and the Chariot's growth (180% ->
 # 558%, x3.1).
 THROWN_LEVEL_GROWTH, THROWN_GROWTH_ROWS = 47.0 / 20.0, (("level 1", 1.0), ("the Chariot's growth", 558.0 / 180.0))
+# (RECHECK2, 11 Dec: the installed 1.0, snapshot-27312575) THE GEM DATA replaces the x2.35 guess: each sub-hit's own
+# level-15 Attack Damage (GrantedEffectStatSetsPerLevel BaseMultiplier; L1 values CONFIRMED): Flare
+# RedbladeForgeFlarePlayer 45 -> 119 (was 105.8), Molten Eruption RedbladeForgeEruptionPlayer 90 -> 238 (211.5), Ice Burst
+# and Icy Slam MutewindTempestSnowballPlayer 90 -> 238 (211.5; the Tempest's only stat set with a multiplier: its
+# MutewindTempestImpactExplosionPlayer set is 100% at every level, UNVERIFIED which tab it is), Living Bolt
+# BrinerotLivingLightningZapPlayer 15 -> 33 (35.3: was an OVERCOUNT), Brinerot Arc BrinerotArcingLightningPlayer 60 ->
+# 147 (141). Mostly an UNDERCOUNT before.
+THROWN_L15 = {"Flare": 119.0, "Molten Eruption": 238.0, "Ice Burst": 238.0, "Icy Slam": 238.0, "Living Bolt": 33.0,
+              "Brinerot Arc": 147.0}
 # "While Dual Wielding, both weapons Hit separately with 30% less damage" (Flare, Eruption, Ice Burst's tabs; not on
 # Living Bolt's or Brinerot Arc's): x2 x 0.7 when dual wielding, the second weapon read as a copy of Weapon 1 (LOW)
 THROWN_DUAL = {"Flare", "Molten Eruption", "Ice Burst"}
 DUAL_LESS = 0.30
 NOT_WEAPONS = ("shield", "buckler", "focus", "quiver")
-LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 5, 30 s)
+LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 8 in the 1.0 data, 30 s)
 # (R10 NEWD5, AUDIT75 A67-117, an OVERCOUNT fixed) the card's other bounds (GGG's tree export 73854d1, node 635's
 # Conduit of the Stormy Seas): "Limit 5 Living Conduits", and the Living Bolt tab's "Cooldown Time: 0.25s | Attack
 # Speed: 25% of base". Each Living Conduit fires at min(1 / 0.25 s, 25% x the weapon's base attack rate) (the base
 # read as Weapon 1's base item's AttackRateBase, the build's attack speed modifiers NOT applied: LOW, RE-CHECK at 1.0),
 # so with at most 5 alive: Bolts a second = min(3 x Living Conduits a second, 5 x that rate). Row: no attack-speed
 # bound (the cooldown alone).
-LIVING_LIMIT = 5
+# (RECHECK2, 11 Dec) the 1.0 data's Limit is 8: BrinerotLivingLightningPlayer base_number_of_living_lightning_allowed 8
+# ("Limit 8 Living Conduits"; the preview card said 5); 3 Bolts each (living_lightning_maximum_number_of_attacks 3), 30 s,
+# and the Bolt's cooldown 250 ms / 25% attack speed (AttackSpeedMultiplier -75) CONFIRMED.
+LIVING_LIMIT = 8
 LIVING_BOLT_COOLDOWN = 0.25
 LIVING_BOLT_SPEED = 0.25
 
@@ -561,8 +573,9 @@ def _bases_by_name() -> dict:
     return {b["name"]: b for b in GameData().bases}
 
 
-def thrown_pct(sub: str, growth: float = THROWN_LEVEL_GROWTH) -> float:
-    return THROWN_L1[sub] * growth
+def thrown_pct(sub: str) -> float:
+    """A sub-hit's Attack Damage % at level 15, the installed 1.0 gem data (THROWN_L15)."""
+    return THROWN_L15[sub]
 
 
 def dual_wielding(held: list[str]) -> bool:
@@ -621,7 +634,7 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
             through += uses
         arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * conduits / life)
         # (R10 NEWD4, the 1.0 card: "Striking the Conduit Triggers Living Conduits ... Living Conduits disperse after 3
-        # Bolts", limit 5, 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
+        # Bolts", limit 8 (1.0 data), 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
         living = min(uses, CONDUIT_DURABILITY * conduits / life) if "strike" in tags else 0.0
         each_rate = living_bolt_rate(base_rate)
         bolts = min(LIVING_BOLTS * living, LIVING_LIMIT * each_rate)
@@ -631,7 +644,7 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
             + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
             + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): {arcs:.2f}/s; "
               f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each, at "
-              f"most 5 alive, each firing {each_rate:.2f}/s ("
+              f"most {LIVING_LIMIT} alive (the 1.0 data), each firing {each_rate:.2f}/s ("
               + (f"25% of the weapon's base {base_rate:.2f} attacks a second, its 0.25 s cooldown at most: LOW"
                  if base_rate else "the weapon's base attack rate unread: its 0.25 s cooldown alone")
               + f"): {bolts:.2f}/s"
@@ -642,7 +655,7 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
 
 def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
     """(added DPS, how, the row with an Impale per Empowered HIT) of Malice's "Hits with Empowered Attacks Impale" (R104-5,
-    HIGH rules / MEDIUM 30%): each Empowered use of the main skill Impales (30% of its Physical hit stored, x the build's
+    HIGH rules / MEDIUM 30%): each hit of an Empowered use of the main skill Impales (1.0: per hit; 30% of its Physical hit stored, x the build's
     Impale effect); 1.0.0 line 565: a hit that can Impale can't Extract, so the main skill's NEXT non-Empowered hit
     Extracts it; x2 on a Poisoned boss (line 564, at its Poisoned share). The Empowered rate is the build's own
     (Assumptions.empowered_uses with no support filter: every other group's Warcry / Empowering skill at its own use rate,
@@ -680,12 +693,18 @@ def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, fl
     hits = models.number(row.get("TotalDPS")) / models._impale_field(row, "AverageHit") if models._impale_field(
         row, "AverageHit") > 0 else 0.0
     per_hit = hits / models.number(row.get("Speed")) if models.number(row.get("Speed")) > 0 else 1.0
-    per_hit_row = min(emp * max(per_hit, 1.0), max(0.0, uses - emp) * max(per_hit, 1.0)) * stored * blast
-    return dps, (f"{emp_how}; {extracted:.3f} Impales Extracted a second (each Empowered use Impales once; the next "
-                 f"non-Empowered use Extracts it), each {stored:,.0f} Physical (30% x{effect:.2f} effect of the hit's "
+    # (RECHECK2, 11 Dec: the installed 1.0) Malice 8478's stat is empowered_attacks_inflict_impale_X_times_on_hit = 1
+    # ("Hits with Empowered Attacks Impale"): ONE Impale per HIT of an Empowered attack, so a multi-hit use Impales once
+    # a hit (the headline now); each Extracted by a following non-Empowered hit. Was one per use (now the row).
+    per_use_dps = dps
+    hits_each = max(per_hit, 1.0)
+    extracted = min(emp * hits_each, max(0.0, uses - emp) * hits_each)
+    dps = extracted * stored * blast
+    return dps, (f"{emp_how}; {extracted:.3f} Impales Extracted a second (each hit of an Empowered use Impales once, "
+                 f"{hits_each:.2f} hits a use; the next non-Empowered hits Extract them), each {stored:,.0f} Physical (30% x{effect:.2f} effect of the hit's "
                  f"{phys:,.0f} Physical, the boss's mitigation in, as impale_model)"
                  + (f"; x{blast:.2f}: the Extraction explodes on the Poisoned boss ({poisoned_how})" if blast > 1 else "")
-                 ), per_hit_row
+                 ), per_use_dps
 
 
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float) -> tuple[float, float]:
@@ -836,7 +855,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
-        dps = phys_dps = 0.0
+        dps = phys_dps = low_dps = 0.0
         each = []
         for sub, rate in parts:
             if rate <= 0:
@@ -847,18 +866,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             phys, _ = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}Physical", sub, pct, ["Physical"])
             dps += rate * one * weapons
             phys_dps += rate * phys * weapons
-            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% ({THROWN_L1[sub]:g}% on the level-1 card)"
+            low_dps += rate * one * weapons * THROWN_L1[sub] / pct
+            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% (L15; {THROWN_L1[sub]:g}% at level 1)"
                         + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
                         + (f" [{one_how}]" if one_how and not each else ""))
         added += dps
-        rows = ", ".join(f"{name} {dps * growth / THROWN_LEVEL_GROWTH:,.0f}" for name, growth in THROWN_GROWTH_ROWS)
+        rows = f"level 1 {low_dps:,.0f}"
         rows += (f"; scored as {element} (the cards: 'Converts 100% of Physical damage to {element} damage' on each "
                  f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{rate_how}; " + ("; ".join(each) or "no sub-hit lands") + ". Each sub-hit's Attack "
-                                f"Damage as printed on GGG's 1.0.0 preview tree export (73854d1, node 635, level 1) x"
-                                f"{THROWN_LEVEL_GROWTH:.2f} (Sand of the Dunes' L1 -> L15 growth, BEST JUDGMENT, RE-CHECK "
-                                f"at the 11 Dec gem data), rows {rows}; its throw every 10 s costs {main.name} {share:.1%} "
+                                f"Damage at level 15 from the installed 1.0 gem data (RECHECK2), rows {rows}; its throw every 10 s costs {main.name} {share:.1%} "
                                 f"of the fight{ASTERISK}")})
     if alloc.get("manifold"):
         notes += manifold_notes(main.name)
@@ -878,8 +896,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         added += dps
         notes.append({"label": f"Malice: Empowered Attacks Impale{ASTERISK}", "value": f"{dps:,.0f} DPS",
                       "confidence": "LOW",
-                      "basis": (f"{how}. Rows: without an Empowering skill 0; an Impale on every hit of an Empowered "
-                                f"use {per_hit:,.0f} DPS (R104-5's rules HIGH, the 30% MEDIUM; RE-CHECK at 1.0)"
+                      "basis": (f"{how}. Rows: without an Empowering skill 0; one Impale per Empowered use (the old "
+                                f"reading) {per_hit:,.0f} DPS (per hit: the 1.0 stat, RECHECK2; the 30% MEDIUM)"
                                 f"{ASTERISK}"),
                       "play": (f"Feed Malice: use a Warcry (or another Empowering skill) before your attacks; each "
                                f"Empowered hit Impales and your next hit Extracts it. Without it 0; with it "
