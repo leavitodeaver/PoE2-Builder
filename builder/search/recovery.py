@@ -185,7 +185,7 @@ STUNNED_ES = re.compile(rf"regenerate {NUM}% of maximum energy shield over 1 sec
 # Scarred Faith's "You cannot Recover Energy Shield to above Armour" caps the pool, not the rate: not applied (LOW).
 # The "if you have at least N Tribute" form (Twice Bled, PREVENTED_LIFE_TRIBUTE; MECHC25, COV27 (c): before, unread, an
 # UNDERCOUNT) counts when PoB's Tribute output (CalcPerform 493, the summed "+N to Tribute") reaches N, else 0, noted.
-PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per (?:enemy|target) power$", re.I)
+PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per (?:enemy|target|monster) power$", re.I)  # (GAP2) 1.0: "monster"
 PREVENTED_LIFE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life$", re.I)
 PREVENTED_LIFE_TRIBUTE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life if you have at least {NUM} "
                                     r"tribute$", re.I)

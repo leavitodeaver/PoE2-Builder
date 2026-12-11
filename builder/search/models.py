@@ -22614,8 +22614,11 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
                  "Doedre's Dark Design")
-ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to "
-                               r"(\d+(?:\.\d+)?)%$", re.I)
+# (GAP2 G2-01 / G2-03, R10) 1.0 words it "... for each Hazard triggered in the last 8 seconds, up to 50%" (GGG's 1.0.0
+# preview tree, the same node): the window doubles from Recently's 4 s (KeywordPopups Recently) to the line's 8 s, so the
+# count is the hazard rate x the line's own window (group 2; none = Recently).
+ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the (?:last|past) "
+                               r"(\d+(?:\.\d+)?) seconds), up to (\d+(?:\.\d+)?)%$", re.I)
 MODEL_FIELDS.extend(f for f in ("HazardRearmChance",) if f not in MODEL_FIELDS)
 
 
@@ -22623,14 +22626,16 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
                             rates: dict[str, float], sources: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above). `sources`: the shared
     Hazard reader's rows (models.hazard_sources; MECHD32, AUDIT68's move: hazard_rate_on_boss)."""
-    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
+    found = [(float(m.group(1)), float(m.group(3)), float(m.group(2)) if m.group(2) else RECENTLY)
+             for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
     if not found:
         return [], []
     rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
-    count = rate * RECENTLY
-    value = sum(min(cap, per * count) for per, cap in found)
+    window = max(w for _, _, w in found)
+    count = rate * window
+    value = sum(min(cap, per * rate * w) for per, cap, w in found)
     basis = (f"hazards set off {rate:.2f}/s ({'; '.join(parts) or 'no hazard skill in the build'}): {count:.2g} in the "
-             f"past {RECENTLY:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
+             f"past {window:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
              "them, hazards_on_boss: LOW where above one; evenly spaced, MEDIUM; PoB's count box is never set: 0 before)")
     return ([line("1% increased Damage", value)] if value > 0 else []), [{
         "label": "Escalating Mayhem: hazards set off recently", "value": round(count, 2), "basis": basis,
@@ -24557,7 +24562,7 @@ def eternal_flame_refresh(stats: dict, main_name: str | None, ranges: dict | Non
 # of the fight the boss is Ignited (build.ailment_uptimes "Ignited": the lower reading, as a boss Ignited within 8 s
 # also counts after its Ignite ends).
 ENGINEERED_BLAZE = re.compile(r"^(\d+(?:\.\d+)?)% increased area of effect for attacks per (?:enemy|target) you've ignited in the "
-                              r"last 8 seconds, up to (\d+(?:\.\d+)?)%$", re.I)
+                              r"(?:last|past) 8 seconds, up to (\d+(?:\.\d+)?)%$", re.I)  # (GAP2) 1.0 says "past"
 ATTACK_AREA_LINE = "1% increased Area of Effect for Attacks"
 
 
@@ -35099,7 +35104,11 @@ def raised_plan(skills: list[Skill], texts: list[str], metres: float, taps: bool
 # while that pob_gap entry no longer translates the line (ledger.translate is None: COV-A turns it into a model entry),
 # so it is never counted twice. With Parry / Refutation in the build too: not counted here (one Parried debuff; the
 # parry model's box is kept), an undercount, LOW. The tap period is the Blind's (raised_plan): MEDIUM-LOW, as there.
-RAISED_PARRIED = re.compile(r"^raise shield inflicts parried for (\d+(?:\.\d+)?) seconds on hit$", re.I)
+RAISED_PARRIED = re.compile(r"^raise shield inflicts parried(?: for (\d+(?:\.\d+)?) seconds)? on hit$", re.I)
+# (GAP2 G2-01, R10) 1.0's Bastion of Light drops the duration: "Raise Shield inflicts Parried on Hit" (GGG's 1.0.0 preview
+# tree; 0.5: "... for 2 seconds on Hit"). Without a number the debuff lasts Parried's own base duration: ParryPlayer's
+# base_parry_duration_ms 2000 (game 26650308 GrantedEffectStatSets), best judgment, RE-CHECK at 1.0 (recheck/GAP2.md).
+RAISED_PARRIED_BASE_S = 2.0
 
 
 def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float = 0.0,
@@ -35107,7 +35116,8 @@ def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float =
     """(share of the main skill's hits on a Parried boss, how) from "Raise Shield inflicts Parried ..." at the plan's taps."""
     from builder.ledger import translate
 
-    found = [(t, float(m.group(1))) for t in texts if (m := RAISED_PARRIED.search(t.strip()))]
+    found = [(t, float(m.group(1)) if m.group(1) else RAISED_PARRIED_BASE_S) for t in texts
+             if (m := RAISED_PARRIED.search(t.strip()))]
     if not found or plan.taps <= 0:
         return 0.0, ""
     if translate(found[0][0]) is not None:
