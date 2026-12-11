@@ -186,6 +186,8 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F11) adding or removing one of 'Your items' tells the form (the check re-runs, a live run hears it)
+    assert page["ownedChange"] == {"added": {"items": 1, "changes": 1}, "removed": {"items": 0, "changes": 2}}
     # (UI8; UIBREAK1 F10) number boxes the browser can't read ("1e"): named at the button, Optimize posts nothing
     bad = page["badNumber"]
     assert bad["issues"] == ["Level: what's typed there isn't a number (fix it or empty the box)",

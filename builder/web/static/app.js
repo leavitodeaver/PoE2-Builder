@@ -746,6 +746,7 @@ function renderOwned() {
     const remove = el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
       ownedItems.splice(index, 1);
       renderOwned();
+      formChanged(); // (UI8; UIBREAK1 F11: the check re-runs, a running search hears it)
     } }, "×");
     // (UI4) a read item shows as its in-game card (itemcard.js), with its slot beside it
     if (item.read?.card && !item.read.error && globalThis.ItemCard) {
@@ -808,6 +809,7 @@ ${text}`;
     $("owned-preview").hidden = true;
     showCard(null);
     renderOwned();
+    formChanged(); // (UI8; UIBREAK1 F11)
   });
 }
 

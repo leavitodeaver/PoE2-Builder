@@ -475,7 +475,21 @@ const badNumber = await (async () => {
   label.remove(); resist.remove();
   return { issues: issues.map((i) => i.message), posted, shown, after };
 })();
+// (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
+const ownedChange = vm.runInContext(`(() => {
+  let changes = 0;
+  document.getElementById("request-form").addEventListener("change", () => { changes += 1; });
+  setupOwned();
+  ownedItems = [];
+  ownedPending = { text: "Rarity: Rare\\nX\\nAegis Crown", slot: "Helmet", read: null };
+  document.getElementById("owned-add").fire("click");
+  const added = { items: ownedItems.length, changes };
+  const remove = document.getElementById("owned-list").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove this item");
+  remove.fire("click");
+  return { added, removed: { items: ownedItems.length, changes } };
+})()`, context);
 console.log(JSON.stringify({
+  ownedChange,
   badNumber,
   treeSync,
   sounds,
