@@ -251,9 +251,9 @@ def test_roar_hit_reads_the_minions_level_row(rules05):
 # ---- 1.0.0 line 955: Earthshatter's 6-9 Earthen Pillars, 8 s, 100% of base speed, 0.1 s Added ----
 def test_955_earthshatter_pillars_and_duration(rules10):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (9.0, 8.0)
-    assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)
-    assert models.earthshatter_1_0(6, 3.0, 1)[:2] == (6.0, 4.0)  # (the build's halved duration kept)
-    assert models.earthshatter_1_0(6, 6.0, 14)[0] == 7.0  # (6 + floor(3 x 7 / 13))
+    assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)  # (RECHECK4: 6 at 5-8)
+    assert models.earthshatter_1_0(6, 3.0, 1)[:2] == (5.0, 4.0)  # (the build's halved duration kept; RECHECK4: 5 at 1-4)
+    assert models.earthshatter_1_0(6, 6.0, 14)[0] == 8.0  # (RECHECK4: the 1.0 data, 8 at 13-16)
     assert models.earthshatter_1_0(7, 6.0, 20)[:2] == (7, 6.0)  # (data no longer 0.5's: as given)
 
 
