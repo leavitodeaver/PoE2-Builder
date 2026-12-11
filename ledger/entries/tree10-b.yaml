@@ -167,3 +167,150 @@
     there, named), and misses a Fissure side skill beside a non-Fissure main (an UNDERCOUNT there, named).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 6157-6168"]
   status: proposed
+
+# --- Pass 2 (11 Dec 2026, TREAD2) ------------------------------------------------------------------------------------
+
+- id: tread-b-electrocution-duration
+  title: '"N% increased Electrocution Duration" as a raw EnemyElectrocuteDuration modifier, which the bridge''s Electrocute length reads'
+  kind: pob_gap
+  match: '^(\d+)% increased Electrocution Duration$'
+  replace: ['mod:EnemyElectrocuteDuration INC {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Electrotherapy (43090). PoB computes no Electrocute duration; the bridge's
+    ElectrocuteDurationMod (POBAFIX2) sums the main skill's Ailment / Elemental Ailment / Sap (Lightning Ailment) duration
+    INCs, and since TREAD2 also EnemyElectrocuteDuration, a name only this entry sets, so the line lengthens Electrocute
+    alone (models.immobilise_duration reads it). Rewriting it as "Duration of Lightning Ailments" would lengthen Shock too
+    (an OVERCOUNT). 0.5 had no Electrocute-only duration line (POBAFIX2's check, game 26650308).
+  sources: ["engine/bridge.lua ElectrocuteDurationMod", "builder/search/models.py immobilise_duration / electrocute_duration_mod"]
+  status: proposed
+
+- id: tread-b-intimidate-effect
+  title: '"N% increased effect of Intimidate" as the extra damage Intimidated enemies take (N% of Intimidate''s 10%)'
+  kind: pob_gap
+  match: '^(\d+)% increased effect of Intimidate$'
+  replace: ['Enemies Intimidated by you take {g1/10}% increased Damage']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Grandstanding (14865), Crushing Fear (7668). Intimidate (KeywordPopups, 0.5): "10%
+    increased damage taken and 10% reduced damage dealt"; PoB: DamageTaken INC 10 under the enemy's Intimidated
+    (CalcSetup 75). N% more effect adds N% of the 10 (20% -> 2%) under the same condition: PoB reads the rewrite as an
+    EnemyModifier DamageTaken under Condition Intimidated (probe POE2T19853), so it counts for the share of the fight the
+    condition resolver gives the boss Intimidated (conditionEnemyIntimidated; 0 with no Intimidate source). The
+    damage-dealt half (the boss deals N% of 10% less more) is not counted: PoB has no line for it (probe POE2T19853:
+    "Enemies Intimidated by you deal ...% reduced Damage" unread), a small UNDERCOUNT of defence, named. 1.0's Intimidate
+    values: UNVERIFIED (re-check at 1.0).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 75-77", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1369"]
+  status: proposed
+
+- id: tread-b-physical-per-blinded-enemy
+  title: '"N% increased Physical Damage per Blinded Enemy in your Presence" against the one boss: Physical Damage against Blinded Enemies'
+  kind: pob_gap
+  match: '^(\d+)% increased Physical Damage per Blinded Enemy in your Presence$'
+  replace: ['{1}% increased Physical Damage against Blinded Enemies']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Blistering Sandstorm (52684). The tool scores one boss in your Presence, so the count is 1
+    while it is Blinded and 0 otherwise: PoB's ActorCondition Blinded line (probe POE2T19853), on for the share the
+    condition resolver gives the boss Blinded. Adds also Blinded would raise it (not counted, an UNDERCOUNT in add phases).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (against blinded enemies)"]
+  status: proposed
+
+- id: tread-b-shock-on-you-with-totem
+  title: '"N% reduced duration of Shock inflicted on you while you have a Totem" as PoB''s Shock Duration on you while you have a Totem'
+  kind: pob_gap
+  match: '^(\d+)% reduced duration of Shock inflicted on you while you have a Totem$'
+  replace: ['{1}% reduced Shock Duration on you while you have a Totem']
+  confidence: datamined
+  notes: '1.0 PREVIEW (GGG 73854d1). Valako''s Tempest (19249). PoB: SelfShockDuration INC -N under Condition HaveTotem (probe POE2T19853).'
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (shock duration on you)"]
+  status: proposed
+
+- id: tread-b-no-damage-over-time
+  title: '"You deal no Damage over Time" as 100% less Damage over Time (an OVERCOUNT while unread)'
+  kind: pob_gap
+  match: '^You deal no Damage over Time$'
+  replace: ['100% less Damage over Time']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 59451 (with "Withered you inflict also increases Chaos Hit Damage Taken", which
+    conditions' WITHERING_DISINTEGRATION_HIT reads). Unread, the node's downside counted nothing: every DoT and ailment of
+    the build was still scored (an OVERCOUNT). PoB reads the rewrite as Damage MORE -100 with ModFlag Dot (probe
+    POE2T19853), which its ailment and skill DoT calculations carry.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (less damage over time)"]
+  status: proposed
+
+- id: tread-b-extra-lightning-if-consumed-frenzy
+  title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Lightning Damage" (INTERIM: PoB''s consumed-Recently reading)'
+  kind: pob_gap
+  match: '^Skills that have consumed a Frenzy Charge Gain (\d+)% of Damage as Extra Lightning Damage$'
+  replace: ['Gain {1}% of Damage as Extra Lightning Damage if you''ve consumed a Frenzy Charge Recently']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 24344. The game: the skill use that consumed the charge gains it. INTERIM as the 8 s
+    consumed-charge entries above: PoB's Multiplier:RemovableFrenzyCharge limit 1 (probe POE2T19853), on while a
+    spendable Frenzy Charge is held (the manager's ruling 10 Dec 23:16: keep the labelled stopgap). MODEL-NEEDED: the
+    share of the main skill's uses that consume a Frenzy Charge (build.charge_flow / consumers).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: proposed
+
+- id: tread-b-archon-effect-less
+  title: '"N% less effect of Archon Buffs on you" (1.0 Dominion; 0.5 said "50% reduced") to the Archon model''s effect input'
+  kind: pob_gap
+  model: archon
+  match: '^(\d+)% less effect of Archon Buffs on you$'
+  replace: ['mult:ArchonEffect {g1*-1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Dominion (26214; 0.5: "50% reduced", archon-effect-reduced). Unread, Dominion's "no
+    recovery period" (archon-no-recovery, read) counted with no downside: an OVERCOUNT. The model's ArchonEffect input is
+    additive (1 + sum / 100), so "less" goes in as -N there: exact with no other Archon effect line, an OVERCOUNT beside
+    increases (+15% beside it: x0.49 instead of 1.15 x 0.34 = x0.39), named. MODEL-NEEDED (FOR MECH, Archon owner): a
+    multiplicative ArchonEffectLess input.
+  sources: ["ledger/entries/custom-models.yaml archon-effect / archon-effect-reduced", "scratch/ggg1/TREE_DIFF_1_0.tsv (Dominion)"]
+  status: proposed
+
+# Lines the models read once their regexes take the 1.0 wording (TREAD2's shared commit on builder/search/models.py)
+- id: tread-b-model-escalating-mayhem-8s
+  title: '"N% increased Damage for each Hazard triggered in the last 8 seconds, up to M%" (models.escalating_mayhem_model, 8 s window)'
+  kind: pob_gap
+  model: hazards
+  match: '^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered in the last (\d+) seconds, up to (\d+(?:\.\d+)?)%$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Escalating Mayhem (42032; 0.5: "Recently"). The build''s Hazards set off a second (hazard_rate_on_boss) x the line''s window.'
+  sources: ["builder/search/models.py ESCALATING_MAYHEM / escalating_mayhem_model"]
+  status: proposed
+
+- id: tread-b-model-hazard-surpassing-rearm
+  title: '"Hazards have N% Surpassing Chance to Rearm" (models.hazard_lines'' rearm chance)'
+  kind: pob_gap
+  model: hazards
+  match: '^Hazards have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Node 55114. Read as 0.5''s rearm chance (capped at 100 there: Surpassing above 100 not counted, UNVERIFIED that a preview tree reaches it). Its two "can be Consumed an additional time" lines: model-needed.'
+  sources: ["builder/search/models.py HAZARD_REARM_LINE / hazard_lines"]
+  status: proposed
+
+- id: tread-b-model-fissure-and-aftershock-surpassing
+  title: '"N% Surpassing Chance to create an additional Fissure" and "N% Surpassing chance for Slam Skills you use yourself to cause an Aftershock" (the Fissure and Aftershock models)'
+  kind: pob_gap
+  model: aftershock
+  match: '^(?:(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure|(\d+(?:\.\d+)?)% Surpassing chance for Slam Skills you use yourself to cause an Aftershock)$'
+  replace: []
+  confidence: MEDIUM (the models' notes)
+  notes: '1.0 PREVIEW (GGG 73854d1). Clawed Hammer (1466), Giants Bellow (26278: other part). FISSURE_CHANCE and AFTERSHOCK_LINES now take the 1.0 wording (the "additional" dropped, "Surpassing Chance").'
+  sources: ["builder/search/models.py FISSURE_CHANCE / AFTERSHOCK_LINES"]
+  status: proposed
+
+- id: tread-b-model-counterstancing-projectile
+  title: '"Successfully Parrying a Melee Hit grants N% increased damage to your next Projectile Attack" (models.parry_line_mods, Counterstancing)'
+  kind: pob_gap
+  model: parry
+  match: '^Successfully Parrying a Melee Hit grants (\d+)% increased damage to your next Projectile Attack$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Node 27761 (0.5: "next Ranged Attack"). COUNTERSTANCING takes "Projectile"; it fits a main Attack typed RangedAttack or Projectile.'
+  sources: ["builder/search/models.py COUNTERSTANCING / parry_line_mods"]
+  status: proposed

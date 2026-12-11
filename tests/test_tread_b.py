@@ -73,3 +73,53 @@ def test_flask_used_model_reads_the_1_0_lines_at_an_8_second_window():
 def test_flask_used_model_keeps_the_0_5_lines():
     mods, _ = pm.flask_used_model(["10% increased Cast Speed if you've used a Mana Flask Recently"], {"Mana": (0.125, "y")})
     assert [(m["line"], m["scale"]) for m in mods] == [("1% increased Cast Speed", 5.0)]
+
+
+# --- Pass 2 ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("line, entry, lines", [
+    ("20% increased Electrocution Duration", "tread-b-electrocution-duration", ["mod:EnemyElectrocuteDuration INC 20"]),
+    ("20% increased effect of Intimidate", "tread-b-intimidate-effect",
+     ["Enemies Intimidated by you take 2% increased Damage"]),
+    ("5% increased Physical Damage per Blinded Enemy in your Presence", "tread-b-physical-per-blinded-enemy",
+     ["5% increased Physical Damage against Blinded Enemies"]),
+    ("50% reduced duration of Shock inflicted on you while you have a Totem", "tread-b-shock-on-you-with-totem",
+     ["50% reduced Shock Duration on you while you have a Totem"]),
+    ("You deal no Damage over Time", "tread-b-no-damage-over-time", ["100% less Damage over Time"]),
+    ("Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Lightning Damage",
+     "tread-b-extra-lightning-if-consumed-frenzy",
+     ["Gain 15% of Damage as Extra Lightning Damage if you've consumed a Frenzy Charge Recently"]),
+    ("66% less effect of Archon Buffs on you", "tread-b-archon-effect-less", ["mult:ArchonEffect -66"]),
+])
+def test_tree10_b_pass2_translations(line, entry, lines):
+    found = ledger.translate(line)
+    assert found is not None and found[0].id == entry and found[1] == lines
+
+
+def test_model_regexes_take_the_1_0_wording():
+    from builder.search import models as m
+
+    em = m.ESCALATING_MAYHEM.search("10% increased Damage for each Hazard triggered in the last 8 seconds, up to 50%")
+    assert em and float(em.group(1)) == 10 and float(em.group("window")) == 8 and float(em.group(3)) == 50
+    old = m.ESCALATING_MAYHEM.search("10% increased Damage for each Hazard triggered Recently, up to 50%")
+    assert old and old.group("window") is None and float(old.group(3)) == 50
+    assert m.hazard_lines(["Hazards have 10% Surpassing Chance to Rearm"]) == (0.0, 10.0)
+    assert m.hazard_lines(["Hazards have 25% chance to rearm after they are triggered"]) == (0.0, 25.0)
+    for text, value in (("15% Surpassing Chance to create an additional Fissure", 15.0),
+                        ("Skills which create Fissures have a 20% chance to create an additional Fissure", 20.0)):
+        assert m.FISSURE_CHANCE_VALUE(m.FISSURE_CHANCE.match(text)) == value
+    assert m.AFTERSHOCK_LINES[0][0].match("10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock")
+    assert m.AFTERSHOCK_LINES[0][0].match("25% chance for Slam Skills you use yourself to cause an additional Aftershock")
+    cs = m.COUNTERSTANCING.match("Successfully Parrying a Melee Hit grants 40% increased damage to your next Projectile Attack")
+    assert cs and cs.group(3).title() == "Projectile"
+
+
+def test_escalating_mayhem_counts_its_own_window(monkeypatch):
+    from builder.search import models as m
+
+    monkeypatch.setattr(m, "hazard_rate_on_boss", lambda *a, **k: (1.0, ["one a second"]))
+    eight, _ = m.escalating_mayhem_model(["10% increased Damage for each Hazard triggered in the last 8 seconds, up to 50%"],
+                                         {}, None, {})
+    four, _ = m.escalating_mayhem_model(["5% increased Damage for each Hazard triggered Recently, up to 50%"], {}, None, {})
+    assert eight[0]["scale"] == pytest.approx(50.0)  # (8 hazards x 10%, capped at 50)
+    assert four[0]["scale"] == pytest.approx(20.0)   # (4 hazards x 5%)
