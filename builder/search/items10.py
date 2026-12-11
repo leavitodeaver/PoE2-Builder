@@ -920,13 +920,10 @@ BASE_MOVES_10 = {
     # (line 459; the manager 23:24: mine) "Is now found on the Linen Belt base item type" (its other lines are COV75's
     # text). Belts carry no level requirement in the data: None (no LevelReq line to change)
     "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
-    # (ITEMS2, line 356) "It is now found on the Rawhide Belt base item type" (its other lines: tool_uniques.json raw_1_0)
-    "Umbilicus Immortalis": ({"Linen Belt": "Rawhide Belt"}, None),
 }
 # A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
 BASE_MOVE_IMPLICITS_10 = {
     "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
-    "Umbilicus Immortalis": [("(20-30)% increased Mana Recovery from Flasks", "(20-30)% increased Life Recovery from Flasks")],
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 

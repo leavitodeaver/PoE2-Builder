@@ -23,50 +23,6 @@
    "type": "Wand",
    "req": {"level": 45, "int": 80},
    "basis": "No base page (poe2db 404). Ashcaller's card shows only Wand and its requirement; socket limit as Withered Wand's, without its granted skill (LOW)"
-  },
-  {
-   "name": "Winged Dagger",
-   "like": "Parrying Dagger",
-   "type": "Dagger",
-   "weapon": {
-    "PhysicalMin": 23,
-    "PhysicalMax": 69,
-    "CritChanceBase": 15,
-    "AttackRateBase": 1.4
-   },
-   "req": {
-    "level": 61,
-    "dex": 69,
-    "int": 49
-   },
-   "basis": "No base page (poe2db 404). From Belmund's Bane's card (RESEARCH106): 83-248 Physical with its 260% increased Physical = 23-69 base (23 x 3.6 = 82.8 -> 83, 69 x 3.6 = 248.4 -> 248); crit 21.51% with its +6.51% = 15%; 1.40 attacks a second (no speed mod); range as Parrying Dagger's (LOW)"
-  },
-  {
-   "name": "Arced Blade",
-   "like": "Ultra Greatsword",
-   "type": "Two Hand Sword",
-   "weapon": {
-    "PhysicalMin": 30,
-    "PhysicalMax": 55,
-    "CritChanceBase": 5,
-    "AttackRateBase": 1.3
-   },
-   "req": {
-    "level": 27,
-    "str": 33,
-    "dex": 24
-   },
-   "basis": "No base page (poe2db 404). From Hiltless' card (RESEARCH106): 60-109 Physical with its 99% increased Physical = 30-55 base (30 x 1.99 = 59.7 -> 60, 55 x 1.99 = 109.45 -> 109); 1.46 attacks a second with its 12% increased Attack Speed = 1.30 (rounded); crit 5%; range as Ultra Greatsword's (LOW)"
-  },
-  {
-   "name": "Rotwood Oar",
-   "like": "Sanctified Staff",
-   "type": "Staff",
-   "req": {
-    "level": 65,
-    "int": 114
-   },
-   "basis": "No base page (poe2db 404). The Watcher in the Dark's card shows only Staff and its requirement; no implicit (the base's is unpublished: an UNDERCOUNT if it has one); as Sanctified Staff otherwise (LOW)"
   }
  ],
  "uniques": [
@@ -192,59 +148,6 @@
     "(COV75, the manager's 8 Dec 22:27 decision on A67-19) adopted from NEWS1's 9fb70bf28 into COV75's file (A67-15: builder/preview/uniques.json is COV75's); NEWS1 removes its copy on r10-news"
    ],
    "confidence": "LOW"
-  },
-  {
-   "name": "Belmund's Bane",
-   "base": "Winged Dagger",
-   "type": "Dagger",
-   "key": "Belmund's Bane, Winged Dagger",
-   "raw": "Rarity: UNIQUE\nBelmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 0\nGrants Skill: Level (1-20) Batwing Brume\nProjectile Attacks Chain an additional time\n260% increased Physical Damage\n+6.51% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
-   "not_modelled": [
-    "Batwing Brume (a granted skill with no data yet)",
-    "'Projectile Attacks Chain an additional time', 'Hits with this Weapon Impale 5 times' and the two Extract lines: PoB 0.5 reads none of them (the Impale count is the build-defining one: an UNDERCOUNT until a 1.0 Impale model reads it, line 565's rules)"
-   ],
-   "sources": [
-    "poe2db https://poe2db.tw/us/Belmunds_Bane (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
-    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules)."
-   ],
-   "confidence": "MEDIUM (one roll shown per line)"
-  },
-  {
-   "name": "Hiltless",
-   "base": "Arced Blade",
-   "type": "Two Hand Sword",
-   "key": "Hiltless, Arced Blade",
-   "raw": "Rarity: UNIQUE\nHiltless\nArced Blade\nLevelReq: 27\nImplicits: 0\n99% increased Physical Damage\n12% increased Attack Speed\nYou are Blood-Soaked\nSkill that consume Blood-Soaked deal 4 to 8 Added Physical Damage per 10 Blood Loss you have\nTake Physical Damage equal to 8% of your maximum Life when you use an Attack\nPhysical damage taken this way causes Blood Loss\n",
-   "not_modelled": [
-    "the four Blood-Soaked / Blood Loss lines: PoB 0.5 reads none (1.0 keywords): the added Physical per 10 Blood Loss is an UNDERCOUNT and the Life taken per Attack an OVERCOUNT of survival until a Blood Loss model exists (named)"
-   ],
-   "sources": [
-    "poe2db https://poe2db.tw/us/Hiltless (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
-    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
-    "'Skill that consume' is the card's wording (sic)."
-   ],
-   "confidence": "MEDIUM (one roll shown per line)"
-  },
-  {
-   "name": "The Watcher in the Dark",
-   "base": "Rotwood Oar",
-   "type": "Staff",
-   "key": "The Watcher in the Dark, Rotwood Oar",
-   "raw": "Rarity: UNIQUE\nThe Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 0\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+133 to Spirit\n+1 to Level of all Minion Skills\n18% reduced Cast Speed\nMinions deal 112% increased Damage\nMinions explode on death, dealing 11% of their maximum life as Physical Damage to enemies within 2 metres\n",
-   "not_modelled": [
-    "Abyssal Pact and Lightless Stalker (granted skills with no data yet)",
-    "the minion death explosion: PoB 0.5 doesn't read it (an UNDERCOUNT, named)"
-   ],
-   "sources": [
-    "poe2db https://poe2db.tw/us/The_Watcher_in_the_Dark (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
-    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules)."
-   ],
-   "confidence": "MEDIUM (one roll shown per line)"
   }
  ],
  "left_out_for_now": {

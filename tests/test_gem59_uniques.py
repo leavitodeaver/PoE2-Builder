@@ -26,11 +26,7 @@ REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Prot
             "Dustbloom", "The Infinite Pursuit", "Olroth's Resolve", "Briskwrap", "Splinter of Lorrata",
             "Byrnabas", "The Adorned",
             "Legionstride", "Redflare Conduit", "The Unborn Lich",
-            "Birth of Fury", "Thunderstep", "Blackflame", "Doedre's Tenure",
-            # (ITEMS2, 10 Dec: RESEARCH106's reworked / rebalanced uniques, 1.0 PREVIEW texts)
-            "The Pandemonius", "Blood Price", "Xoph's Blood", "Icefang Orbit", "Umbilicus Immortalis",
-            "The Everlasting Gaze", "Stone of Lazhwar", "Keelhaul", "Coward's Legacy", "The Taming", "Igniferis",
-            "Alpha's Howl"}  # (COV75: Blackflame / Doedre AUDIT66 A66-33, MECH147; MECHAB1's FOR COV75)  # (COV75 row 122 batch D: AUDIT66 A66-5 / 29, MECHCB1, A66-17(d), RESEARCH101 R101-2 / 22)
+            "Birth of Fury", "Thunderstep", "Blackflame", "Doedre's Tenure"}  # (COV75: Blackflame / Doedre AUDIT66 A66-33, MECH147; MECHAB1's FOR COV75)  # (COV75 row 122 batch D: AUDIT66 A66-5 / 29, MECHCB1, A66-17(d), RESEARCH101 R101-2 / 22)
 
 
 def pob_export() -> dict[str, str]:
