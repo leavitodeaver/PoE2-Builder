@@ -1137,6 +1137,8 @@ async function pollRun(runId, since = 0) {
   $("run-cancel").textContent = "Stop and keep the best so far";
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
+  // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {

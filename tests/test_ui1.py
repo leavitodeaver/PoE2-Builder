@@ -190,6 +190,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     st = page["stopping"]
     assert st["button"] == "Stopping…" and st["disabled"] is True, st
     assert st["status"].startswith("Stopping") and st["strip"].startswith('Stopping "Spark"'), st
+    assert st["phase"].startswith("Stopping"), st  # (the Run page's phase line too, from the server's flag)
+    # (the manager 21:36) once it has ended: 'Stopped' from the server's status, the Stop button and the strip gone
+    assert st["ended"] == {"status": "Stopped: the best build so far is kept.", "phase": "Stopped: the best build so far is kept.",
+                           "buttonHidden": True, "stripHidden": True}, st
     # (UI8; UIBREAK1 F20) 'Untitled request' is the name field's placeholder, not its text; it is still what's sent
     assert page["untitled"] == {"fresh": {"field": "", "sent": "Untitled request"},
                                 "named": {"field": "My Spark build", "sent": "My Spark build"}}, page["untitled"]
