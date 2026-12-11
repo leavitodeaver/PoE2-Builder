@@ -500,7 +500,9 @@ RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
 #   channel's Evade: UNVERIFIED; it changes nothing here, an evaded hit doesn't Stun either). Its per-level "Stun
 #   Threshold while performing" (active_skill_stun_threshold_+%_while_performing_action) isn't read for the hits it
 #   can't Block (a small OVERCOUNT of those stuns, named). The windows don't overlap: Refutation's share first, then
-#   Raise Shield's and Reprieve's within what is left (each cut to it). Without a window: the plain reading.
+#   Raise Shield's and Reprieve's within what is left (each cut to it). That they don't overlap is a PLAY assumption
+#   (AUDIT74's NIT): the player raises the shield / channels when Refutation's buff is down (LOW-MEDIUM; overlapping
+#   windows would give fewer stun-free seconds). Without a window: the plain reading.
 
 
 def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
@@ -532,6 +534,9 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
                      "there, the hits it can't Block)")
     if refute > 0:
         parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+    if refute > 0 and (raised > 0 or reprieve > 0):
+        parts.append("the windows taken as apart: you raise the shield / channel when Refutation's buff is down (a play "
+                     "assumption, LOW-MEDIUM)")
     return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"
 
 
