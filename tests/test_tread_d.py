@@ -117,3 +117,39 @@ def test_no_flask_no_bonus():
 def test_flask_keys_have_a_pool():
     for key in FLASK_USED_LINES:
         assert key.split(":")[0] in ("Life", "Mana", "Any")
+
+
+def test_fissure_surpassing_uncapped():
+    texts = ["10% Surpassing Chance to create an additional Fissure"] * 6 + ["20% Surpassing Chance to create an additional Fissure",
+                                                                            "15% Surpassing Chance to create an additional Fissure"]
+    assert models.fissure_extra_chance(texts, 0.0) == pytest.approx(0.95)
+    assert models.fissure_extra_chance(texts + ["Skills which create Fissures have a 50% chance to create an additional Fissure"],
+                                       10.0) == pytest.approx(1.55)  # past 100%: Surpassing, one more and 55%
+    assert models.fissure_extra_chance(["Skills which create Fissures have a 80% chance to create an additional Fissure"],
+                                       40.0) == pytest.approx(1.0)  # 0.5's words alone: held to 100%
+
+
+class _Build:
+    def __init__(self, lines, sources):
+        self._lines, self.decay_sources = lines, sources
+
+    def main_group(self):
+        return None
+
+    def groups(self):
+        return []
+
+    def call(self, method, **_):
+        assert method == "sourceLines"
+        return {"lines": [{"text": t, "source": "passive:Decay"} for t in self._lines]}
+
+
+def test_decay_inflicted_scales_each_source():
+    from builder.preview import soul
+
+    build = _Build(["17% increased Decay inflicted", "17% increased Decay inflicted",
+                    "3% increased Decay inflicted per 100 maximum Life"], [("Herald of Chayula", 10.0, 1.0)])
+    out, how = soul.decay_sources(build)
+    assert out == [("Herald of Chayula", pytest.approx(13.4), 1.0)]
+    assert "34% increased Decay inflicted" in how[-1]
+    assert soul.decay_sources(_Build([], [("Herald of Chayula", 10.0, 1.0)]))[0] == [("Herald of Chayula", 10.0, 1.0)]

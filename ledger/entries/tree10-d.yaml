@@ -368,3 +368,35 @@
     100% gives a second roll) adds nothing here below 100%.
   sources: ["builder/search/models.py AFTERSHOCK_LINES / aftershock_chance", "ledger/entries/coverage-batch1.yaml aftershock-chance-shapeshift"]
   status: proposed
+
+- id: tree10-d-fissure-surpassing-model-read
+  title: '"N% Surpassing Chance to create an additional Fissure" (1.0; models.fissure_extra_chance in the Fissure count models)'
+  kind: pob_gap
+  model: fissure
+  match: '^\d+(?:\.\d+)?% Surpassing Chance to create an additional Fissure$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): Chance for Additional Fissures x6 (10%), Clawed Hammer (15%), Splitting Ground (20%).
+    READ by models.fissure_count_model and molten_fissures_a_use through fissure_extra_chance (TREAD4): the extra
+    Fissures a use are the summed Surpassing chance / 100, uncapped (KeywordPopups SurpassChance: one for each 100%, then
+    the rest as a chance); 0.5's "Skills which create Fissures have a N% chance ..." lines stay capped at 100% without a
+    Surpassing line. Only a Fissure main skill (FISSURE_SETS) reads it.
+  sources: ["builder/search/models.py FISSURE_SURPASSING / fissure_extra_chance", "KeywordPopups SurpassChance (models.py 2321's note)"]
+  status: proposed
+
+- id: tree10-d-decay-inflicted-model-read
+  title: '"N% increased Decay inflicted" (1.0 Decay smalls; builder/preview/soul.py decay_inflicted into models.decay_on_target)'
+  kind: pob_gap
+  model: decay
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) Decay inflicted$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): nine "Decay" smalls at 17% (1.0.0 line 824). READ by soul.decay_sources (TREAD4): each of
+    the build's own Decay sources (Contagion, Profane Ritual at their uptime, Herald of Chayula's hits) a second x (1 +
+    N%), so the boss holds Decay a larger share against what Soul Extraction removes (decay_on_target). Its only reader
+    is Soul Extraction's Decay bonus today; Decay has no other payoff modelled (Soul Rend, the Decay support, Profane
+    Decay: NEWD / MECH's, named in soul.py's rows as not counted).
+  sources: ["builder/preview/soul.py decay_sources / decay_inflicted", "builder/search/models.py decay_on_target", "1.0.0 lines 545, 824"]
+  status: proposed
