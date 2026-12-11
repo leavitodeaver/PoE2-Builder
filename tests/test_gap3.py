@@ -75,3 +75,9 @@ def test_herald_of_ash_1_0_ignite_from_the_overkill_hit(monkeypatch):
     plain, _ = models.herald_of_ash_model(1.0, 10_000.0, 1_000.0, True, models.HOA_BURN, 20.0, 0.0, 0.0)
     ten, notes = models.herald_of_ash_model(1.0, 10_000.0, 1_000.0, True, per_minute, 20.0, 0.0, 0.0, seconds=seconds)
     assert 0 < ten < plain and "5 s an Ignite" in notes[0]["basis"]
+
+
+def test_channel_end_reads_the_1_0_stat_id_too():
+    assert models.channel_end_pct({"channel_end_duration_as_%_of_attack_time": 35}) == 35
+    assert models.channel_end_pct({"channel_end_duration_as_%_of_use_time": 35}) == 35
+    assert models.channel_end_pct({}) == 0

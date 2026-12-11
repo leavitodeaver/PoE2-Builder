@@ -3345,7 +3345,7 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
     speed = number(row.get("speed"))
     use = 1 / speed if speed > 0 else 0.0
     if name in RELEASE_SKILLS:
-        end = number(level.get(models.CHANNEL_END_STAT)) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
+        end = models.channel_end_pct(level) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
         at = use / end if end > 0 else use
         return at, f"released at its payoff (the perfect window / the shot ready): one attack time, {at:.2f} s", "MEDIUM"
     for stat in STAGE_MAX_STATS:
@@ -3401,7 +3401,7 @@ def _release_end_share(build, name: str) -> tuple[float, str]:
     except Exception:  # (a stand-in build in a unit test)
         return 0.0, ""
     level = next((r.get("levelStats") or {} for r in rows if r.get("name") == name and r.get("levelStats")), {})
-    end = number(level.get(models.CHANNEL_END_STAT)) / 100
+    end = models.channel_end_pct(level) / 100
     mult = number(level.get(models.CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     share = end * mult
     return share, (f"channelling only before its end: x1 / (1 + {share:.0%} of the attack time), R44-1" if share > 0 else "")

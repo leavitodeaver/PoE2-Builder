@@ -32858,6 +32858,12 @@ BRAMBLES = "Brambles"
 BRAMBLESLAM = "Brambleslam"
 BRAMBLES_PER_SLAM = 3  # (SupportBrambleslamPlayer create_X_briar_thorns_on_slam)
 BRAMBLES_COOLDOWN = 0.15  # s (GrantedEffectsPerLevel Cooldown 150, StoredUses 6)
+# (GAP3, GAP2 numbers.tsv row BRAMBLES_PER_SLAM: LOOKUP FAILED = moved, checked) the installed 1.0 (27312575) holds
+# create_X_briar_thorns_on_slam 3 on TriggeredBrambleslamPlayer (no longer on the support's set): 3, unchanged. 1.0's
+# damage by the supported skill's level (1.0.0 line 1193; BaseMultiplier -6500 at 1 to +900 at 20: 35% -> 109%) is PoB
+# data (the 1.0 overlay carries it). Its cooldown: GrantedEffectsPerLevel gives 150 ms / 6 stored uses at level 1 only
+# and 0 / 0 at levels 2-40 (0.5: one row, 150 / 6); whether 1.0 dropped the cooldown above level 1 is UNVERIFIED: the
+# 0.15 s cap stays (the lower reading; it binds only past ~2.2 slams a second).
 
 
 def brambles_model(slam: str, slam_rate: float, slam_basis: str, row: dict) -> list[dict]:
@@ -50148,6 +50154,18 @@ CHANNEL_RELEASE = {"Perfect Strike": "HIGH", "Gathering Storm": "MEDIUM-HIGH", "
 CHANNEL_CHARGED = {"Plasma Blast"}  # (a full charge, then the end: R44-14)
 CHANNEL_RELEASE_ENTRY = "model-mechb52-channel-plus-end"
 CHANNEL_END_STAT = "channel_end_duration_as_%_of_attack_time"
+# (GAP3, GAP2 numbers.tsv rows OIL_* / CHANNEL_WINDUP_END: LOOKUP FAILED = a rename) the installed 1.0 (27312575) names
+# it channel_end_duration_as_%_of_use_time (and channel_start_duration_as_%_of_use_time), values unchanged (Oil Barrage
+# 350 / 1000, Fury of the Mountain 36 / 36, Hollow Form 30 / 30); PoB data regenerated from 1.0 carries the new id, so a
+# read of the old id alone gave 0 there (no channel end: an OVERCOUNT, R44-1). channel_end_pct reads either.
+CHANNEL_END_STAT_10 = "channel_end_duration_as_%_of_use_time"
+
+
+def channel_end_pct(level_stats: dict) -> float:
+    """The channel end as % of the attack / use time from a gem's levelStats, under its 0.5 or 1.0 stat id."""
+    return number(level_stats.get(CHANNEL_END_STAT)) or number(level_stats.get(CHANNEL_END_STAT_10))
+
+
 CHANNEL_LOCK_STAT = "channel_start_lock_cancelling_of_attack_time_%"
 CHANNEL_END_MULT_STAT = "channel_skill_end_animation_duration_multiplier_permyriad"
 CHANNEL_MIN_STAT = "base_minimum_channel_time_ms"
@@ -50162,7 +50180,7 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
     end played within the Cooldown; when the Cooldown starts: UNVERIFIED)."""
     if main is None or main.name not in CHANNEL_RELEASE or CHANNEL_RELEASE_ENTRY in forbidden or main.triggered:
         return [], []
-    end = number(level_stats.get(CHANNEL_END_STAT)) / 100
+    end = channel_end_pct(level_stats) / 100
     if speed <= 0 or hit_speed <= 0 or end <= 0:
         return [], [{"label": f"{main.name}: its channel time (not counted)", "value": "PoB's", "confidence": "UNVERIFIED",
                      "entry": CHANNEL_RELEASE_ENTRY,
@@ -52750,7 +52768,7 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     capped = cast_rate > speed * (1 + 1e-6)
     charge = 1 / cast_rate if capped else 1 / speed
     mult = number(level_stats.get(CHANNEL_END_MULT_STAT)) / 10000 or 1.0
-    end = number(level_stats.get(CHANNEL_END_STAT)) / 100 * mult
+    end = channel_end_pct(level_stats) / 100 * mult
     base = max(1 / speed, (1 + end) * charge)  # (a use as channel_release_model reads it: what PoB's DPS counts)
     cool = 1 / speed if capped else 0.0
     anim = end * charge
