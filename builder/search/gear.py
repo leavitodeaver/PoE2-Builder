@@ -771,6 +771,41 @@ def reserve_cut(start: float, deadline: float, open_slots: list[str], visits: di
     return deadline - min(need, FLASK_RESERVE_MAX * max(0.0, deadline - start))
 
 
+# (SEARCHB28; the manager 11 Dec 10:28: size the round from the measured visit cost so EVERY slot gets visited) THE EMPTY
+# SLOTS' ROUND SIZED TO THEIR VISITS. A line's once-per-line round over its EMPTY gear slots (inner's EMPTY_GEAR_FIRST, the
+# narrow gear_round) had GEAR_SHARE (0.4) of the task, and one slot's visit costs more than a whole share: the slot logs of
+# POE2T21000 / 21003 / 21004 / 21005 (300 s, 1 engine) and 21002 (600 s, 3 engines) read 7-26 s a visit, so the round
+# reached 1-2 of its 6-8 empty slots (bt6: Helmet and Body Armour; Gloves, Boots, Amulet, Rings, Belt empty to finalize,
+# where bt6's Life / resistance / movement speed floors were short). With the switch, the round's end is its empty slots'
+# visit time (each slot's last measured visit on this line, else the line's mean visit, else EMPTY_VISIT_GUESS), never
+# less than the old share and at most EMPTY_GEAR_MAX_SHARE of the task's time left. EMPTY_VISIT_GUESS = 10 s (the measured
+# visits' middle), EMPTY_GEAR_MAX_SHARE = 0.75 (both LOW, search-effort settings): the rest of the pass keeps a quarter (the
+# narrow round on every task, not once, lost 2b75e ~x0.5, POE2T7435 / 7436). POE2_SEARCH_EMPTY_GEAR_SIZED: OFF until
+# gated ("1" on); off, the old share and no extra clock read.
+SWITCH_EMPTY_GEAR_SIZED = "POE2_SEARCH_EMPTY_GEAR_SIZED"
+EMPTY_VISIT_GUESS = 10.0
+EMPTY_GEAR_MAX_SHARE = 0.75
+
+
+def empty_gear_sized_on() -> bool:
+    """POE2_SEARCH_EMPTY_GEAR_SIZED (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_EMPTY_GEAR_SIZED, "0").strip() == "1"
+
+
+def empty_round_cut(now: float, deadline: float, slots: list[str], visits: dict[str, float] | None,
+                    share: float) -> float:
+    """The empty slots' round's end: `share` of the time left (the old cut), or with EMPTY_GEAR_SIZED the slots' visit
+    time (`visits`: slot -> its last measured seconds; the mean of them, else EMPTY_VISIT_GUESS, for a slot without one),
+    at least the old cut, at most EMPTY_GEAR_MAX_SHARE of the time left; never past `deadline`."""
+    span = max(0.0, deadline - now)
+    if not empty_gear_sized_on():
+        return min(deadline, now + share * span)
+    known = [v for v in (visits or {}).values() if v > 0]
+    guess = sum(known) / len(known) if known else EMPTY_VISIT_GUESS
+    need = sum((visits or {}).get(s, guess) for s in slots)
+    return min(deadline, now + min(max(share * span, need), EMPTY_GEAR_MAX_SHARE * span))
+
+
 def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
     """`slots` empty first, then unmeasured (no entry in `gains`), then by measured gain (most first); stable."""
     def key(item: tuple[int, str]) -> tuple[int, int, float, int]:
@@ -3363,6 +3398,8 @@ class Gear:
         improved = False
         self.sync_flasks()
         slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        sized = empty_gear_sized_on()  # (SEARCHB28: EMPTY_GEAR_SIZED reads each slot's visit seconds)
+        visit_seconds = self.__dict__.setdefault("visit_seconds", {}) if sized else None
         # (off: no extra clock read, so the search's own timing calls are exactly as before)
         log_start, log_rows, log_trials = (clock.now() if slot_log else 0.0), [], 0.0
         log_quick = log_trials_gain = 0.0
@@ -3416,8 +3453,11 @@ class Gear:
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
         slot_mark: tuple[str, float, float] | None = None  # (SEARCHB28: the slot log's slot in progress)
         for at, slot in enumerate(slots):
-            if slot_mark is not None:  # (set only with the slot log)
-                log_rows.append([slot_mark[0], round(clock.now() - slot_mark[1], 2), round(build.score - slot_mark[2], 4)])
+            if slot_mark is not None:  # (set only with the slot log or EMPTY_GEAR_SIZED)
+                spent = clock.now() - slot_mark[1]
+                log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+                if visit_seconds is not None:
+                    visit_seconds[slot_mark[0]] = round(spent, 2)
                 slot_mark = None
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
@@ -3452,7 +3492,7 @@ class Gear:
                     self.put(slot, None)
                 continue
             visited.add(slot)
-            if slot_log:
+            if slot_log or sized:
                 slot_mark = (slot, clock.now(), build.score)
             if whole and is_flask_slot(slot):
                 flask_started = (slot, clock.now())
@@ -3538,7 +3578,10 @@ class Gear:
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
         if slot_mark is not None:
-            log_rows.append([slot_mark[0], round(clock.now() - slot_mark[1], 2), round(build.score - slot_mark[2], 4)])
+            spent = clock.now() - slot_mark[1]
+            log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+            if visit_seconds is not None:
+                visit_seconds[slot_mark[0]] = round(spent, 2)
         if flask_started is not None:  # (SEARCHB27) the last flask / charm slot's visit
             visits[flask_started[0]] = clock.now() - flask_started[1]
         if visit is not None:  # (SEARCHB24) the last slot's gain
