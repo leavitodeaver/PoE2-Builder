@@ -440,8 +440,8 @@ def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> 
     G3 a choose-one node required with EVERY one of its options banned. Whether the game lets you take the node
        with no option is UNVERIFIED (checked: PoB 0.23.1 PassiveSpec, which costs the node 1 point and an option 0
        but never requires an option; GGG's 1.0.0-preview data.json and PassiveSkills carry no such rule; the fan
-       wiki / guides say you pick one when you take it; not tested in game): refused, with that reason, until
-       someone checks in game."""
+       wiki / guides say you pick one when you take it; not tested in game): allowed with a WARNING naming that
+       assumption (the manager's ruling 11 Dec 09:50), until THE USER's answer says otherwise."""
     issues: list[Issue] = []
     under = option_parents(data)
     groups = choice_groups(data)
@@ -461,13 +461,20 @@ def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> 
             count = len(groups.get(parent, {}).get("options") or [])
             issues.append(Issue("error", "require.passives", f"Only one of {parent}'s {count} options can be taken, but "
                                 f"this request requires {listing(names)}. Keep one."))
+    # (GGG4; the manager's ruling 11 Dec 09:50, CLAUDE.md rule 5: never exclude on an UNVERIFIED claim) G3 is NOT
+    # refused: it is allowed with a labelled assumption, a WARNING in Check request (field rules.*: the page's Check
+    # box) and in the result's notes (run.Run: CHOICE_NO_OPTION_FIELD). G1 / G2 stay refusals (certain).
     for name in dict.fromkeys(required):
         group = groups.get(name)
         if group and group["options"] and set(group["options"]) <= banned:
-            issues.append(Issue("error", "require.passives", f"{name} is a choose-one passive and this request bans all "
-                                f"of its options ({listing(group['options'])}). Taking it with no option chosen isn't "
-                                "known to be possible in the game (UNVERIFIED): allow at least one option."))
+            issues.append(Issue("warning", CHOICE_NO_OPTION_FIELD, f"{name} is a choose-one passive and this request "
+                                f"bans all of its options ({listing(group['options'])}): it is taken with no option. "
+                                "UNVERIFIED: the game may require an option; PoB charges the passive 1 point and grants "
+                                "no option."))
     return issues
+
+
+CHOICE_NO_OPTION_FIELD = "rules.choice_no_option"
 
 
 # Compiler --------------------------------------------------------------------------------------
