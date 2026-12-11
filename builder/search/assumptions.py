@@ -12507,7 +12507,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + group_mods, hand_notes + group_notes
         limit, limit_how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
         hand_mods, necro_notes, necro_limit = models.necrotic_poison_model(  # (R10 MECH147, 1.0.0 lines 538 / 548)
-            hand_mods, [e["text"] for e in source_lines], forbidden)
+            hand_mods, [e["text"] for e in source_lines], forbidden,
+            main_attack=getattr(main, "attack", None))  # (RECHECK4: Splinter's 1.0 line is weapon-local)
         if necro_limit is not None:
             limit, limit_how = necro_limit, "none: every Poison you inflict is Necrotic (Splinter of Lorrata, 1.0)"
         hand_notes += necro_notes

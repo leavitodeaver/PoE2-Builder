@@ -24387,22 +24387,38 @@ def build_poison_limit(main_limit: float, notes: list[dict]) -> tuple[float, str
 # UNVERIFIED until the 11 Dec export (Stats "necrotic").
 NECROTIC_POOLS = {"AddedGasArrowCloud", "AddedSniperGasArrow"}
 NECROTIC_ALL = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|(?:Causes? )?"
-                          r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?)\.?$", re.I)
+                          r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?|"
+                          r"Poisons? inflicted with this weapon (?:is|are) Necrotic)\.?$", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files) Splinter of Lorrata's 1.0 line is WEAPON-LOCAL: UniqueLocalInfinitePoisonStackCount1,
+# local_hits_with_this_weapon_ignore_poison_limit "[Poison] inflicted with this weapon is [NecroticPoison|Necrotic]"
+# (stat_descriptions.csd, snapshot-27312575; 0.5's text of the same stat: "Any number of Poisons from this Weapon can
+# affect a target at the same time"). R101-2's "every Poison you inflict" reading was an OVERCOUNT for a build whose main
+# skill isn't an attack with the weapon. So the weapon lines count only when the main skill is an Attack (its hits use
+# the weapon: MEDIUM; an off-hand or swap-set Splinter beside a main-hand attack isn't told apart, an upper reading).
+# The unscoped "Poison you inflict is Necrotic" (poisons_you_inflict_can_stack_infintely: in 1.0 only skill-implicit, on
+# the Plague Bearer / Serpent Bearer / Viper's Bite / Cobra Lash / Acidic Concoction stat sets) keeps the build-wide
+# reading.
+NECROTIC_WEAPON = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|"
+                             r"Poisons? inflicted with this weapon (?:is|are) Necrotic)\.?$", re.I)
 NECROTIC_STACKS = 1e6  # (PoB's own parse uses math.huge; a large finite number for the bridge)
 POISON_MAGNITUDE = 0.20  # (KeywordPopups Poison: Chaos damage a second equal to 20% of the hit's Physical and Chaos)
 NECROTIC_ENTRY = "model-mech147-necrotic-poison"
 
 
-def all_poison_necrotic(texts: list[str]) -> bool:
-    """(R10 MECH147) Every Poison the build inflicts is Necrotic (Splinter of Lorrata under 1.0; see the note above)."""
-    return rules10.on() and any(NECROTIC_ALL.match(t.strip()) for t in texts or [])
+def all_poison_necrotic(texts: list[str], main_attack: bool | None = None) -> bool:
+    """(R10 MECH147) Every Poison the build inflicts is Necrotic (Splinter of Lorrata under 1.0; see the note above).
+    (RECHECK4) A weapon-local line counts only when `main_attack` isn't False (the main skill attacks with the weapon)."""
+    if not rules10.on():
+        return False
+    return any(NECROTIC_ALL.match(t.strip()) and (main_attack is not False or not NECROTIC_WEAPON.match(t.strip()))
+               for t in texts or [])
 
 
-def necrotic_poison_model(mods: list[dict], texts: list[str],
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict], float | None]:
+def necrotic_poison_model(mods: list[dict], texts: list[str], forbidden: set[str] = frozenset(),
+                          main_attack: bool | None = None) -> tuple[list[dict], list[dict], float | None]:
     """(R10 MECH147) (mods, notes, the Poison limit to use: None = the build's) for an all-Necrotic build (see the note
     above): PoB's limit lifted for every Poison you inflict, Herald of Plague's spread cut to 0, the pool unlimited."""
-    if NECROTIC_ENTRY in forbidden or not all_poison_necrotic(texts):
+    if NECROTIC_ENTRY in forbidden or not all_poison_necrotic(texts, main_attack):
         return mods, [], None
     out, spread = [], 0.0
     for m in mods:
@@ -24418,8 +24434,9 @@ def necrotic_poison_model(mods: list[dict], texts: list[str],
         "label": "Every Poison you inflict is Necrotic (1.0)*", "value": "no Poison limit", "confidence": "MEDIUM",
         "entry": NECROTIC_ENTRY,
         "basis": ("1.0.0 lines 538 / 548: Splinter of Lorrata 'causes Poison you inflict to be Necrotic'; Necrotic Poison "
-                  "doesn't count toward the Poison limit, so every Poison of yours acts (PoB's limit lifted for all your "
-                  "skills, not the weapon's attacks only: R101-2, MEDIUM; RE-CHECK at 1.0; row: the spear's hits only)"
+                  "doesn't count toward the Poison limit, so the Poisons act without a limit (PoB's limit lifted; the 1.0 "
+                  "files word Splinter's line 'Poison inflicted with this weapon is Necrotic': counted only with an "
+                  "Attack main skill, RECHECK4)"
                   + (f". Herald of Plague: Necrotic Poison 'cannot be Spread' (poe2db 1.0 keyword, provisional), so its "
                      f"spread is 0 (BEST JUDGMENT, RE-CHECK at 1.0; row: +{spread:,.1f} DPS)" if spread > 0 else "")),
         "play": "With Splinter of Lorrata every Poison you inflict stacks without a limit."}], math.inf

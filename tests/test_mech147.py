@@ -657,3 +657,20 @@ def test_pob_averages_the_frozen_share_of_inverted_resistance(engine):
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("setConfig", vars={"enemyColdResist": 0}, fields=[])
         engine.call("newBuild")
+
+
+def test_splinter_of_lorrata_1_0_line_is_weapon_local(monkeypatch):
+    """(RECHECK4, the 1.0 files) Splinter's 1.0 line: local_hits_with_this_weapon_ignore_poison_limit "Poison inflicted
+    with this weapon is Necrotic" (snapshot-27312575 stat_descriptions.csd): counted only with an Attack main skill; the
+    unscoped skill-implicit 'Poison you inflict is Necrotic' stays build-wide."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    new = "Poison inflicted with this weapon is Necrotic"
+    old = "Any number of Poisons from this Weapon can affect a target at the same time"
+    for text in (new, old):
+        assert models.all_poison_necrotic([text])  # (main skill unknown: as before)
+        assert models.all_poison_necrotic([text], main_attack=True)
+        assert not models.all_poison_necrotic([text], main_attack=False)  # (a spell main: the spear's hits don't Poison)
+    assert models.all_poison_necrotic(["Poison you inflict is Necrotic"], main_attack=False)
+    mods = [models.added_input("HeraldOfPlague", 25.0)]
+    assert models.necrotic_poison_model(mods, [new], main_attack=False) == (mods, [], None)
+    assert models.necrotic_poison_model(mods, [new], main_attack=True)[2] == float("inf")
