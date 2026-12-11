@@ -883,6 +883,55 @@ class Gems:
                 for g in group["gems"] if g["name"] != name]
         self.build.set_group(index=group["index"], gems=gems)
 
+    # (SEARCHB25; the manager's GRANT 10 Dec 08:27, recorded in r10/shared_functions.tsv) Skill-type bans on worn items
+    # (builder/search/skill_bans.py: The Empty Roar's warcries, The Wailing Wall's shield skills, Tyranny's Grip's and
+    # the Ceremonial Halberd's projectile attacks): no pick of a banned type while the item is worn (allowed), and a held
+    # one comes out (drop_banned). POE2_SEARCH_SKILL_BANS=0: the old reading.
+    def worn_bans(self) -> frozenset:
+        """The skill-type bans in the build's applied lines (sourceLines; read once per commit)."""
+        from builder.search import skill_bans
+
+        if not skill_bans.on():
+            return frozenset()
+        commits = getattr(self.build, "commits", None)
+        cached = self.__dict__.get("_worn_bans")
+        if cached is None or cached[0] != commits:
+            texts = self.build._build_texts() if callable(getattr(self.build, "_build_texts", None)) else []
+            cached = self._worn_bans = (commits, skill_bans.bans_in(texts))
+        return cached[1]
+
+    def allowed(self, name: str) -> bool:
+        """The request allows the gem (Context.allowed_gem) and no worn item bans its skill type (SEARCHB25)."""
+        from builder.search.skill_bans import banned
+
+        if not self.ctx.allowed_gem(name):
+            return False
+        bans = self.worn_bans()
+        return not bans or not banned((self.ctx.gems.get(name) or {}).get("skillTypes"), bans)
+
+    def drop_banned(self) -> bool:
+        """(SEARCHB25) Take out every group, but the main one and item-granted ones, whose active skill a worn item bans.
+        The main skill itself stays: the gear search doesn't offer
+        a ban on it (Gear.allowed), and PoB scores it 0 if one is worn anyway (a required unique: reported by PoB)."""
+        from builder.search.skill_bans import banned
+
+        bans = self.worn_bans()
+        if not bans:
+            return False
+        build = self.build
+        main = build.main_group()
+        changed = False
+        while True:
+            hit = next((g for g in build.groups() if (main is None or g["index"] != main["index"]) and not g["fromItem"]
+                        and g["gems"] and not g["gems"][0]["support"]
+                        and banned((self.ctx.gems.get(g["gems"][0]["name"]) or {}).get("skillTypes"), bans)), None)
+            if hit is None:
+                break
+            build.remove_group(hit["index"])
+            changed = True
+            main = build.main_group()
+        return changed
+
     def affordable(self, name: str, freed: float, left: float) -> bool:
         priced = self.ctx.gem_price(name)
         return priced is not None and (priced[0] or 0.0) <= left + freed
@@ -1367,11 +1416,14 @@ class Gems:
     def drop_unusable(self) -> bool:
         """Take out what the build can't use at the rate PoB calculates (builder/search/usage.py):
         a main-group support whose usage requirement lost its source (required supports stay), or a
-        persistent skill gated the same way."""
+        persistent skill gated the same way. First (SEARCHB25), any group a worn item's skill-type ban kills (drop_banned)."""
+        banned_out = self.drop_banned()
+        if banned_out and self.usage is None and self.resolve is not None:
+            self.resolve()
         if self.usage is None:
-            return False
+            return banned_out
         build = self.build
-        changed = False
+        changed = banned_out
         group = build.main_group()
         if group is not None and (not group["fromItem"] or granted_main(group, False)):
             names = [g["name"] for g in group["gems"]]
@@ -2391,7 +2443,8 @@ class Gems:
         # No Spirit at all (Embrace the Darkness: "You have no Spirit"): nothing new can fit
         if len(player_groups) < gem_group_limit(self.build) and build.stats.get("Spirit"):
             names = [n for n in self.ctx.persistent_candidates
-                     if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)]
+                     if (n not in present or self.another_beast(n)) and self.affordable(n, 0.0, left) and self.usable(n)
+                     and self.allowed(n)]  # (SEARCHB25: a worn skill-type ban)
             # (BEAST5: a Companion past the build's limit can't be summoned; the room is read only when a Companion-
             # creating gem is on offer: a round with none never reaches the companion code, AUDIT53 A53-22)
             if any(self.creates_companion(n) for n in names) and not self.companion_room():
@@ -2480,7 +2533,7 @@ class Gems:
     def curse_candidates(self, present: set[str], left: float) -> list[str]:
         """Curses (AppliesCurse spells) Blasphemy can turn into auras."""
         return [n for n, gem in self.ctx.gems.items() if not gem["support"] and "AppliesCurse" in gem["skillTypes"]
-                and "Meta" not in gem["skillTypes"] and n not in present and self.ctx.allowed_gem(n)
+                and "Meta" not in gem["skillTypes"] and n not in present and self.allowed(n)
                 and self.ctx.gem_price(n) is not None and self.affordable(n, 0.0, left) and self.usable(n)
                 and self.usable_level(n)]
 
@@ -2543,7 +2596,7 @@ class Gems:
     def curse_damage_supports(self) -> list[str]:
         """Supports whose own text says they support Curse skills and trigger or spawn something (CURSE_DAMAGE)."""
         return sorted(n for n, gem in self.ctx.gems.items() if gem.get("support")
-                      and CURSE_DAMAGE.search(gem.get("description") or "") and self.ctx.allowed_gem(n)
+                      and CURSE_DAMAGE.search(gem.get("description") or "") and self.allowed(n)
                       and self.ctx.gem_price(n) is not None and self.usable(n))
 
     def curse_round(self, deadline: float) -> bool:
@@ -3824,7 +3877,7 @@ class Gems:
         room = cap is None or len(self.buttons()) < cap
         names = []
         for name, gem in self.ctx.gems.items():
-            if "Meta" not in gem["skillTypes"] or not self.ctx.allowed_gem(name) or name in {*models.TOTEM_METAS, *models.MIRAGE_METAS}:
+            if "Meta" not in gem["skillTypes"] or not self.allowed(name) or name in {*models.TOTEM_METAS, *models.MIRAGE_METAS}:
                 continue  # (a totem meta is the totem round's, a Mirage the mirage round's)
             modeled, why = models.meta_handling(name)
             if not modeled:
@@ -3864,7 +3917,7 @@ class Gems:
         old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
         improved = False
         for totem in models.TOTEM_METAS:
-            if totem not in self.ctx.gems or not self.ctx.allowed_gem(totem):
+            if totem not in self.ctx.gems or not self.allowed(totem):
                 continue
             # (Spell Totem's support part in the game data: a Totemable Spell, not a Cooldown, Triggered, Persistent, Meta or
             # conditional skill)
@@ -4316,4 +4369,4 @@ class Gems:
         return score
 
     def _offered(self, name: str, left: float, usage: dict | None) -> bool:
-        return name in self.ctx.gems and self.ctx.allowed_gem(name) and self.ctx.gem_price(name) is not None             and self.affordable(name, 0.0, left) and self.usable(name, usage)
+        return name in self.ctx.gems and self.allowed(name) and self.ctx.gem_price(name) is not None             and self.affordable(name, 0.0, left) and self.usable(name, usage)

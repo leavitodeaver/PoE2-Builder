@@ -874,6 +874,20 @@ class Run:
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
         return probe, finalize
 
+    def pool_started(self, pool) -> None:
+        """The search runs on the engines the pool started: inside the PC queue the pool gets only the PoB slots still free
+        (builder/pob/slots.py: 6 at most, shared by every PoE2 run on the PC), so it can start short of the count asked.
+        A short pool does less work in the same time; the result says so in a plain note and carries both counts
+        (workers_asked, workers), so a gate can void the run (SEARCHB26; the manager 10 Dec 20:07: 17053 / 17055 each ran
+        on 1 of 3 engines beside another gate run and lost their A/B silently)."""
+        self.workers_asked = self.workers
+        self.workers = pool.size
+        if pool.size < self.workers_asked:
+            self.notes.append(f"* Only {pool.size} of the {self.workers_asked} PoB engines asked for could start: other "
+                              "PoB work on this PC held the rest. This search did less work in its time than a full one, "
+                              "so running it again when the PC is less busy may find a better build.")
+            self.emit("status", message=f"Short of engines: {pool.size} of {self.workers_asked} started")
+
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
             return self.result_invalid()
@@ -891,10 +905,10 @@ class Run:
         self.emit("status", message=f"Starting {self.workers} PoB workers")
         with EnginePool(self.workers) as pool:
             self.emit("status", message=f"{pool.size} workers ready in {pool.startup_seconds:.1f}s")
+            self.pool_started(pool)
             # The plan is on the workers the pool has: inside the PC queue it gets only the LuaJIT slots still free (gate
             # 4 boots an engine of its own first, so 5 of 6), and 6 searches on 5 workers ran in two waves, which doubled
-            # every stage: a 600 s gate run took about 966 s (8 Nov)
-            self.workers = pool.size
+            # every stage: a 600 s gate run took about 966 s (8 Nov). (pool_started sets self.workers to pool.size)
             skeletons, problems = self.skeletons(pool)
             if self.payload["request"].get("seed_code"):
                 skeletons = self.with_seed(pool, skeletons)
@@ -1169,7 +1183,7 @@ class Run:
                                            "be read"])
         self.emit("status", message=f"Optimizing {part_label(focus)} only; everything else is held as it is")
         with EnginePool(self.workers) as pool:
-            self.workers = pool.size
+            self.pool_started(pool)
             skeletons = self.with_seed(pool, [])
             if not skeletons:
                 return self.result_infeasible(["the build couldn't be loaded to start from: " + "; ".join(self.notes[-1:])])
@@ -1223,6 +1237,7 @@ class Run:
             "wall_seconds": round(clock.now() - self.started, 1), "cpu_clock": getattr(self, "cpu_clock", False),
             "evals_per_second": round(self.evals_done / elapsed) if elapsed > 0 else 0,
             "workers": self.workers,
+            "workers_asked": getattr(self, "workers_asked", self.workers),  # (SEARCHB26: below "workers" = a short pool)
             "probes": sorted(({"skeleton": label, "dps": r["dps"], "clear": r.get("clear"),
                                "value": r.get("value", r["dps"]), "score": r["score"],
                                "deficits": [d["label"] for d in r["deficits"]]}
@@ -1746,3 +1761,13 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
 def optimize(request: BuildRequest, **kwargs: Any) -> dict:
     """Run the optimizer on a request; see Run for the keyword arguments."""
     return Run(request, **kwargs).execute()
+
+
+def short_pool(result: dict) -> str | None:
+    """(SEARCHB26) Why a gate's reading of this result is VOID: its pool started fewer PoB engines than asked (Run.
+    pool_started; inside the PC queue another PoE2 run can hold the slots), so it did less work than the arm it's
+    compared with. None when the pool was full, or for a result from before the count was kept (no workers_asked)."""
+    asked, started = result.get("workers_asked"), result.get("workers")
+    if asked is None or started is None or started >= asked:
+        return None
+    return f"short pool: {started} of {asked} PoB engines started"

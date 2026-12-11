@@ -12,10 +12,10 @@ def item(raw: str):
 
 def test_either_slot_needs_the_switch_and_the_line(monkeypatch):
     equipped = {"Belt": item(WAISTGATE), "Flask 1": None}
+    monkeypatch.setenv(gear.SWITCH_EITHER_SLOT_FLASKS, "0")
+    assert not gear.either_slot_flasks(equipped)  # (=0: off)
     monkeypatch.delenv(gear.SWITCH_EITHER_SLOT_FLASKS, raising=False)
-    assert not gear.either_slot_flasks(equipped)  # (OFF by default)
-    monkeypatch.setenv(gear.SWITCH_EITHER_SLOT_FLASKS, "1")
-    assert gear.either_slot_flasks(equipped)
+    assert gear.either_slot_flasks(equipped)  # (ON by default, SEARCHB24)
     assert not gear.either_slot_flasks({"Belt": item("Rarity: Rare\nX\nHeavy Belt"), "Flask 1": None})
     assert not gear.either_slot_flasks({})
     # (a flask's own text never switches it on)
@@ -35,9 +35,9 @@ def test_gear_options_uses_both_pools_only_when_on(monkeypatch):
     stub = SimpleNamespace(build=SimpleNamespace(equipped={"Belt": item(WAISTGATE)}))
     pools = {"Flask 1": [item("life")], "Flask 2": [item("mana")], "Helmet": [item("hat")]}
     stub.options_by_pool = lambda slot: pools[slot]
-    monkeypatch.delenv(gear.SWITCH_EITHER_SLOT_FLASKS, raising=False)
+    monkeypatch.setenv(gear.SWITCH_EITHER_SLOT_FLASKS, "0")
     assert [o.raw for o in gear.Gear.options(stub, "Flask 1")] == ["life"]
-    monkeypatch.setenv(gear.SWITCH_EITHER_SLOT_FLASKS, "1")
+    monkeypatch.delenv(gear.SWITCH_EITHER_SLOT_FLASKS, raising=False)
     assert [o.raw for o in gear.Gear.options(stub, "Flask 1")] == ["life", "mana"]
     assert [o.raw for o in gear.Gear.options(stub, "Flask 2")] == ["mana", "life"]
     assert [o.raw for o in gear.Gear.options(stub, "Helmet")] == ["hat"]

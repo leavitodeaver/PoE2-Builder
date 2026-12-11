@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import statistics
 import time
 from collections.abc import Callable
@@ -41,6 +42,17 @@ CALIBRATED_SAMPLES = 3  # samples a slot needs before its prices count as calibr
 FULL_SUPPORT = 5  # listings behind a sample for full weight; fewer weigh in proportion (two
 # listings at 4,000 and 11,504 divines aren't a market price)
 MODEL_FILE = "rare_model.json"
+# (SEARCHB24; the manager's ruling 21:40, THE USER's market rule "trust the user over thin samples") POE2_SEARCH_THIN_SAMPLES=0
+# drops samples backed by fewer than FULL_SUPPORT listings from the fit when the model is loaded (refit from the file's
+# samples_detail; no new trade lookups). Why: ONE 5xT1 Biostatic Ring asked at 7,752 div on 2 listings set the stacking
+# factor to x16.32 per top-tier line past two, which priced a rare wand at 276K div (COV80) and a 40-div budget's whole
+# spend on one weapon (bt6). Every rare price moves with it, so it is OFF ("1", the samples kept) until gated.
+SWITCH_THIN_SAMPLES = "POE2_SEARCH_THIN_SAMPLES"
+
+
+def thin_samples_kept() -> bool:
+    """POE2_SEARCH_THIN_SAMPLES: "1" (the default) keeps thin samples in the fit; "0" drops them (read at call time)."""
+    return os.environ.get(SWITCH_THIN_SAMPLES, "1").strip() != "0"
 # Crafting a rare jewel (0.5): the materials, priced from poe.ninja's exchange by these names
 CRAFT_MATERIALS = ("Chaos Orb", "Exalted Orb", "Divine Orb", "Potent Liquid Contempt", "Potent Liquid Ferocity",
                    "Omen of Sinistral Erasure", "Omen of Dextral Erasure")
@@ -226,7 +238,10 @@ class RarePriceModel:
         path = DATA_ROOT / "prices" / (league or "") / MODEL_FILE
         if league and path.exists():
             try:
-                return cls.from_payload(json.loads(path.read_text(encoding="utf-8")))
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                if not thin_samples_kept() and payload.get("samples_detail"):  # (SEARCHB24: the thin samples dropped)
+                    return fit(payload["samples_detail"], league, payload.get("fitted_at"), min_listed=FULL_SUPPORT)
+                return cls.from_payload(payload)
             except (ValueError, KeyError, OSError):
                 pass
         return cls(league=league)
@@ -251,11 +266,13 @@ def active() -> RarePriceModel:
     return _active
 
 
-def fit(samples: list[dict], league: str | None = None, now: float | None = None) -> RarePriceModel:
+def fit(samples: list[dict], league: str | None = None, now: float | None = None, min_listed: int = 0) -> RarePriceModel:
     """Fit the model to priced packages: [{"category", "tiers": [1, 2, ...], "price": divine,
     "listed": listings found}]. Weighted ridge regression in log space toward the prior; unpriced
-    samples are ignored, and a sample backed by few listings counts less."""
-    usable = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")]
+    samples are ignored, and a sample backed by few listings counts less (or, with `min_listed`, a sample known to have
+    fewer listings than that not at all: SEARCHB24)."""
+    usable = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")
+              and not (min_listed and s.get("listed") is not None and s["listed"] < min_listed)]
     names = [("base", c) for c in CATEGORIES] + [("tier", str(t)) for t in TIERS] + [("stack", "t1")]
     index = {name: i for i, name in enumerate(names)}
     start = prior()

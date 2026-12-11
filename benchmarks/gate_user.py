@@ -25,7 +25,7 @@ from builder.data import GameData
 from builder.data.prices import PriceFeed
 from builder.request.constraints import compile_request
 from builder.request.schema import BuildRequest
-from builder.search.run import optimize
+from builder.search.run import optimize, short_pool
 
 REQUEST_DIR = ROOT / "benchmarks" / "user_requests"
 RESULT_DIR = ROOT / "benchmarks" / "results"
@@ -72,11 +72,13 @@ def main() -> None:
         result = optimize(request, prices=prices, workers=args.workers, seconds=args.seconds, on_event=on_event)
         dps = (result.get("dps") or {}).get("full", 0.0)
         failing = [c["label"] for c in result.get("checks", []) if c["ok"] is False]
+        void = short_pool(result)  # (SEARCHB26: a pool short of the engines asked: the reading is VOID for any A/B)
         rows.append({"name": name, "skeleton": result.get("label"), "dps": dps, "feasible": result.get("feasible"),
                      "failing": failing, "reasons": result.get("reasons"), "seconds": result.get("seconds"),
                      "evaluations": result.get("evaluations"), "request": request.model_dump(mode="json"),
-                     "code": result.get("code")})
-        print(f"[{'FEASIBLE' if result.get('feasible') else 'INFEASIBLE'}] {name} {result.get('label')}: {dps:,.0f} "
+                     "code": result.get("code"), "workers": result.get("workers"),
+                     "workers_asked": result.get("workers_asked"), "void": void})
+        print((f"[VOID: {void}] " if void else "") + f"[{'FEASIBLE' if result.get('feasible') else 'INFEASIBLE'}] {name} {result.get('label')}: {dps:,.0f} "
               + ("all requirements met" if result.get("feasible") else "short: " + ", ".join(failing or result.get("reasons") or [])),
               flush=True)
     RESULT_DIR.mkdir(parents=True, exist_ok=True)
