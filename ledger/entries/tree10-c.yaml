@@ -412,3 +412,29 @@
     Flask": either kind, 1 - (1 - Life's) x (1 - Mana's)); no flask, or no charges to use it: 0, with a play row.
   sources: ["builder/search/passive_models.py (FLASK_USED_LINES_10, flask_used_model)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1884-1886"]
   status: proposed
+
+- id: TreadMeleeTotem
+  title: The build summons a Totem that uses Melee Attacks (Ancestral Warrior Totem)
+  kind: condition
+  skills: '^Ancestral Warrior Totem$'
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). The only gem typed SummonsTotem + Melee in PoB's data (checked: gems.json skillTypes;
+    Shockwave Totem is SummonsTotem without Melee, so not counted: UNVERIFIED whether 1.0 calls its slam a Melee Attack,
+    RE-CHECK at 1.0).
+  sources: ["data/pob-bb52d6b368/gems.json (skillTypes SummonsTotem, Melee)"]
+  status: proposed
+
+- id: tread3-melee-totem-limit
+  title: '"+N to maximum number of Summoned Totems which use Melee Attacks" (with a melee Totem in the build)'
+  kind: pob_gap
+  match: '^\+(\d+) to maximum number of Summoned Totems which use Melee Attacks$'
+  replace: ['if:TreadMeleeTotem +{1} to maximum number of Summoned Totems']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). ModParser 615 "maximum number of summoned totems" (ActiveTotemLimit), which PoB's
+    CalcOffence 1937 / CalcPerform 1300 read per skill and the tool's totem model multiplies by (assumptions.py 3491-3524,
+    s.totem_limit). On while the build has a melee Totem (TreadMeleeTotem); build-wide, so a spell / ballista totem in
+    the same build also gets +1 (an OVERCOUNT for such a mix, LOW).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 615", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1937", "builder/search/assumptions.py 3491-3524"]
+  status: proposed

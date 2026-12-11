@@ -142,3 +142,9 @@ def test_tread3_flask_used_past_8s_lines():
     assert any("Life or Mana Flask" in n["play"] for n in notes)
     assert all(any(p.match(t) for p in pm.flask_used_patterns()) for t in tree)
     assert ledger.translate(tree[0])[0].id == "tread3-flask-used-past-8s"
+
+
+def test_tread3_melee_totem_limit():
+    entry, lines = ledger.translate("+1 to maximum number of Summoned Totems which use Melee Attacks")
+    assert entry.id == "tread3-melee-totem-limit" and lines == ["if:TreadMeleeTotem +1 to maximum number of Summoned Totems"]
+    assert {c["id"]: c for c in ledger.conditions()}["TreadMeleeTotem"]["skills"] == "^Ancestral Warrior Totem$"
