@@ -121,3 +121,26 @@ def doubles() -> list[tuple[str, str, list[str]]]:
 def test_one_owner_per_1_0_tree_line():
     found = doubles()
     assert not found, "1.0 tree lines claimed twice:\n" + "\n".join(f"{k} | {t} -> {ids}" for k, t, ids in found)
+
+
+# Readers that may read a line whose winning ledger entry ALSO gives PoB lines, each by design (TREADM1, checked
+# 11 Dec 2026 on the merged tree10read-all): a new reader reading a line PoB already counts must be added here with
+# its reason, or it counts the line twice (AUDIT77 A67-130's shape).
+READER_WITH_POB = {
+    "r10_tread_b.CHARGE_8S": "charge_8s_model adds only (window share - PoB's stopgap share) on the tread-b stopgaps",
+    "models.AFTERSHOCK_LINES[0]": "aftershock_chance feeds Jagged Ground's uptime (assumptions.py's Jagged II), not DPS",
+    "models.HAZARD_REARM_LINE": "hazard_rearm counts Hazard triggers (hazard_sources); 0 for the Permafrost cone",
+    "models.REPEAT_LINE": "repeat_echo_model's Repeat / Echo interaction correction (REPEAT_ECHO_ENTRIES names it)",
+}
+
+
+def test_readers_skip_lines_pob_already_counts():
+    from builder.ledger import translate
+
+    found = []
+    for text in sorted(tree_lines()):
+        names = [n for n in reader_claims(text) if n not in READER_WITH_POB]
+        hit = translate(text, tree=True) if names else None
+        if hit and hit[1]:
+            found.append(f"{text} | readers {names} | ledger {hit[0].id} {hit[1]}")
+    assert not found, "1.0 tree lines a code reader reads while PoB gets the ledger's lines too:\n" + "\n".join(found)
