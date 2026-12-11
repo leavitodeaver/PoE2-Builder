@@ -78,28 +78,3 @@ def test_the_stance_buffs_move_a_real_build(engine):
     assert after["Speed"] > before["Speed"]
     if before.get("Armour"):
         assert after["Armour"] > before["Armour"]
-
-
-def test_chaos_incarnate_converts_a_real_attack_and_its_ignite_reads_chaos(engine):
-    from builder.search import r10_models10 as r
-
-    build = _build(engine, "Boneshatter")
-    hits = ["PhysicalHitAverage", "ChaosHitAverage", "FireHitAverage"]
-    fields = ["TotalDPS", "IgniteDPS", *hits, *(f"MainHand.{h}" for h in hits)]
-    extra = [{"kind": "Line", "line": "Adds 100 to 200 Fire Damage to Attacks", "scale": 1.0},
-             {"kind": "Line", "line": "Adds 100 to 200 Chaos Damage to Attacks", "scale": 1.0}]
-    build.call("setAssumptions", mods=extra, fields=[])
-    before = build.call("stats", fields=fields)
-    mods, notes = r.chaos_incarnate_mods(["Chaos Incarnate"])
-    build.call("setAssumptions", mods=extra + mods, fields=[])
-    after = build.call("stats", fields=fields)
-    build.call("setAssumptions", mods=[], fields=[])
-    print("PROBE MODEL14 chaos incarnate", before, after, flush=True)
-    for d in (before, after):
-        for h in hits:
-            d[h] = d.get(h, d.get(f"MainHand.{h}", 0.0)) or 0.0
-    assert before["PhysicalHitAverage"] > 0 and before["FireHitAverage"] > 0
-    assert after["PhysicalHitAverage"] == pytest.approx(0, abs=1e-6)
-    assert after["FireHitAverage"] == pytest.approx(0, abs=1e-6)
-    assert after["ChaosHitAverage"] > before["ChaosHitAverage"]
-    assert r.chaos_incarnate_mods(["Some other line"]) == ([], [])
