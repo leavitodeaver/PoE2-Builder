@@ -25971,9 +25971,12 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # from the game files: skill -> Animation action -> the monster's .act (its MonsterVarieties.Stance block, else the
 # default) -> the .ao's rig.amd length) gives each skill's length and PoB's table time; the use rate is x table / length,
 # a Speed MORE on the group's minion (attack and cast speed scale the animation as the table time: R104-18, MEDIUM), so
-# PoB's cooldowns and speed modifiers still apply on top. Confidence by row: the skill's own Animation MEDIUM; a basic
-# attack with none (MeleeAtAnimationSpeed) plays the default Melee action, MEDIUM-LOW; an .act list ("attack_01,
-# attack_02") is read at its mean length, and a non-default stance block, LOW. Each note's row: PoB's table time (x1).
+# PoB's cooldowns and speed modifiers still apply on top. Confidence by row: the skill's own Animation MEDIUM; an .act
+# list ("attack_01, attack_02") is read at its mean length, and a non-default stance block, LOW. Each note's row: PoB's
+# table time (x1). BASIC ATTACKS (the row's "basic": no Animation of their own, so the default Melee action, or a PoB
+# skill named "Basic Attack ...") keep PoB's table time in both directions, the animation reading a labelled row (the
+# manager's A67-112 ruling, 10 Dec 17:55: their animation-vs-AttackSpeed timing is UNVERIFIED until RESEARCH answers;
+# only 197 of 449 agree within 10%).
 # Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
 # whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
 # Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0
@@ -26022,6 +26025,15 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
             continue
         ratio = table / length
         if abs(ratio - 1.0) < 0.005:
+            continue
+        if row.get("basic"):  # (the manager's A67-112 ruling, 10 Dec 17:55: PoB's table time until RESEARCH confirms)
+            notes.append({"label": f"{gem}: {sid}'s use time (a basic attack)*", "value": "x1 (PoB's table time kept)",
+                          "confidence": "LOW", "entry": ANIM_ENTRY,
+                          "basis": f"{mid.split('/')[-1]}'s basic attack: whether it takes its animation's length "
+                                   f"({row.get('anim')}, {length / 1000:.3f} s) or the table AttackSpeed "
+                                   f"({table / 1000:.3f} s) is UNVERIFIED (AUDIT74 A67-112: only 197 of 449 within 10%); "
+                                   "PoB's time kept in both directions until RESEARCH confirms (COV84)",
+                          "rows": [f"with the animation's length: x{ratio:.2f} uses"]})
             continue
         mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
         how = ("its basic attack plays the default Melee action" if row.get("default_action")

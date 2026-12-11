@@ -43,7 +43,8 @@ def _fake(tmp_path: Path) -> tuple[Path, Path]:
         {"Id": "Idle"}, {"Id": "Melee"}, {"Id": "MeleeCombo", "Mainhand_AnimationKey": 1}, {"Id": "GroundSlam"},
         {"Id": "SpellAreaOfEffect"}]), encoding="utf-8")
     _write(snap / "files" / "metadata/monsters/x/x.act", 'animated_object "Metadata/Monsters/X/X.ao"\n{\n'
-           '\tMelee = "attack_01, attack_02";\n\tGroundSlam = "slam_01";\n\tSpellAreaOfEffect = "cast_01";\n'
+           '\tMelee = "attack_01, attack_02";\n\tGroundSlam = "slam_01";\n'
+           '\tSpellAreaOfEffect = "cast_01" timeline "Metadata/X.atl" effect_detached "Metadata/X.ao" "once";\n'
            '\tstance stance2\n\t{\n\t\tGroundSlam = "slam_02";\n\t}\n}\n', utf16=True)
     _write(snap / "files" / "metadata/monsters/x/x.ao", 'version 3\nextends "Metadata/Parent"\n\nAnimationController\n'
            '{\n\tmetadata = "Art/Models/X/rig.amd"\n}\n', utf16=True)
@@ -72,12 +73,15 @@ def test_the_builder_joins_action_stance_fallback_and_rig_length(tmp_path):
     rows, missing = got["monsters"]["Metadata/Monsters/X/X"], got["missing"]["Metadata/Monsters/X/X"]
     # (the stance block's own animation wins; the attack's table time is the monster's attackTime)
     assert rows["SkSlam"] == {"action": "GroundSlam", "anim": "slam_02", "ms": 3000, "loop": False, "stance": "stance2",
-                              "table_ms": 1500, "kind": "attack", "carries_stat": False, "default_action": False}
+                              "table_ms": 1500, "kind": "attack", "carries_stat": False, "default_action": False,
+                              "basic": False}
     # (a basic attack with no Animation plays the default Melee action; a list is read at its mean)
     assert rows["SkBasic"]["action"] == "Melee" and rows["SkBasic"]["default_action"] and rows["SkBasic"]["ms"] == 1500
+    assert rows["SkBasic"]["basic"] and not rows["SkSpell"]["basic"]
     # (an action the .act doesn't name falls back along Mainhand_AnimationKey; the stance block lacks Melee: default)
     assert rows["SkCombo"]["action"] == "MeleeCombo -> Melee" and rows["SkCombo"]["stance"] == ""
     # (a spell's table time is its castTime; it carries the stat, which changes nothing: every monster's is 1)
+    # (A67-111: the line carries a timeline and an effect after the name; it's read)
     assert rows["SkSpell"]["table_ms"] == 1200 and rows["SkSpell"]["ms"] == 2500 and rows["SkSpell"]["carries_stat"]
     assert "triggered sub-skill" in missing["SkSub"]
     assert "SkBase" not in rows and "SkBase" not in missing  # (MECH141: the base use time)
@@ -102,7 +106,12 @@ def test_the_committed_table_times_the_wolf_and_the_quadrilla_from_the_rig():
     # (R104-18's sample: the Quadrilla's basic attack 2000 ms against its 1995 ms table)
     quad = data["monsters"]["Metadata/Monsters/Quadrilla/Quadrilla"]
     assert quad["MeleeAtAnimationSpeed"]["ms"] == 2000 and quad["MeleeAtAnimationSpeed"]["table_ms"] == 1995
-    assert sum(len(v) for v in data["monsters"].values()) > 600
+    assert sum(len(v) for v in data["monsters"].values()) > 750
+    assert wolf["basic"]
+    # (AUDIT74 A67-111: the Cave Dweller's .act line carries effects after the name; before the fix its Sonic Pulse was
+    # timed by the default block's projectile_01, 2000 ms)
+    pulse = data["monsters"]["Metadata/Monsters/CaveDweller/CaveDweller"]["GSCaveDwellerSonicPulse"]
+    assert (pulse["anim"], pulse["ms"]) == ("debuff_01", 2266)
 
 
 def _group(index, mid, skill=1, gem="SummonSpectrePlayer"):
@@ -110,16 +119,16 @@ def _group(index, mid, skill=1, gem="SummonSpectrePlayer"):
             "skills": [{"id": gem, "name": "Summon Spectre", "minion": mid, "minionSkill": skill}]}
 
 
-def test_a_spectres_animation_sets_its_minions_speed():
+def test_a_spectres_own_animation_sets_its_minions_speed_and_a_basic_attack_keeps_pobs_time():
     mods, notes = models.spectre_animation_mods([_group(2, WOLF), _group(3, RAPTOR, gem="SummonBeastPlayer")])
-    wolf, raptor = mods
-    assert (wolf["name"], wolf["type"], wolf["group"]) == ("Speed", "MORE", 2)
-    assert wolf["value"] == pytest.approx((2250 / 866 - 1) * 100, abs=0.01)
-    assert raptor["group"] == 3 and raptor["value"] == pytest.approx((1000 / 2866 - 1) * 100, abs=0.01)
-    assert notes[0]["confidence"] == "MEDIUM-LOW" and "default Melee action" in notes[0]["basis"]
-    assert notes[1]["confidence"] == "MEDIUM" and "x0.35" in notes[1]["value"]
+    (raptor,) = mods  # (the manager's A67-112: the Wolf's basic attack keeps PoB's table time, x1)
+    assert (raptor["name"], raptor["type"], raptor["group"]) == ("Speed", "MORE", 3)
+    assert raptor["value"] == pytest.approx((1000 / 2866 - 1) * 100, abs=0.01)
+    wolf, own = notes
+    assert wolf["value"] == "x1 (PoB's table time kept)" and wolf["rows"] == ["with the animation's length: x2.60 uses"]
+    assert own["confidence"] == "MEDIUM" and "x0.35" in own["value"]
     assert all(n["entry"] == models.ANIM_ENTRY and n["rows"] for n in notes)
-    assert models.spectre_animation_mods([_group(2, WOLF)], {models.ANIM_ENTRY}) == ([], [])
+    assert models.spectre_animation_mods([_group(2, RAPTOR)], {models.ANIM_ENTRY}) == ([], [])
 
 
 def test_an_untimed_chosen_skill_keeps_pobs_time_with_a_note():
@@ -131,9 +140,9 @@ def test_an_untimed_chosen_skill_keeps_pobs_time_with_a_note():
 
 
 def test_spectre_stat_mods_carries_the_animation_mods_under_both_branches():
-    mods, _ = models.spectre_stat_mods([_group(2, WOLF)])
+    mods, _ = models.spectre_stat_mods([_group(2, RAPTOR)])
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
-    mods, _ = models.spectre_stat_mods([_group(2, WOLF)], {models.SPECTRE_ENTRY})
+    mods, _ = models.spectre_stat_mods([_group(2, RAPTOR)], {models.SPECTRE_ENTRY})
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
 
 

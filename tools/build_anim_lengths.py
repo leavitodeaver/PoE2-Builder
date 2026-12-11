@@ -20,7 +20,8 @@ The chain (RESEARCH105 R105-12 / R105-13, proven on the Arbiter of Ash):
    An action the .act doesn't name falls back along Animation.Mainhand_AnimationKey (MeleeCombo / MeleeFire /
    MeleeLightning -> Melee; SpellProjectileLightning -> SpellProjectile -> SpellAreaOfEffect: the data's own link,
    MEDIUM as a fallback).
-2. MonsterVarieties.ACTFiles -> the monster's .act (text): action -> animation name, per STANCE block. A list
+2. MonsterVarieties.ACTFiles -> the monster's .act (text): action -> animation name, per STANCE block (the first quoted
+   name after `=`; a `timeline` / `effect_detached` / `tag` part may follow it: AUDIT74 A67-111). A list
    ("attack_01, attack_02") is one picked per use: the mean length (equal odds, LOW-MEDIUM: no weights in the data). The block is
    the variety's own MonsterVarieties.Stance when its .act has that block, else the default (top-level) block; an action
    missing from the stance block falls back to the default block (as the game's stance blocks override, MEDIUM).
@@ -35,7 +36,9 @@ Sources: a data/snapshot-<build> folder holding tables/{MonsterVarieties,Granted
 (files/<lowercase path>: the .act, .ao and rig.amd; DIFF1 added the monster rig.amd and .ao on 10 Dec 2026), and PoB's
 Data/Spectres.lua (the monsters PoB can summon) and Data/Skills/spectre.lua (each skill's stats, castTime, attack flag).
 
-Each row: {"action", "anim", "ms", "loop", "stance", "table_ms", "kind"}; "table_ms" is the time PoB uses (an attack:
+Each row: {"action", "anim", "ms", "loop", "stance", "table_ms", "kind", "carries_stat", "default_action", "basic"}
+("basic": a monster's basic attack, the default Melee action or a PoB skill named "Basic Attack ...": the model keeps
+PoB's table time for it until RESEARCH confirms, the manager's A67-112 ruling of 10 Dec 17:55); "table_ms" is the time PoB uses (an attack:
 the monster's attackTime, or the skill's castTime with castTimeOverridesAttackTime; a spell: castTime), so the model's
 ratio is table_ms / ms. Skills with skill_allow_base_use_time_when_using_anim_length keep their base time (MECH141's
 reading) and are left out; so are triggered sub-skills with no Animation of their own (nothing to time). The misses (no
@@ -95,7 +98,7 @@ def parse_act(text: str) -> dict[str, dict[str, str]]:
             if stack:
                 stack.pop()
             continue
-        if m := re.match(r'(\w+)\s*=\s*"([^"]*)"\s*;', s):
+        if m := re.match(r'(\w+)\s*=\s*"([^"]*)"', s):  # (A67-111: a timeline / effect / tag may follow the name)
             where = stack[-1] if stack else ""
             blocks.setdefault(where, {}).setdefault(m.group(1), m.group(2).strip())
     return blocks
@@ -226,7 +229,8 @@ def build(snapshot: Path, pob_src: Path) -> dict:
             rows.setdefault(mid, {})[sid] = {"action": action, "anim": anim, "ms": got[1], "loop": got[0] == "loop",
                                              "stance": stance if from_stance else "", "table_ms": table_ms,
                                              "kind": kind, "carries_stat": STAT in body,
-                                             "default_action": default}
+                                             "default_action": default,
+                                             "basic": default or bool(re.search(r'^\tname = "Basic Attack', body, re.M))}
         if not miss:
             del missing[mid]
     return {"snapshot": snapshot.name, "pob": pob_src.parent.name, "stat": STAT, "monsters": rows,

@@ -1,6 +1,7 @@
-"""COV84 (10 Dec 2026) through a real PoB engine: a spectre's use time in PoB is the table time anim_lengths.json records
-(an attack: the monster's attackTime; a spell: its castTime), and models.spectre_animation_mods' Speed MORE on the
-group's minion moves that spectre's rate to its animation's length. Boots one PoB engine for the module."""
+"""COV84 (10 Dec 2026) through a real PoB engine: models.spectre_animation_mods' Speed MORE on a spectre group's minion
+moves a skill with its OWN animation from PoB's table time to the animation's length (an attack: the monster's
+attackTime; a spell: its castTime), and a BASIC attack keeps PoB's table time (the manager's A67-112 ruling, 10 Dec
+17:55). Boots one PoB engine for the module."""
 from __future__ import annotations
 
 import faulthandler
@@ -14,9 +15,11 @@ from builder.search.context import Context, make_payload
 from builder.search.inner import Search
 from builder.search.skeletons import enumerate_skeletons
 
-WOLF = "Metadata/Monsters/Wolves/Wolf1"  # (basic attack: table 2250 ms, rig 866 ms)
-HORN = "Metadata/Monsters/KaruiWarriorHorn/KaruiWarriorHorn_"  # (basic attack: table 1500 ms, rig 3000 ms)
-RAPTOR = "Metadata/Monsters/PrecursorRaptorDefender/RaptorDefender_"  # (spell: castTime 1000 ms, rig 2866 ms)
+WOLF = "Metadata/Monsters/Wolves/Wolf1"  # (basic attack: table 2250 ms, rig 866 ms: kept at x1)
+STATUE = "Metadata/Monsters/Wretches/StatueWretch"  # (BurdenedWretchSlam, an attack: table 2865 ms, rig 4800 ms)
+KULEMAK = "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker2/KulemaksGraspSpectre"  # (a spell: castTime 1000, rig 2433)
+COFFIN = "Metadata/Monsters/Wretches/CoffinWretch1"  # (a spell: castTime 2300 ms, rig 1500 ms: faster)
+OWN = (STATUE, KULEMAK, COFFIN)
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +42,7 @@ def _speed(build, index, mid):
     return float(rate["skills"][0]["Speed"]), float(rate["skills"][0].get("TotalDPS") or 0)
 
 
-def test_a_spectres_rate_moves_from_pobs_table_time_to_its_animation(engine):
+def test_a_spectres_own_animation_moves_its_rate_and_a_basic_attack_keeps_pobs(engine):
     payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -49,25 +52,24 @@ def test_a_spectres_rate_moves_from_pobs_table_time_to_its_animation(engine):
     base = list(search.assumptions.mods or [])
     build.call("setAssumptions", mods=base, fields=[])
     data = models.anim_lengths()["monsters"]
-    table = {mid: data[mid][models.monster_skill_lists()[mid][0][0]]["table_ms"] for mid in (WOLF, HORN, RAPTOR)}
-    before = {mid: _speed(build, index, mid) for mid in (WOLF, HORN, RAPTOR)}
-    print("PROBE before", table, before, flush=True)
-    # (PoB's rate is 1 / the table time on this bare skeleton: the Horn's 1.5 s exactly; the Wolf's 2.25 s with its own
-    # MonsterAttackSpeedPenalties10, Speed MORE -10 in Spectres.lua, which scales its animation the same way)
-    assert before[HORN][0] * table[HORN] / 1000 == pytest.approx(1.0, rel=0.01)
-    assert before[WOLF][0] * table[WOLF] / 1000 == pytest.approx(0.9, rel=0.01)
+    rows = {mid: data[mid][models.monster_skill_lists()[mid][0][0]] for mid in (WOLF, *OWN)}
+    before = {mid: _speed(build, index, mid) for mid in (WOLF, *OWN)}
+    print("PROBE before", {m: (r["table_ms"], r["ms"]) for m, r in rows.items()}, before, flush=True)
     after = {}
-    for mid in (WOLF, HORN, RAPTOR):
+    for mid in (WOLF, *OWN):
         build.call("setMonster", index=index, id=mid)
         mods, notes = models.spectre_animation_mods(build.groups())
-        assert len(mods) == 1 and mods[0]["group"] == index, (mid, mods)
+        if mid == WOLF:
+            assert mods == [] and notes[0]["value"] == "x1 (PoB's table time kept)", notes
+        else:
+            assert len(mods) == 1 and mods[0]["group"] == index, (mid, mods)
         build.call("setAssumptions", mods=base + mods, fields=[])
         after[mid] = _speed(build, index, mid)
         build.call("setAssumptions", mods=base, fields=[])
     print("PROBE after", after, flush=True)
-    for mid in (WOLF, HORN):
-        row = data[mid][models.monster_skill_lists()[mid][0][0]]
-        assert after[mid][0] == pytest.approx(before[mid][0] * row["table_ms"] / row["ms"], rel=0.01), mid
-        assert after[mid][1] == pytest.approx(before[mid][1] * row["table_ms"] / row["ms"], rel=0.02), mid
-    # (the Raptor's Explosive Shot: its 8 s cooldown, longer than its 2.866 s animation, still sets PoB's rate)
-    assert before[RAPTOR][0] == pytest.approx(1 / 8, rel=0.01) and after[RAPTOR][0] == pytest.approx(before[RAPTOR][0])
+    assert after[WOLF] == pytest.approx(before[WOLF])
+    for mid in OWN:
+        ratio = rows[mid]["table_ms"] / rows[mid]["ms"]
+        assert before[mid][0] > 0 and after[mid][0] == pytest.approx(before[mid][0] * ratio, rel=0.01), mid
+        if before[mid][1] > 0:
+            assert after[mid][1] == pytest.approx(before[mid][1] * ratio, rel=0.02), mid

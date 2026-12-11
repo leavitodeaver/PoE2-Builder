@@ -1,25 +1,10 @@
 {
  "missing": {
-  "Metadata/Monsters/Anchorman/BloatedAnchorman": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/BloodFeverKarui/BloodFeverDrunk": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
-  "Metadata/Monsters/BloodFeverKarui/BloodFeverHook": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultistNecromancer": {
    "MPSBoneCultistNecromancerLightning": "its action SpellProjectileLightning (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultists_Savage__": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/BrainWorm/DuneLurker_": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Breach/BreachFodderCorruptedEliteRanger": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/CaveDweller/CaveDweller": {
    "GSCaveDwellerSuperProjectile": "no Animation of its own (a triggered sub-skill)"
@@ -29,9 +14,6 @@
   },
   "Metadata/Monsters/Cenobite/CenobiteBloater/CenobiteBloater": {
    "GSCenobiteBloaterOnDeath": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/CrazedCannibalPicts/PictFemaleBow": {
-   "MeleeAtAnimationSpeedBow": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/DemonSpiders/BlackStriderSanctumTrial": {
    "CGESanctumBlackStriderWeb": "no Animation of its own (a triggered sub-skill)"
@@ -54,12 +36,6 @@
   "Metadata/Monsters/EtchedBeetles/SmallEtchedBeetleArmouredDullSanctumScorpionBoss": {
    "GSBeetleLightningNova": "no Animation of its own (a triggered sub-skill)"
   },
-  "Metadata/Monsters/FallenKarui/FallenKaruiArcher_______": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Ghouls/GhoulCommander": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/GiantStarfish/GiantStarfish_": {
    "CGEStarFishSpitCausticGround": "no Animation of its own (a triggered sub-skill)",
    "GSStarFishSpitImpact": "no Animation of its own (a triggered sub-skill)"
@@ -77,10 +53,6 @@
   "Metadata/Monsters/Hags/TrenchHag": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
-  "Metadata/Monsters/HarpyMonster/RavenHarpyShrikeIsland": {
-   "GSShrikeScreech": "its action SpellAreaOfEffect (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/HyenaMonster/RathbreakerBossMinion1": {
    "GARathbreakerEnrageSlam": "its action GroundSlam (and its fallbacks) is in no block of the .act"
   },
@@ -89,28 +61,6 @@
   },
   "Metadata/Monsters/JellfishNettler/JellyfishNettlerBig": {
    "SSMJellyfishNettlerMinions": "SpellAreaOfEffect -> summon_01: no length in Art/Models/MONSTERS/TangledJellyFish/rig.amd"
-  },
-  "Metadata/Monsters/KaruiSoulCaster/KaruiSoulCaster_": {
-   "MPSKaruiCasterProjectile": "its action SpellProjectileCold (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/KelpDreg/KelpDregCrossbowEnsarer": {
-   "MASKelpDregCrossbowPhys": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/KelpDreg/KelpDregCrossbowIceShot": {
-   "MASKelpDregCrossbowIce": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MPWKelpDregPunctureIce": "its action Snipe (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/KelpDreg/KelpDregCrossbowSniper": {
-   "MASKelpDregCrossbow": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MPWKelpDregPuncture": "its action Snipe (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Knight/DeathKnight1": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Knight/DeathKnightNecropolisElite": {
-   "GADeathKnightOverheadslamforward": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/LeagueAbyss/Blackblood/PaleEliteSpectre_": {
    "GSAbyssPaleEliteSnowBallImpact": "no Animation of its own (a triggered sub-skill)"
@@ -138,35 +88,22 @@
   "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/RiptideStandalone": {
    "MeleeAtAnimationSpeedCold": "MeleeCold -> attack_01: PoB gives it no use time (castTime 0)"
   },
-  "Metadata/Monsters/LeagueExpeditionNew/Arbalest/ExpeditionArbalest": {
-   "MPWExpeditionArbalestSnipe": "its action Snipe (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/LeagueExpeditionNew/BoneCultist/ExpeditionBoneCultist": {
    "GSExpeditionBoneCultistEggExplosion": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/ArachnidFaction/TumourSpiderExpedition": {
    "MeleeAtAnimationSpeed": "Melee -> attack_01: PoB gives it no use time (castTime 0)"
   },
-  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/CrustaceanFaction/AnglerFishParasiteExpedition": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/Fodder/Cocoon3Expedition": {
    "GSAbyssCocoon3BallSpitImpact": "no Animation of its own (a triggered sub-skill)",
    "GSAbyssCocoon3BallSpitSmallImpact": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster": {
-   "GSMercurialCasterBlast": "its action SpellAreaOfEffect (and its fallbacks) is in no block of the .act",
    "MPSMercurialCasterEnrage": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/LeagueExpeditionNew/Skeletons/ExpeditionSkeletonBow_": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/LeagueExpeditionNew/VaalArmour/ExpeditionArmourCaster": {
    "GSArmourCasterVolatileExplode": "no Animation of its own (a triggered sub-skill)",
    "MPSArmourCasterBasic": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshElite1_": {
-   "MPSHellscapeFleshEliteBasicProj": "its action SpellProjectile (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshFodder1_": {
    "GAHellscapeFleshLeapImpact": "its action Melee (and its fallbacks) is in no block of the .act"
@@ -189,17 +126,11 @@
   "Metadata/Monsters/LeagueIncursionNew/Thaumaturge/GoreChargerExperiment": {
    "MeleeAtAnimationSpeed": "Melee -> attack_01:weight=30, attack_02:weight=70: no length in Art/Models/MONSTERS/GoreCharger/rig.amd"
   },
-  "Metadata/Monsters/LeagueRitual/DryadFaction/RootMonster/RootBehemoth": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/ManOWar/ManoWar": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/MineBat/MineBatDesertCaveNoEmerge": {
    "GSDesertBatZap": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/MorayClanMonster/MorayClan": {
-   "GSSerpentClanAcidSpit": "its action SpellAreaOfEffectChaos (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion": {
    "CGEMudBurrowerVomit": "no Animation of its own (a triggered sub-skill)",
@@ -215,27 +146,6 @@
    "CGEMudBurrowerVomit": "no Animation of its own (a triggered sub-skill)",
    "GAMudBurrowerDivePush": "no Animation of its own (a triggered sub-skill)",
    "MudBurrowerMaggotSummon": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanDualDaggerCorroded__": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanDualSword": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanJavelin": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_": {
-   "MPWFarudinSpearThrow": "its action Throw (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanSpearCorroded__": {
-   "GAMutewindWomanSpearStab1": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act",
-   "MutewindBanditWomanLeap": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Mutewind/MutewindWomanSpearShield": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/ParasiteMonsters/ParasiteMonster01": {
    "DTTParasiteSwarmLeap": "its action LeapSlam (and its fallbacks) is in no block of the .act",
@@ -256,9 +166,6 @@
    "AzmeriFabricationEnfeeble": "no Animation of its own (a triggered sub-skill)",
    "AzmeriFabricationTemporalChains": "no Animation of its own (a triggered sub-skill)"
   },
-  "Metadata/Monsters/PitifulFabrications/PitifulFabrication03_": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/PrisonTorturerZombieMonster/ZombieTorturer": {
    "MeleeAtAnimationSpeed2": "OffMelee -> test_attack: no length in Art/Models/MONSTERS/PrisonTorturerZombieMonster/rig.amd"
   },
@@ -267,22 +174,6 @@
   },
   "Metadata/Monsters/Procession/ProcessionBow": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1": {
-   "GAIcyQuadrillaBossRectSlam": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedUnique": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion2": {
-   "GAIcyQuadrillaBossRectSlam": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedUnique": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Quadrilla/QuadrillaBossMinion1": {
-   "GAQuadrillaBossRectSlam": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedUnique": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Quadrilla/QuadrillaBossMinion2": {
-   "GAQuadrillaBossRectSlam": "its action Melee (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeedUnique": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/QuillCrab/QuillCrab": {
    "QuillCrabSpikeBurst": "its action Melee (and its fallbacks) is in no block of the .act",
@@ -322,12 +213,6 @@
   "Metadata/Monsters/RamGiant/RamGiantQuarry": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
-  "Metadata/Monsters/RisenArbalest__": {
-   "RisenArbalestSnipe": "its action Snipe (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/RootedGuys/RootedGuy04/RaisedBranchMonster": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/Sanctified/Monstrosity/SanctifiedMonstrosity": {
    "CGESanctifiedMonstrosityPusGround": "no Animation of its own (a triggered sub-skill)"
   },
@@ -345,44 +230,19 @@
   "Metadata/Monsters/SkeletonGolemancer/SkeletonGolemancer": {
    "SkelemancerSkelenado": "no Animation of its own (a triggered sub-skill)"
   },
-  "Metadata/Monsters/Skeletons/Basic/GraveSkeletonBowHusbandWife": {
-   "MeleeAtAnimationSpeedBow": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/Skeletons/BoneRabble/BoneRabbleEagle": {
-   "MASFireConvertAltArtFireArrow": "its action HeavyStrike (and its fallbacks) is in no block of the .act",
-   "MPSBoneRabbleBurningArrow": "its action Snipe (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/Skeletons/TitanGrotto/SkeletonTitanGrottoCaster": {
    "MPSRedSkeletonCaster": "SpellProjectileFire -> spellcast_unarmed_01_fire, spellcast_unarmed_02_fire: no length in Art/Models/MONSTERS/BasicSkeleton/rig.amd"
   },
-  "Metadata/Monsters/TheCountsEliteGuardCorrupted/Ranged/CorruptedEliteRanger_": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/TheCountsGuardEliteCorruptedMageLessCorrupted/CorruptedEliteGuard": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Maul/ExcavatorMaulSpectre": {
-   "MeleeAtAnimationSpeedLightning": "its action MeleeLightning (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Orb/ExcavatorOrb": {
    "GSExcavatorOrbDonutExplosion": "no Animation of its own (a triggered sub-skill)",
    "GSExcavatorOrbExplosion": "no Animation of its own (a triggered sub-skill)",
    "TCExcavatorOrbCharge": "its action Melee (and its fallbacks) is in no block of the .act"
   },
-  "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Raptor/ExcavatorRaptor": {
-   "GSExcavatorRaptorTriangleSlam": "its action SpellAreaOfEffect (and its fallbacks) is in no block of the .act"
-  },
   "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Sceptre/ExcavatorSceptre": {
    "TBExcavatorSceptreErraticBeam": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/TwilightOrderSorceror/TwilightOrderSorcerer": {
-   "MPSTwilightSorcerorFireball": "its action SpellProjectileFire (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataArcher_": {
-   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
-  },
-  "Metadata/Monsters/UndeadMarakethPriest/UndeadMarakethPriest": {
-   "MeleeAtAnimationSpeedFire": "its action MeleeFire (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/VaalConstructs/Pyramid/VaalConstructPyramidSpawned": {
    "TBVaalPyramidBeam": "its action SpellAreaOfEffect (and its fallbacks) is in no block of the .act"
@@ -416,7 +276,7 @@
    "MeleeAtAnimationSpeedComboTEMP": "MeleeCombo -> Melee -> spear_attack_01:weight=70, spear_attack_02:weight=30: no length in Art/Models/MONSTERS/GenericBiped/BipedMedium/Animations/VaalSavages/spear_dagger/rig.amd"
   },
   "Metadata/Monsters/VaalSavage/VaalSavageSpearMelee": {
-   "MeleeAtAnimationSpeedComboTEMP": "its action MeleeCombo (and its fallbacks) is in no block of the .act"
+   "MeleeAtAnimationSpeedComboTEMP": "MeleeCombo -> Melee -> attack_01:weight=70 , attack_02:weight=30: no length in Art/Models/MONSTERS/GenericBiped/BipedMedium/Animations/VaalSavages/spear/rig.amd"
   },
   "Metadata/Monsters/Wraith/WraithSpookyColdSpectre": {
    "SpookyWraithProjectileExplosionCold": "no Animation of its own (a triggered sub-skill)"
@@ -430,6 +290,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy -> Frenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -441,6 +302,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -454,6 +316,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -467,6 +330,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -476,10 +340,25 @@
     "table_ms": 1440
    }
   },
+  "Metadata/Monsters/Anchorman/BloatedAnchorman": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_02,attack_03",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/ArmadilloDemon/ArmadilloDemon": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack, attack2",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -493,6 +372,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -506,6 +386,7 @@
    "MMSBaneSapling": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -519,6 +400,7 @@
    "MAASBaronEndgameBasic": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -530,6 +412,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -541,6 +424,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "approach_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -554,6 +438,7 @@
    "MAASBaronEndgameBasic": {
     "action": "Melee",
     "anim": "attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -565,6 +450,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -578,6 +464,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -591,6 +478,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -604,6 +492,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -617,6 +506,7 @@
    "MPSVaalSunApparitionBasicProj": {
     "action": "DoryaniHumanBossCrystalTossLeft",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -630,6 +520,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -643,6 +534,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "flying_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -656,6 +548,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -669,6 +562,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -682,6 +576,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -695,6 +590,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -708,6 +604,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -721,6 +618,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -734,6 +632,7 @@
    "BloodMageBloodTendrils": {
     "action": "SpellAreaOfEffectChaos",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -745,6 +644,7 @@
    "MPSBloodMageBloodProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -758,6 +658,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -771,6 +672,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -784,6 +686,7 @@
    "DTTKaruiBloodFeverButcherLeap": {
     "action": "DodgeForward",
     "anim": "leap_slam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -795,6 +698,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -804,10 +708,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/BloodFeverKarui/BloodFeverHook": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1400,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/BloodFeverKarui/BloodFeverKarui1HAxe_": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -821,6 +740,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -834,6 +754,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -847,6 +768,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -860,6 +782,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo",
     "anim": "double_thrust_01, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -873,6 +796,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -886,6 +810,7 @@
    "MASExtraAttackDistance20": {
     "action": "GroundSlam",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -897,6 +822,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -910,6 +836,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -923,6 +850,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -936,6 +864,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_axe_01, attack_axe_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -949,6 +878,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_unarmed_01, attack_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -962,6 +892,7 @@
    "BoneCultistZealotLightningstorm": {
     "action": "SpellAreaOfEffectLightning",
     "anim": "spellcast_aoe_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -973,6 +904,7 @@
    "MPSBoneCultistZealotLightning": {
     "action": "SpellProjectileLightning",
     "anim": "spellcast_projectile_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -986,6 +918,7 @@
    "BoneCultistZealotFirestorm": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_meteor_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -997,6 +930,7 @@
    "MPSBoneCultistZealotFire": {
     "action": "SpellProjectileFire",
     "anim": "spellcast_projectile_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -1010,6 +944,7 @@
    "FarudinWarlockBugRend": {
     "action": "SpellProjectileChaos",
     "anim": "spellcast_projectile_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1021,6 +956,7 @@
    "GSWarlockRaiseBugs": {
     "action": "SpellAreaOfEffect",
     "anim": "locust_explotion_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1034,6 +970,7 @@
    "CultistBeastSunder": {
     "action": "GroundSlam",
     "anim": "rage_attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -1045,6 +982,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo",
     "anim": "rage_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1054,10 +992,25 @@
     "table_ms": 1665
    }
   },
+  "Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultists_Savage__": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/BoneCultists/BoneCultists_Shield/BoneCultistShield": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1071,6 +1024,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1080,10 +1034,25 @@
     "table_ms": 1050
    }
   },
+  "Metadata/Monsters/BrainWorm/DuneLurker_": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1266,
+    "stance": "",
+    "table_ms": 1005
+   }
+  },
   "Metadata/Monsters/BrambleHulk/BrambleHulk1": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1097,6 +1066,7 @@
    "MPSBreachEliteBoneProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_01, attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1110,6 +1080,7 @@
    "TBBreachElitePaleLightningBoltSpammableLeft": {
     "action": "SpellProjectileFire",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -1123,6 +1094,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1132,10 +1104,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/Breach/BreachFodderCorruptedEliteRanger": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1466,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/Breach/BreachFodderCorruptedEliteToothy__": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1149,6 +1136,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1162,6 +1150,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1175,6 +1164,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1188,6 +1178,7 @@
    "MPSBrineMaidenIceProjectile": {
     "action": "SpellProjectile",
     "anim": "spell_projectile_01,spell_projectile_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1199,6 +1190,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1212,6 +1204,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1225,6 +1218,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1238,6 +1232,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1251,6 +1246,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1262,19 +1258,21 @@
   },
   "Metadata/Monsters/CaveDweller/CaveDweller": {
    "GSCaveDwellerSonicPulse": {
-    "action": "SpellAreaOfEffectLightning -> SpellProjectile",
-    "anim": "projectile_01",
+    "action": "SpellAreaOfEffectLightning",
+    "anim": "debuff_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
     "loop": false,
-    "ms": 2000,
+    "ms": 2266,
     "stance": "",
     "table_ms": 2266
    },
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1288,6 +1286,7 @@
    "GPSCaveDwellerSuperProjectileSanctum": {
     "action": "SpellProjectile",
     "anim": "projectile_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -1297,19 +1296,21 @@
     "table_ms": 2000
    },
    "GSCaveDwellerSonicPulse": {
-    "action": "SpellAreaOfEffectLightning -> SpellProjectile",
-    "anim": "projectile_01",
+    "action": "SpellAreaOfEffectLightning",
+    "anim": "debuff_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
     "loop": false,
-    "ms": 2000,
+    "ms": 2266,
     "stance": "",
     "table_ms": 2266
    },
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1323,6 +1324,7 @@
    "GACenobiteBloaterSlam": {
     "action": "GroundSlam",
     "anim": "slam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1334,6 +1336,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_combo_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1347,6 +1350,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1360,6 +1364,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1373,6 +1378,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1386,6 +1392,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1399,6 +1406,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1412,6 +1420,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1425,6 +1434,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1438,6 +1448,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1449,6 +1460,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1462,6 +1474,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_04, attack_05",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1475,6 +1488,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_04, attack_05",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1488,6 +1502,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_04, attack_05",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1501,6 +1516,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1514,6 +1530,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1527,6 +1544,7 @@
    "MPSChaosGodTriHeadLizardBasicProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1540,6 +1558,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1553,6 +1572,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1566,6 +1586,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1579,6 +1600,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "ground_melee_bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1592,6 +1614,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "ground_melee_bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1605,6 +1628,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1618,6 +1642,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1631,6 +1656,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack1",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1644,6 +1670,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1657,6 +1684,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1666,10 +1694,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/CrazedCannibalPicts/PictFemaleBow": {
+   "MeleeAtAnimationSpeedBow": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/CrazedCannibalPicts/PictFemaleDaggerDagger": {
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1683,6 +1726,7 @@
    "MPSAzmeriPictStaffProj": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1694,6 +1738,7 @@
    "MPSAzmeriPictStaffProj2": {
     "action": "SpellProjectileFire",
     "anim": "attack_01_special",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -1707,6 +1752,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1720,6 +1766,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1733,6 +1780,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1746,6 +1794,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1759,6 +1808,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1772,6 +1822,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1785,6 +1836,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1798,6 +1850,7 @@
    "BlackStriderMassMortar": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -1809,6 +1862,7 @@
    "BlackStriderWebProjectile": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -1820,6 +1874,7 @@
    "GABlackStriderWebMortarImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -1831,6 +1886,7 @@
    "MPWBlackStriderWebProjectile": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1842,6 +1898,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1855,6 +1912,7 @@
    "MPWBlackStriderWebProjectileSanctum": {
     "action": "SpellAreaOfEffectFire",
     "anim": "sanctum_spellcast_vommit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1866,6 +1924,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "sanctum_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1879,6 +1938,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1892,6 +1952,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1905,6 +1966,7 @@
    "GADrownedCrawlerSwipe": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -1916,6 +1978,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1929,6 +1992,7 @@
    "GAFigureheadSlamGhostFlame": {
     "action": "GroundSlam",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1940,6 +2004,7 @@
    "MASStatueWretchPush": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1953,6 +2018,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "run_explode_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1966,6 +2032,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -1979,6 +2046,7 @@
    "MPWDrudgeExplosiveGrenade": {
     "action": "SpellProjectileUpward",
     "anim": "grenade_roll_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -1990,6 +2058,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "arm_self_detonate_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2003,6 +2072,7 @@
    "MPSElectricStingRayProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -2014,6 +2084,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2027,6 +2098,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2040,6 +2112,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2053,6 +2126,7 @@
    "GAMediumBeetleChargedSunder": {
     "action": "GroundSlam",
     "anim": "charge_sunder_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2064,6 +2138,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2077,6 +2152,7 @@
    "GAMediumBeetleChargedSunder": {
     "action": "GroundSlam",
     "anim": "charge_sunder_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2088,6 +2164,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2101,6 +2178,7 @@
    "GAMediumBeetleChargedSunder": {
     "action": "GroundSlam",
     "anim": "charge_sunder_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2112,6 +2190,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "sanctum_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2125,6 +2204,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2138,6 +2218,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2151,6 +2232,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "sanctum_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2164,6 +2246,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2177,6 +2260,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2190,6 +2274,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2199,10 +2284,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/FallenKarui/FallenKaruiArcher_______": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/FallenKarui/FallenKaruiOneHandMace": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2216,6 +2316,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2229,6 +2330,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2242,6 +2344,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2255,6 +2358,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2268,6 +2372,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack1",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2281,6 +2386,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2294,6 +2400,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2307,6 +2414,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2320,6 +2428,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2333,6 +2442,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2342,10 +2452,25 @@
     "table_ms": 1275
    }
   },
+  "Metadata/Monsters/Ghouls/GhoulCommander": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01,attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/GiantStarfish/GiantStarfish_": {
    "MPSStarfishVomit": {
     "action": "SpellProjectileUpward -> SpellProjectile",
     "anim": "mortar_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -2357,6 +2482,7 @@
    "MeleeGiantStarfishTentacle1": {
     "action": "SpellBuff",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2370,6 +2496,7 @@
    "GAArenaBeastBossBigSlam": {
     "action": "SpellAreaOfEffect",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2381,6 +2508,7 @@
    "GAArenaBeastBossFissureDamage": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2392,6 +2520,7 @@
    "GAArenaBeastBossFissureExplosion": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2403,6 +2532,7 @@
    "GAArenaBeastBossPunchLeft": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2414,6 +2544,7 @@
    "GAArenaBeastBossPunchLeftEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2425,6 +2556,7 @@
    "GAArenaBeastBossPunchRight": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2436,6 +2568,7 @@
    "GAArenaBeastBossPunchRightEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2447,6 +2580,7 @@
    "GAArenaBeastBossShockwave": {
     "action": "SpellAreaOfEffect",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2458,6 +2592,7 @@
    "GAArenaBeastLeapSlam": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2469,6 +2604,7 @@
    "GAArenaBeastLeapSlamEnraged": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2480,6 +2616,7 @@
    "GAArenaBeastLeapSlamEnragedKick": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2491,6 +2628,7 @@
    "GAArenaBeastSlam": {
     "action": "GroundSlam",
     "anim": "groundslam_01, groundslam_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2502,6 +2640,7 @@
    "GAArenaBeastSlamEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2513,6 +2652,7 @@
    "GAGoblinArenaBeastGroundSlash": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2524,6 +2664,7 @@
    "GAGoblinArenaBeastGroundSlashLightning": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2535,6 +2676,7 @@
    "GAGoblinArenaBeastHeadbutt": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2546,6 +2688,7 @@
    "GAGoblinArenaBeastHeadbuttEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2557,6 +2700,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2570,6 +2714,7 @@
    "GAArenaBeastBossBigSlam": {
     "action": "SpellAreaOfEffect",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2581,6 +2726,7 @@
    "GAArenaBeastBossFissureDamage": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2592,6 +2738,7 @@
    "GAArenaBeastBossFissureExplosion": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2603,6 +2750,7 @@
    "GAArenaBeastBossPunchLeft": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2614,6 +2762,7 @@
    "GAArenaBeastBossPunchLeftEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2625,6 +2774,7 @@
    "GAArenaBeastBossPunchRight": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2636,6 +2786,7 @@
    "GAArenaBeastBossPunchRightEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2647,6 +2798,7 @@
    "GAArenaBeastBossShockwave": {
     "action": "SpellAreaOfEffect",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -2658,6 +2810,7 @@
    "GAArenaBeastLeapSlam": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2669,6 +2822,7 @@
    "GAArenaBeastLeapSlamEnraged": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2680,6 +2834,7 @@
    "GAArenaBeastLeapSlamEnragedKick": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2691,6 +2846,7 @@
    "GAArenaBeastSlam": {
     "action": "GroundSlam",
     "anim": "groundslam_01, groundslam_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2702,6 +2858,7 @@
    "GAArenaBeastSlamEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2713,6 +2870,7 @@
    "GAGoblinArenaBeastGroundSlash": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2724,6 +2882,7 @@
    "GAGoblinArenaBeastGroundSlashLightning": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2735,6 +2894,7 @@
    "GAGoblinArenaBeastHeadbutt": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2746,6 +2906,7 @@
    "GAGoblinArenaBeastHeadbuttEmpowered": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -2757,6 +2918,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2770,6 +2932,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2783,6 +2946,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2796,6 +2960,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2809,6 +2974,7 @@
    "MPSGoblinMinerRockThrow": {
     "action": "SpectralThrow",
     "anim": "rock_throw_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2820,6 +2986,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2833,6 +3000,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2846,6 +3014,7 @@
    "MPSGoblinShamanBasicProj": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -2859,6 +3028,7 @@
    "MPWGoblinSpearThrow": {
     "action": "SpectralThrow",
     "anim": "throw_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2870,6 +3040,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2883,6 +3054,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2896,6 +3068,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2909,6 +3082,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2920,6 +3094,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -2933,6 +3108,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2946,6 +3122,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_2hsword_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2959,6 +3136,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2972,6 +3150,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2985,6 +3164,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -2998,6 +3178,7 @@
    "GAGullGoliathSlam": {
     "action": "HeavyStrike",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3009,6 +3190,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3022,6 +3204,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3035,6 +3218,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_short_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3048,6 +3232,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3061,6 +3246,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3074,6 +3260,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3083,10 +3270,37 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/HarpyMonster/RavenHarpyShrikeIsland": {
+   "GSShrikeScreech": {
+    "action": "SpellAreaOfEffect",
+    "anim": "attack_02",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1866,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1466,
+    "stance": "",
+    "table_ms": 1665
+   }
+  },
   "Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeRanged1Spectre": {
    "HuhuGrubLarvaeMortar": {
     "action": "SpellProjectile",
     "anim": "static_spell_projectile_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3098,6 +3312,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "mobile_attack_03_large",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3111,6 +3326,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "mobile_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3124,6 +3340,7 @@
    "HyenaCentaurMeleeStab": {
     "action": "OffMelee",
     "anim": "spear_attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3135,6 +3352,7 @@
    "HyenaCentaurMeleeSwipe": {
     "action": "Melee",
     "anim": "spear_attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -3146,6 +3364,7 @@
    "HyenaCentaurSpearThrow": {
     "action": "SpellProjectile",
     "anim": "spear_throw_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3159,6 +3378,7 @@
    "HyenaCentaurMeleeStab": {
     "action": "OffMelee",
     "anim": "spear_attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3170,6 +3390,7 @@
    "HyenaCentaurMeleeSwipe": {
     "action": "Melee",
     "anim": "spear_attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -3181,6 +3402,7 @@
    "HyenaCentaurSpearThrow": {
     "action": "SpellProjectile",
     "anim": "spear_throw_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3192,6 +3414,7 @@
    "HyenaCentaurSpearThrowCliff": {
     "action": "SpellProjectile",
     "anim": "spear_throw_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3205,6 +3428,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3218,6 +3442,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3231,6 +3456,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "axe_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3242,6 +3468,7 @@
    "TCRathbreakerDrivebyCharge": {
     "action": "ChargeStart",
     "anim": "axe_charge_start_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3255,6 +3482,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "axe_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3266,6 +3494,7 @@
    "TCRathbreakerDrivebyCharge": {
     "action": "ChargeStart",
     "anim": "axe_charge_start_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3279,6 +3508,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "idle_combo_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3292,6 +3522,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "idle_combo_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3305,6 +3536,7 @@
    "JellyfishNettlerArc": {
     "action": "SpellProjectileLightning",
     "anim": "lightning_arc_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3316,6 +3548,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3329,6 +3562,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3342,6 +3576,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3351,10 +3586,37 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/KaruiSoulCaster/KaruiSoulCaster_": {
+   "MPSKaruiCasterProjectile": {
+    "action": "SpellProjectileCold",
+    "anim": "attack_01, attack_02",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01, attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/KaruiSpiritTortoise/SpiritTortoise_": {
    "GAKaruiSpiritTurtleSlam": {
     "action": "GroundSlam",
     "anim": "slam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3366,6 +3628,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3379,6 +3642,7 @@
    "GAKaruiTuataraTailSlam": {
     "action": "GroundSlam",
     "anim": "tail_slam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3390,6 +3654,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3401,6 +3666,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3414,6 +3680,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "cleave_slam_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3423,10 +3690,77 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/KelpDreg/KelpDregCrossbowEnsarer": {
+   "MASKelpDregCrossbowPhys": {
+    "action": "Melee",
+    "anim": "attack_crossbow_large_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1733,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/KelpDreg/KelpDregCrossbowIceShot": {
+   "MASKelpDregCrossbowIce": {
+    "action": "Melee",
+    "anim": "attack_crossbow_large_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1733,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MPWKelpDregPunctureIce": {
+    "action": "Snipe",
+    "anim": "attack_crossbow_large_charge_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2666,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/KelpDreg/KelpDregCrossbowSniper": {
+   "MASKelpDregCrossbow": {
+    "action": "Melee",
+    "anim": "attack_crossbow_large_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1733,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MPWKelpDregPuncture": {
+    "action": "Snipe",
+    "anim": "attack_crossbow_large_charge_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2666,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/KelpDreg/KelpDregSword": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02, attack_sword_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3440,6 +3774,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_combo_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3453,11 +3788,24 @@
    "DeathKnightSlamEAA": {
     "action": "GroundSlam",
     "anim": "attack_03",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
     "loop": false,
     "ms": 2166,
+    "stance": "",
+    "table_ms": 2505
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2500,
     "stance": "",
     "table_ms": 2505
    }
@@ -3466,11 +3814,36 @@
    "DeathKnightSlamEAA": {
     "action": "GroundSlam",
     "anim": "attack_03",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
     "loop": false,
     "ms": 2166,
+    "stance": "",
+    "table_ms": 2505
+   },
+   "GADeathKnightOverheadslamforward": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2500,
+    "stance": "",
+    "table_ms": 2505
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2500,
     "stance": "",
     "table_ms": 2505
    }
@@ -3479,6 +3852,7 @@
    "MASExtraAttackDistance20": {
     "action": "GroundSlam",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -3490,6 +3864,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3503,6 +3878,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3516,6 +3892,7 @@
    "GSAbyssPaleEliteBeam": {
     "action": "SpellAreaOfEffect",
     "anim": "beam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3527,6 +3904,7 @@
    "MPSAbyssPaleEliteSnowBall": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3540,6 +3918,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3553,6 +3932,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3566,6 +3946,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "mobile_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3579,6 +3960,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3592,6 +3974,7 @@
    "MPSAbyssPaleWalker2Fireball": {
     "action": "SpellProjectile",
     "anim": "spellcast_projectile",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3605,6 +3988,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3618,6 +4002,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3631,6 +4016,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3642,6 +4028,7 @@
    "TBAbyssCarrionWingBeam": {
     "action": "SpellAreaOfEffect",
     "anim": "lightning_screech_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -3655,6 +4042,7 @@
    "CGEAbyssCocoon3FlameGeyser": {
     "action": "SpellProjectileUpwardLightning -> SpellProjectileUpward",
     "anim": "mortar_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3666,6 +4054,7 @@
    "MPSAbyssCocoon3BallSpit": {
     "action": "SpellProjectile",
     "anim": "mortar_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3677,6 +4066,7 @@
    "MPSAbyssCocoon3BallSpitSmall": {
     "action": "SpellProjectileUpward",
     "anim": "mortar_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3688,6 +4078,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3701,6 +4092,7 @@
    "EDSAbyssMorayClanFlamethrower": {
     "action": "SpellProjectileFire",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3712,6 +4104,7 @@
    "MPSAbyssPaleEliteFireball": {
     "action": "SpellProjectile",
     "anim": "spellcast_projectile_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3723,6 +4116,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3736,6 +4130,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3749,6 +4144,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3762,6 +4158,7 @@
    "MPSAbyssPitArtillery": {
     "action": "SpellProjectileUpward",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3775,6 +4172,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3788,6 +4186,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3801,6 +4200,7 @@
    "GSAbyssPrimordialMonsterScreech": {
     "action": "SpellAreaOfEffect",
     "anim": "sonic_screech_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3812,6 +4212,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3825,6 +4226,7 @@
    "MPSSpearfisherSpearThrow": {
     "action": "Throw",
     "anim": "spear_throw_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -3838,6 +4240,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3851,6 +4254,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3864,6 +4268,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3877,6 +4282,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3890,6 +4296,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3903,6 +4310,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3916,6 +4324,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3929,6 +4338,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3942,6 +4352,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3955,11 +4366,24 @@
    "MPWExpeditionArbalestProjectile": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
     "loop": false,
     "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MPWExpeditionArbalestSnipe": {
+    "action": "Snipe",
+    "anim": "powershot_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2000,
     "stance": "",
     "table_ms": 1500
    }
@@ -3968,6 +4392,7 @@
    "MPSExpeditionBoneCultistProjectiles": {
     "action": "SpellProjectileFire",
     "anim": "spellcast_projectile_01, spellcast_projectile_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -3981,6 +4406,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -3994,6 +4420,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4007,6 +4434,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4020,6 +4448,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4033,6 +4462,7 @@
    "GAExpeditionShakariMonsterSlam": {
     "action": "WeaponAreaOfEffect",
     "anim": "attack_03",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4044,6 +4474,7 @@
    "MAASExpedition2ShakariBasicMelee": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4055,6 +4486,7 @@
    "MAASExpedition2ShakariTailSwipe": {
     "action": "Sweep",
     "anim": "tail_strike_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4064,10 +4496,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/CrustaceanFaction/AnglerFishParasiteExpedition": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1100,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/Fodder/Cocoon3Expedition": {
    "CGEAbyssCocoon3FlameGeyser": {
     "action": "SpellProjectileUpwardLightning -> SpellProjectileUpward",
     "anim": "mortar_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4079,6 +4526,7 @@
    "MPSAbyssCocoon3BallSpit": {
     "action": "SpellProjectile",
     "anim": "mortar_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -4090,6 +4538,7 @@
    "MPSAbyssCocoon3BallSpitSmall": {
     "action": "SpellProjectileUpward",
     "anim": "mortar_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -4101,6 +4550,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4114,6 +4564,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4127,6 +4578,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4140,6 +4592,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4153,6 +4606,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4166,6 +4620,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4179,6 +4634,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4192,6 +4648,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4205,6 +4662,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4218,6 +4676,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_unarmed_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4231,6 +4690,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4244,6 +4704,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4257,6 +4718,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4270,6 +4732,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4283,6 +4746,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4296,6 +4760,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4309,6 +4774,7 @@
    "EDSGolemancerReapLeft": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -4322,6 +4788,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4331,10 +4798,25 @@
     "table_ms": 1155
    }
   },
+  "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster": {
+   "GSMercurialCasterBlast": {
+    "action": "SpellAreaOfEffect",
+    "anim": "flameblast_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 2500,
+    "stance": "",
+    "table_ms": 2500
+   }
+  },
   "Metadata/Monsters/LeagueExpeditionNew/RatMonster/ExpeditionRat": {
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4348,6 +4830,21 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/Skeletons/ExpeditionSkeletonBow_": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_bow_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4361,6 +4858,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4374,6 +4872,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_shield_01, attack_sword_shield_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4387,6 +4886,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4400,6 +4900,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "melee_attack_01, melee_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4413,6 +4914,7 @@
    "ExpeditionGroundLaser": {
     "action": "SpellAreaOfEffect",
     "anim": "lightning_bolts_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4426,6 +4928,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4439,6 +4942,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4452,6 +4956,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4465,6 +4970,7 @@
    "GSHellscapeDemonEliteBeamNuke": {
     "action": "SpellAreaOfEffectFire",
     "anim": "staff_beam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4476,6 +4982,7 @@
    "MMSHellscapeDemonEliteTripleMortar": {
     "action": "SpellProjectile",
     "anim": "attack_01, attack_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4489,6 +4996,7 @@
    "HellscapeDemonFodderFaceLaser": {
     "action": "SpellAreaOfEffectFire",
     "anim": "facelaser_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4500,6 +5008,7 @@
    "MPSHellscapeDemonFodderProj": {
     "action": "SpellProjectile",
     "anim": "attack_01, attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -4513,6 +5022,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4526,6 +5036,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4535,10 +5046,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshElite1_": {
+   "MPSHellscapeFleshEliteBasicProj": {
+    "action": "SpellProjectile",
+    "anim": "attack_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1166,
+    "stance": "",
+    "table_ms": 1166
+   }
+  },
   "Metadata/Monsters/LeagueHellscape/FleshFaction/HellscapeFleshElite2_": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4552,6 +5078,7 @@
    "MeleeAtAnimationSpeedFireCombo35": {
     "action": "MeleeFireCombo",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4565,6 +5092,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4578,6 +5106,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4591,6 +5120,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4604,6 +5134,7 @@
    "GSHellscapePaleEliteOmegaBeam": {
     "action": "SpellAreaOfEffect",
     "anim": "beam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4615,6 +5146,7 @@
    "TBHellscapePaleLightningBoltSpammableLeft": {
     "action": "SpellProjectileFire",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -4628,6 +5160,7 @@
    "DTTHellscapeStabbySkyStab": {
     "action": "DodgeForward",
     "anim": "jump_stab_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4639,6 +5172,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4650,6 +5184,7 @@
    "TCHellscapePaleElite2Charge": {
     "action": "ChargeStart",
     "anim": "charge_start_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -4663,6 +5198,7 @@
    "MPSHellscapePaleHammerhead": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4676,6 +5212,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4689,6 +5226,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4702,6 +5240,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4715,6 +5254,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4728,6 +5268,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4741,6 +5282,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4754,6 +5296,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4767,6 +5310,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4780,6 +5324,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4791,6 +5336,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4804,6 +5350,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4815,6 +5362,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4828,6 +5376,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4841,6 +5390,7 @@
    "MeleeAtAnimationSpeedBoss": {
     "action": "Melee",
     "anim": "attack_pillar_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4854,6 +5404,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4867,6 +5418,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4880,6 +5432,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4893,6 +5446,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4906,6 +5460,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "feral_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4919,6 +5474,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spit_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4932,6 +5488,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -4945,6 +5502,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4958,6 +5516,7 @@
    "MPAVaalHumanoidCannon": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -4969,6 +5528,7 @@
    "MPSVaalHumanoidCannonNapalmMiniBlob": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4982,6 +5542,7 @@
    "VaalHumanoidShockRifle": {
     "action": "SpellProjectileLightning",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -4995,6 +5556,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5008,6 +5570,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5021,6 +5584,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5034,6 +5598,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02, bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5047,6 +5612,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5060,6 +5626,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02,attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5073,6 +5640,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5086,6 +5654,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5099,6 +5668,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5112,6 +5682,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5125,6 +5696,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5138,6 +5710,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5147,10 +5720,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/LeagueRitual/DryadFaction/RootMonster/RootBehemoth": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/LeagueRitual/DryadFaction/RootMonster/TwigMonsterCasterRitual2": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5164,6 +5752,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5177,6 +5766,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5190,6 +5780,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5203,6 +5794,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5216,6 +5808,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5229,6 +5822,7 @@
    "DTTMantisRatLeap": {
     "action": "DodgeForward",
     "anim": "leap_strike_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -5240,6 +5834,7 @@
    "GAMantisRatDualStrike": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -5251,6 +5846,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5264,6 +5860,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5277,6 +5874,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5290,6 +5888,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5303,6 +5902,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5316,6 +5916,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_unarmed_01, attack_sword_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5329,6 +5930,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack2",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5342,6 +5944,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02,attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5355,6 +5958,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "feral_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5368,6 +5972,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5378,9 +5983,22 @@
    }
   },
   "Metadata/Monsters/MorayClanMonster/MorayClan": {
+   "GSSerpentClanAcidSpit": {
+    "action": "SpellAreaOfEffectChaos",
+    "anim": "spit_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1666,
+    "stance": "",
+    "table_ms": 1000
+   },
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5392,6 +6010,7 @@
    "SerpentClanTailWhip": {
     "action": "Frenzy",
     "anim": "tail_whip_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5405,6 +6024,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02, bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5418,6 +6038,7 @@
    "GAMudBurrowerBloodProj": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5429,6 +6050,7 @@
    "GAMudBurrowerGoopSmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5440,6 +6062,7 @@
    "GAMudBurrowerHeadSlam": {
     "action": "GroundSlam",
     "anim": "bite_vomit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5451,6 +6074,7 @@
    "GAMudBurrowerSpraySmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5462,6 +6086,7 @@
    "MPAMudBurrowerBloodProj": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5473,6 +6098,7 @@
    "MPAMudBurrowerGoopBigBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5484,6 +6110,7 @@
    "MPAMudBurrowerGoopSmallBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5495,6 +6122,7 @@
    "MPAMudBurrowerSprayProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5506,6 +6134,7 @@
    "MPAMudBurrowerVomitProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5517,6 +6146,7 @@
    "MeleeMudBurrowerBite": {
     "action": "Frenzy",
     "anim": "bite_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5528,6 +6158,7 @@
    "MeleeMudBurrowerLeftCleave": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5539,6 +6170,7 @@
    "MeleeMudBurrowerRightCleave": {
     "action": "OffMelee",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5550,6 +6182,7 @@
    "MudBurrowerGoopExplode": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -5563,6 +6196,7 @@
    "GAMudBurrowerBloodProj": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5574,6 +6208,7 @@
    "GAMudBurrowerGoopSmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5585,6 +6220,7 @@
    "GAMudBurrowerHeadSlam": {
     "action": "GroundSlam",
     "anim": "bite_vomit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5596,6 +6232,7 @@
    "GAMudBurrowerSpraySmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5607,6 +6244,7 @@
    "MPAMudBurrowerBloodProj": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5618,6 +6256,7 @@
    "MPAMudBurrowerGoopBigBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5629,6 +6268,7 @@
    "MPAMudBurrowerGoopSmallBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5640,6 +6280,7 @@
    "MPAMudBurrowerSprayProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5651,6 +6292,7 @@
    "MPAMudBurrowerVomitProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5662,6 +6304,7 @@
    "MeleeMudBurrowerBite": {
     "action": "Frenzy",
     "anim": "bite_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5673,6 +6316,7 @@
    "MeleeMudBurrowerLeftCleave": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5684,6 +6328,7 @@
    "MeleeMudBurrowerRightCleave": {
     "action": "OffMelee",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5695,6 +6340,7 @@
    "MudBurrowerGoopExplode": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -5708,6 +6354,7 @@
    "GAMudBurrowerBloodProj": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5719,6 +6366,7 @@
    "GAMudBurrowerGoopSmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5730,6 +6378,7 @@
    "GAMudBurrowerHeadSlam": {
     "action": "GroundSlam",
     "anim": "bite_vomit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5741,6 +6390,7 @@
    "GAMudBurrowerSpraySmallImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5752,6 +6402,7 @@
    "MPAMudBurrowerBloodProj": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5763,6 +6414,7 @@
    "MPAMudBurrowerGoopBigBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5774,6 +6426,7 @@
    "MPAMudBurrowerGoopSmallBall": {
     "action": "SpellProjectile",
     "anim": "spit_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5785,6 +6438,7 @@
    "MPAMudBurrowerSprayProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5796,6 +6450,7 @@
    "MPAMudBurrowerVomitProj": {
     "action": "SpellProjectileUpwardChaos",
     "anim": "acid_spray_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5807,6 +6462,7 @@
    "MeleeMudBurrowerBite": {
     "action": "Frenzy",
     "anim": "bite_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5818,6 +6474,7 @@
    "MeleeMudBurrowerLeftCleave": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5829,6 +6486,7 @@
    "MeleeMudBurrowerRightCleave": {
     "action": "OffMelee",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5840,6 +6498,7 @@
    "MudBurrowerGoopExplode": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -5853,6 +6512,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5866,6 +6526,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5879,6 +6540,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5892,6 +6554,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5905,6 +6568,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02, attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5918,6 +6582,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5931,6 +6596,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "2hspear_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5944,6 +6610,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "sword_sword_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5957,6 +6624,127 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "spear_shieldlarge_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanDualDaggerCorroded__": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "dagger_dagger_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1233,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanDualSword": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "sword_sword_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1433,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanJavelin": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "javelin_unarmed_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_": {
+   "MPWFarudinSpearThrow": {
+    "action": "Throw",
+    "anim": "2hspear_tendril_throw_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3000,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "2hspear_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanSpearCorroded__": {
+   "GAMutewindWomanSpearStab1": {
+    "action": "Melee",
+    "anim": "2hspear_attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "2hspear_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MutewindBanditWomanLeap": {
+    "action": "Melee",
+    "anim": "2hspear_attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Mutewind/MutewindWomanSpearShield": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "spear_shieldlarge_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -5970,6 +6758,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5983,6 +6772,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -5996,6 +6786,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "land_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6009,6 +6800,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6022,6 +6814,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6035,6 +6828,7 @@
    "GPSPaleWalkerWave": {
     "action": "SpellProjectileCold",
     "anim": "summon_wave_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6046,6 +6840,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6059,6 +6854,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6072,6 +6868,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6085,6 +6882,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6098,6 +6896,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6111,6 +6910,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6124,6 +6924,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6137,6 +6938,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6150,6 +6952,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6163,6 +6966,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6176,6 +6980,7 @@
    "MPWAzmeriPitifulFabricationSkullThrow": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6185,10 +6990,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/PitifulFabrications/PitifulFabrication03_": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1166,
+    "stance": "",
+    "table_ms": 1590
+   }
+  },
   "Metadata/Monsters/PlagueBringer/PlagueBringer": {
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6202,6 +7022,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6215,6 +7036,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6228,6 +7050,7 @@
    "GSPlagueNymphLaser": {
     "action": "SpellProjectile",
     "anim": "sand_railgun_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6239,6 +7062,7 @@
    "MPSPlagueNymphRailGun": {
     "action": "SpellProjectile",
     "anim": "sand_railgun_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6250,6 +7074,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6263,6 +7088,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6276,6 +7102,7 @@
    "GSTwilightOrderPlagueNymphLaser": {
     "action": "SpellProjectile",
     "anim": "sand_railgun_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6287,6 +7114,7 @@
    "MPSTwilightOrderPlagueNymphRailGun": {
     "action": "SpellProjectile",
     "anim": "sand_railgun_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6298,6 +7126,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6311,6 +7140,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6324,6 +7154,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_claw_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6337,6 +7168,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6350,6 +7182,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6363,6 +7196,7 @@
    "GPAPorcupineAntSpikeNova": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -6374,6 +7208,7 @@
    "MMAPorcupineAntSpikeball": {
     "action": "Snipe",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6385,6 +7220,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6398,6 +7234,7 @@
    "GPAPorcupineAntSpikeNovaSanctum": {
     "action": "Melee",
     "anim": "sanctum_attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -6409,6 +7246,7 @@
    "MMAPorcupineAntSpikeballSanctum": {
     "action": "Snipe",
     "anim": "sanctum_attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6420,6 +7258,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "sanctum_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6433,6 +7272,7 @@
    "GPAPorcupineAntSpikeNova": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -6444,6 +7284,7 @@
    "MMAPorcupineAntSpikeball": {
     "action": "Snipe",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6455,6 +7296,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6468,6 +7310,7 @@
    "GPAPorcupineAntSpikeNovaSanctum": {
     "action": "Melee",
     "anim": "sanctum_attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -6479,6 +7322,7 @@
    "MMAPorcupineAntSpikeballSanctum": {
     "action": "Snipe",
     "anim": "sanctum_attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6490,6 +7334,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "sanctum_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6503,6 +7348,7 @@
    "GPAPorcupineAntSpikeNova": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": false,
     "default_action": true,
     "kind": "attack",
@@ -6514,6 +7360,7 @@
    "MMAPorcupineAntSpikeball": {
     "action": "Snipe",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6525,6 +7372,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6538,6 +7386,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "boss_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6551,6 +7400,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6564,6 +7414,7 @@
    "GSRaptorDefenderRailShot": {
     "action": "SpellProjectile",
     "anim": "rail_shot_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6575,6 +7426,7 @@
    "MPSRaptorDefenderExplosiveShot": {
     "action": "SpellProjectileUpward",
     "anim": "explode_shot_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -6588,6 +7440,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6601,6 +7454,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6614,6 +7468,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6627,6 +7482,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6640,6 +7496,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6653,6 +7510,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6662,10 +7520,63 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1": {
+   "GAIcyQuadrillaBossRectSlam": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   },
+   "MeleeAtAnimationSpeedUnique": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   }
+  },
+  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion2": {
+   "GAIcyQuadrillaBossRectSlam": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   },
+   "MeleeAtAnimationSpeedUnique": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   }
+  },
   "Metadata/Monsters/Quadrilla/Quadrilla": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6675,10 +7586,63 @@
     "table_ms": 1995
    }
   },
+  "Metadata/Monsters/Quadrilla/QuadrillaBossMinion1": {
+   "GAQuadrillaBossRectSlam": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   },
+   "MeleeAtAnimationSpeedUnique": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   }
+  },
+  "Metadata/Monsters/Quadrilla/QuadrillaBossMinion2": {
+   "GAQuadrillaBossRectSlam": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   },
+   "MeleeAtAnimationSpeedUnique": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   }
+  },
   "Metadata/Monsters/RabidFeralDogMonster/RabidDog": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6692,6 +7656,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6705,6 +7670,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "zombie_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6718,6 +7684,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "zombie_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6731,6 +7698,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6744,6 +7712,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6757,6 +7726,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6770,6 +7740,7 @@
    "RisenArbalestBasicProjectile": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -6781,6 +7752,19 @@
    "RisenArbalestRainOfArrows": {
     "action": "RainOfArrows",
     "anim": "rain_arrow_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2000,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "RisenArbalestSnipe": {
+    "action": "Snipe",
+    "anim": "powershot_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -6790,10 +7774,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/RootedGuys/RootedGuy04/RaisedBranchMonster": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/RumCarrier/PaleCrawler_": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6807,6 +7806,7 @@
    "GASaltGolemMelee": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -6820,6 +7820,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "grounded_attack_01, grounded_attack_02, grounded_attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6833,6 +7834,7 @@
    "MPWCleansedMonstrosityRailgun": {
     "action": "SpellProjectile",
     "anim": "sword_thrust_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6844,6 +7846,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6857,6 +7860,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6870,6 +7874,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6881,6 +7886,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6894,6 +7900,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6907,6 +7914,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -6920,6 +7928,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6933,6 +7942,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6946,6 +7956,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack1",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6959,6 +7970,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6972,6 +7984,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6985,6 +7998,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -6998,6 +8012,7 @@
    "GSSerpentClanAcidSpit": {
     "action": "SpellAreaOfEffectChaos",
     "anim": "spit_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -7009,6 +8024,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7020,6 +8036,7 @@
    "SerpentClanTailWhip": {
     "action": "Frenzy",
     "anim": "tail_whip_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7033,6 +8050,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7044,6 +8062,7 @@
    "SerpentClanTailWhip": {
     "action": "Frenzy",
     "anim": "tail_whip_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7057,6 +8076,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7070,6 +8090,7 @@
    "EDSShellMonsterFlamethrower": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -7081,6 +8102,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7092,6 +8114,7 @@
    "ShellMonsterFirehose": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -7105,6 +8128,7 @@
    "EDSShellMonsterPoisonSpray": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -7116,6 +8140,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7129,6 +8154,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7142,6 +8168,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7155,6 +8182,7 @@
    "MPSSkeletonMancerBasicProj": {
     "action": "SpellProjectile",
     "anim": "attack_01, attack_02",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -7168,6 +8196,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7181,6 +8210,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7194,6 +8224,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7207,6 +8238,21 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Skeletons/Basic/GraveSkeletonBowHusbandWife": {
+   "MeleeAtAnimationSpeedBow": {
+    "action": "Melee",
+    "anim": "attack_bow_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7220,6 +8266,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7233,6 +8280,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7246,6 +8294,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_shield_01, attack_sword_shield_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7259,6 +8308,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_shield_01, attack_sword_shield_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7272,6 +8322,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7285,6 +8336,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7298,6 +8350,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7311,6 +8364,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7320,10 +8374,37 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/Skeletons/BoneRabble/BoneRabbleEagle": {
+   "MASFireConvertAltArtFireArrow": {
+    "action": "HeavyStrike",
+    "anim": "attack_bow_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "stance4",
+    "table_ms": 1500
+   },
+   "MPSBoneRabbleBurningArrow": {
+    "action": "Snipe",
+    "anim": "snipe_bow_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2000,
+    "stance": "stance4",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/Skeletons/BoneRabble/BoneRabbleJaguar_": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7337,6 +8418,7 @@
    "MMSBoneRabbleMortar": {
     "action": "SpellProjectileLightning",
     "anim": "spellcast_sword_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -7350,6 +8432,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_shield_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7363,6 +8446,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7376,6 +8460,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7389,6 +8474,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7402,6 +8488,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7415,6 +8502,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7428,6 +8516,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_shield_01, attack_sword_shield_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7441,6 +8530,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_sword_01, attack_sword_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7454,6 +8544,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7467,6 +8558,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7480,6 +8572,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7493,6 +8586,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7506,6 +8600,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "sanctum_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7519,6 +8614,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack, attack_02, attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7532,6 +8628,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7545,6 +8642,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spit_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7558,6 +8656,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7571,6 +8670,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7584,6 +8684,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7597,6 +8698,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7610,6 +8712,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7623,6 +8726,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7636,6 +8740,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7649,6 +8754,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7662,6 +8768,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "scepter_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7675,6 +8782,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "scepter_attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7688,6 +8796,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7697,10 +8806,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/TheCountsEliteGuardCorrupted/Ranged/CorruptedEliteRanger_": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1466,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/TheCountsEliteGuardCorrupted/VariantA/CorruptedEliteSpear_": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7714,6 +8838,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7727,6 +8852,7 @@
    "MASExtraAttackDistance20": {
     "action": "GroundSlam",
     "anim": "slam_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7738,6 +8864,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "stomp_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7751,6 +8878,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7764,6 +8892,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_staff_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7777,6 +8906,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02, attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7790,6 +8920,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7801,6 +8932,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7810,10 +8942,39 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Maul/ExcavatorMaulSpectre": {
+   "MeleeAtAnimationSpeedLightning": {
+    "action": "MeleeLightning -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 7133,
+    "stance": "",
+    "table_ms": 7170
+   }
+  },
+  "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Raptor/ExcavatorRaptor": {
+   "GSExcavatorRaptorTriangleSlam": {
+    "action": "SpellAreaOfEffect",
+    "anim": "attack_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 5000,
+    "stance": "",
+    "table_ms": 1000
+   }
+  },
   "Metadata/Monsters/TwilightOrderCleric/TwilightOrderCleric": {
    "MPSTwilightClericProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_02, attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -7827,6 +8988,7 @@
    "GATwilightOfficerSmite": {
     "action": "SpellAreaOfEffect",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -7838,6 +9000,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7851,6 +9014,7 @@
    "GATwilightOrderSoldierChargeImpact": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7862,6 +9026,7 @@
    "GATwilightSoldierStab": {
     "action": "HeavyStrike",
     "anim": "heavystrike_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7873,6 +9038,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7884,6 +9050,7 @@
    "TCTwilghtOrderSoldierCharge": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7894,9 +9061,22 @@
    }
   },
   "Metadata/Monsters/TwilightOrderSorceror/TwilightOrderSorcerer": {
+   "MPSTwilightSorcerorFireball": {
+    "action": "SpellProjectileFire",
+    "anim": "spell_projectile_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1200,
+    "stance": "",
+    "table_ms": 1000
+   },
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7906,10 +9086,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataArcher_": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/TwilightOrderStigmata/TwilightOrderStigmataAxe_": {
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7921,6 +9116,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7934,6 +9130,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7947,6 +9144,7 @@
    "GATwoHeadedTitanSlam": {
     "action": "GroundSlam",
     "anim": "groundslam_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7958,6 +9156,7 @@
    "GATwoHeadedTitanStomp": {
     "action": "GroundSlamOffhand",
     "anim": "stomp_left_01,stomp_right_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -7969,6 +9168,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7982,6 +9182,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "ground_melee_bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -7995,6 +9196,7 @@
    "MeleeAtAnimationSpeedUnique": {
     "action": "Melee",
     "anim": "ground_melee_bite_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8004,10 +9206,25 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/UndeadMarakethPriest/UndeadMarakethPriest": {
+   "MeleeAtAnimationSpeedFire": {
+    "action": "MeleeFire -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2066,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/Urchins/SlingUrchin1": {
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8019,6 +9236,7 @@
    "UrchinSlingProjectile": {
     "action": "Snipe",
     "anim": "projectile_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8032,6 +9250,7 @@
    "MPSVaalConstructCannon": {
     "action": "SpellAreaOfEffect",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -8045,6 +9264,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8058,6 +9278,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8071,6 +9292,7 @@
    "TBVaalPyramidBeam": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_projectile_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8084,6 +9306,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8097,6 +9320,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8110,6 +9334,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8123,6 +9348,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8136,6 +9362,7 @@
    "MPAVaalHumanoidCannon": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8147,6 +9374,7 @@
    "MPSVaalHumanoidCannonNapalmMiniBlob": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8160,6 +9388,7 @@
    "VaalHumanoidShockRifle": {
     "action": "SpellProjectileLightning",
     "anim": "attack_02",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8173,6 +9402,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8186,6 +9416,7 @@
    "EDSPyramidHandLightningLance": {
     "action": "SpellAreaOfEffect",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -8199,6 +9430,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8212,6 +9444,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8225,6 +9458,7 @@
    "MASExtraAttackDistance6": {
     "action": "OffFrenzy",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8236,6 +9470,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8249,6 +9484,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8262,6 +9498,7 @@
    "MPSVaalBloodPriestProj": {
     "action": "SpellProjectile",
     "anim": "blood_exsanguinate_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -8273,6 +9510,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8284,6 +9522,7 @@
    "VaalBloodPriestSoulrend": {
     "action": "SpellBuff",
     "anim": "blood_drain_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8297,6 +9536,7 @@
    "MPSVaalBloodPriestProj": {
     "action": "SpellProjectile",
     "anim": "blood_exsanguinate_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -8308,6 +9548,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8319,6 +9560,7 @@
    "VaalBloodPriestDetonateDead": {
     "action": "SpellAreaOfEffectFire",
     "anim": "corpse_raise_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8330,6 +9572,7 @@
    "VaalBloodPriestExsanguinate": {
     "action": "SpellProjectile",
     "anim": "blood_exsanguinate_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8343,6 +9586,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8356,6 +9600,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "feral_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8369,6 +9614,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spell_projectile_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8382,6 +9628,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, cleave_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8395,6 +9642,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8408,6 +9656,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8419,6 +9668,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "kick_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8432,6 +9682,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8445,6 +9696,7 @@
    "MMSVaalGuardGrenade": {
     "action": "Throw",
     "anim": "throw_underarm_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -8456,6 +9708,7 @@
    "MMSVaalGuardOilTrap": {
     "action": "Throw",
     "anim": "throw_underarm_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "attack",
@@ -8467,6 +9720,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8480,6 +9734,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8493,6 +9748,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8506,6 +9762,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8519,6 +9776,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8532,6 +9790,7 @@
    "GSProwlingShadeIceBeam": {
     "action": "SpellAreaOfEffect",
     "anim": "spellcast_beam_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -8543,6 +9802,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02, combo_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8556,6 +9816,7 @@
    "MeleeAtAnimationSpeedBow": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8569,6 +9830,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8582,6 +9844,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8595,6 +9858,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8608,6 +9872,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8621,6 +9886,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8634,6 +9900,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8647,6 +9914,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8660,6 +9928,7 @@
    "MeleeAtAnimationSpeedCold": {
     "action": "MeleeCold -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8673,6 +9942,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8686,6 +9956,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8699,6 +9970,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8712,6 +9984,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8725,6 +9998,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8738,6 +10012,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8751,6 +10026,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8764,6 +10040,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8777,6 +10054,7 @@
    "MeleeAtAnimationSpeedLightning": {
     "action": "MeleeLightning -> Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8790,6 +10068,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02, attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8803,6 +10082,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8816,6 +10096,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spear_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8829,6 +10110,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spear_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8840,6 +10122,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "spear_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8853,6 +10136,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "attack_01, attack_02, attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8866,6 +10150,7 @@
    "MPWVaalSavageBlowDart": {
     "action": "SpellProjectile",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8879,6 +10164,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8892,6 +10178,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8905,6 +10192,7 @@
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo -> Melee",
     "anim": "dagger_attack_01, dagger_attack_02, dagger_attack_03",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -8918,6 +10206,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8931,6 +10220,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8944,6 +10234,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8957,6 +10248,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8970,6 +10262,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8983,6 +10276,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_fast_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -8996,6 +10290,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02, attack_03, attack_04",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9009,6 +10304,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9022,6 +10318,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9033,6 +10330,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "approach_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -9046,6 +10344,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9057,6 +10356,7 @@
    "MeleeAtAnimationSpeed2": {
     "action": "OffMelee",
     "anim": "approach_attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -9070,6 +10370,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9083,6 +10384,7 @@
    "MPSCrawGullSpit": {
     "action": "SpellProjectile",
     "anim": "spit_ground_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -9094,6 +10396,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spit_ground_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9107,6 +10410,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "spit_ground_01",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9120,6 +10424,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9133,6 +10438,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9146,6 +10452,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9159,6 +10466,7 @@
    "GraveyardGhostDashToTarget": {
     "action": "DodgeForward",
     "anim": "dash_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "spell",
@@ -9170,6 +10478,7 @@
    "GraveyardSpookyGhostExplode": {
     "action": "SpellAreaOfEffect",
     "anim": "create_orb_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -9183,6 +10492,7 @@
    "CoffinWretchBabySoulrend1": {
     "action": "SpellProjectileCold",
     "anim": "spellcast_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -9196,6 +10506,7 @@
    "BurdenedWretchSlam": {
     "action": "GroundSlam",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -9209,6 +10520,7 @@
    "BurdenedWretchSlamUnique": {
     "action": "GroundSlam",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -9222,6 +10534,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9235,6 +10548,7 @@
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
     "anim": "attack_unarmed_01, attack_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": false,
     "kind": "attack",
@@ -9248,6 +10562,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_01,attack_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9261,6 +10576,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_axe_01, attack_axe_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9274,6 +10590,7 @@
    "FungalArtilleryMortar": {
     "action": "SpellProjectileUpward",
     "anim": "attack_01",
+    "basic": false,
     "carries_stat": false,
     "default_action": false,
     "kind": "spell",
@@ -9287,6 +10604,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_unarmed_01, attack_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9300,6 +10618,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_unarmed_01, attack_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9313,6 +10632,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_axe_01, attack_axe_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",
@@ -9326,6 +10646,7 @@
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
     "anim": "attack_unarmed_01, attack_unarmed_02",
+    "basic": true,
     "carries_stat": true,
     "default_action": true,
     "kind": "attack",

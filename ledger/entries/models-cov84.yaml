@@ -59,12 +59,16 @@
     totem.ot and a few bosses' .ot; second source RESEARCH104 R104-18). The lengths: tools/build_anim_lengths.py joins
     GrantedEffects.Animation -> the monster's .act (its MonsterVarieties.Stance block, else the default; an unnamed
     action falls back along Animation.Mainhand_AnimationKey) -> the .ao's rig.amd (RESEARCH105 R105-12 / R105-13, HIGH
-    for the chain): 715 spectre skills timed (snapshot-26744644, PoB's Spectres.lua). PoB's time: an attack's
+    for the chain): 771 spectre skills timed (snapshot-26744644, PoB's Spectres.lua; an .act line may carry a timeline /
+    effect / tag after the animation name: read since AUDIT74 A67-111, which retimed the Cave Dweller's Sonic Pulse
+    and timed 56 more). PoB's time: an attack's
     attackTime (MonsterVarieties.AttackSpeed), a spell's CastTime (CalcActiveSkill 983-1013, CalcOffence 2708-2746).
-    The rate is x table / length (attack and cast speed scale the animation as the table: R104-18, MEDIUM). Basic
-    attacks (MeleeAtAnimationSpeed, no Animation of its own) play the default Melee action (MEDIUM-LOW: the median of
-    449 is x1.00, 170 within 5%; the spread 0.44-2.65, wolves' 0.87 s bites against a 2.25 s table); a skill with its
-    own Animation MEDIUM (R104-18: specials x1.1-1.9 longer); an .act list or a non-default stance LOW. Kept at PoB's
+    The rate is x table / length (attack and cast speed scale the animation as the table: R104-18, MEDIUM) for a
+    skill with its OWN Animation (MEDIUM; R104-18: specials x1.1-1.9 longer); an .act list or a non-default stance LOW.
+    BASIC ATTACKS keep PoB's table time in both directions (the manager's A67-112 ruling, 10 Dec 17:55, until RESEARCH
+    confirms): a basic attack (no Animation of its own, the default Melee action, or a PoB skill named "Basic Attack
+    ...") gets x1 with the animation reading as a labelled row (UNVERIFIED: the median of 449 is x1.00, but only 197
+    within 10%; wolves' 0.87 s bites against a 2.25 s table). Kept at PoB's
     time, said in a note: triggered sub-skills (their trigger's rate), an action no .act block names, and
     skill_allow_base_use_time_when_using_anim_length (MECH141's base time: AzmeriPictBowRainOfSpores). Each note's row:
     PoB's table time (x1). The monster chooser rates monsters without it (a GAP, as the other spectre models).
