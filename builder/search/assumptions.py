@@ -11895,7 +11895,9 @@ class Assumptions:
         r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_model(
             any(p.get("name") == r10_mechc2.SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or [])
             if r10_mechc2.rules10.on() else False,
-            number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) if r10_mechc2.rules10.on() else 0.0)
+            number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) if r10_mechc2.rules10.on() else 0.0,
+            # (R10 NEWD4: Life Remnants' Life a second, the last pass's recovery income; r10_mechc2's note)
+            number((getattr(build, "recovery_sources", None) or {}).get("LifeRemnantRecovery")))
         hand_mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
         hand_notes += r10c2_blood_notes
         spirits, spirit_notes = ancestral_spirits(build, main)  # (MECHB29: Warbringer's Ancestral Spirits, PoB 0 / one)

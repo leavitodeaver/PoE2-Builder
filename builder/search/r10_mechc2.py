@@ -527,10 +527,25 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # a cycle is the fill time C / 3L, at least the 8 s expulsion (the store taken to fill meanwhile: UNVERIFIED), and at
 # least the cooldown (BLOOD_RESERVOIR_COOLDOWN_10, best judgment). So the added DPS is 8 C / max(C / 3L, 8, cooldown):
 # min(24 L, 0.8 C) at 10 s.
-# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range); its
-# Physical damage isn't cut for the boss's Armour here (whether it's a Hit or damage over time: UNVERIFIED, an OVERCOUNT
-# against Armour if a Hit). It is a pressed skill: one button.
+# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range). It is a
+# pressed skill: one button.
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export 73854d1, node 52703 (Sanguine Tides, now
+# AscendancyWitch2Notable1; its 0.5 id 65518 is Dominion of Blood's now), the granted skill's LEVEL-1 card: "Stores 200%
+# of Life granted by Life Remnants as blood", "Stores 100% of Life recovered from Leech as blood", "Maximum 58 blood
+# stored", "Blood Expulsion deals UNSCALABLE Physical damage per second equal to the stored blood", radius 3 m, 4 s,
+# "Stored blood grants up to 100% more Duration". 1.0 PREVIEW: subject to change.
+# - Leech 100% / cap 58 at level 1 vs poe2db's 300% / 15257 (its level not shown): level steps; the endgame reading
+#   stays poe2db's (MEDIUM-LOW, RE-CHECK at 1.0 with the level table).
+# - NEW SOURCE (an UNDER before): Life from Life Remnants, at the file's 200% (its level-1 value; the lower reading,
+#   LOW: if it grows with level as Leech's 100% -> 300%, 600%: a row). Read from the build's recovery income
+#   (build.recovery_sources["LifeRemnantRecovery"]: the Life Remnants the build collects, Rip's and Sanguine Revelry's
+#   included: a small OVER where Hateful Remnants' Life is counted, LOW). The recovery block runs later in apply(), so
+#   this is the last pass's (0 on a candidate's first pass: an UNDER that the search's next pass settles; said in the row).
+# - The damage is damage over time, unscalable: the boss's Armour (Hits only) doesn't cut it, and the build's modifiers
+#   don't scale it (it was UNVERIFIED Hit or DoT; checked: the card's "unscalable Physical damage per second").
 BLOOD_RESERVOIR_STORE_10 = 3.0  # (300% of Life Leeched; poe2db 1.0, provisional)
+BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life granted by Life Remnants; GGG tree 73854d1 node 52703, level 1)
+BLOOD_RESERVOIR_REMNANT_ROW_10 = 6.0  # (row: the Remnant share grown as Leech's 1 -> 3, LOW)
 BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; level not shown)
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
@@ -544,30 +559,41 @@ BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (0.0, 20.0)
 SANGUINE_TIDES = "Sanguine Tides"
 
 
-def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dict]]:
-    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` PoB's Life leeched a second."""
+def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` PoB's Life leeched a second; `remnant_life`
+    the Life a second the build gains from Life Remnants (the last pass's recovery income)."""
     if not rules10.on() or not has_node:
         return 0.0, []
     label = "Blood Reservoir (Sanguine Tides, 1.0)*"
-    if leech <= 0:
+    leech, remnant_life = max(0.0, leech), max(0.0, remnant_life)
+    if leech <= 0 and remnant_life <= 0:
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
-                      "basis": "the build leeches no Life (PoB's LifeLeechRate 0): nothing is stored, no damage"}]
+                      "basis": ("the build leeches no Life (PoB's LifeLeechRate 0) and collects no Life Remnants: nothing "
+                                "is stored, no damage")}]
     cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
-    fill = cap / (store * leech)
 
-    def at(cooldown: float) -> float:
-        return cap * active / max(fill, active, cooldown)
+    def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10) -> float:
+        return cap * active / max(cap / (store * leech + remnant * remnant_life), active, cooldown)
+    fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
+    rows += (f"; Remnants stored at {BLOOD_RESERVOIR_REMNANT_ROW_10:.0%} (grown with level as Leech's): "
+             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, BLOOD_RESERVOIR_REMNANT_ROW_10):,.0f}; without the Remnants: "
+             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
         "label": label, "value": round(dps, 1), "confidence": "LOW (poe2db's provisional 1.0 numbers; cooldown unknown)",
-        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second, up to {cap:,.0f} (full in {fill:.1f} s); "
-                  f"pressed when full, it deals {cap:,.0f} Physical a second for {active:g} s ({BLOOD_RESERVOIR_SECONDS_10:g} s,"
-                  f" +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store) within {BLOOD_RESERVOIR_METRES_10:g} m of "
+        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second and "
+                  f"{BLOOD_RESERVOIR_REMNANT_10:.0%} of the {remnant_life:,.0f} Life a second from Life Remnants (the last "
+                  f"pass's recovery income), up to {cap:,.0f} (full in {fill:.1f} s); "
+                  f"pressed when full, it deals {cap:,.0f} unscalable Physical damage over time a second for {active:g} s "
+                  f"({BLOOD_RESERVOIR_SECONDS_10:g} s, +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store; no Armour "
+                  f"against damage over time) within {BLOOD_RESERVOIR_METRES_10:g} m of "
                   f"you, at most once per its {BLOOD_RESERVOIR_COOLDOWN_10:g} s cooldown (best judgment, LOW: poe2db shows "
-                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the boss's Armour against it; the "
-                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
+                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
+                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
+                  "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap; the Leech / cap at poe2db's level; 1.0 "
+                  "PREVIEW: subject to change)"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]

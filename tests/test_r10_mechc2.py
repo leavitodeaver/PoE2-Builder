@@ -390,6 +390,13 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
     assert "20 s cooldown: 6,103" in notes[0]["basis"]
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
+    # (R10 NEWD4; GGG's 1.0 preview tree 73854d1 node 52703) Life Remnants' Life stored at 200%: 200 leeched + 100 from
+    # Remnants fills 3 x 200 + 2 x 100 = 800 a second: 8 s x 800 = 6400 a cycle over the fill (19.1 s) = 24 x 200 + 16 x 100
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0, 100.0)
+    assert dps == pytest.approx(24 * 200.0 + 16 * 100.0) and "unscalable" in notes[0]["basis"]
+    assert "52703" in notes[0]["basis"] and "without the Remnants: 4,800" in notes[0]["basis"]
+    only, _ = r10_mechc2.blood_reservoir_model(True, 0.0, 100.0)  # (no Leech, Remnants alone)
+    assert only == pytest.approx(16 * 100.0)
 
 
 def test_blood_reservoir_05_none(rules05):
