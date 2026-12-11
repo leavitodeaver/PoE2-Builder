@@ -58152,6 +58152,66 @@ def acidic_burst_model(throws: float, h: float, limit: float, duration: float, p
                            "basis": basis, "play": play}
 
 
+# (MODEL15, GAP3; the manager 11 Dec 14:04) Acidic Concoction REWORKED in 1.0 (game 27312575; no patch-note line:
+# checked 1.0.0.md for "concoction", "acidic", "necrotic"). The 0.5 Acidic Burst is GONE (checked: 1.0's Stats has no
+# poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison and no stat set or mod carries it;
+# AcidicConcoctionPoisonBurstPlayer is replaced by AcidicConcoctionCloudPlayer / ...CloudExplosionPlayer; second source:
+# poe2db Acidic_Concoction, 11 Dec: its 1.0.0 history "No longer Consumes poison to create an acidic burst"; it also
+# lists the flask "Poison inflicted is Necrotic" and the cloud "30% more damage ... per poison removed from the target
+# with the most poisons": a Consume the game's text doesn't say (it says transformed): both written down, UNVERIFIED
+# which; the flask's own Poisons Necrotic: PoB's, not read here). 1.0's text (ActiveSkills acidic_concoction): "throw a flask that explodes, dealing [Physical]
+# [Attack] damage in an area and creating a cloud of flammable Poisonous gas if hitting a target that is Poisoned. The
+# cloud will explode if hit by a [Detonator] Skill, creating a fiery blast. If a target that is hit is Poisoned, all
+# regular [Poison] on the target is transformed into [NecroticPoison|Necrotic Poison] and its duration is refreshed"; the
+# flask set no longer cannot_poison (poisons_you_inflict_can_stack_infintely instead). Counted here: the TRANSFORM. Each
+# throw that hits the Poisoned boss turns the main skill's regular Poisons (n of them) Necrotic with a fresh duration D:
+# outside the Poison limit (KeywordPopups NecroticPoison), so the regular stack rebuilds from 0 beside them. A cycle of
+# P s: regular acting-seconds = the integral of min(h t, steady) over P, + n D Necrotic ones (n = min(h P, steady));
+# without: P x steady. The factor on the main skill's Poison DPS = their ratio; the search throws every k-th chance
+# (k = 1..ACIDIC_MAX_SKIP) or never, whichever gives the most (CLAUDE.md "play strategy"). With no limit binding the gain
+# is the refresh alone (at most x1.5, throwing every D s); with the limit binding it lifts the limit. MEDIUM: the text;
+# a throw that misses isn't read (the flask's hit chance). NOT counted (a GAP, an UNDERCOUNT, named in the note): the
+# cloud (6 s; its own Necrotic gas Poison from a fake Attack hit at 553% more Attack Damage at 20, 30% more per Poison
+# "consumed", poisonous_concoction_damage_+%_final_per_active_poison_consumed) and its Detonator explosion (100% Physical
+# to Fire, 635% more at 20): PoB's 1.0 data carries the Flask set alone; the flask's own Poisons (PoB's, where its group
+# is counted); the throws' time (as before); the other groups' Poisons it also transforms.
+ACIDIC_ENTRY_10 = "model-model15-acidic-necrotic"
+
+
+def acidic_necrotic_model(throws: float, h: float, limit: float, duration: float, poison_dps: float,
+                          throws_how: str = "") -> tuple[float, dict]:
+    """(the factor on the main skill's Poison DPS, note) for 1.0's Acidic Concoction (above) at the best cadence."""
+    steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
+    gap = ("Not counted (a GAP, an UNDERCOUNT): its Poisonous cloud (6 s, its own Necrotic Poison, 30% more per Poison) "
+           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only")
+    if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0:
+        why = "no throws (no Mana Flask charge generation)" if throws <= 0 else "the main skill lays no Poison"
+        return 1.0, {"label": "Acidic Concoction (1.0): Necrotic Poison", "value": "x1.000", "confidence": "MEDIUM",
+                     "entry": ACIDIC_ENTRY_10, "basis": f"{why}: nothing to transform. {gap}", "play": ""}
+
+    def cycle(period: float) -> float:
+        rise = min(period, steady / h)  # (the regular stack fills at h a second to its steady count)
+        regular = h * rise * rise / 2 + steady * (period - rise)
+        return (regular + min(h * period, steady) * duration) / (period * steady)
+
+    factor, k = 1.0, 0
+    for n in range(1, ACIDIC_MAX_SKIP + 1):
+        f = cycle(n / throws)
+        if f > factor + 1e-9:
+            factor, k = f, n
+    every = f"every {k / throws:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)" if k else "never"
+    basis = (f"1.0 reworked it (game 27312575): a throw that hits the Poisoned boss turns all its regular Poisons Necrotic "
+             f"and refreshes them (outside the Poison limit), so the regular stack rebuilds beside them. The main skill's "
+             f"Poisons: {steady:.2f} acting (limit {limit:g}, {h:.2f} a second x {duration:.2f} s), {poison_dps:,.0f} DPS. "
+             f"Best cadence: {every}: Poison x{factor:.3f}" + (f"; throws: {throws_how}" if throws_how else "")
+             + f". The 0.5 Acidic Burst is gone in 1.0 (its stat and set). {gap}")
+    play = (f"Throw Acidic Concoction at the Poisoned boss {every}: its Poisons turn Necrotic (outside your Poison limit) "
+            f"with their duration refreshed: Poison x{factor:.3f}" if k else "")
+    return factor, {"label": "Acidic Concoction (1.0): your Poisons turned Necrotic and refreshed*",
+                    "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": ACIDIC_ENTRY_10, "basis": basis,
+                    "play": play}
+
+
 def acidic_burst_mods(factor: float, burst: float) -> list[dict]:
     """The model's lines: every Poison's damage x factor (a Poison-keyword MORE), the bursts as an added source."""
     mods = []

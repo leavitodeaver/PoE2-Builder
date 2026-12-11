@@ -24757,6 +24757,12 @@ class Assumptions:
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
         last = getattr(self, "acidic_factor", 1.0) or 1.0
+        if rules10.on():  # (MODEL15, GAP3: 1.0's rework, models.acidic_necrotic_model; the 0.5 burst is gone)
+            factor, note = models.acidic_necrotic_model(
+                throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
+                number(stats.get("PoisonDPS")) / last, how)
+            self.acidic_factor = factor
+            return models.acidic_burst_mods(factor, 0.0), [note]
         factor, burst, note = models.acidic_burst_model(
             throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
             number(stats.get("PoisonDPS")) / last, how)
