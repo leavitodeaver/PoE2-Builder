@@ -88,19 +88,28 @@ class Candidate:
         return len(self.path)
 
 
-def rooted_subsets(root: int, adjacency: dict[int, list[int]], limit: int) -> list[frozenset[int]]:
+def rooted_subsets(root: int, adjacency: dict[int, list[int]], limit: int, free: frozenset[int] = frozenset(),
+                   group: dict[int, object] | None = None) -> list[frozenset[int]]:
     """Every connected node set containing `root` with at most `limit` nodes besides it, each
-    once (extension-set enumeration)."""
+    once (extension-set enumeration). (GGG3) `free` nodes cost no point (PoB's isFreeAllocate: bt5's probe POE2T20465 held
+    a Weapon Mastery the old count took for a point, 7 of 8 spent) and are still taken once the points are gone; at most
+    one free node per `group` key (default: the node itself)."""
     found: list[frozenset[int]] = []
+    group = group or {}
 
     def extend(current: frozenset[int], extension: list[int], excluded: set[int]) -> None:
         found.append(current)
-        if len(current) - 1 >= limit:
+        full = len(current) - 1 - len(current & free) >= limit
+        used = {group.get(n, n) for n in current & free}
+        if full and not free:
             return
         extension = list(extension)
         excluded = set(excluded)
         while extension:
             node = extension.pop()
+            if (full and node not in free) or (node in free and group.get(node, node) in used):
+                excluded.add(node)  # (never allowed deeper in this branch either: full stays full, used stays used)
+                continue
             grown = extension + [n for n in adjacency[node]
                                  if n not in current and n not in excluded and n not in extension and n != node]
             extend(current | {node}, grown, excluded)
@@ -893,7 +902,8 @@ class Tree:
         # 7-point one; and on a tie the allocation spending more points wins ("every ascendancy node used")
         extra = self.granted_points_bonus(current, nodes)
         scored = [(s + extra(ids), x) for (s, x), ids in zip(scored, allocations)]
-        spent = lambda ids: sum(1 for i in ids if not nodes[i].get("isMultipleChoiceOption"))
+        free_ids = self.free_nodes(core)[0]
+        spent = lambda ids: sum(1 for i in ids if not nodes[i].get("isMultipleChoiceOption") and i not in free_ids)
         best_score, best_ids = max(zip((s for s, _ in scored), allocations), key=lambda x: (x[0], spent(x[1])))
         # Nodes granting a skill an assumption depends on (e.g. a Remnant source) only show their
         # worth once the assumption updates: try the best few such allocations for real
@@ -1163,16 +1173,42 @@ class Tree:
         """Every maximal connected allocation within `core` that holds the required nodes, with
         each multiple-choice node's options expanded, in allocation order."""
         points = self.ascendancy_points()  # (R10 NEWD2: fewer when the build holds 1.0 virtual nodes)
-        subsets = [s for s in rooted_subsets(start, core, points) if required <= s]
+        free, group = self.free_nodes(core)
+        subsets = [s for s in rooted_subsets(start, core, points, free, group) if required <= s]
+
+        def grows(s: frozenset[int]) -> bool:
+            full = len(s) - 1 - len(s & free) >= points
+            used = {group.get(n, n) for n in s & free}
+            return any(n not in s and (not full or n in free) and not (n in free and group.get(n, n) in used)
+                       for i in s for n in core[i])
+
         # Points are free here, so only allocations that can't take another node are worth scoring
-        maximal = [s for s in subsets
-                   if len(s) - 1 >= points or not any(n not in s for i in s for n in core[i])]
+        maximal = [s for s in subsets if not grows(s)]
         allocations = []
         for subset in maximal or subsets:
             parents = [i for i in subset if options.get(i)]
             for picks in product(*(options[p] for p in parents)):
                 allocations.append(self.bfs_order(start, subset | set(picks), adjacency))
         return allocations
+
+    def free_nodes(self, core: dict[int, list[int]]) -> tuple[frozenset[int], dict[int, object]]:
+        """(GGG3) (the nodes of `core` PoB allocates for no point, {free node: its group}): bridge.freeNodes, read once per
+        Context (a stand-in or a recorded build without the read: none, as before). A free node's group is the set of
+        its non-free neighbours: Master at Arms' 7 Weapon Masteries share Manifold Master, so the round takes ONE of
+        them ("Select 1 free Weapon Mastery for each Weapon Set": the tool scores the main skill's set only, its
+        master_at_arms model; the other sets' Masteries an undercount it already states)."""
+        cache = getattr(getattr(self, "ctx", None), "__dict__", None)  # (a bare stand-in Tree: no context, none free)
+        ids = cache.get("_free_nodes") if isinstance(cache, dict) else None
+        if ids is None:
+            try:
+                ids = frozenset(int(i) for i in self.build.call("freeNodes").get("ids") or [])
+            except Exception:
+                ids = frozenset()
+            if isinstance(cache, dict):
+                cache["_free_nodes"] = ids
+        free = frozenset(i for i in core if i in ids)
+        group = {i: frozenset(j for j in core[i] if j not in free) for i in free}
+        return free, group
 
     def rank_notables(self, start: int, core: dict[int, list[int]], options: dict[int, list[int]],
                       required: set[int], adjacency: dict[int, list[int]], current: list[int]) -> list[int]:

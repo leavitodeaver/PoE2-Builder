@@ -11553,6 +11553,20 @@ function bridge.costWarnings()
 	return { lists = lists }
 end
 
+-- (GGG3) The loaded tree's nodes PoB allocates for no point (isFreeAllocate: pointsOver / CountAllocNodes skip them).
+-- 0_5: Smith's Masterwork, Sanguimancy, Sacred Unity; 1_0 (GGG's isFree): those and Master at Arms' 7 Weapon Masteries.
+-- Item-granted nodes (isGrantedPassive) are left out: the spec marks them free only while an item grants them.
+function bridge.freeNodes()
+	local ids = { }
+	for id, node in pairs(build.spec.tree.nodes) do
+		if node.isFreeAllocate and not node.isGrantedPassive then
+			ids[#ids + 1] = id
+		end
+	end
+	table.sort(ids)
+	return { ids = ids }
+end
+
 function bridge.pointBudget()
 	local questPoints = build.acts[build.maxActs].questPoints
 	local used, ascUsed = countAllocated()

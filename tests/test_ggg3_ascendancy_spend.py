@@ -108,3 +108,36 @@ def test_f7_gives_the_build_back_when_every_try_loses():
     tree = _tree(build, asc, kinds, [[6], [8], [5]])
     assert not tree.ascendancy_round(None)
     assert build.alloc == {5} and build.score == 4.0
+
+
+def test_free_nodes_cost_no_point_and_one_per_group():
+    """(GGG3, probe POE2T20465) PoB allocates isFreeAllocate nodes for no point (Master at Arms' Weapon Masteries, Smith's
+    Masterwork, Sanguimancy, Sacred Unity); the round counted each as a point, so an allocation holding one spent 7 of 8.
+    Start 1 - 2 - 3 (paid); 3 - 4, 3 - 5 (free, one group: at most one); limit 2 paid points."""
+    from builder.search.tree import rooted_subsets
+
+    adjacency = {1: [2], 2: [1, 3], 3: [2, 4, 5], 4: [3], 5: [3]}
+    free = frozenset({4, 5})
+    group = {4: "m", 5: "m"}
+    found = set(rooted_subsets(1, adjacency, 2, free, group))
+    assert frozenset({1, 2, 3, 4}) in found and frozenset({1, 2, 3, 5}) in found  # (2 paid + 1 free)
+    assert frozenset({1, 2, 3, 4, 5}) not in found  # (one free node per group)
+    assert set(rooted_subsets(1, adjacency, 2)) == {frozenset({1}), frozenset({1, 2}), frozenset({1, 2, 3})}  # (no free: as before)
+
+
+def test_the_round_reads_free_nodes_from_the_bridge():
+    class _Free(_Build):
+        def call(self, method, **kw):
+            if method == "freeNodes":
+                return {"ids": [7]}
+            return super().call(method, **kw)
+
+    asc = {1: [5, 6], 5: [1, 7], 6: [1], 7: [5]}
+    build = _Free(set(), {5: 1.0, 6: 1.0, 7: 1.0}, {5: 1.0, 6: 1.0, 7: 1.0})
+    tree = _tree(build, asc, {5: "Notable", 6: "Notable", 7: "Notable"}, [])
+    del tree.narrowed_allocations
+    tree.ascendancy_points = lambda: 2
+    free, group = tree.free_nodes({1: [5, 6], 5: [1, 7], 6: [1], 7: [5]})
+    assert free == {7} and group == {7: frozenset({5})}
+    allocations = tree.allocations(1, {1: [5, 6], 5: [1, 7], 6: [1], 7: [5]}, {}, set(), asc)
+    assert sorted(map(sorted, allocations)) == [[5, 6, 7]]  # (2 paid points + the free node)
