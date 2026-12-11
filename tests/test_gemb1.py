@@ -189,14 +189,17 @@ def test_the_reader_takes_a_support_from_the_export_tables():
     from builder.search import support10_data as d
 
     row = d.support_row("Crazed Minions")  # (a 0.5 support: the same table shapes 1.0's export will have)
+    # (RECHECK1B) the newest export decides: 1.0 (build 27312575) has 40, 0.5 had 30 (1.0.0 line 1220: "40% More
+    # Damage if they have revived Recently (previously 30%)")
+    more = 40 if int(d.newest_game_dir().name[5:]) >= 27308842 else 30
     assert row["grantedEffectId"] == "SupportCrazedMinionsPlayer"
-    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": more}
     assert row["require"] == ["Minion", "Persistent", "AND"] and row["exclude"] == ["MinionsAreUndamagable"]
     assert "Revived" in row["texts"]["support_crazed_minions_minion_damage_+%_final_if_revived_recently"]
     assert set(row["require"]) <= d.pob_skill_types()
     gem = d.preview_row(row)
-    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", 30]]
-    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == 30.0
+    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", more]]
+    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == float(more)
     assert d.game_value("Crazed Minions", r"no_such", 7.0)[0] == 7.0  # (no matching stat: the provisional default)
     assert d.support_row("No Such Support") is None
 

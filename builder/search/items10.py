@@ -284,10 +284,12 @@ RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # Second and +1 Charm Slot)". The Bonded line is not named in the note, so it is kept (UNVERIFIED).
     "Legacy of Elevore": {"helmet": {"lines": ["Use a Random Charm when you Deflect a Hit"], "orders": {1: 99001}}},
     # 1411: "The Rune of Acrobatics has been renamed to Rune of Liberation, and now grants +1 Charm Slot when socketed into a
-    # Weapon" (the name: renames_1_0.yaml; PoB's data keeps "Rune of Acrobatics"). The Charm Slot is ADDED to the weapon slot's
-    # flask-charge line, not put in its place (UNVERIFIED which: never dropped on an unverified reading, CLAUDE.md; the 1.0
-    # export settles it). Order 9317, the Charm Slot line's (Idol of Maxarius)
-    "Rune of Acrobatics": {"weapon": {"lines": ["Flasks gain 0.2 charges per Second", "+1 Charm Slot"], "orders": {2: 9317}}},
+    # Weapon" (the name: renames_1_0.yaml; PoB's 0.5 data keeps "Rune of Acrobatics"). (RECHECK1B) The 1.0 export settles
+    # it: the Charm Slot REPLACES the flask-charge line (data/pob-data-1_0/game-27312575 ModRunes "Rune of Liberation"
+    # weapon: "+1 Charm Slot" alone; Bonded "Charms gain 0.25 charges per Second", as 0.5's, kept). Was: both lines, an
+    # OVERCOUNT of 0.2 flask charges a second. On the 1.0 PoB data this entry finds no rune of that name and does nothing
+    # (the export's Liberation entry stands). Order 9317, the Charm Slot line's (Idol of Maxarius)
+    "Rune of Acrobatics": {"weapon": {"lines": ["+1 Charm Slot"], "orders": {1: 9317}}},
     # 1421: "Saqawal's Rune of the Sky now grants Gain 7% of Damage as Extra Damage of All Elements for Wand or Staff items (previously 5%)"
     "Saqawal's Rune of the Sky": {"staff": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}, "wand": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}},
     # 1419: "Stone Runes now grant +50/80/110/140 to Stun and Ailment Threshold when socketed in Armour items (previously
