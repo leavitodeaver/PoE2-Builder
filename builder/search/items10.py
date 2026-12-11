@@ -208,25 +208,36 @@ AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
 # 11 Dec 1.0 export should carry these weights already (r10/recheck/POBA3F.md); setting 0 again is then a no-op.
 JEWEL_TAGS_10 = frozenset({"strjewel", "dexjewel", "intjewel"})
 RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_radius_jewel"})
+# (RECHECK1, 11 Dec: the 1.0 export, build 27312575, Mods SpawnWeight) every row named below reads weight 0 on these
+# tags in the 1.0 Mods table, so the gate now matches the data: the Time-Lost (radius) twins of 1509 / 1513 / 1526-1528
+# are off too (JewelRadiusCriticalChance / AttackCriticalChance / SpellCriticalChance, JewelRadius{Bow,Crossbow,
+# Quarterstaff}Speed, JewelRadius{BlindonHit,DazeBuildup,IncisionChance}, JewelRadiusSpearCriticalDamage /
+# AttackCriticalDamage, JewelRadiusPoisonChance: 0.5 weight 1, 1.0 weight 0); the plain jewels' Minion crit chance
+# (JewelMinionCriticalChance intjewel 0; its radius twin JewelRadiusMinionCriticalChance stays at 1); the Desecrated
+# hybrid AbyssModJewelPrefixBleedChanceAndMagnitude (str / int / dex jewel 0); and the Corruption Bleed outcome on every
+# class it had (CorruptionLocalChanceToBleed1 / CorruptionUpgradeLocalChanceToBleed1: mace, sword, axe, flail all 0,
+# not only mace). Still a BRIDGE over PoB's 0.5 tables until PoB's own 1.0 data lands (setting 0 again is a no-op).
 POOL_GROUPS_REMOVED_10 = {
     1528: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
-                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10),
+                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1528 minions": (frozenset({"MinionCriticalStrikeChanceIncrease"}), JEWEL_TAGS_10),
     1527: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
-                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}), JEWEL_TAGS_10),
-    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
-    1525: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
-    "1525 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
+                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1525: (frozenset({"BaseChanceToBleed", "HybridAbyssModJewelBleedChanceAndMagnitude"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1525 corruption": (frozenset({"LocalChanceToBleed"}), frozenset({"mace", "sword", "axe", "flail"})),
     # (POBA3F sweep) 1509: "Weapon- and skill-type-specific critical damage bonus modifiers are no longer obtainable on
     # jewels": with Spears (weapon) and for Attack Damage (skill type: the line's pair 1518-1519 turns Liquid Fear's
-    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage, MEDIUM that "for
-    # Attack Damage" is what "skill-type-specific" means); the Spell group too, should the 1.0 data put one on jewels.
-    # The generic CriticalStrikeMultiplier stays (1510 widens it). Radius rows kept (UNVERIFIED, as 1526-1528's)
+    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage); the Spell group too,
+    # should the data put one on jewels. The generic CriticalStrikeMultiplier stays (1510 widens it).
     1509: (frozenset({"SpearCriticalDamage", "AttackCriticalStrikeMultiplier", "SpellCriticalStrikeMultiplier"}),
-           JEWEL_TAGS_10),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
     # (POBA3F sweep) 1513: "Poison Chance is no longer obtainable from Corruption Implicit Modifiers or Jewels": the
-    # jewels' chance to Poison on Hit (plain jewels; the radius row kept, UNVERIFIED, as above) and the weapons' Vaal
-    # outcome "chance to Poison on Hit with this weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
-    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10),
+    # jewels' chance to Poison on Hit (plain and radius) and the weapons' Vaal outcome "chance to Poison on Hit with this
+    # weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
+    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
     "1513 corruption": (frozenset({"LocalChanceToPoisonOnHit"}), None),
 }
 CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
@@ -235,7 +246,11 @@ CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corr
 # weight of the jewel tag they have (LOW: the notes give no weight). The Time-Lost twins are left as they are (UNVERIFIED
 # whether "all jewel types" reaches Time-Lost jewels; a row is never guessed in on the larger reading).
 # line -> (ids, tags)
-JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10)}
+# (RECHECK1: the 1.0 export gives JewelRadiusCriticalDamage / JewelRadiusCriticalAilmentEffect weight 1 on all three
+# radius tags too, 0.5 int / dex+int only)
+JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10),
+                       "1510 radius": (frozenset({"JewelRadiusCriticalDamage", "JewelRadiusCriticalAilmentEffect"}),
+                                       RADIUS_JEWEL_TAGS_10)}
 
 
 # (POBA3F sweep) 1.0's augment rules the notes give, on the rune data's slot entries (GameData.runes; RuneCatalog reads
