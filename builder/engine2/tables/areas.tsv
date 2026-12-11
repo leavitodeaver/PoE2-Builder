@@ -1,0 +1,29 @@
+# ENGINE3: which area (PLAN §1.1 A0-A12) and which tolerance each recorded output belongs to (builder/engine2/compare.py).
+# method: a regex on the whole bridge method name; path: a regex searched in the leaf path, list positions written "[]".
+# For each leaf the FIRST row that sets an area gives the area, the first that sets a tolerance gives the tolerance.
+# Tolerances (PLAN §3.3): exact (counts, charges, levels, indices); rel:<x> (pools, resistances, DPS: 1e-6); ignore
+# (no build number: a stopwatch). Text, flags and null are always exact. No row: area A? and rel:1e-6.
+# Order: tolerance rows first, then the stat-name rules (which name the mechanic whatever call returned it), then each
+# method's own area. A first cut (10 Dec, ENGINE3): refine as recordings show each answer's shape.
+method	path	area	tolerance	why
+.*	(^|\.)seconds$		ignore	the bridge's own stopwatch (replay.TIMING_KEYS)
+.*	(^|[.\[])(index|level|Level|count|Count|n|slot|socket|quality|gemCount|mainSocketGroup|activeSkillIndex|[a-zA-Z]*Index)$		exact	positions, levels and counts are whole numbers
+.*	(Count|Charges|ChargesMax|Max[A-Za-z]*Charges|Points|points|Slots|slots|Limit|limit|Stacks|Max[A-Z][a-z]+Stacks)$		exact	counts, charges, points, limits
+.*	(Minion\.|^minion|\.minion|Minion[A-Z]|Totem|Trap|Mine[A-Z.]|Spectre|Companion)	A11		minions, totems, traps, mines (CalcPerform 1049-1192, CalcActiveSkill 923-1205)
+.*	(Regen|Recharge|Recover|Recoup|Leech|EHP|MaximumHit|MaxHit|NumberOfHits|HitsToDie|TotalPool|Taken|Degen|ManaOnHit|LifeOnHit|LifeOnKill)	A10		recovery and effective HP (CalcDefence 1648-4391)
+.*	(Ignite|Bleed|Poison|Shock|Chill|Freeze|Frozen|Stun|Dot|DoT|DotDPS|Ailment|Impale|Burning|Decay|Electrocut|Flammab|Pin[A-Z]|Knockback|HeavyStun)	A7		ailments, damage over time, stun, impale (CalcOffence 4968-6227)
+.*	(Crit|Pen$|Penetration|Conver)	A6		critical hits, penetration, conversion (CalcOffence)
+.*	(Speed|Duration|Cooldown|Cost|AreaOfEffect|Radius|Projectile|HitChance|Accuracy|Uptime|Rate|Time$|Chain|Pierce|Fork)	A8		skill numbers: speed, duration, cooldown, cost, area, projectiles, hit chance (CalcOffence 229-3340)
+.*	(Charge|Curse|Aura|Buff|Rage|Flask|Charm|Condition|condition|Onslaught|Tailwind|Glory|Infusion|Banner|Herald|Arcane|Fortif|Guard|Exposure)	A9		buffs, curses, charges, flasks, conditions (CalcPerform 584-3455)
+.*	(DPS|AverageHit|AverageDamage|Damage|Min$|Max$|HitDamage|Hit$|Effectiveness)	A6		the hit pipeline (CalcOffence 70-228, 2431-4620)
+.*	(Resist|Life|Mana|Spirit|EnergyShield|Armour|Evasion|Block|Ward|Deflect|Reserv|Str$|Dex$|Int$|Strength|Dexterity|Intelligence|Attribute|Unreserved)	A5		attributes, pools, resistances, basic defences (CalcPerform 233-530, CalcDefence 74-1647)
+sourceLines|parseLines|lineMods|itemMods|unsupportedInBuild|auditLines|auditCoverage|auditSkills|auditUnsupported	.*	A1		turning lines into modifiers
+activeSkills|groups|setGroup|removeGroup|addSkillGroup|findGems|gemDeltas|supportCandidates|gemRequirements|gemCounts|setGemCount|statSetSlots	.*	A2		skills, groups, supports
+allocate|allocatedNodes|frontier|treeCheck|nodeDeltas|jewelSockets|conqueredNodes|radiusModel|radiusJewels|radiusScale|jewelTraits|attributeNodes|setAttributes|pointBudget|setExtraPoints|setTimeless|timelessRange|classes|setClass|setLevel|questOptions|enlargedRadius	.*	A3		the passive tree and jewels
+addItem|equip|equipped|itemDeltas|characterRunes|characterRuneDeltas|setCharacterRune|validForSlot|flaskData|flaskThrowCost|weaponWard	.*	A4		items and local modifiers
+useRates|setRates|skillCooldown|hitsOnUse|setCostShort|cullSplit	.*	A8		skill numbers
+shockMagnitude|flammabilityMagnitude|bleedExtra|heartOfIce|ailmentChancePerHit|heavyStunHitMult|parriedDuration	.*	A7		ailments
+setConfig|getConfig|resetConfig|setAssumptions|chargeGain|cursesInflicted|curseEffect|rageFloor|usageRules|noFlaskDps	.*	A9		configuration, conditions, charges
+minionSkillHit|minionTypes|monsterRates|setMonster|syncMonsters	.*	A11		minions
+stats|facts|summary|loadXml|exportXml|lua\.run	.*	A12		orchestration (a stat name above gives a stats / facts leaf its own area first)
+.*	.*	A12		anything else: the bridge's own orchestration and hooks

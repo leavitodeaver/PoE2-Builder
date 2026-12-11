@@ -1,0 +1,7 @@
+# ENGINE3: the EXPECTED-DIFFERENCES REGISTER (PLAN §3.2). Where the audit says PoB is wrong and the ledger doesn't correct
+# it, the native engine may give another answer; the comparer passes that difference ONLY when a row here covers it.
+# Every row must cite its audit row (POBA results file + template id + verdict, or an AUDIT row): compare.load_expected
+# refuses a row without one. build: regex on the recording's build name (empty = every build); method: regex on the whole
+# method name; path: regex searched in the leaf path (list positions as written in the answer, e.g. [3]).
+# Empty until a native engine gives answers: rows are added with the difference they explain, never in advance.
+id	build	method	path	audit	pob_reading	our_reading	evidence

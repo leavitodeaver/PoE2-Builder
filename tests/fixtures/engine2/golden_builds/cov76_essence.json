@@ -1,0 +1,107 @@
+{
+ "status": "ok",
+ "feasible": true,
+ "request": {
+  "schema_version": 1,
+  "name": "COV76 build test 1: Essence Drain Lich, Energy Shield",
+  "notes": "COV76 random build test (9 Dec): a chaos damage-over-time spell on Lich, pure Energy Shield, 4 buttons, 80 divines.",
+  "league": null,
+  "hardcore": false,
+  "level": 90,
+  "extra_passive_points": 1,
+  "extra_weapon_set_points": 0,
+  "class_name": null,
+  "ascendancies": [
+   "Lich"
+  ],
+  "main_skill": "Essence Drain",
+  "max_buttons": 4,
+  "require": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "forbid": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "weapon_type": null,
+  "weapon_unique": null,
+  "owned_uniques": [],
+  "owned_items": [],
+  "offhand": "any",
+  "weapon_swap": "may",
+  "defence": "energy_shield",
+  "floors": {
+   "life": null,
+   "energy_shield": 3000,
+   "life_es": null,
+   "mana": null,
+   "ward": null,
+   "max_hit": {},
+   "resists": {
+    "fire": 75,
+    "cold": 75,
+    "lightning": 75
+   },
+   "block": null,
+   "evade": null,
+   "spare_spirit": null,
+   "recovery": null,
+   "movement_speed": 25,
+   "survive_boss_hits": true
+  },
+  "budget": {
+   "divines": 80.0,
+   "gear_tier": "endgame",
+   "ssf": false
+  },
+  "objective": "boss",
+  "boss": null,
+  "dps_gate": null,
+  "preview_1_0": false,
+  "allow_exploits": true,
+  "forbid_ledger_entries": [],
+  "seed_code": null,
+  "effort_minutes": 10,
+  "focus": null,
+  "origin": null
+ },
+ "skeleton": {
+  "class_name": "Witch",
+  "ascendancy": "Lich",
+  "main_skill": "Essence Drain",
+  "weapon": "Wand",
+  "weapon_sub": null,
+  "offhand": "Focus",
+  "granted_by": null,
+  "swap": false,
+  "swap_weapon": null,
+  "swap_sub": null,
+  "swap_offhand": null,
+  "seeded": false,
+  "import_points": 0,
+  "requires_passive": null,
+  "requires_unique": null
+ },
+ "code": "eNrdXVtz2ziyfl79CpZP7anZsmLzfvFx9pTv9sS3WM4ksy8pWoIkxhSpISk7mqn57-drgKRIiaQoO7PHtXlAKLC70Wg0Gt0NgN7_3-8TX3piUeyFwfstZUfekljQDwdeMHq_9en-9J299b__7Ozfusn4Zng483x6o_6z87d9_kNy4z4LBke-G8fX7oS937r0-uMtqT92I7efsOiSPTH_YJaEV-EAb4euHzO8XsB_9hJC8Anu_ZaD9ieuF_TC_iNLzqJwNgVXW1LiRiOW_JLxKX9F3ZPHngXV-7uTky3w9Lf9W9-ds6iXuIkUo3i_dYC-uSN27iVAcP0ZoOWt3UbYw1kUJ8fuBI_rcXpTxgYLsB3ZcUxbkVXZ0jTTUOvQbiN2MhyyfuI9saPIS47GbtBfNGfV4W0KezXzE2_qeyzK4Wt5Ol8hrci1_b4PE9c_vu2tl5CADBfy1y3NlHcUx7F1U6_DglqMgVRsoTXeoY8xacUbQV-MAi9hrcFvQy8Og416vnEnjma-j2nWqpE7FrPoyU28lkwdhZMHLyjLpx1TYegPwuegoB07slarTVdu4B6F8WLYFc1pgr1lESxJUkKR1yD0WD-E8Sm3smMbhmkqtq04lt2ixWo6tU1fekPWHnKjXqUIm3Lzsn6c9EpwmmPXQ1aT1pwd09Jk3VQNqI7eiP4CBj-70QaQGwk6RdiEmzusBu0ge-HMbwmZLKyybtZBHbPvOZRp1puB34qAWu2qcBG0GnTQK0IqhlXP31NI1qeFPYy8h1nCWhrOk_PbHNJ2NNgnQ1UVXVONWqZvx_PY67v-lfvdm8wmWNDu3UcWFOycqtfPpNE4CWB165DJomh12KdexF6EeASj-jLEsRvGdZiaotR29NiNHgMWx22XFiwVrTF6Uy8qeFoN_oOA_BREaRs5jtMWI53x6xHJRhbWB0Nr8OX6ewR9EfQXqtdEtoL_pgYI5Q5Gh_zMB5-1xqnvdIOERWMjFqQtztutJpeM9cdncMHv3DZTlRbSYj_kRuESdFG4ZhPZauHK7VA2EBQhVgtKNXcaPYgNZXUSsGg074095g8KU1XW2yBkzB2501a4XN5FAkW5K6bVrs2N1KeIuqFoaEVeRDRGI1w1V5q1YzQt3pv25cmNi4ua2qzYKXhJxpbaQHzAlmKtevVkCGc2wriNwm8UWvqboaEjvr85xgtbO2ZDn9BC0hAsu60x2jZwEE3CWSHsle3GERTgxQGU17kZIkdwxwazfskBUmrHPQv5D33kN9p2JMfi4t4I9SBJ3P7jcTgYbTamG2GU-evNplMYYZoNbQmQ8wRfwyv4zJaxHvgGM7loDfUmH6s1_QXwMn1VXus7tm5lCWOlqUavb6mVd1YL6OUW1o_mFSzlBEsoz3Ahz7ZQ7516L7qE9HkMo_ApRi97j57vF7JkimpYWkNuLEYOkt25A28WX7EEv9cP8ilyJks5DUfdsc3GnAZHWknQrOCltHkvpJjKWzcC-pYUw2b0GX_KCUrH4b20Lr2yniTSkKQg0kUQ9yNvKiyMaOWQxYkk8lalhjR1p35hvw2foQJjSqS28OSL0IgyFk3UijJiwe_z1vRL4K0aOAkGs4gMSus2ljGqmjmcDYex9IDyErOE5N9HgsxNxK9PwTj059IVzVa8QWKYiRcnMVdR6TiCi9OVjlk8db0opXnvTbBmx_Gxm7jSIA2Pf3Ejzw0ShaezlypVXhkzN-qPMzYWv05d33-AGRfKQXnxU89Hav0Y76h3mQT2d3lKnp6OXL8fc14ugukskQKeap94cf8rdZWy5qRLEc_yn5yenhzdX_xykrJfROGa-TWYTR4ogyz-XyxwPbGAQ2S-705jNsgT_B4euW73GK3ZaGz2EAvo91u_IHHPXx6zxPX8uBU1xLhZTr5Ii9NZvGtDCT4kJhQpUJHQyWRKKs8GpEDtWOJJ7RVmBCfkZpIetJOU2EQokhIr95EbJ9yBbkPliIfeRSJU064rF5Op6y-JNq1rPdT38ykTwlsVSoJ3Mdwsb-j12wu4sCNRkk0fM9Htz1vR4JsBZXxR1QZZJPvL2GldK6lyE70kVVHXSr9Y352XsUVVG-Q8ACsTyKvDgPbE2lA68dmB59OqvjSy19hyIGWHFckB2hC8gh0SbsYSwZtkzKLsTRtKmCUipxivzJ6svpWseIaoJCaqadUXnv8oovKadrPeW5mxaV2rYSllE0qmrPimpUVcInE3C7w-r26DnzmkJQq8ruUwpqFaaQhFXStJZLF6SQhpZauJxk32wVPoDVatzfLLVxPkEdwP4ItitB9AJo_DW9E6xc7949JsS-tq0ZNo1oD9CakDL5m_jgjN19dRoGn7OgrkZU5aYd-tuDF3jc7LAjP3fZcbHrH4xfi5n_xiCsKbfzE6DzZaLx3QWPK9q9aO_NXraPWSWXAMkTTPikWn1nDVwna0pyUW2o06KuZ_ukO0atrEi9cTghtw3tbfrKWUpx_OmevTaYvQfx3B5S2yFkNQS4vSx7OpGwwyajebePn10guTGER59HZMaer4VVxi-Z_MC3T2d7NwcP8oDIbeSHLFuSP-o8cSCuh4e3kNb4COXXmJz_ga4eIgEQfK4sMHjAxzg4wjES7SfrpHXBwyRv4lBAZl9VPL0A6Vs39EofZgE7Rz94mtOj4tcV_G6SewyKObauQcGjI9DOP41O2zwyjk45VF0oZZiSPO_-B8gPeIzT_vtxm7HyMLhmTEYIGr75iyXYnPSISZU5WBO2aWjqwA5pnCLL7Ow3zdUpoxMscvw1AbWgDvyw3osuE0ItwWZSU3gi6zotezkiVOCsNQTzt3LnOpaIpVC03Z6eVe2o6jNSK07GUxTd6il3mKeZkfTXfk9VgtmVpJfbfgrLx_UtQ3s16yaY4kHzFFrpmqqcUVqF5wzCZhcBpGkyrKmFhxctBPJP1kzqRwKJ3jaNxjGLl0VMX1pSs28PqoWiTLNPnvkhf0I-Zi8ktnfkhgYqp1pVRXJBhzSdgiqcoYLbd9jgRfLN0MpfsxMorMHVyPIJnx7L_daRj_TyzdMx5cpRxsG3-XklAibZCE0BeuResW7t3Y9b2wrgVqAMd_sJ3jjdhLqD-PQ7eR_Vxv2vSBWIn82YBJ6kcPkunhsHAg3cLyulG8zDeYkZbjf54c7jOynyxKKR-NKT1JWbZ4JbNZBd_rh0jIboIwRpy3AXy-rhyFUTSb0qboUTQHAe4v5wTkegqDTNdXWm1AqlwsbNnU1qBULhnaYkFqQls2FuvYq1o8HNNogVUyY1oLhGXWjLW8FY5k50gtcFZE16YhMpufmcuPYy0PsrqOQLpfDWfyzg2KTVtrMVdWzLWNra6birVOLFWr5_phXllCtRYIGw8zv8hQmCDqOvi65Xd9h6rXYK0t1sZdq1uP13O6tChbckNTk_wqApx75AuScgJzYapa0Tj2ECgSlYPJJKQBHbSysRUEzlDg3MpLaFCeAEfpc_d_M2y-DzWnIOKlBDzKCPAdK2wVhTNsuzN_WCDSMHyxN_L8myHPvKwsMRna0SxOwgl2C7FtwyKet8TtIDq6mEeiVRHi3zjybgU2jzJ38zBTBKf8Fz1iwymMEol9p_9oO3yee3OzmJ1B45CSYYOLhE3u2fckZYGHuFQXp3EtPadRrYSQ6Zn2m7LRRsok4xwkxQFw2NNpGHAM0ZrYBQUVHgbrolN32KpN5nvS3cHdSecGq_PE-x3SFMiS0jnAnuJA-gzXr8NRub3Yk2y183Hm-hxVlTviXlO8J_U6SLGzPQnahz5F5AWF_hM8OtR2OC5OYO9JmtaBVHw4oYSkdf5AF7DWJH_-EQHwz0OwzwZ70rYhk-szEbmOsu-5jLOtqMvuXecM6b8klngwuydYlxQbvhw2w-HEsc62toqkKEbRF-YLuyRsSEe4YoIQ3GryycR7fkZINBR3MNeLFMS7lAKpEHSHr1R8HLQtKaIfdH4kV-wShL4WwlgLYa6FsFYh9ndpyMtqo7RRG5VrwTBESnQgCZ_cDaTTsD-LO6VBxNjLZofvyki0LQNlUqx2iraiar0EHqJQtPKLM1gJD-HMkg7aclEH9Vod1Es6SBn5lqCUel_VUpvHCeSSFUKEOrCqcKKzrevrXy43kNUvxVedbcuun2K2XdTj8jvNrH-3ra0K4t-ltEsQ9loIZy0Ewoy1IEq76aM2Tp9zhix4Upw8B2Takwjae-_h6uny7DGWJo9tb2SlD8PBvHlarJjmbd1oPR1U-YWgXGFepOY_xnhWjZzROHJckiLaLA7fKSwQ92WkO9ejDY6VAcSwFEdQMeUXmr9juiGQVNm_4pv_b_NHVqPCCsHOYDkVS6TkxbgXjXSyNIxCQUZ6IIEy0XqtJatYy7c1p1JNnAbDtm1b9Rbx7SzOP8LOVem5U9bz65u7q4PLzk3AcIKjL91hHhaUSLeKSqR0FKvWdVo1me340Rrn3c_smfmdkwlcaH_FQ13wWdJ1uaMWuczO9ko86nsxnyadweTHHles_Kfri4-fTjrHIRtEbJE-DGYRKxqLXkLfDBDp1ycWr5qKsq2XO4fgX0rPWkIybDRD4lCi2uVXeSMVLyY4jEcmqiPONKL9MozayR9xhFnCid8dZVGVBr0L5ALeHw8gtKf-2dBHAaL8WV2v_VlkcAW5aBkXY62Y5cH-Ix0WMPIHH8g9jOOf2z-p8jtN_kf9VG_y4guEflKMd6rxj79LEV2YIK0Hu6kuldpT5HeK8Y8VE9VG35Yg1LUQLwoqKt19ea1afybzH8FHmXbKo-X5j1LP96ZTfN5iWZkdpaTMpvFvUmbtlcoMTS11q1pPK0DKs6AEUK3Gml2jxkpRjX8ySKkazFm19pMyqvLmeNs_afI7o2nWVLO5LfgkNOz-smCUjGtbEKxVg9YRxR1xiB5CbEG1AraObGmirqdcAjdK1kPMGXJyREpniLTWQHoew8tBvHwZPgvf5u0Yg_-oYK3SsjVnMg6Qj0Qo1qMRdfOftQ6GqpcdoW1zdc8O3uhK9qiUN_oxo1_VWfuNOXVWJT9I5-LmzyHzkw4_dAgTGRIL9YJWO9uImEiqaex17saSKi2w_xqZ1h8lWpN-xdknMCXhpPzkQsw7erx9-HR3SddgRA47y71mzJVQ5EYUqfeMy3BVeEoTnrp5U2p9U2olnshtVCIYlQiFkLoSy6zEEq5htQjkmnbCpAahWmjCFlRi2JUINL9qhtOpR9hkUDiCVolgVXcak2wD-mJCKRtjqBtjaBtg8NPKG3ElMDbh6mDDfh9s2OtLNtqIPsEv6PN00MUAEFWwPDiWTHyzDTMswOU4Pm34z40IKLamFwjwnykBcmo515TeEV--w_UZOliEyuvCxOfeufRfygaIBQPwQ7DVDbCFGXlRs7AmZTyxeIh9QdyijLAr2-O3ID8zSm3G4jAr9wvp6TqEr0CgVJv92Of7hnCyw-eDwRPlsO5xMCzONxJdhBLB4lzuAEljL3DTKye-OGu8L9yMdDsxvcaYpBc3-fJ1xiaX4oOFAfZS8g8OFd-nwQpXT9qFhD7iyhpeLHjhm5O4Lo_dTtTT9Tm8O7i8pGuevCo-nON6b7ZhWao8pSCi_DU3cWQ45ba4ByUql3du4anQkaqLIL2KnNX77gN1THyH8WAhAt7_pTp-sDi9vEpXW1NGGd1o5c9iP3gfbOMQMz_VlMpN3soqCqek-7SHzckJXsXxupxusVItV-a9GgmbgFvj7gDXb4W27JLYdjnHeErv7vKru_mHJ3Gehc9l-hbE0vXeLem3bCwJil-JpTaKdMTdY3E_G9K_QKT_Hcrh-eWqVF68Po2SlimlIsOgFfCkEW3QsoE4HV_dtCfazCbvggJv9MVk9kl4b2cYdxcTBgcHYm9AiQTKJPFPiKSDqRTHcgEm5XC_FSdnNp4p5RWy-dgS4JUXpBeOnvAq33J56civNJYykUv_bcycXObnWCVG9PHWalkXXjeJOAf7K0WbN_IGRVqQaO_ZGyYHwyEiNfGJhyq5ciBpASVdNAt4iehfKealpt62sI-Z7z2w9GJXpaTLEE0yLkL-lQIutvPWpRuJc6XVgk1fNsuUA71uNU2JlGW1L5b_jfyhVHo_yiHKvD64wIXcRf69F5Lonr63erSsKy3Olr1Jhwrn1XE57cgPZ4PF2NvlwU8PktUMf4HC68a-yMqPGvibQPpAaFdYq-mYwMn3qR-Ks80_wkXOFYDTHTT4zLyzhUFOf_Mh5s9Lg7xSp5bqcgFUTdeageKX8zJGXy7gUqTh4uvwexJCX_c_N-Yg7-4mEFf2c3mXQg6-G4rpnsJUhxzURIHUK-dKgafdtyi07KtK1TFa_rZaVOnr1y4lhe86vUFvnOdFcC56wO_L1vjkOZCUQjVGPwQi4sNXateC0BuPadIvKZNtn9eEkHwrJwdplF-B2CsFWKD0xiWYfqqu9KW6KjlWftKuSZopAmUJ49dJs0ip1jNMH7ObCSINSI_3EWNZOpD3JL0wTz-KfwLlQuwiixokH-f85mLg8j7xv3SipX_8JN1qEs8FIL7e8TFPv4PEk8xYbWnJswyjq9iq2VVVQ--qumx38TV0tavpuobC1Lq6KqPAJwy7tmMBGH-gQe4q2PrTqbRUlLaKevx9EhulamgodcVBaTuA1GUNNbqh462hGVRSK4rBqZmKARjTkvFsyTbqLRuM4DvlOjHmKMB18G3HriqbuoPSQovUFEo0IKPEX0UB95oC9jXNQL1mKajXVdtC6aBFFbfaQcFUZNSYNj1b1CLw0bomo58oDYhCU5Fh72ogpqAkkWhcCCBsARKUSSqybFKpGFSCPoRlUb0lQ3CG6eCt4cgKleBBM1UbNY6s4dkBQygdXkNvdfQF8lUUTUZpW6hRcEsKYodcUWqWgxKfe-zqum0pXd3AN-u74AkUcJme4G2ZcG2MBpUOsGww19UdFSOlO_jzMV0DX29XqbT1rqFCoijxwcyuAYYUKk2ZSoyIoaMzKG1wZegOweNiNC8hbTROMOid0zWgAgaVkA86reHZkk3UW_j7DShpFFCqwLUc6IBhGw6VloEWHZnoo6NUWqBpyip6AWI2PWOfpGsqCuSM0qFSU9Qu3_7omiq-eYnSciyUNvg3VeITIoH-mDr-fEQXfyeH_u5PzLeD3Wh-UJ5QfCrjhAsr_Pmf9JDxPnZhhEkcJ8k03tvdfX5-3pniLHE4ZN_x9dEdxB27UxDCzH3Hrcs7orR7gH-HoxN8JePh4XB-cfH7yA-Pxr9e95_V85OzuDeaX91-OD1IfjlSf738dvJ06X0dXF1czT9_e7i7uf5off32_Hw76X89fTw9_Bgfnj49TgY9dvoBCNNPvbu7S_9q9EkZf_ngx_qXxBkPJ1_8fw2T6eHnZ-PhXz-ryLI-DB_Y4eDX88kIlx4vwpvv42v3RNM_fRj_Njn_FibP347Vq0ddfTc5V90743keHN8M782j30Lj8zfL7Z1Nf51N7A_OeTz4oFxF459nhmk5l9_Pnu7OD-6urq--2w_n9tXT8Pej814yuLyQk-HnX52HC0U-_vLtehipky-uNYi-apMhs9ihqn-2xsObn6-Nm3N_-O7h0vz4ZTp8l5xZH7Xk9p05t55_fxrdnn1wDo6V--EvhjP6ZjzehrOvzyGk-f69MKbZiKRbZnG6Yolf-Z6dVrNNtlvE2qfPqyDyZRmR_IhI9gL7Ld-vhXGkMCNJn4WNLJjHzDIKo1hhDoUh5CawYN5So1U0TiVTVDRC3PAUzUzRtHBzkhkPbjZWDUZqHoRhECaBGwMx3cXkTiexmL40ZdMpWJx2NLH4nfhMMJloS9KEpLF28WWOFrdskaNPc6afHsWhMv7F0fobdL-HYbYNpolfX_gqTk-_ppe693dX_nTY_wHc6Kpa",
+ "dps": {
+  "full": 47266.95395822494,
+  "main": 47360.1998464,
+  "pob_full": 47392.8698464,
+  "excluded": 0.0,
+  "excluded_from": [],
+  "added": {}
+ },
+ "label": "Lich \u00b7 Essence Drain \u00b7 Wand + Focus",
+ "copied_from": "scratch/r10cv1/bt/results/COV76_build_test_1-20261209-041118.json"
+}
