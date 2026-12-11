@@ -5,7 +5,7 @@ Not allocatable in PoB 0.5 (no Shadow class in its tree): (R10 NEWS2, AUDIT69 A6
 virtual ascendancy on 1.0 requests (builder/preview/shadow.py: the Shadow sent to PoB as a Monk, its nodes chosen in a
 choice round). Each model switches on for a node the build has (allocated: the virtual allocation, else facts' passives
 whose ascendancy is "Assassin", a 1.0 PoB tree). Lines PoB parses (pob_text, POE2T15129: Reaper's Touch's 15% more
-against Unique enemies, Lethal Venom's 30% faster Poison) go to PoB as assumption lines (shadow.shadow_model); these
+against Rare and Unique enemies (NEWD4: GGG's tree export 73854d1), Lethal Venom's 30% faster Poison) go to PoB as assumption lines (shadow.shadow_model); these
 models cover what PoB can't:
 - Dark Fortune: 3 Darkness a second, spent by each Ambush (stealth.ambush_model reads dark_fortune_regen);
 - First Blood's Bloodstalker and Veil of Night / Elusive Shade's Into The Shadows: Stealth entries (Ambushes) and Shades
@@ -32,6 +32,9 @@ DARK_FORTUNE_REGEN = 3.0  # (official: "Regenerate 3 Darkness per second")
 FIRST_BLOOD, BLOODSTALKER = "First Blood", "Bloodstalker"
 BLOODSTALKER_COOLDOWN = 9.0  # (the Bloodstalker card, level 18)
 BLOODSTALKER_CAST = 0.60  # (the card's Cast Time; PoB's when it gives one)
+# (R10 NEWD4) Death's Dagger, Bloodstalker's second tab at level 1 (GGG's tree export 73854d1 node 19530): "Attack
+# Damage: 265%". Triggered only when the Prey is slain: 0 on a lone boss (a note, not a score)
+DEATHS_DAGGER_L1 = 2.65
 VEIL_OF_NIGHT, ELUSIVE_SHADE, INTO_THE_SHADOWS = "Veil of Night", "Elusive Shade", "Into The Shadows"
 INTO_THE_SHADOWS_COOLDOWN = 8.0  # (the Into The Shadows card, level 18: Triggered when you are Hit)
 LETHAL_VENOM = "Lethal Venom"
@@ -296,10 +299,13 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             share = min(1.0, use[0] * use[1])
             mods = mods + [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
                             models.PLAYER_TIME_KEY: "Bloodstalker's casts"}]
-        notes.append({"label": f"Death's Dagger (Bloodstalker): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
+        notes.append({"label": f"Death's Dagger (Bloodstalker){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
-                                "before the kill; its numbers are unpublished. Bloodstalker's Stealth and Shade are in "
-                                f"the Ambush line{ASTERISK}")})
+                                f"before the kill: 0. Its card at level 1 ({DEATHS_DAGGER_L1:.0%} Attack Damage; can't be "
+                                "Evaded; always Chains from Deathmarked targets; 35% less while Dual Wielding; Hits "
+                                "ignore Enemy Monster Physical Damage Reduction: GGG's tree export 73854d1 node 19530, "
+                                "1.0 PREVIEW: subject to change; other levels unpublished) scores nothing here. "
+                                f"Bloodstalker's Stealth and Shade are in the Ambush line{ASTERISK}")})
     if DARK_FORTUNE in have:  # (AUDIT68 A67-57 (a): Darkness and Rage fight for space: R103-1's Darkness popup)
         rage = models.number(build.call("stats", fields=["Rage"]).get("Rage"))
         if rage > 0:

@@ -643,7 +643,9 @@ def test_the_assassins_nodes_carry_ggg_official_text():
     assert "OFFICIAL" in data["about"] and "R103-1" in data["source"]
     nodes = {n["name"]: n for n in assassin.nodes()}
     assert len(nodes) == 8 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
-    assert nodes["Reaper's Touch"]["pob_text"] == ["15% more Damage against Unique enemies"]
+    # (NEWD4: GGG's tree export 73854d1 node 12799: Rare AND Unique; PoB's ModParser 2094 reads it, RareOrUnique)
+    assert nodes["Reaper's Touch"]["pob_text"] == ["15% more Damage against Rare and Unique enemies"]
+    assert "15% more Damage against Rare and Unique enemies" in nodes["Reaper's Touch"]["lines"]
     assert nodes["Lethal Venom"]["pob_text"] == ["Poisons you inflict deal Damage 30% faster"]
     assert "Regenerate 3 Darkness per second" in nodes["Dark Fortune"]["lines"]
     assert "GAP" in nodes["Prospero's Blade"]["model"]
@@ -716,6 +718,10 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     labels = " | ".join(n["label"] for n in notes)
     assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels and "GAP" in labels
     assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
+    # (NEWD4) Death's Dagger: its level-1 265% from GGG's tree export 73854d1 (node 19530); 0 on a lone boss, no GAP
+    _, dagger_notes = assassin.assassin_model(_assassin_build(["First Blood"]), SimpleNamespace(name="Test Strike"), {})
+    dagger = next(n for n in dagger_notes if n["label"].startswith("Death's Dagger"))
+    assert dagger["value"] == 0 and "265%" in dagger["basis"] and "GAP" not in dagger["label"]
     # (A67-57) a Rage build: Darkness pushes Rage out: labelled
     rage = _assassin_build(["Dark Fortune"], stats={"Rage": 20})
     assert any("vs Rage" in n["label"] for n in assassin.assassin_model(rage, SimpleNamespace(name="T"), {})[1])
