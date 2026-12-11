@@ -16627,6 +16627,7 @@ class Conditions:
         from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_rate, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
+                                                with_snap_press,
                                                 extraction_remnants, extraction_shares)
 
         from builder.search import r10_models10
@@ -16641,7 +16642,8 @@ class Conditions:
         living = (living_bomb_rate(self.build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                    present[LIVING_BOMB].get("castTime") or 0.0)
                   if bomb and LIVING_BOMB in present else (0.0, ""))
-        return infusion_supply(present, [line["text"] for line in lines], self.found_uptimes, siphon, living, orb,
+        return infusion_supply(with_snap_press(self.build, present), [line["text"] for line in lines],
+                               self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
                                verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""),
                                extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2],

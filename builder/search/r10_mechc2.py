@@ -113,8 +113,9 @@ def arcane_surge_support(pct: float, seconds: float) -> tuple[float, float]:
 # its cast / channel rate. As a SIDE skill each keeps its 0.5 cooldown cadence in PoB (its presses there are the lower
 # reading: a 1.0 player can press it at least that often; more is the play's, said). Their other 1.0 changes (cast times,
 # damage: 1.0.0 lines 935, 940, 944) are not this row's. Snap's Remnants (assumptions.REMNANT_SOURCES, remnant_presses)
-# keep 0.5's one cast per cooldown x Cooldown Recovery as the LOWER reading (a 1.0 player can press it at least that
-# often; a faster press is the play's: OPEN, the search doesn't choose Snap's press rate yet).
+# keep 0.5's one cast per cooldown x Cooldown Recovery as the LOWER reading where Snap isn't a pressed side group; where
+# it is, its Remnants come at the press model's own rate (MODEL15: assumptions.snap_press_rate / with_snap_press, the
+# search's chosen press rate; was OPEN).
 COOLDOWN_REMOVED_10 = ("Flameblast", "Eye of Winter", "Snap", "Lightning Conduit")  # (1.0.0 line 930)
 COOLDOWN_REMOVED_TAG = "R10CooldownRemoved"
 

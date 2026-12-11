@@ -399,6 +399,49 @@ def snap_second(stats: dict) -> tuple[float, str]:
                                  f"when one is: {(some - one) / some:.0%}")
 
 
+# (MODEL15, GAP3; the manager 11 Dec 14:04; r10_mechc2's OPEN) Snap has no cooldown in 1.0 (1.0.0 line 930; game
+# 27312575 GrantedEffectsPerLevel SnapPlayer Cooldown 0; cast 0.75 s, line 944), so its Remnants come at the rate the
+# player PRESSES it, not one per 4 s cooldown (an UNDERCOUNT where pressed faster). Where Snap's group is a pressed side
+# group (pressed_group, not the main's), that rate is the press model's own (press_group_rate with the search's chosen
+# rate, press_choices, and Cadence's pace): one rate for the Remnants and for the press time rate_presses charges (CLAUDE.md
+# "no flat rates": the search's press round chooses it, valuing the Remnants through the rescored models). Elsewhere (its
+# group the main's, not pressed, or no row) 0.5's one cast per cooldown x Cooldown Recovery stays, the LOWER reading, as
+# remnant_presses charges it. The Consume (snap_found) is read at that rate as before; 1.0's "can now Consume Freeze
+# multiple times on Rare and Unique Enemies" (line 944) is not read here (snap_found's Freeze share: unchanged).
+SNAP_PRESS = "_press"
+
+
+def snap_press_rate(build, row: dict) -> tuple[float, str] | None:
+    """(MODEL15) (Snap's uses a second, how) under the 1.0 rules where its group is a pressed side group, else None."""
+    if not rules10.on() or build is None or not row or row.get("triggered") or row.get("byTotem"):
+        return None
+    try:
+        groups = build.groups()
+        main = build.main_group()
+        gems = build.ctx.gems
+    except Exception:  # (a test double with no bridge)
+        return None
+    group = next((g for g in groups if g.get("index") == row.get("group")), None)
+    if (group is None or group.get("enabled") is False or (main and main.get("index") == group["index"])
+            or not pressed_group(group, gems, getattr(build.ctx, "all_gems", None))):
+        return None
+    n = next((i for i, x in enumerate(group.get("skills") or [], 1) if x.get("name") == "Snap"), 0)
+    rows = build.call("useRates", indices=[group["index"]], actives=[n])["rates"] if n else []
+    if not rows:
+        return None
+    pace = (models.CADENCE_PACE if any(x.get("enabled", True) and x.get("name") in models.CADENCE_SUPPORTS
+                                       for x in group.get("gems") or []) else None)
+    rate, how, _ = models.press_group_rate(rows[0], pace, None, models.press_choice(rows[0], models.press_choices(build)))
+    return (rate, f"pressed {rate:.2f}/s (no cooldown in 1.0, line 930: the press model's rate, {how})") if rate > 0 else None
+
+
+def with_snap_press(build, present: dict[str, dict]) -> dict[str, dict]:
+    """(MODEL15) `present` with Snap's 1.0 press rate (snap_press_rate) on its row, for infusion_supply."""
+    row = present.get("Snap")
+    got = snap_press_rate(build, row) if row else None
+    return {**present, "Snap": {**row, SNAP_PRESS: got}} if got else present
+
+
 def snap_stats(build) -> dict:
     """The main skill's stats for snap_found, with the other groups' Ignites Conditions.evidence found
     (build.ailment_others, MECH75; none before evidence() has run)."""
@@ -1378,6 +1421,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                         "(without standing still: collected)")
             continue
         rate = REMNANT_SOURCES[name][0] * ((skill.get("cooldownRecovery") or 1.0) if name in COOLDOWN_SOURCES else 1.0)
+        if name == "Snap" and skill.get(SNAP_PRESS):  # (MODEL15: 1.0's press rate, with_snap_press)
+            rate = skill[SNAP_PRESS][0]
         if name == LIVING_BOMB:  # (living_bomb_rate, from the caller)
             rate = bomb[0]
         if name == ORB_OF_STORMS:  # (MECHC25: orb_remnants, from the caller; was a flat one per 12 s)
@@ -14297,9 +14342,13 @@ class Assumptions:
                 if name == SANGUINE_REVELRY:  # (MECHC95: SANGUINE_KILL_STAT's note) and its kill-made Remnants
                     rate, condition = sanguine_kill_remnants(rate, condition, self.build, hit_fields)
             elif name == "Snap":  # (MECH46: it needs an ailment on the boss to Consume)
+                pressed_at = snap_press_rate(self.build, skill)  # (MODEL15: 1.0, no cooldown: its press rate)
+                if pressed_at:
+                    rate = pressed_at[0]
                 found, how = snap_found(snap_stats(self.build), rate)  # (MECHB105: SNAP_OWN_CUT, its own interval)
                 rate *= found
-                condition = f"on its cooldown, when it finds an ailment to Consume ({found:.0%}: {how})"
+                condition = (f"{pressed_at[1] if pressed_at else 'on its cooldown'}, when it finds an ailment to Consume "
+                             f"({found:.0%}: {how})")
                 if SNAP_EXTRA and (extra := snap_extra_chance(self.build)) > 0:  # (MECHC69: SNAP_EXTRA_STAT's note)
                     rate *= (1.0 + (chance or 0.0) + extra) / (1.0 + (chance or 0.0))
                     snap_own = extra
@@ -18619,7 +18668,7 @@ class Assumptions:
         bomb = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                 present[LIVING_BOMB].get("castTime") or 0.0) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
+        supply, used = infusion_supply(with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
@@ -18662,7 +18711,7 @@ class Assumptions:
         bomb = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                 present[LIVING_BOMB].get("castTime") or 0.0) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
+        supply, used = infusion_supply(with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
@@ -22346,7 +22395,7 @@ class Assumptions:
         build = self.build
         raw = build.call("activeSkills", levelStats=["Snap"])["skills"]  # (MECHC69: Snap's quality, SNAP_EXTRA_STAT)
         present = {s["name"]: s for s in raw if not s["disabled"]}
-        supply, used = infusion_supply(present, texts, set(),
+        supply, used = infusion_supply(with_snap_press(build, present), texts, set(),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         have = supply["Any"]
