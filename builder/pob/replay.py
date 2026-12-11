@@ -83,8 +83,20 @@ _fingerprint: str | None = None
 
 
 def rules_tag() -> str:
-    """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05"."""
-    return "r10" if rules10.on() else "r05"
+    """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05".
+    (GGG1) Under the 1.0 rules with POE2_TREE=1.0 a new engine's builds are on PoB tree 1_0 (builder/pob/tree10.py):
+    "r10t10-" and a stamp of that tree file, so its answers are never replayed for a 0_5 engine, or after the tree is
+    rebuilt."""
+    if not rules10.on():
+        return "r05"
+    from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
+
+    if tree_switch() is None:
+        return "r10"
+    from builder.pob import tree10
+
+    stamp = tree10.stamp() or "none"
+    return "r10t10-" + stamp
 
 
 def fingerprint(pob_dir: Path = POB_DIR) -> str:

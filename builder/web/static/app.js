@@ -1260,7 +1260,7 @@ function showProblems(issues, flash = false) {
   // (blocked, not disabled: a click on it still flashes the problems, so a click never goes unanswered)
   $("optimize").classList.toggle("blocked", requestErrors.length > 0);
   $("optimize").setAttribute("aria-disabled", requestErrors.length ? "true" : "false");
-  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : "";
+  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : (options?.tree_preview?.refusal ?? "");
   if (flash && requestErrors.length) {
     box.classList.remove("flash");
     void box.offsetWidth; // (restart the animation)
@@ -1271,6 +1271,14 @@ function showProblems(issues, flash = false) {
 async function optimize() {
   // (UI8; UIBREAK1 F16) decide on a check of exactly the request it would send, not the last one (up to half a second
   // old: a fix refused, an illegal edit posted, a failed start keeping it blocked); the check also covers F10's boxes
+  // (TREE10UI) a server showing GGG's 1.0 preview tree is look-only: say why at the button (the server refuses too)
+  // (GGG2) only while the server says the search can't run on it (refusal); with PoB on tree 1_0 Optimize starts
+  if (options?.tree_preview?.refusal) {
+    showIssues([{ level: "error", field: "optimize", message: options.tree_preview.refusal }]);
+    showStartFailure(options.tree_preview.refusal);
+    globalThis.Sounds?.play("ban");
+    return;
+  }
   const request = readForm();
   clearTimeout(checkTimer);
   const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
@@ -2066,6 +2074,12 @@ async function start() {
   loadSearchText(); // (UI9) not awaited: the form doesn't wait for it
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
+  if (options.tree_preview) {  // (TREE10UI) GGG's 1.0 preview tree: look-only while the server refuses (GGG2: else searchable)
+    const preview = options.tree_preview;
+    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : " (PREVIEW: subject to change)");
+    $("data-version").title = preview.refusal || preview.note || "";
+    $("optimize").title = preview.refusal ?? "";
+  }
   buildDatalists();
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
   singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,

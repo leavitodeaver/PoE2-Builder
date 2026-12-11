@@ -8,6 +8,7 @@ own loaded tables, so a PoB upgrade only needs a new dump.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -25,6 +26,59 @@ WEAPON_TYPES = {
     "Sceptre", "Spear", "Staff", "Talisman", "Two Hand Axe", "Two Hand Mace", "Two Hand Sword", "Wand",
 }
 OFFHAND_TYPES = {"Shield", "Focus", "Quiver"}
+
+
+TREE_VARIABLE = "POE2_TREE"
+TREE_SWITCH_10 = ("1.0", "1_0", "1")  # (GGG2; AUDIT76 A67-124) the ONE accepted set, for the page, the search and the bridge
+
+
+def tree_switch() -> str | None:
+    """(GGG2; AUDIT76 A67-124) The ONE reader of POE2_TREE, shared by the page (tree_file_override), the search's PoB
+    switch (builder/pob/tree10.wanted, and through builder/pob/engine.py the bridge's BRIDGE_TREE10_WANTED) and the
+    recorded answers' tag (builder/pob/replay.rules_tag): "1.0" when it asks for the 1.0 tree ("1.0", "1_0" or "1",
+    spaces ignored), else None (unset or anything else: PoB's own 0_5 tree)."""
+    return "1.0" if os.environ.get(TREE_VARIABLE, "").strip() in TREE_SWITCH_10 else None
+
+
+def tree_file_override() -> Path | None:
+    """(TREE10UI) The tree file the PAGE draws: POE2_TREE_FILE's, or the converted 1.0 tree (builder/data/tree10.py, with
+    GGG's art) when tree_switch() asks for 1.0; None: PoB's dump. (GGG2) The search plans on PoB's own 1_0 dump instead
+    (GameData.tree) when PoB can build on 1_0; else this tree is look-only (search_tree_refusal)."""
+    if os.environ.get("POE2_TREE_FILE"):
+        return Path(os.environ["POE2_TREE_FILE"])
+    if tree_switch():
+        from builder.data.tree10 import SOURCE_COMMIT
+
+        path = DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json"
+        if not path.exists():
+            raise FileNotFoundError(f"no 1.0 tree at {path}; run `python -m builder.data.tree10 <GGG data.json>`")
+        return path
+    return None
+
+
+TREE_PREVIEW_REFUSAL = ("This server shows GGG's 1.0.0 preview tree, but the search can't run on it here: {why}. "
+                        "Use the tree here to look and mark passives only.")
+
+
+def search_tree_refusal() -> str | None:
+    """(GGG2; AUDIT75 A67-121) Why no search may start on this process's tree, or None. EVERY search entry asks (the web's
+    start / continue / steer, builder/search/run.Run: the CLI, the queue and the gate scripts): a tree the switch names
+    that PoB can't build on would plan PoB 0_5 on 1.0 node ids silently.
+    - POE2_TREE_FILE: a tree from a file is look-only (PoB never loads it);
+    - POE2_TREE asks for 1.0 and PoB isn't on 1_0 (builder/pob/tree10.active(): the 1.0 rules off, or no 1_0 tree to load:
+      GGG's export missing from data/ggg-tree, or POE2_TREE10_DIR=off)."""
+    if os.environ.get("POE2_TREE_FILE"):
+        return TREE_PREVIEW_REFUSAL.format(why="POE2_TREE_FILE names a tree file PoB doesn't load")
+    if tree_switch():
+        from builder import rules10
+        from builder.pob import tree10
+
+        if not rules10.on():
+            return TREE_PREVIEW_REFUSAL.format(why="the 1.0 tree needs the 1.0 rules (POE2_RULES is 0.5)")
+        if not tree10.active():
+            return TREE_PREVIEW_REFUSAL.format(why="PoB has no 1_0 tree to load (GGG's 1.0 export isn't in data/ggg-tree, "
+                                               "or POE2_TREE10_DIR is off)")
+    return None
 
 
 def tool_uniques() -> list[dict]:
@@ -66,19 +120,15 @@ def dump(target: Path | None = None) -> Path:
     target = target or data_dir()
     target.mkdir(parents=True, exist_ok=True)
     counts = {}
-    with EnginePool(1) as pool:
-        for part in PARTS:
-            started = time.perf_counter()
-            payload = pool.broadcast("dumpData", part=part)[0]
-            (target / f"{part}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            counts[part] = {key: len(value) for key, value in payload.items() if isinstance(value, (list, dict))}
-            print(f"{part}: {counts[part]} in {time.perf_counter() - started:.1f}s", flush=True)
-        pool.broadcast("newBuild")
-        gaps = pool.broadcast("auditUnsupported")[0]
-        (target / "gaps.json").write_text(json.dumps(gaps, ensure_ascii=False), encoding="utf-8")
-        counts["gaps"] = {key: len(value) for key, value in gaps.items()}
-        print(f"gaps: {counts['gaps']} lines PoB can't calculate", flush=True)
-        counts["coverage"] = dump_coverage(target, pool)
+    # (GGG2; AUDIT76 A67-124) this folder is the one every 0.5 run reads: its tree, gaps and coverage are PoB's own 0_5
+    # whatever POE2_TREE says (the 1_0 tree is dump_tree10's, in its own file); the engines inherit the env at start
+    held = os.environ.pop(TREE_VARIABLE, None)
+    try:
+        with EnginePool(1) as pool:
+            counts = _dump_parts(target, pool)
+    finally:
+        if held is not None:
+            os.environ[TREE_VARIABLE] = held
     manifest = {
         "pob": pin(),
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -86,6 +136,72 @@ def dump(target: Path | None = None) -> Path:
     }
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return target
+
+
+def _dump_parts(target: Path, pool) -> dict:
+    counts = {}
+    for part in PARTS:
+        started = time.perf_counter()
+        payload = pool.broadcast("dumpData", part=part)[0]
+        (target / f"{part}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        counts[part] = {key: len(value) for key, value in payload.items() if isinstance(value, (list, dict))}
+        print(f"{part}: {counts[part]} in {time.perf_counter() - started:.1f}s", flush=True)
+    pool.broadcast("newBuild")
+    gaps = pool.broadcast("auditUnsupported")[0]
+    (target / "gaps.json").write_text(json.dumps(gaps, ensure_ascii=False), encoding="utf-8")
+    counts["gaps"] = {key: len(value) for key, value in gaps.items()}
+    print(f"gaps: {counts['gaps']} lines PoB can't calculate", flush=True)
+    counts["coverage"] = dump_coverage(target, pool)
+    return counts
+
+
+TREE10_GAPS = "passiveGaps"  # (GGG1 3c) the 1_0 dump's key for its unread passive lines (dump_tree10)
+
+
+def tree10_file(stamp: str) -> str:
+    """(GGG1) PoB's tree 1_0 dumped beside the 0_5 dump's tree.json (data/pob-<commit>/), one file per 1_0 tree (its
+    stamp: data/ is shared by every worktree, each may hold another converter's tree)"""
+    return f"tree-1_0-{stamp}.json"
+
+
+def dump_tree10(target: Path | None = None) -> Path:
+    """(GGG1) PoB's tree 1_0 (builder/pob/tree10.py: GGG's 1.0 export as a PoB tree) as the search sees it: the bridge's
+    "tree" part from an engine booted with POE2_TREE=1.0 and the 1.0 rules (a new build on 1_0), so its node ids are the
+    ones PoB 1_0 allocates. Written to <dump>/tree-1_0-<stamp>.json with the tree's stamp (tree10.stamp()); the other parts
+    (gems, bases, uniques, mods, runes) don't depend on the tree and stay shared."""
+    import os
+
+    from builder.pob import tree10
+    from builder.pob.pool import EnginePool
+
+    target = target or data_dir()
+    target.mkdir(parents=True, exist_ok=True)
+    if tree10.ensure() is None:
+        raise FileNotFoundError("no PoB 1_0 tree to dump: GGG's 1.0 export isn't in data/ggg-tree (builder/pob/tree10.py)")
+    old = {k: os.environ.get(k) for k in ("POE2_TREE", "POE2_RULES")}
+    os.environ.update({"POE2_TREE": "1.0", "POE2_RULES": "1.0"})  # (spawned workers inherit them at start)
+    try:
+        with EnginePool(1) as pool:
+            pool.broadcast("newBuild")
+            payload = pool.broadcast("dumpData", part="tree")[0]
+            # (GGG1 3c) the passive lines PoB 1_0 can't read, from the LOADED 1_0 tree (bridge auditUnsupported reads the
+            # build's tree): the search's ledger corrections for tree lines (context.passive_corrections) come from here on
+            # 1_0, not from the 0_5 gaps.json (new 1.0 nodes aren't in it, changed nodes carry 0.5 text there)
+            payload[TREE10_GAPS] = pool.broadcast("auditUnsupported")[0]["passives"]
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if payload.get("treeVersion") != "1_0":
+        raise RuntimeError(f"the engine's new build was on tree {payload.get('treeVersion')!r}, not 1_0")
+    payload["tree10Stamp"] = tree10.stamp()
+    out = target / tree10_file(payload["tree10Stamp"])
+    tmp = out.with_suffix(f".{os.getpid()}.tmp")  # (two workers dumping at once: AUDIT76 nit)
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, out)
+    return out
 
 
 def dump_coverage(target: Path | None = None, pool=None) -> dict:
@@ -178,7 +294,59 @@ class GameData:
 
     @cached_property
     def tree(self) -> dict:
+        """PoB's tree, as the SEARCH plans on it. (GGG1) With tree 1_0 active (builder/pob/tree10.active(): POE2_TREE=1.0
+        and the 1.0 rules) PoB's 1_0 dump (tree-1_0-<stamp>.json, dumped on first need for each 1_0 tree), so the
+        search's ids are the ones its engines' builds have. (TREE10UI; GGG2) Else a tree file the switch names
+        (tree_file_override(): POE2_TREE_FILE, or the page's converted 1.0 tree when POE2_TREE asks for 1.0 but PoB can't
+        build on 1_0): look-only, every search entry refuses (search_tree_refusal()). Else the 0_5 dump."""
+        from builder.pob import tree10
+
+        if tree10.active() and not os.environ.get("POE2_TREE_FILE"):
+            path = self.dir / tree10_file(tree10.stamp())
+            tree = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+            if tree is None or tree.get("tree10Stamp") != tree10.stamp() or TREE10_GAPS not in tree:
+                dump_tree10(self.dir)
+                tree = json.loads(path.read_text(encoding="utf-8"))
+            return tree
+        alt = tree_file_override()
+        if alt is not None:
+            return json.loads(alt.read_text(encoding="utf-8"))
         return self._part("tree")
+
+    @cached_property
+    def page_tree(self) -> dict:
+        """(GGG2) The tree the PAGE draws (/api/tree, the art): the switch's tree file (tree_file_override(): TREE10UI's
+        converted 1.0 tree with GGG's art, arcs, markup and off-tree flags) when there is one, else the search's tree.
+        When the search plans on PoB's 1_0 dump (self.tree), each node the two share by id is NAMED as the search names it
+        (54 of 5,469 differ on the 1.0.0 preview: TREE10UI's choice options read "Bannerlord: Karui Standard" where PoB
+        reads "Bannerlord of the Karui"), so a passive the page requires or bans is one the request check and the search
+        know (requests name passives); TREE10UI's label goes on as the option's description line."""
+        alt = tree_file_override()
+        if alt is None:
+            return self.tree
+        page = json.loads(alt.read_text(encoding="utf-8"))
+        search = self.tree
+        if search.get("treeVersion") == "1_0" and TREE10_GAPS in search:
+            names = {n["id"]: n.get("name") for n in search["nodes"]}
+            for node in page["nodes"]:
+                name = names.get(node["id"])
+                if name and node.get("name") != name:
+                    node["pageName"] = node.get("name")
+                    node["name"] = name
+        return page
+
+    @cached_property
+    def gaps(self) -> dict:
+        """PoB's own list of the passive and unique lines it doesn't calculate (gaps.json). (GGG1 3c) With tree 1_0 active
+        the passive half is the loaded 1_0 tree's (the 1_0 dump's passiveGaps: dump_tree10), the unique half stays the
+        shared one (uniques don't depend on the tree)."""
+        from builder.ledger import gap_list
+        from builder.pob import tree10
+
+        gaps = gap_list(self.dir)
+        if tree10.active() and TREE10_GAPS in self.tree:  # (GGG2: not a POE2_TREE_FILE tree, which is look-only)
+            gaps = {**gaps, "passives": self.tree[TREE10_GAPS]}
+        return gaps
 
     @cached_property
     def bases(self) -> list[dict]:

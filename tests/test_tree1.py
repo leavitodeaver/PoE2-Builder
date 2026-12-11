@@ -235,9 +235,10 @@ def test_1_0_emotion_shape_price_is_two_tries_of_the_jewel_and_ferocity(monkeypa
 def _chayula_graph():
     import json
 
-    from builder import ROOT
+    from builder.data import data_dir
 
-    tree = json.loads(next((ROOT / "data").glob("pob-*/tree.json")).read_text(encoding="utf-8"))
+    # (GGG2; AUDIT76 NIT) the pinned PoB's own 0_5 dump: the glob 'pob-*/tree.json' also matched data/pob-tree-1_0/tree.json
+    tree = json.loads((data_dir() / "tree.json").read_text(encoding="utf-8"))
     nodes = {n["id"]: n for n in tree["nodes"]}
     members = {i for i, n in nodes.items() if n.get("ascendancy") == "Acolyte of Chayula"}
     return nodes, {i: [j for j in nodes[i]["linked"] if j in members] for i in members}

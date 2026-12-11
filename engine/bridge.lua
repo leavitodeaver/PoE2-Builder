@@ -13132,3 +13132,108 @@ function bridge.radiusDropped(args)
 	table.sort(out, function(a, b) return a.id < b.id end)
 	return { dropped = out, scale = scale }
 end
+
+-- (GGG1, the 1.0 rule "never waiting on PoB") PoB's passive tree "1_0", made from GGG's own 1.0 tree export
+-- (github.com/grindinggear/poe2-skilltree-export, "1.0.0 preview" 73854d1, 11 Dec 2026) by builder/pob/ggg_tree.py into
+-- the folder builder/pob/engine.py names in BRIDGE_TREE10_DIR (builder/pob/tree10.py: data/pob-tree-1_0). No PoB file is
+-- written: PoB reads "TreeData/<version>/tree.lua" with io.open from its src folder, so the read of "TreeData/1_0/tree.lua"
+-- is sent to that folder and every other "TreeData/1_0/<file>" (the art) to PoB's own 0_5 copy (the 1.0 export's nodes
+-- name the same sprites; new ascendancies draw with a sibling's frames). The version is registered (treeVersionList /
+-- treeVersions) whenever the file is there, so a build saved on 1_0 loads. NEW builds (PoB's newBuild / a new spec use
+-- latestTreeVersion) are made on 1_0 only while the 1.0 rules are on (rules10_on, read at every bridge call) AND
+-- POE2_TREE asks for 1.0 (read once at start, as TREE10UI's page switch: builder.data.tree_switch): otherwise PoB's own latest (0_5) as before.
+BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
+;(function()
+	local dir = rawget(_G, "BRIDGE_TREE10_DIR")
+	if type(dir) ~= "string" or not treeVersions then
+		return
+	end
+	local probe = io.open(dir .. "/tree.lua", "r")
+	if not probe then
+		return
+	end
+	probe:close()
+	local VERSION = BRIDGE_TREE10.version
+	if not treeVersions[VERSION] then
+		treeVersions[VERSION] = { display = VERSION, num = 1.0 }
+		table.insert(treeVersionList, VERSION)
+	end
+	local realOpen = io.open
+	io.open = function(path, mode, ...)
+		if type(path) == "string" then
+			local rest = path:match("^TreeData[/\\]1_0[/\\](.+)$")
+			if rest then
+				if rest == "tree.lua" then
+					if mode and mode:find("[wa]") then
+						return nil, "tree 1_0 is read only (GGG1: builder/pob/tree10.py makes it)"
+					end
+					return realOpen(dir .. "/tree.lua", mode, ...)
+				end
+				return realOpen("TreeData/0_5/" .. rest, mode, ...)
+			end
+		end
+		return realOpen(path, mode, ...)
+	end
+	-- The 1.0 classes PoB has no unarmed "weapon" for (Data.lua's data.unarmedWeaponData, keyed by the class's
+	-- integerId; a class without one stops every calculation at CalcSetup.lua 2120 / CalcPerform.lua 287). From the
+	-- game's Characters table (data/game-26650308 Characters.json: IntegerId, MinDamage, MaxDamage, WeaponSpeed 606 ms
+	-- = PoB's 1.65 attacks/s): Duelist 3: 2-6, Shadow 4: 2-5, Templar 5: 2-6. Rows PoB has are left alone.
+	if data and data.unarmedWeaponData and data.characterConstants then
+		for id, range in pairs({ [3] = { 2, 6 }, [4] = { 2, 5 }, [5] = { 2, 6 } }) do
+			if not data.unarmedWeaponData[id] then
+				data.unarmedWeaponData[id] = { type = "None", AttackRate = 1.65,
+					CritChance = data.characterConstants["unarmed_base_critical_strike_chance"] / 100,
+					PhysicalMin = range[1], PhysicalMax = range[2] }
+			end
+		end
+	end
+	BRIDGE_TREE10.loaded = true
+	BRIDGE_TREE10.dir = dir
+	-- (GGG2; AUDIT76 A67-124) builder/pob/engine.py sets BRIDGE_TREE10_WANTED from builder.data.tree_switch (the ONE
+	-- reader of POE2_TREE: "1.0" / "1_0" / "1"); the env read is kept only for a state booted without it
+	local wanted = rawget(_G, "BRIDGE_TREE10_WANTED")
+	if wanted == nil then
+		local raw = (bridge_env("POE2_TREE") or ""):match("^%s*(.-)%s*$")
+		wanted = raw == "1.0" or raw == "1_0" or raw == "1"
+	end
+	BRIDGE_TREE10.env = wanted and true or false
+	local function current()
+		return (BRIDGE_TREE10.env and rules10_on()) and VERSION or BRIDGE_TREE10.base
+	end
+	-- PoB loads a tree version lazily (main:LoadTree, from a spec's Init), but a new build reads
+	-- main.tree[latestTreeVersion] before any spec exists (Modules/Build.lua 520: buildMode.latestTree, read by
+	-- ItemsTab.lua 333), so a version is loaded before it becomes the latest. LoadTree also sets the jewel radii to
+	-- that version's: the open build's own are put back.
+	local function use(v)
+		local main = __mainObject__ and __mainObject__.main
+		if main and main.tree and not main.tree[v] then
+			main:LoadTree(v)
+			if build and build.spec and build.spec.treeVersion and data and data.setJewelRadiiGlobally then
+				data.setJewelRadiiGlobally(build.spec.treeVersion)
+			end
+		end
+		latestTreeVersion = v
+	end
+	use(current())
+	local realDispatch = bridge_dispatch
+	function bridge_dispatch(method, jsonArgs)
+		local v = current()
+		if v ~= latestTreeVersion then
+			use(v)
+		end
+		return realDispatch(method, jsonArgs)
+	end
+end)()
+
+-- (GGG1) Which tree new builds get and whether the 1_0 tree is available: { latest, loaded, wanted, dir, spec }
+function bridge.treeVersion10()
+	return {
+		latest = latestTreeVersion,
+		loaded = BRIDGE_TREE10.loaded,
+		wanted = BRIDGE_TREE10.env or false,
+		dir = BRIDGE_TREE10.dir,
+		spec = build and build.spec and build.spec.treeVersion or nil,
+		-- (Launch.lua 113: an error in PoB's OnFrame, a build's Init among them, is kept here, not raised)
+		prompt = __mainObject__ and __mainObject__.promptMsg or nil,
+	}
+end

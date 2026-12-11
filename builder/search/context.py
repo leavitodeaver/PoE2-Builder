@@ -686,8 +686,9 @@ class Context:
 
     @cached_property
     def gaps(self) -> dict:
-        """PoB's own list of passive and unique lines it doesn't calculate."""
-        return gap_list(self.data.dir)
+        """PoB's own list of passive and unique lines it doesn't calculate. (GGG1 3c) GameData.gaps: on tree 1_0 its
+        passive lines are the loaded 1_0 tree's."""
+        return self.data.gaps if hasattr(self.data, "gaps") else gap_list(self.data.dir)
 
     @cached_property
     def passive_corrections(self) -> list[dict]:

@@ -419,6 +419,14 @@ def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
     return best
 
 
+def preview_tree_note() -> str | None:
+    """(GGG1) On PoB tree 1_0 (builder/pob/tree10.active()) the result says it's planned on GGG's 1.0 PREVIEW tree.
+    (GGG2) The same note goes into the result's PoB code (its Notes tab: inner's export, codes.with_note)."""
+    from builder.pob import tree10
+
+    return tree10.preview_note()
+
+
 def assumption_notes(assumptions: list) -> list[str]:
     """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
     here and the gate lost its result) An entry is a dict (label / value / basis / confidence); a plain string, as
@@ -438,6 +446,10 @@ STOPPED_REASON = ("Stopped before any build was found: the search was stopped be
                   "whether the request can be met isn't judged. Run it again and let it finish.")
 
 
+class SearchTreeRefused(RuntimeError):
+    """(GGG2; AUDIT75 A67-121) No search on a tree PoB can't build on (builder.data.search_tree_refusal says why)."""
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
@@ -446,6 +458,12 @@ class Run:
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
                  should_cancel: Callable[[], bool] | None = None, cpu_clock: bool = False,
                  seed_base: int = 0) -> None:
+        # (GGG2; AUDIT75 A67-121) every search entry (the web, the CLI's optimize, the queue's and gate scripts' runs) comes
+        # through here: a tree the switch names that PoB can't build on refuses plainly, before any engine starts
+        from builder.data import search_tree_refusal
+
+        if (why := search_tree_refusal()) is not None:
+            raise SearchTreeRefused(why)
         self.request = request
         self.price_table = prices
         self.payload = make_payload(request, prices)
@@ -468,6 +486,8 @@ class Run:
         self.should_cancel = should_cancel or (lambda: False)
         self.started = clock.now()
         self.notes: list[str] = []
+        if note := preview_tree_note():  # (GGG1, the manager 11 Dec 00:20: a 1.0-tree result says so plainly)
+            self.notes.append(note)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
         league = getattr(prices, "league", None)
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "

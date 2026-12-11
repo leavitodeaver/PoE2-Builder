@@ -6507,6 +6507,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
+    from builder.pob import tree10  # (GGG2, the manager 11 Dec 01:56: the 1.0-preview note in the PoB code too)
+
+    if note := tree10.preview_note():
+        xml = codes.with_note(xml, note)
     code = codes.encode(xml)
     groups = build.groups()
     conditions = search.conditions.describe()

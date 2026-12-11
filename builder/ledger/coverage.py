@@ -1906,7 +1906,13 @@ def missing_uniques(tables: Path | None, known: frozenset[str]) -> list[str]:
 
 def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]:
     """(node, option name, line, "notable" / "small") for every option line of a switchable (not attribute) node in PoB's
-    tree (TreeData 0_5 tree.lua `options`; PassiveTree.lua 591-600 parses them as nodes inheriting the parent's kind)."""
+    tree (TreeData 0_5 tree.lua `options`; PassiveTree.lua 591-600 parses them as nodes inheriting the parent's kind).
+    (GGG1) On PoB's tree 1_0 (builder/pob/tree10.active()) the same, read from that tree's tree.json (its tree.lua is
+    laid out by builder/pob/ggg_tree.py, not by PoB's exporter)."""
+    from builder.pob import tree10
+
+    if src == POB_SRC and tree10.active():
+        return _class_switch_options_10(tree10.ensure() / "tree.json")
     path = src / "TreeData" / "0_5" / "tree.lua"
     if not path.exists():
         return []
@@ -1933,6 +1939,23 @@ def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]
             stats = re.search(r'\bstats=\{(.*?)\n\t\t\t\t\t\}', option, re.S)
             for line in re.findall(r'\]="([^"]*)"', stats.group(1) if stats else ""):
                 found.append((parent.group(1) if parent else "?", named.group(1) if named else key, line, kind))
+    return found
+
+
+def _class_switch_options_10(path: Path) -> list[tuple[str, str, str, str]]:
+    """class_switch_options from a PoB-shaped tree.json (GGG1's tree 1_0): a switchable node's `options` is a mapping
+    {class or ascendancy: {name, stats}}; an attribute node's is a list (its +5 choice), skipped."""
+    if not path.is_file():
+        return []
+    found = []
+    for node in json.loads(path.read_text(encoding="utf-8"))["nodes"].values():
+        options = node.get("options")
+        if not isinstance(options, dict) or node.get("isAttribute"):
+            continue
+        kind = "ascendancy" if node.get("ascendancyName") else "notable" if node.get("isNotable") else "small"
+        for key, option in options.items():
+            for line in option.get("stats") or []:
+                found.append((node.get("name") or "?", option.get("name") or key, line, kind))
     return found
 
 

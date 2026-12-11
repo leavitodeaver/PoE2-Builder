@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from builder import settings
-from builder.data import GameData, unique_versions
+from builder.data import GameData, search_tree_refusal, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.trade import RateLimited, TradeClient, TradeError
@@ -251,6 +251,9 @@ def options() -> dict:
         # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
         # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
         "rules_1_0": rules10.on(),
+        # (TREE10UI, additive) the page shows GGG's 1.0 preview tree: its label, and (GGG2) the note every result on it
+        # carries; "refusal" only while the search can't run on it here (search_tree_refusal: Optimize refuses), else None
+        **({"tree_preview": tree_preview()} if tree_file_override() else {}),
     }
 
 
@@ -343,7 +346,7 @@ _allocation_cache: dict[str, dict] = {}
 @app.get("/api/tree")
 def passive_tree() -> dict:
     if "tree" not in _tree_cache:
-        _tree_cache["tree"] = tree_payload(data.tree, passive_rules(data))
+        _tree_cache["tree"] = tree_payload(data.page_tree, passive_rules(data))  # (GGG2: the page's tree, PoB's names)
     return _tree_cache["tree"]
 
 
@@ -596,6 +599,22 @@ def update_settings(body: SettingsBody) -> dict:
     return get_settings()
 
 
+# (TREE10UI; the manager 10 Dec 21:56) A server showing GGG's 1.0 preview tree (POE2_TREE=1.0) was look-only while the
+# search ran on PoB 0.5's tree. (GGG2) PoB now builds and calculates on tree 1_0 (builder/pob/tree10, GGG1), and the search
+# plans on PoB's own 1_0 dump (GameData.tree), so a search starts on it; every way to start or steer a search still
+# refuses while search_tree_refusal() says why not (the 1.0 rules off, no 1_0 tree for PoB, or a POE2_TREE_FILE tree)
+def refuse_on_preview_tree() -> None:
+    if (why := search_tree_refusal()) is not None:
+        raise HTTPException(409, why)
+
+
+def tree_preview() -> dict:
+    """(TREE10UI; GGG2) What the page says about the preview tree it shows: label, the result note, refusal (or None)."""
+    from builder.search.run import preview_tree_note
+
+    return {"label": data.page_tree.get("label"), "refusal": search_tree_refusal(), "note": preview_tree_note()}
+
+
 class RunBody(BaseModel):
     request: dict
     id: int | None = None  # the saved request this run belongs to, if any
@@ -603,6 +622,7 @@ class RunBody(BaseModel):
 
 @app.post("/api/runs")
 def start_run(body: RunBody) -> dict:
+    refuse_on_preview_tree()
     request = parse_request(body.request)
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
@@ -642,6 +662,7 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
 
 @app.post("/api/runs/continue")
 def continue_run(body: ContinueBody) -> dict:
+    refuse_on_preview_tree()
     path = RESULTS_DIR / body.result
     if path.parent != RESULTS_DIR or path.suffix != ".json" or not path.exists():
         raise HTTPException(404, "no such result")
@@ -676,6 +697,7 @@ def get_run(run_id: int, since: int = 0) -> dict:
 @app.post("/api/runs/{run_id}/request")
 def update_run_request(run_id: int, body: dict) -> dict:
     """An edit to the request of a run in progress: the search continues from its best build with it."""
+    refuse_on_preview_tree()
     request = parse_request(body)
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
