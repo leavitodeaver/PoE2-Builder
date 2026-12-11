@@ -182,3 +182,22 @@ def test_fit_probes_unchanged_when_it_fits_off_or_on_the_cpu_clock(monkeypatch):
     monkeypatch.setattr(run_module, "PROBE_FIT", False)
     run = make_run(120.0)
     assert run.fit_probes(skeletons, *run.plan(6))[0] == skeletons
+
+
+def test_a_screen_extension_fits_the_probe_round_even_with_probe_fit_off():
+    """POE2T20715: the extension keeps back two MIN_PROBE only; the probe round after it is fitted to that."""
+    from builder.search import run as run_module
+
+    assert run_module.PROBE_FIT is False
+    run = make_run(600.0)
+    pool = Pool(lambda call, chunk: [] if call == 0 else [entry(s, 100.0) for s in chunk[:1]])
+    run.skeletons(pool)
+    assert run.screen_extended is True
+    skeletons = [_sk("Arc", w) for w in ("w1", "w2", "w3", "w4", "w5", "w6")]
+    run.started -= 500.0  # (the extension used the run's time)
+    probe, finalize = run.plan(6)
+    kept, _, _ = run.fit_probes(skeletons, probe, finalize)
+    assert len(kept) < len(skeletons)
+    plain = make_run(600.0)
+    plain.started -= 500.0
+    assert plain.fit_probes(skeletons, *plain.plan(6))[0] == skeletons  # (no extension: unchanged)

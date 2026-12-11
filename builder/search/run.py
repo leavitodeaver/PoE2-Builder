@@ -843,6 +843,7 @@ class Run:
                                        for i in range(0, len(rest), SCREEN_CHUNK)],
                                       should_cancel=lambda: self.should_cancel() or self.elapsed() > until)
                 results = list(results) + list(more)
+                self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
@@ -939,7 +940,10 @@ class Run:
     def fit_probes(self, skeletons: list, probe: float, finalize: float) -> tuple[list, float, float]:
         """(FINALIZE2, F41) The skeletons the probe round has time for (probes_that_fit), the plan made again for them;
         those left out are named in the notes and the "Not finished" rows. Unchanged under the CPU clock or the switch off."""
-        if not PROBE_FIT or getattr(self, "cpu_clock", False):
+        # (F39 + F41: a screen that went on past its share kept back only two MIN_PROBE for the probes, so the round is
+        # fitted after it whatever PROBE_FIT says: POE2T20715, a 300 s free-main run on 1 worker, shortlisted at 208 s
+        # and then planned 19 skeletons of at least 15 s each)
+        if not (PROBE_FIT or getattr(self, "screen_extended", False)) or getattr(self, "cpu_clock", False):
             return skeletons, probe, finalize
         fit = probes_that_fit(self.remaining() - finalize, probe, self.workers, len(skeletons))
         if fit >= len(skeletons):
