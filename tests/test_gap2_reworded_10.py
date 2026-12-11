@@ -44,3 +44,13 @@ def test_parried_without_a_duration_lasts_parrieds_own_two_seconds():
     assert models.RAISED_PARRIED_BASE_S == 2.0
     assert old[0] == new[0] == pytest.approx(0.5)  # 2 s x 0.25 taps a second
 
+
+
+def test_charge_blockers_know_the_1_0_names():
+    from builder.search import conditions
+
+    groups = [{"enabled": True, "gems": [{"name": "Charge Inhibitor", "enabled": True},
+                                         {"name": "Glacial Lance", "enabled": True}]}]
+    assert "Glacial Lance" in conditions.inhibited_skills(groups)
+    groups[0]["gems"][0]["name"] = "Projected Mirage"
+    assert "Glacial Lance" in conditions.inhibited_skills(groups)

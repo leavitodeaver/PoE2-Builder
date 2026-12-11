@@ -14126,6 +14126,13 @@ INHIBITOR = "Inhibitor"
 CHARGE_BLOCK_STAT = "cannot_consume_power_frenzy_endurance_charges"
 CHARGE_BLOCKERS = {INHIBITOR: "group", "Mirage Archer": "group", "Mirage Deadeye": "group", "Hollow Form": "group",
                    "Gemini Surge": "self", "Chaotic Surge": "self", "Elemental Surge": "self"}
+# (GAP2 G2-02, R10) the same gems under their 1.0 names (renames_1_0.yaml), so a 1.0 build's group still blocks its
+# charges once the data says the new name (an OVERCOUNT of charge consumers otherwise): Charge Inhibitor "prevents
+# consuming Charges" (1.0.0 line 1277, renamed and reworked: its other effects are its owner's model), Projected Mirage
+# (line 1062, numbers only). Infusions: 1.0's line says Charges only, so INFUSION_BLOCKERS keeps the 0.5 name alone
+# (UNVERIFIED whether 1.0's Charge Inhibitor still stops Infusions; RE-CHECK at the 1.0 stat sets: cannot_consume_infusions).
+CHARGE_BLOCKERS_10 = {"Charge Inhibitor": "group", "Projected Mirage": "group"}
+CHARGE_BLOCKERS.update(CHARGE_BLOCKERS_10)
 INFUSION_BLOCKERS = {INHIBITOR: "group"}
 # Steward of Kulemak (MECHC49; GEM29 via the manager's 03:40, a likely OVERCOUNT before): the Abyssal Lich notable's
 # "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" (PoB tree 0_5 29150-29157; GEM29's
