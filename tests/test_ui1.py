@@ -187,6 +187,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
     # (UI8; UIBREAK1 F25) a run Stop was pressed on: 'Stopping…' (off) and the stopping line, the strip too
+    # (UI9; UIBREAK2 F30) a refused workers change: the select back to the server's 10, a plain error line
+    assert page["workersFail"]["value"] == "10", page["workersFail"]
+    assert page["workersFail"]["error"].startswith("Couldn't change the workers (") and "still uses 10" in page["workersFail"]["error"]
     # (UI9; UIBREAK2 F27) Keep working's minutes: refused with a plain line (nothing sent) unless a whole 1-240
     mins = page["minutes"]
     assert [v for v, problem in mins.items() if problem is None] == ["5", "240", " 30 "], mins

@@ -2015,8 +2015,20 @@ async function loadSettings() {
   }
   select.value = s.workers;
   describeWorkers(s);
+  let saved = s.workers; // (UI9; UIBREAK2 F30) what the server holds: the select goes back to it when a save fails
   select.addEventListener("change", async () => {
-    describeWorkers(await api("/api/settings", { method: "POST", body: { workers: Number(select.value) } }));
+    const error = $("workers-error");
+    try {
+      const now = await api("/api/settings", { method: "POST", body: { workers: Number(select.value) } });
+      saved = now.workers;
+      error.hidden = true;
+      describeWorkers(now);
+    } catch (failure) {
+      // the select, the hint and the rail badge kept three different stories: put the select back and say so
+      select.value = saved;
+      error.textContent = `Couldn't change the workers (${failure.message}): the search still uses ${saved}.`;
+      error.hidden = false;
+    }
   });
 }
 

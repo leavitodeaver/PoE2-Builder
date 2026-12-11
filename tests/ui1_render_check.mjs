@@ -789,10 +789,28 @@ const stopping = await (async () => {
   context.fetch = oldFetch; context.setTimeout = oldTimeout;
   return out;
 })();
+// (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
+const workersFail = await (async () => {
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    if (String(url) === '/api/settings' && init.method === 'POST') return Promise.resolve({ ok: false, status: 409, statusText: 'Conflict', json: () => Promise.resolve({ detail: 'a run is starting' }) });
+    if (String(url) === '/api/settings') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ workers: 10, max_workers: 13, recommended_workers: 6, cpu_threads: 14 }) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  await context.loadSettings();
+  const select = doc.getElementById('workers');
+  select.value = '9';
+  select.fire('change');
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  const error = doc.getElementById('workers-error');
+  context.fetch = oldFetch;
+  return { value: String(select.value), error: error.hidden ? null : error.textContent };
+})();
 // (UI9; UIBREAK2 F27) the Keep working minutes boxes: what each typed value gets
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  workersFail,
   minutes,
   stopping,
   untitled,
