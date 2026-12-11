@@ -247,11 +247,14 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
 # CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses
 # a second (passive_models.flask_uses, the one flask-use reader the TREAD lanes' flask lines use too), into
 # boss_hits.boss_ailments_on_you's removals (removed_length: uses evenly spaced, the lower reading; as Extinguishing
-# Exhalation's Warcry removal, MECHC53). No Mana Flask: 0, said. Not read here (said in MODELS.tsv): "Remove Chill on you
-# when you use a Mana Flask" (boss_hits.chill_and_freeze_on_you has no removal input yet), "Remove a Curse on you when you
-# use a Mana Flask" (no boss curses you, R39-1; only Soul Mantle's own curse), "Remove Poison on you when you use a Life
-# Flask" (no pinnacle boss Poisons you: research #60 / #67, boss_hits' Command-removal note).
-MANA_FLASK_REMOVES = re.compile(r"^Remove (Ignite|Shock) on you when you use a Mana Flask$", re.I)
+# Exhalation's Warcry removal, MECHC53). No Mana Flask: 0, said. Not read here: Ignite / Chill / Curse (see below),
+# "Remove Poison on you when you use a Life Flask" (no pinnacle boss Poisons you: research #60 / #67, boss_hits'
+# Command-removal note).
+# (MODEL11) Ignite is NOT read here: MECHD34 ecca9a18f (mechd-t177, TRAIN177) reads "Remove Ignite on you when you use
+# a Mana Flask" in assumptions.ignite_removals (boss_hits.REMOVE_IGNITE_ON_MANA_FLASK, Assumptions.mana_flask_uses);
+# reading it here too counted each Mana Flask use twice once both land (an OVERCOUNT of the removal). Chill is also
+# MECHD34's (b2ad68444, boss_hits.REMOVE_CHILL_ON_MANA_FLASK); the Curse line is models-ramp17's (Soul Mantle).
+MANA_FLASK_REMOVES = re.compile(r"^Remove (Shock) on you when you use a Mana Flask$", re.I)
 
 
 def flask_removals(removals: dict, lines: Iterable[str], flask_rates) -> dict:

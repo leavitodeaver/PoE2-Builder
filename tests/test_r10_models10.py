@@ -184,7 +184,8 @@ def test_mana_flask_removals_join_the_ignite_and_shock_removals():
     lines = ["Remove Ignite on you when you use a Mana Flask", "Remove Shock on you when you use a Mana Flask"]
     rates = lambda: {"Mana": (0.25, "test"), "Life": (1.0, "test")}  # noqa: E731
     got = r10_models10.flask_removals({"Ignite": (0.5, "your next Warcry (x)")}, lines, rates)
-    assert got["Ignite"][0] == pytest.approx(0.75) and "Mana Flask" in got["Ignite"][1]
+    # (MODEL11: Ignite is MECHD34's reader, ecca9a18f: left as it came, never counted twice)
+    assert got["Ignite"] == (0.5, "your next Warcry (x)")
     assert got["Shock"][0] == pytest.approx(0.25) and got["Shock"][1].startswith("your next Mana Flask")
     assert r10_models10.flask_removals({}, ["x"], rates) == {}
     assert r10_models10.flask_removals({}, lines, lambda: {})["Shock"][0] == 0.0  # (no Mana Flask: 0)

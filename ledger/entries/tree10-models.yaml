@@ -149,5 +149,8 @@
     1.0 PREVIEW (GGG 73854d1): Ignite 2 nodes, Shock 1 (TREAD3 CLAIMS 323, TREAD4 542). assumptions.ignite_removals adds
     the Mana Flask's uses a second (passive_models.flask_uses) as removal events for the boss's Ignite / Shock on you
     (boss_hits.boss_ailments_on_you, removed_length; Shock gained the same removal input). No Mana Flask: 0.
+    MODEL11: r10_models10 reads only the Shock line; the Ignite line's reader is MECHD34 ecca9a18f
+    (boss_hits.REMOVE_IGNITE_ON_MANA_FLASK in assumptions.ignite_removals, TRAIN177): one reader, never two.
+    This entry keeps matching both so PoB's own parse of either is dropped once.
   sources: ["builder/search/r10_models10.py (flask_removals)", "builder/search/boss_hits.py (removed_length)"]
   status: proposed

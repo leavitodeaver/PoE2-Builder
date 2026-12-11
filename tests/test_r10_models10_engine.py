@@ -83,5 +83,5 @@ def test_mana_flask_removals_read_the_real_builds_flask_uses(engine):
     got = assumptions.ignite_removals(lambda: (0.0, ""), [], lines, lambda: passive_models.flask_uses(build))
     print("PROBE MODEL10 flask removals", uses, got, flush=True)
     mana = uses.get("Mana", (0.0, ""))[0]
-    assert got["Ignite"][0] == pytest.approx(mana) and got["Shock"][0] == pytest.approx(mana)
+    assert "Ignite" not in (got or {}) and got["Shock"][0] == pytest.approx(mana)  # (Ignite: MECHD34's reader)
     assert got["Shock"][1].startswith("your next Mana Flask")
