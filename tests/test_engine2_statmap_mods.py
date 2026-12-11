@@ -1,9 +1,9 @@
 """ENGINE2 (10 Dec 2026): the stat -> modifier tables for unique-item mods (ModItemExclusive), plain jewel mods (ModJewel)
-and corruption implicits (ModCorrupted) reproduce PoB's recorded parse of every line, with no PoB at test time.
+corruption implicits (ModCorrupted) and runes / soul cores / idols (ModRunes, keyed by item name + slot) reproduce PoB's recorded parse of every line, with no PoB at test time.
 ENGINE1's join / fit / proof (statmap.prove), pointed at each PoB mod file (tools/engine2/derive_mods.py), with the
 ITEM reading (sources.item_block: Item.lua keeps the lines of a block that parse, a line with text left over adds
 nothing, an empty list is read; numbers PoB keeps as text are {"$str": x}); PoB's parse recorded once (probe
-POE2T19551, tests/fixtures/engine2/<src>/pob_parse.json).
+POE2T19551; runes POE2T19552; tests/fixtures/engine2/<src>/pob_parse.json).
 
 Every PoB-handled line of the coverage report is accounted for (test_every_pob_line_is_accounted_for). What is not
 reproduced, by kind, counted here so it can only shrink:
@@ -26,12 +26,14 @@ import pytest
 from builder.engine2 import sources
 from builder.engine2 import statmap as sm
 
-SOURCES = ("exclusive", "jewel", "corrupted")
+SOURCES = ("exclusive", "jewel", "corrupted", "runes")
+JOIN_NEXT = {"runes": False}  # Item.lua reads a socketed rune / soul core / idol line alone
 # (minimum reproduced line-ends, maximum RIGHT-template lines not reproduced) per source, measured 10 Dec
-EXPECT = {"exclusive": (9074, 5), "jewel": (710, 0), "corrupted": (244, 0)}
+EXPECT = {"exclusive": (9074, 5), "jewel": (710, 0), "corrupted": (244, 0), "runes": (2084, 0)}
 # PoB-handled lines per class, measured 10 Dec (reproduced is a floor, the rest ceilings)
 COVERAGE = {"exclusive": {"reproduced": 4414, "set-aside": 74, "special": 5, "unparsed": 4},
-            "jewel": {"reproduced": 179}, "corrupted": {"reproduced": 122}}
+            "jewel": {"reproduced": 179}, "corrupted": {"reproduced": 122},
+            "runes": {"reproduced": 1034, "set-aside": 1}}
 
 
 @lru_cache(maxsize=None)
@@ -39,7 +41,7 @@ def load(src: str):
     join = json.loads((sources.FIX / src / "affix_join.json").read_text(encoding="utf-8"))
     parse = json.loads((sources.FIX / src / "pob_parse.json").read_text(encoding="utf-8"))
     rows = sm.read_table(sources.TABLES / f"statmap_{src}.tsv")
-    return join, parse, rows, sources.prove_items(join, parse, sm.StatMap(rows))
+    return join, parse, rows, sources.prove_items(join, parse, sm.StatMap(rows), JOIN_NEXT.get(src, True))
 
 
 def classes(src: str) -> dict[tuple[str, str], str]:
@@ -130,3 +132,20 @@ def test_value_gated_unique_line_is_special():
     number), not at the mod's 25: the block is special, never a flag PoB doesn't give at 25."""
     rows = [r for r in load("exclusive")[2] if r["stats"] == "light_radius_additive_modifiers_apply_to_area_%_value"]
     assert rows and all(r["how"] == "special" and "VALUE-GATED" in r["note"] for r in rows)
+
+
+def test_rune_join_is_exact():
+    """Every ModRunes unit ("<name> (<slot>)", "... bonded") is a game unit built as PoB's export script builds it
+    (SoulCores x SoulCoreStats x classMap); the 3 game-only units are stats PoB's export wrote no line for."""
+    join = load("runes")[0]
+    assert all(m["in_game"] for m in join["mods"].values() if m["in_pob"])
+    assert sorted(k for k, m in join["mods"].items() if not m["in_pob"]) == [
+        "Idol of Silk (buckler)", "Rune of Confrontation (quarterstaff) bonded", "Rune of Confrontation (spear) bonded"]
+    assert sum(1 for k in join["mods"] if k.endswith(" bonded")) > 400
+
+
+def test_reduced_remnant_effect_is_a_conflict():
+    """PoB parses "Remnants you create have N% increased effect" but not "... reduced effect" (Rune of Reach in a
+    staff / wand, -25%): the table keeps both forms, conflict marked (a PoB overcount: the penalty is dropped)."""
+    rows = [r for r in load("runes")[2] if r["stats"] == "remnant_effect_+%"]
+    assert {r["how"] for r in rows} == {"single", "unparsed"} and all(r["conflict"] == "yes" for r in rows)

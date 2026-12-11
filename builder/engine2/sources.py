@@ -69,19 +69,20 @@ def block_reading(groups: list[dict]) -> dict:
             "dropped": [p for g in groups if not g["supported"] for p in g["places"]]}
 
 
-def item_groups(parts: list[str], parse: dict) -> list[dict] | None:
+def item_groups(parts: list[str], parse: dict, join_next: bool = True) -> list[dict] | None:
     """PoB's reading of an item's lines (Classes/Item.lua 1238-1252) as tree_reading's groups: a line parseMod
     leaves unsupported (no list, or text left over: Item.lua 1240 `not modList or extra`, the tree's `read`) is tried
     joined with the NEXT line only; the joined parse is taken when it reads (both places), else the line stands
     alone, unsupported. A line parsed to an EMPTY list with nothing over is read (it adds no modifier; Item.lua
     then acts on some such lines by their text: socketed-item type, modifier magnitudes, 1279-1280 / 1256).
-    ENGINE1's statmap.pob_reading, with places kept and that read test. None when a text it needs isn't recorded."""
+    ENGINE1's statmap.pob_reading, with places kept and that read test. None when a text it needs isn't recorded.
+    join_next False: every line alone (a socketed rune / soul core / idol line: Item.lua UpdateRunes 2148-2177)."""
     out, i, n = [], 0, len(parts)
     while i < n:
         if parts[i] not in parse:
             return None
         first = parse[parts[i]]
-        if read(first) or i + 1 >= n:
+        if read(first) or i + 1 >= n or not join_next:
             out.append({"places": [i], "supported": read(first), "mods": first["mods"] if read(first) else []})
             i += 1
             continue
@@ -97,22 +98,22 @@ def item_groups(parts: list[str], parse: dict) -> list[dict] | None:
     return out
 
 
-def item_block(parts: list[str], parse: dict):
+def item_block(parts: list[str], parse: dict, join_next: bool = True):
     """One item description block as PoB's item holds it: every parsed line's modifiers, in order; a line left
     unsupported or with text over (modLine.extra) adds NOTHING (Item.lua 2761 / 2785 add a line's modList only `if
     not modLine.extra`), and the block's other lines still count (a PARTIAL block). Numbers PoB keeps as text become
     {"$str": x} (strnums). Returns (supported = some line parses, canonical modifiers, dropped places) or None;
     statmap.prove's `reading`."""
-    groups = item_groups(parts, parse)
+    groups = item_groups(parts, parse, join_next)
     if groups is None:
         return None
     r = block_reading(groups)
     return r["supported"], [strnums(sm.canon(m)) for m in r["mods"]], r["dropped"]
 
 
-def prove_items(join: dict, parse: dict, table: sm.StatMap) -> list[dict]:
-    """ENGINE1's proof (statmap.prove) with the item reading above: the unique / jewel / corruption tables."""
-    return sm.prove(join, parse, table, reading=item_block)
+def prove_items(join: dict, parse: dict, table: sm.StatMap, join_next: bool = True) -> list[dict]:
+    """ENGINE1's proof (statmap.prove) with the item reading above: the unique / jewel / corruption / rune tables."""
+    return sm.prove(join, parse, table, reading=lambda parts, full: item_block(parts, full, join_next))
 
 
 def line_classes(proof: list[dict]) -> dict[tuple[str, str], str]:

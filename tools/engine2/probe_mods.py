@@ -23,7 +23,7 @@ import builder  # noqa: E402
 from probe_tree import LUA  # noqa: E402
 
 FIX = ROOT / "tests" / "fixtures" / "engine2"
-SOURCES = ("exclusive", "jewel", "corrupted")
+SOURCES = ("exclusive", "jewel", "corrupted", "runes")
 
 
 def main() -> None:
@@ -34,7 +34,7 @@ def main() -> None:
     eng.lua.run(LUA, "engine2_parse")
     chain = eng.call("engine2Wrappers")["chain"]
     pin = json.loads((ROOT / "engine" / "pob-pin.json").read_text(encoding="utf-8"))
-    for src in SOURCES:
+    for src in sys.argv[1:] or SOURCES:
         lines = json.loads((FIX / src / "lines.json").read_text(encoding="utf-8"))
         full, raw, changed = {}, {}, {}
         for i in range(0, len(lines), 200):
