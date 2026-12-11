@@ -219,3 +219,15 @@ def test_the_overlay_data_dump_has_its_own_folder(env, monkeypatch, tmp_path):
     plain = data_dir()
     _stub_overlay(tmp_path, monkeypatch, {})
     assert data_dir() == plain.with_name(plain.name + "-d10-" + data10.stamp())
+
+
+def test_recording_the_sweep_keeps_the_stamp(env, monkeypatch, tmp_path):
+    """The dump folder and the recorded answers' tag follow the data, not its checks: the release-day order is
+    regenerate -> dump (forced on) -> sweep -> record the sweep (default on), and the dump must still be found."""
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
+    _overlay(tmp_path / "game-2", {"Data/Gems.lua": "return 1"}, {"export": "ok", "sweep": None})
+    (tmp_path / "current.txt").write_text("game-2\n", encoding="utf-8")
+    env.setenv("POE2_POB_DATA", "1.0")
+    before = data10.stamp()
+    data10.record_sweep("game-2", "r.md")
+    assert data10.stamp() == before and before

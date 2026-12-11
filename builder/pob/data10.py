@@ -84,11 +84,13 @@ def active() -> bool:
 
 
 def stamp() -> str:
-    """A short stamp of the overlay in use (its manifest's bytes): "" without one."""
+    """A short stamp of the overlay in use: its manifest without "checks" (so recording the sweep doesn't move the
+    dump folder or the recorded answers' tag; the data's own files and labels do). "" without one."""
     folder = overlay_dir()
     if folder is None:
         return ""
-    return hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest()[:8]
+    data = {k: v for k, v in manifest(folder).items() if k != "checks"}
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
 
 
 def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_DIR, make_current: bool = True) -> Path:
