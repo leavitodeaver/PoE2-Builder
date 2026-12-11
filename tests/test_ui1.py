@@ -217,7 +217,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # Save as new sends no id; the opened version goes out with every Save
     st = page["staleSave"]
     assert st["asked"]["buttons"] == ["Overwrite", "Save as new", "Cancel"] and "another tab" in st["asked"]["text"], st
-    assert st["cancelled"] and st["overwritten"] == {"id": 5, "version": 3} and st["asNew"] == {"id": 9, "version": 1}, st
+    assert st["cancelled"] and st["overwritten"] == {"id": 5, "version": 3}, st
+    # (the manager 21:36) the copy is named apart from the Library's rows: 'Opened' and 'Opened (copy)' exist
+    assert st["asNew"] == {"id": 9, "version": 1, "field": "Opened (copy 2)"}, st
+    assert st["posts"][-1]["name"] == "Opened (copy 2)" and st["posts"][2]["name"] == "Opened", st
     assert [(p["id"], p["overwrite"]) for p in st["posts"]] == [(5, False), (5, False), (5, True), (5, False), (None, False)], st
     assert all(p["version"] == 1 for p in st["posts"]), st
     # (UI8; UIBREAK1 F1-F5) an excluded name typed in full (Enter or leaving the field) is refused with why; a single

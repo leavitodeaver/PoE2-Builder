@@ -936,9 +936,23 @@ function newRequest() {
 // asks: Overwrite / Save as new / Cancel. choice: null (a plain Save), "overwrite" or "new"
 let currentVersion = null;
 
+/** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
+async function copyName(name) {
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
+  for (let n = 1; ; n += 1) {
+    const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 async function save(choice = null) {
   try {
     const request = readForm();
+    if (choice === "new") {
+      request.name = await copyName(request.name);
+      $("name").value = request.name;
+    }
     const result = await api("/api/requests", { method: "POST", body: {
       id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
     currentId = result.id;

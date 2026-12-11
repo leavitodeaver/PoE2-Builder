@@ -569,7 +569,7 @@ const staleSave = await (async () => {
     const u = String(url);
     if (u === '/api/requests' && init.method === 'POST') {
       const body = JSON.parse(init.body);
-      posts.push({ id: body.id, version: body.version, overwrite: body.overwrite });
+      posts.push({ id: body.id, version: body.version, overwrite: body.overwrite, name: body.request.name });
       if (stale && !body.overwrite && body.id !== null) {
         return Promise.resolve({ ok: false, status: 409, statusText: 'Conflict', json: () => Promise.resolve({ detail:
           { stale: true, current: 2, message: 'This request changed in another tab since you opened it.' } }) });
@@ -578,6 +578,9 @@ const staleSave = await (async () => {
     }
     if (u === '/api/requests/5') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
       name: 'Opened', require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {}, saved_version: 1 }) });
+    // (the Library already has the request and one copy: 'Save as new' names it '(copy 2)')
+    if (u === '/api/requests') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([
+      { id: 5, name: 'Opened' }, { id: 6, name: 'Opened (copy)' }]) });
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
   };
   const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
@@ -595,7 +598,7 @@ const staleSave = await (async () => {
   await context.openRequest(5);
   await context.save(); await settle();
   buttons().find((b) => b.textContent === 'Save as new').fire('click'); await settle();
-  const asNew = vm.runInContext('({ id: currentId, version: currentVersion })', context);
+  const asNew = vm.runInContext('({ id: currentId, version: currentVersion, field: document.getElementById("name").value })', context);
   context.fetch = oldFetch;
   return { posts, asked, cancelled, overwritten, asNew };
 })();
