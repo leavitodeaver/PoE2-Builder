@@ -39,6 +39,19 @@ def ensure(pob_dir: Path = POB_DIR) -> Path | None:
     override = os.environ.get(DIR_VARIABLE, "").strip()
     if override.lower() == "off":
         return None
+    key = f"{override}|{pob_dir}"
+    if (found := _FOUND.get(key)) is not None:  # (once found, kept for the process: a search step asks often)
+        return found
+    found = _ensure(override, pob_dir)
+    if found is not None:
+        _FOUND[key] = found
+    return found
+
+
+_FOUND: dict[str, Path] = {}
+
+
+def _ensure(override: str, pob_dir: Path) -> Path | None:
     if override:
         path = Path(override)
         return path if (path / "tree.lua").is_file() else None
@@ -58,18 +71,23 @@ def ensure(pob_dir: Path = POB_DIR) -> Path | None:
     return out
 
 
+_OUT_DIRS: dict[str, Path] = {}  # (out_dir per PoB folder, once a process: active() is asked on every search step)
+
+
 def out_dir(pob_dir: Path = POB_DIR) -> Path:
     """data/pob-tree-1_0/<key>: one folder per converter text, source pair and template (data/ is shared by every
     worktree, and a worktree with another converter must not rebuild this one's tree: seen 10 Dec, a branch with an
     older ggg_tree.py rebuilt the shared folder mid-run)."""
     import hashlib
 
+    if (known := _OUT_DIRS.get(str(pob_dir))) is not None:
+        return known
     digest = hashlib.sha256()
     digest.update(Path(__file__).with_name("ggg_tree.py").read_bytes())
     template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
     stat = template.stat() if template.is_file() else None
     digest.update(f"{SOURCE_10}|{SOURCE_05}|{stat and stat.st_size}".encode())
-    return OUT_DIR / digest.hexdigest()[:12]
+    return _OUT_DIRS.setdefault(str(pob_dir), OUT_DIR / digest.hexdigest()[:12])
 
 
 def active() -> bool:
@@ -84,7 +102,14 @@ def stamp() -> str:
     import hashlib
 
     folder = ensure()
-    if folder is None or not (folder / "tree.lua").is_file():
+    if folder is None:
+        return ""
+    if (known := _STAMPS.get(str(folder))) is not None:
+        return known
+    if not (folder / "tree.lua").is_file():
         return ""
     stat = (folder / "tree.lua").stat()
-    return hashlib.sha256(f"{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:8]
+    return _STAMPS.setdefault(str(folder), hashlib.sha256(f"{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:8])
+
+
+_STAMPS: dict[str, str] = {}  # (a keyed folder's tree.lua is written once: its stamp is kept for the process)
