@@ -29269,28 +29269,59 @@ OWN_DOT_FN = "owndot"
 
 
 def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via: str | None = None,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate`) of the fight
-    (the note above). The bridge works it out again from each what-if's output, so the source is kept for every DoT main
-    (0 while the DoT is always up); a note only when it cuts."""
+                        forbidden: set[str] = frozenset(), multiplier: float = 1.0,
+                        unused: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate` x
+    `multiplier`) of the fight (the note above). (BUILDTEST5 bt29; AUDIT78 A67-141) `multiplier`: the bridge's
+    LedgerUseShare, the product of the search's own cuts on the main's USES alone (the cost cap, the Combo / walking
+    share: their tagged "DPS" MORE lines), read as fewer uses (own_dot_use_share's note). The bridge works it out again from each what-if's output, so the source is kept for
+    every DoT main (0 while the DoT is always up); a note only when it cuts. `unused`: PoB reads no use rate and the
+    bridge's MECH148 conditions hold (bridge.setNoUseAilments' LedgerNoUse: no Cooldown, not triggered on death): never
+    used, the whole DoT goes (the manager's 9 Dec 07:30 order)."""
     if OWN_DOT_ENTRY in forbidden or number(dot) <= 0 or number(duration) <= 0:
         return [], []
     rate = number(rate)
-    up = min(1.0, number(duration) * rate) if rate > 0 else 1.0
+    k = own_dot_use_share(multiplier)
+    if rate <= 0 and unused:
+        k = 0.0
+    up = min(1.0, number(duration) * rate * k) if rate > 0 else 0.0 if unused else 1.0
     cut = number(dot) * (up - 1.0)
     args = {"via": via} if via in ("trap", "mine") else {}
     mods = [derived("AddedOwnDot", OWN_DOT_FN, cut * 100, **args)]
     if up >= 1.0:
         return mods, []
-    every = 1 / rate
+    used = (f"it is used every {1 / (rate * k):.2f} s" if k > 0 else
+            "it is never used (no use rate: nothing to target, no Cooldown, not triggered on death)" if rate <= 0 else
+            "it is never used (its cost or press cap: x0)")
+    share = (f" (PoB's {1 / rate:.2f} s at x{k:.3f}: the search's cuts on its uses, the cost cap or the Combo / walking "
+             "share)" if 0 < k < 1 else "")
+    every = 1 / (rate * k) if k > 0 else float("inf")
     return mods, [{
         "label": f"{name}'s own damage over time at its uptime*", "value": f"x{up:.2f} ({cut:+,.0f} DPS)",
         "confidence": "MEDIUM", "entry": OWN_DOT_ENTRY,
         "basis": (f"PoB counts a skill's damage over time as up all fight whatever its uses a second (no PoB PoE2 skill "
-                  f"stacks its DoT); {name}'s lasts {duration:.2f} s and it is used every {every:.2f} s, so the boss "
+                  f"stacks its DoT); {name}'s lasts {duration:.2f} s and {used}{share}, so the boss "
                   f"takes it {up:.0%} of the fight: {number(dot):,.0f} DoT DPS x {up:.2f}"),
-        "play": (f"Reapply {name} before its {duration:.2f} s runs out; it is used every {every:.2f} s here (a cooldown "
-                 "or slow casts leave gaps). Without the gaps (a use at least every duration) x1.00.")}]
+        "play": (f"Reapply {name} before its {duration:.2f} s runs out; " + (
+            f"it is used every {every:.2f} s here (a cooldown, slow casts or an unpaid cost leave gaps)" if k > 0 else
+            "as built it can't pay its cost, so it isn't used") + ". Without the gaps (a use at least every duration) "
+                 "x1.00.")}]
+
+
+# (BUILDTEST5 bt29, 11 Dec: an OVERCOUNT) The search cuts a main skill's USES with "DPS" MORE lines (the cost cap:
+# Assumptions.mana_cap, MECHD24's headline, tag MANA_CAP_TAG; the Combo / walking share: Assumptions.main_cap, tag
+# PRESS_CAP_TAG). PoB applies "DPS" MORE (its DpsMultiplier) to hits and to a stacking DoT only (CalcOffence 6138, inside
+# `if DotCanStack`), never to a skill's one DoT instance, so a DoT main paying x0.000 of its cost (bt29: a Lich Essence
+# Drain, Derange's Energy Shield cost, no Energy Shield income) kept its whole DoT. The own-DoT uptime reads those two
+# lines alone as fewer uses (bridge.setUseShare: the product of the main's "DPS" MORE rows from those two sources, at its
+# own config; LedgerUseShare): Speed x the share. (AUDIT78 A67-141: not PoB's whole DpsMultiplier: ~140 other "DPS" MORE
+# lines are damage shares, repeats or PoB's own, not uses.) Other models that cut the main's uses with an untagged "DPS"
+# MORE (UNVERIFIED which: not surveyed) still don't reach its DoT. MEDIUM.
+def own_dot_use_share(multiplier) -> float:
+    """(the note above) the bridge's LedgerUseShare as the main's share of its uses: in [0, 1]; none read: 1."""
+    if not isinstance(multiplier, (int, float)) or multiplier != multiplier:
+        return 1.0
+    return max(0.0, min(1.0, float(multiplier)))
 
 
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,

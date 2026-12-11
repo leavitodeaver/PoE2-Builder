@@ -2378,7 +2378,8 @@ local ADDED_DPS = { maelstrom = true, added = true, impale = true, owndot = true
 -- skill DoT as one instance up all fight (CalcOffence 6174-6180: TotalDot = TotalDotInstance; nothing in PoB PoE2 sets
 -- DotCanStack), whatever its uses a second, so a DoT on a cooldown (Hourglass: 10 s) counted in full while it is up
 -- Duration x uses a second of the fight. From the what-if's own output: TotalDot x (min(1, Duration x rate) - 1), the
--- rate PoB's Speed (a.via "trap" / "mine": its throwing / laying speed). No duration or no rate: 0 (no cut, no source).
+-- rate PoB's Speed (a.via "trap" / "mine": its throwing / laying speed). No duration: 0; no rate: the whole DoT when
+-- the main is never used (LedgerNoUse), else 0 (no cut, no source).
 function DERIVED.owndot(out, a)
 	local dot, duration = num(out.TotalDot), num(out.Duration)
 	local rate = num(out.Speed)
@@ -2387,10 +2388,25 @@ function DERIVED.owndot(out, a)
 	elseif a.via == "mine" and num(out.MineLayingSpeed) > 0 then
 		rate = num(out.MineLayingSpeed)
 	end
-	if dot <= 0 or duration <= 0 or rate <= 0 then
+	if dot <= 0 or duration <= 0 then
 		return 0
 	end
-	return math.floor(dot * (math.min(1, duration * rate) - 1) * 100 + 0.5)
+	if rate <= 0 then
+		-- (BUILDTEST5; the manager's 9 Dec 07:30 order) a main used 0 times a second under MECH148's conditions (no use
+		-- rate, no Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
+		-- it goes (SEARCHD12's POE2T17144: Profane Ritual / Detonate Dead at Speed 0 on a lone boss kept theirs);
+		-- otherwise no rate read: no cut, as before
+		return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0
+	end
+	-- (BUILDTEST5 bt29, an OVERCOUNT: a Lich Essence Drain paying x0.000 of its Energy Shield cost kept its whole 5,351
+	-- DoT DPS) the search's cuts on the main's USES (the cost cap, Assumptions.mana_cap; the Combo / walking share,
+	-- Assumptions.main_cap) are "DPS" MORE lines, which PoB applies to hits and to a STACKING DoT only (CalcOffence
+	-- 6138), never to a skill's one DoT instance: here they are fewer uses. ONLY those two lines (AUDIT78 A67-141: the
+	-- other ~140 "DPS" MORE lines, damage shares, repeats, PoB's own, are not uses): bridge.setUseShare's LedgerUseShare,
+	-- in [0, 1]; none read: 1, as before.
+	local k = out.LedgerUseShare
+	k = (type(k) == "number" and k == k) and math.max(0, math.min(1, k)) or 1
+	return math.floor(dot * (math.min(1, duration * rate * k) - 1) * 100 + 0.5)
 end
 
 -- (SEARCH29, MECHC40's item (a): the manager's 18 Nov 17:55 ruling, "commits and what-ifs must compute the same way")
@@ -3952,6 +3968,27 @@ end
 -- / CombinedAvg / CombinedDPS sums (at PoB's cull and reservation multipliers). GEM22's strongest_ailment_model reads no
 -- uses as nothing to mix (it returns no line at 0 uses): no double cut. LedgerNoUseAilments: the DPS taken out.
 bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
+
+-- (BUILDTEST5 bt29; AUDIT78 A67-141) The main skill's share of its uses the search's own use cuts leave: the product of
+-- its "DPS" MORE lines from these sources alone (assumptions.MANA_CAP_TAG, the cost cap; assumptions.PRESS_CAP_TAG,
+-- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
+bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }
+function bridge.setUseShare(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	if not skill or not output or not skill.skillModList then
+		return
+	end
+	local share, found = 1, false
+	for _, row in ipairs(skill.skillModList:Tabulate("MORE", skill.skillCfg, "DPS")) do
+		if bridge.USE_CUT_SOURCES[tostring(row.mod and row.mod.source or "")] and type(row.value) == "number" then
+			share, found = share * math.max(0, 1 + row.value / 100), true
+		end
+	end
+	if found then
+		output.LedgerUseShare = math.min(1, share)
+	end
+end
 function bridge.setNoUseAilments(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -3959,6 +3996,9 @@ function bridge.setNoUseAilments(env)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
+	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
+	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
+	output.LedgerNoUse = 1
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
@@ -5381,6 +5421,7 @@ local function installDerived()
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
+			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)
