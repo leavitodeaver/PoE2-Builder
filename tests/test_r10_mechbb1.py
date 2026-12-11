@@ -346,7 +346,21 @@ def test_1042_the_notes_numbers_over_05_data(rules10):
     assert not any(m["name"] == "Speed" for m in mods)  # (the cast time is CAST_TIME_10's: cut once, MECHBB3)
     assert all(m["group"] == 3 for m in mods) and "1042" in notes[0]["basis"]
     pillars = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Pillars", 8.0)[0]
-    assert pillars[0]["value"] == pytest.approx(100 * (185 / 248 - 1), abs=1e-3)
+    assert pillars[0]["value"] == pytest.approx(100 * (185 / 248 - 1), abs=0.25)  # (the export's 0.7481 at 20)
+
+
+def test_1042_the_eruption_ratio_by_gem_level(rules10):
+    """(RECHECK3C) the 1.0 export: GrimPillarsPlayer's ratio falls with level (x0.800 at 1, 0.772 at 13, 0.655 at 40);
+    GrimPillarsExplodePlayer's is x0.800 at every level."""
+    def ratio(scored, level):
+        return 1 + models.grim_pillars_1_0_mods(models.GRIM_PILLARS, scored, 8.0, 2, level)[0][0]["value"] / 100
+    assert ratio("Pillars", 1) == pytest.approx(0.8000, abs=1e-4)
+    assert ratio("Pillars", 13) == pytest.approx(0.7720, abs=1e-4)
+    assert ratio("Pillars", 40) == pytest.approx(0.6554, abs=1e-4)
+    assert ratio("Pillars", None) == pytest.approx(0.7481, abs=1e-4)
+    assert ratio("Explosion", 1) == ratio("Explosion", 40) == pytest.approx(319 / 398, abs=2e-3)
+    notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Pillars", 8.0, 2, 13)[1]
+    assert "gem level 13" in notes[0]["basis"] and "export" in notes[0]["basis"]
 
 
 def test_1042_no_double_cut_once_the_data_is_10s(rules10):

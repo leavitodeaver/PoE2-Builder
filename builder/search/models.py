@@ -24919,7 +24919,7 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     gone_rows = (volatility_gone_10([t for t in texts if t.strip() not in surviving], support_crit) or ([], []))[1]
     label = f"1.0: only {'; '.join(surviving)} counted ({VOLATILITY_UNVERIFIED_10})"
     notes = [{**n, "basis": f"{n.get('basis', '')}; {label}", "confidence": "LOW"} for n in notes] or [
-        {"label": "Volatility on Kill (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
+        {"label": "Volatility (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
     return mods, notes + gone_rows
 
 
@@ -25126,14 +25126,26 @@ VOLATILITY_GONE_EVIDENCE_10 = (
     "Left in the tables: the Volatile Power support (no Gemcutting row, Tier 0: the 'support gems relating to it' the "
     "notes delete), the hand-wraps unique mod HandWrapsUniqueColdResist25 (poe2db: Gravebind Fists of Stone, summary "
     "only) and Kurgal's PassageUniqueKurgalAbyssalWastingVolatility: whether those items still drop is UNVERIFIED (the "
-    "client tables don't link uniques to mods)")
+    "client tables don't link uniques to mods). (RECHECK3C, AUDIT81 A80-21: the search re-run on 'volatil' AND "
+    "'instabil' ids, scratch/recheck3c/volsearch.py) Also left: two Vaal-mutated unique mods, "
+    "UniqueMutatedVaalVolatilityOnCritChance (instability_on_critical_%_chance 30-50, '(30-50)% chance to grant "
+    "Volatility on Critical Hit'; our cultivated.json offers it) and UniqueMutatedVaalVolatilityDamageTakenAsColdPercent "
+    "(volatility_physical_damage_taken_%_as_cold 50-100), both UNVERIFIED obtainable; the jewel mods "
+    "JewelVolatilityOnKillChance / JewelRadiusVolatilityOnKillChance (volatility_on_kill_%_chance) are in the table "
+    "with SpawnWeight 0 (they no longer roll); keystone_minion_instability sits on a monster mod only "
+    "(MonsterMinionInstability). No Mods row carries gain_X_volatility_on_inflicting_elemental_ailment, "
+    "..._on_persistent_minion_death or volatility_when_stunned_%_chance")
 
 
 # (the manager's ruling, 11 Dec 10:57; CLAUDE.md rule 5) The three Volatility sources still in the 1.0 tables (above)
 # WORK if a build has one: never a silent zero. Volatility on Kill (the gloves' mod) runs through volatility_model as in
 # 0.5; Volatile Power's and Kurgal's lines have no model yet (a GAP, said in the row). Each row carries
-# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility on Crit / when Stunned, Unstable Bond,
-# the Volatility support) stay 0 beside them.
+# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility when Stunned, Unstable Bond, the
+# Volatility support) stay 0 beside them. (RECHECK3C, AUDIT81 A80-21) The Vaal-mutated unique's "(30-50)% chance to
+# grant Volatility on Critical Hit" is in the 1.0 Mods table too (UniqueMutatedVaalVolatilityOnCritChance), so it is
+# no longer read as gone: it runs through the 0.5 cycle with the same label (an UNDERCOUNT before, for a build that has
+# it), as does the other Vaal mod's "Volatility Physical Damage Taken as Cold" (the cycle's damage to you). The
+# Volatility support's own crit chance stays gone (1.0.0 line 1371: the gem is deleted on login).
 VOLATILE_POWER_LINE = re.compile(r"^gain (\d+) volatility on using supported skills while they are empowered$", re.I)
 KURGAL_VOLATILITY_LINE = re.compile(r"^gain (\d+) volatility when you kill an enemy affected by abyssal wasting$", re.I)
 VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutting entry carries it in 1.0, and "
@@ -25142,9 +25154,10 @@ VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutt
 
 
 def volatility_surviving_10(texts: list[str]) -> list[str]:
-    """The build's lines from the three Volatility sources left in the 1.0 tables (the note above)."""
+    """The build's lines from the Volatility mods left in the 1.0 tables (the note above)."""
     return [t.strip() for t in texts if any(rx.match(t.strip()) for rx in
-                                            (VOLATILITY_ON_KILL, VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
+                                            (VOLATILITY_ON_KILL, VOLATILITY_ON_CRIT, VOLATILITY_AS_COLD,
+                                             VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
 
 
 def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
@@ -25155,13 +25168,14 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
 
     if not rules10.on():
         return None
-    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_STUNNED, UNSTABLE_BOND)
+    sources = (INNER_TURMOIL, VOLATILITY_STUNNED, UNSTABLE_BOND)
     carried = [t.strip() for t in texts if any(rx.match(t.strip()) for rx in sources)]
     if support_crit > 0:
         carried.append("the Volatility support")
     surviving = volatility_surviving_10(texts)
-    if any(VOLATILITY_ON_KILL.match(t) for t in surviving):
+    if any(VOLATILITY_ON_KILL.match(t) or VOLATILITY_ON_CRIT.match(t) for t in surviving):
         return None  # (the ruling: it works; volatility_model runs it on the surviving lines alone, labelled)
+    surviving = [t for t in surviving if not VOLATILITY_AS_COLD.match(t)]  # (no gain of its own: no GAP row)
     rows = [{"label": "Volatility source with no model (1.0)*", "value": "0 (not modelled: a GAP)",
              "confidence": "LOW", "basis": (f"{'; '.join(surviving)}: {VOLATILITY_UNVERIFIED_10}; its gains on "
                                             "Empowered uses / Abyssal Wasting kills aren't modelled yet (a GAP, not a "
@@ -54500,6 +54514,18 @@ def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: fl
 GRIM_PILLARS_MADE_1_0 = 5.0
 GRIM_PILLARS_DAMAGE_1_0 = {"Pillars": (74 + 111) / (99 + 149), "Explosion": (128 + 191) / (159 + 239)}
 GRIM_PILLARS_CAST_1_0, GRIM_PILLARS_CAST_05 = 1.0, 0.7
+# (RECHECK3C, 11 Dec; RECHECK3's MECHBB3 line-12 verdict) THE 1.0 EXPORT's ratio at every gem level 1-40
+# (data/snapshot-27312575 vs data/game-26650308, PoB's effectiveness formula at each level's ActorLevel): the Explosion
+# (GrimPillarsExplodePlayer) is x0.800 at every level, as the notes' level 20 (kept: GRIM_PILLARS_DAMAGE_1_0); the
+# Eruption ("Pillars", GrimPillarsPlayer: BaseEffectiveness 1 -> 0.8, DamageIncrementalEffectiveness 0.0089 -> 0.0082)
+# falls with level: x0.800 at 1, 0.772 at 13, 0.748 at 20 (the notes'), 0.655 at 40. Level 20's ratio at every level
+# was an UNDERCOUNT below 20 (up to 7%) and an OVERCOUNT above (up to 14% at 40). Unread level: 20.
+GRIM_PILLARS_PILLARS_LEVELS_1_0 = (
+    (1, 0.8000), (2, 0.7986), (3, 0.7968), (4, 0.7948), (5, 0.7928), (6, 0.7906), (7, 0.7883), (8, 0.7858), (9, 0.7833),
+    (10, 0.7806), (11, 0.7779), (12, 0.7750), (13, 0.7720), (14, 0.7689), (15, 0.7657), (16, 0.7624), (17, 0.7589),
+    (18, 0.7554), (19, 0.7518), (20, 0.7481), (21, 0.7442), (22, 0.7403), (23, 0.7363), (24, 0.7322), (25, 0.7280),
+    (26, 0.7237), (27, 0.7193), (28, 0.7149), (29, 0.7103), (30, 0.7057), (31, 0.7010), (32, 0.6962), (33, 0.6913),
+    (34, 0.6864), (35, 0.6814), (36, 0.6763), (37, 0.6712), (38, 0.6660), (39, 0.6607), (40, 0.6554))
 
 
 def grim_pillars_data_05(made: float) -> bool:
@@ -54516,18 +54542,21 @@ def grim_pillars_made(made: float) -> float:
     return made or GRIM_PILLARS_MADE
 
 
-def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int | None = None
-                          ) -> tuple[list[dict], list[dict]]:
-    """1.0's base damage (the `scored` set's ratio) and cast time on a Grim Pillars copy whose data is 0.5's (comment
-    above); `group` its socket group (each copy its own set's ratio)."""
+def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int | None = None,
+                          gem_level: float | None = None) -> tuple[list[dict], list[dict]]:
+    """1.0's base damage (the `scored` set's ratio at `gem_level`, None: 20) and cast time on a Grim Pillars copy whose
+    data is 0.5's (comment above); `group` its socket group (each copy its own set's ratio)."""
     if name != GRIM_PILLARS or not grim_pillars_data_05(made) or scored not in GRIM_PILLARS_DAMAGE_1_0:
         return [], []
     damage = GRIM_PILLARS_DAMAGE_1_0[scored]
+    if scored == "Pillars":  # (RECHECK3C: the export's ratio by level)
+        damage = gem_damage_level_ratio(GRIM_PILLARS_PILLARS_LEVELS_1_0, gem_level)
     mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10")], group, {name})
     return mods, [{
         "label": f"{name}: 1.0's lower damage*", "value": f"x{damage:.3f} damage",
-        "confidence": "MEDIUM",  # (level 20's ratio at every level; flat added damage cut too: AUDIT65 A65-52's NITs)
-        "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level 20 (Eruption 74-111, was "
+        "confidence": "MEDIUM",  # (flat added damage cut too: AUDIT65 A65-52's NITs)
+        "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level {number(gem_level) or 20:g}"
+                  " (the 1.0 export's ratio at that level, data/snapshot-27312575; at level 20 Eruption 74-111, was "
                   "99-149; Explosion 128-191, was 159-239), 5 spears a cast (was 8); PoB's gem data is still 0.5's, so "
                   "the notes' numbers apply. Its 1 s cast (was 0.7 s) is the one 1.0 cast-time table's "
                   "(models.CAST_TIME_10, MECHBC1), not cut here")}]
