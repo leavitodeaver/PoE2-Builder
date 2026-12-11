@@ -123,19 +123,34 @@ def test_twisted_pact_reads_its_more_per_10_upfront_life_cost(monkeypatch):
     assert "Life cost 20% of 5,000" in notes[0]["basis"]
 
 
-def test_anaemia_adds_nothing_under_1_0_and_says_so(monkeypatch):
-    """R101-3: Anaemia has no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool: 0, with a labelled note."""
+def test_anaemia_raises_corrupted_bloods_extra_life_loss_under_1_0(monkeypatch):
+    """RECHECK4 (the 1.0 files): 'Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by N%'
+    (GenesisTreeAmuletAnaemiaOnHit, 2-3; KeywordPopups Anaemia, 60 s): each point removed from the pool takes 1 + N%
+    extra Life; the 0.5 '+N debuffs' line counts nothing under 1.0."""
     from builder.search import bosses, conditions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
+    line = "Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by 3%"
+    assert models.anaemia_10([line], {"Speed": 1.0})[0] == 3.0
+    assert models.anaemia_10([line], {"Speed": 0.0})[0] == 0.0  # (no hits: never inflicted)
+    assert models.anaemia_10(["Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies"], {"Speed": 1})[0] == 0
+    # the pool arithmetic: inflict >= dps, no shield: the Life phase runs at (1 + k) x dps
+    assert models.corrupted_blood_extra(200.0, 100.0, 1000.0, 0.0, 1.03)[0] == pytest.approx(1000 / (1000 / 203) - 100)
+    assert models.corrupted_blood_extra(200.0, 100.0, 1000.0, 0.0)[0] == pytest.approx(100.0)  # (doubled, as before)
     spark = models.Skill("Spark", 1, spell=True)
     cry, cc = models.Skill("Infernal Cry", 2), models.Skill("Corrupted Cry", 2, triggered=True)
     stats = {"Speed": 1.4, "FullDPS": conditions.boss_pool(bosses.of({}).name) / 100, models.CRY_LEVELS: {2: 20}}
     groups = {2: {"speed": 0.25, "_press": None, "name": "Infernal Cry"}}
     _, plain = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups)
-    _, with_a = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups, anaemia=(2.0, "Anaemia (+3)"))
-    assert plain[0]["value"] == with_a[0]["value"] and "Anaemia: 0 under 1.0" in with_a[0]["basis"]
+    _, old = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups, anaemia=(2.0, "Anaemia (+3)"))
+    assert plain[0]["value"] == old[0]["value"]  # (a 0.5 reading's tuple: no boost under 1.0)
+    _, with_a = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups,
+                                            anaemia=models.anaemia_10([line], stats))
+    gain = lambda n: float(n[0]["value"].strip("+ DPS").replace(",", ""))
+    assert gain(with_a) > gain(plain) and "Anaemia:" in with_a[0]["basis"]
     assert plain[0]["cb_inflict"] == pytest.approx(0.25 * 1458.0 * 10.0)  # (RECHECK4: the 1.0 data)
+    part = {"rate": 0.2, "where": "Infernal Cry", "level": 20.0}
+    assert (models.twisted_pact_10([part], stats, anaemia=3.0)[0] > models.twisted_pact_10([part], stats)[0])
 
 
 def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):

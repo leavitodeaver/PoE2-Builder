@@ -7699,7 +7699,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     crit_mods, crit_notes = inexorable_model(skills, stats or {}, main, forbidden)
     mods, notes = mods + crit_mods, notes + crit_notes
     cry_mods, cry_notes = corrupting_cry_model(skills, stats or {}, main, groups or {}, forbidden,
-                                               anaemia_cap(texts or [], stats or {}))  # (MECH83: Anaemia's cap)
+                                               anaemia_10(texts or [], stats or {}) if rules10.on()  # (RECHECK4)
+                                               else anaemia_cap(texts or [], stats or {}))  # (MECH83: Anaemia's cap)
     mods, notes = mods + cry_mods, notes + cry_notes
     burgeon_mods, burgeon_notes = burgeon_model(skills, main, forbidden, stats, groups, texts)  # (GEM55)
     mods, notes = mods + burgeon_mods, notes + burgeon_notes
@@ -9531,27 +9532,55 @@ def cry_blood_10(level: float, table: tuple = CRY_BLOOD_LEVELS_10) -> float:
     return float(table[min(max(int(round(number(level) or 20)), 1), len(table)) - 1])
 
 
-def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
+# (RECHECK4, 11 Dec, the 1.0 files; was 0 under 1.0) Anaemia under 1.0: KeywordPopups Anaemia "a Debuff that increases
+# the amount of additional Life Loss caused by Corrupted Blood on the target ... lasts for 60 seconds";
+# apply_anaemia_magnitude_on_hit "Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by {0}%"
+# (Mods GenesisTreeAmuletAnaemiaOnHit / ...Crafted, 2-3; checked: their only carriers on snapshot-27312575, uses.py over
+# Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats). Read: each point of Life a hit removes from the
+# pool causes 1 + N% extra Life loss instead of 1, the pool still drained point for point (MEDIUM: the keyword says the
+# loss rises, not the removal). Up the whole fight once the build hits (60 s, re-applied on every hit: MEDIUM, the first
+# hit's moment ignored); on the boss, so every pool source gains (Corrupting Cry, Twisted Pact, Bloodbarrier).
+ANAEMIA_10 = re.compile(r"^Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by (\d+(?:\.\d+)?)%$",
+                        re.I)
+
+
+def anaemia_10(texts: list[str], stats: dict) -> tuple[float, str]:
+    """(RECHECK4) (Anaemia's % more additional Life loss from Corrupted Blood under 1.0, how); (0, "") without it."""
+    pct = max((float(m.group(1)) for t in texts or [] if (m := ANAEMIA_10.match((t or "").strip()))), default=0.0)
+    if pct <= 0 or not rules10.on():
+        return 0.0, ""
+    if number(stats.get("Speed")) <= 0:
+        return 0.0, f"Anaemia ({pct:g}%): the build doesn't hit, so it is never inflicted"
+    return pct, (f"Anaemia: Corrupted Blood's additional Life loss {pct:g}% higher (on Hit, 60 s: up the whole fight, "
+                 "MEDIUM)")
+
+
+def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float,
+                          boost: float = 1.0) -> tuple[float, str]:
     """(R10 MECH146) (added DPS over the boss's whole pool, how) from `inflict` Corrupted Blood a second on a boss of
-    `life` Life and `shield` Energy Shield hit at `dps` (the note above)."""
+    `life` Life and `shield` Energy Shield hit at `dps` (the note above); `boost`: the extra Life lost per point of
+    Corrupted Blood removed (1; 1 + Anaemia's % under 1.0, ANAEMIA_10's note)."""
     if inflict <= 0 or dps <= 0 or life <= 0:
         return 0.0, "no Corrupted Blood inflicted or no damage: 0"
+    k = max(boost, 0.0)
     cap = life / 2
     t_shield = shield / dps
     bank = min(inflict * t_shield, cap)
     if inflict >= dps:  # (the pool never runs dry: every point of Life lost is doubled)
-        t_life = life / (2 * dps)
+        t_life = life / ((1 + k) * dps)
     else:
         t_full = bank / (dps - inflict)  # (the banked pool drains at what the damage removes minus what is inflicted)
-        if 2 * dps * t_full >= life:
-            t_life = life / (2 * dps)
+        if (1 + k) * dps * t_full >= life:
+            t_life = life / ((1 + k) * dps)
         else:
-            t_life = t_full + (life - 2 * dps * t_full) / (dps + inflict)
+            t_life = t_full + (life - (1 + k) * dps * t_full) / (dps + k * inflict)
     fight = t_shield + t_life
     extra = (life + shield) / fight - dps
     return extra, (f"{inflict:,.0f} Corrupted Blood a second against {dps:,.0f} DPS on {life:,.0f} Life"
                    + (f" + {shield:,.0f} Energy Shield (it banks {bank:,.0f} while the shield goes, at most half the "
-                      f"Life)" if shield > 0 else "") + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
+                      f"Life)" if shield > 0 else "") + (f", each point removed {k:.3g}x extra Life (Anaemia)"
+                                                         if abs(k - 1) > 1e-9 else "")
+                   + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
 
 
 def corrupted_blood_held(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
@@ -9626,8 +9655,10 @@ def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
     dps = number(stats.get("FullDPS"))
-    both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part))
-    alone = corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part))[0] if other_inflict > 0 else 0.0
+    k = 1 + anaemia_10(texts, stats)[0] / 100  # (RECHECK4: Anaemia's 1.0 boost on the one pool)
+    both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
+    alone = (corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
+             if other_inflict > 0 else 0.0)
     added = max(both - alone, 0.0)
     return added, [{
         "label": "Bloodbarrier: Corrupted Blood on Block (1.0)*", "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM",
@@ -9664,15 +9695,14 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
     zero = [raw_mod(CRY_MULTIPLIER, "OVERRIDE", 0), raw_mod("Damage", "MORE", -100, CORRUPTED_CRY)]
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
-    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share))
+    k = 1 + (anaemia[0] / 100 if rules10.on() and anaemia[1].startswith("Anaemia:") else 0.0)  # (RECHECK4: anaemia_10)
+    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share), k)
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
             "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
             "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values from the 1.0 data, "
                       "RECHECK4; no damage of its own)"
-                      + (f". Anaemia: 0 under 1.0 (R101-3: no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool; "
-                         f"RE-CHECK at 1.0; row: if it raises the half-Life cap; 0.5 reading: {anaemia[1]})"
-                         if anaemia[1] else ""))}
+                      + (f". {anaemia[1]}" if anaemia[1] else ""))}
     return zero + ([added_input("CorruptedBlood", extra)] if extra > 0 else []), [note]
 
 
@@ -19495,7 +19525,7 @@ def twisted_pact_life_more_10(rate: float, life: float, level: float) -> tuple[f
 
 
 def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
-                    forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), anaemia: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Twisted Pact under 1.0 (see above): `parts` as twisted_pact_model's (+ "level", its
     warcry's gem level); `cry_inflict` the Corrupted Blood a second Corrupting Cry already inflicts (its note's
     cb_inflict)."""
@@ -19517,8 +19547,9 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
     dps = number(stats.get("FullDPS"))
-    both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share))
-    alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share))[0] if cry_inflict > 0 else 0.0
+    k = 1 + max(anaemia, 0.0) / 100  # (RECHECK4: Anaemia's 1.0 boost, anaemia_10)
+    both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share), k)
+    alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share), k)[0] if cry_inflict > 0 else 0.0
     added = max(both - alone, 0.0)
     return added, zero, [{
         "label": "Paquate's Pact: Twisted Pact's Corrupted Blood (1.0)*", "value": f"+{added:,.0f} DPS",

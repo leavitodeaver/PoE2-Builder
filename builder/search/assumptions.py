@@ -6298,7 +6298,8 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         notes += decay_notes
     if pacts and rules10.on():  # (R10 MECH147, 1.0.0 line 544: Corrupted Blood a pool, no DoT; models.twisted_pact_10)
         tp_cry = next((models.number(n.get("cb_inflict")) for n in stat_notes if n.get("entry") == models.CRY_ENTRY), 0.0)
-        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden)
+        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden,
+                                                            models.anaemia_10(texts, stats)[0])  # (RECHECK4)
         mods += tp_mods + ([models.added_input("TwistedPact", added)] if abs(added) > 1e-9 else [])
         notes += pact_notes
     elif pacts:
