@@ -388,6 +388,10 @@ def derive() -> None:
         b = blocks[key]
         keys = key.split(" + ")
         clusters = cluster(b["mods"], keys, sm)
+        for cl in clusters:  # forms read only from mods PoB's ModItem.lua lacks (today's game data, PoB's parser)
+            if cl["mods"] and all(not join_doc["mods"][m]["in_pob"] for m in cl["mods"]):
+                cl["note"] = "game-only mods (not in PoB's ModItem.lua): read from the game's own text" + (
+                    "; " + cl["note"] if cl.get("note") else "")
         stats_out["blocks"] += 1
         if len([c for c in clusters if "variant" not in c]) > 1:
             stats_out["conflicts"].append(key)

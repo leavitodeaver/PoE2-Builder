@@ -174,7 +174,7 @@ def test_wrong_templates_are_listed():
     """Every affix template the audit didn't mark RIGHT is in statmap_affix_wrong.tsv with its fix, routing or ledger
     entry (the table mirrors PoB there; the ledger corrects it)."""
     path = ROOT / "builder" / "engine2" / "tables" / "statmap_affix_wrong.tsv"
-    lines = path.read_text(encoding="utf-8").split("\n")
+    lines = path.read_text(encoding="utf-8").splitlines()
     head = lines[0].split("\t")
     rows = [dict(zip(head, line.split("\t"))) for line in lines[1:] if line]
     listed = {r["template"] for r in rows}

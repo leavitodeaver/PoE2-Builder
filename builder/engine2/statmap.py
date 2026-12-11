@@ -248,7 +248,7 @@ def name_bits(value: int, bits: dict[int, str]) -> str:
 
 def read_table(path: Path = TABLE) -> list[dict]:
     """Plain TSV: the first line names the columns; no quoting; a cell never holds a tab or a line break."""
-    lines = path.read_text(encoding="utf-8").split("\n")
+    lines = path.read_text(encoding="utf-8").splitlines()  # (LF or CRLF: git may check the file out either way)
     head = lines[0].split("\t")
     return [dict(zip(head, line.split("\t"))) for line in lines[1:] if line]
 
