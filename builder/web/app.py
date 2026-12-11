@@ -15,7 +15,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
@@ -120,22 +121,66 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.middleware("http")
 async def always_revalidate_page(request, call_next):
-    # Browsers otherwise keep showing an old page after an update; revalidating is free locally
+    # Browsers otherwise keep showing an old page after an update; revalidating is free locally. (UI9; the manager
+    # 23:00: a restarted server's new page wasn't shown) every HTML response, whatever its path, and every static file
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if (request.url.path.startswith("/static/") or request.url.path == "/"
+            or response.headers.get("content-type", "").startswith("text/html")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
 
+# (UI9; the manager 23:00, a launch-critical bug: after a server update the browser kept the old page and scripts)
+# A page shell is sent with each /static/ script and stylesheet URL versioned by that file's content
+# (/static/tree.js?v=<hash>): a new build's page always names new URLs, so no cached copy of an old file can be used;
+# the shell itself carries an ETag (its own hash) and Last-Modified, and is revalidated on every load (no-cache).
+_STATIC_REF = re.compile(r'((?:src|href)="/static/)([^"?#]+)"')
+_versions: dict[str, tuple[float, int, str]] = {}
+
+
+def static_version(name: str) -> str:
+    """A short hash of a static file's content (re-read when its size or time changes)."""
+    import hashlib
+
+    path = STATIC / name
+    try:
+        stat = path.stat()
+    except OSError:
+        return "0"
+    known = _versions.get(name)
+    if known and known[:2] == (stat.st_mtime, stat.st_size):
+        return known[2]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    _versions[name] = (stat.st_mtime, stat.st_size, digest)
+    return digest
+
+
+def page_shell(request: Request, name: str) -> Response:
+    """A page's HTML with versioned static URLs, an ETag and Last-Modified; 304 when the browser's copy is current."""
+    import hashlib
+    from email.utils import formatdate
+
+    path = STATIC / name
+    raw = path.read_text(encoding="utf-8")
+    html = _STATIC_REF.sub(lambda m: f'{m.group(1)}{m.group(2)}?v={static_version(m.group(2))}"', raw)
+    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:16] + '"'
+    files = [path] + [STATIC / ref for _, ref in _STATIC_REF.findall(raw) if (STATIC / ref).exists()]
+    newest = max(f.stat().st_mtime for f in files)  # the page changes when any file it names does
+    headers = {"Cache-Control": "no-cache", "ETag": etag, "Last-Modified": formatdate(newest, usegmt=True)}
+    if etag in [tag.strip() for tag in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return HTMLResponse(html, headers=headers)
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index(request: Request) -> Response:
+    return page_shell(request, "index.html")
 
 
 @app.get("/mechanics")
-def mechanics_page() -> FileResponse:
+def mechanics_page(request: Request) -> Response:
     """The mechanics catalog (builder/ledger/mechanics.py): every mechanic PoB doesn't simulate, with its plan."""
-    return FileResponse(STATIC / "mechanics.html")
+    return page_shell(request, "mechanics.html")
 
 
 @app.get("/api/mechanics")

@@ -256,3 +256,36 @@ def test_search_text_gives_gems_uniques_and_augments_their_lines():
     assert "Fire Resistance" in got["augments"]["Desert Rune"]
     # a gem's stat lines come through the game's own descriptions: Controlled Destruction's 'cannot deal Critical Hits'
     assert "Supported Skills cannot deal Critical Hits" in got["supports"]["Controlled Destruction"]
+
+
+def test_a_new_build_is_never_served_from_an_old_cache(tmp_path, monkeypatch):
+    # (UI9; the manager 23:00, launch-critical: after a server update the browser kept the old page and scripts) every
+    # page shell names its scripts and stylesheets by content (?v=<hash>), carries an ETag and Last-Modified and is
+    # revalidated each load (no-cache); a changed file changes its URL and the page's ETag; a current copy gets a 304
+    from starlette.requests import Request
+
+    from builder.web import app as web
+
+    def get(name, etag=None):
+        headers = [(b"if-none-match", etag.encode())] if etag else []
+        return web.page_shell(Request({"type": "http", "method": "GET", "path": "/", "headers": headers, "query_string": b""}), name)
+
+    for name in ("index.html", "mechanics.html"):
+        page = get(name)
+        body = page.body.decode("utf-8")
+        assert page.headers["cache-control"] == "no-cache" and page.headers["etag"] and page.headers["last-modified"]
+        refs = re.findall(r'(?:src|href)="(/static/[^"]+)"', body)
+        assert refs and all(re.search(r"\?v=[0-9a-f]{12}$", ref) for ref in refs), refs
+        assert get(name, page.headers["etag"]).status_code == 304
+    # a file that changes changes its URL and the page's ETag
+    (tmp_path / "a.js").write_text("one", encoding="utf-8")
+    (tmp_path / "p.html").write_text('<script src="/static/a.js"></script>', encoding="utf-8")
+    monkeypatch.setattr(web, "STATIC", tmp_path)
+    first = get("p.html")
+    (tmp_path / "a.js").write_text("two!", encoding="utf-8")
+    second = get("p.html")
+    assert first.body != second.body and first.headers["etag"] != second.headers["etag"]
+    assert get("p.html", first.headers["etag"]).status_code == 200  # the old copy isn't current any more
+    # every HTML response and static file is revalidated, whatever its path (the middleware)
+    source = (STATIC.parent / "app.py").read_text(encoding="utf-8")
+    assert 'startswith("text/html")' in source and 'return page_shell(request, "index.html")' in source
