@@ -380,16 +380,20 @@ def test_garukhans_resolve_05_no_combo(rules05):
 
 def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
     """1.0.0 line 749; the INSTALLED 1.0's LeechBearerPlayer rows (RECHECK2, 27312575): 100% of Life leeched stored (not
-    poe2db's 300%) up to 16190 (level 19), no cooldown; pressed full: the cap a second for 8 s; a cycle the fill time, at
+    poe2db's 300%) up to 20343 (level 20 at the default character level 95, A80-8), no cooldown; pressed full: the cap a second for 8 s; a cycle the fill time, at
     least 8 s: min(8 L, cap)."""
     dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 200 a second: 81 s)
     assert dps == pytest.approx(8 * 200.0) and notes[0]["confidence"].startswith("MEDIUM")
     assert "no cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
-    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10
-    assert cap == 16190.0 and r10_mechc2.BLOOD_RESERVOIR_STORE_10 == 1.0 and r10_mechc2.BLOOD_RESERVOIR_COOLDOWN_10 == 0
+    cap = r10_mechc2.blood_reservoir_cap_10(None)
+    assert cap == 20343.0 and r10_mechc2.BLOOD_RESERVOIR_STORE_10 == 1.0 and r10_mechc2.BLOOD_RESERVOIR_COOLDOWN_10 == 0
     dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0)  # (a fast fill: the 8 s expulsion binds)
-    assert dps == pytest.approx(cap) and "10 s cooldown: 12,952" in notes[0]["basis"]
-    assert "level 20 (cap 20,343): 20,343" in notes[0]["basis"] and "level 18 (cap 12,851)" in notes[0]["basis"]
+    assert dps == pytest.approx(cap) and "10 s cooldown: 16,274" in notes[0]["basis"]
+    assert "cap 20,343 at level 20" in notes[0]["basis"] and "level 19 (cap 16,190): 16,190" in notes[0]["basis"]
+    # (A80-8) the granted level by PoB 1.0's levelRequirement (78 / 84 / 90 for 18 / 19 / 20), not the ActorLevel column
+    assert [r10_mechc2.blood_reservoir_level_10(c) for c in (95, 90, 89, 84, 83, 1)] == [20, 20, 19, 19, 18, 1]
+    low, _ = r10_mechc2.blood_reservoir_model(True, 5000.0, character_level=84)
+    assert low == pytest.approx(16190.0)
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
     # (R10 NEWD4; the 1.0 rows) Life Remnants' Life stored at 200% at every level: 200 leeched + 100 from Remnants fills

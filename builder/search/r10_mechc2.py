@@ -562,13 +562,30 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # 200 at EVERY level (poe2db's 300% was an OVERCOUNT x3 of the Leech part; the 6.0 Remnant row had no source: dropped);
 # leech_bearer_maximum_stored_physical_damage by level (GrantedEffectStatSetsPerLevel): L18 12851, L19 16190, L20 20343
 # (poe2db's 15257 is no level's value). GrantedEffectsPerLevel rows of LeechBearerPlayer / LeechBearerActivePlayer:
-# Cooldown 0, StoredUses 0 at every level: NO cooldown (MECHCB1's 10 s guess is a row). The granted skill's level: its
-# ActorLevel column puts L19 at character level 90.5 and L20 at 97.7 (if it follows the character's level as Life
-# Remnants' does: UNVERIFIED): the headline L19 (a level-90s character), rows L18 / L20.
+# Cooldown 0, StoredUses 0 at every level: NO cooldown (MECHCB1's 10 s guess is a row). The granted skill's level
+# (AUDIT80 A80-8, replacing RECHECK2's first reading of the ActorLevel column, which is the damage-effectiveness curve):
+# PoB levels a tree-granted skill at the highest level whose levelRequirement the character meets (CalcSetup.lua
+# getGrantedSkillLevel), and the 1.0 PoB data (data/pob-data-1_0/game-27312575/Data/Skills/other.lua, LeechBearerPlayer)
+# give levelRequirement 64 / 66 / 72 / 78 / 84 / 90 for levels 15-20: the request's default character level 95 is level
+# 20, cap 20343. Capped at 20 (21-40 also read 90: the natural gem range ends at 20, as A80-8 reads it). The game's own
+# rule for tree-granted skill levels stays UNVERIFIED (PoB's rule); rows: one level lower and the level-19 cap.
 BLOOD_RESERVOIR_STORE_10 = 1.0  # (100% of Life recovered from Leech; LeechBearerPlayer constant stat, 27312575)
 BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life restored by Life Remnants; the same set's constant stat, every level)
-BLOOD_RESERVOIR_CAP_10 = 16190.0  # (leech_bearer_maximum_stored_physical_damage at level 19; 27312575)
-BLOOD_RESERVOIR_CAP_ROWS_10 = ((18, 12851.0), (20, 20343.0))
+BLOOD_RESERVOIR_CAPS_10 = (58, 103, 174, 263, 384, 535, 736, 999, 1331, 1760, 2302, 2986, 3854, 4938, 6304, 8026, 10179,
+                           12851, 16190, 20343)  # (leech_bearer_maximum_stored_physical_damage, levels 1-20; 27312575)
+BLOOD_RESERVOIR_LEVEL_REQ_10 = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90)  # (PoB 1.0)
+BLOOD_RESERVOIR_DEFAULT_CHARACTER_LEVEL = 95  # (the request's default, builder/request/schema.py)
+
+
+def blood_reservoir_level_10(character_level: float | None) -> int:
+    """(A80-8) The granted Blood Reservoir's level: the highest of 1-20 whose PoB 1.0 levelRequirement the character
+    meets (None / 0: the request's default 95)."""
+    at = character_level or BLOOD_RESERVOIR_DEFAULT_CHARACTER_LEVEL
+    return max(i + 1 for i, req in enumerate(BLOOD_RESERVOIR_LEVEL_REQ_10) if req <= at)
+
+
+def blood_reservoir_cap_10(character_level: float | None) -> float:
+    return float(BLOOD_RESERVOIR_CAPS_10[blood_reservoir_level_10(character_level) - 1])
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
 BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
@@ -584,7 +601,7 @@ BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions
 
 
 def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
-                          remnant_how: str = "") -> tuple[float, list[dict]]:
+                          remnant_how: str = "", character_level: float | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` the Life recovered from Leech a second;
     `remnant_life` the Life a second the build gains from Life Remnants (this pass's recovery income); `leech_how` /
     `remnant_how` where each comes from (blood_reservoir_10)."""
@@ -596,7 +613,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
                       "basis": ("the build leeches no Life (PoB's LifeLeechRate 0) and collects no Life Remnants: nothing "
                                 "is stored, no damage")}]
-    cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
+    level = blood_reservoir_level_10(character_level)
+    cap, store = blood_reservoir_cap_10(character_level), BLOOD_RESERVOIR_STORE_10
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
 
     def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10, cap: float = cap) -> float:
@@ -604,8 +622,9 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
     fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
-    rows += "".join(f"; level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
-                    for lv, c in BLOOD_RESERVOIR_CAP_ROWS_10)
+    if level > 1:  # (a row: one level lower, e.g. a lower character)
+        lower = float(BLOOD_RESERVOIR_CAPS_10[level - 2])
+        rows += f"; level {level - 1} (cap {lower:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=lower):,.0f}"
     rows += (f"; without the Remnants: "
              f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
@@ -620,7 +639,9 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
                   f"{dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
                   "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
                   "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
-                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at level 19 (a level-90s character)"),
+                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at level {level} (the granted skill's level from "
+                  f"the character's {character_level or BLOOD_RESERVOIR_DEFAULT_CHARACTER_LEVEL:g} through PoB 1.0's "
+                  "levelRequirement rows, A80-8; the game's own rule UNVERIFIED)"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
@@ -650,7 +671,10 @@ def blood_reservoir_10(build) -> tuple[float, list[dict]]:
     remnant = _number(sources.get("LifeRemnantRecovery"))
     remnant_how = ("this pass's recovery income: Sanguimancy's Life Remnants, every Blood Mage's, at the build's hits, "
                    "with any Remnant pickup lines (a small OVER where they're on other Remnants, LOW)")
-    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how)
+    level = (_number(build.call("summary").get("level")) or _number(getattr(getattr(build, "ctx", None), "level", 0))
+             or None)  # (A80-8: the build's character level; none read: the request's default 95)
+    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how,
+                                 character_level=level)
 
 
 # --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------
