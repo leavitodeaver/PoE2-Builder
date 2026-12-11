@@ -14225,6 +14225,22 @@ INFUSION_CONSUMERS = {
     "Comet": ("Fire",), "Frost Darts": ("Cold",), "Spark": ("Cold",), "Skyfall": (), "Fireball": ("Fire",),
     "Ember Fusillade": ("Lightning",),
 }
+# (R10 MODEL14; RECHECK4's test on the REAL 1.0 data) the 1.0 consumers (game 27312575 GrantedEffectStatSets with
+# active_skill_consumes_(a_)<element>_infusion, as the test reads them): + Shard of Winter (Cold), Candlemaker's Incinerate
+# (Fire), Arohongui's Bloodmoon (Cold) (an UNDERCOUNT before: their uses took none of the build's Infusions); - Spark
+# (Empowered Sparks: 1.0.0 notes line 1236, "renamed to Charged Sparks ... It can no longer consume" Infusions; its stat
+# set has no consume stat in 27312575). "[DNT] Lightning Tendrils" (unreleased, DNT) is left out. 0.5 unchanged above.
+INFUSION_CONSUMERS_10 = {**{k: v for k, v in INFUSION_CONSUMERS.items() if k != "Spark"},
+                         "Shard of Winter": ("Cold",), "Candlemaker's Incinerate": ("Fire",),
+                         "Arohongui's Bloodmoon": ("Cold",)}
+INFUSION_CONSUMERS_05 = INFUSION_CONSUMERS
+
+
+def infusion_consumers() -> dict[str, tuple[str, ...]]:
+    """The Infusion consumers under the rules in force (rules10.on(): INFUSION_CONSUMERS_10, else the 0.5 list)."""
+    from builder import rules10
+
+    return INFUSION_CONSUMERS_10 if rules10.on() else INFUSION_CONSUMERS_05
 EMBER_FUSILLADE, EMBER_MAX_STAT, EMBER_SECONDS = ("Ember Fusillade", "blazing_cluster_maximum_number_of_projectiles_allowed",
                                                  1.3)  # (MECHC29, K2-11: Conditions._fusillades)
 INFUSION_CONSUMED = re.compile(r"consumed an elemental infusion recently", re.I)
@@ -16760,7 +16776,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if "Lightning" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill  # (MECHC45: at its share)
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -16831,7 +16847,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if element in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -16860,7 +16876,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)  # (MECHC49: INHIBITOR)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if n in INFUSION_CONSUMERS
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if n in infusion_consumers()
                      and n not in blocked}
         if not consumers:
             return 0.0, "no skill of the build consumes Infusions: 0"
@@ -16906,7 +16922,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if INFUSION_CONSUMERS.get(n)
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if infusion_consumers().get(n)
                      and n not in blocked}
         if not consumers:
             return 0.0, ""
@@ -16979,7 +16995,7 @@ class Conditions:
             out[BURNING_INSCRIPTION] = self._inscriptions(groups, stats)
         if not names & set(INFUSED_MAKERS):
             return out
-        fire = {n for n in names if "Fire" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         rows: dict = {}
         others = self._group_uses(groups, fire - {self.main_skill}, rows)
         for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)

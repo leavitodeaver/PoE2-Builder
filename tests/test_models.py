@@ -2336,9 +2336,14 @@ def test_infusion_consumers_match_the_game_files():
         name = actives[effect["ActiveSkill"]]["DisplayedName"] if effect and isinstance(effect.get("ActiveSkill"), int) else None
         name = {"Empowered Sparks": "Spark"}.get(name, name)
         named.setdefault(name, set()).update(e for e in els if e != "Verisium")
-    assert set(named) == set(conditions.INFUSION_CONSUMERS)
+    # (R10 MODEL14) the list for the export's own game version: 1.0 (build 27312575 on) INFUSION_CONSUMERS_10, else 0.5's;
+    # unreleased "[DNT]" skills never reach a build, so they're left out of both
+    build_no = int(re.sub(r"\D", "", roots[-1].parent.name) or 0)
+    expected = conditions.INFUSION_CONSUMERS_10 if build_no >= 27312575 else conditions.INFUSION_CONSUMERS_05
+    named = {n: e for n, e in named.items() if not (n or "").startswith("[DNT]")}
+    assert set(named) == set(expected)
     for name, els in named.items():
-        assert els == set(conditions.INFUSION_CONSUMERS[name]), name
+        assert els == set(expected[name]), name
 
 
 def test_divinity_from_the_builds_divine_charge_gain():

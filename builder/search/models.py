@@ -2994,6 +2994,26 @@ DEPRECATED = {name: "removed from the game (the 0.5 game files and poe2db agree;
 NOT_MODELED_YET = {
     "Feral Invocation": "a clone uses its socketed Attacks (Energy cost per 10 ms of base attack time; 1 Energy per 20 Mana "
                         "spent): the Energy model prices triggered Spells only so far",
+    # (R10 MODEL14; RECHECK4 on the REAL 1.0 data: live in 1.0, dead in 0.5's files) 1.0 game 27312575: ActiveSkills
+    # summon_demon_magus (Minion, CreatesMinion, Meta, Persistent, Companion, CreatesDemonMinion); DemonMagusPlayer
+    # number_of_meta_demon_caster_allowed 1, damage_+%_final_per_skill_socketed_into_minion_gem 15,
+    # active_skill_minion_mana_cost_+%_final -50; SupportDemonMagusPlayer (Spells, used_by_demon_magus); granted by the
+    # Infernalist notable Vassal of K'Tash (AscendancyWitch1Notable7). A demon companion casting the socketed Spells: PoB
+    # 0.5 has no such minion and its 1.0 export has no Minions.lua entry wired for it (GEMMAP1: minions and commands need
+    # Minions.lua), so nothing can price its casts yet. An UNDERCOUNT for builds that take the notable: said, not dropped.
+    "Demon Magus": "Infernalist (Vassal of K'Tash) demon companion that casts the socketed Spells, 15% more damage per "
+                   "socketed skill, half their Mana cost: a minion's casts, which need a PoB minion definition (none yet)",
+    # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
+    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills, which no model prices yet
+    # (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
+    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
+                     "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
+                     "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
+    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving Companion using socketed "
+                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana: a "
+                           "companion's uses, which need a PoB minion definition (none yet)",
+    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
+                     "round doesn't group traps under a Meta gem yet",
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
@@ -3286,11 +3306,15 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
 # share of time a Mirage is up.
 MIRAGE_METAS = {
     "Mirage Archer": "dodge rolling creates a Mirage that uses the socketed ranged Attack (the mirage round, gems.mirage_round)",
+    # (R10 MODEL14) 1.0's name for Mirage Archer (builder/data/renames_1_0.yaml: 1.0.0 line 1062, only its Reservation
+    # Efficiency changed), so the 1.0 export's gem goes through the same round
+    "Projected Mirage": "1.0's Mirage Archer: dodge rolling creates a Mirage that uses the socketed ranged Attack (the "
+                        "mirage round, gems.mirage_round)",
     "Mirage Deadeye": "Deadeye notable: firing a ranged Projectile Attack creates a Mirage that uses the socketed ranged Attack "
                       "(the ascendancy round tries the notable with a ranged Attack from the mirage round in it)",
 }
 MIRAGE_COOLDOWN = 10.0
-MIRAGE_BASE_MS = {"Mirage Archer": 5000.0, "Mirage Deadeye": 4000.0}
+MIRAGE_BASE_MS = {"Mirage Archer": 5000.0, "Projected Mirage": 5000.0, "Mirage Deadeye": 4000.0}
 MIRAGE_MS_PER_LEVEL = 50.0
 MIRAGE_MS_PER_QUALITY = 50.0
 MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1: each Mirage's share line on its own group)
