@@ -35104,6 +35104,18 @@ RAISED_PARRIED = re.compile(r"^raise shield inflicts parried(?: for (\d+(?:\.\d+
 # tree; 0.5: "... for 2 seconds on Hit"). Without a number the debuff lasts Parried's own base duration: ParryPlayer's
 # base_parry_duration_ms 2000 (game 26650308 GrantedEffectStatSets), best judgment, RE-CHECK at 1.0 (recheck/GAP2.md).
 RAISED_PARRIED_BASE_S = 2.0
+# (R10 MODEL10, AUDIT77's GAP2 nit) that base is Parried's own duration, so the build's "N% increased / reduced Parried
+# Debuff Duration" lines (PoB's ParryDebuffDuration INC, ModParser 517; GGG's 1.0 tree: 9 nodes of 8-30%) scale it:
+# base x (1 + their sum / 100). The 0.5 form's own "for N seconds" is left as written (unchanged before 1.0). Not read
+# here: the Master at Arms' "Parried Debuff lasts for an additional +1 second" (NEWD5's master_at_arms rows).
+PARRIED_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Parried Debuff Duration$", re.I)
+
+
+def raised_parried_base(texts: list[str]) -> tuple[float, float]:
+    """(the 1.0 Raise Shield Parried seconds, the summed Parried Debuff Duration increase %) (see the note above)."""
+    inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+              for t in texts if (m := PARRIED_DURATION_LINE.match((t or "").strip())))
+    return RAISED_PARRIED_BASE_S * max(0.0, 1 + inc / 100), inc
 
 
 def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float = 0.0,
@@ -35111,7 +35123,8 @@ def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float =
     """(share of the main skill's hits on a Parried boss, how) from "Raise Shield inflicts Parried ..." at the plan's taps."""
     from builder.ledger import translate
 
-    found = [(t, float(m.group(1)) if m.group(1) else RAISED_PARRIED_BASE_S) for t in texts
+    base, inc = raised_parried_base(texts)
+    found = [(t, float(m.group(1)) if m.group(1) else base) for t in texts
              if (m := RAISED_PARRIED.search(t.strip()))]
     if not found or plan.taps <= 0:
         return 0.0, ""
@@ -35123,7 +35136,9 @@ def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float =
     share = min(1.0, seconds * plan.taps)
     per = 1 / (1 - min(max(number(keep), 0.0), 0.99))  # (MECH89: hits a tap's Parried feeds, parried_keep)
     box = min(share, plan.taps * per / hps) if consumes and hps > 0 else share
-    return box, (f"each Raise Shield tap ({plan.taps:.2f} a second) leaves the boss Parried {seconds:g} s: "
+    return box, (f"each Raise Shield tap ({plan.taps:.2f} a second) leaves the boss Parried {seconds:g} s"
+                 + (f" ({RAISED_PARRIED_BASE_S:g} s, {inc:+g}% Parried Debuff Duration)" if inc and seconds == base else "")
+                 + ": "
                  f"{box:.0%} of the main skill's hits land on a Parried boss (50% more Attack damage taken)"
                  + ((" (the main skill consumes Parried: " + (f"{per:.2f} hits per tap gain)" if per > 1
                                                                   else "one hit per tap gains)")) if consumes else "")

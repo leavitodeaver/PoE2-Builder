@@ -45,6 +45,18 @@ def test_parried_without_a_duration_lasts_parrieds_own_two_seconds():
     assert old[0] == new[0] == pytest.approx(0.5)  # 2 s x 0.25 taps a second
 
 
+def test_the_1_0_parried_base_reads_the_trees_parried_debuff_duration_lines():
+    # (MODEL10, AUDIT77's GAP2 nit) 2 s x (1 + 30% + 15% - 5%) = 2.8 s; the 0.5 form's own "for 2 seconds" unchanged
+    plan, main = SimpleNamespace(taps=0.25), SimpleNamespace(attack=True)
+    lines = ["30% increased Parried Debuff Duration", "15% increased Parried Debuff Duration",
+             "5% reduced Parried Debuff Duration"]
+    assert models.raised_parried_base(lines) == (pytest.approx(2.8), pytest.approx(40.0))
+    new, how = models.raised_parried(plan, [PAIRS["bastion-of-light-parried"][1]] + lines, main)
+    assert new == pytest.approx(0.7) and "+40% Parried Debuff Duration" in how
+    old, _ = models.raised_parried(plan, [PAIRS["bastion-of-light-parried"][0]] + lines, main)
+    assert old == pytest.approx(0.5)
+
+
 
 def test_charge_blockers_know_the_1_0_names():
     from builder.search import conditions
