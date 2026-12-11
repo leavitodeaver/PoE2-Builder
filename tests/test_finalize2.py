@@ -148,7 +148,16 @@ def test_spread_by_skill_keeps_every_main_skill_first():
     assert [s.label for s in order] == ["Arc w1", "Spark w1", "Arc w2", "Spark w2", "Arc w3"]
 
 
+def test_fit_probes_is_off_by_default():
+    from builder.search import run as run_module
+
+    assert run_module.PROBE_FIT is False  # (POE2T20709: the manager's call; POE2_SEARCH_PROBE_FIT=1 turns it on)
+
+
 def test_fit_probes_cuts_names_and_replans(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "PROBE_FIT", True)
     run = make_run(120.0)
     skeletons = [_sk("Arc", w) for w in ("w1", "w2", "w3", "w4", "w5", "w6")]
     probe, finalize = run.plan(len(skeletons))
@@ -162,6 +171,7 @@ def test_fit_probes_cuts_names_and_replans(monkeypatch):
 def test_fit_probes_unchanged_when_it_fits_off_or_on_the_cpu_clock(monkeypatch):
     from builder.search import run as run_module
 
+    monkeypatch.setattr(run_module, "PROBE_FIT", True)
     skeletons = [_sk("Arc", w) for w in ("w1", "w2", "w3", "w4", "w5", "w6")]
     run = make_run(3600.0)
     probe, finalize = run.plan(6)

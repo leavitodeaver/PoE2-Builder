@@ -273,8 +273,10 @@ MAX_PROBE = 60.0
 # 130 s of task time (POE2T20708: walls 15.8-27.8 s, mean 21.7 s for 15 s probes, PROBE_OVERRUN 1.45), before any focus or
 # finalize. When the round can't fit PROBE_FIT_SHARE of the search's time, only the skeletons that fit are probed (taken
 # across main skills, the seed's first) and the rest are named (Run.fit_probes). Time budgets (LOW). Off under the gates'
-# CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before)
-PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
+# CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before). OFF BY DEFAULT ("1" = on): on POE2T20709 (bt3,
+# 120 s, 1 worker) it probed 1 of 6 skeletons, unranked (100 DPS against POE2T20708's 169), to save ~90 s of a run whose
+# finalize tail alone took ~1,400 s: the overrun is finalize's untimed steps, not the probes (the manager's call)
+PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "0") == "1"
 PROBE_FIT_SHARE = 0.5
 PROBE_OVERRUN = 1.45
 
