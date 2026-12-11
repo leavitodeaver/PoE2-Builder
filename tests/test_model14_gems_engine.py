@@ -60,3 +60,21 @@ def test_premeditation_and_potential_mods_move_the_main_skill(engine):
 def test_a_build_settles_with_the_hook_in_place(engine):
     build = _build(engine, "Boneshatter")  # (settle runs Assumptions.models, the 1.0 block with the new hook)
     assert build.call("stats", fields=["TotalDPS"])["TotalDPS"] > 0
+
+
+def test_the_stance_buffs_move_a_real_build(engine):
+    from builder.search import r10_models10 as r
+
+    build = _build(engine, "Boneshatter")
+    build.call("setAssumptions", mods=[], fields=[])
+    before = build.call("stats", fields=["Speed", "Armour", "Evasion"])
+    mods, notes = r.stance_mods(["Gain Champion of Sarn for 8 seconds when you enter a Sand Stance",
+                                 "Gain Champion of Theopolis for 8 seconds when you enter a Blood Stance"],
+                                1.0, 1.0, "test")  # (one entry a second each: both up all fight)
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=["Speed", "Armour", "Evasion"])
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL14 stance", before, after, notes[0]["value"], flush=True)
+    assert after["Speed"] > before["Speed"]
+    if before.get("Armour"):
+        assert after["Armour"] > before["Armour"]

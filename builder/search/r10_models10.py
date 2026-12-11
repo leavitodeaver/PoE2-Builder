@@ -1218,3 +1218,116 @@ def potential_mods(main_name: str | None, reached: float, asks: float, more: flo
                              "(SupportPotentialPlayer; PoB maps no stat for it)"),
                    "play": ("Potential spends a Power Charge each use: the build needs a Power Charge source other than "
                             "the supported skill. Without charges: x1.000.")}]
+
+
+# (R10 MODEL14; RECHECK row 35, MODEL10_SHAPES 7) Sand / Blood Stance buffs, from the REAL 1.0 data (snapshot-27312575):
+# - Tree (PassiveSkills): duelist34 Champion of Sarn "Gain Champion of Sarn for 8 seconds when you enter a Sand Stance"
+#   (gain_skilled_gladiator_for_x_ms_when_enterring_sand_stance 8000); duelist35 Champion of Theopolis "... Champion of
+#   Theopolis for 8 seconds when you enter a Blood Stance" (..._blood_stance 8000); duelist32 Master of the Arena "When you
+#   have both ... become a Master of the Arena for 20 seconds instead" (gain_gladiators_prowess_... 20000). (checked: the
+#   three stats' ids over PassiveSkills and Mods: these three nodes only, no Mods row; scratch/model13/scan_passives.py.)
+# - KeywordPopups: SandGladiator "your Skill Speed increased by 10% and your Evasion Rating by 30%"; BloodGladiator
+#   "Bleeding you inflict deals Damage 10% faster and your Armour increased by 30%"; MasterGladiator "gained by having both
+#   ..., removing both. Bleeding 15% faster, Skill Speed increased by 15%, Armour and Evasion increased by 30%. You cannot
+#   gain [either] while this Buff is active". ReadyStance: Blood / Sand Stance "count as Ready Stance".
+# - Entering (skills-1-0-GAME.md, ActiveSkills): Sand Scour enters Sand Stance "if an enemy was Heavy Stunned or a Frenzy
+#   Charge was Consumed"; Bloodied Blade Blood Stance "if it Consumed Parried or expended a Frenzy Charge"; Gladiator's
+#   Prowess "Consumes a Frenzy Charge if possible to ... automatically enter Blood and Sand Stance" (also Blood on a blood
+#   explosion, Sand on a Heavy Stun). All three SkillConsumesFrenzyChargesOnUse (PoB's 1.0 export), so the charge model
+#   rates the Frenzy Charges reaching each (conditions.charges_reaching, a round behind): entries a second = the skill's
+#   uses x the share that finds a charge (the player holds the skill after each such use: the play guide). NOT read: the
+#   Heavy Stun, Parried and blood-explosion routes (an UNDERCOUNT of the entries; said). No Frenzy source: 0 (no flat rate).
+# - Uptime (entries evenly spaced, MEDIUM; MODEL13's Readied convention): a Champion buff alone min(1, 8 s x entries).
+#   With Master of the Arena and both entry rates a, b > 0: cycles of 20 s of Master, then the wait W for both again,
+#   W = E[max(X, Y)], X ~ U(0, 1/a), Y ~ U(0, 1/b) (the next entry of each at a random phase); held together once both have
+#   come (MEDIUM-LOW where an entry comes less often than every 8 s: the first may lapse first). Master's share 20 / (20 + W);
+#   in the wait, the first-come buff is up W - E[X] (Sarn) / W - E[Y] (Theopolis) of it.
+# - Effects (PoB parses each): Skill Speed INC 10 x Sarn + 15 x Master; Evasion INC 30 x (Sarn + Master); Armour INC
+#   30 x (Theopolis + Master); BleedFaster INC 10 x Theopolis + 15 x Master; fight averages (MEDIUM).
+STANCE_SARN = re.compile(r"^Gain Champion of Sarn for (\d+(?:\.\d+)?) seconds when you enter a Sand Stance$", re.I)
+STANCE_THEOPOLIS = re.compile(r"^Gain Champion of Theopolis for (\d+(?:\.\d+)?) seconds when you enter a Blood Stance$", re.I)
+STANCE_MASTER = re.compile(r"^When you have both Champion of (?:Sarn|Theopolis) and Champion of (?:Sarn|Theopolis) become "
+                           r"a Master of the Arena for (\d+(?:\.\d+)?) seconds instead$", re.I)
+STANCE_ENTERS = {"Sand Scour": ("Sand",), "Bloodied Blade": ("Blood",), "Gladiator's Prowess": ("Sand", "Blood")}
+SARN = {"speed": 10.0, "evasion": 30.0}
+THEOPOLIS = {"bleed": 10.0, "armour": 30.0}
+MASTER = {"speed": 15.0, "evasion": 30.0, "armour": 30.0, "bleed": 15.0}
+
+
+def stance_lines(lines: Iterable[str]) -> bool:
+    return any(p.match((t or "").strip()) for t in lines for p in (STANCE_SARN, STANCE_THEOPOLIS))
+
+
+def stance_entries(entering: dict[str, tuple[float, float, str]]) -> tuple[float, float, str]:
+    """(Sand Stance entries a second, Blood Stance entries a second, how) from {entering skill: (uses a second, Frenzy
+    Charges reaching it a second, how)} (STANCE_ENTERS' skills; the comment above)."""
+    sand = blood = 0.0
+    parts = []
+    for name, (uses, frenzy, how) in (entering or {}).items():
+        if name not in STANCE_ENTERS or _num(uses) <= 0:
+            continue
+        n = min(max(_num(frenzy), 0.0), _num(uses))
+        if "Sand" in STANCE_ENTERS[name]:
+            sand += n
+        if "Blood" in STANCE_ENTERS[name]:
+            blood += n
+        parts.append(f"{name}: {n:.3f} of its {_num(uses):.2f} uses/s spend a Frenzy Charge ({how})")
+    return sand, blood, ("; ".join(parts) or "no skill that enters Sand / Blood Stance (Sand Scour, Bloodied Blade, "
+                                              "Gladiator's Prowess) in the build") + (
+        "; not read: the Heavy Stun / Parried / blood-explosion entries (an undercount)")
+
+
+def stance_uptimes(sand: float, blood: float, sarn_s: float, theo_s: float, master_s: float
+                   ) -> tuple[float, float, float, str]:
+    """(Champion of Sarn's share of the fight, Champion of Theopolis', Master of the Arena's, how) (the comment above);
+    a duration 0 = that node not taken."""
+    a, b = max(_num(sand), 0.0), max(_num(blood), 0.0)
+    us = min(1.0, sarn_s * a) if sarn_s > 0 else 0.0
+    ub = min(1.0, theo_s * b) if theo_s > 0 else 0.0
+    if master_s <= 0 or sarn_s <= 0 or theo_s <= 0 or a <= 0 or b <= 0:
+        return us, ub, 0.0, f"Sarn {us:.0%}, Theopolis {ub:.0%} of the fight ({a:.3f} Sand / {b:.3f} Blood entries/s)"
+    p, q = sorted((1 / a, 1 / b))
+    wait = q / 2 + p * p / (6 * q)  # (E[max] of U(0, p) and U(0, q), p <= q)
+    m = master_s / (master_s + wait)
+    rest = 1 - m
+    us_w = max(wait - 0.5 / a, 0.0) / wait if wait > 0 else 0.0
+    ub_w = max(wait - 0.5 / b, 0.0) / wait if wait > 0 else 0.0
+    lapse = " (an entry less often than every 8 s: the first buff may lapse before the second, MEDIUM-LOW)" if q > min(
+        sarn_s, theo_s) else ""
+    return rest * us_w, rest * ub_w, m, (
+        f"Master of the Arena {m:.0%} of the fight ({master_s:g} s, then {wait:.1f} s on average to hold both again{lapse}); "
+        f"in the waits Sarn {rest * us_w:.0%}, Theopolis {rest * ub_w:.0%} ({a:.3f} Sand / {b:.3f} Blood entries/s)")
+
+
+def stance_mods(lines: Iterable[str], sand: float, blood: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the three Champion / Master nodes (the comment above)."""
+    from builder.search.models import line, raw_mod
+
+    lines = [(t or "").strip() for t in lines if t]
+    if not stance_lines(lines):
+        return [], []
+    grab = lambda pat: max((float(m.group(1)) for t in lines if (m := pat.match(t))), default=0.0)  # noqa: E731
+    sarn_s, theo_s, master_s = grab(STANCE_SARN), grab(STANCE_THEOPOLIS), grab(STANCE_MASTER)
+    us, ub, um, up_how = stance_uptimes(sand, blood, sarn_s, theo_s, master_s)
+    speed = SARN["speed"] * us + MASTER["speed"] * um
+    evasion = SARN["evasion"] * us + MASTER["evasion"] * um
+    armour = THEOPOLIS["armour"] * ub + MASTER["armour"] * um
+    bleed = THEOPOLIS["bleed"] * ub + MASTER["bleed"] * um
+    mods = []
+    if speed > 0:
+        mods.append(line("1% increased Skill Speed", speed))
+    if evasion > 0:
+        mods.append(line("1% increased Evasion Rating", evasion))
+    if armour > 0:
+        mods.append(line("1% increased Armour", armour))
+    if bleed > 0:
+        mods.append(raw_mod("BleedFaster", "INC", bleed))
+    return mods, [{"label": "Champion of Sarn / Theopolis, Master of the Arena (1.0 tree)*",
+                   "value": (f"+{speed:.1f}% Skill Speed, +{evasion:.1f}% Evasion, +{armour:.1f}% Armour, Bleeding "
+                             f"{bleed:.1f}% faster (fight averages)"),
+                   "confidence": "MEDIUM" if (sand > 0 or blood > 0) else "LOW",
+                   "basis": f"{how}; {up_how}. 1.0 data 27312575 (KeywordPopups SandGladiator / BloodGladiator / "
+                            "MasterGladiator; PassiveSkills duelist32 / 34 / 35)",
+                   "play": ("Use Sand Scour / Bloodied Blade / Gladiator's Prowess with a Frenzy Charge and hold it "
+                            "to enter Sand / Blood Stance. Without a Frenzy Charge source: no Stance entries counted, "
+                            "+0.")}]

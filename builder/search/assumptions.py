@@ -8153,6 +8153,18 @@ class Assumptions:
             r10pt_mods, r10pt_notes = r10_models10.potential_mods(
                 main.name, r10pt_reached, r10pt_asks, r10_models10.POTENTIAL_MORE, r10pt_how)
             stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
+        if main is not None and r10_models10.stance_lines(line_texts):  # (R10 MODEL14: Sand / Blood Stance buffs)
+            from builder.preview import buried as r10st_buried
+
+            r10st_enter = {}
+            for r10st_name in r10_models10.STANCE_ENTERS:
+                r10st_uses, r10st_how = r10st_buried._uses(build, main, stats, r10st_name)[:2]
+                if r10st_uses > 0:
+                    r10st_f, r10st_fhow = conditions_mod.charges_reaching(build, "Frenzy", r10st_name)
+                    r10st_enter[r10st_name] = (r10st_uses, r10st_f, f"{r10st_how}; {r10st_fhow}")
+            r10st_mods, r10st_notes = r10_models10.stance_mods(line_texts,
+                                                               *r10_models10.stance_entries(r10st_enter))
+            stat_mods, stat_notes = stat_mods + r10st_mods, stat_notes + r10st_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
