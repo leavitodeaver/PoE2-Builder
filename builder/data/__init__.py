@@ -23,6 +23,7 @@ DATA_ROOT = ROOT / "data"
 WEAPON_TYPES = {
     "Bow", "Claw", "Crossbow", "Dagger", "Flail", "One Hand Axe", "One Hand Mace", "One Hand Sword",
     "Sceptre", "Spear", "Staff", "Talisman", "Two Hand Axe", "Two Hand Mace", "Two Hand Sword", "Wand",
+    "TrapTool",  # (GAP2 G2-05) 1.0's two-handed Trap weapon (1.0.0 line 84; PoB's type name, game_rules.yaml rules_1_0)
 }
 OFFHAND_TYPES = {"Shield", "Focus", "Quiver"}
 
@@ -252,9 +253,16 @@ class GameData:
     def item_classes(self) -> list[str]:
         return sorted({b["type"] for b in self.bases if not b.get("hidden")})
 
-    @cached_property
+    @property
     def weapon_types(self) -> list[str]:
-        return sorted(t for t in self.item_classes if t in WEAPON_TYPES)
+        """The weapon classes a request / owned item / required item may name: those of PoB's visible bases, plus every
+        weapon class the rules in force release (GAP2 G2-05: under 1.0 TrapTool, whose bases PoB 0.5's dump doesn't
+        carry and the preview adds hidden, so 'weapon_type: TrapTool' was refused as unknown, an owned trap refused and
+        a required trap unique not taken as a hand item; 1.0.0 line 84). Not cached: the rules can switch (POE2_RULES)."""
+        from builder.data.rules import rules as game_rules
+
+        released = {t for t in game_rules().released if t in WEAPON_TYPES}
+        return sorted({t for t in self.item_classes if t in WEAPON_TYPES} | released)
 
     @cached_property
     def augments(self) -> list[str]:
