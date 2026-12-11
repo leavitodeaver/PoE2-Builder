@@ -375,6 +375,13 @@ class Charges:
             fight, how = fight_length(build, boss)
             count, share, refill_how = bosses.flask_refills({"_boss": boss})  # (MECHC67)
             gain = replace(gain, fight=fight, fight_how=how, refills=count * share, refill_how=refill_how)
+        from builder.search import r10_models10  # (R10 MODEL11: 1.0's Mana Regeneration Rate on Mana flask recovery)
+
+        regen_inc, _how = r10_models10.mana_regen_flask_inc(build, texts if texts is not None else _texts(build))
+        if regen_inc:
+            from dataclasses import replace
+
+            gain = replace(gain, mana_recovery_inc=gain.mana_recovery_inc + regen_inc)
         return gain
 
     @classmethod

@@ -17300,22 +17300,24 @@ class Assumptions:
         LifeOnEventRecovery (recovery.restrict then applies Vaal Pact / Indigon)."""
         from builder.search import flasks
 
-        wanted = [(src, dst) for src, dst in (("Life", "Mana"), ("Mana", "Life"))
+        wanted = [(src, dst, 1.0, f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)")
+                  for src, dst in (("Life", "Mana"), ("Mana", "Life"))
                   if any(flasks.CROSS_FLASK[src].search(t) for t in lowered)]
+        wanted += [(src, dst, share, f"{share:.0%} of {src} Recovery from Flasks also applies to {dst} "  # (R10 MODEL11)
+                    f"({r10_models10.PREVIEW})") for (src, dst), share in r10_models10.cross_flask_shares(lowered).items()]
         if not wanted:
             return
         build = self.build
         equipped = getattr(build, "equipped", {}) or {}
         gain = flasks.Charges.of(build)
-        for src, dst in wanted:
+        for src, dst, share, how in wanted:
             slot = flasks.pool_slot(equipped, src)  # (MECHC96: the flask's base's pool)
             option = equipped.get(slot)
-            how = f"{src} Flasks also recover {dst} (Azmeri Brew; the same amount, MEDIUM-LOW)"
             if option is None:
                 income.parts.append(f"{how}: 0, no {src} flask equipped")
                 continue
             info = build.call("flaskData", raws=[option.raw])["results"][0]
-            rate = flasks.recovery_per_second(info or {}, gain, src, option.raw, own=True) if info else 0.0
+            rate = share * flasks.recovery_per_second(info or {}, gain, src, option.raw, own=True) if info else 0.0
             if rate > 0:
                 income.add(f"{dst}OnEventRecovery", rate, f"{how} ({option.name}, as often as its charges and the "
                            f"{src} dips allow)")
