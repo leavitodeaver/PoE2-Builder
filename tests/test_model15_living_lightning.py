@@ -31,14 +31,14 @@ def test_1_0_living_lightning_counts_three_bolts_and_no_minions():
     part = {"source": "Spark", "hits": 10.0, "uses": 2.0, "lightning": True, "cooldown": 0.0, "level": {},
             "zap": 100.0, "pob": 50.0, "bolt": ("spell", "the supported skill is a Spell"), "bolt_level": 20}
     total, notes = models.living_lightning_model([part], ten=True)
-    # min(10 hits/s, 1 / 0.2 s cooldown, 5 / (3 x 0.25 s)) = 5 Living Lightnings/s x 3 Bolts x 100
-    assert total == pytest.approx(1500.0)
+    # min(10 hits/s, 1 / 0.2 s cooldown, 5 / (3 x 0.25 s)) = 5 Living Lightnings/s x 3 Bolts = 15 Bolts/s, 4 shared
+    assert total == pytest.approx(400.0)  # (the shared Bolt cooldown, the headline: 4 Bolts/s x 100)
     note = notes[0]
     assert note["label"].startswith("Living Lightning (1.0)") and note["minions_per_second"] == 0.0
     assert note["full_dps"] == {models.LIVING_LIGHTNING: 0.0}
-    assert "Spell Bolt" in note["basis"] and "400.0 DPS (a row, 4 Bolts/s at most)" in note["basis"]
-    # one per use: min(2 uses, 5, 6.67) x 3 x 100 = 600
-    assert "one per use instead: 600.0 DPS" in note["basis"]
+    assert "Spell Bolt" in note["basis"] and "per Living Lightning 1,500.0 DPS (a row)" in note["basis"]
+    # one per use: min(2 uses, 5, 6.67) x 3 = 6 Bolts/s, 4 shared: x 100 = 400
+    assert "one per use instead: 400.0 DPS" in note["basis"]
     # a skill with no Lightning hit makes none
     total, _ = models.living_lightning_model([dict(part, lightning=False)], ten=True)
     assert total == 0.0

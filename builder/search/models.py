@@ -36336,7 +36336,10 @@ def ll_hits_a_use(row: dict) -> float:
 # LivingLightningZapAttack (Attack, Melee, Chains; 100% Physical converted to Lightning; Attack Damage = 1 + BaseMultiplier
 # per level, 26% at 20; no crit of its own: the weapon's) or LivingLightningZapSpell (Spell; base Lightning damage per
 # level, 3-58 at 20; 9% base crit), each with a 0.25 s Cooldown, 1 use (GrantedEffectsPerLevel; a Bolt every 0.25 s, not
-# the beam's 0.14 s, MEDIUM: the lower reading). Its level: the supported skill's gem level (UNVERIFIED: 0.5's "Level of
+# the beam's 0.14 s, MEDIUM: the lower reading). Whose cooldown (checked, the manager 14:37: the 1.0 stat, buff and
+# KeywordPopups tables name none; no other proxy-used skill has a cooldown to compare; the object extends
+# PlayerFollowingMinionBase, its own entity): UNSETTLED, so the HEADLINE is one cooldown shared by all (at most 4 Bolts
+# a second, UNVERIFIED), the row each Living Lightning's own. Its level: the supported skill's gem level (UNVERIFIED: 0.5's "Level of
 # Minions is based on Level of Triggering Skill" line is gone, and 1.0's skill_triggered_by_support_which_grants_it names
 # no level). Not minions, so nothing minion-related reads them (Minion Pact's temporary minions 0 under 1.0).
 LL_BOLT_ATTACK_DAMAGE_1_0 = (0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.18, 0.19, 0.2, 0.21, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34, 0.35, 0.37, 0.38, 0.39, 0.4, 0.42, 0.43, 0.44, 0.46, 0.47, 0.49, 0.51)  # (levels 1-40: 1 + BaseMultiplier / 10000)
@@ -36392,11 +36395,17 @@ def living_lightning_model(parts: list[dict], ten: bool = False) -> tuple[float,
         row += per_use * attacks * zap
         pob = p.get("pob")
         if ten:
-            shared += min(made * attacks, 1 / LL_BOLT_EVERY_1_0) * zap  # (one Bolt cooldown for them all: the row)
+            # (the manager 14:37: unsettled, so the LOWER reading heads: one Bolt cooldown for them all; per Living
+            # Lightning, the row)
+            bolts = min(made * attacks, 1 / LL_BOLT_EVERY_1_0)
+            shared += dps
+            total += bolts * zap - dps
+            row += (min(per_use * attacks, 1 / LL_BOLT_EVERY_1_0) - per_use * attacks) * zap
             kind, kind_how = p.get("bolt") or ("attack", "")
             parts_how.append(f"{made:.2f} Living Lightnings/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss "
-                             f"a use) x {attacks:g} Bolts x {zap:,.1f} a {kind.title()} Bolt ({kind_how}; your own hit, at "
-                             f"level {p.get('bolt_level') or '?'}) = {dps:,.1f} DPS"
+                             f"a use) x {attacks:g} Bolts = {made * attacks:.2f} Bolts/s, {bolts:.2f} under the one shared "
+                             f"0.25 s Bolt cooldown, x {zap:,.1f} a {kind.title()} Bolt ({kind_how}; your own hit, at "
+                             f"level {p.get('bolt_level') or '?'}) = {bolts * zap:,.1f} DPS"
                              + (f" (PoB's own entry, the 0.5 minion: {number(pob):,.1f}, out)" if pob else ""))
             continue
         parts_how.append(f"{made:.2f} minions/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss a use) x "
@@ -36412,9 +36421,13 @@ def living_lightning_model(parts: list[dict], ten: bool = False) -> tuple[float,
                                   "Living Bolts, the Matching one (an Attack's Attack Bolt, a Spell's Spell Bolt), a Bolt "
                                   "every 0.25 s (its cooldown): " + "; ".join(parts_how) + ". One per Lightning hit on the "
                                   "boss (RESEARCH34 R34-5's reading, MEDIUM-HIGH), up to the trigger's cooldown and the "
-                                  f"limit; one per use instead: {row:,.1f} DPS (a row). The Bolt's 0.25 s cooldown read per Living "
-                                  "Lightning (MEDIUM: each fires its own 3; UNVERIFIED); if one cooldown served them all (a "
-                                  f"player skill used by proxy): {shared:,.1f} DPS (a row, 4 Bolts/s at most). Each Bolt scored by PoB as your "
+                                  f"limit; one per use instead: {row:,.1f} DPS (a row). The Bolt's 0.25 s cooldown (1 use) read as ONE "
+                                  "cooldown for all your Living Lightnings, 4 Bolts a second at most (UNVERIFIED, the "
+                                  "lower reading: the Bolt is a player skill used by proxy; each Living Lightning is its "
+                                  "own entity, Metadata/Monsters/LivingLightning extends PlayerFollowingMinionBase, so "
+                                  f"its own cooldown is the other reading): per Living Lightning {shared:,.1f} DPS (a "
+                                  "row). What changes it: Cooldown Recovery on the Bolt, more Living Lightnings alive "
+                                  "(the limit), the supported skill's Lightning hit rate. Each Bolt scored by PoB as your "
                                   "own hit with your modifiers (bridge grantedAttackHit; the Bolt's level = the supported "
                                   "skill's gem level, UNVERIFIED). Chains don't hit a lone boss again. Not minions: no "
                                   "minion modifier, Minion Pact or minion-death effect reads them"),
