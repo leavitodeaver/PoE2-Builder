@@ -6728,6 +6728,29 @@ SHAPESHIFT_TYPES = {"Shapeshift", "Bear", "Wolf", "Wyvern"}  # (PoB skill types 
 # Unwithered enemies Withered "when they enter your Presence"), and each has its own entry-rate reader
 # (her_declaration, WITHER_ENTRY, the Aggravate entries; models.presence_reentries). So the generic reader skips them.
 ENTERS_PRESENCE = re.compile(r"\benters? your presence\b", re.I)
+# (MECHD34; TREAD3's routed OVERCOUNT, the 1.0 tree's "Boosted Skills have a N% chance to Intimidate on hit" (For
+# Justice, Boosted Skill Intimidate Chance x2)) only a Boosted use's hits roll it. Before, every hit of the main skill did
+# (qualifies() reads no "Boosted" subject). The main skill's uses Boosted: the largest of PoB's Ancestral Boost uptimes
+# (Fist of War, Ancestral Empowerment, the two combined, Ancestral Cry's exerts: CalcOffence 3351-3468, percent of the
+# main skill's uses) and Kalguur's Runically Boosted share (build.kalguur_boosted, Assumptions.kalguur_boost); the
+# largest is the lower reading where two sources overlap. Not read (named, an UNDERCOUNT for them): the Ancestral Boost
+# sources PoB doesn't parse (models.ancestral_boost_model's Shapeshift unique, Kaom's Blessing / embodiment), and whether
+# 1.0's "Boosted" also takes a Wind skill boosted by a ground (1.0.0 lines 539-540; UNVERIFIED until the 11 Dec data).
+# No Boosted use: 0, labelled. (The "Attacks have N% chance to Maim" half of TREAD3's routing was already right:
+# qualifies() drops an "Attacks" line for a non-Attack main skill, checked on both Maim lines.)
+BOOSTED_SUBJECT = re.compile(r"^Boosted Skills\b", re.I)
+BOOSTED_FIELDS = ("FistOfWarUptimeRatio", "AncestralEmpowermentUptimeRatio", "AncestralEmpowermentCombinedUptimeRatio",
+                  "AncestralUpTimeRatio")
+
+
+def boosted_share(pob: dict, kalguur: dict | None, main: str | None) -> tuple[float, str]:
+    """(the share of the main skill's uses Boosted, how) from PoB's BOOSTED_FIELDS (percent) and Kalguur's share."""
+    parts = {f: min(max(number(pob.get(f)), 0.0), 100.0) / 100 for f in BOOSTED_FIELDS}
+    parts["Kalguur's Runic boost"] = min(max(number((kalguur or {}).get(main or "")), 0.0), 1.0)
+    name, best = max(parts.items(), key=lambda p: p[1])
+    if best <= 0:
+        return 0.0, "no Boosted use of the main skill (no Ancestral or Runic boost read): 0"
+    return best, f"{best:.0%} of the main skill's uses Boosted ({name})"
 
 
 def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
@@ -6742,6 +6765,17 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         return (got[0], f"{got[1]}; {how}") if got else (0.0, how)
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     when = (m.group(2) if m.group(2) is not None else f"{m.group(3)} {m.group(4)}").lower()
+    if BOOSTED_SUBJECT.search(text.strip()):  # (MECHD34: BOOSTED_SUBJECT's note) only the Boosted uses' hits
+        share, share_how = stats.get("_boosted_share") or (0.0, "the main skill's Boosted share wasn't read: 0")
+        if share <= 0:
+            return 0.0, share_how
+        got = _debuff_source(BOOSTED_SUBJECT.sub("Your Skills", text.strip()), var, lines,
+                             {**stats, "_boosted_share": None})
+        if got is None:
+            return None
+        n = -math.log(max(1 - got[0], 1e-12)) * share if chance < 1 else got[0] * share
+        up = 1 - math.exp(-n) if chance < 1 else min(1.0, n)
+        return up, f"{got[1]}, x {share_how}: {up:.0%} up"
     d = re.search(r"for (\d+(?:\.\d+)?) seconds?", when)
     duration = ((float(d.group(1)) if d else DEBUFF_DURATIONS.get(var, DEBUFF_DURATION))
                 * models.duration_scale(lines, DEBUFFS[var][0]))
@@ -18403,6 +18437,9 @@ class Conditions:
 
             gain = flasks.Charges.of(self.build)
             stats["_stuns_you"] = (gain.stuns, gain.stuns_how)
+        if any(BOOSTED_SUBJECT.search(t.strip()) for t in texts):  # (MECHD34: the main skill's Boosted share)
+            stats["_boosted_share"] = boosted_share(self.build.call("stats", fields=list(BOOSTED_FIELDS)),
+                                                    getattr(self.build, "kalguur_boosted", None), self.main_skill)
         if models.raised_lines(texts):  # (Bastion of Light's shield taps, MECHC21; Window to Paradise, MECH98)
             from builder.search import recovery
 
