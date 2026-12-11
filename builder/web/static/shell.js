@@ -84,7 +84,7 @@ function runStrip(run) {
   const left = Math.max(0, run.seconds - (Date.now() / 1000 - run.started));
   const clock = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`;
   const best = run.synopsis && typeof run.synopsis.dps === "number" ? ` · best so far ${formatNumber(run.synopsis.dps)} DPS` : "";
-  $("run-strip-text").textContent = `Searching "${run.name}" · ${clock}${best}`;
+  $("run-strip-text").textContent = `${run.stopping ? "Stopping" : "Searching"} "${run.name}" · ${run.stopping ? "finishing the best so far" : clock}${best}`; // (UI8; F25)
   strip.hidden = parseRoute().page === "run";
   badge.textContent = "●";
   badge.hidden = false;

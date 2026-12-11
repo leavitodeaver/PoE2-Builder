@@ -186,6 +186,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F25) a run Stop was pressed on: 'Stopping…' (off) and the stopping line, the strip too
+    st = page["stopping"]
+    assert st["button"] == "Stopping…" and st["disabled"] is True, st
+    assert st["status"].startswith("Stopping") and st["strip"].startswith('Stopping "Spark"'), st
     # (UI8; UIBREAK1 F20) 'Untitled request' is the name field's placeholder, not its text; it is still what's sent
     assert page["untitled"] == {"fresh": {"field": "", "sent": "Untitled request"},
                                 "named": {"field": "My Spark build", "sent": "My Spark build"}}, page["untitled"]

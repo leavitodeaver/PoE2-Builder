@@ -613,6 +613,7 @@ const freshCheck = await (async () => {
     if (u === '/api/runs' && init.method === 'POST') { runs += 1; return busy ? reply(false, 409, { detail: 'a run is going' }) : reply(true, 200, { id: 'r1' }); }
     return reply(true, 200, {});
   };
+  const realPoll = context.pollRun;
   context.pollRun = () => {}; // (no run to follow here)
   const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
   const box = doc.getElementById('request-problems');
@@ -631,7 +632,7 @@ const freshCheck = await (async () => {
   const failed = { runs, shown: box.textContent };
   busy = false;
   await context.optimize(); await settle();
-  context.fetch = oldFetch;
+  context.fetch = oldFetch; context.pollRun = realPoll;
   return { fixed, illegal, failed, retried: runs };
 })();
 // (UI8; UIBREAK1 F8) the ring slots full: a 4th ring typed + Enter says the slots are full (not "isn't in the list");
@@ -732,6 +733,7 @@ const taps = await (async () => {
     const body = u === '/api/validate' ? { issues: legal ? [] : [{ level: 'error', field: 'rules.x', message: 'no' }] } : { id: 'r2' };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   };
+  const realPoll2 = context.pollRun;
   context.pollRun = () => {};
   const optimizeButton = new El('button'); optimizeButton.id = 'optimize'; byId.optimize = optimizeButton; doc.body.append(optimizeButton);
   const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
@@ -752,7 +754,7 @@ const taps = await (async () => {
   read = since();
   picker.input.value = 'Arc'; picker.input.fire('input'); picker.input.fire('keydown', { key: 'Enter' });
   const enterRefused = read();
-  context.fetch = oldFetch;
+  context.fetch = oldFetch; context.pollRun = realPoll2;
   return { refused, started, enter, enterRefused };
 })();
 // (UI8; UIBREAK1 F20) the default name shows as the placeholder (an empty field), and is still what's sent
@@ -763,7 +765,23 @@ const untitled = vm.runInContext(`(() => {
   writeForm({ ...blank, name: "My Spark build" });
   return { fresh, named: { field: document.getElementById("name").value, sent: readForm().name } };
 })()`, context);
+// (UI8; UIBREAK1 F25) a run Stop was pressed on (in any tab): this tab's run view and strip say it's stopping
+const stopping = await (async () => {
+  const oldFetch = context.fetch;
+  const oldTimeout = context.setTimeout;
+  context.setTimeout = () => 0; // (no next poll)
+  const run = { id: 3, status: 'running', stopping: true, started: Date.now() / 1000, seconds: 600, events: [], next: 0,
+    name: 'Spark', synopsis: null };
+  context.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(run) });
+  await context.pollRun(3);
+  vm.runInContext('runStrip', context)(run);
+  const out = { button: doc.getElementById('run-cancel').textContent, disabled: doc.getElementById('run-cancel').disabled,
+    status: doc.getElementById('run-status').textContent, strip: doc.getElementById('run-strip-text').textContent };
+  context.fetch = oldFetch; context.setTimeout = oldTimeout;
+  return out;
+})();
 console.log(JSON.stringify({
+  stopping,
   untitled,
   taps,
   failedOpen,

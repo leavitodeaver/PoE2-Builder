@@ -1110,11 +1110,17 @@ async function pollRun(runId, since = 0) {
   showRun(run, run.events);
   if (run.status === "running") {
     $("run-cancel").hidden = false;
+    // (UI8; UIBREAK1 F25) Stop pressed here, in another tab or before a reload: said the same on every tab
+    $("run-cancel").disabled = !!run.stopping;
+    $("run-cancel").textContent = run.stopping ? "Stopping…" : "Stop and keep the best so far";
+    if (run.stopping) $("run-status").textContent = "Stopping: finishing the best build found so far…";
     $("optimize").disabled = true;
     runPoll = setTimeout(() => pollRun(runId, run.next), 1000);
     return;
   }
   $("run-cancel").hidden = true;
+  $("run-cancel").disabled = false;
+  $("run-cancel").textContent = "Stop and keep the best so far";
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
   if (run.status === "error") {

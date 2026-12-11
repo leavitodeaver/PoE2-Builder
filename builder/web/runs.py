@@ -87,6 +87,8 @@ class RunRecord:
             "started": self.started, "seconds": self.total_seconds, "events": self.events[since:],
             "next": len(self.events), "result": self.result if self.status != "running" else None, "error": self.error,
             "request": self.request.model_dump(mode="json"), "restarts": self.restarts, "synopsis": self.synopsis,
+            # (UI8; UIBREAK1 F25, additive) Stop was pressed (in any tab): every view says it's stopping
+            "stopping": self.status == "running" and self.cancel,
         }
 
 

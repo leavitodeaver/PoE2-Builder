@@ -216,3 +216,15 @@ def test_hidden_always_hides():
     assert others == [], others
     page = (static / "index.html").read_text(encoding="utf-8")
     assert re.search(r'<link[^>]+href="/?(static/)?style\.css', page)  # (the page loads the file holding it)
+
+
+def test_a_stopping_run_says_so_in_its_view():
+    # (UIBREAK1 F25) Stop sets record.cancel; every tab reads the run's view, so the view carries it
+    from builder.web.runs import RunRecord
+
+    record = RunRecord(id=1, request=BuildRequest(), request_id=None)
+    assert record.view()["stopping"] is False
+    record.cancel = True
+    assert record.view()["stopping"] is True
+    record.status = "cancelled"
+    assert record.view()["stopping"] is False  # (ended: nothing is stopping any more)
