@@ -1577,6 +1577,18 @@ function focusParts(result) {
     ["The tree", [{ label: "The passive tree (and ascendancy)", kind: "tree", focus: { kind: "tree" } }]]];
 }
 
+/** (UI9; UIBREAK2 F27) A minutes box's problem, or null: the Build page's rule (F10: text that isn't a number is
+ * refused, nothing sent), and the server's range, whole minutes 1-240 (it used to send 5 for 0, "1e" or nothing, and
+ * pass 2.5 on to a raw server error). */
+function minutesProblem(text, unreadable = false) {
+  const value = String(text ?? "").trim();
+  if (unreadable) return "What's typed in the minutes box isn't a number: fix it or type a whole number from 1 to 240.";
+  if (!value) return "Type how many minutes to search: a whole number from 1 to 240.";
+  const minutes = Number(value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return `The search time must be a whole number of minutes from 1 to 240 (not ${value}).`;
+  return null;
+}
+
 function keepWorkingSection(result) {
   const minutes = el("input", { type: "number", min: 1, max: 240, value: Math.min(result.request?.effort_minutes || 5, 240),
     class: "minutes" });
@@ -1588,9 +1600,13 @@ function keepWorkingSection(result) {
     groups.map(([label, list]) => el("optgroup", { label }, list.map((p) => el("option", { value: choices.indexOf(p) }, p.label)))));
   partMinutes.value = choices.length ? PART_MINUTES[choices[0].kind] : 3;
   const start = async (focus, chosen) => {
+    const problem = minutesProblem(chosen.value, chosen.validity?.badInput);
+    status.classList.toggle("error-text", Boolean(problem));
+    if (problem) { status.textContent = problem; chosen.focus?.(); return; } // (UI9; F27) nothing is sent
+    status.textContent = "";
     try {
       const run = await api("/api/runs/continue", { method: "POST",
-        body: { result: result.saved_as, minutes: Number(chosen.value) || 5, focus } });
+        body: { result: result.saved_as, minutes: Number(chosen.value), focus } });
       $("run-hint").textContent = focus ? "Optimizing one part of this build; everything else is held as it is."
         : "Continuing from this exact build. The result is never worse than it.";
       $("run-log").replaceChildren();
@@ -1598,6 +1614,7 @@ function keepWorkingSection(result) {
       pollRun(run.id);
       globalThis.go?.("run");  // (UI1) the Run page shows the progress; this result stays on the Result page until the new one ends
     } catch (error) {
+      status.classList.add("error-text");
       status.textContent = error.message;
     }
   };

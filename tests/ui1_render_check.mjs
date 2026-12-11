@@ -789,7 +789,11 @@ const stopping = await (async () => {
   context.fetch = oldFetch; context.setTimeout = oldTimeout;
   return out;
 })();
+// (UI9; UIBREAK2 F27) the Keep working minutes boxes: what each typed value gets
+const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
+  .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  minutes,
   stopping,
   untitled,
   taps,
