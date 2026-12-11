@@ -698,7 +698,24 @@ const unsaved = vm.runInContext(`(() => {
   const chip = hasUnsavedEdits();
   return { loaded, quiet, edited, saved, chip };
 })()`, context);
+// (UI8; UIBREAK1 F14) shell.js (loaded last, as the page does): a result that fails to open doesn't keep the last
+// result's title over its error
+const failedOpen = await (async () => {
+  context.location = { hash: '' };
+  context.document.title = '';
+  vm.runInContext(fs.readFileSync(path.join(dir, 'shell.js'), 'utf-8'), context, { filename: 'shell.js' });
+  const oldFetch = context.fetch;
+  context.fetch = (url) => Promise.resolve(String(url).startsWith('/api/results/')
+    ? { ok: false, status: 404, statusText: 'Not Found', json: () => Promise.resolve({ detail: 'no such result' }) }
+    : { ok: true, status: 200, json: () => Promise.resolve({}) });
+  doc.getElementById('result-title').textContent = 'Ranger · Pathfinder · Detonate Living';
+  await vm.runInContext('openResult("nope.json")', context);
+  const out = { title: doc.getElementById('result-title').textContent, body: doc.getElementById('run-result').textContent };
+  context.fetch = oldFetch;
+  return out;
+})();
 console.log(JSON.stringify({
+  failedOpen,
   unsaved,
   mainSwitch,
   copiesFlip,

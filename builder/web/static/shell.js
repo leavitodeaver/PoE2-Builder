@@ -46,6 +46,7 @@ let openingResult = false; // openResult is drawing the result the address names
 
 async function openResult(name) {
   shownResult = name;
+  $("result-title").textContent = "Result"; // (UI8; UIBREAK1 F14: not the last result's title over this one's error)
   $("run-result").replaceChildren(el("p", { class: "hint" }, `Opening ${name}…`));
   try {
     const result = await api(`/api/results/${encodeURIComponent(name)}`);
