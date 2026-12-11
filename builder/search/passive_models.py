@@ -249,7 +249,7 @@ def build_models(build, inputs: Inputs, texts: list[str], skills: list[Skill], m
     different = different_skills_model(inputs, texts)
     if any(pattern.match(t.strip()) for t in texts for pattern, *_ in FLASK_USED_LINES.values()):
         tree = [e["text"] for e in build.call("sourceLines")["lines"]]  # (tree and items: COV11)
-        flask = flask_used_model(tree, flask_uses(build) if any(
+        flask = flask_used_model(tree, with_either(flask_uses(build)) if any(  # (TREAD4: "Any")
             pattern.match(t.strip()) for t in tree for pattern, *_ in FLASK_USED_LINES.values()) else {})
         different = (different[0] + flask[0], different[1] + flask[1])
     if inputs.has(CATEGORY):
@@ -379,6 +379,16 @@ def flask_uses(build) -> dict[str, tuple[float, str]]:
     return found
 
 
+def with_either(uses: dict[str, tuple[float, str]]) -> dict[str, tuple[float, str]]:
+    """(TREAD4) `uses` plus "Any", for "if you've used a Flask" (either): the share of the fight either flask was used within
+    FLASK_ANY_WINDOW, the two flasks' phases independent (1 - (1 - Life's share) x (1 - Mana's share)), carried as the rate
+    that gives that share over the window."""
+    life, mana = (flask_used_share(uses.get(p, (0.0, ""))[0], FLASK_ANY_WINDOW) for p in ("Life", "Mana"))
+    either = 1 - (1 - life) * (1 - mana)
+    return {**uses, "Any": (either / FLASK_ANY_WINDOW, f"either flask: Life {uses.get('Life', (0.0, 'none'))[1]}; "
+                                                       f"Mana {uses.get('Mana', (0.0, 'none'))[1]}")}
+
+
 def flask_used_share(uses: float, window: float) -> float:
     """The share of the fight a flask was used within the past `window` s, uses evenly spaced."""
     return max(0.0, min(1.0, uses * window))
@@ -388,7 +398,8 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
     """The tree's "if you've used a Life / Mana Flask" lines at the share of the fight the build's flask uses keep them
     on (PoB's parse of them is dropped by the pob_wrong entry)."""
     mods, notes = [], []
-    for pool, (pattern, text, window, what) in FLASK_USED_LINES.items():
+    for key, (pattern, text, window, what) in FLASK_USED_LINES.items():
+        pool = key.split(":")[0]  # (TREAD2: "Life:Evasion" is a Life Flask line)
         value = sum(float(m.group(1)) for t in tree_texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
@@ -406,6 +417,37 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
             "confidence": "theory"})
     return mods, notes
 
+
+
+# (R10 TREAD4, 1.0 PREVIEW tree GGG 73854d1) More of the 1.0 tree's "if you've used a [Life / Mana] Flask in the past 8
+# seconds" lines PoB reads not at all (GGG1's tree10_unparsed.tsv; CLAIMS part D), read as TREAD2's block reads its own:
+# the line's value x the share of the fight the flask was used within 8 s (flask_used_share at flasks.uses_per_second; 0
+# with no such flask). "Any:" is "a Flask", either one (flask_uses' "Any": the two windows' union). Only the 1.0 tree
+# carries these texts. Nodes (1_0 tree): Hale Heart / Lifelong Leech (Life Leeched), Liquid Courage (6% Attack Speed with
+# any Flask, 25% Damage with a Life Flask), the 20% Damage notable, Blood Price (Mana costs as Life), the Recover on Kill
+# notable, and the three "2% / 20% of Damage is taken from Mana before Life if you've" nodes (PoB splits the line after
+# "if you've": the first half carries the number and is matched alone, as TREAD2's Mana Cost Efficiency line). A cost
+# conversion and Life on Kill scaled by the share are averages over the fight (MEDIUM). Probe POE2T19953: each PoB text
+# below parses whole.
+FLASK_ANY_WINDOW = 8.0
+FLASK_USED_LINES.update({
+    "Life:Damage": (re.compile(r"^([\d.]+)% increased Damage if you've used a Life Flask in the past 8 seconds$", re.I),
+                    "1% increased Damage", 8.0, "% increased Damage"),
+    "Life:Leech": (re.compile(r"^([\d.]+)% increased amount of Life Leeched if you've used a Life Flask in the past 8 "
+                              r"seconds$", re.I), "1% increased amount of Life Leeched", 8.0,
+                   "% increased amount of Life Leeched"),
+    "Life:Cost": (re.compile(r"^([\d.]+)% of Skill Mana costs Converted to Life Costs if you've used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "1% of Skill Mana Costs Converted to Life Costs", 8.0,
+                  "% of Skill Mana costs Converted to Life Costs"),
+    "Life:Kill": (re.compile(r"^Recover ([\d.]+)% of maximum Life on Kill if you(?:'ve| have) used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "Recover 1% of maximum Life on Kill", 8.0,
+                  "% of maximum Life recovered on Kill"),
+    "Mana:Before Life": (re.compile(r"^([\d.]+)% of Damage is taken from Mana before Life if you've(?: used a Mana Flask "
+                                    r"in the past 8 seconds)?$", re.I), "1% of Damage is taken from Mana before Life", 8.0,
+                         "% of Damage taken from Mana before Life"),
+    "Any:Attack Speed": (re.compile(r"^([\d.]+)% increased Attack Speed if you've used a Flask in the past 8 seconds$",
+                                    re.I), "1% increased Attack Speed", FLASK_ANY_WINDOW, "% increased Attack Speed"),
+})
 
 # "against Demons / Humanoids / ..." tree lines against the boss's one Monster Category (COVB7) -------------------------
 # KeywordPopups MonsterCategory: "Every Monster has exactly one Monster Category. These are Humanoid, Beast, Undead,

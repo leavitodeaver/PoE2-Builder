@@ -39337,7 +39337,7 @@ AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the c
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
                 r"Aftershock$", re.I), "self", "Mace"),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an "
-                r"additional Aftershock$", re.I), "self", "Shapeshift"),
+                r"(?:additional )?Aftershock$", re.I), "self", "Shapeshift"),  # (TREAD4: 1.0's words drop "additional")
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an additional Aftershock$", re.I),
      "any", ""),
 )
@@ -55590,8 +55590,8 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
 #   as leaving its area is UNVERIFIED (no game text either way): if it doesn't, the line adds only when you step out
 #   (repositions, not modelled), and the share is the duration alone (the row in the note).
 BANNER_LINGER = re.compile(r"^Banner Buffs linger on you for (\d+(?:\.\d+)?) seconds? after you leave the Area$", re.I)
-BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to)? affected targets$",
-                        re.I)
+BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to| for)? affected "
+                        r"targets$", re.I)  # (TREAD4: 1.0's "for affected targets", tree node Inspiring Leader)
 BANNER_RES_ENTRY = "model-covp2-banner-lines"
 
 
