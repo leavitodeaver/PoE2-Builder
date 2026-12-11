@@ -16397,7 +16397,8 @@ class Assumptions:
             income.rates["LifeSacrificed"] -= sacrificed
             income.parts.append(f"Life sacrificed on skill use: -{sacrificed:,.1f}/s ({build.sacrifice_life[1]})")
         guard_rows += recovery.kill_loss_income(income, texts, number(stats.get("Mana")),  # (MECHC42: Arvil's Wheel)
-                                                number(stats.get("EnergyShield")), kills)
+                                                number(stats.get("EnergyShield")), kills,
+                                                life=number(stats.get("Life")))  # (POBAFIX4, rank 449)
         if immaterial := recovery.recharge_started_row(texts, stats):  # (MECHC42: Immaterial, a row)
             guard_rows.append(immaterial)
         if any(recovery.NAVIRA_LINE.match(t.strip()) for t in texts):  # (MECHC98: Navira's Embrace, a row)
