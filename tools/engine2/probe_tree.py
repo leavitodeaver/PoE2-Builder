@@ -166,13 +166,18 @@ def compact(out: dict) -> dict:
     return out
 
 
-def main() -> None:
+def main(sub: str = "") -> None:
+    """sub: a fixture sub-folder (`--dir tree10`: the 1.0 PREVIEW tree, tools/engine2/derive_tree10.py): its
+    tree_lines.json / tree_nodes.json in, its tree_parse.json out; ENGINE1's affix re-recording is skipped."""
+    global FIX
+    if sub:
+        FIX = FIX / sub
     print("builder from", builder.__file__, flush=True)
     from builder.pob.engine import PobEngine
     started = time.time()
     lines = json.loads((FIX / "tree_lines.json").read_text(encoding="utf-8"))
     nodes = json.loads((FIX / "tree_nodes.json").read_text(encoding="utf-8"))
-    affix_lines = json.loads((FIX / "lines.json").read_text(encoding="utf-8"))
+    affix_lines = [] if sub else json.loads((FIX / "lines.json").read_text(encoding="utf-8"))
     eng = PobEngine()
     print(f"booted in {time.time() - started:.1f}s; {len(lines)} tree texts, {len(nodes)} nodes, "
           f"{len(affix_lines)} affix texts", flush=True)
@@ -204,6 +209,9 @@ def main() -> None:
            "nodes_raw": rec_raw, "missing": [t for t in lines if t not in full]}
     (FIX / "tree_parse.json").write_text(json.dumps(compact(out), indent=0, sort_keys=True), encoding="utf-8")
     print(f"tree: {len(full)} texts, {len(rec_nodes)} nodes, raw differs on {len(changed)}; {meta}", flush=True)
+    if sub:
+        eng.close()
+        return
     afull, araw, achanged = parse_all(affix_lines)
     (FIX / "pob_parse_raw.json").write_text(json.dumps(
         {"pob_pin": pin, "builder_file": builder.__file__, "recorded": out["recorded"], "wrappers": chain,
@@ -224,5 +232,7 @@ if __name__ == "__main__":
                 doc["texts"] = len(doc["raw"])
                 doc["raw"] = {t: doc["raw"][t] for t in doc["changed_by"]}
             (FIX / name).write_text(json.dumps(doc, indent=0, sort_keys=True), encoding="utf-8")
+    elif sys.argv[1:2] == ["--dir"]:
+        main(sys.argv[2])
     else:
         main()
