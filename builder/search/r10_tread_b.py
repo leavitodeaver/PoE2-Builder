@@ -89,3 +89,34 @@ def charge_8s_model(texts: Iterable[str], flows: dict, removable: dict, wanted: 
             "play": (f"Consume a {kind} Charge at least every 8 s: without it 0, with it {value:g}% increased {stat}"
                      if share > 0 else f"Nothing in the build consumes {kind} Charges: this line is off")})
     return mods, notes
+
+
+# "N% increased Attack Speed per M Dexterity, up to a maximum of C%" (1.0 PREVIEW tree, GGG 73854d1: Falcon Technique 31172,
+# "1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%"). PoB reads the line uncapped only ("per (%d+)
+# dexterity", ModParser 1590; with the cap it is unread: probe POE2T19851), and its capped PerStat form exists for Mana
+# alone (ModParser 1611-1612). Uncapped it would OVERCOUNT past M x C / N Dexterity (240 here), so the line is counted
+# here from PoB's own Dexterity: min(C, N x floor(Dex / M)) % increased Attack Speed (the game's per-M rule floors, as
+# PoB's PerStat does). Read once per calculation of the build (a what-if that moves Dexterity sees it at the next
+# evaluation: an UNDERCOUNT for Dexterity-giving what-ifs below the cap, named).
+DEX_ATTACK_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% increased Attack Speed per (\d+) Dexterity, up to a maximum of "
+                              r"(\d+(?:\.\d+)?)%$", re.I)
+DEX_ATTACK_SPEED_ENTRY = "tread-b-model-capped-attack-speed-per-dex"
+
+
+def capped_dex_attack_speed(texts: Iterable[str], dex: float, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the build's capped Attack Speed per Dexterity lines at its Dexterity (above)."""
+    if DEX_ATTACK_SPEED_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    for t in texts or ():
+        if not (m := DEX_ATTACK_SPEED.match(str(t).strip())):
+            continue
+        per, step, cap = float(m.group(1)), float(m.group(2)), float(m.group(3))
+        value = min(cap, per * math.floor(max(0.0, number(dex)) / step)) if step > 0 else 0.0
+        if value > 0:
+            mods.append(line("1% increased Attack Speed", value))
+        notes.append({"label": f"{str(t).strip()[:70]}*", "entry": DEX_ATTACK_SPEED_ENTRY,
+                      "value": f"{value:g}% increased Attack Speed",
+                      "basis": f"{number(dex):.0f} Dexterity: {per:g}% per {step:g}, at most {cap:g}% (PoB reads none of it)",
+                      "confidence": "HIGH (the line's own numbers; 1.0 PREVIEW wording)"})
+    return mods, notes

@@ -36,8 +36,9 @@ def engine():
 def test_model_lines_parse_whole_and_stopgaps_carry_the_removable_multiplier(engine):
     mods, _ = t8.charge_8s_model(TEXTS, {k: (0.5, "test") for k in ("Endurance", "Power", "Frenzy")},
                                  {"Endurance": 0, "Power": 0, "Frenzy": 0})
+    mods += t8.capped_dex_attack_speed(["1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%"], 100)[0]
     lines = sorted({m["line"] for m in mods})
-    assert len(lines) == 3
+    assert len(lines) == 4
     for r in engine.call("parseLines", lines=lines)["results"]:
         assert r["supported"] and all(p["tags"] == [] for p in r["parsed"]), r
     stopgaps = [ledger.translate(t)[1][0] for t in TEXTS]
@@ -46,6 +47,6 @@ def test_model_lines_parse_whole_and_stopgaps_carry_the_removable_multiplier(eng
 
 
 def test_pob_answers_the_removable_fields(engine):
-    got = engine.call("stats", fields=list(t8.REMOVABLE_FIELDS.values()))
-    for field in t8.REMOVABLE_FIELDS.values():
+    got = engine.call("stats", fields=list(t8.REMOVABLE_FIELDS.values()) + ["Dex"])
+    for field in list(t8.REMOVABLE_FIELDS.values()) + ["Dex"]:  # (Dex: capped_dex_attack_speed)
         assert field in got and isinstance(got[field], (int, float)), (field, got)
