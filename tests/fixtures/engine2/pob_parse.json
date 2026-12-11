@@ -69152,11 +69152,77 @@
 "mods": [],
 "supported": false
 },
+"Burning Enemies you kill have a 10% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 10% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Burning"
+}
+],
+"type": "LIST",
+"value": {
+"amount": 10,
+"keyOfScaledMod": "value",
+"type": "Fire",
+"value": 10
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
 "Burning Enemies you kill have a 30% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 30% chance to Explode, dealing a ",
 "line": "Burning Enemies you kill have a 30% chance to Explode, dealing a",
 "mods": [],
 "supported": false
+},
+"Burning Enemies you kill have a 30% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 30% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Burning"
+}
+],
+"type": "LIST",
+"value": {
+"amount": 10,
+"keyOfScaledMod": "value",
+"type": "Fire",
+"value": 30
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
 },
 "Burning Enemies you kill have a 31% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 31% chance to Explode, dealing a ",
@@ -69164,11 +69230,77 @@
 "mods": [],
 "supported": false
 },
+"Burning Enemies you kill have a 31% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 31% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Burning"
+}
+],
+"type": "LIST",
+"value": {
+"amount": 10,
+"keyOfScaledMod": "value",
+"type": "Fire",
+"value": 31
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
 "Burning Enemies you kill have a 50% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 50% chance to Explode, dealing a ",
 "line": "Burning Enemies you kill have a 50% chance to Explode, dealing a",
 "mods": [],
 "supported": false
+},
+"Burning Enemies you kill have a 50% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 50% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Burning"
+}
+],
+"type": "LIST",
+"value": {
+"amount": 10,
+"keyOfScaledMod": "value",
+"type": "Fire",
+"value": 50
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
 },
 "Cannot be Poisoned": {
 "line": "Cannot be Poisoned",
@@ -70325,11 +70457,375 @@
 "mods": [],
 "supported": false
 },
+"Enemies take 10% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 10% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Frozen"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Chilled"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Ignited"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Shocked"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Scorched"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Brittle"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Sapped"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Electrocuted"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 10
+}
+}
+}
+],
+"supported": true
+},
 "Enemies take 11% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 11% increased Damage for each Elemental Ailment type among ",
 "line": "Enemies take 11% increased Damage for each Elemental Ailment type among",
 "mods": [],
 "supported": false
+},
+"Enemies take 11% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 11% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Frozen"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Chilled"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Ignited"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Shocked"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Scorched"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Brittle"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Sapped"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Electrocuted"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 11
+}
+}
+}
+],
+"supported": true
 },
 "Enemies take 15% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 15% increased Damage for each Elemental Ailment type among ",
@@ -70337,11 +70833,375 @@
 "mods": [],
 "supported": false
 },
+"Enemies take 15% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 15% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Frozen"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Chilled"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Ignited"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Shocked"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Scorched"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Brittle"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Sapped"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Electrocuted"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 15
+}
+}
+}
+],
+"supported": true
+},
 "Enemies take 5% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 5% increased Damage for each Elemental Ailment type among ",
 "line": "Enemies take 5% increased Damage for each Elemental Ailment type among",
 "mods": [],
 "supported": false
+},
+"Enemies take 5% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 5% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Frozen"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Chilled"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Ignited"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Shocked"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Scorched"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Brittle"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Sapped"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+{
+"actor": "enemy",
+"type": "ActorCondition",
+"var": "Electrocuted"
+}
+],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageTaken",
+"type": "INC",
+"value": 5
+}
+}
+}
+],
+"supported": true
 },
 "Enemies you Mark take 1% increased Damage": {
 "line": "Enemies you Mark take 1% increased Damage",
@@ -74656,6 +75516,18 @@
 "Inflict Anaemia on Hit": {
 "extra": "Inflict Anaemia on Hit ",
 "line": "Inflict Anaemia on Hit",
+"mods": [],
+"supported": false
+},
+"Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies": {
+"extra": "Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies ",
+"line": "Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies",
+"mods": [],
+"supported": false
+},
+"Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies": {
+"extra": "Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies ",
+"line": "Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies",
 "mods": [],
 "supported": false
 },
@@ -81341,6 +82213,12 @@
 "mods": [],
 "supported": false
 },
+"Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits": {
+"extra": "Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits ",
+"line": "Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits",
+"mods": [],
+"supported": false
+},
 "Warcry Skills have 15% increased Area of Effect": {
 "line": "Warcry Skills have 15% increased Area of Effect",
 "mods": [
@@ -81611,7 +82489,7 @@
 }
 },
 "how": "modLib.parseMod via bridge.parseLines (parseLines) and bridge.engine1Parse (full, added at run time)",
-"lines": 4666,
+"lines": 4677,
 "missing": [],
 "parseLines": {
 "+0.3 metres to Dodge Roll distance": {
@@ -149297,12 +150175,62 @@
 "parsed": [],
 "supported": false
 },
+"Burning Enemies you kill have a 10% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 10% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": 2,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+"ActorCondition:Burning"
+],
+"type": "LIST",
+"value": "table"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
 "Burning Enemies you kill have a 30% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 30% chance to Explode, dealing a ",
 "line": "Burning Enemies you kill have a 30% chance to Explode, dealing a",
 "mods": 0,
 "parsed": [],
 "supported": false
+},
+"Burning Enemies you kill have a 30% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 30% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": 2,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+"ActorCondition:Burning"
+],
+"type": "LIST",
+"value": "table"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
 },
 "Burning Enemies you kill have a 31% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 31% chance to Explode, dealing a ",
@@ -149311,12 +150239,62 @@
 "parsed": [],
 "supported": false
 },
+"Burning Enemies you kill have a 31% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 31% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": 2,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+"ActorCondition:Burning"
+],
+"type": "LIST",
+"value": "table"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
 "Burning Enemies you kill have a 50% chance to Explode, dealing a": {
 "extra": "Burning Enemies you kill have a 50% chance to Explode, dealing a ",
 "line": "Burning Enemies you kill have a 50% chance to Explode, dealing a",
 "mods": 0,
 "parsed": [],
 "supported": false
+},
+"Burning Enemies you kill have a 50% chance to Explode, dealing a tenth of their maximum Life as Fire Damage": {
+"line": "Burning Enemies you kill have a 50% chance to Explode, dealing a tenth of their maximum Life as Fire Damage",
+"mods": 2,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExplodeMod",
+"tags": [
+"ActorCondition:Burning"
+],
+"type": "LIST",
+"value": "table"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CanExplode",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
 },
 "Cannot be Poisoned": {
 "line": "Cannot be Poisoned",
@@ -150541,12 +151519,186 @@
 "parsed": [],
 "supported": false
 },
+"Enemies take 10% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 10% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": 8,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Frozen"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Chilled"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Ignited"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Shocked"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Scorched"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Brittle"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Sapped"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Electrocuted"
+],
+"type": "LIST",
+"value": "DamageTaken"
+}
+],
+"supported": true
+},
 "Enemies take 11% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 11% increased Damage for each Elemental Ailment type among ",
 "line": "Enemies take 11% increased Damage for each Elemental Ailment type among",
 "mods": 0,
 "parsed": [],
 "supported": false
+},
+"Enemies take 11% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 11% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": 8,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Frozen"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Chilled"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Ignited"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Shocked"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Scorched"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Brittle"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Sapped"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Electrocuted"
+],
+"type": "LIST",
+"value": "DamageTaken"
+}
+],
+"supported": true
 },
 "Enemies take 15% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 15% increased Damage for each Elemental Ailment type among ",
@@ -150555,12 +151707,186 @@
 "parsed": [],
 "supported": false
 },
+"Enemies take 15% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 15% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": 8,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Frozen"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Chilled"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Ignited"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Shocked"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Scorched"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Brittle"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Sapped"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Electrocuted"
+],
+"type": "LIST",
+"value": "DamageTaken"
+}
+],
+"supported": true
+},
 "Enemies take 5% increased Damage for each Elemental Ailment type among": {
 "extra": "Enemies take 5% increased Damage for each Elemental Ailment type among ",
 "line": "Enemies take 5% increased Damage for each Elemental Ailment type among",
 "mods": 0,
 "parsed": [],
 "supported": false
+},
+"Enemies take 5% increased Damage for each Elemental Ailment type among your Ailments on them": {
+"line": "Enemies take 5% increased Damage for each Elemental Ailment type among your Ailments on them",
+"mods": 8,
+"parsed": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Frozen"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Chilled"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Ignited"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Shocked"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Scorched"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Brittle"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Sapped"
+],
+"type": "LIST",
+"value": "DamageTaken"
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyModifier",
+"tags": [
+"ActorCondition:Electrocuted"
+],
+"type": "LIST",
+"value": "DamageTaken"
+}
+],
+"supported": true
 },
 "Enemies you Mark take 1% increased Damage": {
 "line": "Enemies you Mark take 1% increased Damage",
@@ -154770,6 +156096,20 @@
 "Inflict Anaemia on Hit": {
 "extra": "Inflict Anaemia on Hit ",
 "line": "Inflict Anaemia on Hit",
+"mods": 0,
+"parsed": [],
+"supported": false
+},
+"Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies": {
+"extra": "Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies ",
+"line": "Inflict Anaemia on Hit Anaemia allows +2 Corrupted Blood debuffs to be inflicted on enemies",
+"mods": 0,
+"parsed": [],
+"supported": false
+},
+"Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies": {
+"extra": "Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies ",
+"line": "Inflict Anaemia on Hit Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies",
 "mods": 0,
 "parsed": [],
 "supported": false
@@ -160330,6 +161670,13 @@
 "parsed": [],
 "supported": false
 },
+"Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits": {
+"extra": "Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits ",
+"line": "Triggers Level 20 Spectral Spirits when Equipped +3 to maximum number of Spectral Spirits",
+"mods": 0,
+"parsed": [],
+"supported": false
+},
 "Warcry Skills have 15% increased Area of Effect": {
 "line": "Warcry Skills have 15% increased Area of Effect",
 "mods": 1,
@@ -160575,5 +161922,5 @@
 "release_tag": "v0.23.1",
 "repository": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git"
 },
-"recorded": "2026-12-10 19:15:43"
+"recorded": "2026-12-10 19:43:43"
 }
