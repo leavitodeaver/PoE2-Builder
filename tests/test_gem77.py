@@ -87,6 +87,28 @@ def test_1_0_rules_remove_the_volatility_buff_with_a_labelled_row(monkeypatch):
     assert models.volatility_model(["Gain 1% of Damage as Extra Chaos Damage"], FOUR) == ([], [])
 
 
+def test_a80_21_the_vaal_mutated_volatility_lines_work_in_1_0(monkeypatch):
+    """(RECHECK3C, AUDIT81 A80-21) UniqueMutatedVaalVolatilityOnCritChance ('(30-50)% chance to grant Volatility on
+    Critical Hit') and ...DamageTakenAsColdPercent are still in the 1.0 Mods table: the crit line runs the 0.5 cycle,
+    labelled OBTAINABILITY UNVERIFIED, with the Cold line beside it; the Volatility support's own chance stays gone."""
+    from builder.search import models
+
+    crits = {"Speed": 10.0, "HitChance": 100.0, "CritChance": 50.0, "Life": 5001.0, "ColdResist": 75.0}
+    lines = ["40% chance to grant Volatility on Critical Hit", "75% of Volatility Physical Damage Taken as Cold Damage"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = models.volatility_model(lines, crits)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.volatility_model(lines, crits)
+    assert mods == old[0] and mods and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
+    assert "2.00 Volatility a second" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    assert "UniqueMutatedVaalVolatilityOnCritChance" in models.VOLATILITY_GONE_EVIDENCE_10
+    # the support's chance beside it: not counted (its 0 row), the line's cycle only
+    with_support = models.volatility_model(lines, crits, support_crit=100.0)
+    assert with_support[0] == mods and any("the Volatility support" in n["basis"] for n in with_support[1])
+    # the Cold line alone gains nothing: no row
+    assert models.volatility_model(lines[1:], crits) == ([], [])
+
+
 def test_0_5_rules_keep_the_volatility_cycle(monkeypatch):
     from builder.search import models
 

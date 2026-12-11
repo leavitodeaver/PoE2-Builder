@@ -24894,7 +24894,7 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     gone_rows = (volatility_gone_10([t for t in texts if t.strip() not in surviving], support_crit) or ([], []))[1]
     label = f"1.0: only {'; '.join(surviving)} counted ({VOLATILITY_UNVERIFIED_10})"
     notes = [{**n, "basis": f"{n.get('basis', '')}; {label}", "confidence": "LOW"} for n in notes] or [
-        {"label": "Volatility on Kill (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
+        {"label": "Volatility (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
     return mods, notes + gone_rows
 
 
@@ -25101,14 +25101,26 @@ VOLATILITY_GONE_EVIDENCE_10 = (
     "Left in the tables: the Volatile Power support (no Gemcutting row, Tier 0: the 'support gems relating to it' the "
     "notes delete), the hand-wraps unique mod HandWrapsUniqueColdResist25 (poe2db: Gravebind Fists of Stone, summary "
     "only) and Kurgal's PassageUniqueKurgalAbyssalWastingVolatility: whether those items still drop is UNVERIFIED (the "
-    "client tables don't link uniques to mods)")
+    "client tables don't link uniques to mods). (RECHECK3C, AUDIT81 A80-21: the search re-run on 'volatil' AND "
+    "'instabil' ids, scratch/recheck3c/volsearch.py) Also left: two Vaal-mutated unique mods, "
+    "UniqueMutatedVaalVolatilityOnCritChance (instability_on_critical_%_chance 30-50, '(30-50)% chance to grant "
+    "Volatility on Critical Hit'; our cultivated.json offers it) and UniqueMutatedVaalVolatilityDamageTakenAsColdPercent "
+    "(volatility_physical_damage_taken_%_as_cold 50-100), both UNVERIFIED obtainable; the jewel mods "
+    "JewelVolatilityOnKillChance / JewelRadiusVolatilityOnKillChance (volatility_on_kill_%_chance) are in the table "
+    "with SpawnWeight 0 (they no longer roll); keystone_minion_instability sits on a monster mod only "
+    "(MonsterMinionInstability). No Mods row carries gain_X_volatility_on_inflicting_elemental_ailment, "
+    "..._on_persistent_minion_death or volatility_when_stunned_%_chance")
 
 
 # (the manager's ruling, 11 Dec 10:57; CLAUDE.md rule 5) The three Volatility sources still in the 1.0 tables (above)
 # WORK if a build has one: never a silent zero. Volatility on Kill (the gloves' mod) runs through volatility_model as in
 # 0.5; Volatile Power's and Kurgal's lines have no model yet (a GAP, said in the row). Each row carries
-# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility on Crit / when Stunned, Unstable Bond,
-# the Volatility support) stay 0 beside them.
+# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility when Stunned, Unstable Bond, the
+# Volatility support) stay 0 beside them. (RECHECK3C, AUDIT81 A80-21) The Vaal-mutated unique's "(30-50)% chance to
+# grant Volatility on Critical Hit" is in the 1.0 Mods table too (UniqueMutatedVaalVolatilityOnCritChance), so it is
+# no longer read as gone: it runs through the 0.5 cycle with the same label (an UNDERCOUNT before, for a build that has
+# it), as does the other Vaal mod's "Volatility Physical Damage Taken as Cold" (the cycle's damage to you). The
+# Volatility support's own crit chance stays gone (1.0.0 line 1371: the gem is deleted on login).
 VOLATILE_POWER_LINE = re.compile(r"^gain (\d+) volatility on using supported skills while they are empowered$", re.I)
 KURGAL_VOLATILITY_LINE = re.compile(r"^gain (\d+) volatility when you kill an enemy affected by abyssal wasting$", re.I)
 VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutting entry carries it in 1.0, and "
@@ -25117,9 +25129,10 @@ VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutt
 
 
 def volatility_surviving_10(texts: list[str]) -> list[str]:
-    """The build's lines from the three Volatility sources left in the 1.0 tables (the note above)."""
+    """The build's lines from the Volatility mods left in the 1.0 tables (the note above)."""
     return [t.strip() for t in texts if any(rx.match(t.strip()) for rx in
-                                            (VOLATILITY_ON_KILL, VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
+                                            (VOLATILITY_ON_KILL, VOLATILITY_ON_CRIT, VOLATILITY_AS_COLD,
+                                             VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
 
 
 def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
@@ -25130,13 +25143,14 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
 
     if not rules10.on():
         return None
-    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_STUNNED, UNSTABLE_BOND)
+    sources = (INNER_TURMOIL, VOLATILITY_STUNNED, UNSTABLE_BOND)
     carried = [t.strip() for t in texts if any(rx.match(t.strip()) for rx in sources)]
     if support_crit > 0:
         carried.append("the Volatility support")
     surviving = volatility_surviving_10(texts)
-    if any(VOLATILITY_ON_KILL.match(t) for t in surviving):
+    if any(VOLATILITY_ON_KILL.match(t) or VOLATILITY_ON_CRIT.match(t) for t in surviving):
         return None  # (the ruling: it works; volatility_model runs it on the surviving lines alone, labelled)
+    surviving = [t for t in surviving if not VOLATILITY_AS_COLD.match(t)]  # (no gain of its own: no GAP row)
     rows = [{"label": "Volatility source with no model (1.0)*", "value": "0 (not modelled: a GAP)",
              "confidence": "LOW", "basis": (f"{'; '.join(surviving)}: {VOLATILITY_UNVERIFIED_10}; its gains on "
                                             "Empowered uses / Abyssal Wasting kills aren't modelled yet (a GAP, not a "
