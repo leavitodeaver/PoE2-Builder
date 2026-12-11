@@ -9218,6 +9218,8 @@ class Assumptions:
         own = sum(number(m.get("value")) for m in self.mods or []
                   if m.get("tag") == "BossChill" and m.get("name") == "ActionSpeed")
         chill_texts, charm_slow_how = charm_slow_texts(build, texts)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
+        if any(boss_hits.REMOVE_CHILL_ON_MANA_FLASK.match(t.strip()) for t in texts):  # (MECHD34: Deep Chalice)
+            chill_seen = {**chill_seen, boss_hits.CHILL_REMOVAL_KEY: mana_flask_uses(build)}
         inc, frozen, chill_rows = boss_hits.chill_and_freeze_on_you(
             chill_seen, freeze_seen, chill_texts,
             bool(config_in.get("conditionChilled") or config_in.get("conditionOnChilledGround")),

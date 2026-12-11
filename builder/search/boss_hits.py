@@ -1575,6 +1575,11 @@ REMOVE_AILMENT_ON_COMMAND = re.compile(r"^Remove a Damaging Ailment when you use
 # (Assumptions.mana_flask_uses, flasks.uses_per_second; no Mana Flask, 0), joining the Warcry's and Command's removal
 # events (removed_length's periodic reading). Row: without the line.
 REMOVE_IGNITE_ON_MANA_FLASK = re.compile(r"^Remove Ignite (?:on you )?when you use a Mana Flask$", re.I)
+# (MECHD34, TREAD3's CLAIMS row 405) the 1.0 tree's "Remove Chill on you when you use a Mana Flask" (Deep Chalice 4914):
+# the boss's Chill on you cut the same way, at the Mana Flask's uses a second (stats[CHILL_REMOVAL_KEY], set by the
+# Assumptions with the line; boss_chill_on_you). Row: without the line.
+REMOVE_CHILL_ON_MANA_FLASK = re.compile(r"^Remove Chill (?:on you )?when you use a Mana Flask$", re.I)
+CHILL_REMOVAL_KEY = "_chill_removal"
 
 
 def removed_length(length: float, rate: float) -> float:
@@ -2053,6 +2058,12 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     seconds = CHILL_SECONDS_PLAYER * (number(stats.get("SelfChillDuration")) / 100 if "SelfChillDuration" in stats
                                       else 1.0)
     immune = max((float(m.group(1)) for t in lines if (m := CHILL_IMMUNE_AFTER.match(t))), default=0.0)
+    removal = max(number(stats.get(CHILL_REMOVAL_KEY)), 0.0)  # (MECHD34: REMOVE_CHILL_ON_MANA_FLASK)
+    unremoved = 0.0
+    if removal > 0 and rate > 0:
+        unremoved = (min(1.0, seconds / (max(immune, seconds) + 1 / rate)) if immune > 0
+                     else 1 - math.exp(-rate * seconds))
+        seconds = removed_length(seconds, removal)
     if rate <= 0:
         share, share_how = 0.0, "no hit of the boss's Chills you"
     elif immune > 0:
@@ -2061,6 +2072,9 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     else:
         share = 1 - math.exp(-rate * seconds)
         share_how = f"{seconds:.3g} s each (2 s on players x your Chill duration on you): Chilled {share:.0%} of the fight"
+    if removal > 0 and rate > 0:
+        share_how += (f" (each removed by your next Mana Flask use, {removal:.3g} a second; without it: Chilled "
+                      f"{unremoved:.0%})")
     ground_basis = ""
     if g_mag > 0:
         # (MECHC90) on the ground: the ground's Chill, a hit's only above it (the strongest applies); hits and ground
