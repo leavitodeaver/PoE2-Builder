@@ -3477,7 +3477,10 @@ class Gear:
             return (build.score > base[0] + EPSILON and shortfall_of(build) <= base[1] + 1e-9
                     and build.spent() <= max(self.ctx.budget, base[2]) + 1e-9)
 
-        weigh()  # (the starting score read as each slot's cheap after-score is)
+        # (the starting score read as each slot's cheap after-score is; FINALIZE3, F41: not when the deadline has
+        # already passed, POE2T20721's 85.5 s "late fill" with no slot tried: the loop below only notes the slots)
+        if clock.now() < deadline or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0":
+            weigh()
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
         slots = self.late_order(self.late_slots(flasks=rescore is not None))
         for i, slot in enumerate(slots):

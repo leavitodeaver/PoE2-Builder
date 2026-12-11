@@ -266,3 +266,22 @@ def test_why_items_is_cut_past_the_hard_end_and_timed_otherwise():
 
     source = inspect.getsource(inner.finalize_task)
     assert 'hard.cut(build, "why each item"' in source and 'trace.append(["why items"' in source
+
+
+def test_past_the_hard_end_the_audit_index_build_is_cut_and_said():
+    import inspect
+
+    from builder.ledger import coverage
+
+    assert inner.blind_spot_index_ready() == (coverage._build_index.cache_info().currsize > 0)
+    source = inspect.getsource(inner.finalize_task)
+    assert "if hard.past() and not blind_spot_index_ready():" in source and 'hard.cut(build, "not-modeled list"' in source
+
+
+def test_late_fill_skips_its_opening_weigh_past_its_deadline():
+    import inspect
+
+    from builder.search import gear
+
+    source = inspect.getsource(gear.Gear.late_fill)
+    assert "if clock.now() < deadline or" in source

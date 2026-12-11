@@ -6424,6 +6424,14 @@ LEFTOVER_GRACE = 2.0  # (FINALIZE1: the hard stop's slack past a leftover step's
 SPIRIT_ROUNDS = 6  # (Gems.optimize_persistent's own rounds)
 
 
+def blind_spot_index_ready() -> bool:
+    """(FINALIZE3) The coverage audit's index (coverage._build_index, cached per worker) is built already, so
+    build_blind_spots costs little."""
+    from builder.ledger import coverage
+
+    return coverage._build_index.cache_info().currsize > 0
+
+
 class FinalizeClock:
     """(FINALIZE3; F41, the manager's ruling 11 Dec 10:27 (a)) finalize_task's hard end (run.finalize_hard_seconds: the
     user's time + grace, as seconds left at dispatch; None: no hard end). Its untimed steps ask `past()` before they
@@ -6885,10 +6893,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["recovery / checks' stats", round(build.score, 4)])  # (FINALIZE3: POE2T20720's 122 s, where)
     blind_spots = build.call("unsupportedInBuild")["lines"]
     # and what the coverage audit finds beyond PoB's own gap list: no-op lines and unread gem stats
-    blind_spots += build_blind_spots(build.call("sourceLines")["lines"],
-                                     [g["name"] for group in groups for g in group["gems"] if g.get("name")],
-                                     config_on=set(search.conditions.active),
-                                     stats=build.call("stats", fields=GATED_FIELDS))
+    if hard.past() and not blind_spot_index_ready():
+        # (FINALIZE3, F41: POE2T20721's "blind spots" 107.8 s, the audit's one-time index build in this worker; a
+        # disclosure, not a score check: past the hard end it is cut and said, PoB's own list above still given)
+        hard.cut(build, "not-modeled list", "the run's time limit came before the coverage audit's check of this build's "
+                 "lines (no-op lines, lines whose condition is off, gem stats PoB never reads); PoB's own list of lines "
+                 "it doesn't parse is still given", trace)
+    else:
+        blind_spots += build_blind_spots(build.call("sourceLines")["lines"],
+                                         [g["name"] for group in groups for g in group["gems"] if g.get("name")],
+                                         config_on=set(search.conditions.active),
+                                         stats=build.call("stats", fields=GATED_FIELDS))
     # The tree as the exported code has it, checked against the game's allocation rules (bridge
     # treeCheck): every passive reachable from the class start or through a socketed jewel
     tree_check = reloaded["treeCheck"]
