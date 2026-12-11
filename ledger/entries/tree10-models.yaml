@@ -136,3 +136,18 @@
     1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 486). CurseEffect INC = min(M, N x the Impales on the boss).
   sources: ["builder/search/r10_models10.py (CURSE_PER_IMPALE, impale_stack_mods)"]
   status: proposed
+
+# --- Mana Flask removals (r10_models10.MANA_FLASK_REMOVES) ---
+- id: tree10-models-mana-flask-removes-ignite-shock
+  title: '"Remove Ignite / Shock on you when you use a Mana Flask" (1.0) at the build''s Mana Flask uses (boss_hits removals)'
+  kind: pob_gap
+  model: boss_hits
+  match: '^Remove (Ignite|Shock) on you when you use a Mana Flask$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): Ignite 2 nodes, Shock 1 (TREAD3 CLAIMS 323, TREAD4 542). assumptions.ignite_removals adds
+    the Mana Flask's uses a second (passive_models.flask_uses) as removal events for the boss's Ignite / Shock on you
+    (boss_hits.boss_ailments_on_you, removed_length; Shock gained the same removal input). No Mana Flask: 0.
+  sources: ["builder/search/r10_models10.py (flask_removals)", "builder/search/boss_hits.py (removed_length)"]
+  status: proposed

@@ -240,3 +240,34 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
            f"{limit:g}: the limit while the inflow is at or above the Extractions, else inflow / Extractions; MEDIUM; "
            f"{PREVIEW}): " + "; ".join(parts))
     return mods, how
+
+
+# --- Mana Flask removals ------------------------------------------------------------------------------------------------
+# "Remove Ignite on you when you use a Mana Flask" (2 nodes), "Remove Shock on you when you use a Mana Flask" (1; TREAD3
+# CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses
+# a second (passive_models.flask_uses, the one flask-use reader the TREAD lanes' flask lines use too), into
+# boss_hits.boss_ailments_on_you's removals (removed_length: uses evenly spaced, the lower reading; as Extinguishing
+# Exhalation's Warcry removal, MECHC53). No Mana Flask: 0, said. Not read here (said in MODELS.tsv): "Remove Chill on you
+# when you use a Mana Flask" (boss_hits.chill_and_freeze_on_you has no removal input yet), "Remove a Curse on you when you
+# use a Mana Flask" (no boss curses you, R39-1; only Soul Mantle's own curse), "Remove Poison on you when you use a Life
+# Flask" (no pinnacle boss Poisons you: research #60 / #67, boss_hits' Command-removal note).
+MANA_FLASK_REMOVES = re.compile(r"^Remove (Ignite|Shock) on you when you use a Mana Flask$", re.I)
+
+
+def flask_removals(removals: dict, lines: Iterable[str], flask_rates) -> dict:
+    """`removals` ({ailment: (events a second, how)}) with the Mana Flask removal lines added at the build's Mana Flask
+    uses (`flask_rates`: a callable giving passive_models.flask_uses' {"Life" / "Mana": (uses, how)}, read only when a
+    line is there)."""
+    kinds = {m.group(1).capitalize() for t in lines if (m := MANA_FLASK_REMOVES.match((t or "").strip()))}
+    if not kinds or flask_rates is None:
+        return removals
+    try:
+        uses, how = (flask_rates() or {}).get("Mana", (0.0, "no Mana Flask equipped"))
+    except Exception as error:  # (a stand-in build without flasks)
+        uses, how = 0.0, f"the Mana Flask's uses not read ({type(error).__name__})"
+    out = dict(removals)
+    for kind in sorted(kinds):
+        rate, before = out.get(kind, (0.0, ""))
+        mine = f"your next Mana Flask use ({_num(uses):.3f} a second: {how}; {PREVIEW})"
+        out[kind] = (rate + max(_num(uses), 0.0), f"{before} or {mine}" if before else mine)
+    return out

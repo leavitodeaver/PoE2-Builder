@@ -176,3 +176,17 @@ def test_the_impale_lines_route_to_the_impale_model():
             "2% increased Magnitude of Curses you inflict on targets per Impale on them up to 20%":
                 "tree10-models-curse-per-impale"}.items():
         assert model_entry(line).id == eid and translate(line)[1] == [], line
+
+
+def test_mana_flask_removals_join_the_ignite_and_shock_removals():
+    from builder.search import boss_hits, r10_models10
+
+    lines = ["Remove Ignite on you when you use a Mana Flask", "Remove Shock on you when you use a Mana Flask"]
+    rates = lambda: {"Mana": (0.25, "test"), "Life": (1.0, "test")}  # noqa: E731
+    got = r10_models10.flask_removals({"Ignite": (0.5, "your next Warcry (x)")}, lines, rates)
+    assert got["Ignite"][0] == pytest.approx(0.75) and "Mana Flask" in got["Ignite"][1]
+    assert got["Shock"][0] == pytest.approx(0.25) and got["Shock"][1].startswith("your next Mana Flask")
+    assert r10_models10.flask_removals({}, ["x"], rates) == {}
+    assert r10_models10.flask_removals({}, lines, lambda: {})["Shock"][0] == 0.0  # (no Mana Flask: 0)
+    # (removed_length: an 4 s Shock cut by a removal every 4 s lasts 2 s on average)
+    assert boss_hits.removed_length(4.0, 0.25) == pytest.approx(2.0)
