@@ -101,3 +101,72 @@ def test_preview_model_lines_are_model_read():
     # the unscored ones are NOT claimed as read
     assert ledger.model_entry("Grants Skill: Cadigan's Masterwork") is None
     assert ledger.model_entry("You have Stolen Sight while a Blinded enemy is in your Presence") is None
+
+
+# --- pass 2: the Infernal Covenant (builder/preview/covenant.py) and Kelari's Judgement's 1.0 spelling ---------------
+
+def test_covenant_held_and_uptime():
+    from builder.preview import covenant
+
+    assert covenant.held(["3% increased maximum Life", "Grants Skill: Covenant of Ghorr"]).name == "Covenant of Ghorr"
+    assert covenant.held(["Grants Skill: Covenant of K'Tash"]).drain == "EnergyShield"
+    assert covenant.held(["Grants Skill: Demon Magus"]) is None
+    assert covenant.uptime(30.0) == (10 / 30, 1 / 30)  # Beidat: 10 s of every 30
+    assert covenant.uptime(15.0, 1.5) == (1.0, 1 / 10)  # 15 s / 1.5 = 10 s: always up, a recast as it ends
+    assert covenant.uptime(15.0, 3.0) == (1.0, 1 / 10)  # faster than its duration: recast only when it ends
+
+
+class _Skill:
+    def __init__(self, spell=False, summon=None):
+        self.name, self.spell, self.summon = "Main", spell, summon
+
+
+def test_covenant_reaches_only_the_damage_it_buffs():
+    from builder.preview import covenant
+
+    beidat, ghorr, ktash = (covenant.COVENANTS[n] for n in covenant.COVENANTS)
+    assert covenant.reaches(beidat, _Skill(spell=True), {}, None)[0]
+    assert not covenant.reaches(beidat, _Skill(), {}, None)[0]
+    assert covenant.reaches(ghorr, _Skill(), {"IgniteDPS": 100.0}, None)[0]
+    assert not covenant.reaches(ghorr, _Skill(spell=True), {"TotalDPS": 100.0}, None)[0]
+    assert covenant.reaches(ktash, _Skill(summon={"limit": 3}), {}, 2.0)[0]
+    assert not covenant.reaches(ktash, _Skill(summon={"limit": 3}), {}, 6.0)[0]  # the boss outside the 4 m
+
+
+class _CovBuild:
+    def __init__(self, grant):
+        self.grant = grant
+
+    def call(self, method, **kwargs):
+        if method == "sourceLines":
+            return {"lines": [{"text": self.grant}]}
+        if method == "groups":
+            return {"groups": []}
+        if method == "getConfig":
+            return {"input": {"enemyDistance": 20}}
+        raise AssertionError(method)
+
+
+def test_covenant_model_mods():
+    from builder import rules10
+    from builder.preview import covenant
+
+    if not rules10.on():
+        return
+    mods, notes = covenant.covenant_model(_CovBuild("Grants Skill: Covenant of Beidat"), _Skill(spell=True), {})
+    line, press, drain = mods
+    assert line["line"] == "1% more Spell Damage" and abs(line["scale"] - 10 / 3) < 0.01
+    assert abs(press["value"] + 100 * 0.6 / 30) < 1e-6
+    assert drain["name"] == "ManaDegenPercent" and abs(drain["value"] - (5 / 3 + 25 / 30)) < 1e-6
+    assert "1.0 PREVIEW" in notes[0]["basis"]
+    mods, notes = covenant.covenant_model(_CovBuild("Grants Skill: Covenant of Beidat"), _Skill(), {})
+    assert mods == [] and notes[0]["value"] == 0  # not a Spell: not pressed, said
+
+
+def test_kelaris_judgement_1_0_spelling():
+    from builder.search import models
+
+    assert ledger.model_entry("Grants Skill: Kelari's Judgement").id == "tree10a-model-kelaris-judgement"
+    assert ledger.model_entry("Grants Skill: Covenant of K'Tash").id == "tree10a-model-infernal-covenant"
+    found = models.djinn_commands_available({models.DJINNS["Kelari"]}, ["Grants Skill: Kelari's Judgement"])
+    assert "Kelari's Judgment" in {c.name for c in found}

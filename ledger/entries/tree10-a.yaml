@@ -226,3 +226,35 @@
     Fire Damage") PoB parses.
   sources: ["builder/search/pact10.py (PACT_10_GRANT)", "scratch/manager/research/patchnotes/1.0.0.md line 753"]
   status: proposed
+
+- id: tree10a-model-infernal-covenant
+  title: (1.0) Infernalist's Infernal Covenant grants (builder/preview/covenant.py)
+  kind: pob_gap
+  model: preview.covenant
+  match: "^Grants Skill: Covenant of (Beidat|Ghorr|K'Tash)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Surrender to Beidat 60556 / Ghorr 14424 / K'Tash 10155, the options of Infernal Covenant
+    18158). covenant.covenant_model reads the grant in the build's lines and counts the Covenant's 10% more (Spell
+    Damage / Damage over Time / Minion Damage) at its uptime (10 s over the cooldown sped by the build's own Cooldown
+    Recovery), the press's cast time and the drain (Mana / Life / Energy Shield) as degeneration. Cards:
+    scratch/ggg1/asc/Witch1.cards.txt (level 1). GAPs named in the model's note: Tribute of Beidat, Ghorr's Bloatflies.
+  sources: ["scratch/ggg1/asc/Witch1.cards.txt", "builder/preview/covenant.py"]
+  status: proposed
+
+- id: tree10a-model-kelaris-judgement
+  title: (1.0) Disciple of Varashta's "Grants Skill - Kelari's Judgement" (1.0 spelling; models.djinn_commands_model)
+  kind: pob_gap
+  model: djinn_commands
+  match: "^Grants Skill: Kelari's Judgement$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 25653 was "Kelari's Judgment" on 0.5 (data_055h.json) and is "Kelari's Judgement"
+    on 1.0 (data_100p.json): a spelling change only (checked: same node id, same single grant line). The 0.5 spelling is
+    model-read-djinn-command-grants's; models.COMMAND_RENAMED_10 maps the 1.0 spelling to the model's 0.5 key (TREAD1's
+    models.py commit), so djinn_commands_available finds the Command. Whether 1.0 changed the Command itself: the 11 Dec
+    skill data (RE-CHECK).
+  sources: ["scratch/ggg1/work/data_055h.json, data_100p.json (node 25653)", "builder/search/models.py (COMMAND_RENAMED_10)"]
+  status: proposed
