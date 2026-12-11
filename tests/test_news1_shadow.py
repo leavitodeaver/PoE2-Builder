@@ -384,7 +384,8 @@ def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_no
     from builder.preview import contingency, infiltrator, stealth
     from builder.search import conditions, models
 
-    # (NEWD4) no Shade Limit bonus any more (the fan wiki's Dissimulation / Deceptive Coin aren't in GGG's export)
+    # (NEWD4) Dissimulation / Deceptive Coin aren't Infiltrator nodes; (NEWD5, A67-119) they are main-tree notables,
+    # read by meaning with every '+N to Shade Limit' line (test_the_shade_limit_is_read_from_passives_and_items)
     both = _infiltrator_build(["Stolen Sight", "Perfect Crime"], [], {})
     assert infiltrator.allocated(both) == {"Stolen Sight", "Perfect Crime"} and stealth.shades_alive(0.5) == 3
     assert infiltrator.allocated(SimpleNamespace(call=lambda *a, **k: 1 / 0)) == frozenset()  # (a stand-in: none)
@@ -847,3 +848,26 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     basis = worn[1][0]["basis"]
     assert 0 < worn[0][0]["scale"] < plain[0][0]["scale"]  # (2/3 of a Shade, against the 6 s reading's 1)
     assert "Perfect Crime" in basis and "Shades survive their 6 s" in basis and "one Hit kills one" in basis
+
+
+def test_the_shade_limit_is_read_from_passives_and_items():
+    """(R10 NEWD5, AUDIT75 A67-119) "+N to Shade Limit" by meaning from the build's sourceLines: GGG's tree export
+    73854d1's main-tree notables 5207 Dissimulation / 19206 Deceptive Coin (+1 each, the export's "[Shade]" markup too)
+    and ITEMS2's Nightwalker (+2); no line: 3; the lines unread: 3, said. Shadow Assault's dashes use the same limit."""
+    from types import SimpleNamespace
+
+    from builder.preview import stealth
+    from builder.preview.skills import shade_dashes
+
+    lines = [{"source": "passive:Dissimulation", "text": "+1 to Shade Limit"},
+             {"source": "passive:Deceptive Coin", "text": "+1 to [Shade] Limit"},
+             {"source": "Boots: Nightwalker", "text": "+2 to Shade Limit"},
+             {"source": "passive:Shade Duration", "text": "15% increased Shade duration"}]
+    build = SimpleNamespace(call=lambda name, **_: {"lines": lines})
+    limit, how = stealth.shade_limit(build)
+    assert limit == 7 and "Nightwalker" in how and "Dissimulation" in how
+    assert stealth.shade_limit(SimpleNamespace(call=lambda name, **_: {"lines": lines[3:]})) == (3, "limit 3")
+    limit, how = stealth.shade_limit(SimpleNamespace(call=lambda *a, **k: 1 / 0))
+    assert limit == 3 and "not read" in how
+    assert stealth.shades_alive(0.5, limit=7) == 7 and stealth.shades_alive(0.5) == 3
+    assert shade_dashes(3.0, 7) == (1.0, 6) and shade_dashes(3.0) == (1.0, 3)  # (a Final Strike a second, 6 s)

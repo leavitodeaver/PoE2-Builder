@@ -1,6 +1,8 @@
 """The Infiltrator's nodes (NEWS1; 1.0.0 line 82): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103 R103-2,
 MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); (R10 NEWD4) the small nodes are GGG's tree export 73854d1's
-(shadow.PATH_SMALLS): the fan wiki's Dissimulation / Deceptive Coin aren't in it and are gone.
+(shadow.PATH_SMALLS). Dissimulation / Deceptive Coin aren't Infiltrator nodes: (R10 NEWD5, AUDIT75 A67-119) the
+export has them as MAIN-TREE notables (5207 / 19206, "+1 to Shade Limit"), read by meaning with every other "+N to
+Shade Limit" line (stealth.shade_limit).
 
 Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): (R10 NEWS2, AUDIT69 A67-62) the tool allocates
 it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py). Each model below switches on for a node the

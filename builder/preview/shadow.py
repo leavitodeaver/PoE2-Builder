@@ -30,9 +30,11 @@ small's text: PATH_SMALLS below; GGG's tree export 73854d1 confirms these links 
   Lord's Labyrinth, Cadigan's Forge; The Grand Heist after any Target, one of its three options.
 - (R10 NEWD4) the small travel nodes are GGG's tree export 73854d1's ('1.0.0 preview', 1.0 PREVIEW: subject to change):
   PATH_SMALLS below, one small on each notable's route, its line sent to PoB where PoB parses it (real PoB parseLines
-  POE2T15081 / 15082). The fan wiki's Dissimulation / Deceptive Coin (+1 Shade Limit each) are NOT in the export
-  (checked: every Shadow2 node and option name and text in scratch/ggg1/asc/Shadow2.cards.txt; GGG1's
-  ASSUMPTIONS_CHECK B) and are gone: the Shade Limit stays 3 (an OVERCOUNT fixed).
+  POE2T15081 / 15082). Dissimulation / Deceptive Coin (+1 Shade Limit each) are NOT Infiltrator nodes
+  (checked: every Shadow2 node and option name and text in scratch/ggg1/asc/Shadow2.cards.txt) and are out of LAYOUT;
+  (R10 NEWD5, AUDIT75 A67-119) they ARE in the export as MAIN-TREE notables (5207 Dissimulation, 19206 Deceptive
+  Coin: "+1 to Shade Limit", ascendancyId null), so the Shade Limit is read by meaning from the build's passives and
+  items (stealth.shade_limit: Nightwalker's +2 too), not set to 3.
 """
 
 from __future__ import annotations

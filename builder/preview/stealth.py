@@ -37,6 +37,12 @@ DARKNESS_MAX = 30
 DARKNESS_MORE = 0.02
 DARKNESS_MORE_POE2DB = 0.03
 SHADE_LIMIT = 3
+# (R10 NEWD5, AUDIT75 A67-119) "+N to Shade Limit" read by meaning from the build's own lines (shade_limit): GGG's tree
+# export 73854d1 has it on two MAIN-TREE notables, 5207 Dissimulation and 19206 Deceptive Coin ("+1 to [Shade] Limit",
+# ascendancyId null), and ITEMS2's Nightwalker (an only_1_0 unique) carries "+2 to Shade Limit". PoB 0.5 has neither
+# node nor the line's stat, so today the line reaches sourceLines only from the unique; the 1.0 tree's notables count
+# once a 1.0 tree is searchable. 1.0 PREVIEW: subject to change.
+SHADE_LIMIT_LINE = re.compile(r"^\+(\d+) to (?:maximum )?Shade Limit$", re.IGNORECASE)
 SHADE_SECONDS = 6.0
 SHADE_DAMAGE = 0.5
 AMBUSH_SKILLS = frozenset({"Shadow Assault", "Viper Strike"})  # (poe2db's Ambushing page lists them among 1.0's gems here)
@@ -68,6 +74,23 @@ def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, f
 def grim_bargain_darkness(crits_per_second: float, cycle: float) -> float:
     """Darkness Grim Bargain adds over one Stealth cycle: 5 a Critical Hit (poe2db 1.0, provisional)."""
     return GRIM_DARKNESS_ON_CRIT * max(0.0, crits_per_second) * max(0.0, cycle)
+
+
+def shade_limit(build: Any) -> tuple[int, str]:
+    """(the build's Shade Limit, how): the default 3 plus every "+N to Shade Limit" on its allocated passives and equipped
+    items (PoB's sourceLines; the note at SHADE_LIMIT). The lines unread: the default, said."""
+    try:
+        entries = build.call("sourceLines")["lines"]
+    except Exception as error:  # (said in the row, not silent)
+        return SHADE_LIMIT, f"limit {SHADE_LIMIT} (the build's lines not read: {type(error).__name__})"
+    adds = []
+    for entry in entries or []:
+        text = str(entry.get("text") or "").replace("[", "").replace("]", "").strip()
+        if m := SHADE_LIMIT_LINE.match(text):
+            adds.append((int(m.group(1)), str(entry.get("source") or "?")))
+    limit = SHADE_LIMIT + sum(n for n, _ in adds)
+    return limit, (f"limit {limit}: {SHADE_LIMIT} + " + ", ".join(f"{n} ({src})" for n, src in adds) if adds else
+                   f"limit {SHADE_LIMIT}")
 
 
 def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
@@ -307,8 +330,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
     darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain + fortune)
     melee = "Melee" in types
-    # (R10 NEWD4) no Shade Limit bonus: the fan wiki's Dissimulation / Deceptive Coin aren't in GGG's tree export 73854d1
-    limit = SHADE_LIMIT
+    # (R10 NEWD5, AUDIT75 A67-119: NEWD4's note here was wrong) Dissimulation / Deceptive Coin are MAIN-TREE notables in
+    # GGG's tree export 73854d1 (5207 / 19206), not Infiltrator nodes: the limit is read by meaning (shade_limit)
+    limit, limit_how = shade_limit(build)
     shade_seconds, shade_part, shade_how = shade_inputs(build)  # (TREAD3: the tree's Shade lines)
     from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
 
@@ -364,7 +388,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f"; Dark Fortune +{fortune:.1f} a cycle (3 a second)" if fortune > 0 else "")
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
-             + f"; at most {DARKNESS_MAX}), {shades:.3g} Shade(s) repeating it at 50% less"
+             + f"; at most {DARKNESS_MAX}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
              + (f" ({goat_how})" if goat > 0 else "")
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
