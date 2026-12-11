@@ -1,0 +1,63 @@
+-- GEMMAP1: hand statMaps for gems PoB's templates don't name (PBEXPORT1's auto stubs). stub_new_skills.lua reads this
+-- file (PBEXPORT1_STUB_STATMAPS, set by regen_pob_data.py) and puts each set's lines into the stub block, so every
+-- regeneration (release day included) re-applies them. Template syntax, as in PoB's Export/Skills/*.txt:
+--   #skill <GrantedEffect id> / #set <stat set id> / [#flags ...] / statMap = { ... }, / #skillEnd
+-- A set named here takes these lines only (no borrowed ones). "-- left: <stat> <why>" names a stat deliberately left
+-- unmapped (counted by our model layer, or a behaviour PoB has no modifier for), so classify_stubs.py doesn't list it as
+-- needing a hand. Every mapping: the stat's game text (Data/StatDescriptions), the PoB modifier PoB itself uses for the
+-- same wording elsewhere, and the real-PoB proof (GEMMAP1 report).
+-- Never map a stat our ledger / model layer already reads (classify_stubs.py class "ours"): it would count twice.
+
+-- Ancestral Call III: "Supported Skills deal {0}% less Damage" (gem_stat_descriptions, -30). PoB already reads the
+-- boost interval (ancestral_call_spirit_strike_interval_ms 1000, SkillStatMap -> AncestralCallCooldown), so without
+-- this the stub had the faster boost and no penalty (an OVERCOUNT). Same wording -> mod("Damage", "MORE") as
+-- SkillStatMap's damage_+%_final.
+#skill SupportAncestralCallPlayerThree
+#set SupportAncestralCallPlayerThree
+statMap = {
+	["support_ancestral_call_damage_+%_final"] = {
+		mod("Damage", "MORE", nil),
+	},
+},
+-- left: support_ancestral_call_strike_is_ancestral_boosted the boost itself: PoB's calcAncestralBoost reads it through the interval stat (ledger gems-gem69 for I / II)
+#skillEnd
+
+-- Fusillade: "Supported Skills have {0}% less Skill Speed" (-20). SkillStatMap's skill_speed_+% -> Speed INC, so the
+-- final form -> Speed MORE. Its +4 projectiles (number_of_additional_projectiles) are global already.
+#skill SupportFusilladePlayer
+#set SupportFusilladePlayer
+statMap = {
+	["support_fusillade_skill_speed_+%_final"] = {
+		mod("Speed", "MORE", nil),
+	},
+},
+-- left: projectiles_rain "fire an Arrow upwards which then hits the Ground": how many of the rained arrows hit one boss is a model (PoB scores one projectile a use on a single target)
+-- left: skill_can_only_use_bow a restriction (bow attacks only), not a number
+#skillEnd
+
+-- Greatwood II: "Totems created by Supported Skills have {0}% more Life" (+30). SkillStatMap's totem_life_+%_final ->
+-- TotemLife MORE. Its per-Totem damage / area / regeneration and the one-Totem limit are our layer's (ledger
+-- gems-gem67 / covp3, models.greatwood_model, bridge.lua number_of_totems_allowed_is_1): not mapped here.
+#skill SupportGreatwoodPlayerTwo
+#set SupportGreatwoodPlayerTwo
+statMap = {
+	["support_greatwood_maximum_life_+%_final"] = {
+		mod("TotemLife", "MORE", nil),
+	},
+},
+-- left: number_of_totems_allowed_is_1 our layer's (bridge.lua / models.TOTEM_ONE_STAT)
+-- left: supported_by_greatwood a marker with no text of its own; the effects are the other stats
+#skillEnd
+
+-- Infusion (SupportBuffedHeraldPlayer): "Supported Skills have {0}% more Buff effect" (+30; stat_descriptions). PoB's
+-- buff calc (CalcPerform, GlobalEffect Buff) multiplies by modStore:More(skillCfg, "BuffEffect"), the skill's own list.
+-- NOT YET PROVEN in real PoB: Infusion is not among the stubs pbexport-1 80bb639c2 writes on 0.5 (it is in PBEXPORT1's
+-- later smoke list); applied only when a regeneration stubs it. Prove it (a Herald + Infusion) before relying on it.
+#skill SupportBuffedHeraldPlayer
+#set SupportBuffedHeraldPlayer
+statMap = {
+	["support_buffed_heralds_buff_effect_+%_final"] = {
+		mod("BuffEffect", "MORE", nil),
+	},
+},
+#skillEnd

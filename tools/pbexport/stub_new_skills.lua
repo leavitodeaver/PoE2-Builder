@@ -53,6 +53,51 @@ local function flagsOf(granted)
 	return table.concat(flags, " ")
 end
 
+-- (GEMMAP1) Per-set lines for stub blocks: statMap / #baseMod lines (and an optional "#flags" line replacing the
+-- auto flags), from two files in the template syntax ("#skill <id>", "#set <stat set id>", lines, "#skillEnd"):
+--   PBEXPORT1_STUB_STATMAPS  the hand file (tools/pbexport/stub_statmaps.txt: GEMMAP1's mappings, each proven in real
+--                            PoB), and
+--   PBEXPORT1_STUB_BORROW    the borrowed mappings classify_stubs.py --emit-borrow wrote (a stat another skill's
+--                            statMap in PoB's own templates maps the same way everywhere).
+-- A set the hand file names takes the hand lines only; otherwise the borrowed ones.
+local function readSetLines(path)
+	local out = { }
+	if not path or path == "" then
+		return out
+	end
+	local f = io.open(path, "rb")
+	if not f then
+		return out
+	end
+	local skill, set
+	for line in f:lines() do
+		line = line:gsub("\r$", "")
+		local id = line:match("^#skill%s+(%S+)")
+		local setId = line:match("^#set%s+(%S+)")
+		if id then
+			skill, set = id, nil
+			out[skill] = out[skill] or { }
+		elseif setId and skill then
+			set = { lines = { } }
+			out[skill][setId] = set
+		elseif line:match("^#skillEnd") then
+			skill, set = nil, nil
+		elseif set then
+			local flags = line:match("^#flags(.*)$")
+			if flags then
+				set.flags = flags:gsub("^%s+", "")
+			elseif not line:match("^%-%-") then
+				table.insert(set.lines, line)
+			end
+		end
+	end
+	f:close()
+	return out
+end
+local handLines = readSetLines(os.getenv("PBEXPORT1_STUB_STATMAPS"))
+local borrowLines = readSetLines(os.getenv("PBEXPORT1_STUB_BORROW"))
+local handUsed, borrowUsed = 0, 0
+
 local function block(granted)
 	local lines = { "#skill " .. granted.Id }
 	local sets = { }
@@ -66,9 +111,20 @@ local function block(granted)
 		return nil
 	end
 	local flags = granted.IsSupport and "" or flagsOf(granted)
+	local hand, borrow = handLines[granted.Id] or { }, borrowLines[granted.Id] or { }
 	for _, setId in ipairs(sets) do
+		local extra = hand[setId] or borrow[setId]
+		if hand[setId] then
+			handUsed = handUsed + 1
+		elseif borrow[setId] then
+			borrowUsed = borrowUsed + 1
+		end
+		local setFlags = extra and extra.flags or flags
 		lines[#lines + 1] = "#set " .. setId
-		lines[#lines + 1] = "#flags" .. (flags ~= "" and (" " .. flags) or "")
+		lines[#lines + 1] = "#flags" .. (setFlags ~= "" and (" " .. setFlags) or "")
+		for _, l in ipairs(extra and extra.lines or { }) do
+			lines[#lines + 1] = l
+		end
 		lines[#lines + 1] = "#mods"
 	end
 	lines[#lines + 1] = "#skillEnd"
@@ -93,11 +149,37 @@ if baselinePath and baselinePath ~= "" then
 		if id then baseline[id] = true end
 	end
 end
-local skipped = { dnt = 0, baseline = 0, noSupportRow = 0, noTags = 0 }
+local skipped = { dnt = 0, baseline = 0, noSupportRow = 0, noTags = 0, nameTaken = 0 }
+
+-- (GEMMAP1) Names of gems PoB already knows (a SkillGems row with an effect a template names). A stub for ANOTHER
+-- SkillGems row with the same name (the Earthbound unique's triggered "Spark", the unique Heralds ...) would add a
+-- second Gems.lua entry of that name, and PoB's lookup by name then misses the real gem (probe POE2T20250: plain
+-- "Spark" fell back to Punch under the overlay). Those stubs are skipped and listed in the log.
+local function rowKnown(gem)
+	for _, effect in ipairs(gem.GemEffects or { }) do
+		if effect.GrantedEffect and known[effect.GrantedEffect.Id] then
+			return true
+		end
+		for _, extra in ipairs(effect.AdditionalGrantedEffects or { }) do
+			if known[extra.Id] then
+				return true
+			end
+		end
+	end
+	return false
+end
+local takenNames, takenSkipped = { }, { }
+for gem in dat("SkillGems"):Rows() do
+	local gemName = gem.BaseItemType and gem.BaseItemType.Name or ""
+	if gemName ~= "" and rowKnown(gem) then
+		takenNames[gemName] = true
+	end
+end
 
 local added, list = { }, { }
 for gem in dat("SkillGems"):Rows() do
 	local gemName = gem.BaseItemType and gem.BaseItemType.Name or ""
+	local nameTaken = takenNames[gemName] and not rowKnown(gem)
 	for _, effect in ipairs(gem.GemEffects or { }) do
 		local candidates = { effect.GrantedEffect }
 		for _, extra in ipairs(effect.AdditionalGrantedEffects or { }) do
@@ -108,6 +190,10 @@ for gem in dat("SkillGems"):Rows() do
 			if ok and (gemName:match("%[DNT") or gemName:match("%[UNUSED")) then
 				ok = false
 				skipped.dnt = skipped.dnt + 1
+			elseif ok and nameTaken then
+				ok = false
+				skipped.nameTaken = skipped.nameTaken + 1
+				takenSkipped[#takenSkipped + 1] = granted.Id .. " (" .. gemName .. ")"
 			elseif ok and baseline[granted.Id] then
 				ok = false
 				skipped.baseline = skipped.baseline + 1
@@ -155,4 +241,8 @@ end
 local out = assert(io.open("../../pbexport1_stubs.tsv", "w"))
 out:write(table.concat(list, "\n"), "\n")
 out:close()
-print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stubs.tsv next to src); skipped: %d DNT/UNUSED, %d in the baseline, %d supports without a SupportGems row, %d without a named tag", #list, skipped.dnt, skipped.baseline, skipped.noSupportRow, skipped.noTags))
+print(string.format("GEMMAP1 stub mappings: %d stat sets from the hand file, %d from borrowed mappings", handUsed, borrowUsed))
+print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stubs.tsv next to src); skipped: %d DNT/UNUSED, %d in the baseline, %d supports without a SupportGems row, %d without a named tag, %d named like a gem PoB knows", #list, skipped.dnt, skipped.baseline, skipped.noSupportRow, skipped.noTags, skipped.nameTaken))
+if #takenSkipped > 0 then
+	print("GEMMAP1 name-taken stubs skipped: " .. table.concat(takenSkipped, ", "))
+end

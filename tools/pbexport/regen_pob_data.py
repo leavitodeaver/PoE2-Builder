@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -145,11 +146,14 @@ def main() -> int:
         spec_args = ["--spec", work / "spec_fixed.lua"]
 
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
+    # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
+    env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"))
+    env.pop("PBEXPORT1_STUB_BORROW", None)
     result = 0
     for rnd in range(1, a.rounds + 2):
         log = work / f"export_round{rnd}.log"
         rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, *a.scripts],
-                 log)
+                 log, env)
         miss = missing_from(log)
         print(f"round {rnd}: exit {rc}, {len(miss)} files asked for and missing", flush=True)
         if not miss or rnd > a.rounds:
@@ -165,8 +169,27 @@ def main() -> int:
             result = 3 if rc else 0
             break
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("[") or "ERROR" in line or line.startswith("PBEXPORT1 stubs"):
+        if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
             print(line)
+
+    if not a.no_stubs and (work / "pbexport1_stubs.tsv").is_file():
+        # (GEMMAP1) classify the stubs (what calculates, what needs a hand: <work>/gemmap1_classes.tsv, ranked;
+        # per stat: gemmap1_stats.tsv), write the borrowed statMaps, and re-export the skills with them
+        borrow = work / "gemmap1_borrow.txt"
+        if run([sys.executable, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src,
+                "--emit-borrow", borrow]) == 0 and borrow.is_file():
+            env["PBEXPORT1_STUB_BORROW"] = str(borrow)
+            log = work / "export_borrow.log"
+            rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, "skills"],
+                     log, env)
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
+                    print(line)
+            if rc:
+                result = 3
+            run([sys.executable, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src])  # the final classes
+        else:
+            print("GEMMAP1: classify_stubs.py failed; the stubs carry the hand statMaps only")
 
     if not a.no_publish:
         from builder.pob import data10
