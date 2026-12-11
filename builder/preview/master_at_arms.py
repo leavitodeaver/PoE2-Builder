@@ -520,13 +520,37 @@ THROWN_L1 = {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Sla
 # its Snowball; the node's stat tempest_of_the_mutewind_projectile_destroyed_tempests_release_snowball_nova releases the
 # Snowball), so it is read as Ice Burst's row. The tool keeps level 15 (Sand of the Dunes' screenshot level); rows:
 # level 1 and level 20.
-THROWN_BY_LEVEL = {
-    1: THROWN_L1,
-    15: {"Flare": 119.0, "Molten Eruption": 238.0, "Ice Burst": 238.0, "Icy Slam": 238.0, "Living Bolt": 33.0,
-         "Brinerot Arc": 147.0},
-    20: {"Flare": 163.0, "Molten Eruption": 326.0, "Ice Burst": 326.0, "Icy Slam": 326.0, "Living Bolt": 40.0,
-         "Brinerot Arc": 187.0},
+# (RECHECK5B, AUDIT80 A80-19, an UNDERCOUNT x1.21-1.37 at level 20) every gem level 1-20 from the same rows (and
+# Sand of the Dunes' WeaponmasterEncrustSandDiskPlayer, Blades of the Blackguard's WeaponmasterTriggeredBladePillarPlayer:
+# 47% at 15 / 66% at 13, as their screenshots print), read at the level the node grants the skill at:
+# granted_level.granted_skill_level (PoB's rule, the highest level the character level allows: 20 from 90; UNVERIFIED
+# for 1.0, no exported field gives it). Was level 15 for every build (13 for the Blackguard).
+GRANTED_ROWS = {
+    "Flare": (45, 49, 54, 60, 64, 70, 75, 80, 84, 89, 94, 100, 106, 112, 119, 127, 135, 143, 153, 163),
+    "Molten Eruption": (90, 99, 109, 119, 129, 139, 149, 159, 168, 178, 188, 199, 211, 224, 238, 253, 269, 287, 306, 326),
+    "Ice Burst": (90, 99, 109, 119, 129, 139, 149, 159, 168, 178, 188, 199, 211, 224, 238, 253, 269, 287, 306, 326),
+    "Icy Slam": (90, 99, 109, 119, 129, 139, 149, 159, 168, 178, 188, 199, 211, 224, 238, 253, 269, 287, 306, 326),
+    "Living Bolt": (15, 16, 18, 20, 21, 23, 24, 25, 26, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 40),
+    "Brinerot Arc": (60, 66, 73, 79, 85, 92, 98, 104, 109, 115, 121, 127, 133, 140, 147, 154, 162, 170, 178, 187),
+    "Sand of the Dunes": (20, 22, 24, 26, 28, 30, 33, 34, 36, 38, 39, 41, 43, 45, 47, 49, 51, 53, 56, 58),
+    "Blades of the Blackguard": (30, 33, 36, 40, 43, 46, 49, 52, 55, 57, 60, 63, 66, 70, 73, 77, 81, 85, 89, 94),
 }
+THROWN_BY_LEVEL = {level: {name: float(GRANTED_ROWS[name][level - 1]) for name in THROWN_L1} for level in range(1, 21)}
+THROWN_BY_LEVEL[1] = THROWN_L1
+
+
+def granted_level_of(build: Any) -> int:
+    """The gem level the Master at Arms' nodes grant their skills at (granted_level's shared rule)."""
+    from builder.search.granted_level import granted_skill_level
+
+    return granted_skill_level(int(getattr(getattr(build, "ctx", None), "level", 0) or 0))
+
+
+def granted_pct(name: str, level: int) -> float:
+    """Sand of the Dunes' / Blades of the Blackguard's Attack Damage % at gem `level` (GRANTED_ROWS)."""
+    return float(GRANTED_ROWS[name][level - 1])
+
+
 THROWN_LEVEL = 15
 THROWN_LEVEL_ROWS = (1, 20)
 # "While Dual Wielding, both weapons Hit separately with 30% less damage" (Flare, Eruption, Ice Burst's tabs; not on
@@ -757,7 +781,8 @@ def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, fl
                  ), per_hit_row
 
 
-def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float) -> tuple[float, float]:
+def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float,
+                   pct: float = BLACKGUARD_PCT) -> tuple[float, float]:
     """(added DPS, blades on the boss a slam): a Blade per 2.5 m^2 of the slam's area up to 5, each erupting 1 m (66%);
     those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW)."""
     if own_pct <= 0 or slams <= 0 or hit <= 0:
@@ -767,14 +792,14 @@ def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float,
     reach = math.pi * (BLACKGUARD_RADIUS + max(0.0, boss_radius)) ** 2
     on_boss = blades * min(1.0, reach / area)
     triggers = min(slams, 1 / BLACKGUARD_COOLDOWN)  # (0.5 s a Trigger, 5 stored: 2 a second sustained)
-    return triggers * on_boss * hit * BLACKGUARD_PCT / own_pct, on_boss
+    return triggers * on_boss * hit * pct / own_pct, on_boss
 
 
-def dunes_dps(heavy: float, hit: float, own_pct: float) -> float:
+def dunes_dps(heavy: float, hit: float, own_pct: float, pct: float = DUNES_PCT) -> float:
     """A Sand Disk on each Heavy Stun, hitting every 0.15 s for 1.4 s (9 hits; the boss taken to stay in it, LOW)."""
     if own_pct <= 0:
         return 0.0
-    return max(0.0, heavy) * math.floor(DUNES_SECONDS / DUNES_EVERY) * max(0.0, hit) * DUNES_PCT / own_pct
+    return max(0.0, heavy) * math.floor(DUNES_SECONDS / DUNES_EVERY) * max(0.0, hit) * pct / own_pct
 
 
 def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -825,12 +850,13 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         label = f"Blades of the Blackguard{ASTERISK}"
         if "slam" in tags:
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
-            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius)
+            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
+                                          granted_pct("Blades of the Blackguard", granted_level_of(build)))
             added += dps
             notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"each {main.name} use ({uses:.2f}/s; a Trigger every 0.5 s at most) erupts a Blade per "
                                     f"2.5 m^2 of its {radius:.1f} m area (up to 5), {on_boss:.2f} of them within 1 m of the "
-                                    f"{boss_radius:g} m boss, each {BLACKGUARD_PCT:g}% against {main.name}'s {own:.0f}%. Not "
+                                    f"{boss_radius:g} m boss, each {granted_pct('Blades of the Blackguard', granted_level_of(build)):g}% (gem level {granted_level_of(build)}, the granted level: PoB's rule, UNVERIFIED for 1.0) against {main.name}'s {own:.0f}%. Not "
                                     f"counted: their Chain Lightning when charged by Lightning beams{ASTERISK}"),
                           "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
         else:
@@ -838,11 +864,11 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                           "basis": f"Triggered by Slams; {main.name} isn't a Slam: 0 (a side Slam's not counted){ASTERISK}"})
     elif alloc["formative"] == "Sand of the Dunes":
         heavy, heavy_how = models.heavy_stun_rate(stats)
-        dps = dunes_dps(heavy, hit, own)
+        dps = dunes_dps(heavy, hit, own, granted_pct("Sand of the Dunes", granted_level_of(build)))
         added += dps
         notes.append({"label": f"Sand of the Dunes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"a Sand Disk on each Heavy Stun ({heavy:.3f}/s: {heavy_how}; none: 0), hitting every "
-                                f"0.15 s for 1.4 s (9 hits, the boss taken to stay in it), each {DUNES_PCT:g}% against "
+                                f"0.15 s for 1.4 s (9 hits, the boss taken to stay in it), each {granted_pct('Sand of the Dunes', granted_level_of(build)):g}% (gem level {granted_level_of(build)}) against "
                                 f"{main.name}'s {own:.0f}%{ASTERISK}"),
                       "play": f"Heavy Stun the boss: each Heavy Stun drops a Sand Disk under it{ASTERISK}"})
     else:
@@ -908,20 +934,21 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
         dps = phys_dps = 0.0
-        level_dps = {level: 0.0 for level in THROWN_LEVEL_ROWS}
+        lvl = granted_level_of(build)
+        level_dps = {level: 0.0 for level in (1, 15, 20) if level != lvl}
         each = []
         for sub, rate in parts:
             if rate <= 0:
                 continue
-            pct = thrown_pct(sub)
+            pct = thrown_pct(sub, lvl)
             weapons = 2 * (1 - DUAL_LESS) if dual and sub in THROWN_DUAL else 1.0
             one, one_how = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}", sub, pct, [element], element)
             phys, _ = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}Physical", sub, pct, ["Physical"])
             dps += rate * one * weapons
             phys_dps += rate * phys * weapons
-            for level in THROWN_LEVEL_ROWS:  # (the hit scales with the Attack Damage %: PoB's grantedAttackHit mult)
+            for level in level_dps:  # (the hit scales with the Attack Damage %: PoB's grantedAttackHit mult)
                 level_dps[level] += rate * one * weapons * thrown_pct(sub, level) / pct
-            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% (level {THROWN_LEVEL}; {THROWN_L1[sub]:g}% at "
+            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% (level {lvl}; {THROWN_L1[sub]:g}% at "
                         f"level 1)"
                         + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
                         + (f" [{one_how}]" if one_how and not each else ""))
@@ -931,8 +958,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                  f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{rate_how}; " + ("; ".join(each) or "no sub-hit lands") + ". Each sub-hit's Attack "
-                                f"Damage from the 1.0 game files (GrantedEffectStatSetsPerLevel, level {THROWN_LEVEL}: "
-                                f"Sand of the Dunes' screenshot level; the level the game grants it at is UNVERIFIED), "
+                                f"Damage from the 1.0 game files (GrantedEffectStatSetsPerLevel, gem level {lvl}: "
+                                f"PoB's granted-skill level from the character level; the game's is UNVERIFIED), "
                                 f"rows {rows}; its throw every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
     if alloc.get("manifold"):
         notes += manifold_notes(main.name)
