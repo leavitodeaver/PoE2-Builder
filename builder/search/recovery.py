@@ -1725,15 +1725,7 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
 
     taken, hits, _ = objective.boss_taken(stats)
     es = _num(stats.get("EnergyShield")) > 0
-    to_es = to_life = 0.0
-    for t, value in taken.items():
-        bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
-        to_es += value * (1 - bypass)
-        to_life += value * bypass
-    es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
-    es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
-               + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
-    spill = max(to_es - es_back, 0.0)
+    to_life, spill = past_energy_shield(stats)
     mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
     hit_life = (to_life + spill) * (1 - mom)
     cost = max(_num(stats.get("LifePerSecondCost")), 0.0)
@@ -1746,6 +1738,48 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
              + (f", {mom:.0%} of it to Mana (Mind over Matter)" if mom > 0 else ""),
              *([f"{cost:,.1f}/s of Life costs"] if cost > 0 else [])]
     return back, hit_life, cost, steady, parts
+
+
+def past_energy_shield(stats: dict) -> tuple[float, float]:
+    """(the boss's landed hits a second that bypass Energy Shield, the part Energy Shield takes but its recovery doesn't
+    refill: it spills onto Life) (life_flows' Energy Shield step; PoB's order, CalcDefence 588-620: Energy Shield first
+    but for its bypass, then Mind over Matter on what is left)."""
+    from builder.search import objective
+
+    taken, hits, _ = objective.boss_taken(stats)
+    es = _num(stats.get("EnergyShield")) > 0
+    to_es = to_life = 0.0
+    for t, value in taken.items():
+        bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
+        to_es += value * (1 - bypass)
+        to_life += value * bypass
+    es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
+    es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
+               + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
+    return to_life, max(to_es - es_back, 0.0)
+
+
+# (R10 MODEL13; the manager 11 Dec 10:43 from GGG4's trace POE2T20474-20476, an OVERCOUNT) Mind over Matter's Mana drain.
+# 1.0 keystone (data/snapshot-27312575, stat_descriptions keystone_mana_shield): "All Damage is taken from Mana before Life
+# / 50% less Mana Recovery Rate"; PoB's sharedMindOverMatter (100 with the keystone; DamageTakenFromManaBeforeLife lines
+# sum, capped at 100) applies after Energy Shield, to the damage that would reach Life (CalcDefence 588-620). So the Mana
+# the boss's hits take a second = MoM x (the hits bypassing Energy Shield + what Energy Shield's recovery doesn't refill),
+# the same flow life_flows sends to Life x (1 - MoM). Assumptions.mana_cap takes it off the Mana that pays costs (before:
+# costs against regeneration only, so a Mind over Matter build's casts read as paid while the hits emptied the pool).
+# Per-type "N% of <Type> Damage taken from Mana before Life" ({Type}MindOverMatter) isn't read (an UNDERCOUNT of the
+# drain where a build has one, LOW). Chaos Inoculation (1.0: "Maximum Life is 1 / Immune to Chaos Damage and
+# Bleeding") doesn't change it: with the keystone all damage past Energy Shield is taken from Mana first.
+def mom_mana_drain(stats: dict) -> tuple[float, str]:
+    """(Mana a second the boss's landed hits take through Mind over Matter, how) (the note above); (0, "") without it."""
+    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    if mom <= 0:
+        return 0.0, ""
+    to_life, spill = past_energy_shield(stats)
+    drain = (to_life + spill) * mom
+    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits through Mind over Matter ({mom:.0%} of "
+                   f"{to_life + spill:,.1f}/s past Energy Shield" + (f", {spill:,.1f}/s of it what Energy Shield's "
+                                                                       f"recovery doesn't refill" if spill > 0 else "")
+                   + ")")
 
 
 def es_hit_loss(stats: dict) -> float:
@@ -2191,8 +2225,11 @@ def rift_income(income: Income, stats: dict, uses: float, how: str) -> None:
     if _num(stats.get("EnergyShield")) > 0:
         es_in = sum(v * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100) for t, v in taken.items())
     es = es_in - refill_rate(stats, "EnergyShield")[0] - (objective.es_recharge(stats, hits)[0] if es_in > 0 else 0.0)
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    mana = max(_num(stats.get("ManaPerSecondCost")), 0.0) + mom * sum(taken.values()) - refill_rate(stats, "Mana")[0]
+    # (GGG5; MODEL14's note via the manager 11:12, an OVERCOUNT) Mind over Matter takes Mana only from what passes Energy
+    # Shield (PoB's order, CalcDefence 588-620): the ONE shared reading, recovery.mom_mana_drain (MODEL13 5e0b8625c's
+    # hunk, taken here as is). Before: MoM x every landed hit, so the drain the reset refunds counted hits ES had taken.
+    mana = (max(_num(stats.get("ManaPerSecondCost")), 0.0) + mom_mana_drain(stats)[0]
+            - refill_rate(stats, "Mana")[0])
     # (GGG4, bt10 probes POE2T20474 / 20475; the manager 10:12) a reset puts a pool back to its value 4 s ago, so ONE use
     # gives back at most the whole pool (it can't be lower than empty now, nor higher than full then): at most
     # uses x the pool's maximum a second. Without this bound a drain far beyond the pool (bt10: Mind over Matter 100%,

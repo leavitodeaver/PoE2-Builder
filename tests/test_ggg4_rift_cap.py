@@ -11,7 +11,8 @@ from builder.search import objective, recovery
 
 def _bt10(monkeypatch):
     monkeypatch.setattr(recovery, "life_flows", lambda stats: (0.0, 0.0, 0.0, 0.0, []))  # (CI: no Life flows)
-    monkeypatch.setattr(objective, "boss_taken", lambda stats: ({"Fire": 3111.2}, 0.5, 0.0))
+    hits = {t: 0.0 for t in objective.RECOVERY_DAMAGE_TYPES} | {"Fire": 3111.2}  # (every type: recoup reads each)
+    monkeypatch.setattr(objective, "boss_taken", lambda stats: (hits, 0.5, 0.0))
     monkeypatch.setattr(recovery, "refill_rate", lambda stats, pool="Mana": (43.6, "") if pool == "Mana" else (0.0, ""))
     monkeypatch.setattr(objective, "es_recharge", lambda stats, hits: (0.0, 0.0))
 
@@ -42,3 +43,21 @@ def test_no_pool_size_read_means_no_ceiling(monkeypatch):
     income = recovery.Income()
     recovery.rift_income(income, {"ManaPerSecondCost": 121.6, "sharedMindOverMatter": 100}, 0.2, "pressed")
     assert income.rates["ManaRiftRecovery"] == pytest.approx(0.8 * (121.6 + 3111.2 - 43.6))  # (as before the cap)
+
+
+def test_mind_over_matter_drains_only_what_passes_energy_shield(monkeypatch):
+    """(GGG5; MODEL14's note via the manager 11:12) the refund's Mana drain reads recovery.mom_mana_drain: Mind over
+    Matter takes Mana only from the hits past Energy Shield. An Energy Shield whose recovery refills every hit leaves no
+    MoM drain, so only the costs' net loss comes back (before: MoM x all 3,111/s of hits, capped at the pool)."""
+    _bt10(monkeypatch)
+    uses = 1 / 5.12
+    es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
+    stats = {"ManaPerSecondCost": 121.6, "sharedMindOverMatter": 100, "Mana": 1405, "ManaUnreserved": 1405,
+             "EnergyShield": 1749, "Life": 1, es_fields[0]: 5000.0}
+    assert recovery.mom_mana_drain(stats)[0] == pytest.approx(0.0)
+    income = recovery.Income()
+    recovery.rift_income(income, stats, uses, "on its 5.12 s cooldown")
+    assert income.rates["ManaRiftRecovery"] == pytest.approx(min(1.0, 4 * uses) * (121.6 - 43.6))
+    # (half the hits bypass Energy Shield: MoM takes those, the same reading Assumptions.mana_cap uses on model10)
+    stats["FireEnergyShieldBypass"] = 50
+    assert recovery.mom_mana_drain(stats)[0] == pytest.approx(3111.2 / 2)
