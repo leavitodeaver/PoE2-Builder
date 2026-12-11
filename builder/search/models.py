@@ -3845,7 +3845,8 @@ def corpse_supply(present: set[str], stats: dict | None = None) -> float:
 # corpse_supply for every corpse user; the support's chance only for the skills it supports (corpse_model's rates,
 # corpse_share), on top. MEDIUM (the text is plain; that the corpse stays usable by the SAME skill is the reading).
 CORPSE_KEEP_STAT = "_corpse_keep"  # stats key: the build's lines' chance (%), set by Assumptions.models
-CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$", re.I)
+# (TREAD3) 1.0 PREVIEW (GGG 73854d1): the 1.0 tree says "when Consuming them" (3 nodes); both read.
+CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming (?:Corpses|them)$", re.I)
 CORPSE_KEEP_ALL = re.compile(r"^Don't destroy Corpses when Consuming Corpses$", re.I)
 CORPSE_KEEP_SUPPORT = "base_chance_to_not_consume_corpse_%"
 # (the same stat as a QUALITY stat, 0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146, game 26650308; PoB
