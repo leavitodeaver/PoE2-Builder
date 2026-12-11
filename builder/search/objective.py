@@ -869,6 +869,50 @@ def sustain(stats: dict) -> tuple[float, str | None]:
     return worst, pool_name
 
 
+# (SEARCH73; TRAIN176B's 19147 via the manager 10 Dec 20:59: "any cost the build can't pay") A per-second cost the build
+# can't keep up. PoB's cost check (Calcs.lua 545-560; cost_short here) reads one use's cost (LifeCost, ManaCost ...)
+# against the pool; a channelled skill's cost is per second (LifePerSecondCost, CalcOffence 6217), which no PoB check
+# reads. 19147's 2b75d delivered Resonating Shield (channelled) with The Covenant ("Skills Gain 100% of Mana Cost as
+# Extra Life Cost") on Chaos Inoculation (KeywordPopups: "Maximum Life is 1"): 91 Life a second from 1 Life, no Life
+# recovery, and PoB warned nothing (POE2T16997, real PoB: every per-use cost 0, warnings []). The rule: the main skill's
+# per-second cost from a pool (x MAIN_COST_SHARE) is unpayable when the pool's unreserved amount plus what the build
+# regains in it in one second (the sustain fields and hit recovery) is under it: a hard limit, like PoB's per-use
+# warning. The one-second window is an ASSUMPTION (MEDIUM-LOW: how often a channel takes its cost isn't in the data);
+# the game rule for a Life cost above current Life is UNVERIFIED in the game's own words (checked: KeywordPopups for
+# Chaos Inoculation / Blood Magic, the patch-notes archive 0.1.0-1.0.0 for "life cost" / "enough life", poe2db's Chaos
+# Inoculation / The Covenant / Blood Magic pages: none says; poe2wiki refused the fetch); PoB's own per-use rule (a cost
+# above the pool can't be used) is the model applied. Energy Shield paying a cost (ESPerSecondCost) is not read here
+# (Energy Shield protects Mana adds Energy Shield to Mana's pool, as cost_short does). Only the MAIN skill's costs are in
+# a what-if's output: a side skill's per-second cost isn't checked. POE2_SEARCH_UNPAYABLE_COST=0: off.
+UNPAYABLE_COST = os.environ.get("POE2_SEARCH_UNPAYABLE_COST", "1") != "0"
+UNPAYABLE_POOLS = {"Life": ("LifePerSecondCost", "LifeUnreserved"), "Mana": ("ManaPerSecondCost", "ManaUnreserved")}
+
+
+def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
+    """[(pool, shortfall share of the cost)] for each pool whose main-skill per-second cost one second of the pool and
+    its recovery can't pay (UNPAYABLE_POOLS' note). Read only when the stats carry both fields."""
+    if not UNPAYABLE_COST:
+        return []
+    paid = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
+    back = None
+    out = []
+    for pool, (cost_field, pool_field) in UNPAYABLE_POOLS.items():
+        if cost_field not in stats or pool_field not in stats or cost_replaced(stats, pool):
+            continue
+        cost = number(stats.get(cost_field)) * paid
+        if cost <= 0:
+            continue
+        have = number(stats.get(pool_field))
+        if pool == "Mana" and number(stats.get("EnergyShieldProtectsMana")):
+            have += number(stats.get("EnergyShield"))
+        if back is None:
+            back = hit_recovery_rates(stats)
+        regained = sum(number(stats.get(f)) for f in SUSTAIN_POOLS[pool][1]) + back[pool]
+        if have + regained < cost:
+            out.append((pool, (cost - have - regained) / cost))
+    return out
+
+
 # Fields only an EHP pass fills in; gem what-ifs skip that pass and keep the build's values
 EHP_FIELDS_PREFIXES = ("PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
                        "LightningMaximumHitTaken", "ChaosMaximumHitTaken")
@@ -1258,6 +1302,8 @@ class Objective:
                 found.append((f"Skill costs: not enough {pool}", count, True))
         if number(stats.get(ETERNAL_LIFE_WARNING)) > 0:
             found.append(("Skill costs: Life costs can't be paid with Eternal Life and Energy Shield", 1.0, True))
+        for pool, short in unpayable_per_second(stats):  # (SEARCH73: a per-second cost the pool can't keep up)
+            found.append((f"Skill costs: the main skill's {pool} cost a second is more than the build has", short, True))
         over = number(stats.get(POINTS_OVER)) - self.points_slack
         if over > 0:
             found.append(("Passive points over the level's budget", over, True))
