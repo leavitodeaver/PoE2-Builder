@@ -52356,6 +52356,9 @@ def unbound_potential_model(texts: list[str], main: "Skill | None", visits: tupl
 # are taken as all on-field, a small overcount on the bosses that leave).
 RAVEN_INTERVAL_STAT = "tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence"
 RAVEN_SKILL = "Spiraling Conspiracy"
+# (GAP4) 1.0 spells it "Spiralling Conspiracy" (renames_1_0.yaml; SkillGemSpiralingConspiracy; PoB's 1.0 skill data
+# the same): the flock is found under either name (the 0.5 name alone missed it over 1.0 data: an UNDERCOUNT)
+RAVEN_SKILLS = (RAVEN_SKILL, "Spiralling Conspiracy")
 RAVEN_CAP = 30.0  # PoB's box (ConfigOptions 616): UNVERIFIED in the game tables
 RAVEN_COMMAND_COST = 10.0  # command_skill_consumes_x_stacks_of_tangmazu_raven_to_use
 RAVEN_ENTRY = "model-mechb83-raven-flock"

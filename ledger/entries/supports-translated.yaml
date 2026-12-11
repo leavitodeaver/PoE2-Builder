@@ -612,7 +612,7 @@
   kind: gem_stat
   support: true
   share: corpse_consumed
-  skill: Profanity I
+  skill: ["Profanity I", "Profanity"]
   support_stats: ['support_chaos_damage_+%_final_if_corpse_consumed_on_use']
   share_stats: ['skill_consume_up_to_X_corpses_on_use']
   match: '^support_chaos_damage_\+%_final_if_corpse_consumed_on_use$'

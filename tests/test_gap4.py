@@ -339,3 +339,8 @@ def test_base_renames_follow_the_base_id(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     monkeypatch.setattr(models, "POB_DATA_05", False)
     assert renames10.base_name_10("Enlightened Robe") == "Enlightened Robe"
+
+
+def test_spiralling_conspiracy_is_the_raven_flock_under_1_0():
+    """(GAP4) 1.0's spelling (renames_1_0.yaml) finds the flock as the 0.5 one does."""
+    assert {"Spiraling Conspiracy", "Spiralling Conspiracy"} <= set(models.RAVEN_SKILLS)

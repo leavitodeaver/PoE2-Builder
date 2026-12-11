@@ -3957,8 +3957,8 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     presses (its press scale x its useRates speed; none pressed: 0), BANK1's carry-in switch (POE2_BANK_CARRY_IN).
     (MECHB113) Gives (Mad Flight's added DPS, mods, notes): the Command's Hits (models.mad_flight_model) at presses the
     flock's own joins allow, whose simulation gives the flock's mean."""
-    raw = [s for s in build.call("activeSkills", levelStats=[models.RAVEN_SKILL])["skills"]
-           if s["name"] == models.RAVEN_SKILL and not s.get("disabled")]
+    raw = [s for s in build.call("activeSkills", levelStats=list(models.RAVEN_SKILLS))["skills"]
+           if s["name"] in models.RAVEN_SKILLS and not s.get("disabled")]
     level = next((s.get("levelStats") or {} for s in raw if s.get("levelStats")), {})
     interval = number(level.get(models.RAVEN_INTERVAL_STAT))
     build.mad_flight_rate = 0.0  # (MECHB114: set below when Mad Flight is pressed)
@@ -4010,12 +4010,12 @@ def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: f
         if flock_group.get("enabled") is False:
             continue
         for n, flock_skill in enumerate(flock_group["skills"], 1):
-            if (flock_skill["name"] != models.RAVEN_SKILL
+            if (flock_skill["name"] not in models.RAVEN_SKILLS
                     or (flock_group["index"], flock_skill["name"]) in pob_disabled(build)):
                 continue
             hit = build.call("minionSkillHit", index=flock_group["index"], active=n, skill=models.MAD_FLIGHT)
             hit = hit if isinstance(hit, dict) else {}  # (an empty Lua table reaches Python as a list)
-            flock_main = main is not None and main.name == models.RAVEN_SKILL
+            flock_main = main is not None and main.name in models.RAVEN_SKILLS
             player = 0.0 if flock_main else per_second(build.call("stats", fields=HUNT_FIELDS))
             from builder.search import bosses as flight_bosses
             boss_stats = getattr(build, "stats", None) or None

@@ -49,7 +49,7 @@
   kind: model
   model: rapid_casting_eight_model
   stats: ["cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds"]
-  skill: ["Rapid Casting III"]
+  skill: ["Rapid Casting III", "Shifting Rapid Casting"]
   confidence: MEDIUM
   notes: >-
     The game's stat id and text: "Supported Skills have {0}% increased Cast Speed for each different Spell you've Cast in
