@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -444,6 +445,13 @@ def assumption_notes(assumptions: list) -> list[str]:
 
 STOPPED_REASON = ("Stopped before any build was found: the search was stopped before it had a build to show, so "
                   "whether the request can be met isn't judged. Run it again and let it finish.")
+# (FINALIZE2; UIBREAK3's F39) a run whose time ran out in the skill screen before any setup it screened dealt damage
+NOT_FINISHED_REASON = ("Not finished: the search's time ran out while it was still screening main skills ({screened} of "
+                       "{of} skill setups screened, none of them dealing damage yet), so it has no build to show and "
+                       "whether the request can be met isn't judged. Run it again with a longer search time.")
+# POE2_SEARCH_SCREEN_TIMEOUT (ON; "0" = before: the screen ends at its share and the run says "Infeasible")
+SCREEN_TIMEOUT = os.environ.get("POE2_SEARCH_SCREEN_TIMEOUT", "1") != "0"
+SCREEN_MORE_MIN = 5.0  # (s, LOW: a time budget) the least extra screen time worth starting
 
 
 class Run:
@@ -772,27 +780,63 @@ class Run:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
             self.handed_out += SCREEN_SHARE * self.seconds
-        screened = sum(len(chunk) for chunk in results if isinstance(chunk, list))
+
+        def rank_all(chunks_done: list) -> dict[str, float]:
+            ranked: dict[str, float] = {}
+            for chunk in chunks_done:
+                if isinstance(chunk, list):
+                    for entry in chunk:
+                        name = entry["skeleton"]["main_skill"]
+                        # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
+                        rank = (screen_rank.minion_rank(entry) if minion_main
+                                else entry.get("rank", entry.get("value", entry["dps"])))
+                        ranked[name] = max(ranked.get(name, 0.0), rank)
+            return ranked
+
+        def count(chunks_done: list) -> int:
+            return sum(len(chunk) for chunk in chunks_done if isinstance(chunk, list))
+
+        # (FINALIZE2; UIBREAK3's F39 via the manager 11 Dec 07:28) a screen whose share ran out before ANY setup screened
+        # dealt damage keeps screening the setups it never reached, in the time the rest of the run can spare
+        # (screen_more_until), instead of ending the run at its share with "no allowed skill deals damage"
+        if (SCREEN_TIMEOUT and not self.cpu_clock and count(results) < len(screen) and not self.should_cancel()
+                and not any(v > 0 for v in rank_all(results).values())):
+            until = self.screen_more_until()
+            seen_setups = {json.dumps(e["skeleton"], sort_keys=True) for chunk in results if isinstance(chunk, list)
+                           for e in chunk}
+            rest = [s for s in screen if json.dumps(s.as_dict(), sort_keys=True) not in seen_setups]
+            if rest and until - self.elapsed() > SCREEN_MORE_MIN:
+                self.emit("status", message=f"No screened skill dealt damage yet: screening the other {len(rest)} "
+                                            f"setups for up to {until - self.elapsed():.0f}s more")
+                more = pool.run_tasks([("builder.search.inner:screen_task",
+                                        {"payload": self.payload, "skeletons": [s.as_dict() for s in rest[i:i + SCREEN_CHUNK]]})
+                                       for i in range(0, len(rest), SCREEN_CHUNK)],
+                                      should_cancel=lambda: self.should_cancel() or self.elapsed() > until)
+                results = list(results) + list(more)
+        screened = count(results)
+        ranked = rank_all(results)
+        shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
             unfinished.note(self, "skill screen", "main skill choice", screened, len(screen), "skill setups",
-                            "the main skill was chosen from the setups screened in time")
-        ranked: dict[str, float] = {}
-        for chunk in results:
-            if isinstance(chunk, list):
-                for entry in chunk:
-                    name = entry["skeleton"]["main_skill"]
-                    # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
-                    rank = (screen_rank.minion_rank(entry) if minion_main
-                            else entry.get("rank", entry.get("value", entry["dps"])))
-                    ranked[name] = max(ranked.get(name, 0.0), rank)
-        shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+                            "the main skill was chosen from the setups screened in time" if shortlist or not SCREEN_TIMEOUT
+                            else "time ran out before any setup screened dealt damage, so no main skill was chosen")
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))
         if not shortlist:
+            if SCREEN_TIMEOUT and screened < len(screen) and not self.should_cancel():
+                # (FINALIZE2, F39) the request's feasibility isn't judged: result_infeasible gives a "not finished" result
+                self.screen_unfinished = {"screened": screened, "of": len(screen)}
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
+
+    def screen_more_until(self) -> float:
+        """(FINALIZE2, F39) The run time the screen may keep going to when nothing it screened dealt damage: the run's time
+        less finalize's planned time and two of the shortest probes (the least the run needs after it to deliver a build;
+        plan() reads only the time, so its attributes are set again when the search plans for real)."""
+        _, finalize = self.plan(1)
+        return self.seconds - finalize - 2 * MIN_PROBE
 
     def resolve_seed(self) -> None:
         """The request's PoB code, or the code behind a pasted share link; dropped with a note if
@@ -1234,6 +1278,8 @@ class Run:
     def result_infeasible(self, problems: list[str]) -> dict:
         if self.should_cancel():
             return self.result_stopped(problems)
+        if SCREEN_TIMEOUT and getattr(self, "screen_unfinished", None):
+            return self.result_not_finished(problems)
         result = self._base("infeasible")
         result["feasible"] = False
         result["reasons"] = problems or ["no legal build found"]
@@ -1248,6 +1294,19 @@ class Run:
         result["feasible"] = None
         result["reasons"] = [STOPPED_REASON]
         result["stop_context"] = list(problems or [])
+        return result
+
+    def result_not_finished(self, problems: list[str]) -> dict:
+        """(FINALIZE2; UIBREAK3's F39 via the manager 11 Dec 07:28) the run's time ran out while the skill screen was still
+        going and no setup it screened dealt damage: the run has no build, but the request isn't shown to be infeasible
+        either (feasible None, status "unfinished"); the reason says how far the screen got. The early exit's own reason
+        is kept apart (stop_context), as result_stopped keeps it."""
+        cut = getattr(self, "screen_unfinished", None) or {}
+        result = self._base("unfinished")
+        result["feasible"] = None
+        result["reasons"] = [NOT_FINISHED_REASON.format(screened=cut.get("screened", 0), of=cut.get("of", 0))]
+        result["stop_context"] = list(problems or [])
+        result["unfinished"] = unfinished.rows(self)
         return result
 
     def result(self, final: dict, problems: list[str]) -> dict:

@@ -1,0 +1,125 @@
+"""(FINALIZE2; UIBREAK3's F39 via the manager 11 Dec 07:28) A run whose time runs out in the skill screen before any
+setup it screened deals damage: the screen keeps going in the time the rest of the run can spare, and a run that still
+has no damaging setup says "Not finished" (feasibility not judged), never "Infeasible: no allowed skill deals damage"
+(pure: no PoB; the screen's pool is stubbed)."""
+from __future__ import annotations
+
+import pytest
+
+REQUEST = {"schema_version": 1, "name": "f39", "level": 90, "main_skill": None, "ascendancies": ["Blood Mage"],
+           "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+
+
+class Pool:
+    """The screen's pool: each call's tasks are kept; `answer(call, skeletons)` gives a chunk's entries."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
+        call = len(self.calls)
+        self.calls.append([s for _, args in tasks for s in args["skeletons"]])
+        return [self.answer(call, args["skeletons"]) for _, args in tasks]
+
+
+def entry(skeleton: dict, dps: float) -> dict:
+    return {"skeleton": skeleton, "dps": dps, "value": dps, "rank": dps, "score": dps}
+
+
+def make_run(seconds: float):
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    return run_module.Run(BuildRequest(**REQUEST), seconds=seconds, workers=1)
+
+
+def test_a_screen_cut_before_any_damage_screens_the_rest(monkeypatch):
+    """The share ends with nothing screened (each chunk cut at its first setup): the setups it never reached are screened
+    in the time left, and the first damaging one is shortlisted."""
+    run = make_run(600.0)
+    pool = Pool(lambda call, chunk: [] if call == 0 else [entry(s, 100.0) for s in chunk[:1]])
+    skeletons, problems = run.skeletons(pool)
+    assert len(pool.calls) == 2 and len(pool.calls[1]) == len(pool.calls[0])  # nothing screened: every setup again
+    assert skeletons and not problems
+    assert run.payload["screen_shortlist"]
+    assert not getattr(run, "screen_unfinished", None)
+
+
+def test_the_extension_skips_setups_already_screened(monkeypatch):
+    run = make_run(600.0)
+    pool = Pool(lambda call, chunk: [entry(s, 0.0) for s in chunk[:2]] if call == 0 else [])
+    run.skeletons(pool)
+    first = {tuple(sorted(s.items())) for chunk in [pool.calls[0]] for s in chunk}
+    assert len(pool.calls) == 2
+    screened = [s for i in range(0, len(pool.calls[0]), 6) for s in pool.calls[0][i:i + 6][:2]]
+    again = {tuple(sorted(s.items())) for s in pool.calls[1]}
+    assert not again & {tuple(sorted(s.items())) for s in screened}
+    assert len(again) == len(first) - len(screened)
+
+
+def test_a_short_run_out_of_time_says_not_finished():
+    """60 s: no time to spare for more screening; the run has no build and says Not finished, with how far it got."""
+    from builder.search.run import NOT_FINISHED_REASON
+
+    run = make_run(60.0)
+    pool = Pool(lambda call, chunk: [])
+    skeletons, problems = run.skeletons(pool)
+    assert len(pool.calls) == 1 and not skeletons
+    assert run.screen_unfinished == {"screened": 0, "of": len(pool.calls[0])}
+    result = run.result_infeasible(problems)
+    assert result["status"] == "unfinished" and result["feasible"] is None
+    assert result["reasons"] == [NOT_FINISHED_REASON.format(screened=0, of=len(pool.calls[0]))]
+    assert result["reasons"][0].startswith("Not finished:") and "Infeasible" not in result["reasons"][0]
+    assert result["stop_context"] == ["no allowed skill deals damage in PoB with the allowed weapons"]
+    assert any(r["step"] == "skill screen" and "no main skill was chosen" in r["detail"] for r in result["unfinished"])
+
+
+def test_a_whole_screen_with_no_damage_is_still_infeasible():
+    """Every setup screened, none dealing damage: that IS the request's answer (no extension, no Not finished)."""
+    run = make_run(600.0)
+    pool = Pool(lambda call, chunk: [entry(s, 0.0) for s in chunk])
+    skeletons, problems = run.skeletons(pool)
+    assert len(pool.calls) == 1 and not skeletons
+    result = run.result_infeasible(problems)
+    assert result["status"] == "infeasible" and result["feasible"] is False
+
+
+def test_a_user_stop_stays_stopped():
+    run = make_run(600.0)
+    run.should_cancel = lambda: True
+    pool = Pool(lambda call, chunk: [])
+    skeletons, problems = run.skeletons(pool)
+    assert len(pool.calls) == 1
+    assert run.result_infeasible(problems)["status"] == "stopped"
+
+
+def test_switch_off_is_the_old_screen(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "SCREEN_TIMEOUT", False)
+    run = make_run(600.0)
+    pool = Pool(lambda call, chunk: [])
+    skeletons, problems = run.skeletons(pool)
+    assert len(pool.calls) == 1 and not skeletons
+    result = run.result_infeasible(problems)
+    assert result["status"] == "infeasible" and result["feasible"] is False
+    assert result["reasons"] == ["no allowed skill deals damage in PoB with the allowed weapons"]
+
+
+def test_the_result_page_heads_an_unfinished_run():
+    from pathlib import Path
+
+    from builder.search import run as run_module
+
+    js = (Path(run_module.__file__).resolve().parents[1] / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'result.status === "unfinished" ? "Not finished:' in js
+
+
+@pytest.mark.parametrize("seconds", [120.0, 300.0, 600.0])
+def test_the_extension_leaves_finalize_and_two_probes(seconds):
+    from builder.search.run import MIN_PROBE
+
+    run = make_run(seconds)
+    until = run.screen_more_until()
+    _, finalize = run.plan(1)
+    assert until == pytest.approx(seconds - finalize - 2 * MIN_PROBE)
