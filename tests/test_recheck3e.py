@@ -47,3 +47,41 @@ def test_byrnabas_storm_caster_is_a_named_gap_under_1_0(monkeypatch):
     assert models.BYRNABAS_GATE.match("Cannot be Shocked") and models.BYRNABAS_GATE.match("+1 to Limit of Storm Skills")
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.storm_caster_gap_row({"Belt": BYRNABAS_RAW}) is None  # (0.5's Byrnabas grants no skill)
+
+
+# --- the pustule thresholds (MECHBB3 line 62's 1.0 VERDICT: the 1.0 shape) ------------------------------------------------
+# The 1.0 export (snapshot-27312575 GrantedEffectStatSetsPerLevel; poe2db the same): Toxic Domain at 20: the full bonus
+# at 10,355 Poison damage taken, 1% sooner per 17,605 millidamage, 11,650 a minute Overgrown; Poison Spores 17,605 /
+# 11,650 / 10,355; Toxic Growth 2,071 / 3,521 / 11,650.
+def test_pustule_1_0_table_reads_the_export():
+    assert models.PUSTULE_LEVELS_1_0["Toxic Domain"][20] == (10355, 17605, 11650)
+    assert models.PUSTULE_LEVELS_1_0["Toxic Domain"][13] == (1915, 3260, 1900)
+    assert models.PUSTULE_LEVELS_1_0["Poison Spores"][20] == (17605, 11650, 10355)
+    assert models.PUSTULE_LEVELS_1_0["Toxic Growth"][20] == (2071, 3521, 11650)
+    assert set(models.PUSTULE_LEVELS_1_0) == set(models.PUSTULE_SKILLS)
+
+
+def test_pustule_rows_take_1_0_stats_by_gem_level(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    old = {"index": 3, "speed": 1.0, "storedPoisonPerPercent": 969, "pustuleExpirePer": 466, "detonationTime": 15}
+    groups = {3: {"gems": [{"name": "Toxic Domain", "level": 13}]}}
+    row = models.pustule_rates_1_0([old], "Toxic Domain", [3], groups)[0]
+    assert row["storedPoisonPerPercent"] == pytest.approx(1915 / 300) and row["pustuleRadiusPer"] == pytest.approx(1915 / 15)
+    assert row["pustuleExpirePer"] == pytest.approx(3.26) and row["pustuleExpireScale"] == 1.0
+    assert row["pustuleGrowPerMinute"] == 1900 and "gem level 13" in row["_level10"]
+    unread = models.pustule_rates_1_0([old], "Toxic Domain", [3], {})[0]  # (no level read: 20, said)
+    assert unread["storedPoisonPerPercent"] == pytest.approx(10355 / 300) and "20 taken" in unread["_level10"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.pustule_rates_1_0([old], "Toxic Domain", [3], groups) == [old]
+
+
+def test_pustule_growth_model_uses_1_0_units(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    base = {"index": 3, "speed": 0.2, "detonationTime": 15}
+    row = models.pustule_row_1_0(base, "Toxic Domain", 20)
+    mods, notes = models.pustule_growth_model([row], "Toxic Domain", 2000.0, 0.0, 1.0)
+    assert mods and "(1.0's stat)" in notes[0]["basis"] and "x sixty" not in notes[0]["basis"]
+    # 1% sooner per 17.6 damage: 2,000 Poison a second bursts it well before 15 s
+    t = models.pustule_fuse_with_store(2000.0, 15.0, row["pustuleExpirePer"])
+    assert t == pytest.approx(4.333, abs=0.01)  # (t + 2000 t^2 / (200 x 17.605) = 15)
+    assert f"bursts at ~{t:.1f} s" in notes[0]["basis"]

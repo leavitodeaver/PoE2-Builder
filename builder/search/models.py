@@ -43093,6 +43093,60 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
 PUSTULE_EXPIRE_SCALE = 60.0  # ("multiplied by sixty": the cautious reading, X x 60 per 1%)
 
 
+# (RECHECK3E, 11 Dec 2026; MECHBB3 line 62's 1.0 VERDICT: DIFFERENT shape, owner MECH-B2) PoE2 1.0 replaces the three
+# per-X stats above with (the 1.0 export, snapshot-27312575 GrantedEffectStatSetsPerLevel; the 1.0 PoB overlay's
+# act_dex.lua / sup_dex.lua the same; poe2db's Poison Spores / Toxic Domain / Toxic Growth pages the same numbers):
+# - toxic_pustule_poison_damage_taken_for_max_damage_and_area_bonus X: "Pustules have maximum bonus to damage and radius
+#   once target has taken {X} total damage from Poison" (toxic_domain_pustule.csd): the +300% more and +1.5 m at X,
+#   read as linear below it (1% more per X / 300, 0.1 m per X / 15: "grants up to", the shape UNVERIFIED, MEDIUM);
+# - toxic_pustule_duration_expires_1%_faster_per_x_poison_millidamage_taken E: "Pustules Detonate 1% faster per {E}
+#   damage target has taken from Poison" with milliseconds_to_seconds_2dp: 1% per E / 1000 damage (no "x sixty" left);
+# - pustules_grow_as_though_taking_X_additional_poison_damage_per_minute_when_overgrown: as 0.5's (per minute).
+# 1.0.0 line 895: Toxic Domain's and Poison Spores' Pustules grow "as the target takes damage from that Poison normally"
+# (the Poison limit holds): the build's Poison DPS on the boss, the model's reading. PoB 0.5's data has the old stats
+# (and the 1.0 overlay the new ones the bridge doesn't read), so under 1.0 the rows take these values by gem level
+# (pustule_row_1_0). Poison Spores' row pairs its values differently from Toxic Domain's (max 17,605 / 1% per 11.65 /
+# 172.6 a second at 20, against 10,355 / 17.61 / 194.2): the export's pairing, which poe2db shows too; taken as read.
+PUSTULE_LEVELS_1_0 = {  # name: {gem level: (X total Poison damage for the max, E millidamage per 1% faster, grow/min)}
+    "Poison Spores": {1: (85, 25, 50), 2: (120, 25, 70), 3: (170, 50, 100), 4: (240, 100, 140), 5: (325, 150, 190), 6: (455, 200, 265), 7: (605, 300, 355), 8: (820, 425, 480), 9: (1100, 600, 645), 10: (1455, 825, 855), 11: (1915, 1075, 1125), 12: (2510, 1425, 1475), 13: (3260, 1900, 1915), 14: (4200, 2475, 2470), 15: (5390, 3225, 3170), 16: (6880, 4200, 4045), 17: (8740, 5450, 5140), 18: (11070, 7050, 6510), 19: (13975, 9075, 8220), 20: (17605, 11650, 10355)},
+    "Toxic Growth": {1: (10, 17, 25), 2: (14, 24, 25), 3: (20, 34, 50), 4: (28, 48, 100), 5: (38, 65, 150), 6: (53, 91, 200), 7: (71, 121, 300), 8: (96, 164, 425), 9: (129, 220, 600), 10: (171, 291, 825), 11: (225, 383, 1075), 12: (295, 502, 1425), 13: (383, 652, 1900), 14: (494, 840, 2475), 15: (634, 1078, 3225), 16: (809, 1376, 4200), 17: (1028, 1748, 5450), 18: (1302, 2214, 7050), 19: (1644, 2795, 9075), 20: (2071, 3521, 11650)},
+    "Toxic Domain": {1: (50, 85, 25), 2: (70, 120, 25), 3: (100, 170, 50), 4: (140, 240, 100), 5: (190, 325, 150), 6: (265, 455, 200), 7: (355, 605, 300), 8: (480, 820, 425), 9: (645, 1100, 600), 10: (855, 1455, 825), 11: (1125, 1915, 1075), 12: (1475, 2510, 1425), 13: (1915, 3260, 1900), 14: (2470, 4200, 2475), 15: (3170, 5390, 3225), 16: (4045, 6880, 4200), 17: (5140, 8740, 5450), 18: (6510, 11070, 7050), 19: (8220, 13975, 9075), 20: (10355, 17605, 11650)},
+}
+PUSTULE_MAX_MORE_1_0, PUSTULE_MAX_RADIUS_1_0 = 300.0, 15.0  # (the sets' constants, unchanged from 0.5)
+
+
+def pustule_row_1_0(row: dict, name: str, level: int | None) -> dict:
+    """(RECHECK3E) a bridge useRates row for Pustule skill `name` with 1.0's stored-Poison stats at gem `level` (the note
+    above) in the fields pustule_cap / pustule_growth_model read; level None or out of the table: 20 (said in the row's
+    "_level10" note). Unchanged under 0.5 or for a name without a 1.0 table."""
+    levels = PUSTULE_LEVELS_1_0.get(name)
+    if not rules10.on() or not levels:
+        return row
+    gem = int(level) if level and int(level) in levels else max(levels)
+    max_at, expire_milli, grow = levels[gem]
+    return {**row, "storedPoisonPerPercent": max_at / PUSTULE_MAX_MORE_1_0, "storedPoisonMaxMore": PUSTULE_MAX_MORE_1_0,
+            "pustuleRadiusPer": max_at / PUSTULE_MAX_RADIUS_1_0, "pustuleRadiusMax": PUSTULE_MAX_RADIUS_1_0,
+            "pustuleExpirePer": expire_milli / 1000, "pustuleExpireScale": 1.0, "pustuleGrowPerMinute": grow,
+            "_level10": (f"1.0 gem level {gem}" + ("" if level and int(level) == gem else
+                                                   " (the gem's level not read: 20 taken)")
+                         + f": the full bonus at {max_at:,} Poison damage taken, 1% sooner per {expire_milli / 1000:g}")}
+
+
+def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: dict) -> list[dict]:
+    """(RECHECK3E) useRates rows (one per index of `indices`, in order) with 1.0's Pustule stats (pustule_row_1_0) at the
+    level of the gem named `name` in each group (`groups`: build.groups() by index; Poison Spores is a support, its own
+    gem level; 1.0.0 line 1304 gives it gem levels 1-20)."""
+    if not rules10.on() or name not in PUSTULE_LEVELS_1_0:
+        return rates
+    out = []
+    for i, row in enumerate(rates):
+        index = row.get("index", indices[i] if i < len(indices) else None)
+        gems = (groups.get(index) or {}).get("gems") or []
+        level = next((number(g.get("level")) for g in gems if g.get("name") == name and number(g.get("level")) > 0), None)
+        out.append(pustule_row_1_0(row, name, int(level) if level else None))
+    return out
+
+
 def pustule_fuse_with_store(rate: float, fuse: float, expire_per: float) -> float:
     """The time a Pustule bursts at when it stores `rate` damage a second and its fuse runs 1% faster per `expire_per`
     stored (see above): t + rate t^2 / (200 expire_per) = fuse."""
@@ -43116,6 +43170,7 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
     top = number(row.get("storedPoisonMaxMore")) or 300.0
     grow = number(row.get("pustuleGrowPerMinute")) / 60
     expire = number(row.get("pustuleExpirePer"))
+    unit = number(row.get("pustuleExpireScale")) or PUSTULE_EXPIRE_SCALE  # (RECHECK3E: 1.0's 1)
     rad_per, rad_max = number(row.get("pustuleRadiusPer")), number(row.get("pustuleRadiusMax"))
     fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
     fuse = min(fuses) if fuses else PUSTULE_FUSE
@@ -43142,15 +43197,16 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
         stored = rate * t
         return min(1.0, reach(stored, floored) / t / speed) * (1 + more(stored) / 100) / base
 
-    def expected(scale: float = PUSTULE_EXPIRE_SCALE, floored: bool = True, share: float = overgrown) -> float:
+    def expected(scale: float = unit, floored: bool = True, share: float = overgrown) -> float:
         return share * factor(poison + grow, scale, floored) + (1 - share) * factor(poison, scale, floored)
 
     head = expected()
     if abs(head - 1) < 1e-4 and grow <= 0:
         return [], []
-    t_head = pustule_fuse_with_store(poison + grow * overgrown, fuse, expire * PUSTULE_EXPIRE_SCALE)
-    rows_text = (f"rows: the stat's other unit (1% faster per X / 60 stored) x{expected(1 / PUSTULE_EXPIRE_SCALE):.3f}; "
-                 f"no sooner burst x{expected(0.0):.3f}; "
+    t_head = pustule_fuse_with_store(poison + grow * overgrown, fuse, expire * unit)
+    rows_text = ((f"rows: the stat's other unit (1% faster per X / 60 stored) x{expected(1 / PUSTULE_EXPIRE_SCALE):.3f}; "
+                  if unit == PUSTULE_EXPIRE_SCALE else (row.get("_level10") or "") + "; ")
+                 + f"no sooner burst x{expected(0.0):.3f}; "
                  + (f"radius unfloored x{expected(floored=False):.3f}; " if ground else "")
                  + f"no Overgrown Pustules x{expected(share=0.0):.3f}; every Pustule Overgrown x{expected(share=1.0):.3f}")
     note = {
@@ -43160,8 +43216,9 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
                      "none of your Poison (ground Pustules, R26-79) ")
                   + f"+ {grow:,.0f} while Overgrown ({overgrown:.0%} of them"
                   + (f": {overgrown_how}" if overgrown_how else "") + f"); "
-                  f"the fuse runs 1% faster per {expire * PUSTULE_EXPIRE_SCALE:,.0f} stored (\"x sixty\" read as X x 60, "
-                  f"UNVERIFIED), so it bursts at ~{t_head:.1f} s, not {fuse:.1f} s, with up to {top:g}% more at 1% per "
+                  f"the fuse runs 1% faster per {expire * unit:,.2f} stored "
+                  + ("(\"x sixty\" read as X x 60, UNVERIFIED)" if unit == PUSTULE_EXPIRE_SCALE else "(1.0's stat)")
+                  + f", so it bursts at ~{t_head:.1f} s, not {fuse:.1f} s, with up to {top:g}% more at 1% per "
                   f"{per:,.0f} stored"
                   + (f" and up to +{rad_max / 10:g} m burst at 0.1 m per {rad_per:,.0f} (whole steps)" if ground else
                      " (its radius: the Pustule sits on the boss, no effect on a lone boss)")

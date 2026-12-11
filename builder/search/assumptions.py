@@ -14004,6 +14004,7 @@ class Assumptions:
             actives = [next((i for i, s in enumerate(by_index[n]["skills"], start=1) if s["name"] == name), 0)
                        if n in by_index else 0 for n in indices]
             rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
+            rates = models.pustule_rates_1_0(rates, name, indices, by_index)  # (RECHECK3E: 1.0's stats by level)
             if poison is None:  # (MECHB15: the stored-Poison "with it" row; PoB's Poison DPS on the boss, main skill)
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses  # (MECHB44, R35-4: the boss's hit radius for Toxic Growth's spread)
@@ -14029,6 +14030,7 @@ class Assumptions:
             sets = self.build.call("setRates", index=skill.group, active=active)["sets"]
             explosion = next((number(x.get("TotalDPS")) for x in sets if x.get("label") == "Explosion"), 0.0)
             rates = self.build.call("useRates", indices=[skill.group], actives=[active])["rates"]
+            rates = models.pustule_rates_1_0(rates, skill.name, [skill.group], by_index)  # (RECHECK3E)
             if poison is None:
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses
@@ -14054,6 +14056,7 @@ class Assumptions:
             actives = [next((i for i, s in enumerate(by_index[n]["skills"], start=1) if s["name"] == name), 0)
                        if n in by_index else 0 for n in indices]
             rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
+            rates = models.pustule_rates_1_0(rates, name, indices, by_index)  # (RECHECK3E: 1.0's stats by level)
             if poison is None:
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             if share is None:
