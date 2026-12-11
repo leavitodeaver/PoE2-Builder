@@ -268,6 +268,34 @@ def joint_regrow_on() -> bool:
     return callable(enabled) and hasattr(Tree, "joint_regrow") and bool(enabled())
 MIN_PROBE = 15.0
 MAX_PROBE = 60.0
+# (FINALIZE2; UIBREAK3's F41 via the manager 11 Dec 07:28, THE USER's time rule: a run keeps near the time asked) the probe
+# round probes every skeleton for at least MIN_PROBE: a 120 s bt3 run on 1 worker probed 6 skeletons, one after another,
+# 130 s of task time (POE2T20708: walls 15.8-27.8 s, mean 21.7 s for 15 s probes, PROBE_OVERRUN 1.45), before any focus or
+# finalize. When the round can't fit PROBE_FIT_SHARE of the search's time, only the skeletons that fit are probed (taken
+# across main skills, the seed's first) and the rest are named (Run.fit_probes). Time budgets (LOW). Off under the gates'
+# CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before)
+PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
+PROBE_FIT_SHARE = 0.5
+PROBE_OVERRUN = 1.45
+
+
+def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
+    """(FINALIZE2, F41) How many skeletons the first probe round can take in PROBE_FIT_SHARE of `search_seconds`, at
+    least one wave of `workers`, at most `count`."""
+    waves = max(1, math.floor(PROBE_FIT_SHARE * max(0.0, search_seconds) / (max(probe, 1e-9) * PROBE_OVERRUN)))
+    return min(count, waves * max(1, workers))
+
+
+def spread_by_skill(skeletons: list) -> list:
+    """(FINALIZE2, F41) The skeletons in turns across their main skills (each skill's first setup, then each one's
+    second, ...), in their own order within a turn: a cut list keeps every main skill it can."""
+    turn: dict[str, int] = {}
+    keyed = []
+    for index, s in enumerate(skeletons):
+        n = turn.get(s.main_skill, 0)
+        turn[s.main_skill] = n + 1
+        keyed.append((n, index, s))
+    return [s for _, _, s in sorted(keyed, key=lambda k: k[:2])]
 SHORTLIST_SKILLS = 4
 SCREEN_CHUNK = 6
 # (SEARCH59; SEARCHD10's find via the manager 3 Dec 16:35) under the gates' work / CPU clock the run's clock only moves
@@ -906,6 +934,25 @@ class Run:
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
         return probe, finalize
 
+    def fit_probes(self, skeletons: list, probe: float, finalize: float) -> tuple[list, float, float]:
+        """(FINALIZE2, F41) The skeletons the probe round has time for (probes_that_fit), the plan made again for them;
+        those left out are named in the notes and the "Not finished" rows. Unchanged under the CPU clock or the switch off."""
+        if not PROBE_FIT or getattr(self, "cpu_clock", False):
+            return skeletons, probe, finalize
+        fit = probes_that_fit(self.remaining() - finalize, probe, self.workers, len(skeletons))
+        if fit >= len(skeletons):
+            return skeletons, probe, finalize
+        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
+        self.notes.append(f"The search had time to probe {fit} of {len(skeletons)} skeletons on {self.workers} worker(s) "
+                          f"in the time asked; not probed: {', '.join(s.label for s in left)}. A longer search time or "
+                          "more workers probes them all.")
+        unfinished.note(self, "probes", "skeleton choice", fit, len(skeletons), "skeletons probed",
+                        "the build was chosen among the skeletons probed in time")
+        self.emit("status", message=f"Time for {fit} of {len(skeletons)} skeletons: probing "
+                                    + ", ".join(s.label for s in kept))
+        probe, finalize = self.plan(fit)
+        return kept, probe, finalize
+
     def execute(self) -> dict:
         if self.ctx.compiled.errors:
             return self.result_invalid()
@@ -934,6 +981,7 @@ class Run:
             if not skeletons:
                 return self.result_infeasible(problems)
             probe, finalize = self.plan(len(skeletons))
+            skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
             closing = coarse.final_seconds(probe) if coarse_on else 0.0
 

@@ -123,3 +123,52 @@ def test_the_extension_leaves_finalize_and_two_probes(seconds):
     until = run.screen_more_until()
     _, finalize = run.plan(1)
     assert until == pytest.approx(seconds - finalize - 2 * MIN_PROBE)
+
+
+# (FINALIZE2; UIBREAK3's F41) the probe round fits the run's time --------------------------------------------------------
+
+def _sk(skill: str, weapon: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(main_skill=skill, label=f"{skill} {weapon}")
+
+
+def test_probes_that_fit():
+    from builder.search.run import probes_that_fit
+
+    assert probes_that_fit(87.0, 15.0, 1, 6) == 2  # (bt3 at 120 s on 1 worker: 0.5 x 87 / (15 x 1.45))
+    assert probes_that_fit(400.0, 15.0, 6, 6) == 6  # (a 600 s run on 6 workers: every skeleton, one wave)
+    assert probes_that_fit(-10.0, 15.0, 2, 6) == 2  # (at least one wave)
+
+
+def test_spread_by_skill_keeps_every_main_skill_first():
+    from builder.search.run import spread_by_skill
+
+    order = spread_by_skill([_sk("Arc", "w1"), _sk("Arc", "w2"), _sk("Spark", "w1"), _sk("Arc", "w3"), _sk("Spark", "w2")])
+    assert [s.label for s in order] == ["Arc w1", "Spark w1", "Arc w2", "Spark w2", "Arc w3"]
+
+
+def test_fit_probes_cuts_names_and_replans(monkeypatch):
+    run = make_run(120.0)
+    skeletons = [_sk("Arc", w) for w in ("w1", "w2", "w3", "w4", "w5", "w6")]
+    probe, finalize = run.plan(len(skeletons))
+    kept, probe2, finalize2 = run.fit_probes(skeletons, probe, finalize)
+    assert [s.label for s in kept] == ["Arc w1", "Arc w2"]
+    assert any(n.startswith("The search had time to probe 2 of 6 skeletons") and "Arc w6" in n for n in run.notes)
+    assert any(r["step"] == "probes" and r["done"] == 2 and r["of"] == 6 for r in run.unfinished)
+    assert finalize2 == pytest.approx(finalize)
+
+
+def test_fit_probes_unchanged_when_it_fits_off_or_on_the_cpu_clock(monkeypatch):
+    from builder.search import run as run_module
+
+    skeletons = [_sk("Arc", w) for w in ("w1", "w2", "w3", "w4", "w5", "w6")]
+    run = make_run(3600.0)
+    probe, finalize = run.plan(6)
+    assert run.fit_probes(skeletons, probe, finalize)[0] == skeletons
+    run = make_run(120.0)
+    run.cpu_clock = True
+    assert run.fit_probes(skeletons, *run.plan(6))[0] == skeletons
+    monkeypatch.setattr(run_module, "PROBE_FIT", False)
+    run = make_run(120.0)
+    assert run.fit_probes(skeletons, *run.plan(6))[0] == skeletons
