@@ -8153,6 +8153,8 @@ class Assumptions:
             r10pt_mods, r10pt_notes = r10_models10.potential_mods(
                 main.name, r10pt_reached, r10pt_asks, r10_models10.POTENTIAL_MORE, r10pt_how)
             stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
+        r10ci_mods, r10ci_notes = r10_models10.chaos_incarnate_mods(line_texts)  # (R10 MODEL14: Chaos Incarnate, 1.0)
+        stat_mods, stat_notes = stat_mods + r10ci_mods, stat_notes + r10ci_notes
         if main is not None and r10_models10.stance_lines(line_texts):  # (R10 MODEL14: Sand / Blood Stance buffs)
             from builder.preview import buried as r10st_buried
 
