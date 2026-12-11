@@ -154,3 +154,52 @@
     This entry keeps matching both so PoB's own parse of either is dropped once.
   sources: ["builder/search/r10_models10.py (flask_removals)", "builder/search/boss_hits.py (removed_length)"]
   status: proposed
+
+# --- Buried Blades in your Presence (r10_models10.BLADES_WHILE / BLADES_PER; MODEL11) ---
+- id: tree10-models-buried-blades-presence
+  title: '"N% increased (Lightning) Damage while a / at least 5 Buried Blades in your Presence" and "N% increased Rage effect / Shock Magnitude per Buried Blade in your Presence" (1.0) at the build''s own Blades'
+  kind: pob_gap
+  model: buried
+  match: '^\d+(?:\.\d+)?% increased (?:(?:Lightning )?Damage while (?:a|at least \d+) Buried Blades? (?:is|are)|(?:Rage effect|Magnitude of Shock you inflict) per Buried Blade) in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 10 nodes (TREAD2 CLAIMS 159 / 207 / 217, TREAD3 351, TREAD4 485). builder/preview/buried.py's
+    blade_supply (the build's Earthrend / Rain of Steel / Blade Plunge at their own use rates) within the build's Presence
+    (PoB's PresenceRadius; you taken to stand at the boss, LOW): "while a / at least N" at the share of the fight with N
+    or more (Poisson around the average alive, MEDIUM-LOW; 0 above the limit), "per Buried Blade" x the average alive.
+    Read by r10_models10.blade_presence_model from preview.skills.skill_model (the 1.0 switch). No maker: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (blade_presence_model)",
+            "builder/preview/buried.py (blade_supply)"]
+  status: proposed
+
+# --- Flask recovery shares and Mana Regeneration on Mana flask recovery (MODEL11) ---
+- id: tree10-models-cross-flask-share
+  title: '"N% of Life / Mana Recovery from Flasks also applies to Mana / Life" (1.0) through the Azmeri Brew cross-flask reader at N%'
+  kind: pob_gap
+  model: flasks
+  match: '^\d+(?:\.\d+)?% of (?:Life|Mana) Recovery from Flasks also applies to (?:Life|Mana)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): "10% of Life Recovery from Flasks also applies to Mana" (TREAD3 CLAIMS 357), "30% of Mana
+    Recovery from Flasks also applies to Life" (TREAD4 CLAIMS 493). Assumptions.cross_flask_income (MECHC79's Azmeri Brew
+    reader: the source flask's own recovery a second at its charges and dips) at N% of it, into the other pool's
+    OnEventRecovery (r10_models10.cross_flask_shares). No flask of the source pool: 0, said.
+  sources: ["builder/search/r10_models10.py (cross_flask_shares)", "builder/search/assumptions.py (cross_flask_income)"]
+  status: proposed
+
+- id: tree10-models-mana-regen-to-flask-recovery
+  title: '"Increases and Reductions to Mana Regeneration Rate also apply to amount of Mana Recovered by Flasks" (1.0) on the Mana flask''s recovery'
+  kind: pob_gap
+  model: flasks
+  match: '^(?:Increases and Reductions to Mana Regeneration Rate also )?apply to amount of Mana Recovered by Flasks$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 528): two lines in the export and PoB's tree; this entry takes the second
+    half (and the joined form). flasks.Charges.of adds the build's increased Mana Regeneration Rate (PoB's ManaRegenInc)
+    to mana_recovery_inc, which recovery_per_second and use_amount read (r10_models10.mana_regen_flask_inc). A Mana flask
+    PoB counts whole (flasks.pob_counts_whole) doesn't see it: an UNDERCOUNT there, said.
+  sources: ["builder/search/r10_models10.py (mana_regen_flask_inc)", "builder/search/flasks.py (Charges.of)"]
+  status: proposed

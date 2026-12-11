@@ -1,4 +1,5 @@
 """R10 MODEL10: models for 1.0 tree lines PoB can't read (builder/search/r10_models10.py). Pure tests."""
+import math
 import re
 from types import SimpleNamespace
 
@@ -191,3 +192,79 @@ def test_mana_flask_removals_join_the_ignite_and_shock_removals():
     assert r10_models10.flask_removals({}, lines, lambda: {})["Shock"][0] == 0.0  # (no Mana Flask: 0)
     # (removed_length: an 4 s Shock cut by a removal every 4 s lasts 2 s on average)
     assert boss_hits.removed_length(4.0, 0.25) == pytest.approx(2.0)
+
+
+def test_buried_blades_in_your_presence_at_the_builds_own_blades(monkeypatch):
+    from builder.preview import buried
+    from builder.search import r10_models10
+
+    lines = ["12% increased Damage while a Buried Blade is in your Presence",
+             "12% increased Damage while a Buried Blade is in your Presence",
+             "35% increased Lightning Damage while at least 5 Buried Blades are in your Presence",
+             "2% increased Rage effect per Buried Blade in your Presence",
+             "2% increased Magnitude of Shock you inflict per Buried Blade in your Presence"]
+    seen = {}
+
+    def supply(build, main, stats, only=None, reach=2.0):
+        seen["reach"] = reach
+        return buried.Supply(rate=0.5, alive=3.0, limit=13.0, makers=[("Earthrend", 0.5, "test")])
+
+    monkeypatch.setattr(buried, "blade_supply", supply)
+    mods, notes, added = r10_models10.blade_presence_model(None, None, {"PresenceRadius": 40}, lines)
+    assert seen["reach"] == pytest.approx(4.0) and added == 0.0
+    by = {m["line"]: m["scale"] for m in mods}
+    one = r10_models10.at_least_share(3.0, 1, 13.0)
+    five = r10_models10.at_least_share(3.0, 5, 13.0)
+    assert one == pytest.approx(1 - math.exp(-3)) and 0 < five < one
+    assert by["1% increased Damage"] == pytest.approx(24 * one, rel=1e-3)  # (the two 12% lines summed)
+    assert by["1% increased Lightning Damage"] == pytest.approx(35 * five, rel=1e-3)
+    assert by["1% increased Rage effect"] == pytest.approx(6.0) and by["1% increased Magnitude of Shock you inflict"] == 6.0
+    assert len(notes) == 4 and all("1.0 PREVIEW" in n["basis"] for n in notes)
+    # (no Blade: 0, notes kept; at least 5 above the limit: 0; no line: nothing)
+    monkeypatch.setattr(buried, "blade_supply", lambda *a, **k: buried.Supply())
+    mods, notes, _ = r10_models10.blade_presence_model(None, None, {}, lines)
+    assert mods == [] and len(notes) == 4
+    assert r10_models10.at_least_share(9.0, 5, 4.0) == 0.0
+    assert r10_models10.blade_presence_model(None, None, {}, ["x"]) == ([], [], 0.0)
+
+
+def test_the_buried_presence_lines_route_to_their_entry():
+    from builder.ledger import model_entry, translate
+
+    for line in ("12% increased Damage while a Buried Blade is in your Presence",
+                 "35% increased Damage while at least 5 Buried Blades are in your Presence",
+                 "35% increased Lightning Damage while at least 5 Buried Blades are in your Presence",
+                 "2% increased Rage effect per Buried Blade in your Presence",
+                 "2% increased Magnitude of Shock you inflict per Buried Blade in your Presence"):
+        assert model_entry(line).id == "tree10-models-buried-blades-presence", line
+        assert translate(line)[1] == [], line
+
+
+def test_flask_recovery_shares_and_mana_regen_on_flask_recovery():
+    from builder.ledger import model_entry, translate
+    from builder.search import r10_models10
+
+    lines = ["10% of Life Recovery from Flasks also applies to Mana", "30% of Mana Recovery from Flasks also applies to Life",
+             "30% of Mana Recovery from Flasks also applies to Life", "10% of Life Recovery from Flasks also applies to Life"]
+    assert r10_models10.cross_flask_shares(lines) == {("Life", "Mana"): pytest.approx(0.10),
+                                                      ("Mana", "Life"): pytest.approx(0.60)}
+    assert r10_models10.cross_flask_shares([t.lower() for t in lines[:1]]) == {("Life", "Mana"): pytest.approx(0.10)}
+    halves = ["Increases and Reductions to Mana Regeneration Rate also", "apply to amount of Mana Recovered by Flasks"]
+    build = _Lines(halves, {"ManaRegenInc": 85.0})
+    inc, how = r10_models10.mana_regen_flask_inc(build, halves)
+    assert inc == pytest.approx(85.0) and "1.0 PREVIEW" in how
+    assert r10_models10.mana_regen_flask_inc(build, ["x"]) == (0.0, "")
+    for line, eid in ((lines[0], "tree10-models-cross-flask-share"), (lines[1], "tree10-models-cross-flask-share"),
+                      (halves[1], "tree10-models-mana-regen-to-flask-recovery")):
+        assert model_entry(line).id == eid and translate(line)[1] == [], line
+
+
+def test_mana_regen_line_raises_the_mana_flasks_recovery(monkeypatch):
+    from builder.search import flasks
+
+    gain = flasks.Charges(mana_recovery_inc=20.0)
+    info = {"manaTotal": 100.0}
+    assert flasks.use_amount(info, gain, "Mana") == pytest.approx(120.0)
+    from dataclasses import replace
+
+    assert flasks.use_amount(info, replace(gain, mana_recovery_inc=20.0 + 85.0), "Mana") == pytest.approx(205.0)

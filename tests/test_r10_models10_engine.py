@@ -85,3 +85,36 @@ def test_mana_flask_removals_read_the_real_builds_flask_uses(engine):
     mana = uses.get("Mana", (0.0, ""))[0]
     assert "Ignite" not in (got or {}) and got["Shock"][0] == pytest.approx(mana)  # (Ignite: MECHD34's reader)
     assert got["Shock"][1].startswith("your next Mana Flask")
+
+
+def test_buried_blades_in_your_presence_on_a_real_earthrend_build(engine):
+    from types import SimpleNamespace
+
+    from builder.preview import skills as preview_skills
+    from builder.search import models, r10_models10
+
+    build = _build(engine, "Earthrend")
+    texts = list(r10_models10.BLADE_TEXT.values())
+    parsed = build.call("parseLines", lines=texts)["results"]
+    print("PROBE MODEL11 parse", [(r["line"], r["supported"], [p["name"] for p in r["parsed"]]) for r in parsed], flush=True)
+    assert all(r["supported"] for r in parsed)
+    assert [r["parsed"][0]["name"] for r in parsed] == ["Damage", "LightningDamage", "RageEffect", "EnemyShockMagnitude"]
+    stats = build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS, "PresenceRadius"])))
+    lines = ["12% increased Damage while a Buried Blade is in your Presence",
+             "2% increased Magnitude of Shock you inflict per Buried Blade in your Presence"]
+    mods, notes, _ = r10_models10.blade_presence_model(build, SimpleNamespace(name="Earthrend"), stats, lines)
+    print("PROBE MODEL11 presence", stats.get("PresenceRadius"), stats.get("Speed"), mods,
+          [n["basis"] for n in notes], flush=True)
+    assert float(stats.get("PresenceRadius") or 0) > 0
+    assert len(mods) == 2 and all(m["scale"] > 0 for m in mods) and "Earthrend" in notes[0]["basis"]
+
+
+def test_mana_regen_flask_line_reads_pobs_mana_regen_increase(engine):
+    from builder.search import r10_models10
+
+    build = _build(engine, "Boneshatter")
+    stats = build.call("stats", fields=["ManaRegenInc", "ManaRegen"])
+    halves = ["Increases and Reductions to Mana Regeneration Rate also", "apply to amount of Mana Recovered by Flasks"]
+    inc, how = r10_models10.mana_regen_flask_inc(build, halves)
+    print("PROBE MODEL11 mana regen", stats, inc, how, flush=True)
+    assert stats.get("ManaRegenInc") is not None and inc == pytest.approx(float(stats["ManaRegenInc"]))

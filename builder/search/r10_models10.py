@@ -7,7 +7,8 @@ No flat rates (CLAUDE.md): each model reads the build's own sources; no source =
 
 Hooks (one line each, in shared code): conditions.break_amount_scale (CRIT_BREAK), preview.plunge / preview.buried
 (blade_limit_bonus), assumptions' Heavy Drinker Guard (DRINKER_GUARD_10), assumptions.charm_slow_texts
-(totem_slow_texts). Ledger: ledger/entries/tree10-models.yaml.
+(totem_slow_texts), preview.skills.skill_model (blade_presence_model, MODEL11). Ledger:
+ledger/entries/tree10-models.yaml.
 """
 from __future__ import annotations
 
@@ -274,3 +275,137 @@ def flask_removals(removals: dict, lines: Iterable[str], flask_rates) -> dict:
         mine = f"your next Mana Flask use ({_num(uses):.3f} a second: {how}; {PREVIEW})"
         out[kind] = (rate + max(_num(uses), 0.0), f"{before} or {mine}" if before else mine)
     return out
+
+
+# --- Buried Blades in your Presence ------------------------------------------------------------------------------------
+# GGG's 1.0 export (73854d1; checked: every node line holding "Buried Blade"): "12% increased Damage while a Buried Blade
+# is in your Presence" (6 nodes), "35% increased Damage while at least 5 Buried Blades are in your Presence" (1), "35%
+# increased Lightning Damage while at least 5 ..." (1), "2% increased Rage effect per Buried Blade in your Presence" (1),
+# "2% increased Magnitude of Shock you inflict per Buried Blade in your Presence" (1) (TREAD2 CLAIMS 159 / 207 / 217,
+# TREAD3 351, TREAD4 485). The Blades come from builder/preview/buried.blade_supply, the build's own makers (Earthrend,
+# Rain of Steel, Blade Plunge) at their own use rates, within the build's Presence (PoB's PresenceRadius, metres x 10)
+# with you taken to stand at the boss (buried.py's LOW reading); its `alive` is the average count, capped at the Buried
+# Blade Limit (the tree's +N included). No maker in the build: 0, said.
+# - "while a / at least N": the share of the fight with N or more Blades, the count read as Poisson around `alive`
+#   (MEDIUM-LOW: Blade Plunge's Blades ramp up through a channel and all go at its release, a sawtooth, not random; at a
+#   mean well above N both readings give ~1, near N they differ), 0 when N is above the limit. The line's value x that
+#   share, as the plain PoB line (an average over the fight: increased Damage is linear in it).
+# - "per Buried Blade": the value x `alive` (the average count, already capped at the limit).
+# Not read here: "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes; not in CLAIMS.tsv, a TREAD
+# gap told to TREADM1): conditions' Rage model reads Rage gains from the lines' text, and a share-scaled gain needs a hook
+# there (model-needed, MODELS.tsv).
+BLADES_WHILE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage|Lightning Damage) while (?:a|at least (\d+)) Buried Blades? "
+                          r"(?:is|are) in your Presence$", re.I)
+BLADES_PER = re.compile(r"^(\d+(?:\.\d+)?)% increased (Rage effect|Magnitude of Shock you inflict) per Buried Blade in your "
+                        r"Presence$", re.I)
+BLADE_TEXT = {"damage": "1% increased Damage", "lightning damage": "1% increased Lightning Damage",
+              "rage effect": "1% increased Rage effect",
+              "magnitude of shock you inflict": "1% increased Magnitude of Shock you inflict"}
+
+
+def at_least_share(mean: float, count: int, limit: float) -> float:
+    """The share of the fight with `count` or more Blades: P(N >= count), N Poisson around `mean` (the note above);
+    0 when `count` is above the limit or nothing is alive."""
+    import math
+
+    if mean <= 0 or count > limit:
+        return 0.0
+    below = sum(math.exp(-mean) * mean ** k / math.factorial(k) for k in range(max(count, 0)))
+    return min(max(1.0 - below, 0.0), 1.0)
+
+
+def blade_presence_model(build: Any, main: Any, stats: dict, lines: list[str] | None = None
+                         ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, 0.0) for the 'Buried Blades in your Presence' lines at the build's own Blades (the note above)."""
+    from builder.search.models import line
+
+    lines = [(t or "").strip() for t in (build_lines(build) if lines is None else lines)]
+    found = [(m, "while") for t in lines if (m := BLADES_WHILE.match(t))] + \
+            [(m, "per") for t in lines if (m := BLADES_PER.match(t))]
+    if not found:
+        return [], [], 0.0
+    from builder.preview import ASTERISK, buried
+
+    presence = _num(stats.get("PresenceRadius"))
+    if presence <= 0 and build is not None:
+        try:
+            presence = _num(build.call("stats", fields=["PresenceRadius"]).get("PresenceRadius"))
+        except Exception:
+            presence = 0.0
+    reach = presence / 10 if presence > 0 else buried.NEAR_YOU
+    supply = buried.blade_supply(build, main, stats, reach=reach)
+    alive = supply.alive
+    totals: dict[tuple[str, str, int], float] = {}
+    for m, kind in found:
+        what = m.group(2).lower()
+        count = int(m.group(3) or 1) if kind == "while" else 0
+        totals[(kind, what, count)] = totals.get((kind, what, count), 0.0) + _num(m.group(1))
+    mods, notes = [], []
+    source = (f"the build's Buried Blades within its {reach:g} m Presence ({'PoB' if presence > 0 else 'no PresenceRadius'}"
+              f"; you taken to stand at the boss, LOW): {supply.how()}; {alive:.2f} alive on average, Limit "
+              f"{supply.limit:g}")
+    for (kind, what, count), value in totals.items():
+        text = BLADE_TEXT[what]
+        if kind == "while":
+            share = at_least_share(alive, count, supply.limit)
+            scale = value * share
+            label = (f"{value:g}% increased {m_title(what)} while "
+                     + ("a Buried Blade is" if count <= 1 else f"at least {count} Buried Blades are") + " in your Presence")
+            basis = (f"{source}; {count} or more on {share:.0%} of the fight (the count read as Poisson around the "
+                     f"average, MEDIUM-LOW: Blade Plunge's are a sawtooth through its channel)")
+            value_txt = f"{scale:.2f}% on average ({share:.0%} of the fight)"
+        else:
+            scale = value * alive
+            label = f"{value:g}% increased {m_title(what)} per Buried Blade in your Presence"
+            basis = f"{source}; {value:g}% x {alive:.2f} Blades"
+            value_txt = f"{scale:.2f}%"
+        if scale > 0:
+            mods.append(line(text, scale))
+        notes.append({"label": label + ASTERISK, "value": value_txt, "confidence": "LOW",
+                      "basis": f"{basis}; {PREVIEW}{ASTERISK}",
+                      "play": (f"Keep Buried Blades around you while you fight: without them 0, with them "
+                               f"{value:g}%{' each' if kind == 'per' else ''}{ASTERISK}")})
+    return mods, notes, 0.0
+
+
+def m_title(what: str) -> str:
+    return {"damage": "Damage", "lightning damage": "Lightning Damage", "rage effect": "Rage effect",
+            "magnitude of shock you inflict": "Magnitude of Shock you inflict"}[what]
+
+
+# --- Flask recovery shares (MODEL11) -----------------------------------------------------------------------------------
+# "10% of Life Recovery from Flasks also applies to Mana" (TREAD3 CLAIMS 357), "30% of Mana Recovery from Flasks also
+# applies to Life" (TREAD4 CLAIMS 493): the cov66 / MECHC79 Azmeri Brew reader (Assumptions.cross_flask_income: the
+# source flask's own recovery a second, flasks.recovery_per_second own=True, at its own charges and dips) at N% of it,
+# into the other pool's OnEventRecovery. Two lines of one direction add. No flask of the source pool: 0, said there.
+CROSS_SHARE = re.compile(r"^(\d+(?:\.\d+)?)% of (Life|Mana) Recovery from Flasks also applies to (Life|Mana)$", re.I)
+
+
+def cross_flask_shares(lines: Iterable[str]) -> dict[tuple[str, str], float]:
+    """{(source pool, other pool): the summed share (0..)} of the CROSS_SHARE lines."""
+    out: dict[tuple[str, str], float] = {}
+    for t in lines:
+        if (m := CROSS_SHARE.match((t or "").strip())) and m.group(2).lower() != m.group(3).lower():
+            key = (m.group(2).capitalize(), m.group(3).capitalize())
+            out[key] = out.get(key, 0.0) + _num(m.group(1)) / 100
+    return out
+
+
+# "Increases and Reductions to Mana Regeneration Rate also / apply to amount of Mana Recovered by Flasks" (TREAD4 CLAIMS
+# 528; two lines in GGG's export and PoB's tree: the first half is PoB's leftover nil parse, ModCache, TREAD4 459ccb694
+# kept Waveshaper's entry off it): the build's increased Mana Regeneration Rate (PoB's ManaRegenInc, the INC sum its
+# regen uses) added to the Mana flask's recovery increase (flasks.Charges.mana_recovery_inc: recovery_per_second and
+# use_amount read it). A Mana flask PoB already counts whole (flasks.pob_counts_whole) doesn't see it: an UNDERCOUNT there.
+MANA_REGEN_FLASK = re.compile(r"^(?:Increases and Reductions to Mana Regeneration Rate also )?apply to amount of Mana "
+                              r"Recovered by Flasks$", re.I)
+
+
+def mana_regen_flask_inc(build: Any, lines: Iterable[str]) -> tuple[float, str]:
+    """(the increase, in %, to add to the Mana flask's recovery, how); (0, "") without the line."""
+    if not any(MANA_REGEN_FLASK.match((t or "").strip()) for t in lines):
+        return 0.0, ""
+    try:
+        inc = _num(build.call("stats", fields=["ManaRegenInc"]).get("ManaRegenInc"))
+    except Exception:
+        inc = 0.0
+    return inc, f"{inc:+g}% from the build's Mana Regeneration Rate increases ({PREVIEW})"
