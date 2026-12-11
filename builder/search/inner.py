@@ -6295,6 +6295,10 @@ def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
 SPEND_POINTS_SHARE = 0.1
 SPEND_POINTS_MIN = 10.0
 SPEND_POINTS_MAX = 45.0
+# Points still unspent when the window ends may take up to this share of the polish's own window too (POE2T20700, bt3 on
+# fe9ee62cd: the 30 s window spent 93 of 114 points, 21 left, while the polish's gear step then took 37 s for a loss of
+# 0.71: unspent points are worth more than the polish of a pass that never reaches the tree). A time budget (LOW)
+SPEND_POINTS_POLISH_SHARE = 0.5
 
 
 def spend_points_on() -> bool:
@@ -6311,13 +6315,17 @@ def spend_points_seconds(run_seconds: float, on: bool | None = None) -> float:
     return min(SPEND_POINTS_MAX, max(SPEND_POINTS_MIN, SPEND_POINTS_SHARE * max(0.0, run_seconds)))
 
 
-def spend_points_round(search: "Search", seconds: float, trace: list) -> float:
-    """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent.
-    Returns the seconds it used (0 when nothing was left to spend: the caller gives the window to the polish)."""
+def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0) -> float:
+    """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent,
+    then, with points still unspent and the window used up, up to `borrow` more seconds (taken from the polish's window:
+    SPEND_POINTS_POLISH_SHARE). Returns the seconds it used (0 when nothing was left to spend: the caller gives the window
+    to the polish)."""
     if seconds <= 0 or search.tree.points_left() <= 0:
         return 0.0
     started = clock.now()
     tree_pass_round(search, seconds, trace, label="unspent points")
+    if borrow > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
+        tree_pass_round(search, borrow, trace, label="unspent points, from the polish's time")
     return max(0.0, clock.now() - started)
 
 
@@ -6494,7 +6502,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if spend > 0:  # (FINALIZE1: unspent passive points first, then unreserved Spirit with what is left of the window;
         window = clock.now() + spend  # the polish's deadline moved by the window: an unused part goes to the polish)
         try:
-            spend_points_round(search, spend, trace)
+            spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds)
             spend_spirit_round(search, window - clock.now(), trace)
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:

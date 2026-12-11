@@ -58,7 +58,7 @@ def test_execute_hands_the_spend_to_finalize_task():
 
 def test_finalize_spends_first_and_gives_the_unused_window_to_the_polish():
     src = inspect.getsource(inner.finalize_task)
-    spend_at, polish_at = src.index("spend_points_round(search, spend, trace)"), src.index("search.run(deadline")
+    spend_at, polish_at = src.index("spend_points_round(search, spend, trace, borrow="), src.index("search.run(deadline")
     assert spend_at < src.index('"supports", search.gems.optimize_supports') < polish_at
     assert "deadline += spend" in src
     assert src.index("spent_points_row(search)") < src.index('"unfinished": unfinished.rows(build)')
@@ -235,7 +235,7 @@ def test_before_persistent_is_the_pass_order():
 
 def test_finalize_tries_spirit_after_the_points_in_the_same_window():
     src = inspect.getsource(inner.finalize_task)
-    assert src.index("spend_points_round(search, spend, trace)") < src.index(
+    assert src.index("spend_points_round(search, spend, trace, borrow=") < src.index(
         "spend_spirit_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
     assert "spent_spirit_row(search, line_resume)" in src
 
@@ -293,3 +293,24 @@ def test_a_cut_gear_round_with_no_flask_or_charm_says_their_slots_are_empty(monk
     monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")
     row = next(r for r in run.unfinished_rows({"flasks": []}) if r["step"] == "gear round")
     assert row["detail"].endswith("each kept the item it had")
+
+
+def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
+    """(POE2T20700: the 30 s window spent 93 of 114 points) points still unspent because the window ran out get up to
+    SPEND_POINTS_POLISH_SHARE of the polish's window; spent, or stopped for no gain, borrow nothing."""
+    calls = []
+
+    def fake_round(search, seconds, trace, label="tree pass"):
+        calls.append((seconds, label))
+        search.tree.left = max(0, search.tree.left - 50)
+        search.points_stop = "time"
+
+    monkeypatch.setattr(inner, "tree_pass_round", fake_round)
+    s = _search(_Tree(114))
+    inner.spend_points_round(s, 30.0, [], borrow=18.0)
+    assert calls == [(30.0, "unspent points"), (18.0, "unspent points, from the polish's time")]
+    calls.clear()
+    s = _search(_Tree(40))  # (all spent in the window: no borrow)
+    inner.spend_points_round(s, 30.0, [], borrow=18.0)
+    assert len(calls) == 1
+    assert "borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds" in inspect.getsource(inner.finalize_task)
