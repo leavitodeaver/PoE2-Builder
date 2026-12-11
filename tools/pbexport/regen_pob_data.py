@@ -431,12 +431,18 @@ def main() -> int:
                   flush=True)
         # (AUDIT78 A67-136) a failed stub classification fails the export check: the borrowed statMaps are missing
         export_ok = export_check(result, not a.no_stubs, mapped)
+        # (PBEXPORT2, AUDIT80 A80-13 (b)) the columns spec_from_schema kept at PoB's own type (a same-size type change
+        # would be read the 0.5 way): listed so each can be checked (1.0: SkillTotem, StatInterpolations, ObjectSize)
+        try:
+            kept_types = json.loads((work / "spec_fix.json").read_text(encoding="utf-8")).get("kept_pob_types", [])
+        except (OSError, ValueError):
+            kept_types = []
         pob_head = subprocess.run(["git", "-C", str(VENDOR_POB), "rev-parse", "--short", "HEAD"], capture_output=True,
                                   text=True, creationflags=NO_WINDOW).stdout.strip()
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

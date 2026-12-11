@@ -128,9 +128,11 @@ def main() -> int:
         inv = {d: p for p, d in align.get(name, {}).items()}
         old_by_name = {c["name"]: c for c in cols if c["name"]}
         rebuilt = []
+        kept_before = len(KEPT_POB_TYPES)
         for c in t["columns"]:
             pn = inv.get(c["name"])
             rebuilt += ds_column(c, pn, old_by_name.get(pn) if pn else None)
+        KEPT_POB_TYPES[kept_before:] = [f"{name}.{k}" for k in KEPT_POB_TYPES[kept_before:]]  # (AUDIT80 A80-13 (b))
         lost = sorted(n for n in old_by_name if n not in {c["name"] for c in rebuilt})
         new[name] = rebuilt
         report["rebuilt"][name] = {"row": size, "pob_was": pw, "pob_columns_without_counterpart": lost}
