@@ -18,6 +18,7 @@ import dataclasses
 import json
 import math
 import os
+import time
 import random
 import re
 from collections.abc import Callable
@@ -258,6 +259,11 @@ SWITCH_ROUND_SHARE = "POE2_SEARCH_ROUND_SHARE"
 ROUND_SHARE = 0.3  # (LOW, a search-effort setting, as RESIST_SWAP_SHARE)
 # A diagnostic: a file path; each full gear round appends one JSON line (the time its round-level work found left)
 SWITCH_ROUND_LOG = "POE2_SEARCH_ROUND_LOG"
+# (SEARCHB28; the manager 11 Dec 10:28: measure per-slot visit times and the round budget on a real run) A diagnostic: a
+# file path; EVERY gear round (full, partial or narrow) appends one JSON line: the time it was given, the source-item
+# trials' seconds, and each slot's visit in order (seconds, the score gained) or "skipped" past the deadline. Never read
+# by the search.
+SWITCH_SLOT_LOG = "POE2_SEARCH_SLOT_LOG"
 # (SEARCHB10; the manager, 26 Nov 05:34, SPEED4's research/speed-starved-rounds.md ranked item 0) The full gear round's
 # per-slot work (anoints, rune sockets) reaches only its first 1-2 slots in a gate (POE2T7890: 7 full rounds, none past
 # its second slot), and finalize runs no gear round, so the delivered 2b75b build's Amulet had no anoint: Lasting Trauma
@@ -577,6 +583,24 @@ def hard_count(deficits) -> int:
     return sum(1 for d in deficits if d[2] is True)
 
 
+# (SEARCHB28; the manager 11 Dec 10:28: every slot visited within a run) THE LATE FILL'S ORDER SCREEN GETS A SHARE OF ITS
+# WINDOW, not all of it. Gear.late_order screened EVERY late slot (late_screen: two what-if batches each) before the first
+# real try, and on a short run that took the whole window: POE2T21000 (bt9, 300 s, 1 engine) and POE2T21003 (bt6) noted
+# every late slot (5 and 8 of them, in late_order's sorted order) "time ran out before real items were built" with no
+# late-fill visit in their slot logs, as POE2T17098 did (bt6: its Mana flask slot listed first, never tried). With the
+# switch, the screen runs only until LATE_SCREEN_SHARE of the window is gone, the slots in their fallback order (empty
+# before white, then the slots' own order); the slots it didn't reach follow the screened ones in that same order. The
+# keep test stays late_fill's. LATE_SCREEN_SHARE = 0.25 (LOW, a search-effort setting). POE2_SEARCH_LATE_SCREEN_CAP: ON by
+# default (the late fill did nothing in 3 of 3 short runs); "0" the old full screen.
+SWITCH_LATE_SCREEN_CAP = "POE2_SEARCH_LATE_SCREEN_CAP"
+LATE_SCREEN_SHARE = 0.25
+
+
+def late_screen_cap_on() -> bool:
+    """POE2_SEARCH_LATE_SCREEN_CAP (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_SCREEN_CAP, "1").strip() != "0"
+
+
 def late_fill_on() -> bool:
     """POE2_SEARCH_LATE_FILL (ON by default; read at call time)."""
     return os.environ.get(SWITCH_LATE_FILL, "1").strip() != "0"
@@ -756,6 +780,41 @@ def reserve_cut(start: float, deadline: float, open_slots: list[str], visits: di
         return deadline
     need = sum((visits or {}).get(s, FLASK_VISIT_GUESS) for s in open_slots)
     return deadline - min(need, FLASK_RESERVE_MAX * max(0.0, deadline - start))
+
+
+# (SEARCHB28; the manager 11 Dec 10:28: size the round from the measured visit cost so EVERY slot gets visited) THE EMPTY
+# SLOTS' ROUND SIZED TO THEIR VISITS. A line's once-per-line round over its EMPTY gear slots (inner's EMPTY_GEAR_FIRST, the
+# narrow gear_round) had GEAR_SHARE (0.4) of the task, and one slot's visit costs more than a whole share: the slot logs of
+# POE2T21000 / 21003 / 21004 / 21005 (300 s, 1 engine) and 21002 (600 s, 3 engines) read 7-26 s a visit, so the round
+# reached 1-2 of its 6-8 empty slots (bt6: Helmet and Body Armour; Gloves, Boots, Amulet, Rings, Belt empty to finalize,
+# where bt6's Life / resistance / movement speed floors were short). With the switch, the round's end is its empty slots'
+# visit time (each slot's last measured visit on this line, else the line's mean visit, else EMPTY_VISIT_GUESS), never
+# less than the old share and at most EMPTY_GEAR_MAX_SHARE of the task's time left. EMPTY_VISIT_GUESS = 10 s (the measured
+# visits' middle), EMPTY_GEAR_MAX_SHARE = 0.75 (both LOW, search-effort settings): the rest of the pass keeps a quarter (the
+# narrow round on every task, not once, lost 2b75e ~x0.5, POE2T7435 / 7436). POE2_SEARCH_EMPTY_GEAR_SIZED: OFF until
+# gated ("1" on); off, the old share and no extra clock read.
+SWITCH_EMPTY_GEAR_SIZED = "POE2_SEARCH_EMPTY_GEAR_SIZED"
+EMPTY_VISIT_GUESS = 10.0
+EMPTY_GEAR_MAX_SHARE = 0.75
+
+
+def empty_gear_sized_on() -> bool:
+    """POE2_SEARCH_EMPTY_GEAR_SIZED (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_EMPTY_GEAR_SIZED, "0").strip() == "1"
+
+
+def empty_round_cut(now: float, deadline: float, slots: list[str], visits: dict[str, float] | None,
+                    share: float) -> float:
+    """The empty slots' round's end: `share` of the time left (the old cut), or with EMPTY_GEAR_SIZED the slots' visit
+    time (`visits`: slot -> its last measured seconds; the mean of them, else EMPTY_VISIT_GUESS, for a slot without one),
+    at least the old cut, at most EMPTY_GEAR_MAX_SHARE of the time left; never past `deadline`."""
+    span = max(0.0, deadline - now)
+    if not empty_gear_sized_on():
+        return min(deadline, now + share * span)
+    known = [v for v in (visits or {}).values() if v > 0]
+    guess = sum(known) / len(known) if known else EMPTY_VISIT_GUESS
+    need = sum((visits or {}).get(s, guess) for s in slots)
+    return min(deadline, now + min(max(share * span, need), EMPTY_GEAR_MAX_SHARE * span))
 
 
 def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
@@ -3400,6 +3459,13 @@ class Gear:
         build = self.build
         improved = False
         self.sync_flasks()
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        sized = empty_gear_sized_on()  # (SEARCHB28: EMPTY_GEAR_SIZED reads each slot's visit seconds)
+        visit_seconds = self.__dict__.setdefault("visit_seconds", {}) if sized else None
+        # (off: no extra clock read, so the search's own timing calls are exactly as before)
+        log_start, log_rows, log_trials = (clock.now() if slot_log else 0.0), [], 0.0
+        log_quick = log_trials_gain = 0.0
+        log_given = round(deadline - log_start, 2) if slot_log and deadline is not None else None
         slots = list(self.slots)
         ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
         whole = full and only is None  # (the round-level work: only a full round over every slot)
@@ -3416,7 +3482,11 @@ class Gear:
                 if os.environ.get(SWITCH_QUICK_FILL, "0") == "1":
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
+                if slot_log:
+                    log_quick, trials_from = now - log_start, build.score
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
+                if slot_log:
+                    log_trials, log_trials_gain = clock.now() - now, build.score - trials_from
             if not ordered:
                 start = slots.index(self.resume) if self.resume in slots else 0
                 slots = slots[start:] + slots[:start]
@@ -3443,7 +3513,14 @@ class Gear:
         flask_started: tuple[str, float] | None = None
         visited: set[str] = set()  # (SEARCHB27: the slots this round's loop worked on, for the round log)
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
+        slot_mark: tuple[str, float, float] | None = None  # (SEARCHB28: the slot log's slot in progress)
         for at, slot in enumerate(slots):
+            if slot_mark is not None:  # (set only with the slot log or EMPTY_GEAR_SIZED)
+                spent = clock.now() - slot_mark[1]
+                log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+                if visit_seconds is not None:
+                    visit_seconds[slot_mark[0]] = round(spent, 2)
+                slot_mark = None
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
                 visit = None
@@ -3453,6 +3530,8 @@ class Gear:
             cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
             deadline = cut_at
             if clock.now() > deadline:
+                if slot_log:
+                    log_rows.append([slot, "skipped"])
                 if ordered:
                     gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
                 if whole and self.resume is None:
@@ -3475,6 +3554,8 @@ class Gear:
                     self.put(slot, None)
                 continue
             visited.add(slot)
+            if slot_log or sized:
+                slot_mark = (slot, clock.now(), build.score)
             if whole and is_flask_slot(slot):
                 flask_started = (slot, clock.now())
             options = self.candidates(slot)
@@ -3558,6 +3639,11 @@ class Gear:
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if slot_mark is not None:
+            spent = clock.now() - slot_mark[1]
+            log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+            if visit_seconds is not None:
+                visit_seconds[slot_mark[0]] = round(spent, 2)
         if flask_started is not None:  # (SEARCHB27) the last flask / charm slot's visit
             visits[flask_started[0]] = clock.now() - flask_started[1]
         if visit is not None:  # (SEARCHB24) the last slot's gain
@@ -3590,6 +3676,13 @@ class Gear:
             self.update_lambda()
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
                 unfinished.done(self, "gear round")
+        if slot_log:  # (SEARCHB28: the diagnostic slot log; never read by the search)
+            loop_span = round(loop_deadline - round_start, 2) if loop_deadline is not None else None
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "phase": getattr(build, "phase", None),
+                                 "full": full, "only": only, "whole": whole, "given": log_given,
+                                 "trials": round(log_trials, 2), "trials_gain": round(log_trials_gain, 4),
+                                 "quick_fill": round(log_quick, 2), "loop": loop_span,
+                                 "took": round(clock.now() - log_start, 2), "resume_next": self.resume, "slots": log_rows})
         return improved
 
     # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
@@ -3874,7 +3967,7 @@ class Gear:
         allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:max(self.charges.charm_limit, 0)]]
         return gear + [s for s in allowed if s in self.slots and s not in build.locked_slots and build.equipped.get(s) is None]
 
-    def late_order(self, slots: list[str]) -> list[str]:
+    def late_order(self, slots: list[str], until: float | None = None) -> list[str]:
         """(SEARCHB16; the manager 1 Dec 19:46: make the shares honest) late_fill's slots, the one most likely to pay first:
         a slot's round can overrun its share (gear_round's rare and its trials don't all stop at the deadline: 0242's Ring
         2 took 62 s of 30 on the probe server, POE2T0292, and the Belt got no try), so the time left goes to the best bets.
@@ -3883,23 +3976,27 @@ class Gear:
         round took 46 s for nothing and the ring, x2.01 on its own, got no try: POE2T10106), minus the build's score now.
         Flask and charm slots always come after every gear slot (their rolled affixes raised no score on 4 builds, a plain
         Mana flask x1.028 on one: POE2T10101 / 10102). On a tie an empty slot before a white, then the slots' own order.
-        Only an estimate; the keep test stays late_fill's."""
+        Only an estimate; the keep test stays late_fill's.
+        `until` (SEARCHB28, LATE_SCREEN_CAP): the screen stops once the clock passes it; the slots it didn't screen follow
+        the screened ones, empty before white, then in their own order."""
         build = self.build
         gear = [s for s in slots if not is_flask_slot(s)]
         flasks = [s for s in slots if is_flask_slot(s)]  # (after the gear, in their own order: never screened)
         first = [s for s in flasks if s in cost_cut_flask_slots(build)]  # (SEARCHB27: LATE_FLASK_FIRST's note)
         if first:
             flasks = [s for s in flasks if s not in first]
-            if len(gear) < 2:
-                return first + gear + flasks
-            gains = {slot: self.late_screen(slot) - build.score for slot in gear}
-            empty = {s for s in gear if build.equipped.get(s) is None}
-            return first + sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
         if len(gear) < 2:
-            return gear + flasks
-        gains = {slot: self.late_screen(slot) - build.score for slot in gear}
+            return first + gear + flasks
         empty = {s for s in gear if build.equipped.get(s) is None}
-        return sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
+        gains: dict[str, float] = {}
+        capped = until is not None and late_screen_cap_on()
+        for slot in sorted(gear, key=lambda s: (s not in empty, gear.index(s))) if capped else gear:
+            if capped and clock.now() >= until:
+                break
+            gains[slot] = self.late_screen(slot) - build.score
+        screened = sorted(gains, key=lambda s: (-gains[s], s not in empty, gear.index(s)))
+        rest = sorted((s for s in gear if s not in gains), key=lambda s: (s not in empty, gear.index(s)))
+        return first + screened + rest + flasks
 
     def late_screen(self, slot: str) -> float:
         """late_order's estimate for one slot: the best price-adjusted what-if of its plain bases and uniques, and of each
@@ -3939,19 +4036,36 @@ class Gear:
         build, rows = self.build, []
         self.late_rows = rows
 
+        weighs: list[list] = []  # (SEARCHB28, the slot log: each weigh's first and full readings and their seconds)
+        log_weighs = bool(os.environ.get(SWITCH_SLOT_LOG))
+
         def weigh() -> None:  # (the cheap reading: one more settle and weigh past the drifting first one)
             if reweigh is not None:
+                t0 = clock.now() if log_weighs else 0.0
                 reweigh()
+                if log_weighs:
+                    first, t1 = build.score, clock.now()
                 self.settle()
                 reweigh()
+                if log_weighs:
+                    weighs.append([round(first, 6), round(build.score, 6), round(t1 - t0, 2), round(clock.now() - t1, 2)])
 
         def ok(base: tuple[float, float, float]) -> bool:
             return (build.score > base[0] + EPSILON and shortfall_of(build) <= base[1] + 1e-9
                     and build.spent() <= max(self.ctx.budget, base[2]) + 1e-9)
 
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        log_start = clock.now() if slot_log else 0.0
         weigh()  # (the starting score read as each slot's cheap after-score is)
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
-        slots = self.late_order(self.late_slots(flasks=rescore is not None))
+        log_weighed = clock.now() if slot_log else 0.0
+        screen_from = clock.now()  # (SEARCHB28, LATE_SCREEN_CAP: the order screen's share of the window left)
+        slots = self.late_order(self.late_slots(flasks=rescore is not None),
+                                until=screen_from + LATE_SCREEN_SHARE * max(0.0, deadline - screen_from))
+        if slot_log:  # (SEARCHB28: the late fill's window and what its weigh and its order screen took of it)
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "late_fill": True,
+                                 "given": round(deadline - log_start, 2), "weigh": round(log_weighed - log_start, 2),
+                                 "order": round(clock.now() - log_weighed, 2), "slots": slots})
         for i, slot in enumerate(slots):
             now = clock.now()
             if now >= deadline:
@@ -4001,6 +4115,9 @@ class Gear:
                          "gate_before": checked, "seconds": round(clock.now() - now, 2)})
             if not kept and (found is not None or was is not None):
                 build.restore(snap)
+        if log_weighs:  # (SEARCHB28: the weighs in order, with the rows' keep decisions, for the cheaper-weigh question)
+            round_log(os.environ[SWITCH_SLOT_LOG], {"pid": os.getpid(), "wall": round(time.time(), 1),
+                                                    "late_weighs": weighs, "rows": rows})
         return rows
 
     def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None,

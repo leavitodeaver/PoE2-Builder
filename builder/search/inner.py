@@ -1742,6 +1742,8 @@ class Search:
             "required": sorted(self.tree.required), "active": self.conditions.active,
             "shortlist": self.gems.shortlist, "meta_shortlist": self.gems.meta_shortlist, "gear_shortlist": self.gear.shortlist, "attribute": self.tree.attribute,
             "gear_resume": self.gear.resume,
+            # (SEARCHB28, EMPTY_GEAR_SIZED: each slot's last visit seconds on this line; recorded only with the switch on)
+            "gear_visit_seconds": dict(getattr(self.gear, "visit_seconds", None) or {}),
             "multipliers": dict(self.build.objective.multipliers), "assumed_mods": self.assumptions.mods,
             # (the raises so far: a line's next task must not count from 0, or each task's second raise clears the
             # tree again, as every task of gate 4's 2b75b runs did: lines at 15K with no supports, POE2T194-197)
@@ -1869,6 +1871,7 @@ class Search:
         self.gems.meta_shortlist = state.get("meta_shortlist")
         self.gear.shortlist = dict(state.get("gear_shortlist") or {})
         self.gear.resume = state.get("gear_resume")
+        self.gear.visit_seconds = dict(state.get("gear_visit_seconds") or {})  # (SEARCHB28, EMPTY_GEAR_SIZED)
         self.problems = list(state["problems"])
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
@@ -4676,7 +4679,9 @@ class Search:
             elif Search.empty_gear_first(self, resume):  # (SEARCH71: the line's empty slots, once per line)
                 empty = self.gear_census()["empty"]
                 now = clock.now()
-                cut = min(deadline, now + GEAR_SHARE * max(0.0, deadline - now))
+                # (SEARCHB28, EMPTY_GEAR_SIZED: sized to the empty slots' measured visits; off, GEAR_SHARE as before)
+                cut = gear_module.empty_round_cut(now, deadline, empty, getattr(self.gear, "visit_seconds", None),
+                                                  GEAR_SHARE)
                 steps.insert(0, ("gear", self.gear.gear_round, (cut, True, list(empty))))
                 self.empty_gear_done = True
                 empty = []  # (GEAR_FIRST_LAST's kept-back gear reads `empty`: not this rule's)
