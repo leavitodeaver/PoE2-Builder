@@ -207,11 +207,27 @@ def names_pair(ctx, main: str, offhand: str) -> bool:
 
 
 def rings_needed(ctx) -> int:
+    """Ring slots the request fills: its required ring uniques, its ring picks (SLOTS1), and 3 for a pick in Ring 3."""
     count = 0
+    picked = picked_ring_slots(ctx)
+    named = [n for s, n in ((getattr(ctx.compiled, "picks", None) or {}).get("uniques") or {}).items() if s in picked]
     for name in ctx.compiled.request.require.uniques:
+        if name in named:  # (also picked for a ring slot: counted there)
+            named.remove(name)
+            continue
         option = ctx.unique_option(name)
         count += bool(option is not None and option.type == "Ring")
-    return count
+    count += len(picked)
+    return max(count, 3) if "Ring 3" in picked else count
+
+
+def picked_ring_slots(ctx) -> set[str]:
+    """(SLOTS1) The ring slots a slot pick takes (a unique, a base / rare, or a pasted ring)."""
+    picks = getattr(ctx.compiled, "picks", None) or {}
+    found = {s for s in (*(picks.get("uniques") or {}), *(picks.get("rares") or {})) if s.startswith("Ring")}
+    found |= {r.slot for r in getattr(ctx.compiled, "owned", None) or [] if getattr(r, "picked", False)
+              and str(r.slot).startswith("Ring")}
+    return found
 
 
 def ring_problem(ctx, ascendancy: str) -> str | None:

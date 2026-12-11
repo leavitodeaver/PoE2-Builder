@@ -59,7 +59,7 @@ def test_illegal_picks_are_refused_with_the_reason(data):
     found = " | ".join(problems(data, {"slot": "Helmet", "unique": "No Such Item"}))
     assert "no unique named" in found
     found = " | ".join(problems(data, {"slot": "Weapon 1 Swap", "unique": "Benevolence"}, weapon_swap="never"))
-    assert "forbids weapon swap" in found
+    assert "Weapon swap to 'never'" in found
     found = " | ".join(problems(data, {"slot": "Belt", "mods": [{"group": "NoSuchGroup", "line": "nothing"}]}))
     assert "nothing can't roll on any Belt base" in found
     found = " | ".join(problems(data, {"slot": "Neck", "unique": "Benevolence"}))
@@ -114,3 +114,62 @@ def test_has_group_reads_any_tier(data):
     ctx = ctx_for()
     assert slot_picks.has_group(ctx, "Rarity: RARE\nX\nY\n+87 to maximum Life\n", "IncreasedLife")
     assert not slot_picks.has_group(ctx, "Rarity: RARE\nX\nY\n+30% to Fire Resistance\n", "IncreasedLife")
+
+
+# (SLOTS1 phase 2; THE USER 11 Dec: "that needs to account for the alterations to that screen as well, like ritualist
+# having 3 ring slots and master at arms having 3 weapon swaps and any others I'm forgetting")
+def layout(data, **fields):
+    return {s["slot"]: s for s in slot_picks.slot_layout(BuildRequest(**{**BASE, **fields}), data)["slots"]}
+
+
+def test_ring_3_exists_only_with_a_ring_slot_passive_the_request_allows(data):
+    ritualist = dict(class_name=None, ascendancies=["Ritualist"])
+    assert layout(data, **ritualist)["Ring 3"]["state"] == "if" and "Unfurled Finger" in layout(data, **ritualist)["Ring 3"]["why"]
+    assert problems(data, {"slot": "Ring 3", "base": slot_picks.slot_bases(data, "Ring 3")[0]["name"]}, **ritualist) == []
+    assert layout(data)["Ring 3"]["state"] == "no"  # (a Monk: no Ritualist)
+    found = " | ".join(problems(data, {"slot": "Ring 3", "base": slot_picks.slot_bases(data, "Ring 3")[0]["name"]}))
+    assert "this build has no such slot" in found and "Unfurled Finger" in found
+    banned = layout(data, **ritualist, forbid={"passives": ["Unfurled Finger"]})["Ring 3"]
+    assert banned["state"] == "no"
+
+
+def test_the_third_weapon_set_is_shown_but_refused_until_pob_has_it(data):
+    third = layout(data, class_name=None, ascendancies=[])["Weapon 1 Set 3"]
+    assert third["state"] == "if" and not third["calculated"] and "Manifold Master" in third["why"]
+    found = " | ".join(problems(data, {"slot": "Weapon 1 Set 3", "unique": "Benevolence"}, class_name=None,
+                                ascendancies=[]))
+    assert "PoB has two weapon sets" in found and "pick it in weapon set 1 or 2" in found
+    assert layout(data)["Weapon 1 Set 3"]["state"] == "no"  # (a Monk: no Master at Arms)
+    assert layout(data, class_name=None, ascendancies=[], weapon_swap="never")["Weapon 2 Set 3"]["state"] == "no"
+
+
+def test_body_armour_charm_flask_and_ring_changes_refuse_picks_with_the_reason(data):
+    body = slot_picks.slot_bases(data, "Body Armour")[0]["name"]
+    # The Bringer of Rain: "Can't use Body Armour"
+    rain = dict(require={"uniques": ["The Bringer of Rain"]})
+    assert layout(data, **rain)["Body Armour"]["state"] == "no"
+    assert "Can't use Body Armour" in " | ".join(problems(data, {"slot": "Body Armour", "base": body}, **rain))
+    # Smith's Masterwork required: a Normal body armour only (a base pick passes, a rare / unique pick doesn't)
+    smith = dict(class_name="Warrior", ascendancies=["Smith of Kitava"], require={"passives": ["Smith's Masterwork"]})
+    assert problems(data, {"slot": "Body Armour", "base": body}, **smith) == []
+    found = " | ".join(problems(data, {"slot": "Body Armour", "base": body,
+                                       "mods": [{"group": "IncreasedLife"}]}, **smith))
+    assert "a Normal Body Armour only" in found
+    # Oasis: 'Cannot use Charms'
+    oasis = dict(require={"passives": ["Oasis"]})
+    assert all(s["state"] == "no" for n, s in layout(data, **oasis).items() if n.startswith("Charm"))
+    charm = slot_picks.slot_bases(data, "Charm 1")[0]["name"]
+    assert "Cannot use Charms" in " | ".join(problems(data, {"slot": "Charm 1", "base": charm}, **oasis))
+    # Thief's Torment in Ring 1: 'Can't use other Rings' turns Ring 2 off
+    ring = slot_picks.slot_bases(data, "Ring 2")[0]["name"]
+    found = " | ".join(problems(data, {"slot": "Ring 1", "unique": "Thief's Torment"}, {"slot": "Ring 2", "base": ring}))
+    assert "Can't use other Rings" in found
+
+
+def test_a_ring_3_pick_needs_three_ring_slots():
+    from builder.search.required_items import rings_needed
+
+    ctx = ctx_for(class_name=None, ascendancies=["Ritualist"],
+                  slot_picks=[{"slot": "Ring 3", "base": "Gold Ring"}])
+    assert not ctx.compiled.errors, ctx.compiled.errors
+    assert rings_needed(ctx) == 3

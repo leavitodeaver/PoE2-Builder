@@ -1154,8 +1154,12 @@ class Search:
 
     def require_ring_passive(self) -> None:
         """(SEARCHD3) A required unique locked in Ring 3 needs the passive that adds the slot (PoB ignores the slot until it
-        is allocated: Gear.add_ring_slot), so the tree allocates it as it does a required passive."""
-        if "Ring 3" in self.build.locked_slots and (passive := extra_ring_passive(self.ctx, self.skeleton.ascendancy)):
+        is allocated: Gear.add_ring_slot), so the tree allocates it as it does a required passive. (SLOTS1) So does any
+        slot pick for Ring 3 (a base or rare pick isn't locked, but the slot is the user's)."""
+        from builder.search.required_items import picked_ring_slots
+
+        held = "Ring 3" in self.build.locked_slots or "Ring 3" in picked_ring_slots(self.ctx)
+        if held and (passive := extra_ring_passive(self.ctx, self.skeleton.ascendancy)):
             self.tree.required_names.add(passive)
 
     def move_seed_weapons(self, notes: list[str]) -> None:

@@ -46,3 +46,22 @@ def test_a_required_charm_past_the_belts_limit_moves_to_a_counted_slot(engine): 
     assert search.counted_charms()
     assert build.equipped[CHARM_SLOTS[0]].name == charm and CHARM_SLOTS[0] in build.locked_slots
     assert last not in build.locked_slots
+
+
+def test_the_bringer_of_rain_leaves_the_body_armour_slot_empty(engine):  # noqa: F811
+    """(SLOTS1 phase 2) "Can't use Body Armour": PoB scores a body armour as nothing, and the search no longer wears one."""
+    search = search_for(engine, **{**SPARK, "require": {"uniques": ["The Bringer of Rain"]}})
+    gear = search.gear
+    assert search.build.equipped["Helmet"].name == "The Bringer of Rain"
+    assert gear.restriction("Body Armour") == "empty"
+    assert gear.options("Body Armour") == [] and gear.candidates("Body Armour") == []  # (nothing offered for it)
+    assert search.build.equipped.get("Body Armour") is None
+
+
+def test_a_ring_3_pick_makes_the_build_ritualist_with_unfurled_finger(engine):  # noqa: F811
+    search = search_for(engine, **{**SPARK, "class_name": None, "ascendancies": ["Ritualist"],
+                                   "slot_picks": [{"slot": "Ring 3", "base": "Gold Ring"}]})
+    print(search.skeleton.label, search.problems)
+    assert search.skeleton.ascendancy == "Ritualist" and "Ring 3" in search.gear.slots
+    search.require_ring_passive()
+    assert "Unfurled Finger" in search.tree.required_names

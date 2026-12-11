@@ -89,9 +89,12 @@ AFFIX_LIMIT = {"Prefix": 3, "Suffix": 3}
 #   Off Hand is empty and you have a One-Handed Martial Weapon equipped in your Main Hand", with no helmet line (checked:
 #   PassiveSkills / KeywordPopups DanceWithDeath; coverage.NO_JEWEL_FACTIONS; poe2db Timeless_Jewel lists keystones only
 #   for Heroic Tragedy and Undying Hate; AUDIT26 A26-4). Matched by line, so it moves no build.
+#   (SLOTS1, 11 Dec) The Bringer of Rain (Helmet): "Can't use Body Armour". PoB already scores the body armour as nothing
+#   (ModParser: CanNotUseBody, DisablesItem), but the search still bought and showed one: now the slot stays empty.
 # Matched by line, from every allocated passive and equipped item (Build sourceLines), not by passive name.
 SLOT_RESTRICTIONS = {
     "Can only use a Normal Body Armour": ("Body Armour", "normal"),
+    "Can't use Body Armour": ("Body Armour", "empty"),
     "Can't use Helmets": ("Helmet", "empty"),
 }
 GRANTED_SKILL = re.compile(r"^Grants Skill: (?:Level \S+ )?")

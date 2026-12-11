@@ -28,6 +28,22 @@ MAGIC_LIMITS = {"Prefix": 1, "Suffix": 1}  # (a flask or charm is a magic item: 
 NUMBER = re.compile(r"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?")
 
 
+# (SLOTS1; THE USER 11 Dec: "that needs to account for the alterations to that screen as well, like ritualist having 3
+# ring slots and master at arms having 3 weapon swaps and any others I'm forgetting") Master at Arms' Manifold Master:
+# "Gain an additional Weapon Set". PoB has two weapon sets (ItemsTab: "<slot> Swap" only), so the tool shows the third
+# set's slots but can't calculate or fill them: a pick there is refused with that reason.
+THIRD_SET_SLOTS = ("Weapon 1 Set 3", "Weapon 2 Set 3")
+EXTRA_RING_LINE = "+1 Ring Slot"  # (Ritualist's Unfurled Finger; legal.EXTRA_RING_STAT)
+THIRD_SET_LINE = "Gain an additional Weapon Set"  # (Master at Arms' Manifold Master)
+NORMAL_BODY_LINE = "Can only use a Normal Body Armour"  # (Smith of Kitava's Smith's Masterwork; gear.SLOT_RESTRICTIONS)
+NO_BODY_LINE = "Can't use Body Armour"  # (The Bringer of Rain; gear.SLOT_RESTRICTIONS)
+NO_CHARMS = re.compile(r"^Cannot use Charms$", re.I | re.M)  # (Oasis keystone, mod UniqueCannotUseCharms1; PoB: CharmLimit 0)
+NO_LIFE_FLASKS = re.compile(r"^Cannot use Life Flasks$", re.I | re.M)  # (Reverie variant 3)
+OTHER_RINGS_LINE = "Can't use other Rings"  # (Thief's Torment)
+CHARM_SLOT_LINE = re.compile(r"^\+?\(?\d+(?:-\d+)?\)? Charm Slots?$", re.I)
+TAGS = re.compile(r"\{[^}]*\}")
+
+
 def charm_slots() -> list[str]:
     from builder.search.items10 import charm_slots as now
 
@@ -35,8 +51,170 @@ def charm_slots() -> list[str]:
 
 
 def pick_slots() -> list[str]:
-    """Every slot a pick may name, in the inventory screen's order."""
-    return [*WEAPON_SLOTS, *ARMOUR, "Amulet", "Belt", *RING_SLOTS, *FLASK_SLOTS, *charm_slots()]
+    """Every slot a pick may name, in the inventory screen's order (the third weapon set's included: slot_layout says
+    whether this build has it)."""
+    return [*WEAPON_SLOTS, *THIRD_SET_SLOTS, *ARMOUR, "Amulet", "Belt", *RING_SLOTS, *FLASK_SLOTS, *charm_slots()]
+
+
+def allowed_ascendancies(request, data) -> list[str]:
+    """The ascendancies the request leaves possible (as constraints.compile_request reads them)."""
+    classes = data.classes
+    if request.ascendancies:
+        found = [a for a in request.ascendancies if a in data.ascendancies]
+    elif request.class_name in classes:
+        found = list(classes[request.class_name])
+    else:
+        found = list(data.ascendancies)
+    return [a for a in found if a not in (request.banned_ascendancies or ())]
+
+
+def _givers(data, line: str) -> list[tuple[str, str | None]]:
+    """(passive, its ascendancy or None) for every tree node carrying this line."""
+    return [(n.get("name"), n.get("ascendancy")) for n in data.tree["nodes"] if line in (n.get("stats") or [])]
+
+
+def _possible(request, data, givers, ascendancies) -> list[str]:
+    """The givers this request leaves possible: not banned, an ascendancy one only while that ascendancy is allowed."""
+    banned = set(request.forbid.passives or ())
+    return [f"{name} ({home})" if home else name for name, home in givers
+            if name not in banned and (home is None or home in ascendancies)]
+
+
+def _item_texts(request, data) -> list[tuple[str, str]]:
+    """(name, text) of every item the request puts on the build: required uniques, the weapon unique, unique picks and
+    pasted picks (their lines, {variant} tags dropped)."""
+    uniques = {u["name"]: u for u in data.uniques}
+    names = [*request.require.uniques, *([request.weapon_unique] if request.weapon_unique else []),
+             *(p.unique for p in request.slot_picks if p.unique)]
+    def lines(raw: str) -> str:  # (a variant's line only some copies have is left out: Reverie's 3rd variant)
+        return "\n".join(TAGS.sub("", line) for line in raw.splitlines() if "{variant:" not in line)
+
+    found = [(n, lines((uniques.get(n) or {}).get("raw") or "")) for n in dict.fromkeys(names)]
+    found += [(f"your {p.slot} item", p.text) for p in request.slot_picks if p.text]
+    return found
+
+
+def _with_line(items, line: str | re.Pattern) -> list[str]:
+    if isinstance(line, str):
+        return [n for n, text in items if line in (s.strip() for s in text.splitlines())]
+    return [n for n, text in items if line.search(text)]
+
+
+def slot_layout(request, data) -> dict:
+    """(SLOTS1) The inventory screen THIS request's build can have: which slots exist and why, for the page's slot
+    pickers and for Check request (check() refuses a pick in a slot the build can't have, with the slot's `why`).
+
+    {"slots": [{"slot", "holds": [item class, ...], "state", "why", "calculated"}, ...], "notes": [...]}
+      state "yes": every build of the request has it; "if": only with a passive or item the request leaves possible
+      (named in `why`; a pick there makes the search take it); "no": the request rules it out (`why` says what).
+      calculated False: the game has it, but PoB (and so the tool) can't fill or score it (Master at Arms' third set).
+    `notes`: the screen changes that move items within the slots rather than adding or removing one.
+
+    Sources (checked 11 Dec 2026, SLOTS1: every 1.0 stat whose id names a slot, ring, charm, weapon set, wield or equip,
+    with each one's Mods and PassiveSkills users, game-27312575; every PoB unique line naming a slot; the tree's node
+    lines; scratch/slots1/layout/scan.txt): Ring 3 = '+1 Ring Slot' (Unfurled Finger, Ritualist); the third weapon set =
+    'Gain an additional Weapon Set' (Manifold Master, Master at Arms); no Body Armour = "Can't use Body Armour" (The
+    Bringer of Rain); a Normal Body Armour only = Smith's Masterwork (Smith of Kitava); no charms = 'Cannot use Charms'
+    (mod UniqueCannotUseCharms1, on no unique PoB has yet); charm slots = the belt's 'Has (1-3) Charm Slot(s)' plus
+    '+N Charm Slot' sources (tree, ascendancy and unique lines)."""
+    ascendancies = allowed_ascendancies(request, data)
+    required = set(request.require.passives or ())
+    items = _item_texts(request, data)
+    out: list[dict] = []
+
+    def add(slot, state="yes", why="", calculated=True):
+        out.append({"slot": slot, "holds": slot_classes(data, slot), "state": state, "why": why,
+                    "calculated": calculated})
+
+    for slot in WEAPON_SLOTS:
+        if slot.endswith("Swap") and request.weapon_swap == "never":
+            add(slot, "no", "weapon set 2: the request sets Weapon swap to 'never'")
+        else:
+            add(slot, why="weapon set 1" if not slot.endswith("Swap") else
+                "weapon set 2 (an item goes here only when ticked 'may go in weapon swap')")
+    third = _givers(data, THIRD_SET_LINE)
+    from builder.request.legal import MASTER_AT_ARMS, master_at_arms_possible
+
+    third_ok = _possible(request, data, third, ascendancies) if third else (
+        [f"Manifold Master ({MASTER_AT_ARMS})"] if master_at_arms_possible(request, data, ascendancies) else [])
+    for slot in THIRD_SET_SLOTS:
+        if request.weapon_swap == "never":
+            add(slot, "no", "weapon set 3: the request sets Weapon swap to 'never'", False)
+        elif third_ok:
+            add(slot, "if", f"weapon set 3, only with {' or '.join(third_ok)} ('{THIRD_SET_LINE}'); PoB has two weapon "
+                            "sets, so the tool can't fill or calculate this one yet", False)
+        else:
+            who = ", ".join(f"{n} ({h})" if h else n for n, h in third) or f"Manifold Master ({MASTER_AT_ARMS})"
+            add(slot, "no", f"weapon set 3 needs {who}, which this request rules out (ascendancy or ban)", False)
+    no_body = _with_line(items, NO_BODY_LINE)
+    for slot in ARMOUR:
+        if slot == "Body Armour" and no_body:
+            add(slot, "no", f"{' and '.join(no_body)}: \"{NO_BODY_LINE}\"")
+        elif slot == "Body Armour":
+            normal = [f"{n} ({h})" if h else n for n, h in _givers(data, NORMAL_BODY_LINE) if n in required]
+            maybe = _possible(request, data, _givers(data, NORMAL_BODY_LINE), ascendancies)
+            add(slot, why=(f"a Normal Body Armour only: {' and '.join(normal)} is required ('{NORMAL_BODY_LINE}')"
+                           if normal else f"(with {' or '.join(maybe)}: a Normal one only)" if maybe else ""))
+        else:
+            add(slot)
+    add("Amulet")
+    add("Belt")
+    lonely = _with_line(items, OTHER_RINGS_LINE)  # (Thief's Torment: PoB's DisablesItem, Ring 1 <-> Ring 2)
+    where = {p.slot: p.unique for p in request.slot_picks if p.unique}
+    for slot, other in (("Ring 1", "Ring 2"), ("Ring 2", "Ring 1")):
+        if where.get(other) in lonely:
+            add(slot, "no", f"{where[other]} in {other}: \"{OTHER_RINGS_LINE}\"")
+        elif lonely:
+            add(slot, why=f"{' and '.join(lonely)}: \"{OTHER_RINGS_LINE}\" (the other of Ring 1 / Ring 2 does nothing)")
+        else:
+            add(slot, why="the left ring" if slot == "Ring 1" else "the right ring")
+    rings = _givers(data, EXTRA_RING_LINE)
+    ring_ok = _possible(request, data, rings, ascendancies)
+    if ring_ok:
+        add("Ring 3", "if", f"only with {' or '.join(ring_ok)} ('{EXTRA_RING_LINE}'): a pick here makes the build take it")
+    else:
+        who = ", ".join(f"{n} ({h})" if h else n for n, h in rings) or "a '+1 Ring Slot' passive (none in this data)"
+        add("Ring 3", "no", f"a third ring needs {who}, which this request rules out (ascendancy or ban)")
+    no_life = _with_line(items, NO_LIFE_FLASKS)
+    if no_life:
+        add("Flask 1", "no", f"{' and '.join(no_life)}: 'Cannot use Life Flasks'")
+    else:
+        add("Flask 1", why="a Life flask")
+    add("Flask 2", why="a Mana flask")
+    no_charms = _with_line(items, NO_CHARMS) + [f"{n} (required)" for n, _ in _givers(data, "Cannot use Charms")
+                                                if n in required]
+    charm_bans = [n for n, h in _givers(data, "Cannot use Charms") if n not in set(request.forbid.passives or ())]
+    givers = [f"{n} ({h})" if h else n for n, h in data_charm_givers(data) if n not in set(request.forbid.passives or ())
+              and (h is None or h in ascendancies)]
+    for i, slot in enumerate(charm_slots()):
+        if no_charms:
+            add(slot, "no", f"{' and '.join(no_charms)}: 'Cannot use Charms'")
+        elif i == 0:
+            add(slot, why="every belt has at least 1 Charm Slot"
+                + (f" (none with {' or '.join(charm_bans)}: 'Cannot use Charms')" if charm_bans else ""))
+        else:
+            add(slot, "if", f"counts only when the belt's 'Has (1-3) Charm Slots' and '+N Charm Slot' sources reach "
+                            f"{i + 1} ({', '.join(givers) or 'no passive source possible'}; unique belts, helmets and "
+                            "amulets with the line); a charm picked past the count moves to a counted slot")
+    notes = [
+        "Giant's Blood (keystone; The Bringer of Rain; Treefingers): two-handed axes, maces and swords in one hand",
+        "Instruments of Power (Disciple of Varashta): a Focus beside a Staff",
+        "Waistgate: 'Life and Mana Flasks can be equipped in either slot' (the tool keeps Life in Flask 1, Mana in 2)",
+        "Snakepit and other rings with 'Left ring slot:' / 'Right ring slot:' lines: Ring 1 is the left, Ring 2 the right",
+        "Sacred Flow (Shaman) and Magnum Opus (anoint) value EMPTY charm slots: PoB counts them (EmptyCharms)",
+        "Hollow Palm Technique (keystone): attacks as a Quarterstaff with both hand slots empty",
+        "Martial Master (Martial Artist): Combo kept across weapon sets",
+        "Prospero's Blade (Assassin): 'You can equip up to 2 Prospero's Coins', socketed in the ascendancy tree, not an "
+        "inventory slot (poe2db Coin / Prosperos_Blade, 11 Dec); the tool doesn't model coins yet",
+    ]
+    return {"slots": out, "notes": notes}
+
+
+def data_charm_givers(data) -> list[tuple[str, str | None]]:
+    """(passive, ascendancy or None) for every tree node with a '+N Charm Slot(s)' line (Hunter's Talisman, Intricate
+    Sigils, ...)."""
+    return [(n.get("name"), n.get("ascendancy")) for n in data.tree["nodes"]
+            if any(CHARM_SLOT_LINE.match(s) for s in n.get("stats") or [])]
 
 
 def main_hand_types(data) -> list[str]:
@@ -55,9 +233,9 @@ def off_hand_types(data) -> list[str]:
 
 def slot_classes(data, slot: str) -> list[str]:
     """The item classes a slot holds (a flask slot: "Flask", its kind checked by sub-type)."""
-    if slot in ("Weapon 1", "Weapon 1 Swap"):
+    if slot in ("Weapon 1", "Weapon 1 Swap", "Weapon 1 Set 3"):
         return main_hand_types(data)
-    if slot in ("Weapon 2", "Weapon 2 Swap"):
+    if slot in ("Weapon 2", "Weapon 2 Swap", "Weapon 2 Set 3"):
         return off_hand_types(data)
     if slot in ONE_OF:
         return [ONE_OF[slot]]
@@ -149,6 +327,7 @@ def check(request, data) -> list[str]:
     bases = {b["name"]: b for b in data.bases}
     banned_uniques = set(request.forbid.uniques)
     banned_classes = set(request.forbid.item_classes)
+    layout = {s["slot"]: s for s in slot_layout(request, data)["slots"]} if request.slot_picks else {}
     for pick in request.slot_picks:
         where = pick.slot
         if where not in slots:
@@ -161,8 +340,15 @@ def check(request, data) -> list[str]:
         if what is None:
             problems.append(f"{where}: pick ONE of a unique, a base (with or without mods), mods, or a pasted item")
             continue
-        if where.endswith("Swap") and request.weapon_swap == "never":
-            problems.append(f"{where}: the request forbids weapon swap")
+        place = layout[where]
+        if place["state"] == "no":  # (the build can't have this slot: slot_layout says why)
+            problems.append(f"{where}: this build has no such slot: {place['why']}")
+            continue
+        if not place["calculated"]:
+            problems.append(f"{where}: {place['why']}, so pick it in weapon set 1 or 2")
+            continue
+        if where == "Body Armour" and place["why"].startswith("a Normal Body Armour only") and what != "base":
+            problems.append(f"{where}: {place['why']}, and a {what} pick isn't Normal (pick a base without mods)")
         holds = " or ".join(slot_classes(data, where)) or "nothing"
         if what == "unique":
             unique = uniques.get(pick.unique)
