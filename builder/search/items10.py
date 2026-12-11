@@ -20,7 +20,10 @@ a web search 8 Dec for the new prefix values found none; poe2db carries 0.5's ro
 """
 from __future__ import annotations
 
+import functools
+import json
 import re
+from pathlib import Path
 
 from builder import rules10
 
@@ -86,14 +89,13 @@ _TWO_HAND_CUT = True  # (mods_10 sets it from the pool it reads: False once the 
 # Those that SCALE a 0.5 number (applied twice on 1.0 data) come first; the rest set absolute values or match 0.5 text,
 # so on 1.0 data they do nothing or name a row that's gone (their tests then say so)
 DROP_AT_EXPORT_10 = (
-    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)", "stonefist.HANDWRAPS_10_SCALE (scales the 0.5 tiers)",
+    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)",
     "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
     "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
     "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
     # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
-    "items10.TWO_HAND_DAMAGE_10 (scales the 0.5 base damage, in our data and PoB's)",
     # (POBA3F) absolute text / flags from the notes; on 1.0 data they repeat the export or name a line it words differently
     "items10.POOL_GROUPS_REMOVED_10", "items10.RUNE_TEXT_10 / RUNE_FLAGS_10 (and bridge setRuneOverrides)",
 )
@@ -208,25 +210,36 @@ AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
 # 11 Dec 1.0 export should carry these weights already (r10/recheck/POBA3F.md); setting 0 again is then a no-op.
 JEWEL_TAGS_10 = frozenset({"strjewel", "dexjewel", "intjewel"})
 RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_radius_jewel"})
+# (RECHECK1, 11 Dec: the 1.0 export, build 27312575, Mods SpawnWeight) every row named below reads weight 0 on these
+# tags in the 1.0 Mods table, so the gate now matches the data: the Time-Lost (radius) twins of 1509 / 1513 / 1526-1528
+# are off too (JewelRadiusCriticalChance / AttackCriticalChance / SpellCriticalChance, JewelRadius{Bow,Crossbow,
+# Quarterstaff}Speed, JewelRadius{BlindonHit,DazeBuildup,IncisionChance}, JewelRadiusSpearCriticalDamage /
+# AttackCriticalDamage, JewelRadiusPoisonChance: 0.5 weight 1, 1.0 weight 0); the plain jewels' Minion crit chance
+# (JewelMinionCriticalChance intjewel 0; its radius twin JewelRadiusMinionCriticalChance stays at 1); the Desecrated
+# hybrid AbyssModJewelPrefixBleedChanceAndMagnitude (str / int / dex jewel 0); and the Corruption Bleed outcome on every
+# class it had (CorruptionLocalChanceToBleed1 / CorruptionUpgradeLocalChanceToBleed1: mace, sword, axe, flail all 0,
+# not only mace). Still a BRIDGE over PoB's 0.5 tables until PoB's own 1.0 data lands (setting 0 again is a no-op).
 POOL_GROUPS_REMOVED_10 = {
     1528: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
-                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10),
+                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1528 minions": (frozenset({"MinionCriticalStrikeChanceIncrease"}), JEWEL_TAGS_10),
     1527: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
-                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}), JEWEL_TAGS_10),
-    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
-    1525: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
-    "1525 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
+                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1525: (frozenset({"BaseChanceToBleed", "HybridAbyssModJewelBleedChanceAndMagnitude"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1525 corruption": (frozenset({"LocalChanceToBleed"}), frozenset({"mace", "sword", "axe", "flail"})),
     # (POBA3F sweep) 1509: "Weapon- and skill-type-specific critical damage bonus modifiers are no longer obtainable on
     # jewels": with Spears (weapon) and for Attack Damage (skill type: the line's pair 1518-1519 turns Liquid Fear's
-    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage, MEDIUM that "for
-    # Attack Damage" is what "skill-type-specific" means); the Spell group too, should the 1.0 data put one on jewels.
-    # The generic CriticalStrikeMultiplier stays (1510 widens it). Radius rows kept (UNVERIFIED, as 1526-1528's)
+    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage); the Spell group too,
+    # should the data put one on jewels. The generic CriticalStrikeMultiplier stays (1510 widens it).
     1509: (frozenset({"SpearCriticalDamage", "AttackCriticalStrikeMultiplier", "SpellCriticalStrikeMultiplier"}),
-           JEWEL_TAGS_10),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
     # (POBA3F sweep) 1513: "Poison Chance is no longer obtainable from Corruption Implicit Modifiers or Jewels": the
-    # jewels' chance to Poison on Hit (plain jewels; the radius row kept, UNVERIFIED, as above) and the weapons' Vaal
-    # outcome "chance to Poison on Hit with this weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
-    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10),
+    # jewels' chance to Poison on Hit (plain and radius) and the weapons' Vaal outcome "chance to Poison on Hit with this
+    # weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
+    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
     "1513 corruption": (frozenset({"LocalChanceToPoisonOnHit"}), None),
 }
 CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
@@ -235,7 +248,11 @@ CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corr
 # weight of the jewel tag they have (LOW: the notes give no weight). The Time-Lost twins are left as they are (UNVERIFIED
 # whether "all jewel types" reaches Time-Lost jewels; a row is never guessed in on the larger reading).
 # line -> (ids, tags)
-JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10)}
+# (RECHECK1: the 1.0 export gives JewelRadiusCriticalDamage / JewelRadiusCriticalAilmentEffect weight 1 on all three
+# radius tags too, 0.5 int / dex+int only)
+JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10),
+                       "1510 radius": (frozenset({"JewelRadiusCriticalDamage", "JewelRadiusCriticalAilmentEffect"}),
+                                       RADIUS_JEWEL_TAGS_10)}
 
 
 # (POBA3F sweep) 1.0's augment rules the notes give, on the rune data's slot entries (GameData.runes; RuneCatalog reads
@@ -267,10 +284,12 @@ RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # Second and +1 Charm Slot)". The Bonded line is not named in the note, so it is kept (UNVERIFIED).
     "Legacy of Elevore": {"helmet": {"lines": ["Use a Random Charm when you Deflect a Hit"], "orders": {1: 99001}}},
     # 1411: "The Rune of Acrobatics has been renamed to Rune of Liberation, and now grants +1 Charm Slot when socketed into a
-    # Weapon" (the name: renames_1_0.yaml; PoB's data keeps "Rune of Acrobatics"). The Charm Slot is ADDED to the weapon slot's
-    # flask-charge line, not put in its place (UNVERIFIED which: never dropped on an unverified reading, CLAUDE.md; the 1.0
-    # export settles it). Order 9317, the Charm Slot line's (Idol of Maxarius)
-    "Rune of Acrobatics": {"weapon": {"lines": ["Flasks gain 0.2 charges per Second", "+1 Charm Slot"], "orders": {2: 9317}}},
+    # Weapon" (the name: renames_1_0.yaml; PoB's 0.5 data keeps "Rune of Acrobatics"). (RECHECK1B) The 1.0 export settles
+    # it: the Charm Slot REPLACES the flask-charge line (data/pob-data-1_0/game-27312575 ModRunes "Rune of Liberation"
+    # weapon: "+1 Charm Slot" alone; Bonded "Charms gain 0.25 charges per Second", as 0.5's, kept). Was: both lines, an
+    # OVERCOUNT of 0.2 flask charges a second. On the 1.0 PoB data this entry finds no rune of that name and does nothing
+    # (the export's Liberation entry stands). Order 9317, the Charm Slot line's (Idol of Maxarius)
+    "Rune of Acrobatics": {"weapon": {"lines": ["+1 Charm Slot"], "orders": {1: 9317}}},
     # 1421: "Saqawal's Rune of the Sky now grants Gain 7% of Damage as Extra Damage of All Elements for Wand or Staff items (previously 5%)"
     "Saqawal's Rune of the Sky": {"staff": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}, "wand": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}},
     # 1419: "Stone Runes now grant +50/80/110/140 to Stun and Ailment Threshold when socketed in Armour items (previously
@@ -439,8 +458,36 @@ def pool_groups_10(mods: list[dict]) -> list[dict]:
             if mod.get("id") in ids and have:
                 extra = sorted(wanted - set(keys))
                 mod = {**mod, "weightKey": extra + keys, "weightVal": [max(have)] * len(extra) + vals}
-        out.append(mod)
+        out.append(export_weights_10(mod))
     return out
+
+
+# (RECHECK1, AUDIT80 A80-7: "gate jewel rows by the 1.0 SpawnWeight itself") Every Jewel / Corruption / Desecrated pool
+# row PoB 0.5 has takes the 1.0 export's SpawnWeight (builder/data/mods_rows_10.json "pool_weights", from
+# data/snapshot-27312575 Mods; scratch/recheck1/gen_weights10.py), after the notes-based gates above (which it
+# supersedes: they stay as the documentation of each 1.0 line). Caught besides them: JewelSpellCriticalDamage /
+# JewelShapeshiftSpeed (+ radius twins) and AbyssModJewelPrefixPoisonChanceAndMagnitude at 0 (A80-7, OVERCOUNTS), the
+# Corruption Blind outcome 0, JewelDagger / Sword / TrapDamage (+ radius) now rolling (UNDERCOUNTS), JewelCriticalDamage
+# on every jewel, a dozen Abyss weapon / focus / gloves rows gone. The export's catch-all tag "default" is written as the
+# row's own PoB catch-all key (PoB's last key: "jewel" on jewels). NOT added (FOR REL): the 1.0 jewel rows PoB 0.5 has no
+# id for (~65: Ambush / Impale / Shade / Sand Disk / Fragment jewel rows and new Abyss jewel rows: an UNDERCOUNT).
+@functools.lru_cache(maxsize=1)
+def _pool_weights_10() -> dict[str, tuple[list, list]]:
+    return {k: (v[0], v[1]) for k, v in json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["pool_weights"].items()}
+
+
+def export_weights_10(mod: dict) -> dict:
+    """`mod` with the 1.0 export's SpawnWeight when the export has its id (see the note above), else as it is."""
+    found = _pool_weights_10().get(mod.get("id") or "")
+    if found is None:
+        return mod
+    keys, vals = list(found[0]), list(found[1])
+    own = list(mod.get("weightKey") or ())
+    if keys and keys[-1] == "default" and own and own[-1] != "default" and own[-1] not in keys:
+        keys[-1] = own[-1]
+    if keys == own and vals == list(mod.get("weightVal") or ()):
+        return mod
+    return {**mod, "weightKey": keys, "weightVal": vals}
 
 
 # Line 1532 ("a new set of Prefix Modifiers that can roll on Belts that grant your Flasks +0.56-0.62 Flask Charges per
@@ -526,6 +573,79 @@ def two_hand_rows_are_05(mods: list[dict]) -> bool:
     return row is None or row.get("1") == TWO_HAND_05[1]
 
 
+# (RECHECK1, 11 Dec) The REAL 1.0 rows of the families whose 1.0 values the notes only sketched, from the 1.0 export
+# (data/snapshot-27312575 tables/Mods.json, build 27312575; builder/data/mods_rows_10.json, made by
+# scratch/recheck1/gen_rows10.py, text rendered with the export's own stat_descriptions.csd):
+#  1435 two-hand added damage (LocalAdded*DamageTwoHand*: e.g. T9 Physical (34-51) to (58-86), 0.5 (37-55) to (63-94);
+#       the x0.91 cut was close but not the rows);
+#  1507 maximum Life (IncreasedLife1-13: the SHARED rows changed too, e.g. IncreasedLife9 (140-159), 0.5 (120-149));
+#  1503 martial crit (new LocalIncreasedCriticalStrikeChance1-6 (10-16) ... (57-66)% increased; the old "+% to Critical
+#       Hit Chance" rows weight 0);
+#  1532 the belt Flask-charge prefix (BeltFlaskChargeGeneration1-5, levels 1-75, (0.3-0.35) ... (0.57-0.62) a second;
+#       was not built: an UNDERCOUNT);
+#  1387 caster MORE prefixes (MoreSpellDamageOn{Weapon,TwoHandWeapon,Focus}*, MoreSpellDamageAndMana*: wand (20-23) ...
+#       (52-57)% more, staff (32-37) ... (88-99)%, focus (10-12) ... (20-21)%; every 0.5 "increased Spell / element
+#       Damage" weapon prefix weight 0, the elemental ones with no MORE twin in the export).
+# Under the 1.0 rules each row replaces the pool's row of its id (after the guesses above, so none of them stacks on a
+# real row) and a new id is added. PoB's own group names are kept (the 1.0 family in "family_1_0"). Idempotent on
+# 1.0 data. NOT done here (FOR REL: the full 1.0 pool): every other family's 1.0 rows (e.g. the caster "+N to Level of
+# all <element> Spell Skills" weapon prefixes, which 1.0 re-tiers: GlobalFireSpellGemsLevelWeaponPrefix1-4 ...).
+ROWS_10_FILE = Path(__file__).resolve().parents[1] / "data" / "mods_rows_10.json"
+
+
+@functools.lru_cache(maxsize=1)
+def export_rows_10() -> tuple[dict, ...]:
+    """The 1.0 export's rows (ROWS_10_FILE), in the pool's row format."""
+    return tuple(json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["rows"])
+
+
+# (RECHECK1; AUDIT81 A80-20, an OVERCOUNT up to +16.6% spell DPS) Two of the export's caster prefixes can roll on one
+# wand / staff / focus: MoreSpellDamageOn* (family WeaponCasterDamagePrefix) and the hybrid MoreSpellDamageAndMana*
+# (family SpellDamageAndMana), and both write the same stat. The game ADDS one stat's values on an item (and shows them as
+# one line); PoB parses each "N% more" line as its own MORE and MULTIPLIES them. So under the 1.0 rules a rare's explicit
+# "N% more <X> Damage" lines of one kind are summed into the first one before PoB sees the item (rares.rare_text).
+_MORE_LINE = re.compile(r"^(\{[^}]*\})?(\d+(?:\.\d+)?)% more (.+)$")
+
+
+def merge_more_lines_10(lines: list[str]) -> list[str]:
+    """`lines` (an item's explicit lines) with each repeated "N% more <X>" summed into its first line (1.0 rules only;
+    0.5 and items with one such line: as they are)."""
+    if not rules10.on():
+        return lines
+    found = [(i, m) for i, line in enumerate(lines) if (m := _MORE_LINE.match(line))]
+    by_kind: dict[str, list[tuple[int, re.Match]]] = {}
+    for i, m in found:
+        by_kind.setdefault(m.group(3).strip().lower(), []).append((i, m))
+    drop: set[int] = set()
+    out = list(lines)
+    for group in by_kind.values():
+        if len(group) < 2:
+            continue
+        total = sum(float(m.group(2)) for _, m in group)
+        first, m = group[0]
+        out[first] = f"{m.group(1) or ''}{total:g}% more {m.group(3)}"
+        drop.update(i for i, _ in group[1:])
+    return [line for i, line in enumerate(out) if i not in drop]
+
+
+def export_rows_overlay_10(mods: list[dict]) -> list[dict]:
+    """`mods` with each export_rows_10() row replacing the row of its id, new ids appended (only on a pool that has
+    any of the families: the item pool; other pools untouched)."""
+    rows = {r["id"]: {k: v for k, v in r.items() if k != "family10"} for r in export_rows_10()}
+    if not any(m.get("id") in rows for m in mods):
+        return mods
+    seen = set()
+    out = []
+    for m in mods:
+        mid = m.get("id")
+        if mid in rows:
+            seen.add(mid)
+            out.append(dict(rows[mid]))
+        else:
+            out.append(m)
+    return out + [dict(r) for i, r in rows.items() if i not in seen]
+
+
 def mods_10(mods: list[dict]) -> list[dict]:
     """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
     global _TWO_HAND_CUT
@@ -533,8 +653,12 @@ def mods_10(mods: list[dict]) -> list[dict]:
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
-    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
-            for row in caster_level_10(mod)]
+    out = [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
+           for row in caster_level_10(mod)]
+    overlaid = export_rows_overlay_10(out)
+    if overlaid is not out:
+        _TWO_HAND_CUT = False  # (RECHECK1: the two-hand rows are the export's now: the Aldur conversion must not cut again)
+    return overlaid
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest
@@ -727,11 +851,11 @@ BASE_OVERRIDES_10 = {
     "Desolate Crossbow": (1472, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}),
     "Elegant Crossbow": (1473, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Engraved Crossbow": (1474, {"ReloadTimeBase": 0.6}),
-    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.1}),
+    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),  # (RECHECK1: the 1.0 export WeaponTypes 800 ms; the notes said 1.1)
     "Painted Crossbow": (1476, {"ReloadTimeBase": 0.6}),
     "Piercing Crossbow": (1477, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Robust Crossbow": (1478, {"AttackRateBase": 1.45}),
-    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.6, "ReloadTimeBase": 0.65}),
+    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.75}),  # (RECHECK1: export 645 ms, 750 ms)
     "Runeforged Dyad Crossbow": (1480, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
     "Runeforged Sturdy Crossbow": (1481, {"CritChanceBase": 5.0}),
     "Runemastered Dyad Crossbow": (1482, {"AttackRateBase": 1.55, "CritChanceBase": 10.0, "ReloadTimeBase": 0.5}),
@@ -743,12 +867,43 @@ BASE_OVERRIDES_10 = {
 }
 
 
+# (RECHECK1B, AUDIT81 A80-24) every 1.0 weapon base's whole weapon row (base damage by type, crit, APS, reload, range),
+# from PoB's own exporter run on the 1.0 files (data/pob-data-1_0/game-27312575/Data/Bases) and checked against the 1.0
+# export's WeaponTypes (data/snapshot-27312575): 361 of 371 bases match on DamageMin / DamageMax, APS, crit and reload; the
+# other 8 have added (not converted) elemental damage from a hidden implicit on top of WeaponTypes' exact physical (Cultist /
+# Adherent / Fanatic / Runeforged Zealot Bow chaos, Crackling / Arcing / Bolting Quarterstaff lightning), plus the two Energy
+# Blades (no WeaponTypes row). One fix to the export: Runeforged Sturdy Crossbow writes LightningMax twice (230 from its 85%
+# conversion, 67 from CrossbowImplicitLightningDamageUnique1); Lua keeps the last, the game has both: 297. Made by
+# scratch/recheck1b/gen_weapons10.py. This replaces the flat TWO_HAND_DAMAGE_10 x 1.3/1.4 guess: 1.0 gives each base its own
+# damage (Giant Maul 104-156, the guess 14% low; Engraved Crossbow 30-90, the guess 20% high).
+WEAPON_BASES_10_FILE = Path(__file__).resolve().parents[1] / "data" / "weapon_bases_10.json"
+_DAMAGE_KEY = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
+
+
+@functools.cache
+def weapon_bases_10() -> dict[str, dict[str, float]]:
+    return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8"))["bases"]
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
-    engine's base reads use."""
+    engine's base reads use. A base in the 1.0 export takes its whole 1.0 weapon row (weapon_bases_10), which carries
+    every damage type it deals: a damage type its 0.5 row had and its 1.0 row lacks is cleared by the readers (Moon
+    Dagger's 0.5 cold: DaggerImplicitColdDamage1 is replaced in 1.0 by DaggerImplicitLunarisBoosted1); BASE_OVERRIDES_10
+    (the notes' lines) fills the bases the export lacks."""
     from builder import rules10
 
-    return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
+    if not rules10.on():
+        return {}
+    table = {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()}
+    for name, row in weapon_bases_10().items():
+        table[name] = {**table.get(name, {}), **row}
+    return table
+
+
+def full_weapon_row_10(over: dict) -> bool:
+    """An override carrying base damage is a whole row: the base's other damage types are cleared."""
+    return any(_DAMAGE_KEY.match(k) for k in over)
 
 
 # (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
@@ -823,18 +978,13 @@ def implicit_10(base: dict) -> dict:
     return base if text == (base.get("implicit") or "") else {**base, "implicit": text}  # (nothing changed: as it is)
 
 
-# (R10 ITEMS1; 1.0.0 line 1434, the manager 22:05: no owner, now mine) "Two-handed Martial Weapons now deal roughly 1.3
-# times the damage of a One-handed Martial Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and
-# Crossbows": best judgment (THE USER's rule, RE-CHECK at 1.0): those bases' base damage (every <type>Min / <type>Max
-# weapon field) x 1.3 / 1.4, one-handed unchanged; kept unrounded (the ratio, not a guessed integer). The other reading
-# (one-handed x 1.4 / 1.3, two-handed unchanged) is a labelled row (result_rows_10). The same constant scales PoB's own
-# base table (PobEngine.sync_rules -> BRIDGE_R10.setBaseOverrides). On the drop-at-export list: the 11 Dec bases bring
-# 1.0's damage (and "If a Weapon has had an Attack Speed adjustment made, its base Damage has also received changes":
-# not modelled, the notes give no numbers)
-TWO_HAND_DAMAGE_10 = 1.3 / 1.4
+# (R10 ITEMS1; 1.0.0 line 1434) "Two-handed Martial Weapons now deal roughly 1.3 times the damage of a One-handed Martial
+# Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and Crossbows". (RECHECK1B, AUDIT81 A80-24)
+# The flat x 1.3/1.4 that stood in for it is gone: each base's 1.0 damage comes from the export (weapon_bases_10 above),
+# set as absolute values, so it holds whether PoB's data is 0.5's or the 1.0 overlay (a factor was applied twice on the
+# overlay: once by the bridge, again here on a dump the bridge had already scaled). The type list stays for the
+# two-hand added-damage rows (line 1435).
 TWO_HAND_MARTIAL_10 = ("Two Hand Mace", "Crossbow")  # and Staff bases of subType Warstaff (the Quarterstaves)
-ONE_HAND_MARTIAL_10 = ("One Hand Mace", "Spear", "Claw", "Dagger", "One Hand Sword", "One Hand Axe", "Flail")
-_DAMAGE_FIELD = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
 
 
 def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
@@ -842,17 +992,14 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
 
 
 def base_10(base: dict) -> dict:
-    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10, TWO_HAND_DAMAGE_10), implicits (BASE_IMPLICITS_10) and
-    shield class (shield_base_10); 0.5: as it is."""
-    from builder import rules10
-
+    """A base with its 1.0 weapon numbers (base_overrides_10: a whole 1.0 row clears the damage types it lacks),
+    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is."""
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
-        base = {**base, "weapon": {**base["weapon"], **over}}
-    if (rules10.on() and isinstance(base.get("weapon"), dict)
-            and two_hand_martial_10(base.get("type"), base.get("subType"))):
-        base = {**base, "weapon": {k: (v * TWO_HAND_DAMAGE_10 if _DAMAGE_FIELD.match(k) and isinstance(v, (int, float))
-                                       else v) for k, v in base["weapon"].items()}}
+        weapon = dict(base["weapon"])
+        if full_weapon_row_10(over):
+            weapon = {k: (0 if _DAMAGE_KEY.match(k) else v) for k, v in weapon.items()}
+        base = {**base, "weapon": {**weapon, **over}}
     return shield_base_10(implicit_10(base))
 
 
@@ -984,22 +1131,14 @@ def unique_10(unique: dict) -> dict:
 
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
-    Fists of Stone's PROVISIONAL lines (stonefist.provisional_10), and for each staff / wand / focus holding an increased
+    for each staff / wand / focus holding an increased
     damage prefix the label plus the assumption row SCORED: the item re-scored with each such line as MORE at
     MORE_SPELL_SHARE_10 (an item what-if, build.item_deltas). 0.5: none."""
     from builder import rules10
 
     if not rules10.on():
         return []
-    rows = []
-    gloves = equipped.get("Gloves")
-    if gloves is not None and getattr(gloves, "raw", "") and build._has_stonefist():
-        from builder.search import stonefist
-
-        label = stonefist.provisional_10(stonefist.transform(gloves.raw, mods)[0])
-        if label:
-            rows.append({"label": "Fists of Stone (1.0)", "value": "provisional numbers", "basis": label,
-                         "confidence": "LOW"})
+    rows = []  # (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's, stonefist.lines_10)
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""
         if not raw:
@@ -1023,26 +1162,8 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
         rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
                      "confidence": "LOW"})
     rows += _cast_time_rows(build, equipped)
-    rows += _two_hand_rows(equipped)
+    # (RECHECK1B) no "other reading" row for line 1434 any more: each base's 1.0 damage is the export's (weapon_bases_10)
     return rows
-
-
-def _two_hand_rows(equipped: dict) -> list[dict]:
-    """(line 1434) The other reading of "1.3x instead of 1.4x", as a labelled row (not in the headline): one-handed
-    martial bases x 1.4 / 1.3 and two-handed unchanged, i.e. the build's weapon base damage x 1.4 / 1.3 either way."""
-    weapon = equipped.get("Weapon 1")
-    if weapon is None:
-        return []
-    two = two_hand_martial_10(getattr(weapon, "type", None), getattr(weapon, "sub_type", None))
-    if not two and getattr(weapon, "type", None) not in ONE_HAND_MARTIAL_10:
-        return []  # (bows, two-hand swords / axes, caster weapons: the line names neither side for them)
-    return [{"label": "Two-handed vs one-handed weapon damage (1.0, line 1434)",
-             "value": f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} weapon base damage under the other reading",
-             "basis": ("1.0 makes two-handed martial weapons ~1.3x a one-handed one (was ~1.4x). Headline: "
-                       + ("this two-handed weapon's base damage x 1.3/1.4" if two else "one-handed bases unchanged")
-                       + "; the other reading (one-handed raised x 1.4/1.3, two-handed unchanged) gives this weapon "
-                       f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} base damage. RE-CHECK at 1.0 (the 11 Dec bases)."),
-             "confidence": "LOW"}]
 
 
 # (AUDIT67 A67-25) Doedre's Tenure's 1.0 line "Spells have +0.1 second to Total Cast Time" (UNIQUE_TEXT_10): PoB parses no

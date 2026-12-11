@@ -26,12 +26,13 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 51
+    assert len(GONE_GEMS_10) == 50
     new_10 = {"Frantic Rapid Attacks"}  # (a 1.0 name, line 1321: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
-    # kept offered on purpose: no line names it gone (Branching Fissures II); Rapid Attacks III goes (R101-7)
-    assert not {"Branching Fissures II", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
+    # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable
+    assert "Branching Fissures II" in GONE_GEMS_10
+    assert not {"Alignment I", "Alignment II", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
     assert {"Rapid Attacks III", "Frantic Rapid Attacks"} <= set(GONE_GEMS_10)
 
 
@@ -43,7 +44,8 @@ def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
         assert name not in ctx.gems and not ctx.allowed_gem(name)
         assert name in ctx.any_gems  # an imported copy is still read
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
-    assert {"Bounty I", "Pin I", "Branching Fissures II", "Leylines"} <= set(ctx.gems)
+    assert {"Bounty I", "Pin I", "Alignment I", "Leylines"} <= set(ctx.gems)
+    assert "Branching Fissures II" not in ctx.gems  # (RECHECK1: no crafting type in the 1.0 export)
 
 
 def test_0_5_rules_keep_0_5s_offers(monkeypatch):

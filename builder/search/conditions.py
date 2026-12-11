@@ -2034,7 +2034,23 @@ NEARBY_AURA = (r"^\s*nearby enemies (?:are blinded|are hindered, with \d+% \w+ m
 DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?:\.\d+)? ?m|\bfurther than (\d+(?:\.\d+)?) ?m|"
                            rf"\bsurrounded\b|{NEARBY_AURA}", re.I)
 
-PRESENCE_LINE = re.compile(rf"\bin your presence\b|{NEARBY_AURA}", re.I)
+# (RECHECK1, 11 Dec: the 1.0 export) the bridge now gates each Nearby aura by its own radius from the game's
+# BuffTemplates.AuraRadius (bridge.lua's parseMod wrapper), not by your Presence: a build with one tries close range
+# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge. The radii are FIXED: not grown
+# by Presence Area modifiers (the manager's 10:24 ruling; UNVERIFIED. Checked: the 1.0 KeywordPopups Id / Term /
+# Definition for "presence" / "nearby": no "Nearby" entry; Presence: "a 4 metre radius ... modified by Presence Area
+# modifiers, but not by Skill Area modifiers", which names your Presence only, not an item aura's own radius.)
+PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
+NEARBY_AURA_RADIUS = ((re.compile(r"^\s*nearby enemies are blinded\s*$", re.I), 2.5),
+                      (re.compile(r"^\s*nearby enemies are hindered, with \d+% \w+ movement speed\s*$", re.I), 3.5),
+                      (re.compile(r"^\s*nearby enemies are covered in ash\s*$", re.I), 3.0),
+                      (re.compile(r"^\s*nearby enemies take \d+ lightning damage per second\s*$", re.I), 3.2),
+                      (re.compile(r"^\s*nearby enemies cannot deal critical hits\s*$", re.I), 6.0))
+
+
+def nearby_aura_radius(text: str) -> float | None:
+    """The radius in metres of a "Nearby Enemies ..." item aura (BuffTemplates.AuraRadius / 10), or None."""
+    return next((metres for pattern, metres in NEARBY_AURA_RADIUS if pattern.match(text or "")), None)
 OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
@@ -2076,6 +2092,9 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
             edge = math.floor(presence_radius * 10) / 10
             if PRESENCE_LINE.search(text) and MELEE_DISTANCE < edge < natural:
                 found.append(edge)
+            aura = nearby_aura_radius(text)  # (RECHECK1) a Nearby aura's own edge
+            if aura is not None and MELEE_DISTANCE < aura < natural:
+                found.append(aura)
         # (MECH88, MECHC39's routed item: Lioneye's Glare's "if no enemies are in your Presence") a line that wants the
         # boss OUT of the Presence also tries just beyond its edge (0.5 m past it, as "further than N m"), within the
         # projectiles' reach, whether or not that's nearer than the natural distance (a wider Presence pushes it out)
@@ -11583,8 +11602,12 @@ GROUND_OF = {"Shocked": "Lightning", "Chilled": "Cold", "Ignited": "Fire"}
 # Wind Skills which can be boosted by Elemental Ground Surfaces have a: 25-50% chance to count as being boosted by Ignited
 # Ground, 25-50% ... Shocked Ground, and 25-50% ... Chilled Ground" (NEW). Each such chance is read as the share of the
 # wind skill's uses boosted by that element (a roll per use: UNVERIFIED against a roll per skill; the mean is the same
-# either way over a fight), combined with the element's ground as independent. Its exact 1.0 wording is the note's: the
-# regex takes "N% chance to count as being boosted by <element> Ground" wherever it sits in the line.
+# either way over a fight), combined with the element's ground as independent. The regex takes "N% chance to count as
+# being boosted by <element> Ground" wherever it sits in the line. (RECHECK1, 11 Dec; the manager's 10:24 ruling: the
+# 1.0 export's UniqueLoreweaveTheTamingElementalGroundBoost1 is ONE line with each chance FIXED at 33% ("Wind Skills
+# which can be boosted by Elemental Ground Surfaces have: 33% chance ... Ignited / Shocked / Chilled Ground"; stats
+# wind_skills_count_as_empowered_by_*_ground_chance_% = [33, 33]); poe2db shows (25-50)% each. Game data wins for
+# numbers: 33%. The regex reads the 1.0 wording as it is.)
 WIND_GROUND_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% chance to count as being boosted by (Ignited|Shocked|Chilled) Ground",
                                 re.I)
 
@@ -13822,7 +13845,10 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # normal x (1 - c) + inverted x c), so the boss's Frozen share of the fight (build.ailment_uptimes["Frozen"], the Frozen
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
-# lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
+# lines it now grants and not the Penetration). (RECHECK1, 11 Dec: the 1.0 export still has the row
+# UniqueColdResistancePenetration1 "Damage Penetrates 75% Cold Resistance" (the files map no unique to its mods), and
+# poe2db's 1.0 page still lists it: the better reading is that it STAYS; the r10-items overlay that dropped it was
+# reverted by TRAIN177, so on this base PoB's own text keeps it.)
 FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
                            r"inverted$", re.I)
 
