@@ -339,10 +339,11 @@
   support: true
   applies_to: build
   share: heavy_stun_buff
-  skill: [Practical Magic I, Practical Magic II]
-  support_stats: ['support_stunning_magic_grant_spell_damage_+%_buff_on_heavy_stunning']
+  skill: [Practical Magic I, Practical Magic II, Practical Magic]  # (GAP4: 'Practical Magic' is its 1.0 name)
+  support_stats: ['support_stunning_magic_grant_spell_damage_+%_buff_on_heavy_stunning',
+                  'support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning']  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   share_stats: ['support_stunning_magic_buff_duration_ms']
-  match: '^support_stunning_magic_grant_spell_damage_\+%_buff_on_heavy_stunning$'
+  match: '^support_stunning_magic_grant_spell_damage_\+%(?:_final)?_buff_on_heavy_stunning$'  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   replace: ['1% increased Spell Damage']
   confidence: theory
   notes: >-
@@ -487,9 +488,10 @@
   applies_to: build
   share: cull_buff
   skill: [Thrill of the Kill, Thrill of the Kill I, Thrill of the Kill II]  # (R10 GEM77: 'Thrill of the Kill I' is its 1.0 name, 1.0.0 line 1360)
-  support_stats: ['support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage']
+  support_stats: ['support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage',
+                  'support_thrill_of_the_kill_buff_grant_%_added_lightning_damage']  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   share_stats: ['support_thrill_of_the_kill_buff_base_duration_ms']
-  match: '^support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage$'
+  match: '^support_thrill_of_the_kill_buff_grant_%_added_lightning(?:_attack)?_damage$'  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   replace: ['Gain 1% of Damage as Extra Lightning Damage with Attacks']
   confidence: theory
   notes: >-
@@ -655,9 +657,10 @@
   support: true
   share: stun_bar
   skill: [Retaliate I, Retaliate II]
-  support_stats: ['support_max_attack_damage_+%_final_from_current_poise']
+  support_stats: ['support_max_attack_damage_+%_final_from_current_poise',
+                  'support_max_attack_damage_+%_final_if_current_poise_is_nonzero']  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   share_stats: ['support_hit_damage_stun_multiplier_+%_final_from_current_poise']  # (R10 GEMB1: tells Retaliate II from I under 1.0)
-  match: '^support_max_attack_damage_\+%_final_from_current_poise$'
+  match: '^support_max_attack_damage_\+%_final_(?:from_current_poise|if_current_poise_is_nonzero)$'  # (GAP4: + the 1.0 id, 27312575 GrantedEffectStatSets)
   replace: ['1% more Attack Damage']
   confidence: theory
   notes: >-

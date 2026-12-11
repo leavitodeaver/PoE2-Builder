@@ -146,3 +146,27 @@ def test_pob_data_files_are_the_overlays_when_active(monkeypatch, tmp_path):
     monkeypatch.setattr(data10, "active", lambda: False)
     assert data10.pob_data_file("Misc.lua") == POB_DIR / "src" / "Data" / "Misc.lua"
     assert mechd10.pob_bleed_per_minute() == 900.0
+
+
+def test_supports_read_their_1_0_stat_ids(monkeypatch):
+    """(GAP2 ledger rows 58-60) over PoB's 1.0 data Practical Magic, Thrill of the Kill and Retaliate carry 1.0 stat ids
+    (27312575); their ledger entries read them (else 0: an UNDERCOUNT)."""
+    from tests.test_gemb1 import BOSS, PM
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    pm10 = {k: v for k, v in PM.items() if "grant_spell_damage" not in k}
+    pm10["support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning"] = 15
+    axe = Skill("Boneshatter", group=1, attack=True, support_stats=pm10)
+    rate = models.heavy_stun_rate(BOSS)[0]
+    mods, _ = models.gem_stat_model([axe], stats=BOSS, main=axe)
+    assert mods[0]["line"] == "1% more Spell Damage"
+    assert mods[0]["scale"] == pytest.approx(15 * min(1.0, 8 * rate), rel=1e-4)
+    thrill = {"support_thrill_of_the_kill_buff_grant_%_added_lightning_damage": 25,
+              "support_thrill_of_the_kill_buff_base_duration_ms": 8000}
+    attack = Skill("Lightning Arrow", group=1, attack=True, support_stats=thrill)
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 8.0)]
+    strike = Skill("Falling Thunder", group=1, attack=True,
+                   support_stats={"support_max_attack_damage_+%_final_if_current_poise_is_nonzero": 35})
+    mods, notes = models.gem_stat_model([strike], main=strike, stats={})
+    assert mods == [] and "no buildup source" in notes[0]["basis"]  # (read, and 0 without a buildup source)
