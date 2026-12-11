@@ -3806,7 +3806,9 @@ class Gear:
         gear = [s for s in self.slots if s not in build.locked_slots and not is_flask_slot(s) and s not in CHARM_SLOTS
                 and self.restriction(s) is None and ((o := build.equipped.get(s)) is None or is_normal(o))]
         if not flasks:
-            return gear
+            # (SEARCHB27: LATE_FLASK_FIRST's note) finalize calls fill_empty without the gate's rescore, so flasks=False
+            # there: the cost-cut build's empty Mana flask slot joins anyway with the switch on (POE2T17097 tried none)
+            return gear + [s for s in cost_cut_flask_slots(build) if s in self.slots]
         allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:max(self.charges.charm_limit, 0)]]
         return gear + [s for s in allowed if s in self.slots and s not in build.locked_slots and build.equipped.get(s) is None]
 

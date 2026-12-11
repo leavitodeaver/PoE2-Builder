@@ -36,3 +36,13 @@ def test_switch_off_old_order(monkeypatch):
 def test_a_worn_mana_flask_isnt_moved(monkeypatch):
     assert gear_module.cost_cut_flask_slots(type("B", (), {"mana_cap_scale": 0.5, "locked_slots": set(),
                                                           "equipped": {"Flask 2": object()}})()) == []
+
+
+def test_the_mana_flask_joins_the_late_slots_without_a_rescore(monkeypatch):
+    """(POE2T17097) finalize calls fill_empty without the gate's rescore, so late_slots(flasks=False) had no flask slot."""
+    monkeypatch.setenv(gear_module.SWITCH_LATE_FLASK_FIRST, "1")
+    gear = fake_gear(monkeypatch, {}, {})
+    gear.build.mana_cap_scale = 0.46
+    assert "Flask 2" in gear.late_slots(flasks=False)
+    gear.build.mana_cap_scale = 1.0
+    assert "Flask 2" not in gear.late_slots(flasks=False)
