@@ -39,15 +39,19 @@ def test_r101_69_earthshatter_0_5_keeps_six(rules05):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (6, 6.0)
 
 
-# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud growing +30% a second to +80..100% (LOW) ----
+# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud, its growth by level from the 1.0 export ----
 def test_r101_68_gas_grenade_cloud_radius(rules10):
     # (MECHBB5, A66-49: the 1.8 m base and its growth, for RAMP16's cloud_growth_stay to grow once)
+    # (RECHECK3C) the growth from the 1.0 export by level: +35%/s to +140% at 20 (4.32 m), +20%/s to +80% at 1
     radius, grow, how = models.gas_grenade_cloud_1_0(2.0, 20)  # PoB's 0.5 2 m at 20, no area modifiers
-    assert radius == pytest.approx(1.8) and grow == (pytest.approx(30.0), pytest.approx(100.0), "radius")
-    assert "917" in how and "RE-CHECK at 1.0" in how and "3.60 m" in how
-    # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, cap +80%
+    assert radius == pytest.approx(1.8) and grow == (pytest.approx(35.0), pytest.approx(140.0), "radius")
+    assert "917" in how and "export" in how and "4.32 m" in how
+    # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, +20%/s to +80%
     radius, grow, _ = models.gas_grenade_cloud_1_0(2.8, 1)
-    assert radius == pytest.approx(2 * 1.8) and grow[1] == pytest.approx(80.0)
+    assert radius == pytest.approx(2 * 1.8) and grow[:2] == (pytest.approx(20.0), pytest.approx(80.0))
+    assert models.gas_grenade_growth_1_0(9) == (20.0, 80.0) and models.gas_grenade_growth_1_0(10) == (25.0, 100.0)
+    assert models.gas_grenade_growth_1_0(19) == (30.0, 120.0) and models.gas_grenade_growth_1_0(40) == (50.0, 200.0)
+    assert models.gas_grenade_growth_1_0(None) == (35.0, 140.0)
     assert models.cloud_grown_radius(1.8, 10.0, 30.0, 100.0, "radius") == pytest.approx(3.6)
     assert models.cloud_grown_radius(1.8, 2.0, 30.0, 100.0, "radius") == pytest.approx(1.8 * 1.6)
 

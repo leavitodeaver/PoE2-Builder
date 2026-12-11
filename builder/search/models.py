@@ -47351,9 +47351,24 @@ def warcry_cooldown_cycle(rate: dict) -> float:
 # +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays in the cloud
 # (Assumptions.cloud_stay). 0.5: RAMP16's CLOUD_GROWTH (read as area there; the 0.5 card says "Radius": RAMP16's reading).
 GAS_GRENADE_RADIUS_1_0 = 1.8  # metres, all gem levels (917, stated)
-GAS_GRENADE_GROWTH_1_0 = 0.30  # more radius a second (R101-68 best judgment, LOW)
-GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (gem level, cap, gem level, cap): even between (R101-68, LOW)
-GAS_GRENADE_GROWTH_ROWS_1_0 = {"0.5's growth (+20%/s to +80%)": (0.20, 0.80), "high (+40%/s to +120%)": (0.40, 1.20)}
+# (RECHECK3C, 11 Dec; RECHECK3B's handover item (g)) THE 1.0 EXPORT settles the growth (data/snapshot-27312575,
+# ToxicGrenadeCloudPlayer's per-level active_skill_ground_effect_radius_+%_final_per_second / _max; 0.5 had the CONSTANT
+# active_skill_ground_effect_area_of_effect_+%_final_per_second 20 / 80, renamed to "radius" in 1.0, which backs MECHBB5's
+# radius reading): +20%/s to +80% at gem levels 1-9, 25 / 100 at 10-14, 30 / 120 at 15-19, 35 / 140 at 20-24, 40 / 160
+# at 25-29, 45 / 180 at 30-34, 50 / 200 at 35-40. The base radius active_skill_base_area_of_effect_radius 18 (1.8 m) at
+# every level: CONFIRMED. R101-68's best judgment (+30%/s to +80% at 1 .. +100% at 20) was an UNDERCOUNT of the reach
+# from level 15 (3.6 m at 20 where the export gives 4.32 m) and an OVERCOUNT of the early growth below 10 (+30%/s vs
+# +20%/s). Gas Arrow's and Decompose's clouds (GasArrowGasDegenPlayer, CorpseCloudPlayer) keep 20 / 80 in 1.0
+# (CLOUD_GROWTH: CONFIRMED).
+GAS_GRENADE_GROWTH_LEVELS_1_0 = ((1, 20.0, 80.0), (10, 25.0, 100.0), (15, 30.0, 120.0), (20, 35.0, 140.0),
+                                 (25, 40.0, 160.0), (30, 45.0, 180.0), (35, 50.0, 200.0))  # (from level, %/s, % max)
+
+
+def gas_grenade_growth_1_0(level: float | None) -> tuple[float, float]:
+    """(% more radius a second, % at most) of Gas Grenade's 1.0 cloud at gem `level` (None: 20), from the export."""
+    at = number(level) or 20
+    return next(((per_s, cap) for start, per_s, cap in reversed(GAS_GRENADE_GROWTH_LEVELS_1_0) if at >= start),
+                GAS_GRENADE_GROWTH_LEVELS_1_0[0][1:])
 
 
 def gas_grenade_radius_05(level: float | None) -> float:
@@ -47380,14 +47395,12 @@ def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tu
     if not rules10.on() or not POB_DATA_05 or radius <= 0:
         return radius, None, ""
     at = number(level) or 20
-    lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
-    cap = low_cap + (high_cap - low_cap) * min(max((at - lo) / (hi - lo), 0.0), 1.0)
+    per_s, cap = gas_grenade_growth_1_0(at)
     base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at)
-    rows = ", ".join(f"{k} to {base * (1 + c):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
-    return base, (100 * GAS_GRENADE_GROWTH_1_0, 100 * cap, "radius"), (
+    return base, (per_s, cap, "radius"), (
         f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at {at:g}), "
-        f"growing +{GAS_GRENADE_GROWTH_1_0:.0%} radius a second to +{cap:.0%}, {base * (1 + cap):.2f} m (best judgment, "
-        f"LOW, RE-CHECK at 1.0: RESEARCH101 R101-68; rows: {rows})")
+        f"growing +{per_s:g}% radius a second to +{cap:g}%, {base * (1 + cap / 100):.2f} m (the 1.0 export's "
+        "ToxicGrenadeCloudPlayer rows at this gem level, data/snapshot-27312575)")
 
 
 # (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background
