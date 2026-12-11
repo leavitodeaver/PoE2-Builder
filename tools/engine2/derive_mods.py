@@ -1,0 +1,177 @@
+r"""ENGINE2 (10 Dec 2026): stat -> modifier tables for the item-mod sources beyond affixes, by ENGINE1's own code
+(tools/engine2/derive_statmap.py), pointed at another PoB mod file. Each source is one PoB Data/Mod*.lua whose mods are
+keyed by the game's mod Id (every Id joins Mods.json: checked per source by `join`):
+
+  exclusive   ModItemExclusive.lua  unique items' mods (Mods domain 1 / 2 / 11, GenerationType 3)  coverage kind exclusive
+  jewel       ModJewel.lua          plain jewel affixes (domain 11)                                   coverage kind jewel
+  corrupted   ModCorrupted.lua      corruption implicits (GenerationType 5)                           coverage kind corruption
+
+Stages, per source (from the worktree root):
+  python -X utf8 tools/engine2/derive_mods.py join <src>      -> tests/fixtures/engine2/<src>/affix_join.json, lines.json
+  (probe)  tools/engine2/probe_mods.py records PoB's parse of every source's lines.json once (pob_parse.json)
+  python -X utf8 tools/engine2/derive_mods.py derive <src>    -> builder/engine2/tables/statmap_<src>.tsv, _wrong.tsv,
+                                                                 .summary.json
+PoB reads an item's lines as ENGINE1's affixes (Classes/Item.lua 1239-1251: statmap.pob_reading), so the fit, the
+clusters and the proof (statmap.prove) are ENGINE1's unchanged. Runes / soul cores / idols (ModRunes.lua) are keyed
+by item name and slot, not mod Id: a different join, not done here (see the report).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import derive_statmap as ds  # noqa: E402
+
+from builder.engine2 import statmap as sm  # noqa: E402
+
+DATA = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data"
+SOURCES = {"exclusive": ("ModItemExclusive.lua", "exclusive", "Exclusive "),
+           "jewel": ("ModJewel.lua", "jewel", "Jewel "),
+           "corrupted": ("ModCorrupted.lua", "corruption", "Corruption ")}
+FIX = ROOT / "tests" / "fixtures" / "engine2"
+TABLES = ROOT / "builder" / "engine2" / "tables"
+
+
+def point(src: str) -> None:
+    """Aim ENGINE1's derive_statmap at one source (its module globals)."""
+    file, kind, prefix = SOURCES[src]
+    ds.MODITEM = DATA / file
+    ids = set(ds.moditem())
+
+    def affixes(stats):
+        out = {}
+        for row in json.loads((ds.TABLES / "Mods.json").read_text(encoding="utf-8")):
+            if row["Id"] not in ids:
+                continue
+            st = []
+            for k in range(1, 9):
+                ref = row.get(f"Stat{k}")
+                if ref is None:
+                    continue
+                lo, hi = row.get(f"Stat{k}Value") or [0, 0]
+                st.append([stats[ref]["Id"], lo, hi])
+            out[row["Id"]] = {"gen": f"domain {row['Domain']} gen {row['GenerationType']}", "stats": st}
+        return out
+
+    def coverage_lines():
+        out: dict[str, list[dict]] = {}
+        for rec in json.loads(ds.COVERAGE.read_text(encoding="utf-8"))["records"]:
+            if rec.get("source_kind") != kind or not rec["source"].startswith(prefix):
+                continue
+            mod_id = rec["source"][len(prefix):].split(" (")[0]
+            out.setdefault(mod_id, []).append({"line": rec["line"], "status": rec["status"],
+                                               "template": rec["template"], "entry": rec.get("entry")})
+        return out
+
+    ds.affixes = affixes
+    ds.coverage_lines = coverage_lines
+    ds.FIX = FIX / src
+
+
+def set_aside(src: str) -> None:
+    """After ds.join: a PoB line that no description variant renders from the mod's stats at BOTH roll ends (unique
+    text PoB's export changed, a stat the line doesn't show; ENGINE1's affix lines all matched) moves from `lines` to
+    the mod's `nomatch`, so ENGINE1's derive and proof (which take every line's match) run unchanged. The test lists
+    them; the joined-pair places are renumbered."""
+    path = FIX / src / "affix_join.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    moved = 0
+    for mod in doc["mods"].values():
+        lines = mod["lines"]
+        bad = {i for i, line in enumerate(lines) if not (line["lo_match"] and line["hi_match"])}
+        for i, line in enumerate(lines):  # a joined pair goes together
+            for end in ("lo", "hi"):
+                for m in line[end + "_match"]:
+                    if set(m.get("joined", [])) & bad:
+                        bad.add(i)
+        if not bad:
+            continue
+        new_at = {}
+        for i in range(len(lines)):
+            if i not in bad:
+                new_at[i] = len(new_at)
+        for i, line in enumerate(lines):
+            for end in ("lo", "hi"):
+                for m in line[end + "_match"]:
+                    if "joined" in m:
+                        m["joined"] = [new_at[j] for j in m["joined"] if j in new_at]
+        mod["nomatch"] = [lines[i]["text"] for i in sorted(bad)]
+        mod["lines"] = [lines[i] for i in range(len(lines)) if i not in bad]
+        moved += len(bad)
+    path.write_text(json.dumps(doc, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+    print("lines set aside (no description renders them):", moved)
+
+
+def derive(src: str) -> None:
+    """ds.derive, with its fixed output paths (statmap_affix*) sent to a scratch root and moved to statmap_<src>*."""
+    point(src)
+    real_root, real_write = ds.ROOT, sm.write_table
+    tmp = Path(tempfile.mkdtemp(prefix="engine2_"))
+    try:
+        (tmp / "builder" / "engine2" / "tables").mkdir(parents=True)
+        ds.ROOT = tmp
+        sm.write_table = lambda rows, path=None: real_write(rows, TABLES / f"statmap_{src}.tsv")
+        ds.derive()
+        out = tmp / "builder" / "engine2" / "tables"
+        shutil.move(str(out / "statmap_affix.summary.json"), TABLES / f"statmap_{src}.summary.json")
+        shutil.move(str(out / "statmap_affix_wrong.tsv"), TABLES / f"statmap_{src}_wrong.tsv")
+    finally:
+        ds.ROOT, sm.write_table = real_root, real_write
+        shutil.rmtree(tmp, ignore_errors=True)
+    value_gated(src)
+
+
+def value_gated(src: str) -> None:
+    """A block PoB parses at some of a mod's own rolls and not at others (ModParser matches a fixed number in the
+    text, e.g. "Light Radius also apply to Area of Effect at 50% of their value" parses, "at 25%" doesn't): ENGINE1's
+    fit keeps the supported rolls' form, which then claims a modifier where PoB gives none. Such a block (found by
+    the proof) becomes ONE `special` row naming the rolls PoB reads: never a form PoB doesn't follow."""
+    path = TABLES / f"statmap_{src}.tsv"
+    rows = sm.read_table(path)
+    join = json.loads((FIX / src / "affix_join.json").read_text(encoding="utf-8"))
+    parse = json.loads((FIX / src / "pob_parse.json").read_text(encoding="utf-8"))
+    bad: dict[tuple[str, str], list[str]] = {}
+    table = sm.StatMap(rows)
+    for r in sm.prove(join, parse, table):
+        if r["class"] == "mismatch" and r["supported"] is False:
+            form = table.mod_form.get((r["block"], r["mod"]))
+            bad.setdefault((r["block"], form), []).append(" / ".join(r["texts"]) + f" ({r['end']})")
+    if not bad:
+        return
+    out, done = [], set()
+    for row in rows:
+        key = (row["stats"], row["form"])
+        if key not in bad:
+            out.append(row)
+            continue
+        if key in done:
+            continue
+        done.add(key)
+        out.append({**row, "how": "special", "mod_no": "", "name": "", "type": "", "flags": "", "flag_names": "",
+                    "keyword_flags": "", "keyword_flag_names": "", "value": "", "tags": "", "fields": "",
+                    "note": "VALUE-GATED: PoB parses this line only at some rolls (ModParser matches a fixed number); "
+                            "unsupported at: " + "; ".join(sorted(set(bad[key]))[:3]) + "; " + row["note"]})
+    sm.write_table(out, path)
+    print("value-gated blocks made special:", sorted(bad))
+
+
+if __name__ == "__main__":
+    stage, srcs = sys.argv[1], sys.argv[2:] or list(SOURCES)
+    for s in srcs:
+        print("==", s, flush=True)
+        if stage == "join":
+            point(s)
+            ds.join()
+            set_aside(s)
+        elif stage == "derive":
+            derive(s)
+        else:
+            raise SystemExit(f"unknown stage {stage!r}")
