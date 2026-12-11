@@ -11796,8 +11796,14 @@ local skillTypeNames
 local function skillTypeList(types)
 	if not skillTypeNames then
 		skillTypeNames = { }
+		-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Global.lua gives a renamed type its new name at PoB's value
+		-- (Hit = Damage's, ShieldSkill = RequiresShield's) and lists it in SkillTypeAlias: one value, two names. Our
+		-- readers use PoB's names, so the alias never takes the value's name (pairs' order would pick either).
+		local alias = BRIDGE_POB_DATA_10 and rawget(_G, "SkillTypeAlias") or { }
 		for name, id in pairs(SkillType) do
-			skillTypeNames[id] = name
+			if not alias[name] then
+				skillTypeNames[id] = name
+			end
 		end
 	end
 	local list = { }

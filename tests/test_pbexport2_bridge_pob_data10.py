@@ -139,3 +139,17 @@ def test_the_overlays_own_implicits_are_not_added_to_again(monkeypatch):
     assert items10.base_10(overlay_club, pob10=True)["implicit"] == line
     plain_club = {"name": "Spiked Club", "type": "One Hand Mace", "weapon": {"PhysicalMin": 15, "PhysicalMax": 25}}
     assert items10.base_10(plain_club, pob10=False)["implicit"] == line
+
+
+def test_renamed_skill_types_read_by_pobs_names(engine):
+    """(AUDIT82 A67-168) The overlay's Global.lua gives 1.0's renamed types PoB's values (ShieldSkill = RequiresShield's,
+    Hit = Damage's; gemmap-1 3be0c7778) and lists them in SkillTypeAlias; the bridge's value-to-name map keeps PoB's
+    names, so our readers (skill bans, conditions: "RequiresShield") see the same name on either data."""
+    gems = engine.call("dump", part="gems")
+    gems = gems.get("gems", gems) if isinstance(gems, dict) else gems
+    charge = next(g for g in gems if g.get("name") == "Shield Charge")
+    assert "RequiresShield" in charge["skillTypes"] and "ShieldSkill" not in charge["skillTypes"]
+    if engine.kind == "overlay":
+        flag = _run(engine, "return tostring(SkillType.ShieldSkill == SkillType.RequiresShield and "
+                            "SkillType.Hit == SkillType.Damage)", "alias")
+        assert flag == "true"
