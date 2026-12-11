@@ -21652,18 +21652,67 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
 # 1.0.0.md line 952 "Ancestral Warrior Totem: No longer has a Mana cost to place" and line 963 "Shockwave Totem: Mana cost
 # has been reduced by 70%". PoB's 0.5 data charges both their 0.5 placement Mana (its ManaCost on the summoner), which the
 # Mana cap, the totems kept up and the placing spend read: under rules10 that cost is x0 / x0.3 (HIGH: stated numbers).
-# A totem's other costs (its skill's cost a use, line 868) aren't these. 0.5: x1.
-TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963")}
+# (MODEL15; BUILDTEST9 F2 on bt30, the manager 11 Dec 13:21: an OVERCOUNT of the spend, x3.3 there) The rest of 1.0's
+# totem cost changes, from the game's own tables (GrantedEffectsPerLevel CostAmounts at gem level 20, 0.5 game-26650308 vs
+# 1.0 game-27312575; PoB's 1.0 export data/pob-data-1_0 agrees, act_str.lua levels; scratch/model15/gecost.py and
+# totemcost.py): placing Dark Effigy 133 -> 40 (line 979 "Mana cost has been reduced by 70%": x0.3), Mortar Cannon
+# 121 -> 60 (line 921 "costs 50% less to place": x0.5), Spell Totem 121 -> none (x0: the data; no patch line names it,
+# MEDIUM-HIGH); Artillery Ballista 95 and Siege Ballista 121 unchanged (x1). (checked: every PoB skill typed SummonsTotem
+# or UsedByTotem in both data sets, totemcost.py: these 7 placers and their 6 used skills.)
+# A totem's other costs (its skill's cost a use, line 868) aren't these: TOTEM_USE_COST_1_0 below. 0.5: x1.
+TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "line 952"), "Shockwave Totem": (0.3, "line 963"),
+                        "Dark Effigy": (0.3, "line 979"), "Mortar Cannon": (0.5, "line 921"),
+                        "Spell Totem": (0.0, "the 1.0 game data (no cost to place; no patch line)")}
+# (MODEL15, the same finding) The cost of a skill a totem USES, paid each use under 1.0 (line 868). PoB's 0.5 data gives a
+# totem's BUILT-IN skill no cost of its own (0.5 tables: Shockwave Slam, Vile Effusion, Ballista Bolt, Artillery: none),
+# and PoB then reads the placer's cost on it (bt30: Shockwave Slam "Mana 77.4 a use" = Shockwave Totem's 0.5 103 after
+# Efficiency), which totem_use_spend charged every slam. In 1.0 each has its own: Shockwave Slam 30 and Vile Effusion 40
+# (the placers' cut costs, x0.3 of the 0.5 reading: lines 963 / 979), Ballista Bolt and Artillery none (x0: the 1.0
+# tables and PoB's export, CostAmounts []). A socketed player skill (Spell Totem's spells, Ancestral Warrior Totem's
+# attacks, Mortar Cannon's grenades) has its own cost in PoB already; Mortar Cannon's grenades cost 50% less under 1.0
+# (line 921 "50% less Mana Cost of Supported Grenade Skills": x0.5, MORTAR_GRENADE_COST_1_0). 0.5: x1.
+TOTEM_USE_COST_1_0 = {"Shockwave Slam": (0.3, "line 963 and the 1.0 data: its own cost, 30 at gem level 20"),
+                      "Vile Effusion": (0.3, "line 979 and the 1.0 data: its own cost, 40 at gem level 20"),
+                      "Ballista Bolt": (0.0, "the 1.0 data: no cost of its own"),
+                      "Artillery": (0.0, "the 1.0 data: no cost of its own")}
+MORTAR_CANNON, MORTAR_GRENADE_COST_1_0 = "Mortar Cannon", 0.5
+# (MODEL15) each totem placer's built-in skill (PoB's act_str: the skill typed UsedByTotem in its gem), whose cost a use
+# TOTEM_USE_COST_1_0 gives: a main that is the placer itself uses that skill
+TOTEM_BUILT_IN = {"Shockwave Totem": "Shockwave Slam", "Dark Effigy": "Vile Effusion",
+                  "Artillery Ballista": "Ballista Bolt", "Siege Ballista": "Artillery"}
+
+
+def _totem_costs_on_05_data() -> bool:
+    """(MODEL15) The 1.0 totem cost corrections apply under the 1.0 rules on PoB's 0.5 data only: on the 1.0 data overlay
+    PoB reads the 1.0 costs itself (GAP3 / PBEXPORT2's switch: pob_data_05() where the branch has it, else
+    POB_DATA_05)."""
+    switch = globals().get("pob_data_05")
+    return rules10.on() and (bool(switch()) if callable(switch) else bool(POB_DATA_05))
 
 
 def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
     """(the factor on a totem skill's 0.5 placement Mana cost under the rules in force, how): TOTEM_PLACE_COST_1_0's under
-    1.0, else (1, "")."""
-    if not rules10.on() or name not in TOTEM_PLACE_COST_1_0:
+    1.0 on PoB's 0.5 data, else (1, "")."""
+    if name not in TOTEM_PLACE_COST_1_0 or not _totem_costs_on_05_data():
         return 1.0, ""
-    k, line = TOTEM_PLACE_COST_1_0[name]
-    return k, (f"1.0.0 line {line}: {name} " + ("has no Mana cost to place" if k == 0 else
-                                                  f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+    k, source = TOTEM_PLACE_COST_1_0[name]
+    return k, (f"1.0.0 {source}: {name} " + ("has no Mana cost to place" if k == 0 else
+                                            f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+
+
+def totem_use_cost_1_0(name: str | None, group_skills: "set[str] | frozenset[str]" = frozenset()) -> tuple[float, str]:
+    """(MODEL15) (the factor on the cost a use PoB's 0.5 data gives a skill a totem uses, how) under 1.0 on PoB's 0.5
+    data (TOTEM_USE_COST_1_0's note): a totem's built-in skill by name; a grenade in a Mortar Cannon's group
+    (`group_skills`: the active skills in the main's group) x0.5; else (1, "")."""
+    if not _totem_costs_on_05_data():
+        return 1.0, ""
+    if name in TOTEM_USE_COST_1_0:
+        k, source = TOTEM_USE_COST_1_0[name]
+        return k, f"1.0: {name} costs x{k:g} of PoB's 0.5 reading a use ({source})"
+    if MORTAR_CANNON in group_skills and name != MORTAR_CANNON:
+        return MORTAR_GRENADE_COST_1_0, (f"1.0.0 line 921: {MORTAR_CANNON}'s grenades cost 50% less Mana "
+                                         f"(x{MORTAR_GRENADE_COST_1_0:g} a use)")
+    return 1.0, ""
 
 
 def totem_place_rate(stats: dict) -> tuple[float, str]:

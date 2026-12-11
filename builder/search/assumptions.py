@@ -20749,7 +20749,7 @@ class Assumptions:
         return cooldown, empower, one_clip, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, "
                                              f"{empower:g}% more at its level")
 
-    def totem_use_spend(self, main, own: dict, up: float) -> tuple[dict, dict, str]:
+    def totem_use_spend(self, main, own: dict, up: float, placer_each: float = 0.0) -> tuple[dict, dict, str]:
         """(MECHBB4; the manager 07:21, 1.0.0 line 868) ({pool: the cost a second the player pays for the uses}, {pool:
         the last pass's TotemCost10 MORE factor on the main's cost}, how) for a totem main under 1.0: its cost a use (PoB's,
         that MORE divided out) x one totem's uses a second (PoB's Speed with the count models' TotemCount speed lines
@@ -20781,11 +20781,29 @@ class Assumptions:
         # (MECHBB5, A66-73 / 75) a summoner main's own cost IS its placement cost (Ancestral Warrior Totem's attacks cost
         # nothing): 1.0's placement cost (952: none; 963: x0.3) on it, so no per-use spend from a placement cost
         own_k = models.totem_place_cost_1_0(main.name)[0] if self.totem_cut == "both" else 1.0
+        # (MODEL15; BUILDTEST9 F2, an OVERCOUNT x3.3 on bt30: models.TOTEM_USE_COST_1_0's note) PoB's 0.5 data reads a
+        # totem's built-in skill at the placer's cost a use (Shockwave Slam 77.4 = Shockwave Totem's 0.5 cost); 1.0 gives
+        # it its own (x0.3; Ballista Bolt / Artillery none), and Mortar Cannon's grenades cost 50% less. The base cost
+        # changes, so both pools
+        group = (next((g for g in self.build.groups() if g.get("index") == main.group), {})
+                 if main.group is not None and callable(getattr(getattr(self, "build", None), "groups", None)) else {})
+        names = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True) and not x.get("support")}
+        # (a summoner main, Shockwave Totem: PoB reads its placement cost on it, and its uses are its built-in skill's;
+        # a built-in main, Shockwave Slam: PoB reads no cost on it (0), so its 1.0 cost is the placer's x the factor,
+        # `placer_each` (mana_cap's summoner row, before 1.0's placement cut))
+        used = models.TOTEM_BUILT_IN.get(main.name, main.name)
+        use_k, use_how = models.totem_use_cost_1_0(used, names)
         for pool in ("Mana", "Life"):
-            each = costs[pool][0] * (own_k if pool == "Mana" else 1.0)
+            each = costs[pool][0] * (own_k if pool == "Mana" else 1.0) * use_k
+            if (pool == "Mana" and each <= 0 and placer_each > 0 and used in models.TOTEM_USE_COST_1_0
+                    and models.totem_use_cost_1_0(used)[0] > 0):
+                each = placer_each * use_k
+                use_how += f" (PoB reads no cost on it: its placer's {placer_each:,.1f} a placement x{use_k:g})"
             if each > 0 and uses > 0:
                 spend[pool] = each * uses
                 parts.append(f"{pool} {each:,.1f} a use, {spend[pool]:,.1f} a second")
+        if use_how:
+            parts.append(use_how)
         return spend, held, ((f"; 1.0 (line 868): each use's cost is yours: {words} = {uses:.3f} uses a second; "
                               + ", ".join(parts)) if parts else "")
 
@@ -20903,6 +20921,7 @@ class Assumptions:
             # summoner's own useRates row gives them (totem_reach's way): its TotemPlacementTime, TotemDuration and Mana
             # cost a placement, which the player pays at the placements a second (added to the spend below)
             summoner_cost, place_how = 0.0, ""
+            placer_each = 0.0  # (MODEL15: the placer's own cost a placement, before 1.0's cut: totem_use_spend)
             # (MECHBB4, POE2T14350) PoB charges a totem-cast main's OWN cost at its placement speed too (a Spell Totem's
             # Fireball: 104 Mana x 1.495 = 155.5 a second, placing nonstop): that cost goes at the replacement rate as
             # well, beside the summoner's. (checked, the manager 07:21: 1.0.0.md line 868, the costs of skills used by
@@ -20924,6 +20943,7 @@ class Assumptions:
                 own = {**own, "TotemDuration": number(row.get("totemDuration")),
                        "TotemPlacementSpeed": 1 / placing if placing > 0 else 0.0}
                 summoner_cost = number(row.get("manaCost"))
+                placer_each = summoner_cost
                 place_k, place_how = models.totem_place_cost_1_0(summoner_skill.name)  # (MECHBB5: lines 952 / 963)
                 summoner_cost *= place_k
             rate, rate_how = models.totem_place_rate(own)
@@ -20970,7 +20990,7 @@ class Assumptions:
                 how += (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at the placement rate: "
                         "placing nonstop)")
             if rules10.on():  # (MECHBB4; the manager 07:21, 1.0.0 lines 868 / 869)
-                use_spend, held, use_how = self.totem_use_spend(main, own, up)
+                use_spend, held, use_how = self.totem_use_spend(main, own, up, placer_each)
                 own_cost = recovery_mod.totem_own_cost(own, self.mods, main.name)  # (MECHBB6, A66-99)
                 how += use_how or "; 1.0 (line 868): no use of it costs you (its own cost 0, or no totem up)"
                 # (recovery.totem_cost_10 gives PoB this spend, even with no uses: its own formula, PoB's Speed x
