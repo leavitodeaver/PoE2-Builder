@@ -1006,9 +1006,13 @@ class Run:
                     # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
                     tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
                                     - getattr(self, "tail_seconds", 0.0))
-                spend = (0.0 if quick else  # (FINALIZE1: after the tree pass's, from what is left)
-                         min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend)
+                # (FINALIZE1: after the tree pass's, from what is left: `spend_fit`, the part the polish may take when no
+                # point is unspent. The points themselves always get the whole planned window (`spend`): POE2T20704's
+                # search overran its 300 s to 755 s, the spend got 0 s and 114 points stayed unspent)
+                spend_fit = (0.0 if quick else
+                             min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
+                spend = 0.0 if quick else spend_planned
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend_fit)
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
@@ -1025,7 +1029,7 @@ class Run:
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
-                        **({"spend": spend} if spend > 0 else {}),
+                        **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
@@ -1044,7 +1048,7 @@ class Run:
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement + tree_pass + spend
+                    self.handed_out += polish + regrow + complement + tree_pass + spend_fit
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")

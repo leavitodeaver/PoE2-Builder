@@ -6500,7 +6500,8 @@ def spent_jewels_row(search: "Search") -> dict | None:
 
 
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
+                  spend_fit: float | None = None) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6542,7 +6543,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
-        deadline += spend
+        # (the polish gets only the part of the window that fit in the run's time, run.py's `spend_fit`: past it, an
+        # overrun run's polish isn't lengthened; the points used it all the same)
+        deadline += spend if spend_fit is None else min(spend, spend_fit)
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the

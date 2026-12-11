@@ -51,8 +51,10 @@ def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
 
 def test_execute_hands_the_spend_to_finalize_task():
     src = inspect.getsource(run_module.Run.execute)
-    assert '**({"spend": spend} if spend > 0 else {})' in src
-    assert "- tree_pass - spend)" in src and "tree_pass + spend" in src  # (the polish's window; the work clock's count)
+    assert '**({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {})' in src
+    # (the polish's window and the work clock's count take only the part that fits; the points get the whole window)
+    assert "- tree_pass - spend_fit)" in src and "tree_pass + spend_fit" in src
+    assert "spend = 0.0 if quick else spend_planned" in src  # (POE2T20704: an overrun search left the spend 0 s)
     assert "spend" in inspect.signature(inner.finalize_task).parameters
 
 
@@ -60,7 +62,7 @@ def test_finalize_spends_first_and_gives_the_unused_window_to_the_polish():
     src = inspect.getsource(inner.finalize_task)
     spend_at, polish_at = src.index("spend_points_round(search, spend, trace, borrow="), src.index("search.run(deadline")
     assert spend_at < src.index('"supports", search.gems.optimize_supports') < polish_at
-    assert "deadline += spend" in src
+    assert "deadline += spend if spend_fit is None else min(spend, spend_fit)" in src
     assert src.index("spent_points_row(search)") < src.index('"unfinished": unfinished.rows(build)')
 
 
