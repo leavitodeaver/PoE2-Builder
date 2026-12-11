@@ -149,7 +149,7 @@ def test_the_extra_weapon_set_points_raise_each_sets_allowance(engine):
     from builder.pob import codes
     from builder.request.schema import BuildRequest
 
-    assert BuildRequest().extra_weapon_set_points == 0
+    assert BuildRequest().extra_weapon_set_points is None  # (GGG5: the rules decide: weapon_set_points)
     with pytest.raises(ValidationError):
         BuildRequest(extra_weapon_set_points=3)
     engine.call("setExtraPoints", points=0, weaponSetPoints=0)

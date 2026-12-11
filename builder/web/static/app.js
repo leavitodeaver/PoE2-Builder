@@ -716,7 +716,8 @@ function writeForm(request) {
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
   set("level", request.level);
-  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? 0 };
+  // (GGG5, the manager 11 Dec 12:14) no saved choice: Olroth's Boon is on under the 1.0 rules (the server's default too)
+  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? (options && options.rules_1_0 ? 1 : 0) };
   $("martyr_point").checked = loadedPoints.main > 0;
   $("olroth_boon").checked = loadedPoints.set > 0;
   set("class_name", request.class_name);

@@ -10,6 +10,18 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
+def weapon_set_points(request) -> int:
+    """(GGG5; the manager's ruling 11 Dec 12:14) The extra weapon-set passive points a request counts: its own
+    extra_weapon_set_points when set, else Olroth's Boon's one under the 1.0 rules (LogbookQuestRune1: "Grants one Weapon
+    Set Passive Skill Point"; an endgame Expedition reward taken like the other Boons) and 0 under 0.5."""
+    value = getattr(request, "extra_weapon_set_points", None)
+    if value is not None:
+        return int(value)
+    from builder import rules10
+
+    return 1 if rules10.on() else 0
+
 SCHEMA_VERSION = 1
 
 
@@ -220,8 +232,11 @@ class BuildRequest(Model):
     extra_passive_points: int = Field(1, ge=0, le=2)
     # (SEARCH39, the manager's ruling 24 Nov 01:59; RESEARCH56 R56-13) weapon-set passive points beyond quests: they raise
     # each weapon set's allowance. Olroth's Boon grants one ("Grants one Weapon Set Passive Skill Point", poe2db: HIGH);
-    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). DEFAULT 0
-    extra_weapon_set_points: int = Field(0, ge=0, le=2)
+    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). (GGG5, the manager's ruling 11 Dec 12:14) DEFAULT None:
+    # the rules decide (weapon_set_points below): 1 under the 1.0 rules, where Olroth's Boon is taken like the other
+    # endgame Expedition Boons (engine/bridge.lua BRIDGE_R10.addEndgameBoons), 0 under 0.5 (as before). An explicit
+    # 0 / 1 / 2 (the page's Olroth's Boon box sends one) wins.
+    extra_weapon_set_points: int | None = Field(None, ge=0, le=2)
 
     class_name: str | None = None
     ascendancies: list[str] = []  # empty: any (within class_name, if set)
