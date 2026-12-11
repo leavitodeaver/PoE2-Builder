@@ -92,9 +92,6 @@ class Charges:
     life_recovery_inc: float = 0.0
     mana_recovery_inc: float = 0.0
     charm_limit: int = 0
-    # (R10 MODEL12: 1.0's "Mana Flasks gain N charges per Second while they have less than M charges": N, M)
-    mana_low_charges: float = 0.0
-    mana_low_below: float = 0.0
     life_flask_blocked: bool = False  # "Flasks do not recover Life" (Sanguine Tides, UniqueLifeFlaskNoRecovery1)
     # What charm triggers need from the fight (trigger_rate): the boss's hits that land per second, the damage types it
     # deals, the build's Perfect Timing skills and the main skill's uses per second when it is one
@@ -102,6 +99,12 @@ class Charges:
     boss_types: tuple[str, ...] = ()
     perfect_skills: int = 0
     perfect_main_rate: float = 0.0
+    # (R10 MODEL12: 1.0's "Mana Flasks gain N charges per Second while they have less than M charges": N, M). (TRAIN177)
+    # Declared AFTER the fields Charges.from_bridge fills by POSITION (flask ... perfect_main_rate): placed after
+    # charm_limit, they took lifeFlaskBlocked / the boss's landed hits, and every later positional value moved two on
+    # (boss_types got perfectMainRate, a float)
+    mana_low_charges: float = 0.0
+    mana_low_below: float = 0.0
     # (MECHC101: self_curse_events' note) the curses the build lays on itself a second (new curses on you), and how
     self_curses: float = 0.0
     self_curses_how: str = ""
