@@ -274,3 +274,50 @@
     0, said (no flat rate).
   sources: ["data/pob-tree-1_0/tree.json (Price of Power 2516)", "builder/search/tread_a.py", "builder/search/conditions.py (STEWARD_OF_KULEMAK precedent)"]
   status: proposed
+
+- id: tree10a-warcries-do-not-expend-cooldown
+  title: (1.0) Warcaller's Bellow, Warcries do not expend their Cooldown when used (0.5's "Ignore Warcry Cooldowns")
+  kind: pob_gap
+  match: '^Warcries do not expend their Cooldown when used$'
+  replace: ['Ignore Warcry Cooldowns']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Warbringer, node 47097). The node's 0.5 line was "Ignore Warcry Cooldowns"
+    (data_055h.json; the game stat warcries_bypass_cooldown, research/cooldown-uses-and-charge-bypass-r77.md), which
+    PoB reads as CooldownRecovery OVERRIDE 0 on Warcry skills (ModParser "ignore warcry cooldowns"); the tool's warcry
+    use rates read PoB's cooldown (conditions.py 2748's note). 1.0 rewords the same node's line; read as the same
+    effect (a cry is then limited by its use time and the build's presses).
+  sources: ["scratch/ggg1/work/data_055h.json, data_100p.json (node 47097)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (ignore warcry cooldowns)"]
+  status: proposed
+
+- id: tree10a-model-glory-store
+  title: (1.0) Whoever Pays Best, "Skills can store up to double their maximum Glory" (r10_mechc2.glory_store)
+  kind: pob_gap
+  model: glory
+  match: '^Skills can store up to double their maximum Glory$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Tactician, node 10371). MECHCB1's r10_mechc2.glory_store reads this line (1.0.0 line
+    625), and models.glory_plan / glory_start use the doubled bank (models.py: out["store"]).
+  sources: ["builder/search/r10_mechc2.py (GLORY_STORE_LINE)", "builder/search/models.py (glory_store's caller)"]
+  status: proposed
+
+- id: tree10a-totem-cost-efficiency
+  title: (1.0) Unnamed Heartwood, 50% increased Cost Efficiency of Skills used by Totems
+  kind: pob_gap
+  match: '^(\d+)% increased Cost Efficiency of Skills used by Totems$'
+  replace: ['Skills used by Totems have {1}% increased Cost Efficiency']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Oracle, node 52374). PoB's form: "^skills used by totems have " (KeywordFlag.Totem) +
+    "cost efficiency" (CostEfficiency). In 1.0 the player pays a totem skill's cost on each use (1.0.0 line 868;
+    recovery.totem_cost_10 reads PoB's cost). SOURCES DISAGREE on the node: the 1.0.0 notes (line 620) give this line to
+    Harmony Within, which models.harmony_model adds under the 1.0 rules for a totem main; GGG's export puts it on
+    Unnamed Heartwood and not on Harmony Within (node 30904's three lines). On a 1_0 tree with both nodes it would
+    count twice (an OVERCOUNT): FOR harmony_model's owner (MECHBB4): skip its 1.0 totem line on a 1_0 tree, whose own
+    text carries it. RE-CHECK at the 11 Dec data (recheck/TREAD1.md).
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 620, 868", "data/pob-tree-1_0/tree.json (52374, 30904)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (^skills used by totems have; cost efficiency)"]
+  status: proposed

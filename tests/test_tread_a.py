@@ -191,3 +191,13 @@ def test_price_of_power_from_the_builds_power_charges():
     # more charges than casts: every cast, 40%
     mods, _ = tread_a.price_of_power_model([line], spell, {"Spell"}, {"Speed": 1.0}, 3.0, "")
     assert abs(mods[0]["value"] - 40.0) < 1e-6
+
+
+def test_warcaller_glory_store_and_totem_cost():
+    assert _t("Warcries do not expend their Cooldown when used") == (
+        "tree10a-warcries-do-not-expend-cooldown", ["Ignore Warcry Cooldowns"])
+    assert ledger.model_entry("Skills can store up to double their maximum Glory").id == "tree10a-model-glory-store"
+    from builder.search import r10_mechc2
+    assert r10_mechc2.GLORY_STORE_LINE.search("Skills can store up to double their maximum Glory")
+    assert _t("50% increased Cost Efficiency of Skills used by Totems")[1] == [
+        "Skills used by Totems have 50% increased Cost Efficiency"]
