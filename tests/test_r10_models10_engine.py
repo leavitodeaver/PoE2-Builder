@@ -235,3 +235,15 @@ def test_bleed_consumed_recently_reads_the_real_builds_consumers(engine):
     mods, notes, _ = r10_models10.bleed_consumed_model(hunt, SimpleNamespace(name="Blood Hunt"), stats, [line])
     print("PROBE MODEL12 bleed consumed hunt", getattr(hunt, "consume_stats", None), rate, how, mods, flush=True)
     assert rate > 0 and mods and 0 < mods[0]["value"] <= 25
+
+
+def test_life_flask_poison_removal_reads_the_real_builds_life_flask(engine):
+    from builder.search import boss_hits, passive_models, r10_models10
+
+    build = _build(engine, "Boneshatter")
+    uses = passive_models.flask_uses(build)
+    scale, how = r10_models10.life_flask_poison_scale(["Remove Poison on you when you use a Life Flask"],
+                                                      lambda: uses, boss_hits.POISON_SECONDS)
+    print("PROBE MODEL12 life flask poison", uses, scale, how, flush=True)
+    assert 0 < scale <= 1.0
+    assert (scale < 1.0) == (uses["Life"][0] > 0)

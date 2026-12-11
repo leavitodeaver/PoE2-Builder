@@ -429,3 +429,21 @@ def test_the_bleed_consumed_line_routes_to_its_entry():
 
     line = "25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently"
     assert model_entry(line).id == "tree10-models-bleed-consumed-recently" and translate(line)[1] == []
+
+
+def test_life_flask_removes_the_poison_you_inflict_on_yourself():
+    from builder.search import r10_models10 as m
+
+    line = "Remove Poison on you when you use a Life Flask"
+    scale, how = m.life_flask_poison_scale([line], lambda: {"Life": (0.25, "a Life Flask")}, 2.0)
+    assert scale == pytest.approx((1 - math.exp(-0.5)) / 0.5) and "x0.79" in how
+    assert m.life_flask_poison_scale([], lambda: {"Life": (0.25, "")}, 2.0) == (1.0, "")      # no line: unchanged
+    scale, how = m.life_flask_poison_scale([line], lambda: {"Life": (0.0, "no Life Flask equipped")}, 2.0)
+    assert scale == 1.0 and "no Life Flask use" in how
+
+
+def test_the_life_flask_poison_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "Remove Poison on you when you use a Life Flask"
+    assert model_entry(line).id == "tree10-models-life-flask-poison" and translate(line)[1] == []

@@ -699,3 +699,32 @@ def bleed_consumed_model(build: Any, main: Any, stats: dict, lines: list[str] | 
                              f"consumptions/s: {how}); {PREVIEW}*"),
                    "play": ("Consume Bleeding every few seconds (Blood Hunt or another consumer) to keep the bonus*"
                             if share > 0 else "No skill of the build consumes Bleeding: the line gives nothing*")}], 0.0
+
+
+# "Remove Poison on you when you use a Life Flask" (Viridi's Boon's second line, TREAD2 CLAIMS 251; no PoB parse, no
+# reader before). No pinnacle boss Poisons you (boss_hits' Poison note: RESEARCH13 #60 / RESEARCH14 #67, MEDIUM-HIGH), but
+# the build can Poison itself: its own items' "+N% chance to be Poisoned" (boss_hits.self_ailments) and its reflected
+# Poisons (recovery.reflected_poison), both summed into build.self_poison (Life lost a second). Each Life Flask use ends the
+# Poison on you, so a Poison lasting L s (boss_hits.POISON_SECONDS x your SelfPoisonDuration) lasts E[min(L, T)] =
+# (1 - exp(-f L)) / f on average, T the wait for the next use (Life Flask uses at f a second from
+# passive_models.flask_uses, read as random in time: MEDIUM), so the Life lost to it x (1 - exp(-f L)) / (f L). No Life
+# Flask: x1, said. Not cut here: the Fists of Stone "per Poison on you" bonuses (recovery.per_poison_lines read the
+# Poisons without the removal: a small OVERCOUNT of those bonuses with both the node and that item, labelled).
+LIFE_FLASK_POISON = re.compile(r"^Remove Poison on you when you use a Life Flask$", re.I)
+
+
+def life_flask_poison_scale(lines: Iterable[str], flask_rates, length: float) -> tuple[float, str]:
+    """(the factor on the Poison you take, how) for LIFE_FLASK_POISON at the build's Life Flask uses (`flask_rates`: a
+    callable giving passive_models.flask_uses' {"Life": (uses, how)}); (1.0, "") without the line."""
+    if not any(LIFE_FLASK_POISON.match((t or "").strip()) for t in lines):
+        return 1.0, ""
+    try:
+        uses, how = (flask_rates() or {}).get("Life", (0.0, "no Life Flask equipped"))
+    except Exception as error:  # (a stand-in build without flasks)
+        uses, how = 0.0, f"the Life Flask's uses not read ({type(error).__name__})"
+    f, length = max(_num(uses), 0.0), max(_num(length), 0.0)
+    if f <= 0 or length <= 0:
+        return 1.0, f"Poison on you removed on Life Flask use: no Life Flask use read ({how}), x1 ({PREVIEW})"
+    scale = (1.0 - math.exp(-f * length)) / (f * length)
+    return scale, (f"Poison on you removed on each Life Flask use ({f:.3f} a second: {how}): each {length:g} s Poison "
+                   f"lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
