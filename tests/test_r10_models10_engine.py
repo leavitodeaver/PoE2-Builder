@@ -181,3 +181,57 @@ def test_bleeding_per_hit_recently_on_a_real_build(engine):
     print("PROBE MODEL11 bleed", stats.get("Speed"), mods, notes[0]["basis"], before, after_off, after_on, flush=True)
     assert mods and 0 < mods[0]["value"] <= 50
     assert float(after_on["BleedDPS"]) > float(after_off["BleedDPS"]) > 0
+
+
+def test_exposure_kept_while_ailing_on_a_real_chilling_build(engine):
+    from builder.search import conditions, models
+
+    build = _build(engine, "Frostbolt")
+    # (a big flat Cold hit so the boss is Chilled: PoB Chills a hit only past 1% of the boss's Ailment Threshold)
+    build.call("setAssumptions", mods=[models.raw_mod("ColdMin", "BASE", 20000), models.raw_mod("ColdMax", "BASE", 24000)],
+               fields=[])
+    stats = build.call("stats", fields=conditions.EVIDENCE_FIELDS)
+    build.call("setAssumptions", mods=[], fields=[])
+    ailing, named = conditions.elemental_ailing(stats)
+    line = "Exposure you inflict does not expire on Enemies affected by an Elemental Ailment"
+    src = "20% chance to inflict Exposure on Hit"
+    plain = conditions._exposure_uptime("Cold")([src], dict(stats))
+    kept = conditions._exposure_uptime("Cold")([src, line], dict(stats))
+    print("PROBE MODEL12 exposure kept", ailing, named, "|", plain, "|", kept, flush=True)
+    assert ailing > 0 and "Chilled" in named
+    assert "kept while the boss" in kept[1] and kept[2] > plain[2]
+
+
+def test_necrotic_count_reads_the_real_builds_poisons(engine, monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_models10
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    build = _build(engine, "Boneshatter")
+    build.call("setAssumptions", mods=[models.raw_mod("PoisonChance", "BASE", 100)], fields=[])
+    line = "15% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of 45%"
+    count, how = r10_models10.necrotic_count(build, ["Poison you inflict is Necrotic"])
+    mods, text = r10_models10.impale_necrotic_mods([line, "Poison you inflict is Necrotic"], build)
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL12 necrotic", count, how, mods, text, flush=True)
+    assert count > 0 and mods and 0 < mods[0]["value"] <= 45
+
+
+def test_bleed_consumed_recently_reads_the_real_builds_consumers(engine):
+    from types import SimpleNamespace
+
+    from builder.preview import skills as preview_skills
+    from builder.search import models, r10_models10
+
+    line = "25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently"
+    plain = _build(engine, "Boneshatter")
+    stats = plain.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS])))
+    mods, notes, _ = r10_models10.bleed_consumed_model(plain, SimpleNamespace(name="Boneshatter"), stats, [line])
+    print("PROBE MODEL12 bleed consumed plain", getattr(plain, "consume_stats", None), mods, notes[0]["basis"], flush=True)
+    assert mods == []
+    hunt = _build(engine, "Blood Hunt")
+    stats = hunt.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS])))
+    rate, how = r10_models10.bleed_consumes(hunt, stats)
+    mods, notes, _ = r10_models10.bleed_consumed_model(hunt, SimpleNamespace(name="Blood Hunt"), stats, [line])
+    print("PROBE MODEL12 bleed consumed hunt", getattr(hunt, "consume_stats", None), rate, how, mods, flush=True)
+    assert rate > 0 and mods and 0 < mods[0]["value"] <= 25

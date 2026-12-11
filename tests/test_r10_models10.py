@@ -350,3 +350,82 @@ def test_bleeding_magnitude_per_hit_recently():
     assert r10_models10.bleed_per_hit_model(None, None, {"Speed": 0.0}, [line])[0] == []
     assert r10_models10.bleed_per_hit_model(None, None, {}, ["x"]) == ([], [], 0.0)
     assert model_entry(line).id == "tree10-models-bleed-per-hit-recently" and translate(line)[1] == []
+
+
+def test_exposure_kept_while_the_boss_has_an_elemental_ailment(monkeypatch):
+    from builder.search import conditions, r10_models10 as m
+
+    line = "Exposure you inflict does not expire on Enemies affected by an Elemental Ailment"
+    up, how = m.exposure_kept([line], 0.5, 0.8, "Ignited 80%")
+    r, run = math.log(2) / 4, 0.8 / (0.2 * (math.log(5) / 4))
+    assert up == pytest.approx(1 - 0.5 * (0.2 + 0.8 / (1 + r * run))) and "50% -> 75%" in how
+    assert m.exposure_kept([line], 0.3, 1.0)[0] == 1.0          # an ailment all fight keeps the first Exposure on
+    assert m.exposure_kept([], 0.5, 0.8) == (0.5, "")          # no line: unchanged
+    assert m.exposure_kept([line], 0.0, 0.8) == (0.0, "")      # no Exposure source: nothing to keep
+    assert m.exposure_kept([line], 0.5, 0.0) == (0.5, "")      # no ailment: unchanged
+    # the Exposure box reads it (conditions._exposure_uptime), at the boss's own Elemental Ailment share
+    monkeypatch.setattr(conditions, "qualifies", lambda text, types: True)
+    monkeypatch.setattr(conditions, "_exposure_source",
+                        lambda text, element, stats, raised=False: (0.5, "src") if "on Hit" in text else None)
+    monkeypatch.setattr(conditions, "_exposure_support_sources", lambda stats: [])
+    monkeypatch.setattr(conditions, "elemental_ailing", lambda stats: (0.8, "Ignited 80%"))
+    box = conditions._exposure_uptime("Fire")
+    plain = box(["Inflict Exposure on Hit"], {})
+    kept = box(["Inflict Exposure on Hit", line], {})
+    assert "50%" in plain[1] and "75%" in kept[1] and "kept while the boss" in kept[1]
+
+
+def test_the_exposure_kept_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "Exposure you inflict does not expire on Enemies affected by an Elemental Ailment"
+    assert model_entry(line).id == "tree10-models-exposure-kept-while-ailment" and translate(line)[1] == []
+
+
+def test_impale_magnitude_per_necrotic_poison(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_models10 as m
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = "15% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of 45%"
+    splinter = "Poison you inflict is Necrotic"
+    build = _Lines([], {"PoisonStackPotential": 0.000002, "PoisonStacksMax": 1e6})   # 2 Poisons on the boss
+    mods, how = m.impale_necrotic_mods([line, splinter], build)
+    assert mods[0]["name"] == "ImpaleEffect" and mods[0]["value"] == pytest.approx(30) and "2.00" in how
+    build.stats["PoisonStackPotential"] = 0.00001                                       # 10: capped
+    assert m.impale_necrotic_mods([line, splinter], build)[0][0]["value"] == pytest.approx(45)
+    mods, how = m.impale_necrotic_mods([line], build)                                 # no Necrotic source read: 0, said
+    assert mods == [] and "no Necrotic Poison read" in how
+    assert m.impale_necrotic_mods([splinter], build) == ([], "")
+
+
+def test_the_necrotic_impale_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "15% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of 45%"
+    assert model_entry(line).id == "tree10-models-impale-per-necrotic" and translate(line)[1] == []
+
+
+def test_bleeding_magnitude_if_consumed_bleeding_recently():
+    from builder.search import r10_models10 as m
+
+    line = "25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently"
+    build = _Lines([line])
+    stats = {"Speed": 2.0, "HitChance": 100.0}
+    mods, notes, _ = m.bleed_consumed_model(build, SimpleNamespace(name="x"), stats, [line])
+    assert mods == [] and "no Bleed consumer" in notes[0]["basis"]           # no consumer: 0, said
+    build.consume_stats = {"_side_consumes": {"Bleed": (0.25, "Blood Hunt 0.25/s", "MEDIUM")}}
+    mods, notes, _ = m.bleed_consumed_model(build, SimpleNamespace(name="x"), stats, [line])
+    share = 1 - math.exp(-0.25 * 4)
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(25 * share, abs=0.01)
+    build.consume_stats = {"_consumes": {"Bleed": "type"}}                     # the main skill consumes: its hits
+    mods, _, _ = m.bleed_consumed_model(build, SimpleNamespace(name="x"), stats, [line])
+    assert mods[0]["value"] == pytest.approx(25 * (1 - math.exp(-2.0 * 4)), abs=0.01)
+    assert m.bleed_consumed_model(build, SimpleNamespace(name="x"), stats, []) == ([], [], 0.0)
+
+
+def test_the_bleed_consumed_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently"
+    assert model_entry(line).id == "tree10-models-bleed-consumed-recently" and translate(line)[1] == []

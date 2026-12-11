@@ -276,3 +276,49 @@
     UNDERCOUNT). r10_models10.bleed_per_hit_model from preview.skills.skill_model (the 1.0 switch).
   sources: ["builder/search/r10_models10.py (bleed_per_hit_model)", "builder/preview/skills.py (skill_model)"]
   status: proposed
+
+- id: tree10-models-exposure-kept-while-ailment
+  title: '"Exposure you inflict does not expire on Enemies affected by an Elemental Ailment" (1.0) at the boss''s own ailment share'
+  kind: pob_gap
+  model: conditions
+  match: '^Exposure you inflict does not expire on Enemies affected by an Elemental Ailment$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 516): no PoB parse, no reader before (0). The Exposure boxes' share E
+    becomes 1 - (1 - E) x (1 - A x E), A the boss's share carrying any Elemental Ailment (Ignite, Chill, Freeze, Shock,
+    Electrocute: KeywordPopups ElementalAilments) from conditions' own shares, independent (conditions.elemental_ailing);
+    MEDIUM, leaning under where Exposure comes from the ailment itself. r10_models10.exposure_kept, read in
+    conditions._exposure_uptime.
+  sources: ["builder/search/r10_models10.py (exposure_kept)", "builder/search/conditions.py (_exposure_uptime, elemental_ailing)"]
+  status: proposed
+
+- id: tree10-models-impale-per-necrotic
+  title: '"N% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of M%" (1.0) at the build''s Necrotic Poisons on the boss'
+  kind: pob_gap
+  model: impale
+  match: '^\d+(?:\.\d+)?% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 484): no PoB parse, no reader before (0). ImpaleEffect INC N% x the Necrotic
+    Poisons on the boss, capped: an every-Poison-Necrotic build's (models.all_poison_necrotic: Splinter of Lorrata's 1.0
+    line) are PoB's own Poison count of the main skill (PoisonStackPotential x PoisonStacksMax); gas clouds, Plague
+    Bearer and Quatl's Molt aren't read (0, said). r10_models10.impale_necrotic_mods, read in assumptions.impale.
+  sources: ["builder/search/r10_models10.py (impale_necrotic_mods)", "builder/search/assumptions.py (impale)"]
+  status: proposed
+
+- id: tree10-models-bleed-consumed-recently
+  title: '"N% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently" (1.0) at the build''s own Bleed consumptions'
+  kind: pob_gap
+  model: preview
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD3 CLAIMS 350): no PoB parse, no reader before (0). AilmentMagnitude INC (Bleed) N% x
+    (1 - exp(-R x 4 s)), R the build's Bleed consumptions a second from conditions' consume resolver (build.consume_stats,
+    a round behind: the main skill's hits when it consumes Bleeding, the side consumers' rates; each taken to find a
+    Bleed, an upper bound). No consumer: 0. r10_models10.bleed_consumed_model from preview.skills.skill_model.
+  sources: ["builder/search/r10_models10.py (bleed_consumed_model)", "builder/preview/skills.py (skill_model)"]
+  status: proposed

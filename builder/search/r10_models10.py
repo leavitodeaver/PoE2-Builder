@@ -12,6 +12,7 @@ ledger/entries/tree10-models.yaml.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Iterable
 
@@ -560,3 +561,141 @@ def bleed_per_hit_model(build: Any, main: Any, stats: dict, lines: list[str] | N
                              f"of the fight; other skills' hits not counted) x "
                              + ", ".join(f"{m.group(1)}% up to {m.group(2)}%" for m in found) + f"; {PREVIEW}*"),
                    "play": "Keep hitting: the bonus counts your Hits in the past 4 seconds*"}], 0.0
+
+
+# "Exposure you inflict does not expire on Enemies affected by an Elemental Ailment" (1 node, Aspect of the Sisters, TREAD4
+# CLAIMS 516; no PoB parse, no reader before: 0, an UNDERCOUNT). Elemental Ailments are Ignite, Chill, Freeze, Shock and
+# Electrocute (checked: KeywordPopups ElementalAilments, game 26650308; the "Ailments" popup lists Bleeding and Poison
+# apart). The boss's share carrying any of them is A (conditions' own Ignited / Shocked / Chilled / Frozen / Electrocuted
+# shares, taken as independent, as assumptions.elemental_ailment_share); the Exposure box's own share is E (its sources,
+# 4 s each). With the line, Exposure lapses only when it would have expired AND the ailment run now on the boss (if any)
+# began with no Exposure landing since. As renewal processes (MEDIUM):
+# - Exposure lands at r = -ln(1 - E) / 4 a second (the rate that gives E with 4 s Exposures);
+# - the ailments come at l = -ln(1 - A) / D a second, each lasting D = 4 s (the shortest default: Ignite, Freeze;
+#   Shock / Chill last 8 s on a boss, Electrocute 5 s: the lower reading), so a run lasts L = A / ((1 - A) x l) on average
+#   (A = 1: the whole fight);
+# - the current run's age read as exponential with mean L, so no Exposure since it began has the chance 1 / (1 + r x L).
+#     off = (1 - E) x ((1 - A) + A / (1 + r x L)),  up = 1 - off.
+# An ailment on all fight keeps the first Exposure on all fight (up 1); no Exposure source (E = 0): nothing to keep.
+# Leans UNDER where Exposure comes from the ailment itself (Exposure on Ignite / Shock: each run starts with it on).
+EXPOSURE_S, AILMENT_RUN_S = 4.0, 4.0
+EXPOSURE_KEPT = re.compile(r"^Exposure you inflict does not expire on Enemies affected by an Elemental Ailment$", re.I)
+
+
+def exposure_kept(lines: Iterable[str], up: float, ailing: float, named: str = "") -> tuple[float, str]:
+    """(the Exposure share with EXPOSURE_KEPT, how) from the box's share `up` and the boss's Elemental Ailment share
+    `ailing`; (up, "") without the line or without either share."""
+    if not any(EXPOSURE_KEPT.match((t or "").strip()) for t in lines):
+        return up, ""
+    e, a = min(max(_num(up), 0.0), 1.0), min(max(_num(ailing), 0.0), 1.0)
+    if e <= 0 or a <= 0:
+        return up, ""
+    if e >= 1.0 or a >= 1.0:
+        kept = 1.0
+    else:
+        r = -math.log(1.0 - e) / EXPOSURE_S
+        run = a / ((1.0 - a) * (-math.log(1.0 - a) / AILMENT_RUN_S))
+        kept = 1.0 - (1.0 - e) * ((1.0 - a) + a / (1.0 + r * run))
+    return kept, (f"kept while the boss has an Elemental Ailment ({a:.0%} of the fight" + (f": {named}" if named else "")
+                  + f"): {e:.0%} -> {kept:.0%} (MEDIUM; {PREVIEW})")
+
+
+# "15% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of 45%" (1 node, Necrosectomy, TREAD4
+# CLAIMS 484; no PoB parse, no reader before: 0, an UNDERCOUNT). The Necrotic Poisons on the boss (1.0.0 line 548: Poison
+# outside the Poison limit; RESEARCH101 R101-2, research/necrotic-poison-1-0-r101.md):
+# - a build whose every Poison is Necrotic (models.all_poison_necrotic: Splinter of Lorrata's 1.0 line, a spear, so it
+#   pairs with Impale): the main skill's Poisons on the boss, PoB's own count (PoisonStackPotential x PoisonStacksMax =
+#   its ailmentStacks: hit chance x Poison chance x uses x the Poison duration, CalcOffence 5277; a count no limit cuts,
+#   as models.necrotic_poison_model lifts the limit), as Assumptions.poison_base reads the Poisons held;
+# - the other sources (one gas-cloud Poison at a time, Plague Bearer's nova, Quatl's Molt's Serpent Bearer) aren't read
+#   here: 0, said (an UNDERCOUNT for an Impale build that also throws gas clouds; R101-2's list, UNVERIFIED as complete
+#   until the 1.0 export).
+# The bonus is fixed when each Impale is inflicted, read at the average count: N% x count, capped (MEDIUM; the cap taken at
+# the mean leans a little OVER near it where the count swings), as ImpaleEffect INC.
+IMPALE_PER_NECROTIC = re.compile(r"^(\d+(?:\.\d+)?)% increased Impale Magnitude per Necrotic Poison on target, up to a "
+                                 r"maximum of (\d+(?:\.\d+)?)%$", re.I)
+
+
+def necrotic_count(build: Any, texts: Iterable[str]) -> tuple[float, str]:
+    """(Necrotic Poisons on the boss, how): see IMPALE_PER_NECROTIC's note."""
+    from builder.search import models
+
+    if not models.all_poison_necrotic(list(texts)):
+        return 0.0, ("no Necrotic Poison read (only an every-Poison-Necrotic build's are: gas clouds, Plague Bearer and "
+                     "Quatl's Molt aren't read here), 0")
+    try:
+        got = build.call("stats", fields=["PoisonStackPotential", "PoisonStacksMax"])
+    except Exception:
+        got = {}
+    count = _num(got.get("PoisonStackPotential")) * _num(got.get("PoisonStacksMax"))
+    return count, f"{count:.2f} of your Poisons on the boss, all Necrotic (PoB's stack count of the main skill)"
+
+
+def impale_necrotic_mods(lines: Iterable[str], build: Any) -> tuple[list[dict], str]:
+    """(mods, how) for IMPALE_PER_NECROTIC lines at the build's Necrotic Poisons on the boss; ([], "") without the line."""
+    from builder.search.models import raw_mod
+
+    lines = [(t or "").strip() for t in lines]
+    found = [m for t in lines if (m := IMPALE_PER_NECROTIC.match(t))]
+    if not found:
+        return [], ""
+    count, how = necrotic_count(build, lines)
+    total = sum(min(_num(m.group(2)), _num(m.group(1)) * count) for m in found)
+    text = (f"{total:.1f}% increased Impale Magnitude per Necrotic Poison ({how}; "
+            + ", ".join(f"{m.group(1)}% each up to {m.group(2)}%" for m in found) + f"; MEDIUM; {PREVIEW})")
+    return ([raw_mod("ImpaleEffect", "INC", total)] if total > 0 else []), text
+
+
+# "25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently" (1 node, Strike True, TREAD3
+# CLAIMS 350; no PoB parse, no reader before: 0, an UNDERCOUNT). From the build's own Bleed consumers, as conditions'
+# consume resolver finds them (published as build.consume_stats, a round behind; MECH75 / MECH135):
+# - the main skill when it consumes Bleeding (stats "_consumes" holds "Bleed": Blood Hunt by its type under 1.0; 1.0.0
+#   line 1261 took the Haemocrystals stat off): each of its hits at its share of the fight (models.hits_per_second);
+# - the skills beside it ("_side_consumes"["Bleed"]: (consumptions a second, how, confidence)), at their own rates;
+# each consumption taken to find a Bleed (the resolver's own reading: an upper bound, MEDIUM). Consumed in the past 4 s
+# (KeywordPopups Recently) with the chance 1 - exp(-R x 4), R the consumptions a second; the line as AilmentMagnitude INC
+# (Bleed) x that share. No consumer: 0, said.
+BLEED_CONSUMED = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Bleeding you inflict if you have consumed Bleeding "
+                            r"Recently$", re.I)
+
+
+def bleed_consumes(build: Any, stats: dict) -> tuple[float, str]:
+    """(Bleed consumptions a second, how) from build.consume_stats (see BLEED_CONSUMED's note)."""
+    from builder.search import models
+
+    published = getattr(build, "consume_stats", None) or {}
+    rate, parts = 0.0, []
+    if "Bleed" in (published.get("_consumes") or {}):
+        own = models.hits_per_second(models.at_main_share(stats))
+        rate += own
+        parts.append(f"the main skill's hits {own:.2f}/s")
+    side = (published.get("_side_consumes") or {}).get("Bleed")
+    if side and _num(side[0]) > 0:
+        rate += _num(side[0])
+        parts.append(f"{_num(side[0]):.2f}/s beside it ({side[1]})")
+    if rate <= 0:
+        return 0.0, "no Bleed consumer in the build (or the resolver's first round): 0"
+    return rate, " + ".join(parts) + " (each taken to find a Bleed: an upper bound)"
+
+
+def bleed_consumed_model(build: Any, main: Any, stats: dict, lines: list[str] | None = None
+                         ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, 0.0) for BLEED_CONSUMED lines at the share of the fight a Bleed was consumed in the past 4 s."""
+    import math as _math
+
+    from builder.search import models
+
+    lines = [(t or "").strip() for t in (build_lines(build) if lines is None else lines)]
+    value = _sum(BLEED_CONSUMED, lines)
+    if value <= 0:
+        return [], [], 0.0
+    rate, how = bleed_consumes(build, stats)
+    share = 1.0 - _math.exp(-rate * RECENT_S)
+    total = value * share
+    mods = [models.raw_mod("AilmentMagnitude", "INC", total, keywords=["Bleed"])] if total > 0 else []
+    return mods, [{"label": "Bleeding Magnitude after consuming Bleeding*", "value": f"{total:.1f}%",
+                   "confidence": "MEDIUM",
+                   "basis": (f"{value:g}% x a Bleed consumed in the past 4 s {share:.0%} of the fight ({rate:.2f} "
+                             f"consumptions/s: {how}); {PREVIEW}*"),
+                   "play": ("Consume Bleeding every few seconds (Blood Hunt or another consumer) to keep the bonus*"
+                            if share > 0 else "No skill of the build consumes Bleeding: the line gives nothing*")}], 0.0
