@@ -270,3 +270,129 @@
   notes: "1.0 PREVIEW (GGG 73854d1). As tread3-support-colour-immunity-red."
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5330"]
   status: proposed
+
+# ---- 1.0 mechanics wired to models the tool already has ------------------------------------------------------------
+
+- id: tread3-shade-duration
+  title: '"N% increased Shade duration" (the Ambush model''s Shade lifetime; builder/preview/stealth.py shade_inputs)'
+  kind: pob_gap
+  model: ambush
+  match: '^(\d+(?:\.\d+)?)% increased Shade duration$'
+  replace: ['mult:ShadeDuration {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 7 nodes. stealth.ambush_model counts the Shades alive at an Ambush from their 6 s
+    lifetime (SHADE_SECONDS, poe2db's Shade page, 23 Nov); since TREAD3 it reads this input (shade_inputs: 6 s x (1 +
+    N/100)), so a longer life keeps more Shades (up to the limit) to repeat each Ambush. 0 for a build with no Stealth
+    source (the model's own rule).
+  sources: ["builder/preview/stealth.py (SHADE_SECONDS, shades_alive, shade_inputs)"]
+  status: proposed
+
+- id: tread3-shade-damage
+  title: '"N% increased damage with Shades" (each Shade''s part of the Ambush; builder/preview/stealth.py shade_inputs)'
+  kind: pob_gap
+  model: ambush
+  match: '^(\d+(?:\.\d+)?)% increased damage with Shades$'
+  replace: ['mult:ShadeDamage {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 5 nodes. A Shade repeats an Ambushing Melee Attack at 50% less (SHADE_DAMAGE 0.5,
+    ambush_more); this scales that part: 0.5 x (1 + N/100) a Shade (read as the Shade's own hit; whether it also
+    reaches Shade-made skills elsewhere is UNVERIFIED, RE-CHECK at 1.0).
+  sources: ["builder/preview/stealth.py (SHADE_DAMAGE, ambush_more, shade_inputs)"]
+  status: proposed
+
+- id: TreadShieldSkillMain
+  title: The main skill is a Shield Skill (PoB skill type RequiresShield)
+  kind: condition
+  skill_types: [RequiresShield]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB's RequiresShield gems (0.5 data): Raise Shield, Resonating Shield, Shield Charge,
+    Shield Wall, Soaring Midnight (checked: gems.json skillTypes). 1.0's "Shield Skills" taken as these (RE-CHECK at 1.0:
+    the 1.0 skill-type list).
+  sources: ["data/pob-bb52d6b368/gems.json (skillTypes RequiresShield)"]
+  status: proposed
+
+- id: tread3-shield-skill-damage
+  title: '"N% increased Damage with Shield Skills" (while the main skill is a Shield Skill)'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% increased Damage with Shield Skills$'
+  replace: ['if:TreadShieldSkillMain {1}% increased Damage']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB has no "with shield skills" damage phrase (ModParser knows the type only in "cannot use
+    shield skills", 5804). Counted on the main skill when it is a Shield Skill (condition TreadShieldSkillMain); a
+    side Shield Skill's damage isn't scored, and the line also reaches the build's other skills while it's on (the
+    ledger's `if:` is build-wide: a small OVERCOUNT on non-Shield side skills, LOW).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5804"]
+  status: proposed
+
+- id: TreadFissureMain
+  title: The main skill creates Fissures (PoB skill type CreatesFissure)
+  kind: condition
+  skill_types: [CreatesFissure]
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB's CreatesFissure gems (0.5 data): Earthshatter, Entangle, Forge Hammer, Fury of the
+    Mountain, Glacial Cascade, Molten Crash, Starborn Onslaught, Storm Wave, Sunder, Volcanic Fissure (checked:
+    gems.json skillTypes).
+  sources: ["data/pob-bb52d6b368/gems.json (skillTypes CreatesFissure)", "vendor/PathOfBuilding-PoE2/src/Data/Global.lua (CreatesFissure = 164)"]
+  status: proposed
+
+- id: tread3-fissure-duration
+  title: '"Skills which create Fissures have N% increased Duration" (while the main skill creates Fissures)'
+  kind: pob_gap
+  match: '^Skills which create Fissures have (\d+(?:\.\d+)?)% increased Duration$'
+  replace: ['if:TreadFissureMain {1}% increased Skill Effect Duration']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 3 nodes. PoB's skill Duration for the main skill when it creates Fissures (condition
+    TreadFissureMain; ModParser "skill effect duration" = Duration). A Fissure's duration moves DPS where PoB's skill
+    reads Duration (Molten Fissures' ground, Volcanic Fissure); a build-wide `if:` also reaches other skills' durations
+    while it's on (LOW).
+  status: proposed
+
+- id: tread3-trap-limit
+  title: '"+N to Trap Limit" (PoB''s ActiveTrapLimit)'
+  kind: pob_gap
+  match: '^\+(\d+) to Trap Limit$'
+  replace: ['mod:ActiveTrapLimit BASE {1}']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB's trap limit modifier (CalcSetup 989 base_number_of_traps_allowed; CalcOffence 764
+    output.ActiveTrapLimit). PoB shows it and doesn't cap trap DPS by it (checked: ActiveTrapLimit's only readers,
+    CalcOffence 764 and CalcSections 888), and the tool's trap model (builder/preview/traps.py) reads no limit: a build
+    throwing more traps than its limit holds is not capped either way (model-needed for the trap model's owner).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 989", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 764"]
+  status: proposed
+
+- id: tread3-corpse-keep-them
+  title: '"N% chance to not destroy Corpses when Consuming them" (1.0 wording; models.corpse_keep_factor)'
+  kind: model
+  model: corpse_keep_factor
+  match: '^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming them$'
+  confidence: MEDIUM
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 0.5's "when Consuming Corpses" (model-cov77-corpse-keep-lines) is "when Consuming them"
+    on 1.0's tree. models.CORPSE_KEEP_LINE reads both since TREAD3 (a one-word widening), so the corpse supply model
+    multiplies a corpse user's supply by 1 / (1 - p) as before.
+  sources: ["builder/search/models.py (CORPSE_KEEP_LINE, corpse_keep_factor)", "ledger/entries/coverage-cov77.yaml (model-cov77-corpse-keep-lines)"]
+  status: proposed
+
+- id: tread3-model-read-debuff-lines
+  title: 'Maim / Intimidate lines conditions.py''s debuff model reads by text ("Attacks have N% chance to Maim on Hit", "... against Bleeding Enemies", Maimed after Unpinned / on Full Armour Break, Boosted Skills'' Intimidate)'
+  kind: pob_gap
+  model: debuff_uptime
+  match: '^(?:Attacks have \d+% chance to Maim on Hit|\d+% chance for Attacks to Maim on Hit against Bleeding (?:Enemies|Targets)|(?:Enemies|Targets) are Maimed for \d+ seconds after becoming Unpinned|(?:Enemies|Targets) you Fully Armour Break are Maimed|Boosted Skills have a \d+% chance to Intimidate on hit)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). conditions._debuff_pattern / _debuff_source (MECH29) read each by text (checked: the
+    patterns match all five, scratch/tread_c/work/debuff_check.py): the Maimed / Intimidated box's uptime from the main
+    skill's hits ("on Hit"; "against Bleeding Enemies" only on a Bleeding boss, TARGET_AILMENT), Pins ending
+    ("Unpinned") and Full Armour Breaks. PoB's Maimed enemy takes -15% Evasion (CalcSetup 71), Intimidated takes 10%
+    more damage. CAVEATS: "Attacks have" and "Boosted Skills have" are not checked by the model (a spell main, or
+    non-Boosted hits, still count them: an OVERCOUNT, routed to the debuff model's owner, MECH lane).
+  sources: ["builder/search/conditions.py (_debuff_pattern, _debuff_source)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 70-71"]
+  status: proposed

@@ -66,3 +66,62 @@ def test_tread3_ids_unique_and_tagged():
     mine = [e for e in ledger.entries() if e.id.startswith("tread3-")]
     assert len({e.id for e in mine}) == len(mine)
     assert all("1.0 PREVIEW (GGG 73854d1)" in e.notes for e in mine)
+
+
+CASES_2 = [
+    ("15% increased Shade duration", "tread3-shade-duration", ["mult:ShadeDuration 15"]),
+    ("12% increased damage with Shades", "tread3-shade-damage", ["mult:ShadeDamage 12"]),
+    ("50% increased Damage with Shield Skills", "tread3-shield-skill-damage", ["if:TreadShieldSkillMain 50% increased Damage"]),
+    ("Skills which create Fissures have 10% increased Duration", "tread3-fissure-duration",
+     ["if:TreadFissureMain 10% increased Skill Effect Duration"]),
+    ("+1 to Trap Limit", "tread3-trap-limit", ["mod:ActiveTrapLimit BASE 1"]),
+    ("Attacks have 25% chance to Maim on Hit", "tread3-model-read-debuff-lines", []),
+    ("Enemies are Maimed for 4 seconds after becoming Unpinned", "tread3-model-read-debuff-lines", []),
+]
+
+
+@pytest.mark.parametrize("line,entry_id,expected", CASES_2)
+def test_tread3_translation_models(line, entry_id, expected):
+    entry, lines = ledger.translate(line)
+    assert entry.id == entry_id
+    assert lines == expected
+
+
+def test_tread3_shade_inputs_feed_the_ambush_model():
+    """The Shade lines reach the Ambush model: longer-lived Shades and a bigger Shade part (stealth.shade_inputs)."""
+    from builder.preview import stealth
+    from builder.search import models
+
+    lines = [{"text": "15% increased Shade duration", "source": "passive:1"},
+             {"text": "20% increased Shade duration", "source": "passive:2"},
+             {"text": "12% increased damage with Shades", "source": "passive:3"}]
+    inputs = models.read_inputs(lines)
+    assert inputs.total("ShadeDuration") == 35 and inputs.total("ShadeDamage") == 12
+
+    class Build:
+        def call(self, name, **_):
+            assert name == "sourceLines"
+            return {"lines": lines}
+
+    seconds, part, how = stealth.shade_inputs(Build())
+    assert seconds == pytest.approx(6.0 * 1.35) and part == pytest.approx(0.5 * 1.12)
+    assert "Shade duration" in how and "damage with Shades" in how
+    # a Shade made every 3 s: 2 alive at 6 s, 3 at 8.1 s
+    assert stealth.shades_alive(3.0) == 2 and stealth.shades_alive(3.0, seconds=seconds) == 3
+    more_plain = stealth.ambush_more(1.0, 1.0, 0, 2)[1]
+    more_tree = stealth.ambush_more(1.0, 1.0, 0, 2, shade_damage=part)[1]
+    assert more_plain == pytest.approx(2.0) and more_tree == pytest.approx(1 + 2 * 0.56)
+
+
+def test_tread3_corpse_keep_reads_the_1_0_wording():
+    from builder.search import models
+
+    assert models.CORPSE_KEEP_LINE.match("15% chance to not destroy Corpses when Consuming them").group(1) == "15"
+    assert models.CORPSE_KEEP_LINE.match("5% chance to not destroy Corpses when Consuming Corpses")
+    assert ledger.model_entry("15% chance to not destroy Corpses when Consuming them").id == "tread3-corpse-keep-them"
+
+
+def test_tread3_conditions_name_pob_skill_types():
+    conditions = {c["id"]: c for c in ledger.conditions()}
+    assert conditions["TreadShieldSkillMain"]["skill_types"] == ["RequiresShield"]
+    assert conditions["TreadFissureMain"]["skill_types"] == ["CreatesFissure"]
