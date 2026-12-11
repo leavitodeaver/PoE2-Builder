@@ -8852,6 +8852,25 @@ class Assumptions:
                         if c.get("atziri")} if reflecting and not self_reflect else set())
         # (MECHC102: Soul Mantle's totem deaths read HERE, before the first Charges.of below; added later in models(),
         # the charm readers between saw only the reflected part, and this line reset it every pass)
+        if rules10.on() and main is not None:  # (RECHECK5B: 1.0's Rakiata's Flow inverts on Empowered uses only)
+            rk_row = next((s for s in build.call("activeSkills", supportStats=[
+                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"]
+                if s.get("name") == main.name and not s.get("disabled")), {})
+            rk_old = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.INVERT_STAT))
+            rk_new = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.RAKIATA_10_STAT))
+            if rk_old > 0 or rk_new > 0:
+                rk_uses, rk_how = self.empowered_uses(stats, None)
+                rk_speed = models.number(stats.get("Speed"))
+                rk_share = min(1.0, rk_uses / rk_speed) if rk_speed > 0 else 0.0
+                boost, boost_how = conditions_mod.boosted_share(
+                    build.call("stats", fields=list(conditions_mod.BOOSTED_FIELDS)),
+                    getattr(build, "kalguur_boosted", None), main.name)
+                if boost > rk_share:
+                    rk_share, rk_how = boost, f"{boost_how} (Boosted skills count as Empowered in 1.0)"
+                rk_mods, rk_notes = conditions_mod.rakiata_empowered_mods(rk_old, rk_new, rk_share, rk_how, main.name)
+                hand_mods, hand_notes = hand_mods + rk_mods, hand_notes + rk_notes
+                build.inverted_main = conditions_mod.inverted_chance(  # (the curse notes' R90-5 row below reads it)
+                    (rk_new or rk_old) * rk_share, [e["text"] for e in source_lines])
         soul_deaths = (totem_deaths(build, found, main, stats, texts)[0]
                        if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts) else 0.0)
         build.self_curses = flasks_mod.self_curse_events(

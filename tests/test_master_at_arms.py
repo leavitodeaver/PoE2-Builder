@@ -204,16 +204,16 @@ def test_the_thrown_skills_hits_from_the_cards():
     """RESEARCH104 R104-1..3: the rates from the cards; the damage a LOW best judgment (55%, rows 0 / 47 / 66%)."""
     rate, _ = maa.thrown_hits("Forge of the Molten One", [], {"attack", "strike"}, 3.0)
     assert rate == pytest.approx(1 / 0.6)  # (a Flare a Redblade-Forged, one every 0.6 s)
-    assert maa.thrown_hits("Forge of the Molten One", [], {"attack", "slam"}, 3.0)[0] == pytest.approx(0.6)  # (6 / 10 s)
-    assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(0.5)  # (10 / 2 / 10 s)
-    assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(0.9)
-    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(1.0)  # (10 / 10 s)
+    assert maa.thrown_hits("Forge of the Molten One", [], {"attack", "slam"}, 3.0)[0] == pytest.approx(1.0)  # (6 / the 6 s cooldown: spent in 2 s; RECHECK5B, was 6 / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(5 / 6)  # (10 / 2 / the 6 s cooldown; was / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(1.5)
+    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(10 / 6)  # (10 / the 6 s cooldown; was 10 / 10 s)
     # (R10 NEWD4) a Strike on the Conduit makes a Living Conduit (10 Hits a Conduit), 3 Bolts each; no Arc without
     # Lightning Strikes
     parts, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0)
-    assert dict(parts) == {"Brinerot Arc": 0.0, "Living Bolt": pytest.approx(3.0)}
+    assert dict(parts) == {"Brinerot Arc": 0.0, "Living Bolt": pytest.approx(5.0)}  # (3 x 10 / 6 s)
     assert dict(maa.thrown_parts("Conduit of the Stormy Seas", ["Deadly Current"], {"strike"}, 3.0)[0])[
-        "Living Bolt"] == pytest.approx(6.0)  # (two Conduits)
+        "Living Bolt"] == pytest.approx(9.0)  # (two Conduits: 20 Hits in 6.7 s, the supply binds)
 
 
 def test_the_thrown_sub_hits_as_printed_on_ggg_s_tree():
@@ -345,6 +345,7 @@ def test_living_bolts_keep_the_cards_limit_and_attack_speed():
     assert dict(parts)["Living Bolt"] == pytest.approx(8 * 0.375)  # (RECHECK2: the 1.0 Limit 8 x 0.375)
     # (RECHECK2: at the 1.0 Limit 8, 8 x 0.375 = 3.0 no longer binds below the Conduits' own 3 Bolts a Strike)
     assert "25% of the weapon's base 1.50" in how and "at most 8 alive" in how
+    assert "no attack-speed bound: 5.00/s" in how  # (RECHECK5B: the Conduits spent and re-thrown on the 6 s cooldown)
     slow, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 0.2, 1.5)
     assert dict(slow)["Living Bolt"] == pytest.approx(0.6)  # (few Strikes: the Conduits' own 3 Bolts bind)
     assert maa.weapon_base_rate(SimpleNamespace(equipped={})) is None
@@ -369,3 +370,18 @@ def test_karuis_life_cost_line_reaches_the_shared_reader():
                             maa_alloc={**maa.default_allocation(), "tradition": "Karui"})
     out = maa.after_call(build, "sourceLines", {"lines": []})
     assert {"source": "passive:Karui Artefacts", "text": line} in out["lines"]
+
+
+def test_thrown_objects_last_their_own_duration_and_are_rethrown_on_the_cooldown():
+    """RECHECK5B (item 2): the Conduit lasts 30 s, the Sphere / Tempest 10 s; all three a 6 s cooldown (1.0 files
+    27312575: Cooldown 6000). A spent object is thrown again on the cooldown; an unspent one lasts its duration."""
+    assert maa.LESSON_SECONDS["Conduit of the Stormy Seas"] == 30.0 and maa.LESSON_COOLDOWN == 6.0
+    assert maa.spent_cap(10, 3.0, 30.0) == pytest.approx(10 / 6)  # (spent in 3.3 s: the cooldown binds)
+    assert maa.spent_cap(10, 0.5, 30.0) == pytest.approx(0.5)  # (spent in 20 s: the supply)
+    assert maa.spent_cap(10, 0.2, 30.0) == pytest.approx(0.2)  # (expires unspent: the supply)
+    assert maa.spent_cap(6, 0.2, 10.0) == pytest.approx(0.2) and maa.spent_cap(6, 0.0, 10.0) == 0.0
+    for supply in (0.05, 0.2, 0.5, 1.0, 1.5, 3.0, 9.0):  # (never below the old one-a-10-s cap)
+        assert maa.spent_cap(10, supply, 30.0) >= min(supply, 10 / 10.0) - 1e-12
+    assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 3.0) == pytest.approx(1 / 6)
+    assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 0.1) == pytest.approx(1 / 30)
+    assert maa.lesson_throws("Forge of the Molten One", [], {"slam"}, 0.3) == pytest.approx(1 / 10)  # (6 / 0.3 = 20 s > its 10 s: one a duration)

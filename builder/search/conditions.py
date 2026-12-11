@@ -13769,6 +13769,48 @@ def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]
     return inverted_chance(number((skill.get("supportStats") or {}).get(INVERT_STAT)), texts)
 
 
+# (RECHECK5B, the manager's START HERE item 1, 11 Dec; RECHECK5's finding 1: an OVERCOUNT under 1.0) Rakiata's Flow in 1.0
+# (files 27312575: GrantedEffectStatSets SupportRakiatasFlowPlayer, constant stat
+# empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance 100; gem_stat_descriptions "Hits
+# with Supported Skills treat Enemy Monster Elemental Resistance values as inverted if Empowered") inverts only on an
+# Empowered use; 0.5's stat (INVERT_STAT, every hit) is gone from it. PoB's 0.5 data still gives the support INVERT_STAT
+# (sup_dex.lua SupportRakiatasFlowPlayer), mapped to HitsInvertEleResChance (SkillStatMap 967-970, div 100: every hit
+# inverted), and PoB maps no reader to the new stat, so a 1.0 PoB data regen would invert nothing. Under the 1.0 rules
+# the support's chance applies at the main skill's Empowered share (the build's own Empowering skills,
+# Assumptions.empowered_uses, and its Boosted share: KeywordPopups 1.0 counts Ancestral / Holyflame / Lunaris / Vampiric
+# / Runically Boosted skills as Empowered, RECHECK5's finding 7); the two taken as the larger (the lower reading where
+# both act). PoB's chance is corrected by the difference, on the main skill only: the old stat's every-hit chance comes
+# off, the Empowered share of the support's chance goes on (whichever stat the loaded gem data carries). PoB averages a
+# hit's resistance linearly in the chance (CalcOffence 4362 / 4383), so the share as a chance gives the fight's mean.
+# (checked: both stat ids and "as_inverted" over the 1.0 Stats table; GrantedEffectStatSets constant / implicit stats,
+# GrantedEffectStatSetsPerLevel, Mods and PassiveSkills: the support stat set SupportRakiatasFlowPlayer is the only skill
+# carrier of either id, the rest are the item mod UniqueMutatedVaalTreatResistsAsInvertedChance, the passive oracle12
+# and The Pandemonius' Frozen-only mod; vendor PoB Data/Skills holds INVERT_STAT only in sup_dex.lua's Rakiata's Flow)
+# 0.5 unchanged.
+RAKIATA_10_STAT = "empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"
+
+
+def rakiata_empowered_mods(old: float, new: float, share: float, how: str, main: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) under the 1.0 rules: the main skill's support inversion chance (`old`: INVERT_STAT as PoB's data
+    gives it, `new`: RAKIATA_10_STAT, percent) at the Empowered `share` of its uses (note above)."""
+    if not rules10.on() or (old <= 0 and new <= 0):
+        return [], []
+    full = new if new > 0 else old
+    share = min(max(share, 0.0), 1.0)
+    got = full * share
+    delta = (got - old) / 100
+    mods = [models.raw_mod("HitsInvertEleResChance", "CHANCE", delta, skill=main)] if abs(delta) > 1e-9 else []
+    return mods, [{
+        "label": "Rakiata's Flow: resistances inverted on Empowered uses only (1.0)*",
+        "value": f"{got:.0f}% of {main}'s hits", "confidence": "MEDIUM (the Empowered share)",
+        "basis": (f"1.0's Rakiata's Flow treats the boss's Elemental Resistances as inverted only if the skill is "
+                  f"Empowered (0.5: every hit; PoB's data still inverts every hit). {share:.0%} of {main}'s uses are "
+                  f"Empowered: {how}"),
+        "play": (f"Empower {main} (an Empowering skill such as Unleash or Mana Tempest for Spells, Warcries for Attacks) "
+                 f"so its hits invert the boss's resistances. Without Empowered uses: 0% of hits; with the build's: "
+                 f"{got:.0f}%")}]
+
+
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
 # x2 Shock, and the second Chill). Strike Twice (passive; can_apply_additional_shock: "Targets can be affected by two of
 # your Shocks at the same time") and Heavy Snows / the hand-wrap unique (can_apply_additional_chill, "... two of your
