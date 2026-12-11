@@ -2193,11 +2193,26 @@ def rift_income(income: Income, stats: dict, uses: float, how: str) -> None:
     es = es_in - refill_rate(stats, "EnergyShield")[0] - (objective.es_recharge(stats, hits)[0] if es_in > 0 else 0.0)
     mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
     mana = max(_num(stats.get("ManaPerSecondCost")), 0.0) + mom * sum(taken.values()) - refill_rate(stats, "Mana")[0]
+    # (GGG4, bt10 probes POE2T20474 / 20475; the manager 10:12) a reset puts a pool back to its value 4 s ago, so ONE use
+    # gives back at most the whole pool (it can't be lower than empty now, nor higher than full then): at most
+    # uses x the pool's maximum a second. Without this bound a drain far beyond the pool (bt10: Mind over Matter 100%,
+    # the boss's hits ~3,111 Mana/s against 1,405 Mana) came back at 78%: 2,494 Mana/s and 2,501 ES/s on a 5.12 s
+    # cooldown (the true ceiling: 274 and 342), which lifted Comet's Mana cap (x0.365 -> none, DPS 851 -> 2,330).
+    tops = {"Life": stats.get("Life"),
+            "Mana": stats.get("ManaUnreserved") if stats.get("ManaUnreserved") is not None else stats.get("Mana"),
+            "EnergyShield": stats.get("EnergyShield")}
     for pool, drain in (("Life", life), ("Mana", mana), ("EnergyShield", es)):
         if drain > 0:
-            income.add(f"{pool}RiftRecovery", share * drain,
+            if tops[pool] is None:  # (the pool's size not read: no ceiling, as before)
+                tops[pool] = math.inf
+            tops[pool] = _num(tops[pool]) if tops[pool] != math.inf else math.inf
+            ceiling = max(uses, 0.0) * tops[pool]
+            back_rate = min(share * drain, ceiling)
+            capped = (f"; capped at one full {pool} pool ({tops[pool]:,.0f}) a use: {ceiling:,.1f}/s"
+                      if back_rate < share * drain else "")
+            income.add(f"{pool}RiftRecovery", back_rate,
                        f"Temporal Rift ({how}): {share:.0%} of {pool}'s net loss of {drain:,.1f}/s back (reset to {RIFT_SECONDS:g} "
-                       f"s ago)")
+                       f"s ago){capped}")
 
 
 # Heavy Stun on you (MECHC30; MECHC29's "Item 4"; RESEARCH #59, parry-player-heavy-stun.md). The rules (KeywordPopups

@@ -16699,7 +16699,8 @@ class Assumptions:
 
             added = getattr(build, "added_stats", None)
             seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
-                "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation"})),
+                "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation",
+                "Mana", "ManaUnreserved"})),
                     **(added() if callable(added) else {}), **income.rates}
             recovery.rift_income(income, seen, rift[0], rift[1])
         if any(recovery.BLACK_DOUBT.match(t.strip()) for t in texts):  # (POBAFIX3, rank 940: recovery.BLACK_DOUBT's note)
