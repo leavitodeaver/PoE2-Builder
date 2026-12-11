@@ -37,7 +37,8 @@ def test_charge_blockers_are_every_gem_whose_effect_carries_the_stat():
                 gems[name] = "group"
         return gems
 
-    assert carriers(conditions.CHARGE_BLOCK_STAT) == conditions.CHARGE_BLOCKERS
+    assert carriers(conditions.CHARGE_BLOCK_STAT) == {  # (GAP2) PoB 0.5's carriers; the 1.0 names are their renames
+        k: v for k, v in conditions.CHARGE_BLOCKERS.items() if k not in conditions.CHARGE_BLOCKERS_10}
     assert carriers("cannot_consume_infusions") == conditions.INFUSION_BLOCKERS
 
 

@@ -41,7 +41,7 @@
 - id: no-effect-covp2-chill-during-dodge-roll
   title: '"Unaffected by Chill during Dodge Roll" (Slippery Ice): the tool already reads every roll unchilled'
   kind: pob_gap
-  match: '^Unaffected by Chill during Dodge Roll$'
+  match: '^(?:You are )?Unaffected by Chill (?:during Dodge Roll|while Dodge Rolling)$'  # (GAP2) 1.0 wording
   replace: []
   confidence: theory
   notes: >-

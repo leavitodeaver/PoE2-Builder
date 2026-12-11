@@ -543,8 +543,10 @@ def mods_10(mods: list[dict]) -> list[dict]:
 # categories, Alloy classes, Desecrated armour types, Emergent Vigour, skeleton off-hands, trade categories) stay right
 # whatever PoB's 1.0 data calls the classes: GameData.bases gives every shield class the type "Shield" and keeps the
 # class in "shieldClass" (shield_base_10). Singular and plural spellings both (the game's ItemClasses use the plural
-# "Tower Shields"; PoB's bases a singular type). Targes "grant Parry instead of Raise Shield" (line 1432): the base's own
-# implicit text carries it (data), nothing to change here.
+# "Tower Shields"; PoB's bases a singular type). Targes "grant Parry instead of Raise Shield" (line 1432): PoB's pinned 0.5
+# data still gives every Targe "Grants Skill: Raise Shield" (vendor Data/Bases/shield.lua: 41 Targe bases), so under the
+# 1.0 rules implicit_10 swaps it for Bucklers' own "Grants Skill: Parry" (GAP2 G2-04; was: "the base's own implicit text
+# carries it", true only once PoB's 1.0 data does: then the swap finds nothing to replace).
 SHIELD_CLASSES = frozenset({"Shield", "Shields", "Tower Shield", "Tower Shields", "Crest Shield", "Crest Shields", "Targe",
                             "Targes", "Buckler", "Bucklers"})
 
@@ -787,11 +789,29 @@ BASE_IMPLICITS_10 = {
 }
 
 
+# (GAP2 G2-04; 1.0.0 line 1432 "Targes now grant Parry instead of Raise Shield") the Targes: every base named "... Targe"
+# (PoB's 41, their Runeforged / Runemastered forms included), a base whose class is Targe(s) (shieldClass, from 1.0 data),
+# and the Venerable Defender family (Armour/Evasion, RESEARCH101 shield-class-split-1-0-r101.md: Targe by defence type,
+# MEDIUM, RE-CHECK at the 1.0 ItemClasses).
+TARGE_PARRY_10 = ("Grants Skill: Raise Shield", "Grants Skill: Parry")
+TARGE_NAMES_10 = frozenset({"Venerable Defender"})
+
+
+def is_targe_10(base: dict) -> bool:
+    name = str(base.get("name") or "")
+    for prefix in ("Runeforged ", "Runemastered "):
+        name = name[len(prefix):] if name.startswith(prefix) else name
+    return (base.get("shieldClass") in ("Targe", "Targes") or base.get("type") in ("Targe", "Targes")
+            or (is_shield(base.get("type")) and (name.endswith(" Targe") or name in TARGE_NAMES_10)))
+
+
 def implicit_10(base: dict) -> dict:
-    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10); 0.5 and others: as it is."""
+    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10; a Targe's Parry); 0.5 and others: as it is."""
     if not rules10.on():
         return base
     swaps = BASE_IMPLICITS_10.get(("*", base.get("type")), []) + BASE_IMPLICITS_10.get((base.get("name"), base.get("type")), [])
+    if is_targe_10(base):
+        swaps = swaps + [TARGE_PARRY_10]
     if not swaps:
         return base
     text = base.get("implicit") or ""
@@ -927,6 +947,8 @@ def unique_10(unique: dict) -> dict:
     for (key, kind), pairs in BASE_IMPLICITS_10.items():
         if kind == unique.get("type") and key in ("*", base):
             implicit += [(old, new) for old, new in pairs if old is not None]
+    if is_targe_10({"name": base, "type": unique.get("type")}):  # (GAP2 G2-04) a unique Targe grants Parry too
+        implicit.append(TARGE_PARRY_10)
     if not table and not added and not moves and not implicit:
         return unique
     raw_lines = unique["raw"].split("\n")

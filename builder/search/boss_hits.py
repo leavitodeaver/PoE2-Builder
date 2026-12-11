@@ -1867,7 +1867,7 @@ GROUND_CHILL_ROW = 20.0  # (R89-6 row: poe2wiki's default)
 GROUND_CHILL_GAPS = (  # (MECHC91: GROUND_CHILL's GAPS, named in the row when the build has the line)
     (re.compile(r"^Immune to Freeze and Chill while affected by an Archon Buff$", re.I),
      "your 'Immune to Freeze and Chill while affected by an Archon Buff' while the Archon holds (PoB reads nothing)"),
-    (re.compile(r"^Unaffected by Chill during Dodge Roll$", re.I),
+    (re.compile(r"^(?:You are )?Unaffected by Chill (?:during Dodge Roll|while Dodge Rolling)$", re.I),  # (GAP2) 1.0 wording
      "your 'Unaffected by Chill during Dodge Roll' during your rolls (PoB reads nothing)"),
     (re.compile(r"^(?:Immunity to Freeze and Chill during Effect|Grants Immunity to Chill for \(?\d)", re.I),
      "your flask's Chill immunity (PoB reads nothing; the suffix has spawn weight 0)"),

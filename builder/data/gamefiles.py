@@ -58,6 +58,10 @@ TABLES = [
     # All ten are in the dat-schema build 26650308 used (checked: its schema.min.json).
     "MonsterVarieties", "MonsterTypes", "MonsterCategories", "BuffTemplates", "BuffDefinitions", "GeometryAttack",
     "GroundEffectTypes", "Incursion2MutatedUniqueModsClient", "Incursion2Crafting", "PassiveKeystoneList",
+    # (GAP2, 10 Dec) monster damage / armour / evasion / leech resistance by level: boss_hits.BASE_DAMAGE, LEVEL_MORE,
+    # bosses.MONSTER_ARMOUR_82 / _EVASION_82, recovery.MONSTER_LEECH_RESISTANCE copy it (tools/readiness10_numbers.py
+    # re-reads them); in the schema 26744644's snapshot used (checked: its schema.min.json)
+    "DefaultMonsterStats",
 ]
 FILES = ["Metadata/PassiveSkillGraph.psg"]
 FILE_DIRS = ["data/statdescriptions"]  # every stat description file, found by listing the index
