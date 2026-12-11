@@ -345,16 +345,22 @@ def _infiltrator_build(have: list[str], groups: list[dict], rates: dict[int, lis
 
 def test_the_infiltrators_nodes_carry_ggg_official_text():
     # RESEARCH103 R103-2: the notables word for word from GGG's post 683 screenshots (MEDIUM-HIGH, RE-CHECK at 11 Dec);
-    # the two small nodes stay the fan wiki's (LOW); Leave No Trace is the node the fan list missed
-    from builder.preview import infiltrator
+    # (NEWD4) the fan wiki's two small nodes are gone: GGG's tree export 73854d1's smalls are shadow.PATH_SMALLS;
+    # Leave No Trace is the node the fan list missed
+    from builder.preview import infiltrator, shadow
 
     data = json.loads((ROOT / "builder" / "preview" / "infiltrator.json").read_text(encoding="utf-8"))
     assert "OFFICIAL" in data["about"] and "post 683" in data["source"] and "R103-2" in data["source"]
     nodes = {n["name"]: n for n in infiltrator.nodes()}
-    assert len(nodes) == 10 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
-    small = {infiltrator.DISSIMULATION, infiltrator.DECEPTIVE_COIN}
-    assert all(n["confidence"].startswith("LOW (fan wiki") for k, n in nodes.items() if k in small)
-    assert all(n["confidence"].startswith("MEDIUM-HIGH") for k, n in nodes.items() if k not in small)
+    assert len(nodes) == 8 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
+    assert not {"Dissimulation", "Deceptive Coin"} & set(nodes) and not hasattr(infiltrator, "shade_limit_bonus")
+    assert all(n["confidence"].startswith("MEDIUM-HIGH") for n in nodes.values())
+    assert "Non-Instant Skills with Cooldowns have +1 Cooldown Use" in nodes["Expert Planning"]["lines"]
+    # every Shadow notable (both ascendancies) has its route's small; The Grand Heist by its held Target
+    assert set(shadow.LAYOUT[shadow.INFILTRATOR]) <= set(shadow.PATH_SMALLS)
+    assert set(shadow.LAYOUT[shadow.ASSASSIN]) <= set(shadow.PATH_SMALLS)
+    heist = shadow.path_smalls(["Maligaro's Workshop", "The Grand Heist"])
+    assert heist[1] == ("The Grand Heist", 37563, "15% increased Impale Magnitude", "15% increased Impale Effect")
     assert nodes["Leave No Trace"]["lines"] == ["Non-Persistent Area Fire Skills are Detonators",
                                                 "Skills detonated by Detonators deal 20% more Damage"]
     assert any("Pulses every 2.5 seconds" in x and "Detonated Hazards deal 30% less Damage" in x for x in nodes["The Grand Heist"]["lines"])
@@ -378,10 +384,9 @@ def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_no
     from builder.preview import contingency, infiltrator, stealth
     from builder.search import conditions, models
 
-    both = _infiltrator_build(["Dissimulation", "Deceptive Coin"], [], {})
-    assert infiltrator.shade_limit_bonus(both) == 2 and infiltrator.allocated(both) == {"Dissimulation", "Deceptive Coin"}
-    assert stealth.shades_alive(0.5, limit=stealth.SHADE_LIMIT + 2) == 5 and stealth.shades_alive(0.5) == 3
-    assert infiltrator.shade_limit_bonus(_infiltrator_build([], [], {})) == 0
+    # (NEWD4) no Shade Limit bonus any more (the fan wiki's Dissimulation / Deceptive Coin aren't in GGG's export)
+    both = _infiltrator_build(["Stolen Sight", "Perfect Crime"], [], {})
+    assert infiltrator.allocated(both) == {"Stolen Sight", "Perfect Crime"} and stealth.shades_alive(0.5) == 3
     assert infiltrator.allocated(SimpleNamespace(call=lambda *a, **k: 1 / 0)) == frozenset()  # (a stand-in: none)
     # Expert Planning: Contingency Plan's refresh gives Fire Trap's 2 stored uses + 1
     groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
@@ -822,7 +827,9 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     kill, every, how = infiltrator.perfect_crime_soak(pc, stats)
     assert (kill, every) == (1, 2.0) and "2,000 off" in how
     monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
-    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433)
+    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433 x 1.2)
+    # (NEWD4) the Shade Life small on Perfect Crime's route (GGG's tree export 73854d1 node 60377): 1433 x 1.2
+    assert "1,720 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
     assert infiltrator.perfect_crime_soak(_infiltrator_build([], [], {}), stats) is None
     # in the Ambush: Bloodstalker's Shades under Perfect Crime's soak are fewer than the 6 s reading, rows both ways
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}

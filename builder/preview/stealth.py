@@ -307,9 +307,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
     darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain + fortune)
     melee = "Melee" in types
-    from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
-
-    limit = SHADE_LIMIT + shade_limit_bonus(build)
+    # (R10 NEWD4) no Shade Limit bonus: the fan wiki's Dissimulation / Deceptive Coin aren't in GGG's tree export 73854d1
+    limit = SHADE_LIMIT
     shade_seconds, shade_part, shade_how = shade_inputs(build)  # (TREAD3: the tree's Shade lines)
     from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
 

@@ -56,7 +56,7 @@ def test_every_choice_is_legal_within_the_eight_points():
     assert shadow.legal(a, {"nodes": ["Elusive Shade", "Dark Fortune"]})  # (Dark Fortune from the choice node)
     i = shadow.INFILTRATOR
     assert not shadow.legal(i, {"nodes": ["The Grand Heist"]}) and not shadow.legal(i, {"nodes": ["Perfect Crime"]})
-    assert shadow.legal(i, {"nodes": ["Dissimulation", "Stolen Sight", "Deceptive Coin", "Perfect Crime"]})
+    assert shadow.legal(i, {"nodes": ["Stolen Sight", "Perfect Crime"]})
     heists = {o.get("heist") for o in shadow.options(i, shadow.default_allocation(i))}
     assert set(shadow.HEIST_OPTIONS) <= heists
 
@@ -91,15 +91,20 @@ def test_the_parsed_lines_go_as_assumption_lines():
                                       {"name": "Flame Wall", "cooldown": 4.0, "castTime": 0.0}]}}
     build = SimpleNamespace(call=lambda name, **_: replies.get(name, {}), ctx=SimpleNamespace(gems={}))
     maa.before_call(build, "setClass", {"className": "Shadow", "ascendancy": "Infiltrator"})
-    build.shadow_alloc["Infiltrator"] = {"nodes": ["Expert Planning", "Dissimulation", "Stolen Sight"]}
+    build.shadow_alloc["Infiltrator"] = {"nodes": ["Expert Planning", "Stolen Sight", "Perfect Crime"]}
     mods, notes = shadow.shadow_model(build, SimpleNamespace(name="Test Strike"), {})
     lines = {m.get("line") for m in mods}
     # (AUDIT69 A67-73) "+1 Cooldown Use" only on the Non-Instant cooldown skill, never globally
     uses = [m for m in mods if m.get("line") == "+1 Cooldown Use"]
     assert [m.get("skill") for m in uses] == ["Fire Trap"]
-    assert {"30% increased Cooldown Recovery Rate", "+1 Cooldown Use", "15% increased Light Radius",
+    # (NEWD4) the small nodes on the routes (GGG's tree export 73854d1): Expert Planning's Cooldown Recovery, Stolen
+    # Sight's Blind Effect sent; Perfect Crime's Shade Life not parsed by PoB (infiltrator.SHADE_LIFE_SMALL reads it)
+    assert {"30% increased Cooldown Recovery Rate", "+1 Cooldown Use", "8% increased Cooldown Recovery Rate",
+            "15% increased Blind Effect",
             "Enemies Blinded by you have 30% reduced Critical Hit Chance", "20% more Accuracy Rating",
             "20% more Evasion Rating"} <= lines
+    assert "15% increased Light Radius" not in lines  # (the fan wiki's Dissimulation: not in the export)
+    assert "Shades have 20% increased maximum Life (not scored" in notes[0]["basis"]
     assert "30% increased Critical Hit Chance against Blinded Enemies" not in lines  # (the fan wiki's, not GGG's)
     assert notes[0]["label"].startswith("Infiltrator") and any(n["label"].startswith("Stolen Sight") for n in notes)
 

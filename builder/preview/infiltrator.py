@@ -1,13 +1,12 @@
 """The Infiltrator's nodes (NEWS1; 1.0.0 line 82): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103 R103-2,
-MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); the small nodes Dissimulation / Deceptive Coin stay the fan wiki's
-(LOW: no screenshot shows small nodes' text).
+MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); (R10 NEWD4) the small nodes are GGG's tree export 73854d1's
+(shadow.PATH_SMALLS): the fan wiki's Dissimulation / Deceptive Coin aren't in it and are gone.
 
 Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): (R10 NEWS2, AUDIT69 A67-62) the tool allocates
 it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py). Each model below switches on for a node the
 build has (allocated: the virtual allocation, else facts' passives whose ascendancy is "Infiltrator", a 1.0 PoB tree);
 a choice node's option also by its granted skill or item in the build. Lines PoB parses (pob_text, POE2T15129) go
 to PoB as assumption lines (shadow.shadow_model); these models cover what PoB can't:
-- Dissimulation, Deceptive Coin: +1 Shade Limit each (stealth.py's Shades repeating the Ambush; limit 3 -> 5);
 - Expert Planning: +1 Cooldown Use: one more throw a Contingency Plan refresh (contingency.py);
 - Leave No Trace: non-Persistent Area Fire skills are Detonators, and what Detonators set off deals 20% more
   (leave_no_trace_model);
@@ -32,7 +31,6 @@ from builder.preview import ASTERISK
 
 HERE = Path(__file__).parent
 INFILTRATOR = "Infiltrator"
-DISSIMULATION, DECEPTIVE_COIN = "Dissimulation", "Deceptive Coin"
 EXPERT_PLANNING = "Expert Planning"
 LORDS_LABYRINTH = "The Lord's Labyrinth"
 # Dart Traps (poe2db 1.0, read 8 Dec 2026, provisional: level 18, Attack, 120% Attack Damage, cooldown 0.40 s with 5
@@ -123,7 +121,10 @@ def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
 
 
 SHADE_LIFE = 1433.0  # (the Scapegoat card, level 18: "Shades have 1433 maximum Life"; Perfect Crime's line names no
-# other Shade Life, so every Shade is taken to have it: LOW; no Shade increased-Life line is read (none known))
+# other Shade Life, so every Shade is taken to have it: LOW)
+# (R10 NEWD4) the small 60377 on Perfect Crime's only route (GGG's tree export 73854d1: in from Stolen Sight through it):
+# "Shades have 20% increased maximum Life", so with Perfect Crime every Shade has 1433 x 1.2
+SHADE_LIFE_SMALL = 0.20
 SHADE_SOAK = 0.20  # (Perfect Crime: "20% of Damage from Hits is taken from your nearest Shade's Life before you")
 
 
@@ -148,16 +149,12 @@ def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None
     if hits <= 0 or taken <= 0:
         return None
     soak = SHADE_SOAK * taken
-    kill = max(1, math.ceil(SHADE_LIFE / soak - 1e-9))
+    life = SHADE_LIFE * (1 + SHADE_LIFE_SMALL)  # (NEWD4: the Shade Life small on Perfect Crime's route)
+    kill = max(1, math.ceil(life / soak - 1e-9))
     return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
-                            f"preset's average) is {soak:,.0f} off the nearest Shade's {SHADE_LIFE:,.0f} Life: "
+                            f"preset's average) is {soak:,.0f} off the nearest Shade's {life:,.0f} Life ({SHADE_LIFE:,.0f}"
+                            f" +20%, the small on its route): "
                             f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how})")
-
-
-def shade_limit_bonus(build: Any) -> int:
-    """+1 Shade Limit for each of Dissimulation and Deceptive Coin the build has."""
-    have = allocated(build)
-    return int(DISSIMULATION in have) + int(DECEPTIVE_COIN in have)
 
 
 def extra_cooldown_uses(build: Any) -> int:

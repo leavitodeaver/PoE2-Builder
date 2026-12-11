@@ -22,15 +22,17 @@ Shadow / <ascendancy>), and the ascendancy's nodes are applied by the tool:
 
 The layouts (RESEARCH103 R103-1 / R103-2, GGG's screenshots, MEDIUM-HIGH for the links; point costs LOW-MEDIUM): each
 notable sits behind one small travel node from the start or from its parent notable, so a notable costs 2 points (the
-small's text isn't shown: unscored); 8 points (tree.ASCENDANCY_POINTS).
+small's text: PATH_SMALLS below; GGG's tree export 73854d1 confirms these links and costs, GGG1); 8 points (tree.ASCENDANCY_POINTS).
 - Assassin: Lethal Venom; Reaper's Touch -> Soul Collector; Prospero's Blade; First Blood -> Dark Fortune; Marked for
   Death; the choice node Veil of Night / Elusive Shade (one of the two, MEDIUM) -> Dark Fortune (Dark Fortune after First
   Blood OR the choice node).
 - Infiltrator: Expert Planning; Leave No Trace; Stolen Sight -> Perfect Crime; the Targets Maligaro's Workshop, The
-  Lord's Labyrinth, Cadigan's Forge; The Grand Heist after any Target, one of its three options. The fan wiki's small
-  nodes Dissimulation / Deceptive Coin (+1 Shade Limit each; LOW, R101-10) are placed as the Stolen Sight branch's two
-  smalls (before Stolen Sight, between it and Perfect Crime), 1 point each (best judgment: the Shade branch; their
-  places aren't on any source; RE-CHECK at 1.0), so that branch costs 4 points as the others do.
+  Lord's Labyrinth, Cadigan's Forge; The Grand Heist after any Target, one of its three options.
+- (R10 NEWD4) the small travel nodes are GGG's tree export 73854d1's ('1.0.0 preview', 1.0 PREVIEW: subject to change):
+  PATH_SMALLS below, one small on each notable's route, its line sent to PoB where PoB parses it (real PoB parseLines
+  POE2T15081 / 15082). The fan wiki's Dissimulation / Deceptive Coin (+1 Shade Limit each) are NOT in the export
+  (checked: every Shadow2 node and option name and text in scratch/ggg1/asc/Shadow2.cards.txt; GGG1's
+  ASSUMPTIONS_CHECK B) and are gone: the Shade Limit stays 3 (an OVERCOUNT fixed).
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ ASSASSIN, INFILTRATOR = "Assassin", "Infiltrator"
 ASCENDANCIES = (ASSASSIN, INFILTRATOR)
 POINTS = 8
 CONFIDENCE = ("MEDIUM-HIGH for the notables' text and links (GGG's official screenshots, post 683, RESEARCH103); "
-              "the point costs LOW-MEDIUM; Dissimulation / Deceptive Coin LOW (fan wiki)")
+              "the links, point costs and small nodes GGG's tree export 73854d1 (1.0.0 preview)")
 
 # node: (parents (any one allocated suffices; () = from the start), points)
 LAYOUT: dict[str, dict[str, tuple[tuple[str, ...], int]]] = {
@@ -57,14 +59,59 @@ LAYOUT: dict[str, dict[str, tuple[tuple[str, ...], int]]] = {
     },
     INFILTRATOR: {
         "Expert Planning": ((), 2), "Leave No Trace": ((), 2),
-        "Dissimulation": ((), 1), "Stolen Sight": (("Dissimulation",), 1),
-        "Deceptive Coin": (("Stolen Sight",), 1), "Perfect Crime": (("Deceptive Coin",), 1),
+        "Stolen Sight": ((), 2), "Perfect Crime": (("Stolen Sight",), 2),
         "Maligaro's Workshop": ((), 2), "The Lord's Labyrinth": ((), 2), "Cadigan's Forge": ((), 2),
         "The Grand Heist": (("Maligaro's Workshop", "The Lord's Labyrinth", "Cadigan's Forge"), 2),
     },
 }
 EXCLUSIVE = (frozenset({"Veil of Night", "Elusive Shade"}),)  # (R103-1: one choice node, MEDIUM)
 HEIST_OPTIONS = ("Maligaro's Perfection", "Izaro's Prototype", "Cadigan's Masterwork")
+# (R10 NEWD4) The small travel node on each notable's route (GGG's tree export 73854d1, scratch/ggg1/asc/Shadow1 /
+# Shadow2.cards.txt): notable -> ((the parent it is reached from, None = the start), node id, the game's line, the line
+# sent to PoB or None where PoB doesn't parse it: POE2T15081 / 15082). A notable with several routes takes the small of
+# its first held parent in this order (best judgment: the player's route isn't known; LOW). First Blood and Into the
+# Shadows are taken from the start (their 1-small routes), as LAYOUT does.
+PATH_SMALLS: dict[str, tuple[tuple[str | None, int, str, str | None], ...]] = {
+    "Reaper's Touch": ((None, 49159, "20% increased Critical Damage Bonus against Unique Enemies",
+                        "20% increased Critical Damage Bonus against Unique Enemies"),),
+    "Soul Collector": (("Reaper's Touch", 36460, "Recover 1% of maximum Life on Kill; Recover 1% of maximum Mana on Kill",
+                        None),),  # (recovery on kill: no kill in a boss fight; not sent)
+    "Lethal Venom": ((None, 42596, "12% increased Magnitude of Poison you inflict",
+                      "12% increased Magnitude of Poison you inflict"),),
+    "Marked for Death": ((None, 33215, "12% increased Effect of your Mark Skills", "12% increased Effect of your Mark Skills"),),
+    "Prospero's Blade": ((None, 43404, "20% increased damage with Hits against Unique enemies",
+                          "20% increased damage with Hits against Unique enemies"),),
+    "First Blood": ((None, 10414, "Skills that consume Darkness count as consuming 8% increased amount of Darkness", None),),
+    "Veil of Night": ((None, 25344, "Enemies within 10 metres have 15% reduced Stealth detection range", None),),
+    "Elusive Shade": ((None, 25344, "Enemies within 10 metres have 15% reduced Stealth detection range", None),),
+    "Dark Fortune": (("First Blood", 30998, "20% increased Damage with Ambushing Skills", None),
+                     ("Veil of Night", 40007, "4% increased Movement Speed while in Stealth", None),
+                     ("Elusive Shade", 40007, "4% increased Movement Speed while in Stealth", None)),
+    "Expert Planning": ((None, 36668, "8% increased Cooldown Recovery Rate", "8% increased Cooldown Recovery Rate"),),
+    "Leave No Trace": ((None, 30803, "Detonator skills have 10% increased Area of Effect",
+                        "Detonator skills have 10% increased Area of Effect"),),
+    "Stolen Sight": ((None, 1894, "15% increased Blind Effect", "15% increased Blind Effect"),),
+    "Perfect Crime": (("Stolen Sight", 60377, "Shades have 20% increased maximum Life", None),),  # (infiltrator.SHADE_LIFE_SMALL)
+    "Maligaro's Workshop": ((None, 4991, "15% increased Impale Magnitude", "15% increased Impale Effect"),),
+    "The Lord's Labyrinth": ((None, 56451, "20% increased Hazard Damage", "20% increased Hazard Damage"),),
+    "Cadigan's Forge": ((None, 13317, "5% increased maximum Runic Ward", "5% increased maximum Runic Ward"),),
+    "The Grand Heist": (("The Lord's Labyrinth", 43555, "20% increased Hazard Damage", "20% increased Hazard Damage"),
+                        ("Maligaro's Workshop", 37563, "15% increased Impale Magnitude", "15% increased Impale Effect"),
+                        ("Cadigan's Forge", 49902, "5% increased maximum Runic Ward", "5% increased maximum Runic Ward")),
+}
+
+
+def path_smalls(have: list[str] | tuple[str, ...]) -> list[tuple[str, int, str, str | None]]:
+    """(R10 NEWD4) [(notable, small node id, the game's line, PoB's line or None)] of the smalls the held notables' routes
+    take (PATH_SMALLS: a several-route notable by its first held parent)."""
+    held = set(have)
+    out = []
+    for name in have:
+        routes = PATH_SMALLS.get(name, ())
+        route = next((r for r in routes if r[0] is None or r[0] in held), None)
+        if route is not None:
+            out.append((name, route[1], route[2], route[3]))
+    return out
 # Lines PoB parses (POE2T15129, real PoB bridge.parseLines, 10 Dec): each node's pob_text in assassin.json /
 # infiltrator.json (one source), sent as assumption lines while the node is held. Expert Planning's "+1 Cooldown Use" is
 # PoB's wording of "Non-Instant Skills have +1 Cooldown Use", which PoB doesn't parse; as a global line PoB gives it to
@@ -233,13 +280,19 @@ def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     parsed = parsed_lines()
     mods = [models.line(text, 1.0, tag=ascendancy) for node in have for text in parsed.get(node, ())
             if text != COOLDOWN_USE_LINE]
+    smalls = path_smalls(have)  # (R10 NEWD4: the export's small travel nodes on the held notables' routes)
+    mods += [models.line(pob, 1.0, tag=ascendancy) for _, _, _, pob in smalls if pob]
     if any(COOLDOWN_USE_LINE in parsed.get(node, ()) for node in have):  # (A67-73: Non-Instant cooldown skills only)
         mods += [models.line(COOLDOWN_USE_LINE, 1.0, skill=name, tag=ascendancy)
                  for name in non_instant_cooldown_skills(build)]
     notes = [{"label": f"{ascendancy}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
               "basis": (f"{ascendancy} (1.0 preview, GGG's screenshots): {', '.join(have)}"
                         + (f"; The Grand Heist: {alloc.get('heist')}" if "The Grand Heist" in have else "")
-                        + f"; {points(ascendancy, alloc)} of {POINTS} points. A Shadow is scored as a Monk (the same "
+                        + f"; {points(ascendancy, alloc)} of {POINTS} points. Small nodes on the way (GGG's tree "
+                        f"export 73854d1): " + ("; ".join(f"{line}" + ("" if pob else " (not scored: PoB doesn't parse "
+                                                                          "it; an UNDERCOUNT where it pays)")
+                                                         for _, _, line, pob in smalls) or "none")
+                        + f". A Shadow is scored as a Monk (the same "
                         f"start, 1.0.0 line 832) with these nodes applied by the tool; buttons from its nodes: "
                         f"{', '.join(granted_buttons(build)) or 'none'}. RE-CHECK at the 11 Dec data{ASTERISK}")}]
     if "Stolen Sight" in have:
