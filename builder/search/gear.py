@@ -114,6 +114,8 @@ def affix_limits(base: dict, limits: dict[str, int] = AFFIX_LIMIT) -> dict[str, 
     return limits
 
 
+# (SLOTS1) a line that pays for EMPTY charm slots: Sacred Flow (Shaman), Magnum Opus (anoint); PoB's EmptyCharms
+EMPTY_CHARM_LINE = re.compile(r"empty Charm slot", re.I)
 CAPPED_FLASKS = "capped_flasks"  # (SEARCH44: build attribute {slot: raw}: a damage flask switched off for the button cap)
 
 
@@ -895,6 +897,35 @@ class Gear:
         if rarity == "MAGIC":
             return magic_price(read.slot, affixes), f"the magic price model ({len(affixes)} affixes read)"
         return rare_price(read.slot, affixes), f"the rare price model ({len(affixes)} affixes read)"
+
+    def empty_charm_trials(self) -> list[str]:
+        """(SLOTS1; the manager 11 Dec 15:16: the end must compare 'leave the slot empty' where an empty slot has value)
+        Sacred Flow ("+40 to Spirit for each of your empty Charm slots") and Magnum Opus ("... increased Effect per empty
+        Charm slot") pay for EMPTY charm slots (PoB: EmptyCharms). The gear round never offers 'empty' (it takes a charm
+        only over the slot's current score, so it never fills one at a loss), but a charm a build code seeded stays. With
+        such a line on the build, each unlocked charm (last slot first) is taken off for real and kept off when the score
+        rises with no new hard shortfall; else put back. Returns what it took off."""
+        build = self.build
+        if not any(EMPTY_CHARM_LINE.search(t) for t in build._build_texts()):
+            return []
+        notes = []
+        for slot in reversed(CHARM_SLOTS):
+            current = build.equipped.get(slot)
+            if current is None or slot in build.locked_slots:
+                continue
+            before, hard = build.score, hard_count(build.objective.deficits(build.stats))
+            self.put(slot, None)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+            if build.score > before + EPSILON and hard_count(build.objective.deficits(build.stats)) <= hard:
+                notes.append(f"{slot}: {current.name} off (the empty charm slot is worth more)")
+                continue
+            self.put(slot, current)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+        return notes
 
     def slot_for(self, option: ItemOption) -> str | None:
         for slot, spec in self.slots.items():

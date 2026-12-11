@@ -6582,6 +6582,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.gear.sync_flasks()
         search.weigh_uptimes()
         trace.append(["required charm moved to a counted slot", round(build.score, 4)])
+    if emptied := search.gear.empty_charm_trials():  # (SLOTS1: Sacred Flow / Magnum Opus value an empty charm slot)
+        search.seed_notes.extend(emptied)  # (a charm only a build code put there: what was taken out of it, and why)
+        trace.append(["charms off for empty-slot value", round(build.score, 4)])
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
