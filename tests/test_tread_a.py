@@ -82,3 +82,22 @@ def test_infiltrator_reads_1_0_target_names():
     from builder.preview import infiltrator
 
     assert infiltrator.allocated(_Build()) == frozenset({infiltrator.MALIGAROS_WORKSHOP, infiltrator.LEAVE_NO_TRACE})
+
+
+def test_bullet_lines_go_to_pobs_own_forms():
+    assert _t("•Red: Hits against you have no Critical Damage Bonus")[1] == [
+        "Red: Hits against you have no Critical Damage Bonus"]
+    assert _t("•Blue: Skills have 30% less cost")[1] == ["Blue: Skills have 30% less cost"]
+    assert _t("• 2 Body Armour sockets") == ("tree10a-runic-meridians-socket-list", [])
+
+
+def test_preview_model_lines_are_model_read():
+    for line, entry in (("Regenerate 3 Darkness per second", "tree10a-model-assassin-lines"),
+                        ("Grants Skill: Into The Shadows", "tree10a-model-assassin-lines"),
+                        ("• Impales inflicted are Spectral", "tree10a-model-infiltrator-lines"),
+                        ("Non-Instant Skills with Cooldowns have +1 Cooldown Use", "tree10a-model-infiltrator-lines"),
+                        ("Grants Skill: Pyromantic Pact", "tree10a-model-pyromantic-pact-grant")):
+        assert ledger.model_entry(line).id == entry, line
+    # the unscored ones are NOT claimed as read
+    assert ledger.model_entry("Grants Skill: Cadigan's Masterwork") is None
+    assert ledger.model_entry("You have Stolen Sight while a Blinded enemy is in your Presence") is None

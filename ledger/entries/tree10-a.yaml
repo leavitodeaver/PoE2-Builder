@@ -131,3 +131,98 @@
     PoB's 1_0 tree lets a build reach the revealed nodes is GGG1's tree loader's (UNVERIFIED here).
   sources: ["data/pob-tree-1_0/tree.json", "scratch/manager/research/master-at-arms-nodes-1-0.md"]
   status: proposed
+
+# 1.0's bullet sub-lines ("• ..."): the same lines without the bullet are what PoB / the ledger already read -----------
+
+- id: tree10a-gem-studded-red
+  title: '(1.0) Gem Studded, the Red line with a bullet'
+  kind: pob_gap
+  match: '^•\s*Red: Hits against you have no Critical Damage Bonus$'
+  replace: ['Red: Hits against you have no Critical Damage Bonus']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Gemling Legionnaire, node 30996). The 1_0 tree writes Gem Studded's colour lines with a
+    bullet; PoB's ModParser reads them without it ("red: hits against you have no critical damage bonus", on Condition
+    MostNumerousRedSocketedSupports, which CalcSetup sets from the socketed supports' colours: ledger
+    no-effect-cov64-gem-studded-header's notes). The Green line is closed by no-effect-movement-speed.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (red: / blue: / green: lines)", "ledger no-effect-cov64-gem-studded-header"]
+  status: proposed
+
+- id: tree10a-gem-studded-blue
+  title: '(1.0) Gem Studded, the Blue line with a bullet'
+  kind: pob_gap
+  match: '^•\s*Blue: Skills have (\d+)% less cost$'
+  replace: ['Blue: Skills have {1}% less cost']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tree10a-gem-studded-red, for the Blue line (PoB: Condition MostNumerousBlueSocketedSupports)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (blue: skills have (%d+)%% less cost)"]
+  status: proposed
+
+- id: tree10a-runic-meridians-socket-list
+  title: (1.0) Runic Meridians' bulleted socket list ("• 1 Helmet socket" ...)
+  kind: pob_gap
+  match: '^•\s*(\d+ Helmet sockets?|\d+ Body Armour sockets?|\d+ Gloves sockets?|\d+ Boots sockets?)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; Martial Artist, node 39552). The 0.5 socket list (ledger no-effect-runic-meridians-socket-
+    list) with bullets. PoB parses the node's first line to SocketRunesOnCharacter and builds the five character rune
+    slots itself (ItemsTab runeSlots); the search fills them (SEARCH22). The 1_0 text keeps the same five sockets (1 / 2 /
+    1 / 1), so nothing more to add (checked: node 39552's stats in data/pob-tree-1_0/tree.json). That PoB 1_0 still sets
+    SocketRunesOnCharacter from the 1_0 first line: the probe's unparsed list doesn't hold it (POE2T19801).
+  sources: ["ledger no-effect-runic-meridians-socket-list (passives-cov43.yaml)", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+# Lines the 1.0 preview models (builder/preview) read by the node's name on a 1_0 tree -------------------------------
+# assassin.allocated / infiltrator.allocated read facts' passives with ascendancy Assassin / Infiltrator (a 1_0 PoB
+# tree) and switch each model on by node name. Their numbers are the preview modules' constants (GGG's screenshots,
+# R103), not the line's: where the 1_0 export's numbers differ, the notes say so and recheck/TREAD1.md holds it.
+
+- id: tree10a-model-assassin-lines
+  title: (1.0) Assassin lines read by builder/preview/assassin.py and stealth.py on a 1_0 tree
+  kind: pob_gap
+  model: preview.assassin
+  match: "^(Regenerate \\d+ Darkness per second|Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison|Non-Necrotic Poison you inflict has \\d+% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of \\d+ seconds|Grants Skill: Bloodstalker|Grants Skill: Assassin's Mark|Grants Skill: Into The Shadows)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Dark Fortune's 3 Darkness a second (assassin.DARK_FORTUNE_REGEN, read by
+    stealth.ambush_model); Lethal Venom's one-Poison rule and Necrotic re-inflict (assassin's Lethal Venom model); First
+    Blood's Bloodstalker, Marked for Death's Assassin's Mark, Veil of Night / Elusive Shade / Into the Shadows' Into The
+    Shadows (Stealth entries at the build's own rates). NUMBERS DIFFER for Lethal Venom: the module uses GGG's
+    screenshot text (20% chance, 20 s: assassin.NECROTIC_CHANCE / NECROTIC_SECONDS), the 1_0 export says 50% and 16 s
+    (node 22050): RE-CHECK at the 11 Dec data (recheck/TREAD1.md; FOR NEWS1's owner). The Into the Shadows node (11312)
+    is the choice header of Veil of Night / Elusive Shade on 1_0; the module keys on those two names.
+  sources: ["builder/preview/assassin.py", "builder/preview/stealth.py", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+- id: tree10a-model-infiltrator-lines
+  title: (1.0) Infiltrator lines read by builder/preview/infiltrator.py and contingency.py on a 1_0 tree
+  kind: pob_gap
+  model: preview.infiltrator
+  match: "^(Non-Instant Skills with Cooldowns have \\+1 Cooldown Use|Non-Persistent Area Fire Skills are Detonators|Skills detonated by Detonators deal \\d+% more Damage|You discovered Maligaro's Workshop and stole the Black Venom, granting:|•\\s*Impales inflicted are Spectral|•\\s*Chaos area damage dealt when Extracting Impales inflicts Neurotoxin|You secretly entered the Lord's Labyrinth, taking its defences for your own:|•\\s*Trigger Dart Traps when one of your Hazards detonate|Grants Skill: Dart Traps|Grants Item: Maligaro's Perfection|Grants Skill: Izaro's Prototype)$"
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Expert Planning's +1 Cooldown Use (contingency.py), Leave No Trace
+    (leave_no_trace_model, its 20% more), Maligaro's Workshop's Spectral Impale and Neurotoxin (spectral_model), The
+    Lord's Labyrinth's Dart Traps (labyrinth_model), The Grand Heist's Maligaro's Perfection / Izaro's Prototype
+    (heist_option, by the option node's name, which is the same on 1_0). The 1_0 tree names the three targets "Target:
+    ..."; infiltrator.allocated reads them without the prefix since TREAD1's a7225fa8b. Not here (unscored by the
+    module: Cadigan's Forge, Cadigan's Masterwork, Perfect Crime, Stolen Sight): their CLAIMS rows say model-needed.
+  sources: ["builder/preview/infiltrator.py", "builder/preview/contingency.py", "data/pob-tree-1_0/tree.json"]
+  status: proposed
+
+- id: tree10a-model-pyromantic-pact-grant
+  title: (1.0) Infernalist's "Grants Skill - Pyromantic Pact" (builder/search/pact10.py)
+  kind: pob_gap
+  model: pact10
+  match: '^Grants Skill: Pyromantic Pact$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node 34419). pact10.PACT_10_GRANT reads this line in the build's texts (MECHC103, 1.0.0
+    line 753: the reworked node grants the Pyromantic Pact skill); the node's other line ("Gain 5% of Damage as Extra
+    Fire Damage") PoB parses.
+  sources: ["builder/search/pact10.py (PACT_10_GRANT)", "scratch/manager/research/patchnotes/1.0.0.md line 753"]
+  status: proposed
