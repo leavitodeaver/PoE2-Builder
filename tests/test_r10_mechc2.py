@@ -401,6 +401,34 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
 
 def test_blood_reservoir_05_none(rules05):
     assert r10_mechc2.blood_reservoir_model(True, 200.0) == (0.0, [])
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {})) == (0.0, [])
+
+
+class _ReservoirBuild:
+    """A build for blood_reservoir_10: PoB's LifeLeechRate, the recovery step's sources, the node or not."""
+    def __init__(self, leech: float, sources: dict, node: bool = True):
+        self.leech, self.recovery_sources, self.node = leech, sources, node
+
+    def call(self, what, **_):
+        if what == "facts":
+            return {"passives": [{"name": "Sanguimancy"}] + ([{"name": "Sanguine Tides"}] if self.node else [])}
+        return {"LifeLeechRate": self.leech}
+
+
+def test_blood_reservoir_10_reads_this_pass_kept_leech_and_remnants(rules10):
+    """(R10 MECHCB2) the build's own sources, this pass's: PoB's Leech less what the boss resists (recovery's
+    LifeLeechResisted, negative), and the Life Remnants' Life (Sanguimancy's, every Blood Mage's): 3 x 150 + 2 x 99.6."""
+    build = _ReservoirBuild(200.0, {"LifeLeechResisted": -50.0, "LifeRemnantRecovery": 99.6})
+    dps, notes = r10_mechc2.blood_reservoir_10(build)
+    assert dps == pytest.approx(8 * (3 * 150.0 + 2 * 99.6))
+    assert "PoB's 200 less 50" in notes[0]["basis"] and "Sanguimancy" in notes[0]["basis"]
+    # (a bare Blood Mage: no Leech, Sanguimancy's Remnants alone, NEWD4's POE2T15085 reading)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(0.0, {"LifeRemnantRecovery": 99.6}))[0] == pytest.approx(
+        8 * 2 * 99.6)
+    # (PoB undercounting the Leech lines: the recovery step's positive correction is added)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(100.0, {"LifeLeechResisted": 20.0}))[0] == pytest.approx(
+        8 * 3 * 120.0)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {"LifeRemnantRecovery": 99.6}, node=False)) == (0.0, [])
 
 
 KNIGHT_ERRANT = "1 Valour for every metre travelled"
