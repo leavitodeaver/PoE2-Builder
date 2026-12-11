@@ -317,15 +317,14 @@ class PobEngine:
         from builder import rules10
 
         if (rules := rules10.on()) != self._rules10:
-            from builder.search.items10 import (  # (the one 1.0 base table: GameData.bases reads it too)
-                TWO_HAND_DAMAGE_10, TWO_HAND_MARTIAL_10, base_overrides_10)
+            # (the one 1.0 base table: GameData.bases reads it too; RECHECK1B: each base's whole 1.0 weapon row, absolute,
+            # in place of the flat two-hand damage factor)
+            from builder.search.items10 import base_overrides_10
 
             table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
                               for name, over in base_overrides_10().items())
             flag = "true" if rules else "false"
-            types = ", ".join(f"[{json.dumps(t)}] = true" for t in TWO_HAND_MARTIAL_10)
-            damage = f'{{factor = {TWO_HAND_DAMAGE_10!r}, types = {{{types}}}, subTypes = {{["Staff"] = "Warstaff"}}}}'
-            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}}, {damage})", "rules10")
+            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})", "rules10")
             # (POBA3F sweep, 1.0.0 lines 1399-1429) 1.0's augment text (items10.RUNE_TEXT_10) into PoB's data.itemMods.Runes
             from builder.data import GameData
             from builder.search.items10 import lua_rune_overrides

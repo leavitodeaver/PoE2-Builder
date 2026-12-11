@@ -4597,12 +4597,19 @@ BRIDGE_R10 = BRIDGE_R10 or { }
 -- this when the rules change (PobEngine.call), so PoB's own base reads (data.itemBases[name].weapon) are 1.0's under 1.0
 -- and put back to 0.5's otherwise. An item already parsed keeps its weapon numbers until PoB parses it again (the rules
 -- are set at the engine's first call, before any build loads).
-function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
+-- (RECHECK1B, AUDIT81 A80-24) an override carrying base damage (<Type>Min / <Type>Max) is the base's whole 1.0 weapon row
+-- (items10.weapon_bases_10, from the 1.0 export): the base's other damage types are set to 0 (saved and put back like the
+-- rest). The flat two-hand damage factor that was the third argument is gone: absolute values hold on the 1.0 overlay too.
+function BRIDGE_R10.setBaseOverrides(on, overrides)
 	for name, saved in pairs(BRIDGE_R10.baseSaved or { }) do
 		local base = data.itemBases[name]
 		if base and base.weapon then
 			for key, value in pairs(saved) do
-				base.weapon[key] = value
+				if value == false then -- (a field the 0.5 base lacked: cleared again)
+					base.weapon[key] = nil
+				else
+					base.weapon[key] = value
+				end
 			end
 		end
 	end
@@ -4614,29 +4621,31 @@ function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
 		local base = data.itemBases[name]
 		if base and base.weapon then
 			local saved = { }
+			local whole = false
+			for key in pairs(over) do
+				if key:match("^%u%l+M[ia][nx]$") then
+					whole = true
+				end
+			end
+			if whole then
+				for key, value in pairs(base.weapon) do
+					if type(value) == "number" and key:match("^%u%l+M[ia][nx]$") and over[key] == nil then
+						saved[key] = value
+						base.weapon[key] = 0
+					end
+				end
+			end
 			for key, value in pairs(over) do
-				saved[key] = base.weapon[key]
+				if saved[key] == nil then
+					if base.weapon[key] == nil then
+						saved[key] = false
+					else
+						saved[key] = base.weapon[key]
+					end
+				end
 				base.weapon[key] = value
 			end
 			BRIDGE_R10.baseSaved[name] = saved
-		end
-	end
-	-- (line 1434: items10.TWO_HAND_DAMAGE_10) damage = { factor = x, types = { [type] = true }, subTypes = { [type] =
-	-- subType } }: every such base's <type>Min / <type>Max weapon field x factor (originals saved with the rest)
-	if damage and damage.factor then
-		for name, base in pairs(data.itemBases) do
-			if base.weapon and (damage.types[base.type] or (damage.subTypes[base.type] and damage.subTypes[base.type] == base.subType)) then
-				local saved = BRIDGE_R10.baseSaved[name] or { }
-				for key, value in pairs(base.weapon) do
-					if type(value) == "number" and key:match("^%u%l+M[ia][nx]$") then
-						if saved[key] == nil then
-							saved[key] = value
-						end
-						base.weapon[key] = value * damage.factor
-					end
-				end
-				BRIDGE_R10.baseSaved[name] = saved
-			end
 		end
 	end
 end

@@ -96,7 +96,6 @@ DROP_AT_EXPORT_10 = (
     # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
-    "items10.TWO_HAND_DAMAGE_10 (scales the 0.5 base damage, in our data and PoB's)",
     # (POBA3F) absolute text / flags from the notes; on 1.0 data they repeat the export or name a line it words differently
     "items10.POOL_GROUPS_REMOVED_10", "items10.RUNE_TEXT_10 / RUNE_FLAGS_10 (and bridge setRuneOverrides)",
 )
@@ -866,12 +865,43 @@ BASE_OVERRIDES_10 = {
 }
 
 
+# (RECHECK1B, AUDIT81 A80-24) every 1.0 weapon base's whole weapon row (base damage by type, crit, APS, reload, range),
+# from PoB's own exporter run on the 1.0 files (data/pob-data-1_0/game-27312575/Data/Bases) and checked against the 1.0
+# export's WeaponTypes (data/snapshot-27312575): 361 of 371 bases match on DamageMin / DamageMax, APS, crit and reload; the
+# other 8 have added (not converted) elemental damage from a hidden implicit on top of WeaponTypes' exact physical (Cultist /
+# Adherent / Fanatic / Runeforged Zealot Bow chaos, Crackling / Arcing / Bolting Quarterstaff lightning), plus the two Energy
+# Blades (no WeaponTypes row). One fix to the export: Runeforged Sturdy Crossbow writes LightningMax twice (230 from its 85%
+# conversion, 67 from CrossbowImplicitLightningDamageUnique1); Lua keeps the last, the game has both: 297. Made by
+# scratch/recheck1b/gen_weapons10.py. This replaces the flat TWO_HAND_DAMAGE_10 x 1.3/1.4 guess: 1.0 gives each base its own
+# damage (Giant Maul 104-156, the guess 14% low; Engraved Crossbow 30-90, the guess 20% high).
+WEAPON_BASES_10_FILE = Path(__file__).resolve().parents[1] / "data" / "weapon_bases_10.json"
+_DAMAGE_KEY = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
+
+
+@functools.cache
+def weapon_bases_10() -> dict[str, dict[str, float]]:
+    return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8"))["bases"]
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
-    engine's base reads use."""
+    engine's base reads use. A base in the 1.0 export takes its whole 1.0 weapon row (weapon_bases_10), which carries
+    every damage type it deals: a damage type its 0.5 row had and its 1.0 row lacks is cleared by the readers (Moon
+    Dagger's 0.5 cold: DaggerImplicitColdDamage1 is replaced in 1.0 by DaggerImplicitLunarisBoosted1); BASE_OVERRIDES_10
+    (the notes' lines) fills the bases the export lacks."""
     from builder import rules10
 
-    return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
+    if not rules10.on():
+        return {}
+    table = {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()}
+    for name, row in weapon_bases_10().items():
+        table[name] = {**table.get(name, {}), **row}
+    return table
+
+
+def full_weapon_row_10(over: dict) -> bool:
+    """An override carrying base damage is a whole row: the base's other damage types are cleared."""
+    return any(_DAMAGE_KEY.match(k) for k in over)
 
 
 # (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
@@ -946,18 +976,13 @@ def implicit_10(base: dict) -> dict:
     return base if text == (base.get("implicit") or "") else {**base, "implicit": text}  # (nothing changed: as it is)
 
 
-# (R10 ITEMS1; 1.0.0 line 1434, the manager 22:05: no owner, now mine) "Two-handed Martial Weapons now deal roughly 1.3
-# times the damage of a One-handed Martial Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and
-# Crossbows": best judgment (THE USER's rule, RE-CHECK at 1.0): those bases' base damage (every <type>Min / <type>Max
-# weapon field) x 1.3 / 1.4, one-handed unchanged; kept unrounded (the ratio, not a guessed integer). The other reading
-# (one-handed x 1.4 / 1.3, two-handed unchanged) is a labelled row (result_rows_10). The same constant scales PoB's own
-# base table (PobEngine.sync_rules -> BRIDGE_R10.setBaseOverrides). On the drop-at-export list: the 11 Dec bases bring
-# 1.0's damage (and "If a Weapon has had an Attack Speed adjustment made, its base Damage has also received changes":
-# not modelled, the notes give no numbers)
-TWO_HAND_DAMAGE_10 = 1.3 / 1.4
+# (R10 ITEMS1; 1.0.0 line 1434) "Two-handed Martial Weapons now deal roughly 1.3 times the damage of a One-handed Martial
+# Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and Crossbows". (RECHECK1B, AUDIT81 A80-24)
+# The flat x 1.3/1.4 that stood in for it is gone: each base's 1.0 damage comes from the export (weapon_bases_10 above),
+# set as absolute values, so it holds whether PoB's data is 0.5's or the 1.0 overlay (a factor was applied twice on the
+# overlay: once by the bridge, again here on a dump the bridge had already scaled). The type list stays for the
+# two-hand added-damage rows (line 1435).
 TWO_HAND_MARTIAL_10 = ("Two Hand Mace", "Crossbow")  # and Staff bases of subType Warstaff (the Quarterstaves)
-ONE_HAND_MARTIAL_10 = ("One Hand Mace", "Spear", "Claw", "Dagger", "One Hand Sword", "One Hand Axe", "Flail")
-_DAMAGE_FIELD = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
 
 
 def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
@@ -965,17 +990,14 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
 
 
 def base_10(base: dict) -> dict:
-    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10, TWO_HAND_DAMAGE_10), implicits (BASE_IMPLICITS_10) and
-    shield class (shield_base_10); 0.5: as it is."""
-    from builder import rules10
-
+    """A base with its 1.0 weapon numbers (base_overrides_10: a whole 1.0 row clears the damage types it lacks),
+    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is."""
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
-        base = {**base, "weapon": {**base["weapon"], **over}}
-    if (rules10.on() and isinstance(base.get("weapon"), dict)
-            and two_hand_martial_10(base.get("type"), base.get("subType"))):
-        base = {**base, "weapon": {k: (v * TWO_HAND_DAMAGE_10 if _DAMAGE_FIELD.match(k) and isinstance(v, (int, float))
-                                       else v) for k, v in base["weapon"].items()}}
+        weapon = dict(base["weapon"])
+        if full_weapon_row_10(over):
+            weapon = {k: (0 if _DAMAGE_KEY.match(k) else v) for k, v in weapon.items()}
+        base = {**base, "weapon": {**weapon, **over}}
     return shield_base_10(implicit_10(base))
 
 
@@ -1146,26 +1168,8 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
         rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
                      "confidence": "LOW"})
     rows += _cast_time_rows(build, equipped)
-    rows += _two_hand_rows(equipped)
+    # (RECHECK1B) no "other reading" row for line 1434 any more: each base's 1.0 damage is the export's (weapon_bases_10)
     return rows
-
-
-def _two_hand_rows(equipped: dict) -> list[dict]:
-    """(line 1434) The other reading of "1.3x instead of 1.4x", as a labelled row (not in the headline): one-handed
-    martial bases x 1.4 / 1.3 and two-handed unchanged, i.e. the build's weapon base damage x 1.4 / 1.3 either way."""
-    weapon = equipped.get("Weapon 1")
-    if weapon is None:
-        return []
-    two = two_hand_martial_10(getattr(weapon, "type", None), getattr(weapon, "sub_type", None))
-    if not two and getattr(weapon, "type", None) not in ONE_HAND_MARTIAL_10:
-        return []  # (bows, two-hand swords / axes, caster weapons: the line names neither side for them)
-    return [{"label": "Two-handed vs one-handed weapon damage (1.0, line 1434)",
-             "value": f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} weapon base damage under the other reading",
-             "basis": ("1.0 makes two-handed martial weapons ~1.3x a one-handed one (was ~1.4x). Headline: "
-                       + ("this two-handed weapon's base damage x 1.3/1.4" if two else "one-handed bases unchanged")
-                       + "; the other reading (one-handed raised x 1.4/1.3, two-handed unchanged) gives this weapon "
-                       f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} base damage. RE-CHECK at 1.0 (the 11 Dec bases)."),
-             "confidence": "LOW"}]
 
 
 # (AUDIT67 A67-25) Doedre's Tenure's 1.0 line "Spells have +0.1 second to Total Cast Time" (UNIQUE_TEXT_10): PoB parses no

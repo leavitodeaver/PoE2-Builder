@@ -5,15 +5,18 @@ from builder.search import items10
 
 def test_seaglass_spear_and_others_in_10(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (RECHECK1B) each now carries its whole 1.0 export row (items10.weapon_bases_10), the notes' fields included
     over = items10.base_overrides_10()
-    assert over["Seaglass Spear"] == {"AttackRateBase": 1.55, "CritChanceBase": 7.5}
-    assert over["Felled Greatclub"] == {"AttackRateBase": 1.2}
-    assert over["Bleak Crossbow"] == {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}
-    assert over["Runemastered Dyad Crossbow"] == {"AttackRateBase": 1.55, "ReloadTimeBase": 0.5, "CritChanceBase": 10.0}
-    assert over["Runeforged Sturdy Crossbow"] == {"CritChanceBase": 5.0}
+    assert over["Seaglass Spear"] == {"PhysicalMin": 26, "PhysicalMax": 49, "AttackRateBase": 1.55, "CritChanceBase": 7.5,
+                                      "Range": 15}
+    assert over["Felled Greatclub"]["AttackRateBase"] == 1.2
+    assert over["Bleak Crossbow"]["AttackRateBase"] == 1.55 and over["Bleak Crossbow"]["ReloadTimeBase"] == 1.0
+    dyad = over["Runemastered Dyad Crossbow"]
+    assert (dyad["AttackRateBase"], dyad["ReloadTimeBase"], dyad["CritChanceBase"]) == (1.55, 0.5, 10.0)
+    assert over["Runeforged Sturdy Crossbow"]["CritChanceBase"] == 5.0
     base = {"name": "Seaglass Spear", "type": "Spear", "weapon": {"AttackRateBase": 1.6, "CritChanceBase": 7, "PhysicalMin": 29}}
     new = items10.base_10(base)
-    assert new["weapon"] == {"AttackRateBase": 1.55, "CritChanceBase": 7.5, "PhysicalMin": 29}
+    assert new["weapon"] == {"AttackRateBase": 1.55, "CritChanceBase": 7.5, "PhysicalMin": 26, "PhysicalMax": 49, "Range": 15}
     assert base["weapon"]["AttackRateBase"] == 1.6  # (not changed in place)
     assert items10.base_10({"name": "Rope Belt", "type": "Belt"}) == {"name": "Rope Belt", "type": "Belt"}
 
