@@ -92,3 +92,14 @@ def test_kalguur_ward_reads_the_1_0_stat_ids(monkeypatch):
     a = models.ward_income(0.0, 1000.0, [], kalguur=old, stuns=1.0)
     b = models.ward_income(0.0, 1000.0, [], kalguur=new, stuns=1.0)
     assert a[0] == b[0] > 0 and "Immobilise" in " ".join(b[1])
+
+
+def test_rename_table_uses_the_games_names():
+    from builder import renames10
+
+    assert renames10.new_name("Elemental Armament III") == "Elemental Confluence"  # (not the skill gem Elemental Conflux)
+    assert renames10.new_name("The Dancing Mirage") == "Vow of Naoma"
+    assert renames10.new_name("Horns of Bynden") == "Horns of Brynden"
+    assert renames10.new_name("Freezefork") == "Sin's Lament" and renames10.old_name("Ballistics") == "Projectile Acceleration III"
+    assert renames10.new_name("Blink") is None and renames10.new_name("Cold Penetration") is None  # (collision / merge: out)
+    assert "Elemental Confluence" in models.ELEMENTAL_CONFLUX

@@ -7790,7 +7790,7 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
 ELEMENTAL_CONFLUX_ENTRY = "support-elemental-armament-per-ailment"
 ELEMENTAL_CONFLUX_PER_AILMENT_05, ELEMENTAL_CONFLUX_PER_AILMENT_10 = 12.0, 5.0
 ELEMENTAL_CONFLUX_MORE_10 = 20.0
-ELEMENTAL_CONFLUX = ("Elemental Armament III", "Elemental Conflux")
+ELEMENTAL_CONFLUX = ("Elemental Armament III", "Elemental Conflux", "Elemental Confluence")  # (GAP3: the game names the 1.0 support Elemental Confluence; Elemental Conflux is also a skill gem, kept: the supportStats guard below)
 
 
 def elemental_conflux_10(entry, values: dict[str, float]) -> dict[str, float]:
