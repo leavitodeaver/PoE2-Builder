@@ -12826,8 +12826,15 @@ def _unravelling(element: str) -> Callable[[list[str], dict], tuple[object, str]
 # option a build takes and the Waking Dream requirement are the tree's (TREE1). The regexes take "Enemy" / "Target"-free
 # wording as given, "Magnitude(s)", "Build-up" too, and the trailing full stop (the notes' text, provisional until the
 # 1.0 tree export: RE-CHECK).
-UNRAVEL_FIXED_10 = re.compile(r"^your chaos damage also contributes to (freeze build-?up|flammability and ignite "
-                              r"magnitudes?|shock chance)\.?$", re.I)
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export (73854d1, node 3781; 1.0 PREVIEW: subject to
+# change) renames The Unravelling "Threads of Chaos" and words its options "Chaos Damage from Hits also Contributes to
+# Flammability and Ignite Magnitudes / Freeze Buildup / Shock Chance" (variants 63530 / 48096 / 53592; 42427 "Grants
+# Unravelling"). The notes' wording didn't match it: the three options would have given nothing on the 1.0 tree (an
+# UNDERCOUNT). Both wordings are read. "from Hits" moves no number (checked: PoB tests the <type>Can<Ailment> flags only
+# in CalcOffence's canDoAilment, 4997-5012, the hit's ailment check; a damage over time makes no Ignite / Freeze /
+# Shock there).
+UNRAVEL_FIXED_10 = re.compile(r"^(?:your )?chaos damage (?:from hits )?also contributes to (freeze build-?up|flammability "
+                              r"and ignite magnitudes?|shock chance)\.?$", re.I)
 UNRAVEL_FIXED_FLAGS = {"freeze": "ChaosCanFreeze", "flammability": "ChaosCanIgnite", "shock": "ChaosCanShock"}
 
 
@@ -12845,11 +12852,13 @@ def unravelling_10_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
             continue
         seen.add(flag)
         mods.append(models.raw_mod(flag, "FLAG", 1))
-        notes.append({"label": f"The Unravelling: Chaos damage also builds {found.group(1)}*", "value": "all fight",
+        notes.append({"label": f"Threads of Chaos (was The Unravelling): Chaos damage from Hits also builds "
+                               f"{found.group(1)}*", "value": "all fight",
                       "confidence": "MEDIUM",
-                      "basis": ("1.0.0 lines 787-790: one of The Unravelling's four options; Chaos damage counts toward "
+                      "basis": ("1.0.0 lines 787-790: one of the node's four options; Chaos damage from Hits counts toward "
                                 f"{found.group(1)} all fight (PoB's {flag}), where the random option gives each element a "
-                                "third of the fight (the option's text from the notes: RE-CHECK at the 1.0 tree export)")})
+                                "third of the fight (the option's text: GGG's 1.0.0 preview tree export 73854d1 node 3781; "
+                                "1.0 PREVIEW: subject to change)")})
     return mods, notes
 
 
