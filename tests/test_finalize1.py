@@ -278,3 +278,18 @@ def test_finalize_fills_jewels_after_spirit_in_the_same_window():
     assert src.index("spend_spirit_round(search, window - clock.now(), trace)") < src.index(
         "spend_jewels_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
     assert "spent_jewels_row(search)" in src
+
+
+def test_a_cut_gear_round_with_no_flask_or_charm_says_their_slots_are_empty(monkeypatch):
+    from builder.search.run import Run
+
+    run = Run.__new__(Run)
+    run.unfinished, run.should_cancel, run.request = [], (lambda: False), SimpleNamespace(focus=None)
+    run.best = {"gear": {"empty": [], "resume": "Weapon 2"}}
+    row = next(r for r in run.unfinished_rows({"flasks": []}) if r["step"] == "gear round")
+    assert row["detail"].endswith("each kept the item it had; the flask and charm slots come after them and are empty")
+    row = next(r for r in run.unfinished_rows({"flasks": [{"slot": "Flask 1"}]}) if r["step"] == "gear round")
+    assert row["detail"].endswith("each kept the item it had")
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")
+    row = next(r for r in run.unfinished_rows({"flasks": []}) if r["step"] == "gear round")
+    assert row["detail"].endswith("each kept the item it had")

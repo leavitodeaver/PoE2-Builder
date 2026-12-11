@@ -1443,9 +1443,15 @@ class Run:
                                     "the steps after it didn't run again on this build"})
         gear_resume = (best.get("gear") or {}).get("resume") if isinstance(best.get("gear"), dict) else None
         if gear_resume:
+            # (FINALIZE1: the flask and charm slots come after the belt in the gear round, so a cut round never reaches
+            # them; with none equipped (finalize's flask_report rows: one per equipped flask / charm) the row says so)
+            from builder.search.inner import spend_points_on
+
+            flasks = ("; the flask and charm slots come after them and are empty"
+                      if spend_points_on() and not final.get("flasks") else "")
             found.append({"step": "gear round", "part": f"{gear_resume} and the slots after it", "done": None, "of": None,
                           "unit": "", "detail": "the last full gear round ran out of time before these slots; each kept "
-                                                "the item it had"})
+                                                "the item it had" + flasks})
         focus = getattr(self.request, "focus", None)
         for o in final.get("open_sockets") or []:
             if focus is not None and (focus.kind != "group" or focus.skill != o.get("skill")):
