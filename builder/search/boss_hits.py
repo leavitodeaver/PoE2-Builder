@@ -948,6 +948,18 @@ def corrupted_blood(name: str) -> tuple[float, float] | None:
     return None
 
 
+def corrupted_blood_from(name: str) -> str:
+    """(MECHD35, AUDIT78 A67-139) Which boss's skill the Corrupted Blood on you comes from, for its visible row: the
+    worst-case pinnacle names the real preset whose share it takes."""
+    if name == _worst():
+        from builder.search import bosses
+        rows = {n: corrupted_blood(n) for n in bosses.REAL if n in CORRUPTED_BLOOD}
+        if rows:
+            source = max(rows, key=lambda n: rows[n])
+            return f"the worst-case pinnacle preset, taking {source}'s share"
+    return name
+
+
 def _rules10() -> bool:
     from builder import rules10
 
@@ -999,7 +1011,10 @@ def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tupl
     removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
     less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
     extra = min(max(inflicted - removed, 0.0), life_taken) * (1 - less)
-    return extra, (f"Corrupted Blood (1.0): {blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
+    return extra, (f"Corrupted Blood (1.0): from {corrupted_blood_from(boss_name(stats))} (BloodSpearPulse; the presets "
+                   f"this model gives it: {' and '.join(CORRUPTED_BLOOD)}; whether it still inflicts it in 1.0: "
+                   f"UNVERIFIED); "
+                   f"{blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
                    f"the cap, half your {life:,.0f} Life (the 1.0 amount unknown: LOW, the upper reading)"
                    + (f", less {removed:,.0f} a second your lines remove" if removed > 0 else "")
                    + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
