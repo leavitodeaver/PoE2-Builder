@@ -567,21 +567,18 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 #   at full Life; row: only while below full).
 # - The damage is damage over time, unscalable: the boss's Armour (Hits only) doesn't cut it, and the build's modifiers
 #   don't scale it (it was UNVERIFIED Hit or DoT; checked: the card's "unscalable Physical damage per second").
-# (RECHECK3, 11 Dec: the 1.0 export, data/snapshot-27312575, settles three numbers; DIFFERENT from poe2db's)
-# - LeechBearerPlayer's leech_bearer_gains_%_of_base_physical_damage_to_deal_per_second_from_total_life_recovery_per_
-#   minute_from_leech is a CONSTANT 100 at every level ("Stores 100% of Life recovered from Leech as blood"), not 300%:
-#   poe2db's 300% was an OVERCOUNT of up to x3 for a Leech-limited fill. Remnants' 200%: a constant too, CONFIRMED.
-# - LeechBearerActivePlayer (the expulsion) has Cooldown 0 at all 40 levels in GrantedEffectsPerLevel: NO cooldown; the
-#   store's fill alone paces it (the old 10 s best judgment is now a row).
-# - The cap leech_bearer_maximum_stored_physical_damage by level: 58 (1), 1760 (10), 12851 (18), 16190 (19), 20343
-#   (20), 72955 (40); no level gives poe2db's 15257 (kept below as the reading until the granted skill's level is
-#   read: an open item, see RECHECK3's report). 4 s, radius 30, "up to 100% more Duration": CONFIRMED.
-# - Sanguine Tides is AscendancyWitch2Notable1 in 1.0 (base_life_leech_does_not_stop_at_full_life + GrantedSkill Blood
-#   Reservoir, SkillGems 163); Notable9 is Dominion of Blood (grants Dominate).
-BLOOD_RESERVOIR_STORE_10 = 1.0  # (100% of Life recovered from Leech; the 1.0 export, constant at every level)
-BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life granted by Life Remnants; GGG tree 73854d1 node 52703, level 1)
-BLOOD_RESERVOIR_REMNANT_ROW_10 = 6.0  # (row: the Remnant share grown as Leech's 1 -> 3, LOW)
-BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; level not shown)
+# (RECHECK2, 11 Dec: the INSTALLED 1.0, snapshot-27312575) GrantedEffectStatSets LeechBearerPlayer's CONSTANT stats:
+# leech_bearer_gains_%_..._from_total_life_recovery_per_minute_from_leech = 100 and ..._from_life_remnants_life_restored =
+# 200 at EVERY level (poe2db's 300% was an OVERCOUNT x3 of the Leech part; the 6.0 Remnant row had no source: dropped);
+# leech_bearer_maximum_stored_physical_damage by level (GrantedEffectStatSetsPerLevel): L18 12851, L19 16190, L20 20343
+# (poe2db's 15257 is no level's value). GrantedEffectsPerLevel rows of LeechBearerPlayer / LeechBearerActivePlayer:
+# Cooldown 0, StoredUses 0 at every level: NO cooldown (MECHCB1's 10 s guess is a row). The granted skill's level: its
+# ActorLevel column puts L19 at character level 90.5 and L20 at 97.7 (if it follows the character's level as Life
+# Remnants' does: UNVERIFIED): the headline L19 (a level-90s character), rows L18 / L20.
+BLOOD_RESERVOIR_STORE_10 = 1.0  # (100% of Life recovered from Leech; LeechBearerPlayer constant stat, 27312575)
+BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life restored by Life Remnants; the same set's constant stat, every level)
+BLOOD_RESERVOIR_CAP_10 = 16190.0  # (leech_bearer_maximum_stored_physical_damage at level 19; 27312575)
+BLOOD_RESERVOIR_CAP_ROWS_10 = ((18, 12851.0), (20, 20343.0))
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
 BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
@@ -589,8 +586,8 @@ BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
 # 8 Dec: labelled, alternatives as rows; scratch/manager/r10/recheck/MECHCB1.md): 10 s, a cooldown a little longer than
 # its own 8 s full expulsion (so casts don't overlap), LOW. It binds only where the store fills faster than that (Life
 # leeched over C / 30 = 509 a second); rows: no cooldown (the store's fill alone) and 20 s.
-BLOOD_RESERVOIR_COOLDOWN_10 = 0.0  # (RECHECK3: the 1.0 export, LeechBearerActivePlayer Cooldown 0 at every level)
-BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (10.0, 20.0)  # (the old best-judgment readings, kept as rows)
+BLOOD_RESERVOIR_COOLDOWN_10 = 0.0  # (RECHECK2: GrantedEffectsPerLevel Cooldown 0 at every level, 27312575)
+BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (10.0,)  # (MECHCB1's old best-judgment cooldown, a row)
 SANGUINE_TIDES = "Sanguine Tides"
 BLOOD_RESERVOIR = "Blood Reservoir"
 BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions.unbuilt_grants skips the grant with this row)
@@ -612,27 +609,28 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
     cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
 
-    def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10) -> float:
+    def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10, cap: float = cap) -> float:
         return cap * active / max(cap / (store * leech + remnant * remnant_life), active, cooldown)
     fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
-    rows += (f"; Remnants stored at {BLOOD_RESERVOIR_REMNANT_ROW_10:.0%} (grown with level as Leech's): "
-             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, BLOOD_RESERVOIR_REMNANT_ROW_10):,.0f}; without the Remnants: "
+    rows += "".join(f"; level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
+                    for lv, c in BLOOD_RESERVOIR_CAP_ROWS_10)
+    rows += (f"; without the Remnants: "
              f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
-        "label": label, "value": round(dps, 1), "confidence": "LOW (its cap at poe2db's 15257: the granted skill's level unread; store and cooldown from the 1.0 export)",
+        "label": label, "value": round(dps, 1), "confidence": "MEDIUM (the installed 1.0's skill rows; the skill's level UNVERIFIED)",
         "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second{f' ({leech_how})' if leech_how else ''} "
                   f"and {BLOOD_RESERVOIR_REMNANT_10:.0%} of the {remnant_life:,.0f} Life a second from Life Remnants "
                   f"({remnant_how or 'the recovery income'}), up to {cap:,.0f} (full in {fill:.1f} s); "
                   f"pressed when full, it deals {cap:,.0f} unscalable Physical damage over time a second for {active:g} s "
                   f"({BLOOD_RESERVOIR_SECONDS_10:g} s, +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store; no Armour "
                   f"against damage over time) within {BLOOD_RESERVOIR_METRES_10:g} m of "
-                  f"you, with no cooldown (the 1.0 export: Cooldown 0 at every level; its store's fill paces it): "
+                  "you, no cooldown (the 1.0 skill rows have none): "
                   f"{dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
                   "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
-                  "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap; the 1.0 export: 100% of Leech at every level, no cooldown; the cap at poe2db's 15257; 1.0 "
-                  "PREVIEW: subject to change)"),
+                  "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
+                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at level 19 (a level-90s character)"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
