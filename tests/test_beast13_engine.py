@@ -2,7 +2,8 @@
 - 1.0.0 line 875: a Tamed Companion's "Hidden Level Scaling" (ally / monster damage table ratio) moves from ALL its damage
   to its base Physical Attack Damage only; the 1.25 stays on all damage.
 - 1.0.0 lines 1593-1595: Mighty Silverfist tamed: 15% base crit (was 25%), no extra Critical Hit Damage.
-- 1.0.0 lines 733-737 (best judgment, LOW): tamed Ashar loses its Impale chance and gains 25% of damage as extra Chaos
+- 1.0.0 lines 733-737 (RECHECK2, 27312575's Mods TamedMonsterDamageAsChaos / TamedMonsterMorePhysicalDamage): tamed Ashar loses its
+  Impale chance and gains 50% of damage as extra Chaos; tamed Chetza deals 30% more Physical
   (PoB shows no Minion Impale chance stat, so only the Chaos gain is read).
 One engine; bridge.setBeastDamage10 holds the rule reading per call (rules "0.5" / "1.0")."""
 from __future__ import annotations
@@ -69,7 +70,7 @@ def test_silverfist_loses_crit_and_spell_scaling_under_1_0(build):
 def test_ashar_swaps_impale_for_chaos_under_1_0(build):
     old = reading(build, ASHAR, "0.5")
     zero = reading(build, ASHAR, "1.0", chaos=0)
-    new = reading(build, ASHAR, "1.0", chaos=25)
+    new = reading(build, ASHAR, "1.0", chaos=50)  # (RECHECK2: TamedMonsterDamageAsChaos 50 at 1.0, 27312575)
     # an attack beast keeps the ratio on its base hit: the 1.0 change alone moves it little (POE2T17200: 496.1 -> 496.4)
     assert abs(zero["Minion.TotalDPS"] - old["Minion.TotalDPS"]) < 0.1 * old["Minion.TotalDPS"]
     assert new["Minion.TotalDPS"] > zero["Minion.TotalDPS"] > 0
@@ -95,3 +96,17 @@ def test_a_casting_beast_loses_the_hidden_scaling_under_1_0(build):
     assert hit, old
     for skill in hit:  # gem 20 = minion level 40: ally / monster 2.27, so ~0.44 of the 0.5 hit
         assert 0 < new[skill] < 0.7 * old[skill], (skill, old[skill], new[skill])
+
+
+CHETZA = "Metadata/Monsters/Bird2/MutantBird2Minion2"
+
+
+def test_chetza_gains_its_more_physical_under_1_0(build):
+    """(RECHECK2) the tamed Chetza's TamedMonsterMorePhysicalDamage (active_skill_physical_damage_+%_final 30, the
+    installed 1.0's Mods) raises its DPS over the 0 row; the default value table is 50 / 30 (test_recheck2_p4)."""
+    zero = reading(build, CHETZA, "1.0", physical=0)
+    new = reading(build, CHETZA, "1.0", physical=30)
+    assert new["Minion.TotalDPS"] > zero["Minion.TotalDPS"] > 0
+    # (POE2T20800: 345.1 -> 498.6, 1.44x: PoB's more Physical also reaches the damage Chetza gains from its Physical,
+    # so no 1.3x ceiling holds)
+    assert new["Minion.TotalDPS"] >= 1.2 * zero["Minion.TotalDPS"]

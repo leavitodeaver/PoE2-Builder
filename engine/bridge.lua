@@ -5109,7 +5109,10 @@ function bridge.installBeastDamage10()
 		["Metadata/Monsters/Bird2/MutantBird2Minion2"] = "physical",  -- Chetza, the Feathered Plague
 		["Metadata/Monsters/Bird2/MutantBird2Minion1"] = "physical",  -- Scourge of the Skies
 	}
-	bridge.BEAST_SWAP_10_VALUE = { chaos = 25, physical = 20 }  -- (LOW, RE-CHECK at 1.0: the game's 1.0 TamedMonster mods)
+	-- (RECHECK2, 11 Dec: the installed 1.0, 27312575) Mods TamedMonsterDamageAsChaos [non_skill_base_all_damage_%_to_gain_as_chaos
+	-- 50] on Ashar / Akthi / Karash and TamedMonsterMorePhysicalDamage [active_skill_physical_damage_+%_final 30] on Chetza /
+	-- Scourge of the Skies (MonsterVarieties' rows above carry them): 50 / 30, not the 25 / 20 best judgment above. HIGH.
+	bridge.BEAST_SWAP_10_VALUE = { chaos = 50, physical = 30 }
 	bridge.BEAST_CRIT_10 = {
 		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"] = 15,  -- Mighty Silverfist
 		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion2"] = 15,  -- Zekoa, the Headcrusher
@@ -5156,9 +5159,9 @@ function bridge.installBeastDamage10()
 			end
 			local value = swap and bridge.BEAST_SWAP_10_VALUE[swap]
 			if swap == "chaos" and value and value ~= 0 then
-				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, LOW)"))
+				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, TamedMonsterDamageAsChaos)"))
 			elseif swap == "physical" and value and value ~= 0 then
-				table.insert(copy.modList, modLib.createMod("PhysicalDamage", "MORE", value, "Tamed: more Physical (1.0, LOW)"))
+				table.insert(copy.modList, modLib.createMod("PhysicalDamage", "MORE", value, "Tamed: more Physical (1.0, TamedMonsterMorePhysicalDamage)"))
 			end
 			minion.minionData = copy
 			if crit and minion.weaponData1 and minion.weaponData1 ~= env.player.weaponData1 then
@@ -5187,7 +5190,7 @@ function bridge.setBeastDamage10(args)
 	else
 		bridge.rules10Override = tostring(args.rules) ~= "0.5"
 	end
-	bridge.BEAST_SWAP_10_VALUE = bridge.BEAST_SWAP_10_VALUE or { chaos = 25, physical = 20 }
+	bridge.BEAST_SWAP_10_VALUE = bridge.BEAST_SWAP_10_VALUE or { chaos = 50, physical = 30 }
 	if args.chaos ~= nil then
 		bridge.BEAST_SWAP_10_VALUE.chaos = tonumber(args.chaos)
 	end
