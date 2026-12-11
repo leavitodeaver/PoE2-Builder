@@ -276,7 +276,24 @@ def test_search_text_gives_gems_uniques_and_augments_their_lines():
     joined = json.dumps(got)
     assert len(joined) < 1_200_000 and "[Critical|" not in joined and "{0}" not in joined
     crit = lambda key: {n for n, t in got[key].items() if "critical hit chance" in t.lower()}
-    assert {"Ambush", "Supercritical"} <= crit("supports"), sorted(crit("supports"))
+    # (UI10; the manager 11 Dec 09:15) the examples come from the data the test runs on: 1.0 (build 27312575) took
+    # Ambush's Critical Hit Chance line away (it inflicts Critical Weakness now), so a fixed 'Ambush' failed. Every
+    # support whose own stats are described with 'Critical Hit Chance' must be found by it; Supercritical has such a
+    # line in 0.5 and 1.0
+    from builder.ledger.coverage import game_set_stats
+    from builder.web.lore import tables_dir
+    from builder.web.search_text import compact, read_templates
+
+    tables = tables_dir(web.lore.root)
+    if tables is not None:
+        templates = read_templates(tables.parent / "files" / "data" / "statdescriptions")
+        sets = game_set_stats(tables)
+        by_name = {g["name"]: g for g in data.gems if g.get("name")}
+        expected = {name for name in data.supports if name in by_name and any(
+            "critical hit chance" in compact(templates.get(stat, "")).lower()
+            for _, ids in sets.get(by_name[name].get("grantedEffectId") or "", []) for stat in ids)}
+        assert len(expected) >= 3 and expected <= crit("supports"), sorted(expected - crit("supports"))
+    assert "Supercritical" in crit("supports"), sorted(crit("supports"))
     assert len(crit("uniques")) >= 30 and "Assailum" in crit("uniques")
     assert "Fire Resistance" in got["augments"]["Desert Rune"]
     # a gem's stat lines come through the game's own descriptions: Controlled Destruction's 'cannot deal Critical Hits'
