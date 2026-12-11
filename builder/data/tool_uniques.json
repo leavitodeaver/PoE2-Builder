@@ -1092,7 +1092,7 @@
     "game files build 26650308: UniqueStashLayout 180 (Words 99 'Meginord's Girdle')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(30-45)% to Cold Resistance\nGain 10 Glory per second during Life Flasks\n{range:0}Gain (5-30) Rage when a Life Flask Ends if you have at least 200 Strength\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
+   "raw_1_0": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(30-40)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(30-45)% to Cold Resistance\nSkills which require Glory generate 10 Glory every second if you have used a Life Flask Recently\n{range:0}Gain (5-30) Rage when any Life Flask effect ends if you have at least 200 Strength\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
    "sources_1_0": [
     "1.0.0 patch notes line 454: Now grants 30-45% to Cold Resistance (previously +10-15%).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
@@ -1114,7 +1114,7 @@
     "game files build 26650308: UniqueStashLayout 181 (Words 1617 'Midnight Braid')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(10-15)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\nGain Arcane Surge on using a Mana Flask\n",
+   "raw_1_0": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(10-15)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\nGain Arcane Surge when you use a Mana Flask\n",
    "sources_1_0": [
     "1.0.0 patch notes line 460: Now grants +10-15% to all Elemental Resistances (previously +5-10).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
@@ -1344,7 +1344,7 @@
     "game files build 26650308: UniqueStashLayout 14 (Words 1517 'Dustbloom')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nDustbloom\nStudded Vest\nEvasion: 524\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Studded Vest\n{base:1}Studded Vest\n{base:3}Runemastered Studded Vest\nQuality: 20\nLevelReq: 26\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion Rating\n{range:0.5}+(20-30)% to Cold Resistance\n{range:0.5}(10-50)% increased Recoup Speed\n{range:0.5}(10-50)% increased Life Regeneration rate\n{range:0.5}(10-50)% increased Mana Regeneration Rate\n{range:0.5}(10-50)% increased Flask Life Recovery rate\n{range:0.5}(10-50)% increased Flask Mana Recovery rate\n{range:0.5}(10-50)% increased Energy Shield Recharge Rate\nMaximum 10 Fragile Regrowth\nLose all Fragile Regrowth when Hit\nRecover 10% of maximum Life and Mana per Fragile Regrowth lost over 4 seconds\nGain 1 Fragile Regrowth each second",
+   "raw_1_0": "Rarity: UNIQUE\nDustbloom\nStudded Vest\nEvasion: 524\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Studded Vest\n{base:1}Studded Vest\n{base:3}Runemastered Studded Vest\nQuality: 20\nLevelReq: 26\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion Rating\n{range:0.5}+(20-30)% to Cold Resistance\n{range:0.5}(10-50)% increased speed of Recoup Effects\n{range:0.5}(10-50)% increased Life and Mana Regeneration Rate\n{range:0.5}(10-50)% increased Life and Mana Recovery from Flasks\n{range:0.5}(10-50)% increased Energy Shield Recharge Rate\nMaximum 10 Fragile Regrowth\nLose all Fragile Regrowth when Hit\nRecover 10% of maximum Life and Mana per Fragile Regrowth lost over 4 seconds\nGain 1 Fragile Regrowth each second",
    "sources_1_0": [
     "1.0.0 patch notes line 240: Now grants the Fragile Regrowth Buff, which builds up to 10 stacks. When Hit, lose all stacks of Fragile Regrowth to recover 10% of your maximum Life and Mana per stack over 4 seconds. Now grants 100-150% Increased Evasion Rating, 20-30% to Cold Resistance, 10-50% Increased Recoup Speed, and 10-50% Increased Life and Mana Regeneration Rate. Also now grants 10-50% Increased Flask Recovery Rate, and 10-50% Increased Energy Shield Recharge Rate. (lines 239-241)",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
@@ -1591,7 +1591,7 @@
     "game files build 26650308: UniqueStashLayout 170 (Words 1326 'Blackflame')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Blackflame\nAmethyst Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:chaos}+(7-13)% to Chaos Resistance\n{tags:mana}(15-30)% increased Mana Regeneration Rate\n{tags:fire}Ignite you inflict deals Chaos Damage instead of Fire Damage\n{variant:1}{tags:fire}50% increased Ignite Magnitude\n{variant:2}{tags:fire}(80-100)% increased Ignite Magnitude\n{variant:1}{tags:fire}50% increased Ignite Duration on Enemies\n{variant:2}{tags:fire}(60-75)% reduced Ignite Duration on Enemies\n{variant:2}{tags:fire,chaos}Withered you inflict also increased Fire Hit Damage Taken\n{variant:2}{tags:fire}Withered does not expire on Enemies Ignited by you\n",
+   "raw_1_0": "Blackflame\nAmethyst Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:chaos}+(7-13)% to Chaos Resistance\n{tags:mana}(15-30)% increased Mana Regeneration Rate\n{tags:fire}Ignite you inflict deals Chaos Damage instead of Fire Damage\n{variant:1}{tags:fire}50% increased Ignite Magnitude\n{variant:2}{tags:fire}(80-100)% increased Ignite Magnitude\n{variant:1}{tags:fire}50% increased Ignite Duration on Enemies\n{variant:2}{tags:fire}(60-75)% reduced Ignite Duration on Enemies\n{variant:2}{tags:fire,chaos}Withered you inflict also increases Fire Hit Damage Taken\n{variant:2}{tags:fire}Withered does not expire on Enemies Ignited by you\n",
    "sources_1_0": [
     "1.0.0 patch notes line 381: Now has Withered you inflict also increased Fire Hit Damage Taken (previously all Fire Damage Taken).",
     "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the named lines changed; replace from the 11 Dec game files.",
@@ -1612,7 +1612,7 @@
     "game files build 26650308: UniqueStashLayout 87 (Words 91 'Doedre's Tenure')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nDoedre's Tenure\nStitched Gloves\nEnergy Shield: 52\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Stitched Gloves\n{base:3}Runemastered Stitched Gloves\n{base:1}Stitched Gloves\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{variant:2}{range:0.5}+(20-30) to maximum Energy Shield\n100% increased Spell Damage\nSpells have +0.1 second to Total Cast Time\n{range:0.5}+(10-15) to Intelligence",
+   "raw_1_0": "Rarity: UNIQUE\nDoedre's Tenure\nStitched Gloves\nEnergy Shield: 52\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Stitched Gloves\n{base:3}Runemastered Stitched Gloves\n{base:1}Stitched Gloves\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{variant:2}{range:0.5}+(20-30) to maximum Energy Shield\n100% increased Spell Damage\nSpells have +0.1 seconds to Total Cast Time\n{range:0.5}+(10-15) to Intelligence",
    "sources_1_0": [
     "1.0.0 patch notes line 400: Now has Spells have +0.1 second to Total Cast Time (previously 15-25% reduced cast speed). Existing versions of these Gloves will not be affected.",
     "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the named lines changed; replace from the 11 Dec game files.",

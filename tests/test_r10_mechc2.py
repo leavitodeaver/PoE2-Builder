@@ -469,6 +469,24 @@ def test_meginords_glory_during_life_flasks():
     assert lines["flat"] == 0.0 and "isn't read" in lines["unread"][0]
 
 
+MEGINORD_RAGE_10 = "Gain 20 Rage when any Life Flask effect ends if you have at least 200 Strength"
+MEGINORD_GLORY_10 = "Skills which require Glory generate 10 Glory every second if you have used a Life Flask Recently"
+
+
+def test_meginords_real_1_0_lines():
+    """(RECHECK1) the 1.0 export's wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1,
+    UniqueGenerateGloryIfLifeFlaskUsed1): Rage on any Life Flask's effect ending; Glory while a Life Flask was used in
+    the past 4 s (Recently), min(1, 4 x uses a second)."""
+    from builder.search import conditions, models
+    stats = {"_events": {"LifeFlask": (0.1, "every 10 s")}, "Str": 250}
+    assert conditions._named_event(MEGINORD_RAGE_10.lower().split(" rage ", 1)[1], stats)[0] == 0.1
+    assert models.glory_lines([MEGINORD_GLORY_10], stats)["flat"] == pytest.approx(10 * 0.4)
+    fast = {"_events": {"LifeFlask": (0.5, "every 2 s")}}
+    assert models.glory_lines([MEGINORD_GLORY_10], fast)["flat"] == pytest.approx(10.0)
+    lines = models.glory_lines([MEGINORD_GLORY_10], {})
+    assert lines["flat"] == 0.0 and lines["unread"]
+
+
 def test_evidence_fields_keep_every_field_beside_str():
     """40c7fab67 put a comment mid-line in EVIDENCE_FIELDS and dropped five fields (RageRegenRecovery among them: every
     regenerated-Rage build read no Rage; caught by test_mechc57's real-PoB probe, POE2T14604 / 14610)."""

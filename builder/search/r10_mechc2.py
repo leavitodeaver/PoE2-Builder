@@ -653,7 +653,12 @@ def blood_reservoir_10(build) -> tuple[float, list[dict]]:
 # "during_flask" reads N a second x the share of the fight a Life Flask is active, stats["_life_flask_up"] (FOR MECHC103:
 # its flask model's effect share; absent, 0 with a note: no source read). The text comes with the item's 1.0 copy (its
 # provisional text: FOR COV75); the readers match both wordings: "Life Flasks" / "Life Flask effect".
-FLASK_ENDS = re.compile(r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b", re.I)
+# (RECHECK1) the real 1.0 wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1): "Gain (5-30) Rage when any
+# Life Flask effect ends if you have at least 200 Strength"
+FLASK_ENDS = re.compile(r"\bwhen (?:an?|any) (life |mana )?flask(?:'s)?(?: effect)? ends\b", re.I)
+GLORY_IF_LIFE_FLASK_RECENTLY = re.compile(r"^skills which require glory generate (\d+(?:\.\d+)?) glory every "
+                                          r"(?:(\d+(?:\.\d+)?) )?seconds? if you have used a life flask recently$", re.I)
+RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds)
 ATTRIBUTE_AT_LEAST = re.compile(r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b", re.I)
 ATTRIBUTE_FIELDS = {"strength": "Str", "dexterity": "Dex", "intelligence": "Int"}
 GLORY_DURING_LIFE_FLASK = re.compile(r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",
@@ -676,7 +681,18 @@ def flask_end_event(when: str, stats: dict) -> tuple[float, str] | None:
 
 
 def glory_during_life_flask(text: str, stats: dict) -> tuple[float, str] | None:
-    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line."""
+    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line. (RECHECK1)
+    Also the real 1.0 line (Mods UniqueGenerateGloryIfLifeFlaskUsed1): "Skills which require Glory generate 10 Glory
+    every second if you have used a Life Flask Recently": N a second x the share of the fight within 4 s (KeywordPopups
+    Recently) of a Life Flask use, min(1, 4 x the build's Life Flask uses a second) (uses spread evenly: a player who
+    wants the line spaces them, MEDIUM); no Life Flask used: 0, said."""
+    if m := GLORY_IF_LIFE_FLASK_RECENTLY.match(text.strip()):
+        rate, how = (stats.get("_events") or {}).get("LifeFlask", (0.0, "no Life Flask used"))
+        share = min(1.0, RECENTLY_S * float(rate or 0.0))
+        every = float(m.group(2) or 1)
+        return (float(m.group(1)) / every * share,
+                f"{m.group(1)} every {every:g} s x a Life Flask used in the past {RECENTLY_S:g} s {share:.0%} "
+                f"({float(rate or 0.0):.2f} uses a second: {how})")
     if not (m := GLORY_DURING_LIFE_FLASK.match(text.strip())):
         return None
     up = stats.get("_life_flask_up")
