@@ -72,10 +72,28 @@ def test_g2_option_with_its_parent_banned_refused():
     assert not _errors(_data(), ["Bannerlord of the Karui"], ["Bannerlord of the Vaal"])
 
 
-def test_g3_parent_with_every_option_banned_refused():
-    msgs = _errors(_data(), ["Bannerlord"], ["Bannerlord of the Karui", "Bannerlord of the Vaal"])
-    assert len(msgs) == 1 and "UNVERIFIED" in msgs[0]
+def test_g3_parent_with_every_option_banned_warns_not_refuses():
+    """(GGG4, the manager's ruling 11 Dec 09:50: CLAUDE.md rule 5) allowed, with the UNVERIFIED assumption as a warning
+    the page's Check box shows (a rules.* field) and the result repeats (run.choice_no_option_notes)."""
+    issues = constraints.choice_issues(_data(), ["Bannerlord"], ["Bannerlord of the Karui", "Bannerlord of the Vaal"])
+    assert [(i.level, i.field) for i in issues] == [("warning", constraints.CHOICE_NO_OPTION_FIELD)]
+    assert constraints.CHOICE_NO_OPTION_FIELD.startswith("rules.")  # (app.js showProblems shows only rules.* warnings)
+    assert "UNVERIFIED" in issues[0].message and "PoB charges the passive 1 point" in issues[0].message
     assert not _errors(_data(), ["Bannerlord"], ["Bannerlord of the Karui"])  # (one option left: fine)
+
+
+def test_g3_the_round_takes_the_parent_with_no_option_and_the_result_says_so():
+    from builder.search import run
+    from builder.search.tree import ascendancy_choices
+
+    core = {1: [4], 4: [1]}
+    core2, options, required = ascendancy_choices(core, {4: [5, 6]}, {4}, {5, 6})
+    assert options == {4: []} and required == {4} and core2 == core  # (the parent stays, no option left to pick)
+    issues = constraints.choice_issues(_data(), ["Bannerlord"], ["Bannerlord of the Karui", "Bannerlord of the Vaal"])
+    ctx = SimpleNamespace(compiled=SimpleNamespace(issues=issues))
+    notes = run.choice_no_option_notes(ctx)
+    assert len(notes) == 1 and notes[0].startswith("Assumption: Bannerlord is a choose-one passive")
+    assert run.choice_no_option_notes(SimpleNamespace()) == []  # (no compiled request: nothing, no crash)
 
 
 def test_compile_request_runs_the_choice_check():

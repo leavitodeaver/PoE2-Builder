@@ -470,6 +470,19 @@ def preview_tree_note() -> str | None:
     return tree10.preview_note()
 
 
+def choice_no_option_notes(ctx) -> list[str]:
+    """(GGG4, the manager's ruling 11 Dec 09:50) The request check's G3 warnings (a choose-one passive required with all
+    its options banned: taken with no option, an UNVERIFIED assumption), said in the result's notes too."""
+    from builder.request.constraints import CHOICE_NO_OPTION_FIELD
+
+    try:
+        issues = ctx.compiled.issues
+    except Exception:  # (a context without game data: no warnings to repeat)
+        return []
+    return [f"Assumption: {issue.message}" for issue in issues
+            if issue.level == "warning" and issue.field == CHOICE_NO_OPTION_FIELD]
+
+
 def assumption_notes(assumptions: list) -> list[str]:
     """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
     here and the gate lost its result) An entry is a dict (label / value / basis / confidence); a plain string, as
@@ -538,6 +551,7 @@ class Run:
         self.notes: list[str] = []
         if note := preview_tree_note():  # (GGG1, the manager 11 Dec 00:20: a 1.0-tree result says so plainly)
             self.notes.append(note)
+        self.notes += choice_no_option_notes(self.ctx)  # (GGG4, the manager 09:50: G3's assumption said in the result)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
         league = getattr(prices, "league", None)
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "

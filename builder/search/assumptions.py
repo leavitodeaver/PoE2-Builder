@@ -16759,7 +16759,8 @@ class Assumptions:
 
             added = getattr(build, "added_stats", None)
             seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
-                "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation"})),
+                "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation",
+                "Mana", "ManaUnreserved"})),
                     **(added() if callable(added) else {}), **income.rates}
             recovery.rift_income(income, seen, rift[0], rift[1])
         if any(recovery.BLACK_DOUBT.match(t.strip()) for t in texts):  # (POBAFIX3, rank 940: recovery.BLACK_DOUBT's note)
@@ -26093,7 +26094,12 @@ class Assumptions:
             return True  # its disasters' rates and Full DPS share only arrive with the assumptions (MECHB8)
         if gem_name in models.MONSTER_GEM_NAMES:
             return True  # its monster is chosen with the assumptions (MECHB51, Spectre step 3)
-        text = (self.build.ctx.all_gems.get(gem_name) or {}).get("description") or ""
+        # (GGG4, HELD by the manager 10:12) Temporal Rift is NOT given a real trial yet. bt10's 0.295 -> 1.302 with
+        # Footprints in the Sand (POE2T20470) came from its reset income lifting Comet's Mana cap (POE2T20474 / 20475:
+        # 2,494 Mana/s on a 1,405 pool, now capped at one pool a use, recovery.rift_income), and what's left rests on the
+        # Mana cap ignoring Mind over Matter's hits on Mana (MODEL13's to rule). Re-enable with
+        # `if gem_name == TEMPORAL_RIFT: return True` once the cap counts them.
+        text =(self.build.ctx.all_gems.get(gem_name) or {}).get("description") or ""
         return any((c.get("skills") and re.search(c["skills"], gem_name, re.I))
                    or (c.get("skill_text") and re.search(c["skill_text"], text, re.I)) for c in conditions())
 
