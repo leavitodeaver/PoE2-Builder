@@ -123,3 +123,10 @@ def test_picker_rows_found_by_stats_say_which_line():
     assert '"picker-why"' in picker and "Match.mark(highlight, li)" in picker
     assert "search: passiveSearchText(item.name)" in (STATIC / "app.js").read_text(encoding="utf-8")
     assert "mark.match-hit" in (STATIC / "style.css").read_text(encoding="utf-8")
+
+
+def test_the_mechanics_page_uses_the_matcher():
+    page = (STATIC / "mechanics.html").read_text(encoding="utf-8")
+    assert page.index("/static/match.js") < page.index("/static/mechanics.js")
+    script = (STATIC / "mechanics.js").read_text(encoding="utf-8")
+    assert "Match.score(" in script and "hay.includes" not in script

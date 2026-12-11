@@ -15,11 +15,12 @@ function el(tag, attrs = {}, ...children) {
 
 function pobOf(m) { return m.pob || m.pob_computed; }
 
-function matches(m, q) {
-  if (!q) return true;
-  const hay = [m.name, ...(m.names || []), m.category, m.game || "", m.handling || "", (m.plan && m.plan.how) || "",
-               ...(m.gems || []), ...(m.all_lines || []).map((l) => l.line)].join(" ").toLowerCase();
-  return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+// (UI9; THE USER 10 Dec: "crit chance" finds "Critical Hit Chance") the shared matcher (match.js): every word, any
+// order, as a word-start in the name (best) or anywhere in the entry; abbreviations too. 0 = no match.
+function matchScore(m, q) {
+  if (!q) return 1;
+  return Match.score(q, m.name, ...(m.names || []), m.category, m.game || "", m.handling || "", (m.plan && m.plan.how) || "",
+    ...(m.gems || []), ...(m.all_lines || []).map((l) => l.line));
 }
 
 function card(m) {
@@ -51,8 +52,11 @@ function render() {
   const cat = document.getElementById("cat").value;
   const prio = Number(document.getElementById("prio").value) || 0;
   const planned = document.getElementById("planned").checked;
-  const shown = catalog.mechanics.filter((m) => (!pob || pobOf(m) === pob) && (!cat || m.category === cat)
-    && (m.priority || 0) >= prio && (!planned || m.origin === "catalog") && matches(m, q));
+  const query = q ? Match.compile(q) : null;
+  const shown = catalog.mechanics.map((m, i) => [m, i, query ? matchScore(m, query) : 1])
+    .filter(([m, , score]) => score > 0 && (!pob || pobOf(m) === pob) && (!cat || m.category === cat)
+      && (m.priority || 0) >= prio && (!planned || m.origin === "catalog"))
+    .sort((a, b) => (query ? b[2] - a[2] : 0) || a[1] - b[1]).map(([m]) => m); // (UI9) the best matches first
   const list = document.getElementById("list");
   list.replaceChildren(...shown.slice(0, 300).map(card));
   document.getElementById("shown").textContent = `${shown.length} shown` + (shown.length > 300 ? " (first 300)" : "");
@@ -68,6 +72,7 @@ async function load() {
     + `(${s.config_options_on} turned on by the optimizer), systemic rules.`;
   const cats = [...new Set(catalog.mechanics.map((m) => m.category))].sort();
   document.getElementById("cat").append(...cats.map((c) => el("option", {}, c)));
+  document.getElementById("q").title = Match.HELP; // (UI9) how the search reads what's typed
   for (const id of ["q", "pob", "cat", "prio", "planned"]) {
     document.getElementById(id).addEventListener("input", render);
   }
