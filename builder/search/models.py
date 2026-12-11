@@ -9494,20 +9494,35 @@ CRY_SECONDS, CRY_MAX = 5.0, 10.0
 # can't remove it: a warcry's own hit is left in (small; MEDIUM). Corrupting Cry (1217): "Inflicts 21-1033 Corrupted
 # Blood (scaling with parent gem level). It now also has Inflicts 50% more Corrupted Blood on Unique enemies": per
 # warcry, at the warcry's gem level (1-20; between the ends geometric, provisional until the 11 Dec game files; one table,
-# CRY_BLOOD_10), x1.5 on a Unique boss; PoB's 0.5 Corrupted Blood damage over time on Corrupted Cry is zeroed under 1.0.
+# CRY_BLOOD_10), x1.5 on a Unique boss (RECHECK4: the 1.0 data replaces both, below); PoB's 0.5 Corrupted Blood damage over time on Corrupted Cry is zeroed under 1.0.
 # Not yet under 1.0 (WAITS-1.0-DATA, the 0.5 reading kept, said): Twisted Pact's, Bloodbarrier's and the other
 # Corrupted Blood sources' 1.0 amounts (the notes give none).
-CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends; geometric between them: provisional)
-CRY_BLOOD_UNIQUE_10 = 1.5  # ("Inflicts 50% more Corrupted Blood on Unique enemies")
+CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends: the notes' numbers, kept for the record)
+# (RECHECK4, 11 Dec, the 1.0 files: DIFFERENT) TriggeredCorruptingCryPlayer / TwoPlayer's skill_corrupted_blood_amount_to_
+# apply ("Inflicts {0} Corrupted Blood") resolves by gem level to CRY_BLOOD_LEVELS_10 (GrantedEffectStatSetsPerLevel
+# BaseResolvedValues, snapshot-27312575: 13 at 1, 259 at 10, 1,458 at 20, 46,183 at 40), and Twisted Pact's
+# (TriggeredCorruptingCryThreePlayer) to TWISTED_BLOOD_LEVELS_10 (25 at 1, 476 at 10, 2,372 at 20, 51,546 at 40). All
+# three carry corrupted_blood_is_multiplied_by_monster_power ("Inflicts more Corrupted Blood based on the targets Monster
+# Power": x the boss's 20, KeywordPopups Power, MEDIUM: read as a plain multiplier) and support_corrupting_cry_corrupted_
+# blood_inflicted_on_uniques_+%_final -50 ("Inflict 50% less Corrupted Blood on Unique enemies"; the notes said 50% MORE):
+# x20 x0.5 = x10 on a Unique boss (CRY_BLOOD_UNIQUE_10; was x1.5). Not read: Twisted Pact's "Inflict 1.05-2.5% more
+# Corrupted Blood per 10 Upfront Life Cost of Triggered Skill" (its warcry's Life cost isn't read: an UNDERCOUNT, said).
+CRY_BLOOD_LEVELS_10 = (13, 24, 41, 60, 82, 108, 138, 173, 213, 259, 314, 377, 450, 536, 636, 752, 889, 1049, 1237, 1458,
+                       1717, 2023, 2385, 2811, 3317, 3916, 4628, 5475, 6485, 7691, 9134, 10863, 12940, 15438, 18448,
+                       22084, 26483, 31816, 38296, 46183)
+TWISTED_BLOOD_LEVELS_10 = (25, 48, 79, 116, 158, 206, 260, 323, 395, 476, 570, 678, 801, 943, 1105, 1292, 1507, 1755, 2041,
+                           2372, 2754, 3196, 3708, 4303, 4994, 5798, 6735, 7828, 9105, 10599, 12349, 14403, 16817, 19658,
+                           23007, 26960, 31636, 37173, 43741, 51546)
+CRY_BLOOD_POWER_10, CRY_BLOOD_LESS_ON_UNIQUE_10 = 20.0, 0.5  # (the boss's Power; "50% less ... on Unique enemies")
+CRY_BLOOD_UNIQUE_10 = CRY_BLOOD_POWER_10 * CRY_BLOOD_LESS_ON_UNIQUE_10  # x10 on a Unique boss (RECHECK4; was 1.5)
 CRY_LEVELS = "_cry_levels"  # (R10 MECH146) {Corrupted Cry's group: its warcry's gem level} (assumptions.cry_levels)
 
 
-def cry_blood_10(level: float) -> float:
-    """(R10 MECH146) Corrupted Blood a Corrupting Cry warcry inflicts under 1.0 at the warcry's gem `level` (before the
-    Unique multiplier; see the note above)."""
-    (lo, at_lo), (hi, at_hi) = CRY_BLOOD_10
-    level = min(max(level, lo), hi)
-    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+def cry_blood_10(level: float, table: tuple = CRY_BLOOD_LEVELS_10) -> float:
+    """(R10 MECH146; RECHECK4: the 1.0 data's table) Corrupted Blood a Corrupting Cry warcry inflicts under 1.0 at the
+    warcry's gem `level` (before the Unique multiplier; see the note above); `table` TWISTED_BLOOD_LEVELS_10 for Twisted
+    Pact."""
+    return float(table[min(max(int(round(number(level) or 20)), 1), len(table)) - 1])
 
 
 def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
@@ -9639,7 +9654,7 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
         each = cry_blood_10(level) * unique
         inflict += max(r, 0.0) * each
         parts.append(f"{max(r, 0.0):.3g} warcries/s x {each:,.0f} (level {level:g}"
-                     + ("" if levels.get(index) else ", not read: 20 taken") + ", x1.5 on a Unique)")
+                     + ("" if levels.get(index) else ", not read: 20 taken") + ", x10 on a Unique: 20 Power x 50% less)")
     zero = [raw_mod(CRY_MULTIPLIER, "OVERRIDE", 0), raw_mod("Damage", "MORE", -100, CORRUPTED_CRY)]
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
@@ -9647,8 +9662,8 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
             "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
-            "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values between 21 and 1,033: "
-                      "geometric, provisional until the 11 Dec game files; no damage of its own)"
+            "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values from the 1.0 data, "
+                      "RECHECK4; no damage of its own)"
                       + (f". Anaemia: 0 under 1.0 (R101-3: no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool; "
                          f"RE-CHECK at 1.0; row: if it raises the half-Life cap; 0.5 reading: {anaemia[1]})"
                          if anaemia[1] else ""))}
@@ -19442,7 +19457,7 @@ def twisted_pact_model(parts: list[dict], fight: float | None, cap: float = CRY_
 # (checked: grep -i "twisted pact|paquate" 1.0.0.md: 0 hits; 1217 reworks Corrupting Cry only). BEST JUDGMENT (LOW,
 # RE-CHECK at 1.0: scratch/manager/r10/recheck/MECH147.md): Twisted Pact is a triggered Corrupting Cry (the game's
 # TriggeredCorruptingCryThreePlayer), so each trigger inflicts Corrupting Cry's 1.0 amount at its warcry's gem level
-# (cry_blood_10, x1.5 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
+# (cry_blood_10; RECHECK4: its own 1.0 table, x10 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
 # on the boss with Corrupting Cry's (a pool point doubles one point of Life loss, whoever inflicted it): its gain is
 # corrupted_blood_extra(both) - corrupted_blood_extra(the Cry's alone), never a second pool.
 def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
@@ -19458,7 +19473,7 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     inflict, where = 0.0, []
     for p in parts:
         r, level = max(number(p.get("rate")), 0.0), number(p.get("level"))
-        each = cry_blood_10(level or 20.0) * CRY_BLOOD_UNIQUE_10
+        each = cry_blood_10(level or 20.0, TWISTED_BLOOD_LEVELS_10) * CRY_BLOOD_UNIQUE_10  # (RECHECK4: its own table)
         inflict += r * each
         where.append(f"{p.get('where')}: {r:.3g}/s x {each:,.0f} (level {level or 20:g}"
                      + ("" if level else ", not read: 20 taken") + ")")
@@ -19473,8 +19488,9 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
         "label": "Paquate's Pact: Twisted Pact's Corrupted Blood (1.0)*", "value": f"+{added:,.0f} DPS",
         "confidence": "LOW", "entry": TWISTED_PACT_ENTRY, "cb_inflict": inflict,  # (bloodbarrier_10: one pool)
         "basis": (f"1.0.0 line 544: Corrupted Blood deals no damage, it doubles the boss's Life loss up to a pool of half "
-                  f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (BEST JUDGMENT, RE-CHECK at 1.0: "
-                  f"Corrupting Cry's 1.0 amount a trigger, x1.5 on a Unique): {'; '.join(where)}"
+                  f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (the 1.0 data, RECHECK4: "
+                  f"Twisted Pact's own amount a trigger at its warcry's level, x20 Power x50% less on a Unique = x10; "
+                  f"its more per 10 Life cost not read, an UNDERCOUNT): {'; '.join(where)}"
                   + (f"; beside Corrupting Cry's {cry_inflict:,.0f}/s in one pool" if cry_inflict > 0 else "")
                   + f"; {how}. Row: 0 if Twisted Pact inflicts nothing under 1.0.")}]
 

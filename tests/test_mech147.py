@@ -90,11 +90,11 @@ def test_twisted_pact_under_1_0_inflicts_into_the_one_pool_and_has_no_dot(monkey
     part = {"rate": 0.2, "where": "Infernal Cry", "level": 20.0}
     alone, mods, notes = models.twisted_pact_10([part], stats)
     assert mods == [models.raw_mod("Damage", "MORE", -100, models.TWISTED_PACT)]
-    each = 1033.0 * 1.5
+    each = 2372.0 * 10.0  # (RECHECK4: Twisted Pact's own 1.0 table at 20, x20 Power x 50% less on a Unique)
     share = bosses.life_share_of_pool(bosses.of({}).name)
     pool = conditions.boss_pool(bosses.of({}).name)
     assert alone == pytest.approx(models.corrupted_blood_extra(0.2 * each, dps, pool * share, pool * (1 - share))[0])
-    assert "RE-CHECK" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    assert "RECHECK4" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
     beside, _, _ = models.twisted_pact_10([part], stats, cry_inflict=0.3 * each)
     both = models.corrupted_blood_extra(0.5 * each, dps, pool * share, pool * (1 - share))[0]
     cry = models.corrupted_blood_extra(0.3 * each, dps, pool * share, pool * (1 - share))[0]
@@ -114,7 +114,7 @@ def test_anaemia_adds_nothing_under_1_0_and_says_so(monkeypatch):
     _, plain = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups)
     _, with_a = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups, anaemia=(2.0, "Anaemia (+3)"))
     assert plain[0]["value"] == with_a[0]["value"] and "Anaemia: 0 under 1.0" in with_a[0]["basis"]
-    assert plain[0]["cb_inflict"] == pytest.approx(0.25 * 1033.0 * 1.5)
+    assert plain[0]["cb_inflict"] == pytest.approx(0.25 * 1458.0 * 10.0)  # (RECHECK4: the 1.0 data)
 
 
 def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):
