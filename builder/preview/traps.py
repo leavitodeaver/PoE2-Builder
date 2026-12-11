@@ -76,11 +76,12 @@ if not PREVIEW_TRAPS_INSTALLED then
 			end
 		end
 	end
+	-- (BUILDTEST8 F15, 11 Dec) a base to copy that this PoB data lacks is skipped, not an error: PoB's data regenerated
+	-- from the 1.0 export (data/pob-data-1_0/game-27312575, on by default from ~11:44) has an EMPTY Bases/traptool.lua,
+	-- and the error here failed every engine on the 1.0 rules ("every search task failed", POE2T20685). The trap
+	-- uniques on such a base then stay unscored, as the plain trap bases already are
 	for name, like in pairs(%(new)s) do
-		if not data.itemBases[name] then
-			if not data.itemBases[like] then
-				error("preview_1_0_traps: no base " .. like)
-			end
+		if not data.itemBases[name] and data.itemBases[like] then
 			local base = copyTable(data.itemBases[like])
 			base.implicit = nil
 			data.itemBases[name] = base

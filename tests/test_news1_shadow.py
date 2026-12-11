@@ -882,3 +882,27 @@ def test_the_shade_limit_is_read_from_passives_and_items():
     assert limit == 3 and "not read" in how
     assert stealth.shades_alive(0.5, limit=7) == 7 and stealth.shades_alive(0.5) == 3
     assert shade_dashes(3.0, 7) == (1.0, 6) and shade_dashes(3.0) == (1.0, 3)  # (a Final Strike a second, 6 s)
+
+
+def test_the_trap_installer_skips_a_base_the_pob_data_lacks():
+    # (BUILDTEST8 F15) PoB data regenerated from 1.0 has an empty Bases/traptool.lua (no "Spike Trap"): the installer
+    # used to raise "preview_1_0_traps: no base Spike Trap", which failed every engine on the 1.0 rules
+    from builder.pob.engine import POB_DIR
+    from builder.pob.lua import LuaState
+    from builder.preview import traps
+
+    stubs = """
+    ModFlag = { }
+    data = { weaponTypeInfo = { }, itemBases = { } }
+    function LoadModule(name) return function(bases) end end
+    function copyTable(t) local c = { } for k, v in pairs(t) do c[k] = v end return c end
+    """
+    lua = LuaState(POB_DIR / "runtime")
+    try:
+        lua.run(stubs, "stubs")
+        lua.run(traps.installer(), "preview_1_0_traps")
+        (missing,) = lua.run("return tostring(data.itemBases['Brazier Trap'] == nil)", "check")
+        (installed,) = lua.run("return tostring(PREVIEW_TRAPS_INSTALLED)", "check2")
+    finally:
+        lua.close()
+    assert missing == b"true" and installed == b"true"
