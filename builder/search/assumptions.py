@@ -8123,6 +8123,17 @@ class Assumptions:
                     ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])})
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
+        if main is not None and r10_models10.readied_lines(line_texts):  # (R10 MODEL13: 1.0 Readied / Ready Stance lines)
+            from builder.preview import buried as r10rd_buried
+
+            r10rd_enter = {n: r10rd_buried._uses(build, main, stats, n)[:2]
+                           for n in r10_models10.READY_ENTERS if n != main.name}
+            r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
+                ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
+            r10rd_mods, r10rd_notes = r10_models10.readied_mods(
+                line_texts, main.name, *r10_models10.readied_share(
+                    main.name, number(models.at_main_share(stats).get("Speed")), r10rd_enter), sword="sword" in r10rd_tags)
+            stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
