@@ -21268,8 +21268,7 @@ def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, tex
     supports' + the chance lines; Fury of the Mountain's arc share; Molten Crash's Rage Fissure not added)."""
     base = number(level_stats.get(FISSURE_BASE_STAT)) or 1.0
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
-    chance = min(1.0, (sum(lines) + number(level_stats.get(FISSURE_CHANCE_STAT))) / 100.0)
+    chance = fissure_extra_chance(texts, number(level_stats.get(FISSURE_CHANCE_STAT)))  # (TREAD4: + 1.0's Surpassing)
     count = base + extra + chance
     if FISSURE_SETS.get(name, ((), ""))[1] == "arc":
         count *= fissure_arc_share(boss_radius, FISSURE_MELEE_METRES)
@@ -44281,6 +44280,21 @@ FISSURE_BASE_STAT, FISSURE_EXTRA_STAT = "base_number_of_fissures", "base_number_
 FISSURE_CHANCE_STAT = "skill_additional_fissure_chance_%"
 FISSURE_CHANCE = re.compile(r"^skills which create fissures have a (\d+(?:\.\d+)?)% chance to create an additional "
                             r"fissure$", re.I)
+# (TREAD4, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "N% Surpassing Chance to create an additional Fissure" (Chance for
+# Additional Fissures x6, Clawed Hammer, Splitting Ground): a Surpassing Chance (KeywordPopups SurpassChance: one extra
+# Fissure for each 100%, then the rest as a chance), so not capped at 100%: the extra Fissures a use are the summed
+# chance / 100. Whether 1.0's gem stat and 0.5-worded lines become Surpassing too is UNVERIFIED (1.0 PREVIEW): with a
+# Surpassing line present they're summed with it uncapped; without one, 0.5's cap at 100% stands (fissure_extra_chance).
+FISSURE_SURPASSING = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure$", re.I)
+
+
+def fissure_extra_chance(texts: list[str], own: float) -> float:
+    """(TREAD4) The extra Fissures a use from the chance lines and the skill's own chance stat `own` (the note above)."""
+    plain = sum(float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(str(t).strip())))
+    surpassing = sum(float(m.group(1)) for t in texts if (m := FISSURE_SURPASSING.match(str(t).strip())))
+    if surpassing <= 0:
+        return min(1.0, (plain + own) / 100.0)
+    return max(0.0, (plain + own + surpassing) / 100.0)
 FISSURE_MAX_A_USE = {"Forge Hammer": 10.0, "Molten Crash": 8.0}  # (forge_hammer_base_maximum_number_of_fissures; its Limit 8)
 # (GEM41, the manager's 21:27 item 1) the stat and base of each cap above, read with the build's Limit sources
 # (Assumptions.stat_limit: Overabundance I-III, the "+N to Limit" lines by skill type). Forge Hammer has the Limit type
@@ -44743,9 +44757,10 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     cap = cap if cap is not None and cap > 0 else FISSURE_MAX_A_USE.get(main.name, math.inf)
     base = min(cap, number(level_stats.get(FISSURE_BASE_STAT)) or 1.0)
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    lines = [float(m.group(1)) for t in texts
+             if (m := FISSURE_CHANCE.match(t.strip()) or FISSURE_SURPASSING.match(t.strip()))]  # (TREAD4: + Surpassing)
     own = number(level_stats.get(FISSURE_CHANCE_STAT))
-    chance = min(1.0, (sum(lines) + own) / 100.0)
+    chance = fissure_extra_chance(texts, own)  # (TREAD4: + 1.0's Surpassing lines, uncapped)
     rage, rage_how = (0.0, "")
     if main.name in FISSURE_RAGE:
         paid, rage_how = fissure_rage_paid(main.name, rage_paid)
@@ -44846,7 +44861,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     parts = [f"{base:g} base"] + ([f"+{extra:g} from supports (Upheaval / Kaom's Madness)"] if extra else []) + (
         [f"+{rage:.2f} from its 10 Rage a use ({rage_how})"] if main.name in FISSURE_RAGE else []) + (
         [f"+{chance:.0%} chance of one more ({' + '.join(f'{x:g}%' for x in lines + ([own] if own else []))}"
-         f"{', held to 100%' if sum(lines) + own > 100 else ''})"] if chance else [])
+         f"{', held to 100%' if sum(lines) + own > 100 and chance <= 1 else ''})"] if chance else [])
     how = {"line": "a fan in melee: every one passes within the boss's reach (R37-16, the fan LOW, the melee count "
                    "MEDIUM-LOW)",
            "slam": "from the slam's landing at the boss: all hit in melee (R37-16, MEDIUM-LOW)",
