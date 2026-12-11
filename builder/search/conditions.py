@@ -11000,8 +11000,11 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
 #     time(s)": ConquerorsGlovesPinConsumption1 (+1);
 #   surpassing_chance_%_per_monster_power_for_freeze_consumptions_+ "N% Surpassing chance per monster Power for Freeze you
 #     inflict to be Consumable +1 time": Rhythm of Ice (cold58, 5%) x the boss's 20 Power (KeywordPopups Power: Unique
-#     monsters always 20) = 100%: +1 sure; Surpassing (once per 100%, the rest a chance): the whole part counted, a
-#     remainder chance dropped (an UNDER of under one Consume, said);
+#     monsters always 20) = 100%: +1 sure. ONE OWNER (the manager's 12:55 ruling for TRAIN178): the FREEZE Surpassing
+#     line is main's r10_models10.freeze_extra_consumes (R10 MODEL12, ledger tree10-models-freeze-extra-consume, read
+#     in models.consumes_to_remove), so it is SKIPPED here; Pin's Surpassing line (no carrier found in the 1.0 tables,
+#     read anyway) stays here. Surpassing at its EXPECTED value, chance / 100 (whole hundreds certain, the remainder a
+#     chance): 150% = 1.5, not floored to 1 (the floor was an UNDERCOUNT);
 #   freeze_applied_by_hazards_can_be_consumed_an_additional_time / electrocute_applied_by_hazards_can_be_consumed_an_
 #     additional_time (Specialty Sapper, shadow_traps1; checked: their only carrier on snapshot-27312575, uses.py over
 #     Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats): "Freeze / Electrocute you inflict with Hazards
@@ -11020,10 +11023,11 @@ CONSUME_EXTRA_LINES = (
 CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
 
 
-def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, int]:
+def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, float]:
     """{"Freeze" / "Pin" / "Electrocute": extra Consumes before the boss's one is removed} from the build's lines (note
-    above); `hazard`: the inflicting skill is a Hazard (Specialty Sapper's lines count only then)."""
-    out: dict[str, int] = {}
+    above; Freeze's Surpassing line is main's r10_models10 reader's, skipped here); `hazard`: the inflicting skill is
+    a Hazard (Specialty Sapper's lines count only then)."""
+    out: dict[str, float] = {}
     surpass: dict[str, float] = {}
     for t in texts or []:
         line = (t or "").strip()
@@ -11035,13 +11039,15 @@ def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) 
                         out[what] = out.get(what, 0) + 1
                 elif kind == "surpass":
                     what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
+                    if what == "Freeze":  # (one owner: models.consumes_to_remove via r10_models10, the 12:55 ruling)
+                        break
                     surpass[what] = surpass.get(what, 0.0) + float(m.group(1)) * power / 100
                 else:
                     what = "Pin" if m.group(1).lower().startswith("pin") else "Freeze"
                     out[what] = out.get(what, 0) + int(m.group(2))
                 break
     for what, chance in surpass.items():
-        out[what] = out.get(what, 0) + int(math.floor(chance + 1e-9))
+        out[what] = out.get(what, 0) + chance  # (the expected value: no floor)
     return out
 
 

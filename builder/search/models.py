@@ -30025,30 +30025,50 @@ CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
 
-def consumes_to_remove(ailment: str, extra: int = 0) -> int:
-    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 + the build's `extra` raisers for
-    Freeze and Pin under 1.0)."""
-    if rules10.on() and ailment in CONSUMED_MANY_10:
-        return CONSUMES_UNIQUE_10 + max(int(extra), 0)
+def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: float = 0.0) -> float:
+    """How many Consumes end the boss's `ailment`: 1 under 0.5; under 1.0 CONSUMES_UNIQUE_10 for Freeze and Pin + `extra`
+    + with `stats`: the build's raisers read ONCE each (the manager's 12:55 ruling, TRAIN178): the fixed "can be Consumed
+    +N times" lines and Pin's Surpassing line (conditions.consume_extras, RECHECK4, in stats["_consume_extra"]) and
+    Freeze's "Surpassing chance per monster Power ... Consumable +1 time" line (r10_models10.freeze_extra_consumes, R10
+    MODEL12; consume_extras skips it). Surpassing at its EXPECTED value (whole hundreds certain, the rest a chance: no
+    floor). A number as the second argument is `extra` (RECHECK4's callers)."""
+    if isinstance(stats, (int, float)):
+        extra, stats = float(stats), None
     if rules10.on() and ailment == "Electrocute":  # (RECHECK4: once by default; Specialty Sapper's Hazard +1)
-        return 1 + max(int(extra), 0)
-    return 1
+        return 1 + max(float(extra), 0.0) + (consume_extra(stats, ailment) if stats is not None else 0.0)
+    if not (rules10.on() and ailment in CONSUMED_MANY_10):
+        return 1
+    many = CONSUMES_UNIQUE_10 + max(float(extra), 0.0)
+    if stats is not None:
+        many += consume_extra(stats, ailment)
+        if ailment == "Freeze":
+            from builder.search import r10_models10
+
+            many += r10_models10.freeze_extra_consumes(stats.get("_texts") or (), stats)[0]
+    return many
 
 
-def consume_extra(stats: dict, ailment: str) -> int:
+def consume_extra(stats: dict, ailment: str) -> float:
     """(RECHECK4) The build's extra Consumes for `ailment` (conditions.consume_extras, in stats["_consume_extra"])."""
-    return int(number((stats.get("_consume_extra") or {}).get(ailment)))
+    return max(number((stats.get("_consume_extra") or {}).get(ailment)), 0.0)
 
 
-def _nth(n: int) -> str:
+def _nth(n: float) -> str:
+    if n != int(n):  # (R10 MODEL12: an average count, the Surpassing extra Consume)
+        return f"{n:.2f}-th"
+    n = int(n)
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def consumed_last(rate: float, d: float, k: int) -> float:
+def consumed_last(rate: float, d: float, k: float) -> float:
     """E[min(the k-th of the uses at `rate` a second, random in time, d)]: (1 / r) x sum over n < k of P(Poisson(r d) > n);
-    k = 1 gives (1 - e^(-r d)) / r."""
+    k = 1 gives (1 - e^(-r d)) / r. A fractional k (R10 MODEL12: an average count) mixes floor(k) and floor(k) + 1."""
     if rate <= 0:
         return d
+    if k != int(k):
+        low = int(k)
+        return (1 - (k - low)) * consumed_last(rate, d, low) + (k - low) * consumed_last(rate, d, low + 1)
+    k = int(k)
     x, term, below, total = rate * d, math.exp(-rate * d), 0.0, 0.0
     for n in range(k):
         below += term
@@ -30100,7 +30120,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits:.2f} hits/s, {bosses.of(stats).name}'s threshold); "
                        f"consumed by {stats['_consumes'][ailment]} on the "
-                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many} Consumes)")
+                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many:g} Consumes)")
                        + f" ({last:.2f} s), then immune "
                        f"{CONSUME_IMMUNE:g} s (KeywordPopups Consume): one every {period:.2f} s: {share:.0%} (buildup "
                        f"during the immunity taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every "
@@ -30119,7 +30139,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits_per_second(stats):.2f} hits/s, "
                        f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]})"
-                       + (f", {many} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
+                       + (f", {many:g} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
                        f"{last:.2f} s of its {d:g} s on average, then immune {CONSUME_IMMUNE:g} s (KeywordPopups Consume) "
                        f"and the bar refills after it: one every {period:.2f} s: {share:.0%} (buildup during the immunity "
                        f"taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every {kept:.2f} s, "
@@ -59496,10 +59516,10 @@ def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skil
     return mods, [{
         "label": "Frostfire (1.0): Ignite boosted by consuming the Freeze*", "value": f"{share * more:.0f}% more Ignite",
         "confidence": "MEDIUM", "entry": FROSTFIRE_ENTRY,
-        "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many} of its Freeze consumptions for "
-                  f"{FROSTFIRE_BASE_10:g}% + {many} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
+        "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many:g} of its Freeze consumptions for "
+                  f"{FROSTFIRE_BASE_10:g}% + {many:g} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
                   f"{freeze_rate:.3f}/s, the boosted Ignite lasting {ignite_seconds:.2f} s: {share:.0%} of the fight "
-                  f"(the strongest Ignite; all {many} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
+                  f"(the strongest Ignite; all {many:g} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
         "play": ("Freeze the boss, then Ignite it with the Frostfire skill: the Freeze ends at once, and the Ignite runs "
                  f"{more:g}% stronger. Without Freezes: no boost.")}]
 
