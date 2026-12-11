@@ -57,6 +57,15 @@ POB_SRC = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src"
 PLAYER_DOMAINS = {1, 2, 10, 11, 22, 27, 37}
 PLAYER_ID_IN_OTHER_DOMAINS = re.compile(r"^HistoricAbyssJewel|Jewel", re.I)
 STAT_FILES = ("stat_descriptions.csd",)
+# The description files a player-side mod's stat can be described in, in the order tried (G1-10; checked on
+# snapshot-26744644: of the 194 stats stat_descriptions.csd left unrendered, 39 were a block-choice slip of the first
+# version, ~30 sit only in another file, mostly these; the map / atlas / monster / heist / sanctum / expedition /
+# sentinel / tablet files describe league content, not a character, and are left out)
+PLAYER_STAT_FILES = ("stat_descriptions.csd", "passive_skill_stat_descriptions.csd",
+                     "passive_skill_aura_stat_descriptions.csd", "gem_stat_descriptions.csd",
+                     "active_skill_gem_stat_descriptions.csd", "skill_stat_descriptions.csd",
+                     "meta_gem_stat_descriptions.csd", "utility_flask_buff_stat_descriptions.csd",
+                     "advanced_mod_stat_descriptions.csd")
 
 # Ranking: what a gap can move. Weights follow coverage.MECHANIC_WEIGHT (damage first, then defence).
 DAMAGE = re.compile(r"damage|crit|penetrat|more|final|speed|projectile|area|chain|fork|pierce|ignite|poison|bleed|"
@@ -245,10 +254,64 @@ def player_effects(data: Data) -> dict[str, dict]:
         for gel in m.get("GrantedEffectsPerLevel") or ():
             if isinstance(gel, int) and 0 <= gel < len(per_level):
                 add(per_level[gel].get("GrantedEffect"), "item mod " + m["Id"])
-    # (PassiveSkills.GrantedSkill is not read: on snapshot-26744644 neither GrantedEffects nor GrantedEffectsPerLevel
-    # gives a skill that fits its node (Living Weapon -> MeleeClawClawPlayer / SupportEfficiencyPlayerTwo), so its
-    # target table is unknown. The tree's granted skills are GGG's tree export's cards: GGG1's asc/*.cards.txt.)
+    # (G1-10 a) PassiveSkills.GrantedSkill is a SkillGems row (schema.min.json, PassiveSkills validFor 2: foreignrow ->
+    # SkillGems; checked on snapshot-26744644: Living Weapon -> Manifest Weapon, Jade Heritage -> Encase in Jade, 55
+    # nodes). The skill is the gem's GemEffects' granted effects; a passive that grants a skill a gem also grants is
+    # named in `passives` either way.
+    gems, gem_effects = data.table("SkillGems"), data.table("GemEffects")
+    for p in data.table("PassiveSkills"):
+        gi = p.get("GrantedSkill")
+        if not (isinstance(gi, int) and 0 <= gi < len(gems)):
+            continue
+        for ge in gems[gi].get("GemEffects") or ():
+            if not (isinstance(ge, int) and 0 <= ge < len(gem_effects)):
+                continue
+            for index in [gem_effects[ge].get("GrantedEffect"), *(gem_effects[ge].get("AdditionalGrantedEffects") or ())]:
+                if isinstance(index, int) and 0 <= index < len(effects):
+                    info = out.setdefault(effects[index]["Id"], {"source": "passive", "gem": None})
+                    if info["gem"] is None:
+                        info["gem"] = gem_names.get(ge) or gem_effects[ge].get("Id")
+                    info.setdefault("passives", []).append(p.get("Name") or p.get("Id") or "")
     return out
+
+
+# (G1-10) Every table link the tool follows, as the schema names it: on the 1.0 data a renamed column or a link to
+# another table would otherwise read wrong rows with no error. schema_check lists each that no longer holds.
+SCHEMA_LINKS = (
+    ("PassiveSkills", "GrantedSkill", "SkillGems"), ("Mods", "GrantedEffectsPerLevel", "GrantedEffectsPerLevel"),
+    ("GrantedEffectsPerLevel", "GrantedEffect", "GrantedEffects"), ("GemEffects", "GrantedEffect", "GrantedEffects"),
+    ("GemEffects", "AdditionalGrantedEffects", "GrantedEffects"), ("SkillGems", "GemEffects", "GemEffects"),
+    ("SkillGems", "BaseItemType", "BaseItemTypes"), ("GrantedEffects", "StatSet", "GrantedEffectStatSets"),
+    ("GrantedEffects", "AdditionalStatSets", "GrantedEffectStatSets"),
+    ("GrantedEffectStatSets", "ImplicitStats", "Stats"), ("GrantedEffectStatSets", "ConstantStats", "Stats"),
+    ("GrantedEffectStatSetsPerLevel", "AdditionalStats", "Stats"), ("GrantedEffectStatSetsPerLevel", "StatSet",
+                                                                   "GrantedEffectStatSets"),
+    ("Mods", "Stat1", "Stats"), ("Mods", "Stat8", "Stats"), ("SoulCoreStats", "SoulCore", "SoulCores"),
+    ("SoulCoreStats", "Stats", "Stats"), ("SoulCoreStats", "BondedStats", "Stats"),
+    ("SoulCoreStats", "StatCategory", "SoulCoreStatCategories"), ("SoulCores", "BaseItemType", "BaseItemTypes"),
+)
+
+
+def schema_check(data: Data) -> list[dict]:
+    """Rows for every SCHEMA_LINKS link the data's schema.min.json doesn't hold (no schema file: one row saying so)."""
+    path = data.folder / "schema.min.json"
+    if not path.exists():
+        return [{"what": "schema", "id": str(path), "new_in_data": True,
+                 "why": "no schema.min.json: the tool's table links are unchecked"}]
+    tables: dict[str, list] = {}
+    for t in json.loads(path.read_text(encoding="utf-8"))["tables"]:
+        if t.get("validFor", 2) & 2 or t["name"] not in tables:  # (validFor 2 = PoE2; 1 = PoE1)
+            tables[t["name"]] = t["columns"]
+    rows = []
+    for table, column, target in SCHEMA_LINKS:
+        cols = {c.get("name"): c for c in tables.get(table, [])}
+        ref = ((cols.get(column) or {}).get("references") or {}).get("table")
+        if ref != target:
+            rows.append({"what": "schema", "id": f"{table}.{column}", "new_in_data": True,
+                         "why": f"the tool reads it as a link to {target}; the schema says "
+                                f"{ref or ('no such column' if column not in cols else 'not a link')}: fix readiness10 "
+                                "before trusting its rows"})
+    return rows
 
 
 def gem_rows(data: Data) -> list[dict]:
@@ -261,7 +324,8 @@ def gem_rows(data: Data) -> list[dict]:
         for label, stats in sets.get(effect, ()):
             for stat in stats:
                 status, why = stat_status(stat, effect, info["gem"])
-                rows.append({"effect": effect, "gem": info["gem"] or "", "source": info["source"], "stat_set": label,
+                rows.append({"effect": effect, "gem": info["gem"] or "", "source": info["source"],
+                     "passives": ", ".join(info.get("passives") or []), "stat_set": label,
                              "stat": stat, "status": status, "why": why, "pob_has_skill": effect in pob})
     return rows
 
@@ -307,6 +371,7 @@ def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
         if effect in pob:
             continue
         rows.append({"effect": effect, "gem": info["gem"] or "", "source": info["source"],
+                     "passives": ", ".join(info.get("passives") or []),
                      "new_in_data": effect not in old_effects,
                      "pob_same_name": next((k for k, v in pob.items() if info["gem"] and v == info["gem"]), ""),
                      "in_1_0_notes": bool(info["gem"]) and len(info["gem"]) > 3 and info["gem"].lower() in notes,
@@ -315,8 +380,8 @@ def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
         if r["pob_same_name"]:
             r["rank"] = min(r["rank"], 1)
     rows.sort(key=lambda r: (-r["rank"], not r["in_1_0_notes"], not r["new_in_data"], r["effect"]))
-    write_tsv(out / "granted_gaps.tsv", rows, ["rank", "effect", "gem", "source", "new_in_data", "in_1_0_notes",
-                                                  "pob_same_name"])
+    write_tsv(out / "granted_gaps.tsv", rows, ["rank", "effect", "gem", "source", "passives", "new_in_data",
+                                                  "in_1_0_notes", "pob_same_name"])
     return rows
 
 
@@ -347,6 +412,7 @@ def types(old: Data | None, new: Data, out: Path) -> list[dict]:
                                             r"Jewel|Charm|Flask|Weapon|Armour|Shield", t):
                 rows.append({"what": "table", "id": t, "new_in_data": True,
                              "why": "a game table 0.5 didn't have, in an area the tool reads"})
+    rows = schema_check(new) + rows  # (first: a broken link makes every other list here suspect)
     write_tsv(out / "types_gaps.tsv", rows, ["what", "id", "new_in_data", "why"])
     return rows
 
@@ -363,7 +429,8 @@ def soul_core_mods(data: Data) -> list[dict]:
         core = cores[row["SoulCore"]] if isinstance(row.get("SoulCore"), int) and row["SoulCore"] < len(cores) else {}
         base = core.get("BaseItemType")
         name = bases[base].get("Name") if isinstance(base, int) and base < len(bases) else str(row.get("SoulCore"))
-        cat = cats[row["StatCategory"]]["Id"] if isinstance(row.get("StatCategory"), int) and             row["StatCategory"] < len(cats) else str(row.get("StatCategory"))
+        at = row.get("StatCategory")
+        cat = cats[at]["Id"] if isinstance(at, int) and at < len(cats) else str(at)
         for kind, stats_key, values_key in (("", "Stats", "StatsValues"), ("Bonded ", "BondedStats",
                                                                            "BondedStatsValues")):
             stats = [(ids[i], float(v), float(v)) for i, v in zip(row.get(stats_key) or (), row.get(values_key) or ())
@@ -374,39 +441,60 @@ def soul_core_mods(data: Data) -> list[dict]:
     return out
 
 
-def render_mod(data: Data, mod: dict) -> tuple[list[str], list[str]]:
-    """(the lines the game shows for the mod at its low and high rolls, the stats no description renders)."""
+@lru_cache(maxsize=4)
+def description_index(data: Data) -> list:
+    """[(file, {stat: [blocks]})] for the player-side description files present, main file first (G1-10: a stat
+    stat_descriptions.csd doesn't describe can be in the passive / gem / skill / flask files)."""
     from builder.engine2 import statdesc
-    index = statdesc.load(str(data.stat_dir), STAT_FILES)
+    out = []
+    for name in PLAYER_STAT_FILES:
+        if (data.stat_dir / name).is_file():
+            # (statdesc.load's own cache holds 4 entries: 9 files would re-read every call; this cache holds them)
+            out.append((name, statdesc.load.__wrapped__(str(data.stat_dir), (name,))))
+    return out
+
+
+def render_mod(data: Data, mod: dict) -> tuple[list[str], list[str]]:
+    """(the lines the game shows for the mod at its low and high rolls, the stats no description renders, each as
+    "stat (why)": undescribed = no player-side description file has it; handler:<name> = its description needs a
+    lookup statdesc doesn't do (a roll-indexed name: Mage's Legacy, a random keystone, Allocates <passive> ...);
+    no-variant = described, but no variant takes its values)."""
+    from builder.engine2 import statdesc
+    files = description_index(data)
     stats = mod["_stats"] if "_stats" in mod else mod_stats(data, mod)
     lines: list[str] = []
-    silent = []
+    silent: list[str] = []
     for end in (1, 2):
         values = {s: (lo if end == 1 else hi) for s, lo, hi in stats}
         done: set[int] = set()
         for stat, _, _ in stats:
-            blocks = index.get(stat, [])
-            # the block that covers most of the mod's stats first (a two-stat "Adds # to #" before a one-stat block)
-            blocks = sorted(blocks, key=lambda d: -len(set(d.stats) & set(values)))
+            blocks = [d for _, index in files for d in sorted(index.get(stat, []),
+                                                               key=lambda d: -len(set(d.stats) & set(values)))]
             shown = False
-            for desc in blocks[:1]:
+            for desc in blocks:
                 if id(desc) in done:
                     shown = True
+                    break
+                text = statdesc.render_desc(desc, values)
+                if text is None:
                     continue
                 done.add(id(desc))
-                text = statdesc.render_desc(desc, values)
-                if text is not None:
-                    shown = True
-                    parts = [part for part in text.split("\n") if part]
-                    # (a multi-line description: PoB's item text holds each part as a line, and Item.lua also reads
-                    # neighbouring lines joined; the joined form goes to the parse too, joined_cover() uses it)
-                    if len(parts) > 1:
-                        parts.append(" ".join(parts))
-                    for part in parts:
-                        if part not in lines:
-                            lines.append(part)
-            if not shown and end == 2 and stat not in silent:
-                silent.append(stat)
+                shown = True
+                parts = [part for part in text.split("\n") if part]
+                # (a multi-line description: PoB's item text holds each part as a line, and Item.lua also reads
+                # neighbouring lines joined; the joined form goes to the parse too, joined_cover() uses it)
+                if len(parts) > 1:
+                    parts.append(" ".join(parts))
+                for part in parts:
+                    if part not in lines:
+                        lines.append(part)
+                break
+            if not shown and end == 2 and not any(x.split(" (")[0] == stat for x in silent):
+                handlers = sorted({h for d in blocks for v in d.variants for h in statdesc.unknown_handlers(v)})
+                why = "undescribed" if not blocks else ("handler:" + "+".join(handlers)) if handlers else "no-variant"
+                if blocks and not handlers and all(lo == hi == 0 for s2, lo, hi in stats if s2 == stat):
+                    why = "zero-value"  # (a 0-0 roll shows nothing in the game either: LocalTrapThrowSpeed1-7 on 0.5)
+                silent.append(f"{stat} ({why})")
     return lines, silent
 
 
@@ -421,16 +509,25 @@ def mods(old: Data | None, new: Data, out: Path) -> list[dict]:
     for m in player_mods(new) + soul_core_mods(new):
         lines, silent = render_mod(new, m)
         fresh = [line for line in lines if line not in old_lines]
+        silent = [x for x in silent if not x.endswith("(zero-value)")]  # (a 0-0 roll shows nothing in the game)
         if not fresh and not (silent and m["Id"] not in old_ids):
             continue
-        rows.append({"mod": m["Id"], "domain": m.get("Domain"), "gen": m.get("GenerationType"),
+        local = any(local_stats(new).get(st) for st, _, _ in (m["_stats"] if "_stats" in m else mod_stats(new, m)))
+        rows.append({"mod": m["Id"], "domain": m.get("Domain"), "gen": m.get("GenerationType"), "local": local,
                      "new_mod": m["Id"] not in old_ids, "lines": fresh, "silent_stats": silent})
     write_tsv(out / "mods_new.tsv", [dict(r, lines=" | ".join(r["lines"]), silent_stats=",".join(r["silent_stats"]))
-                                     for r in rows], ["mod", "domain", "gen", "new_mod", "lines", "silent_stats"])
+                                     for r in rows], ["mod", "domain", "gen", "new_mod", "local", "lines", "silent_stats"])
     lines = sorted({line for r in rows for line in r["lines"]})
     (out / "lines.json").write_text(json.dumps(lines, indent=0, ensure_ascii=False), encoding="utf-8")
     (out / "sources.json").write_text(json.dumps(line_sources(rows), indent=0, ensure_ascii=False), encoding="utf-8")
+    local_lines = sorted({line for r in rows if r["local"] for line in r["lines"]})
+    (out / "local_lines.json").write_text(json.dumps(local_lines, indent=0, ensure_ascii=False), encoding="utf-8")
     return rows
+
+
+@lru_cache(maxsize=4)
+def local_stats(data: Data) -> dict[str, bool]:
+    return {row["Id"]: bool(row.get("IsLocal") or row.get("IsWeaponLocal")) for row in data.table("Stats")}
 
 
 def line_sources(rows: list[dict]) -> dict[str, list[str]]:
@@ -455,6 +552,56 @@ def joined_cover(rows: list[dict]) -> None:
 
 # ---------------------------------------------------------------------------------------------------- parse / classify
 
+# (G1-10 d) Item context. PoB's Item.lua parses a line with the same modLib.parseMod, but BuildModList folds LOCAL
+# stats into the item's own weapon / armour numbers: whether a local line counts shows only on a built item. Each line
+# from a mod with a local stat (Stats.IsLocal) goes on minimal items of these PoB bases (vendor Data/Bases: a weapon,
+# armour + evasion, energy shield, a block shield) and is "read on an item" when any built item differs from the same
+# base without it (its modList, weaponData[1] or armourData).
+ITEM_BASES = ("Shortsword", "Chain Mail", "Tattered Robe", "Wooden Buckler")
+# Local lines whose effect a lone minimal item can't show (on 0.5 the 64 'item-unread' lines were all of these: "in Off
+# Hand", "Right ring slot:", requirements, socketed soul cores / augments): status item-context, rank 1
+ITEM_CONTEXT = re.compile(r"Off Hand|Main Hand|ring slot|Requirement|Socketed|Augment", re.I)
+ITEM_LUA = r"""
+local function gap1Item(raw)
+	local ok, item = pcall(new, "Item", raw)
+	if ok and item and item.base then return item end
+	ok, item = pcall(function() return new("Item"):Item(raw) end)
+	return ok and item or nil
+end
+local function gap1Sig(item)
+	if not item then return "none" end
+	local parts = { }
+	local list = item.modList or (item.slotModList and item.slotModList[1]) or { }
+	for _, m in ipairs(list) do
+		parts[#parts + 1] = tostring(m.name) .. ":" .. tostring(m.type) .. ":" .. tostring(type(m.value) == "table" and "t" or m.value)
+	end
+	for _, data in ipairs({ item.weaponData and item.weaponData[1] or { }, item.armourData or { } }) do
+		for k, v in pairs(data) do
+			if type(v) == "number" then parts[#parts + 1] = k .. "=" .. v end
+		end
+	end
+	table.sort(parts)
+	return table.concat(parts, "|")
+end
+bridge.gap1ItemRead = function(args)
+	local out = { }
+	for i, line in ipairs(args.lines or { }) do
+		local read, bases = false, { }
+		for _, base in ipairs(args.bases or { }) do
+			local head = "Rarity: RARE\nGap Probe\n" .. base .. "\nItem Level: 82\nImplicits: 0\n"
+			local a, b = gap1Sig(gap1Item(head)), gap1Sig(gap1Item(head .. line))
+			if a ~= b and b ~= "none" then
+				read = true
+				bases[#bases + 1] = base
+			end
+		end
+		out[i] = { line = line, read = read, bases = bases }
+	end
+	return { results = out }
+end
+"""
+
+
 def parse(lines_file: Path, out_file: Path) -> None:
     """Real PoB: run INSIDE the probe server (tools/probe.py). Writes {line: bridge.parseLines result}."""
     import builder
@@ -468,6 +615,14 @@ def parse(lines_file: Path, out_file: Path) -> None:
     for i in range(0, len(lines), 200):
         for res in eng.call("parseLines", lines=lines[i:i + 200])["results"]:
             results[res["line"]] = res
+    local_file = lines_file.with_name("local_lines.json")
+    if local_file.exists():
+        local = [x for x in json.loads(local_file.read_text(encoding="utf-8")) if x in results]
+        eng.lua.run(ITEM_LUA, "gap1_item_read")
+        for i in range(0, len(local), 100):
+            for res in eng.call("gap1ItemRead", lines=local[i:i + 100], bases=list(ITEM_BASES))["results"]:
+                results[res["line"]]["item"] = {"read": res["read"], "bases": res.get("bases") or []}
+        print(f"item pass: {len(local)} local lines on {', '.join(ITEM_BASES)}", flush=True)
     pin = json.loads((ROOT / "engine" / "pob-pin.json").read_text(encoding="utf-8"))
     out_file.write_text(json.dumps({"pob_pin": pin, "builder_file": builder.__file__,
                                     "recorded": time.strftime("%Y-%m-%d %H:%M:%S"), "results": results},
@@ -482,6 +637,9 @@ def line_status(line: str, res: dict | None) -> tuple[str, str]:
     from builder.ledger import coverage as cov
     if res is None:
         return "not-parsed", "no PoB answer recorded"
+    item = res.get("item")
+    if item is not None and not res.get("supported") and item.get("read"):
+        return "pob-item", "read only on an item (" + ", ".join(item.get("bases") or []) + ")"
     if entry := ledger.model_entry(line):
         return "model", entry.id
     if not res.get("supported"):
@@ -494,6 +652,11 @@ def line_status(line: str, res: dict | None) -> tuple[str, str]:
         if entry := ledger.parsed_unused(line):
             return "ledger", entry.id
         return "half-read", "parsed into " + ", ".join(missing) + ", which no calculation reads"
+    if item is not None and not item.get("read"):
+        if ITEM_CONTEXT.search(line):
+            return "item-context", "a local line whose effect needs a slot, sockets or requirements a minimal item lacks"
+        return "item-unread", ("a local line: parses, but no built item (" + ", ".join(ITEM_BASES) + ") changes with "
+                               "it (its slot may be another class; check by hand)")
     return "pob", ", ".join(sorted(set(names)))[:200]
 
 
@@ -503,7 +666,8 @@ def classify(parse_file: Path, out: Path, sources: dict[str, list[str]] | None =
     for line, res in sorted(doc["results"].items()):
         status, why = line_status(line, res)
         w, kind = weight(line)
-        rows.append({"rank": w if status in ("unread", "half-read") else 0, "kind": kind, "status": status,
+        rows.append({"rank": w if status in ("unread", "half-read", "item-unread") else 1 if status == "item-context"
+                     else 0, "kind": kind, "status": status,
                      "line": line, "why": why, "sources": "; ".join((sources or {}).get(line, []))[:300]})
     joined_cover(rows)
     rows.sort(key=lambda r: (-r["rank"], r["status"], r["line"]))
@@ -557,6 +721,12 @@ def report(out: Path, old: str, new: str, parts: dict[str, list[dict]]) -> None:
         md += ["## Mods with lines 0.5 didn't render (mods_new.tsv)", "",
                f"{len(m)} mods, {sum(len(r['lines']) for r in m)} lines; {sum(1 for r in m if r['silent_stats'])} "
                "mods with a stat no description renders (hidden: check by hand).", ""]
+        silent = Counter(s for r in m for s in r["silent_stats"] if "zero-value" not in s)
+        ranked = sorted(silent, key=lambda s: (-weight(s.split(" (")[0])[0], s))
+        md += ["Stats no line shows (a hidden stat moves numbers only if PoB's own mod data or our ledger has it; "
+               "handler:<x> = a roll-indexed name statdesc can't look up), damage / defence first:", ""]
+        md += [f"- {s} on {silent[s]} mod(s)" for s in ranked if weight(s.split(" (")[0])[0] >= 2][:40]
+        md.append("")
     if ls := parts.get("lines"):
         c = Counter(r["status"] for r in ls)
         md += ["## The lines through PoB and our ledger (lines_status.tsv)", "",
