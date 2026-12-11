@@ -9162,6 +9162,15 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.REFLECT_POISON_FIELDS)))
             build.self_poison += reflected
             hand_notes = hand_notes + reflect_notes
+        if getattr(build, "self_poison", 0.0) and any(r10_models10.LIFE_FLASK_POISON.match(t.strip()) for t in texts):
+            # (R10 MODEL12: 1.0's "Remove Poison on you when you use a Life Flask" at the build's Life Flask uses)
+            length = boss_hits.POISON_SECONDS * (number(seen.get("SelfPoisonDuration")) / 100
+                                                 if "SelfPoisonDuration" in seen else 1.0)
+            poison_cut, poison_cut_how = r10_models10.life_flask_poison_scale(
+                texts, lambda: passive_models.flask_uses(build), length)
+            build.self_poison *= poison_cut
+            hand_notes = hand_notes + [{"label": "Poison on you removed by Life Flasks*", "value": f"x{poison_cut:.2f}",
+                                        "confidence": "MEDIUM", "basis": poison_cut_how + "*"}]
         if any(p.match(t.strip()) for t in texts for p in (recovery_mod.PER_POISON_DAMAGE, recovery_mod.PER_POISON_SPEED,
                                                              recovery_mod.PER_POISON_CHAOS)):
             # (MECHC43, R33-19: the Fists of Stone "per Poison on you" lines, from your own reflected Poisons)
