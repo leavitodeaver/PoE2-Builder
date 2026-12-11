@@ -22,6 +22,7 @@ Grim Bargain's 5 a Critical Hit of the main skill, at most 30.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from builder.preview import ASTERISK
@@ -183,6 +184,57 @@ def shade_inputs(build: Any) -> tuple[float, float, str]:
     return seconds, part, how
 
 
+# (TREAD3, 1.0 PREVIEW (GGG 73854d1) tree lines PoB can't read) lines that hold while the boss is on High Alert, on
+# Ambushing Skills, or while you are in Stealth, at the shares this model's own Stealth cycle gives (no Stealth source: 0).
+# High Alert (RESEARCH53: "Entering or breaking [Stealth] gives enemies High Alert for 8 s"): each entry's 8 s and its
+# break's 8 s one main-skill use later overlap, so 8 s + one use a cycle, up to the whole fight. In Stealth: from the
+# entry to the Ambush, one main-skill use (the model's own reading, LOW). Ambushing Skills: the main skill's Ambush share.
+HIGH_ALERT_SECONDS = 8.0
+STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share, on the main skill only)
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Damage against High Alert (?:Enemies|Targets)$", re.I),
+     "1% increased Damage", "alert", False),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Critical Damage Bonus against High Alert (?:Enemies|Targets)$", re.I),
+     "1% increased Critical Damage Bonus", "alert", False),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Critical Damage Bonus with Ambushing Skills$", re.I),
+     "1% increased Critical Damage Bonus", "ambush", True),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Mana Regeneration rate while in Stealth$", re.I),
+     "1% increased Mana Regeneration Rate", "stealth", False),
+)
+
+
+def stealth_side_shares(entries: float, speed: float, uses: float) -> dict[str, float]:
+    """{'alert', 'ambush', 'stealth'}: the boss's share of the fight on High Alert, the main skill's uses that Ambush,
+    your share of the fight in Stealth, from `entries` Stealth entries a second and the main skill's `speed` (uses/s;
+    `uses`: at its share of the fight)."""
+    if entries <= 0 or speed <= 0:
+        return {"alert": 0.0, "ambush": 0.0, "stealth": 0.0}
+    return {"alert": min(1.0, entries * (HIGH_ALERT_SECONDS + 1 / speed)),
+            "ambush": min(1.0, entries / uses) if uses > 0 else 0.0,
+            "stealth": min(1.0, entries / speed)}
+
+
+def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's STEALTH_SIDE_LINES at `shares` (stealth_side_shares)."""
+    from builder.search import models
+
+    mods, notes = [], []
+    for pattern, line, kind, own in STEALTH_SIDE_LINES:
+        value = sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
+        if value <= 0:
+            continue
+        share = shares.get(kind, 0.0)
+        if share > 0:
+            mods.append(models.line(line, value * share, skill=name if own else None))
+        what = {"alert": "the boss on High Alert (8 s from each Stealth entry and each break)",
+                "ambush": f"{name}'s uses that Ambush", "stealth": "you in Stealth (entry to Ambush)"}[kind]
+        notes.append({"label": f"{line.replace('1%', f'{value:g}%')} ({kind}){ASTERISK}",
+                      "value": f"{value * share:.2f}% on average", "confidence": "LOW",
+                      "basis": f"{share:.0%} of the fight {what}, from this build's Stealth entries (1.0 PREVIEW){ASTERISK}",
+                      "play": "Enter Stealth and Ambush as the Ambush row says: without it 0, always on: the full "
+                              f"{value:g}%{ASTERISK}"})
+    return mods, notes
+
+
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """The main skill's average more damage from the build's own Ambushes, and its labelled notes. Stealth sources:
     Shroud at its use rate; Duplicity at its triggers (PREVIEW5: pressed AND the boss's next landing Hit,
@@ -278,15 +330,21 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             kill, every, soak_how = soak
             shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
             one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
+    try:  # (TREAD3: the High Alert / Ambushing / in-Stealth lines, STEALTH_SIDE_LINES)
+        side_texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    except Exception:  # noqa: BLE001
+        side_texts = []
+    side_mods, side_notes = stealth_side_lines(side_texts, stealth_side_shares(1 / cycle, speed, uses), name)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
         basis = (f"{sources} put {share:.0%} of {name}'s uses in Stealth (every {cycle:.2f} s), and {name} used from "
                  f"Stealth doesn't hit (poe2db: its Stealth version 'Does not Hit'): those uses deal no damage, "
                  f"{-share:+.1%} DPS. {knife['row']}{ASTERISK}")
-        return ([models.line("1% more Damage", -100 * share, skill=name)],
+        return ([models.line("1% more Damage", -100 * share, skill=name)] + side_mods,
                 [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
-                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra)
+                  "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
+                + side_notes)
     ratio = knife["ratio"] if knife else 1.0
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_damage=shade_part)
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, shade_damage=shade_part)
@@ -297,10 +355,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, shade_damage=shade_part)
     one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, shade_damage=shade_part)
     if more <= 0:
-        return [], [{"label": LABEL, "value": 0, "confidence": "LOW",
+        return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW",
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
                               f"Grim Bargain crits) and no "
-                              "Shade repeats this skill: 0"}] + extra
+                              "Shade repeats this skill: 0"}] + extra + side_notes
     basis = (f"{sources} give an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses. Each Ambush: "
              f"{darkness:.3g} Darkness x{1 + DARKNESS_MORE * darkness * consume:.2f} (Conceal {conceal:.3g}"
              + (f"; Engulf in Darkness +{gain * cycle:.1f} a cycle: {gained}; explosions from {boom}" if gain > 0 else "")
@@ -346,4 +404,4 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"given to PoB's Guard pool, not in the score (an UNDERCOUNT of survival; RE-CHECK at "
                                     f"1.0){ASTERISK}"),
                           "play": f"Ambush with {name}: each one's Darkness becomes Guard for 4 s{ASTERISK}"}]
-    return [models.line("1% more Damage", 100 * more, skill=name)], [note] + extra
+    return [models.line("1% more Damage", 100 * more, skill=name)] + side_mods, [note] + extra + side_notes
