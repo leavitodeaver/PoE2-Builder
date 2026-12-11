@@ -6897,7 +6897,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
-    why_items, why_items_error = why_items_safe(search.gear)
+    if hard.past():  # (FINALIZE3, F41: an explanation, not a check: past the hard end it is cut, said)
+        why_items, why_items_error = {}, "not made: the run's time limit came first"
+        hard.cut(build, "why each item", "the run's time limit came before the per-item explanations (what each item "
+                 "adds, against a plain base and the next best) were made", trace)
+    else:
+        why_items, why_items_error = why_items_safe(search.gear)
+        trace.append(["why items", round(build.score, 4)])  # (FINALIZE3: its cost in the trace)
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
     spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)

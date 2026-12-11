@@ -3628,6 +3628,11 @@ class Gear:
         self.empty_left: dict[str, str] = {}
         self.bare_short: list[str] = []
         short = short and os.environ.get("POE2_SEARCH_BARE_SHORT", "1") != "0"
+        # (FINALIZE3, F41: POE2T20719's "fillers" took 538 s with the short list, 7 slots x a ~70 s uptime reweigh: past
+        # the window the keep test reads only game limits and the budget, which the part-time weighing doesn't move, so
+        # the reweigh runs once after the last slot; the finish passes weigh the build again after it)
+        weigh, reweigh = reweigh, (None if short else reweigh)
+        put_any = False
         out = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
@@ -3656,6 +3661,7 @@ class Gear:
                 continue
             option = ranked[0][3]
             self.put(slot, option)
+            put_any = True
             self.settle()
             if reweigh is not None:
                 reweigh()
@@ -3670,6 +3676,8 @@ class Gear:
                         "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
                         "dps_with": objective.dps(build.stats), "bare": True,
                         **({"short": len(options)} if slot in self.bare_short else {})})
+        if short and weigh is not None and put_any:
+            weigh()
         return out
 
     def filler_rows(self) -> list[dict]:

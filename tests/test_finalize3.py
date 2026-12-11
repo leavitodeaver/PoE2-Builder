@@ -242,3 +242,27 @@ def test_bare_fill_scores_a_short_list_past_the_window(monkeypatch):
     g = _bare_gear(options)
     g.bare_fill(short=True)
     assert g.scored == [40]
+
+
+def test_a_short_bare_fill_reweighs_once():
+    """(POE2T20719: 7 slots x a ~70 s reweigh made "fillers" 538 s) past the window: one reweigh after the last put."""
+    options = [_option(f"b{i}", i) for i in range(40)]
+    g = _bare_gear(options)
+    g.slots = ["Belt", "Boots", "Gloves"]
+    g.build.equipped = {s: None for s in g.slots}
+    weighs = []
+    g.bare_fill(lambda: weighs.append(1), short=True)
+    assert len(weighs) == 1 and all(g.build.equipped[s] is not None for s in g.slots)
+    g = _bare_gear(options)
+    g.slots = ["Belt", "Boots", "Gloves"]
+    g.build.equipped = {s: None for s in g.slots}
+    weighs.clear()
+    g.bare_fill(lambda: weighs.append(1))
+    assert len(weighs) == 3  # (in time: after each put, as before)
+
+
+def test_why_items_is_cut_past_the_hard_end_and_timed_otherwise():
+    import inspect
+
+    source = inspect.getsource(inner.finalize_task)
+    assert 'hard.cut(build, "why each item"' in source and 'trace.append(["why items"' in source
