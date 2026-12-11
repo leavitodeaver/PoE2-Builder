@@ -57,3 +57,19 @@ def test_penalty_ledger_entry_takes_the_lines_before_no_effect():
         assert translate(line)[0].id == "model-pobafix5-action-move-penalty-lines", line
     # a conditional wording stays where it was
     assert translate("5% reduced Movement Speed Penalty from using Fire Skills while moving")[0].id == "no-effect-movement-speed"
+
+
+def test_light_radius_area_below_50():
+    """ENGINE2: PoB reads "Light Radius also apply to Area of Effect at N%" only at 50; at 38% (the search's middle roll)
+    N% of the Light Radius increase becomes increased Area of Effect; at 50 PoB's reading stands."""
+    from builder.ledger import translate
+    from builder.search import pobafix4
+
+    line = "Increases and Reductions to Light Radius also apply to Area of Effect at 38% of their value"
+    mods, notes = pobafix4.light_area_lines([line], 1.30)
+    assert mods[0]["name"] == "AreaOfEffect" and mods[0]["value"] == pytest.approx(11.4)
+    assert notes[0]["entry"] == pobafix4.LIGHT_AREA_ENTRY
+    assert pobafix4.light_area_lines([line.replace("38%", "50%")], 1.30) == ([], [])
+    assert pobafix4.light_area_lines([line], 1.0) == ([], [])
+    assert pobafix4.light_area_lines([line], 0.8)[0][0]["value"] == pytest.approx(-7.6)  # (reductions apply too)
+    assert translate(line)[0].id == pobafix4.LIGHT_AREA_ENTRY

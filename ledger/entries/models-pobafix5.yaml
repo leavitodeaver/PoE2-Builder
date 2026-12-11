@@ -22,3 +22,20 @@
     support line) are not this entry's and stay where they were.
   sources: ["builder/search/models.py (action_penalty_scale, penalised_action_move, ACTION_PENALTY_ENTRY)", "builder/search/assumptions.py (volt_walk, action_support_stats)", "tests/test_pobafix5.py"]
   status: proposed
+
+- id: model-pobafix5-light-radius-area
+  title: '"Increases and Reductions to Light Radius also apply to Area of Effect at N% of their value" below 50% (pobafix4.light_area_lines; ENGINE2: PoB reads it only at 50%)'
+  kind: pob_gap
+  model: light_area
+  match: '^Increases and Reductions to Light Radius also apply to Area of Effect at (?!50%)\d+(?:\.\d+)?% of their value$'
+  replace: []
+  confidence: medium
+  notes: >-
+    Cornathaum's Cultivated outcome UniqueMutatedVaalLightRadiusModifiersApplyToAreaOfEffect, (25-50)% (stat
+    light_radius_additive_modifiers_apply_to_area_%_value, on that mod alone: checked Stats / Mods / PassiveSkills /
+    GrantedEffectStatSets, game 26650308; PoB's ModItemExclusive 4961 the same). PoB's ModParser 3718 matches the text
+    only at 50% (then floor(INC / 2) per Light Radius INC, CalcOffence 1084-1089); the search adds the outcome at the
+    middle roll (38%), which PoB parsed into nothing. Now N% of the build's Light Radius increase (PoB's LightRadiusMod)
+    as increased Area of Effect. At 50% PoB's own reading stands.
+  sources: ["builder/search/pobafix4.py (LIGHT_AREA, light_area_lines)", "tests/test_pobafix5.py", "tests/test_pobafix5_engine.py"]
+  status: proposed

@@ -129,3 +129,35 @@ def attack_flat_lines(texts: list[str], boss: str) -> tuple[list, list]:
               "confidence": "LOW (a share of the boss's skills, not weighted by use: RESEARCH9)",
               "basis": "; ".join(rows) + " (POBAFIX4, POBA4 ranks 139 / 456)", "play": ""}]
     return mods, notes
+
+
+# (POBAFIX5; ENGINE2's find 21:32, an UNDERCOUNT) Cornathaum's Cultivated outcome UniqueMutatedVaalLightRadiusModifiersApply
+# ToAreaOfEffect: "Increases and Reductions to Light Radius also apply to Area of Effect at (25-50)% of their value" (stat
+# light_radius_additive_modifiers_apply_to_area_%_value; its carriers: that mod alone (checked: Stats ids holding
+# light_radius with area / apply, their Mods / PassiveSkills / GrantedEffectStatSets users, game 26650308; second source
+# PoB's ModItemExclusive 4961, the same one mod)). PoB's ModParser matches the text only "at 50% of their value"
+# (3718: flag LightRadiusAppliesToAreaOfEffect, then floor(INC / 2) per Light Radius INC, CalcOffence 1084-1089): at
+# 25-49% it parses nothing (ModCache 8326: the 38% line nil; ENGINE2's POE2T19551). The search adds the outcome at the
+# middle roll ({range:0.5}, cultivated.edited: 38%), so the outcome counted 0. Now N% of the build's Light Radius
+# increases (PoB's LightRadiusMod - 1: a MORE Light Radius modifier would ride along, none known (UNVERIFIED)) as
+# increased Area of Effect, for N < 50 (at 50 PoB's own reading stands).
+LIGHT_AREA = re.compile(r"^Increases and Reductions to Light Radius also apply to Area of Effect at (\d+(?:\.\d+)?)% of "
+                        r"their value$", re.I)
+LIGHT_AREA_ENTRY = "model-pobafix5-light-radius-area"
+
+
+def light_area_lines(texts: list[str], light_mod: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for "Light Radius also apply to Area of Effect at N%" where PoB reads nothing (N != 50)."""
+    from builder.search.models import number, raw_mod
+
+    share = sum(float(m.group(1)) for t in texts if (m := LIGHT_AREA.match(t.strip())) and float(m.group(1)) != 50.0)
+    inc = 100 * (number(light_mod) - 1) if number(light_mod) > 0 else 0.0
+    if share <= 0 or abs(inc) < 1e-9:
+        return [], []
+    area = inc * share / 100
+    return ([raw_mod("AreaOfEffect", "INC", area, tag=LIGHT_AREA_ENTRY)],
+            [{"label": "Light Radius applies to Area of Effect (Cornathaum, Cultivated)*",
+              "value": f"{area:+.3g}% Area of Effect", "confidence": "MEDIUM", "entry": LIGHT_AREA_ENTRY,
+              "basis": (f"the build's Light Radius increases, {inc:+.3g}% (PoB's LightRadiusMod), at {share:g}% of their "
+                        "value as increased Area of Effect; PoB reads the line only at 50% (ModParser 3718), so at "
+                        f"{share:g}% it gave nothing")}])

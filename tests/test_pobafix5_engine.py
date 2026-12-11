@@ -41,3 +41,21 @@ def test_penalty_lines_on_a_real_build(engine):
     assert models.penalised_action_move(plain[0], plain[2])[0] == pytest.approx(plain[0])
     assert models.penalised_action_move(red[0], red[2])[0] == pytest.approx(red[0] * 0.7)
     assert models.penalised_action_move(inc[0], inc[2])[0] == pytest.approx(inc[0] * 1.2)
+
+
+def test_light_radius_area_at_38_on_a_real_build(engine):
+    """PoB parses the 38% line into nothing; ours adds 38% of the Light Radius increase as increased Area of Effect."""
+    light = "30% increased Light Radius"
+    line = "Increases and Reductions to Light Radius also apply to Area of Effect at 38% of their value"
+    fields = ["AreaOfEffectMod", "LightRadiusMod"]
+    _, plain_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", light), main="Sunder")
+    plain = plain_build.call("stats", fields=fields)
+    _, lined_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", light, line), main="Sunder")
+    lined = lined_build.call("stats", fields=fields)
+    print("LIGHT AREA plain", plain, "lined", lined)
+    assert float(plain["LightRadiusMod"]) == pytest.approx(float(lined["LightRadiusMod"]))
+    inc = 100 * (float(lined["LightRadiusMod"]) - 1)
+    assert inc > 0
+    # AreaOfEffectMod = (1 + INC / 100) x more: ours adds 0.38 x inc to INC (Sunder's own more, if any, within 2x)
+    a, b = float(plain["AreaOfEffectMod"]), float(lined["AreaOfEffectMod"])
+    assert 0.5 * 0.38 * inc / 100 <= b - a <= 2 * 0.38 * inc / 100
