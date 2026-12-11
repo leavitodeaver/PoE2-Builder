@@ -186,6 +186,80 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F25) a run Stop was pressed on: 'Stopping…' (off) and the stopping line, the strip too
+    st = page["stopping"]
+    assert st["button"] == "Stopping…" and st["disabled"] is True, st
+    assert st["status"].startswith("Stopping") and st["strip"].startswith('Stopping "Spark"'), st
+    assert st["phase"].startswith("Stopping"), st  # (the Run page's phase line too, from the server's flag)
+    # (the manager 21:36) once it has ended: 'Stopped' from the server's status, the Stop button and the strip gone
+    assert st["ended"] == {"status": "Stopped: the best build so far is kept.", "phase": "Stopped: the best build so far is kept.",
+                           "buttonHidden": True, "stripHidden": True}, st
+    # (UI8; UIBREAK1 F20) 'Untitled request' is the name field's placeholder, not its text; it is still what's sent
+    assert page["untitled"] == {"fresh": {"field": "", "sent": "Untitled request"},
+                                "named": {"field": "My Spark build", "sent": "My Spark build"}}, page["untitled"]
+    assert 'id="name" class="title-input" placeholder="Untitled request"' in (STATIC / "index.html").read_text(encoding="utf-8")
+    # (UI8; UIBREAK1 F17) one tap per action (sweeps start 420 Hz select, 300 Hz ban): a refused Optimize click is the
+    # ban tap alone, a starting one the select tap alone; an Enter pick taps, a refused one lower
+    assert page["taps"] == {"refused": [300], "started": [420], "enter": [420], "enterRefused": [300]}, page["taps"]
+    # (UI8; UIBREAK1 F14) a result that fails to open: its error under the plain 'Result' title, not the last result's
+    assert page["failedOpen"] == {"title": "Result", "body": "Couldn't open nope.json: no such result"}, page["failedOpen"]
+    # (UI8; UIBREAK1 F22) three quick 'Load and check' clicks: one calculation; the button is off meanwhile
+    assert page["inspectOnce"] == {"empty": "Paste a build code (PoB's Export) first.", "calls": 1, "busy": True,
+                                   "after": False, "shown": "not a build code"}, page["inspectOnce"]
+    # (UI8; UIBREAK1 F8) a unique left out because its slots are full says so; Escape clears the note
+    fr = page["fullRing"]
+    assert fr["full"] == "“Blackheart” wasn't added: the ring slots are full (Ring A, Ring B, Ring C); remove one first.", fr
+    assert fr["afterEscape"] == "" and "isn't in the list" in fr["unknown"] and fr["uniques"] == ["Ring A", "Ring B", "Ring C"], fr
+    # (UI8; UIBREAK1 F16) Optimize decides on a fresh check: a fixed form starts, a newly illegal one posts nothing,
+    # a failed start doesn't keep it blocked
+    fc = page["freshCheck"]
+    assert fc["fixed"] == 1 and fc["illegal"]["runs"] == 1 and "Arc is both required and banned" in fc["illegal"]["shown"], fc
+    assert fc["failed"]["runs"] == 2 and fc["retried"] == 3, fc
+    # (UI8; UIBREAK1 F15) a refused start says so, not "can't be met"
+    assert fc["failed"]["shown"] == "Couldn't start the searcha run is going", fc
+    # (UI8; the manager's ruling) a stale Save asks in the page; Cancel sends nothing more, Overwrite sends overwrite,
+    # Save as new sends no id; the opened version goes out with every Save
+    st = page["staleSave"]
+    assert st["asked"]["buttons"] == ["Overwrite", "Save as new", "Cancel"] and "another tab" in st["asked"]["text"], st
+    assert st["cancelled"] and st["overwritten"] == {"id": 5, "version": 3}, st
+    # (the manager 21:36) the copy is named apart from the Library's rows: 'Opened' and 'Opened (copy)' exist
+    assert st["asNew"] == {"id": 9, "version": 1, "field": "Opened (copy 2)"}, st
+    assert st["posts"][-1]["name"] == "Opened (copy 2)" and st["posts"][2]["name"] == "Opened", st
+    assert [(p["id"], p["overwrite"]) for p in st["posts"]] == [(5, False), (5, False), (5, True), (5, False), (None, False)], st
+    assert all(p["version"] == 1 for p in st["posts"]), st
+    # (UI8; UIBREAK1 F1-F5) an excluded name typed in full (Enter or leaving the field) is refused with why; a single
+    # field keeps its pick; a loaded value stays; the Supports row refuses a support pinned in a skill
+    ex = page["excludedPick"]
+    assert ex["enter"] == {"got": [], "left": "", "flag": "“Arc” is banned, so it wasn't added."}, ex
+    assert ex["typed"]["got"] == [] and ex["allowed"] == ["Spark"], ex
+    assert ex["main"] == {"value": "Fireball", "flag": "“Arc” is banned (Skills row), so it wasn't taken."}, ex
+    assert ex["loaded"] == "Arc", ex
+    assert page["pinLists"]["forbid"] == [] and "is pinned in Arc" in page["pinLists"]["flag"], page["pinLists"]
+    # (UI8; UIBREAK1 F7) Ban on one copy of two: the name goes to Ban (no copy), its chip says it holds both, and back
+    # to Require gives both copies, the owned one still owned; a Ban chip's x forgets them
+    cf = page["copiesFlip"]
+    assert cf["banned"]["require"] == [] and cf["banned"]["forbid"] == ["Andvarius"] and cf["banned"]["owned"] == []
+    assert "(all 2 copies, 1 owned: switch back for them)" in cf["banned"]["hint"], cf
+    assert cf["back"] == {"require": ["Andvarius", "Andvarius"], "forbid": [], "owned": ["Andvarius"]}, cf
+    assert cf["fresh"] == {"require": ["Andvarius"], "owned": []}, cf
+    # (UI8; UIBREAK1 F18) the main skill switched away and back: its pins, bans and owned ticks come back, and aren't
+    # sent while it is away; a skill's x still clears its pins
+    ms = page["mainSwitch"]
+    assert ms["before"] == ms["back"] and json.loads(ms["back"]["pins"]) == [{"skill": "Arc", "supports": ["Arcane Surge"]}], ms
+    assert json.loads(ms["back"]["bans"]) == [{"skill": "Arc", "supports": ["Ambush"]}] and ms["back"]["gems"] == ["Arcane Surge"]
+    assert ms["away"] == {"pins": "[]", "bans": "[]", "gems": []} and ms["sparkCleared"], ms
+    # (UI8; UIBREAK1 F12) unsaved edits: none after a load or a save, nor for a change the page made by itself; yes
+    # after a typed edit or a chip change (the page's beforeunload asks then)
+    assert page["unsaved"] == {"loaded": False, "quiet": False, "edited": True, "saved": False, "chip": True}
+    static = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'addEventListener("beforeunload"' in static and "if (!hasUnsavedEdits()) return;" in static
+    # (UI8; UIBREAK1 F11) adding or removing one of 'Your items' tells the form (the check re-runs, a live run hears it)
+    assert page["ownedChange"] == {"added": {"items": 1, "changes": 1}, "removed": {"items": 0, "changes": 2}}
+    # (UI8; UIBREAK1 F10) number boxes the browser can't read ("1e"): named at the button, Optimize posts nothing
+    bad = page["badNumber"]
+    assert bad["issues"] == ["Level: what's typed there isn't a number (fix it or empty the box)",
+                             "Min resistance, Fire: what's typed there isn't a number (fix it or empty the box)"], bad
+    assert bad["posted"] == 0 and "Level: what's typed" in bad["shown"] and bad["after"] == 0, bad
     sync = page["treeSync"]
     steps = {"treeRequire": (["Heartstopper"], []), "treeBan": (["Heartstopper"], ["Eldritch Battery"]),
              "listToBan": ([], ["Eldritch Battery", "Heartstopper"]), "listToRequire": (["Eldritch Battery"], ["Heartstopper"]),

@@ -36,6 +36,7 @@ OWNED_SLOT_CLASS = {"Ring 1": "Ring", "Ring 2": "Ring", "Ring 3": "Ring"}
 MASTER_AT_ARMS, DUELIST = "Master at Arms", "Duelist"
 THIRD_SET_NOTE = ("a third weapon set needs Master at Arms' Manifold Master; the tool can't fill a third set yet (PoB 0.5 "
                   "has two), so weapons beyond two sets won't be used until 1.0's PoB")
+MAX_RESIST_CAP = 90  # PoB's MaxResistCap (Modules/Data.lua 249): see RULES["resist_cap"]
 LIMIT_LINE = re.compile(r"^Limited to: (\d+)(?: (\w+))?$")
 
 
@@ -136,6 +137,21 @@ RULES = {r.id: r for r in (
     Rule("buttons", WARNING, "More required skills you press than the button cap",
          "Counted with the search's own button rule (constraints.presses).",
          "A required skill may end up socketed in a meta or triggered (not pressed): a warning."),
+    # (UI8; UIBREAK1 F9) floors no build reaches were accepted with no word
+    Rule("resist_cap", WARNING, "A resistance floor above the highest maximum resistance",
+         f"PoB caps every maximum resistance at {MAX_RESIST_CAP} (Modules/Data.lua 249 MaxResistCap; CalcDefence.lua 954: "
+         "min(MaxResistCap, the build's maximum)) and the floor is read on the capped resistance (constraints.RESIST_STAT), "
+         "so a floor above it can't be met in PoB.",
+         "PoB lets an OVERRIDE bypass the cap ('Your Maximum Resistances are N%', ModParser 5219). The mods that carry "
+         "it, all BELOW 90: UniqueMaximumResistancesOverride1 (75-80%) and UniqueMaximumResistancesOverride1BigRange "
+         "(50-82%), the second rolled by Loreweave (Ornate Ringmail; PoB Data/Uniques/Special/Generated.lua 273-286, "
+         "ModCache 9982-9984) (checked: the game's Mods table, both exports 26476662 / 26650308, every Id with "
+         "'MaximumResistancesOverride': these two only; PoB ModItemExclusive.lua 1622-1623; AUDIT74 A67-114 found "
+         "Loreweave, which UI8's first search missed by reading only the plain unique lists). The 1.0 data isn't "
+         "exported yet (UNVERIFIED for 1.0): a warning, not a block."),
+    Rule("max_hit_negative", WARNING, "A negative max-hit floor",
+         "A max-hit floor is the smallest hit of that type the build must survive; a negative one is met by every build.",
+         "None: it changes nothing, so it's a warning only (the field may simply hold a typo)."),
 )}
 
 
@@ -285,6 +301,16 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
         if len(pressed) > request.max_buttons:
             out.append(Found("buttons", f"{len(pressed)} required skills you press ({', '.join(pressed)}) and a cap of "
                                         f"{request.max_buttons} buttons: some must be triggered or socketed in a meta."))
+    # (UI8; UIBREAK1 F9) floors past what PoB can compute
+    floors = request.floors
+    for damage, floor in floors.resists.items():
+        if floor is not None and floor > MAX_RESIST_CAP:
+            out.append(Found("resist_cap", f"{str(getattr(damage, 'value', damage)).capitalize()} resistance floor {floor}%: "
+                                           f"PoB caps maximum resistance at {MAX_RESIST_CAP}%, so no build it computes reaches it."))
+    for damage, floor in floors.max_hit.items():
+        if floor is not None and floor < 0:
+            out.append(Found("max_hit_negative", f"{str(getattr(damage, 'value', damage)).capitalize()} max-hit floor {floor}: "
+                                                 f"every build meets a negative floor, so it asks nothing. Did you mean {-floor}?"))
     return out
 
 
@@ -339,10 +365,16 @@ def hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_asc
     loose = hand_slots(types, giants=bool(giants), focus_staff=iop, sceptre_talisman=lotw)
     sets_word = lambda n: {1: "one weapon set holds", 2: "two weapon sets hold", 3: "three weapon sets hold"}[n]
     if loose > 2 * most:
+        # (UI8; UIBREAK1 F24) the words follow the count: under Giant's Blood (`loose`) a two-handed axe, mace or sword
+        # was counted as one hand, so "each two-hander takes both hands" contradicted the number
         extra = []
-        if any(t in TWO_HANDED for t in types):
-            extra.append("each two-hander takes both hands" + (" (Giant's Blood isn't possible: banned)" if
-                         any(t in ONE_HAND_FOR_GIANTS for t in types) and not giants else ""))
+        if giants:
+            extra.append("even with Giant's Blood, which holds a two-handed axe, mace or sword in one hand")
+            if any(t in TWO_HANDED and t not in ONE_HAND_FOR_GIANTS for t in types):
+                extra.append("a bow, crossbow, staff or talisman still takes both")
+        elif any(t in TWO_HANDED for t in types):
+            extra.append("each two-hander takes both hands" + ("; Giant's Blood isn't possible: banned" if
+                         any(t in ONE_HAND_FOR_GIANTS for t in types) else ""))
         return [Found("hands", f"{len(hand_items)} weapons and off-hands ({names}) need {loose} hands"
                                f"{' (' + '; '.join(extra) + ')' if extra else ''}, and {sets_word(most)} {2 * most}"
                                f"{THIRD_SET_WITH if third else ''}.")]

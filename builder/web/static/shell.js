@@ -46,6 +46,7 @@ let openingResult = false; // openResult is drawing the result the address names
 
 async function openResult(name) {
   shownResult = name;
+  $("result-title").textContent = "Result"; // (UI8; UIBREAK1 F14: not the last result's title over this one's error)
   $("run-result").replaceChildren(el("p", { class: "hint" }, `Opening ${name}…`));
   try {
     const result = await api(`/api/results/${encodeURIComponent(name)}`);
@@ -83,7 +84,7 @@ function runStrip(run) {
   const left = Math.max(0, run.seconds - (Date.now() / 1000 - run.started));
   const clock = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`;
   const best = run.synopsis && typeof run.synopsis.dps === "number" ? ` · best so far ${formatNumber(run.synopsis.dps)} DPS` : "";
-  $("run-strip-text").textContent = `Searching "${run.name}" · ${clock}${best}`;
+  $("run-strip-text").textContent = `${run.stopping ? "Stopping" : "Searching"} "${run.name}" · ${run.stopping ? "finishing the best so far" : clock}${best}`; // (UI8; F25)
   strip.hidden = parseRoute().page === "run";
   badge.textContent = "●";
   badge.hidden = false;
@@ -120,7 +121,7 @@ function showSteps(run, events) {
   }));
   $("run-phase").textContent = finished
     ? { done: "Finished.", cancelled: "Stopped: the best build so far is kept.", error: "The run failed." }[run.status] || ""
-    : runSteps.phase;
+    : run.stopping ? "Stopping: finishing the best build found so far…" : runSteps.phase; // (UI8; F25: the server's state)
   const spent = Math.max(0, Date.now() / 1000 - run.started);
   const left = Math.max(0, run.seconds - spent);
   const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;

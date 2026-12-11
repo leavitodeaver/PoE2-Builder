@@ -46,7 +46,7 @@ class OwnedRead:
                 "slot": self.slot, "error": self.error, "card": self.card, "pob_text": self.text}
 
 
-def read_item(text: str, data: GameData, slot: str | None = None) -> OwnedRead:
+def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[str, ...] | list[str] = ()) -> OwnedRead:
     """(UI4) Any paste is read by builder/request/itemtext.py: the game's copy, PoB's export, PoB's unique-list copy
     (no Rarity line: the rarity is worked out). read.text is what PoB is given (with a Rarity line put in when the paste
     had none); read.card is what the page's item card draws."""
@@ -94,6 +94,11 @@ def read_item(text: str, data: GameData, slot: str | None = None) -> OwnedRead:
         read.slot = slot
     elif len(read.slots) == 1:
         read.slot = read.slots[0]
+    elif read.type == "Ring" and (free := [s for s in read.slots[:2] if s not in taken]):
+        # (UI8; UIBREAK1 F21) 'Auto' for a ring: the first ring slot none of the user's other items holds (`taken`: the
+        # slots they're in); Ring 3 only by choice (it needs Ritualist's '+1 Ring Slot')
+        read.slot = free[0]
     else:
-        read.error = f"choose its slot: {' or '.join(read.slots[:2] if read.type == 'Ring' else read.slots)}"
+        held = " (your other items hold both)" if read.type == "Ring" else ""
+        read.error = f"choose its slot: {' or '.join(read.slots[:2] if read.type == 'Ring' else read.slots)}{held}"
     return read

@@ -27,6 +27,7 @@ from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
 from builder.request import schema
 from builder import preview
+from builder import rules10
 from builder.request.constraints import FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
@@ -35,7 +36,7 @@ from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
-from builder.web.store import RequestStore
+from builder.web.store import RequestStore, StaleVersion
 from builder.web import gameart, treeart
 from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
@@ -202,6 +203,9 @@ def options() -> dict:
         # (UI6, additive) THEME1's themes (builder/search/themes.py, branch theme-1) when that module is present: the
         # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
         **({"themes": themes_list} if (themes_list := theme_options()) else {}),
+        # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
+        # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
+        "rules_1_0": rules10.on(),
     }
 
 
@@ -269,7 +273,16 @@ def parse_request(body: dict) -> BuildRequest:
     try:
         return BuildRequest.model_validate(body)
     except ValidationError as error:
-        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": e["msg"]} for e in error.errors()])
+        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": plain_message(e["msg"])}
+                                         for e in error.errors()])
+
+
+def plain_message(text: str) -> str:
+    """(UI8; UIBREAK1 F6) pydantic's 'Value error, ' / 'Assertion failed, ' prefix off a request error the page shows."""
+    for prefix in ("Value error, ", "Assertion failed, "):
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
 
 
 def issues_of(request: BuildRequest) -> list[dict]:
@@ -406,19 +419,32 @@ def get_request(request_id: int) -> dict:
     request = store.get(request_id)
     if request is None:
         raise HTTPException(404, "no such request")
-    return request.model_dump()
+    # (UI8, additive) the row's version: the page sends it back with Save, so a stale copy isn't silently overwritten
+    return {**request.model_dump(), "saved_version": store.version(request_id)}
 
 
 class SaveBody(BaseModel):
     id: int | None = None
     request: dict
+    # (UI8) the version the page opened (GET's saved_version): a row saved since then is a 409 'stale' unless
+    # overwrite is set (the user chose Overwrite); absent: no check (older pages)
+    version: int | None = None
+    overwrite: bool = False
 
 
 @app.post("/api/requests")
 def save_request(body: SaveBody) -> dict:
     request = parse_request(body.request)
-    request_id = store.save(request, body.id)
-    return {"id": request_id, "issues": issues_of(request)}
+    try:
+        request_id, recreated, version = store.save_checked(request, body.id, None if body.overwrite else body.version)
+    except StaleVersion as stale:
+        raise HTTPException(409, detail={"stale": True, "current": stale.current, "message":
+                                         "This request changed in another tab since you opened it."})
+    reply = {"id": request_id, "issues": issues_of(request), "version": version}
+    if recreated:
+        # (UI8; UIBREAK1 F13) its saved copy was deleted elsewhere: it was saved again as a new entry
+        reply["note"] = "Its saved copy had been deleted (in another tab or the Library), so it was saved again as a new entry."
+    return reply
 
 
 @app.delete("/api/requests/{request_id}")
@@ -444,6 +470,7 @@ def validate(body: dict) -> dict:
 class OwnedBody(BaseModel):
     text: str
     slot: str | None = None
+    taken: list[str] = []  # (UI8, additive) the slots the user's other items hold: 'Auto' puts a ring in a free one
 
 
 @app.post("/api/owned/read")
@@ -452,7 +479,7 @@ def read_owned(body: OwnedBody) -> dict:
     "Your own items" box (builder/request/owned.py)."""
     from builder.request.owned import read_item
 
-    return read_item(body.text, data, body.slot or None).describe()
+    return read_item(body.text, data, body.slot or None, body.taken).describe()
 
 
 class InspectBody(BaseModel):

@@ -57,8 +57,10 @@ async function api(path, init = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ") : detail || response.statusText;
-    throw new Error(message);
+    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ")
+      : detail?.message || detail || response.statusText;
+    // (UI8) the status and the detail ride along: a caller can tell a stale Save (409) from a refused request
+    throw Object.assign(new Error(message), { status: response.status, detail });
   }
   return body;
 }
@@ -183,6 +185,21 @@ function fullSlots() {
   }
   return new Set(Object.keys(count).filter((kind) => (ONE_SLOT.includes(kind) && count[kind] >= 1) || (kind === "Ring" && count[kind] >= 3)));
 }
+/** (UI8; UIBREAK1 F8) A name the row's list leaves out for now: why (full slots, the class, unobtainable), or null. */
+function whyNotListed(key, text) {
+  const wanted = text.trim().toLowerCase();
+  const name = (options.lists[key] || []).find((n) => n.toLowerCase() === wanted);
+  if (!name) return null;
+  if (options.unobtainable?.[key]?.[name]) return { name, reason: `no character can get it (${options.unobtainable[key][name]})` };
+  const kind = key === "uniques" ? options.unique_types?.[name] : null;
+  if (kind && fullSlots().has(kind)) {
+    return { name, reason: `the ${kind === "Ring" ? "ring slots are" : `${kind} slot is`} full (${choices.require.uniques
+      .filter((n) => options.unique_types?.[n] === kind).join(", ")}); remove one first` };
+  }
+  if (key === "passives") return { name, reason: "the chosen class or ascendancies can't take it" };
+  return null;
+}
+
 function uniqueFits() {
   const full = fullSlots();
   return full.size ? (name) => !full.has(options.unique_types?.[name]) : null;
@@ -250,11 +267,25 @@ function chipControls(mode, key, name, onFlip, note = "", entry = null) {
 }
 
 /** Move an entry from Require to Ban or back (never on both sides); a skill banned takes its pinned supports with it. */
+// (UI8; UIBREAK1 F7) Ban means no copy at all, so a name's every copy moves to Ban; its copies and owned ticks are kept
+// here (`key|name` -> {count, owned: [copy index]}) and come back when it's switched back to Require
+let parkedCopies = {};
 function flipChoice(key, name, from) {
   const to = from === "require" ? "forbid" : "require";
+  const park = `${key}|${name}`;
+  if (from === "require") {
+    const count = choices.require[key].filter((n) => n === name).length;
+    const ticks = [...Array(count).keys()].filter((k) => owned.has(ownKey(key, name, k)));
+    if (count > 1 || ticks.length) parkedCopies[park] = { count, owned: ticks };
+  }
   choices[from][key] = choices[from][key].filter((n) => n !== name);
-  if (!choices[to][key].includes(name)) choices[to][key].push(name);
   dropAllOwned(key, name);
+  const back = to === "require" ? parkedCopies[park] : null;
+  if (back) delete parkedCopies[park];
+  if (back) {
+    choices.require[key] = choices.require[key].filter((n) => n !== name).concat(Array(back.count).fill(name));
+    for (const k of back.owned) owned.add(ownKey(key, name, k));
+  } else if (!choices[to][key].includes(name)) choices[to][key].push(name);
   if (key === "skills" && to === "forbid") { delete skillPins[name]; delete skillBans[name]; }
   drawChips("require", key);
   drawChips("forbid", key);
@@ -267,15 +298,24 @@ function formChanged() {
   $("request-form").dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function parkedHint(held) {
+  const owns = held.owned.length ? `, ${held.owned.length} owned` : "";
+  return held.count > 1 ? `(all ${held.count} copies${owns}: switch back for them)` : `(owned: switch back keeps it)`;
+}
+
 function choiceChip(mode, key, name, at = null) {
   const list = choices[mode][key];
   const index = at ?? list.indexOf(name);
   const nth = list.slice(0, index).filter((n) => n === name).length; // (UI5: this entry's place among its name's)
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
-    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name), nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
+    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
+    mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
+      parkedHint(parkedCopies[`${key}|${name}`])) : null,
+    nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
     el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
       if (mode === "require") dropOwned(key, name, list, index);
+      else delete parkedCopies[`${key}|${name}`]; // (UI8; F7)
       choices[mode][key] = list.filter((n, i) => i !== index);
       drawChips(mode, key);
       if (key === "supports") drawSkillCards();
@@ -318,6 +358,8 @@ async function openSupportPicker(skill, slot, { ban, onPick }) {
     items, kind: "gem", placeholder: ban ? "Search supports to ban…" : "Search supports…",
     ariaLabel: ban ? `Support to ban (${skill}'s list)` : `Support to pin into ${skill}`,
     exclude: () => new Set([...(skillPins[skill] || []), ...(skillBans[skill] || []), ...choices.forbid.supports]),
+    whyExcluded: (name) => (skillPins[skill] || []).includes(name) ? `is already pinned in ${skill}`
+      : (skillBans[skill] || []).includes(name) ? `is banned from ${skill}` : "is banned for the whole build",
     onPick,
     // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
     onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
@@ -364,7 +406,10 @@ function supportSlot(skill, index) {
   const slot = el("button", { type: "button", class: "slot empty", "aria-label": `Pin a support into ${skill}`,
     title: "Click to choose a support this skill must use; empty slots are the optimizer's to fill" }, "+ support");
   slot.addEventListener("click", () => openSupportPicker(skill, slot, {
-    onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged(); } }));
+    onPick: (picked) => {
+      if ((skillPins[skill] || []).includes(picked)) return; // (UI8; F2: never pinned twice)
+      skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged();
+    } }));
   return slot;
 }
 
@@ -425,8 +470,9 @@ function drawSkillCards() {
   const holder = document.getElementById("chips-require-skills");
   if (!holder) return;
   const skills = pinnedSkills();
-  for (const name of Object.keys(skillPins)) if (!skills.includes(name)) delete skillPins[name];
-  for (const name of Object.keys(skillBans)) if (!skills.includes(name)) delete skillBans[name];
+  // (UI8; UIBREAK1 F18) a skill that leaves the list only because the main skill changed keeps its pins, per-skill
+  // bans and their owned ticks while the form is open, so switching back restores them; the request sends pins only
+  // for the skills listed (readPins, ownedLists). Removing a skill (its x) or banning it still clears them.
   holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
 }
 
@@ -518,9 +564,15 @@ function renderChoices() {
       items: () => pickerItems(key), kind: TIP_KIND[key] || null,
       groups: key === "mechanics" ? options.mechanics_catalog?.groups : undefined,
       // (UI5) an augment already required may be added again: a second owned copy (its box starts ticked)
-      exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key]]),
+      exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key],
+        ...(key === "supports" ? pinnedSkills().flatMap((skill) => skillPins[skill] || []) : [])]), // (UI8; F4)
+      whyExcluded: (name) => choices.forbid[key].includes(name) ? "is already banned"
+        : key === "supports" && !choices.require[key].includes(name)
+          ? `is pinned in ${pinnedSkills().filter((s) => (skillPins[s] || []).includes(name)).join(", ")}: unpin it there first`
+          : "is already required",
       placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
       ariaLabel: `Add ${label.toLowerCase()}`,
+      whyNotListed: (text) => whyNotListed(key, text), // (UI8; F8)
       onPick: (name) => addChoice(mode, key, name),
     });
     cell.append(picker.wrap);
@@ -646,7 +698,9 @@ function readForm() {
 
 function writeForm(request) {
   const set = (id, value) => { $(id).value = value ?? ""; };
-  set("name", request.name);
+  // (UI8; UIBREAK1 F20) the default name is the field's placeholder, not its text (typing went into the middle of it);
+  // readForm sends "Untitled request" for an empty field, as before
+  set("name", request.name === "Untitled request" ? "" : request.name);
   set("notes", request.notes);
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
@@ -661,6 +715,7 @@ function writeForm(request) {
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  parkedCopies = {}; // (UI8; F7)
   themeCosts = Object.fromEntries((request.themes || []).map((t) => [t.theme, t.max_dps_cost]));
   skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
   skillBans = Object.fromEntries((request.skill_banned_supports || []).map((ban) => [ban.skill, [...ban.supports]]));
@@ -695,7 +750,23 @@ function writeForm(request) {
   set("effort_minutes", request.effort_minutes);
   showIssues(null);
   scheduleCheck(); // (UI3)
+  markFormSaved(); // (UI8; F12)
 }
+
+// (UI8; UIBREAK1 F12) a reload, closing the tab or typing a URL dropped the whole form silently: the browser now asks
+// first while the form differs from what was last loaded, started fresh or saved
+// (both must hold: the user edited something (an input or change event on the form) AND it differs, so nothing the page
+// settles by itself after a load can make it ask)
+let formBaseline = null;
+let formTouched = false;
+function markFormSaved(request = readForm()) { formBaseline = JSON.stringify(request); formTouched = false; }
+function hasUnsavedEdits() { return formTouched && formBaseline !== null && JSON.stringify(readForm()) !== formBaseline; }
+for (const type of ["input", "change"]) $("request-form").addEventListener(type, () => { formTouched = true; });
+window.addEventListener("beforeunload", (event) => {
+  if (!hasUnsavedEdits()) return;
+  event.preventDefault();
+  event.returnValue = ""; // (older browsers need it set to ask)
+});
 
 // (UI3) An older request's Weapons fields, in today's rows: the weapon unique a required unique (owned stays owned),
 // the weapon type and a Shield / Focus / Quiver off hand a required item class; "no off hand" / "dual wield" have no
@@ -730,7 +801,9 @@ function drawLegacyNote(moved = []) {
 // Your own items -------------------------------------------------------------------------------
 
 function readOwned(text, slot) {
-  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null } });
+  // (UI8; UIBREAK1 F21) the slots the other items hold, so 'Auto' can put a ring in the free ring slot
+  const taken = ownedItems.map((item) => item.slot).filter(Boolean);
+  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken } });
 }
 
 function describeOwned(read) {
@@ -746,6 +819,7 @@ function renderOwned() {
     const remove = el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
       ownedItems.splice(index, 1);
       renderOwned();
+      formChanged(); // (UI8; UIBREAK1 F11: the check re-runs, a running search hears it)
     } }, "×");
     // (UI4) a read item shows as its in-game card (itemcard.js), with its slot beside it
     if (item.read?.card && !item.read.error && globalThis.ItemCard) {
@@ -808,6 +882,7 @@ ${text}`;
     $("owned-preview").hidden = true;
     showCard(null);
     renderOwned();
+    formChanged(); // (UI8; UIBREAK1 F11)
   });
 }
 
@@ -836,8 +911,10 @@ async function refreshSaved() {
 }
 
 async function openRequest(id) {
-  writeForm(await api(`/api/requests/${id}`));
+  const { saved_version: version, ...request } = await api(`/api/requests/${id}`);
+  writeForm(request);
   currentId = id;
+  currentVersion = version ?? null; // (UI8)
   refreshSaved();
 }
 
@@ -850,19 +927,53 @@ async function deleteRequest(entry) {
 
 function newRequest() {
   currentId = null;
+  currentVersion = null; // (UI8)
   writeForm(structuredClone(options.defaults));
   refreshSaved();
 }
 
-async function save() {
+// (UI8; the manager's ruling 10 Dec: two tabs with one request) the version this tab opened; a Save from a stale copy
+// asks: Overwrite / Save as new / Cancel. choice: null (a plain Save), "overwrite" or "new"
+let currentVersion = null;
+
+/** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
+async function copyName(name) {
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
+  for (let n = 1; ; n += 1) {
+    const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+async function save(choice = null) {
   try {
-    const result = await api("/api/requests", { method: "POST", body: { id: currentId, request: readForm() } });
+    const request = readForm();
+    if (choice === "new") {
+      request.name = await copyName(request.name);
+      $("name").value = request.name;
+    }
+    const result = await api("/api/requests", { method: "POST", body: {
+      id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
     currentId = result.id;
-    showIssues(result.issues, "Saved.");
+    currentVersion = result.version ?? null;
+    markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
+    showIssues(result.issues, result.note ? `Saved. ${result.note}` : "Saved."); // (UI8; F13)
     refreshSaved();
   } catch (error) {
+    if (error.status === 409 && error.detail?.stale) { askStale(error.message); return; }
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
+}
+
+/** (UI8) A stale Save: the choice, in the page (no browser dialog). */
+function askStale(message) {
+  const list = $("issues");
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  list.replaceChildren(el("li", { class: "error stale-save" }, `${message} `,
+    button("Overwrite", () => save("overwrite")), " ", button("Save as new", () => save("new")), " ",
+    button("Cancel", () => showIssues(null))));
+  list.hidden = false;
 }
 
 async function validate() {
@@ -924,8 +1035,13 @@ function simpleTable(headers, rows) {
 
 async function inspect() {
   const output = $("inspect-result");
+  const button = $("inspect");
   const code = $("inspect-code").value.trim();
-  if (!code) return;
+  // (UI8; UIBREAK1 F22) an empty box says so (it left the last error up); one check at a time (each is a PoB
+  // calculation): the button is off until it ends
+  if (!code) { output.replaceChildren(el("p", { class: "error-text" }, "Paste a build code (PoB's Export) first.")); return; }
+  if (button.disabled) return;
+  button.disabled = true;
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
@@ -933,6 +1049,8 @@ async function inspect() {
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
+  } finally {
+    button.disabled = false;
   }
   const s = result.summary;
   const stats = result.stats;
@@ -1006,13 +1124,21 @@ async function pollRun(runId, since = 0) {
   showRun(run, run.events);
   if (run.status === "running") {
     $("run-cancel").hidden = false;
+    // (UI8; UIBREAK1 F25) Stop pressed here, in another tab or before a reload: said the same on every tab
+    $("run-cancel").disabled = !!run.stopping;
+    $("run-cancel").textContent = run.stopping ? "Stopping…" : "Stop and keep the best so far";
+    if (run.stopping) $("run-status").textContent = "Stopping: finishing the best build found so far…";
     $("optimize").disabled = true;
     runPoll = setTimeout(() => pollRun(runId, run.next), 1000);
     return;
   }
   $("run-cancel").hidden = true;
+  $("run-cancel").disabled = false;
+  $("run-cancel").textContent = "Stop and keep the best so far";
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
+  // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {
@@ -1034,18 +1160,35 @@ function scheduleCheck() {
   checkTimer = setTimeout(checkRequest, 500);
 }
 
-async function checkRequest() {
+async function checkRequest(request = readForm()) {
   const seq = ++checkSeq;
+  const unreadable = unreadableNumbers();
   let issues;
   try {
-    issues = (await api("/api/validate", { method: "POST", body: readForm() })).issues;
+    issues = (await api("/api/validate", { method: "POST", body: request })).issues;
   } catch (error) {
     issues = [{ level: "error", field: "request", message: error.message }];
   }
-  if (seq === checkSeq) showProblems(issues);
+  const all = [...unreadable, ...issues];
+  if (seq === checkSeq) showProblems(all);
+  return all; // (UI8; F16: Optimize decides on this request's own check)
 }
 
 const FIELD_WORDS = { request: "", "require.passives": "Passives", main_skill: "Main skill", ascendancies: "Ascendancies" };
+
+// (UI8; UIBREAK1 F10) a number field holding text the browser can't read as a number ("1e", "--5", "5-") shows the
+// text but its value is "", so readForm sent nothing for it (Level 95, a dropped floor) with no word: each such field
+// is an error at the button (Optimize doesn't start) until it is fixed or emptied
+function unreadableNumbers() {
+  const prefix = { resist: "Min resistance", maxhit: "Max hit taken" };
+  return [...$("request-form").querySelectorAll("input")]
+    .filter((input) => input.type === "number" && input.validity?.badInput)
+    .map((input) => {
+      const own = (input.closest("label")?.textContent ?? "").trim() || input.id;
+      const group = prefix[input.id.split("-")[0]];
+      return { level: "error", field: input.id, message: `${group ? `${group}, ${own}` : own}: what's typed there isn't a number (fix it or empty the box)` };
+    });
+}
 
 function showProblems(issues, flash = false) {
   const box = $("request-problems");
@@ -1071,8 +1214,13 @@ function showProblems(issues, flash = false) {
 }
 
 async function optimize() {
+  // (UI8; UIBREAK1 F16) decide on a check of exactly the request it would send, not the last one (up to half a second
+  // old: a fix refused, an illegal edit posted, a failed start keeping it blocked); the check also covers F10's boxes
   const request = readForm();
-  if (requestErrors.length) { showProblems(requestErrors, true); globalThis.Sounds?.play("ban"); return; }
+  clearTimeout(checkTimer);
+  const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
+  if (errors.length) { showProblems(errors, true); globalThis.Sounds?.play("ban"); return; }
+  globalThis.Sounds?.play("select"); // (UI8; F17: the one tap of a click that starts)
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
@@ -1082,8 +1230,20 @@ async function optimize() {
     globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
     showIssues([{ level: "error", field: "optimize", message: error.message }]);
-    showProblems([{ level: "error", field: "optimize", message: error.message }], true); // (UI3: at the button too)
+    showStartFailure(error.message); // (UI3: at the button too)
   }
+}
+
+/** (UI8; UIBREAK1 F15) The server wouldn't start the search (a run already going, ...): said as that at the button, not
+ * as "can't be met", and Optimize isn't marked blocked (the next click checks again). */
+function showStartFailure(message) {
+  const box = $("request-problems");
+  box.replaceChildren(el("div", { class: "problems-errors" }, el("strong", {}, "Couldn't start the search"),
+    el("ul", {}, el("li", {}, message))));
+  box.hidden = false;
+  box.classList.remove("flash");
+  void box.offsetWidth; // (restart the animation)
+  box.classList.add("flash");
 }
 
 async function cancelRun() {
@@ -1818,8 +1978,13 @@ async function start() {
   buildDatalists();
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
   singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
-    placeholder: "Any", ariaLabel: "Main skill (empty: any)" }));
+    placeholder: "Any", ariaLabel: "Main skill (empty: any)",
+    // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
+    exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
+  // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
+  // would say it excludes something it doesn't: it shows only on a server running the 0.5 rules (POE2_RULES=0.5)
+  $("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];
@@ -1845,7 +2010,7 @@ async function start() {
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
   $("new-request").addEventListener("click", newRequest);
-  $("save").addEventListener("click", save);
+  $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
   $("inspect").addEventListener("click", inspect);
   $("optimize").addEventListener("click", optimize);

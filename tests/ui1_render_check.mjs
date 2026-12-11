@@ -129,6 +129,10 @@ for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(reso
 const out = doc.getElementById('run-result');
 const tips = out.querySelectorAll('[data-tip]').map((e) => e.getAttribute('data-tip'));
 const icons = out.querySelectorAll('img').map((e) => e.src ?? e.getAttribute('src'));
+// (UI8) the page checks up to the sounds' own check run with no sound module in reach (an Enter pick taps since F17, a
+// key press being a user gesture): the sounds check below starts on a page with no gesture yet
+const soundsModule = context.Sounds;
+context.Sounds = undefined;
 // (UI2) the searchable dropdown: opens on focus with the whole list, typing narrows it, a click adds at once, arrows +
 // Enter add from the keyboard, a single-choice field keeps the name
 const picked = [];
@@ -384,6 +388,7 @@ const ui6 = vm.runInContext(`(() => {
   delete options.mechanics_catalog;
   return out;
 })()`, context);
+context.Sounds = soundsModule;
 // (UI3) sounds: silent until the first click, then a select blip per click, a hover tick per new target, nothing muted
 const fireDoc = (type, target) => (docHandlers[type] || []).forEach((fn) => fn({ type, target }));
 const button = doc.createElement('button');
@@ -454,7 +459,352 @@ const treeSync = vm.runInContext(`(() => {
   out.loaded = snap();
   return out;
 })()`, context);
+// (UI8; UIBREAK1 F10) a number box holding text the browser can't read ("1e": value "", validity.badInput) is named
+// at the button and Optimize starts nothing, even inside the check's half second
+const badNumber = await (async () => {
+  const form = doc.getElementById('request-form');
+  const label = new El('label'); label.append('Level ');
+  const input = new El('input'); input.type = 'number'; input.id = 'level'; input.validity = { badInput: true };
+  label.append(input); form.append(label);
+  const resist = new El('label'); resist.append('Fire');
+  const fire = new El('input'); fire.type = 'number'; fire.id = 'resist-fire'; fire.validity = { badInput: true };
+  resist.append(fire); form.append(resist);
+  const issues = context.unreadableNumbers();
+  context.showProblems([]); // the last check said nothing (it ran before the typing)
+  const before = requests.length;
+  await context.optimize();
+  const posted = requests.slice(before).filter((u) => u.startsWith('/api/runs')).length;
+  const shown = doc.getElementById('request-problems').textContent;
+  input.validity = { badInput: false }; fire.validity = { badInput: false };
+  const after = context.unreadableNumbers().length;
+  label.remove(); resist.remove();
+  return { issues: issues.map((i) => i.message), posted, shown, after };
+})();
+// (UI8; UIBREAK1 F1-F5) a name the list leaves out is refused, with why, whether typed + Enter or typed + leaving
+// the field; a single field keeps its pick; a loaded value is kept (the request check names the clash)
+const excludedPick = (() => {
+  const flagOf = (p) => p.wrap.querySelector('.picker-flag');
+  const got = [];
+  const multi = context.Picker.attach(null, { items: () => [{ name: 'Arc' }, { name: 'Spark' }], kind: 'gem',
+    exclude: () => new Set(['Arc']), whyExcluded: () => 'is banned', onPick: (n) => got.push(n) });
+  doc.body.append(multi.wrap);
+  multi.input.fire('focus');
+  multi.input.value = 'Arc'; multi.input.fire('input'); multi.input.fire('keydown', { key: 'Enter' });
+  const enter = { got: [...got], left: multi.input.value, flag: flagOf(multi).textContent };
+  multi.input.value = 'arc'; multi.input.fire('input'); multi.input.fire('change', { isTrusted: true });
+  const typed = { got: [...got], flag: flagOf(multi).textContent };
+  multi.input.value = 'Spark'; multi.input.fire('input'); multi.input.fire('keydown', { key: 'Enter' });
+  const allowed = [...got];
+  const single = context.Picker.attach(new El('input'), { items: () => [{ name: 'Arc' }, { name: 'Fireball' }], kind: 'gem',
+    single: true, exclude: () => new Set(['Arc']), whyExcluded: () => 'is banned (Skills row)' });
+  doc.body.append(single.wrap);
+  single.input.value = 'Fireball'; single.input.fire('change', { isTrusted: true });
+  single.input.value = 'Arc'; single.input.fire('input'); single.input.fire('keydown', { key: 'Enter' });
+  const main = { value: single.input.value, flag: flagOf(single).textContent };
+  single.input.value = 'Arc'; single.settle();
+  const loaded = single.input.value;
+  return { enter, typed, allowed, main, loaded };
+})();
+// (UI8; F2, F4) app.js: a slot never pins a support twice; the Supports row leaves out a support pinned in a skill
+const pinLists = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { skills: ["Arc"], supports: ["Arcane Surge", "Ambush"] }, unobtainable: {},
+    preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set();
+  document.getElementById("main_skill").value = "Arc";
+  skillPins = { Arc: ["Arcane Surge"] }; skillBans = {};
+  renderChoices();
+  const row = document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === "Supports").parentNode;
+  const input = row.querySelector("input");
+  input.value = "Arcane Surge"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  return { forbid: [...choices.forbid.supports], flag: row.querySelector(".picker-flag").textContent };
+})()`, context);
+// (UI8; UIBREAK1 F7) two copies of a unique, copy 2 owned: the switch on copy 1 moves the name to Ban (Ban = no copy),
+// the Ban chip says it holds both, and switching back gives both copies with copy 2 still owned
+const copiesFlip = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { uniques: ["Andvarius"] }, unobtainable: {}, preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set(); parkedCopies = {};
+  choices.require.uniques = ["Andvarius", "Andvarius"];
+  owned.add(ownKey("uniques", "Andvarius", 1));
+  drawChips("require", "uniques"); drawChips("forbid", "uniques");
+  document.getElementById("chips-require-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const banned = { require: [...choices.require.uniques], forbid: [...choices.forbid.uniques], owned: readForm().owned_uniques,
+    hint: document.getElementById("chips-forbid-uniques").textContent };
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const back = { require: [...choices.require.uniques], forbid: [...choices.forbid.uniques], owned: readForm().owned_uniques };
+  // a Ban chip removed by its x forgets them: a later ban and switch back gives one copy
+  document.getElementById("chips-require-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".chip-x")[0].fire("click");
+  addChoice("forbid", "uniques", "Andvarius");
+  document.getElementById("chips-forbid-uniques").querySelectorAll(".rb-toggle")[0].fire("click");
+  const fresh = { require: [...choices.require.uniques], owned: readForm().owned_uniques };
+  return { banned, back, fresh };
+})()`, context);
+// (UI8; UIBREAK1 F18) the main skill changes and back: its pins, per-skill bans and owned ticks come back; while it is
+// away they aren't sent; removing a skill by its x still clears them
+const mainSwitch = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: { Witch: ["Infernalist"] }, lists: { skills: ["Arc", "Fireball", "Spark"], supports: [] },
+    unobtainable: {}, preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set();
+  document.getElementById("main_skill").value = "Arc";
+  skillPins = { Arc: ["Arcane Surge"] }; skillBans = { Arc: ["Ambush"] };
+  owned.add(ownKey("pin", "Arc|Arcane Surge"));
+  drawSkillCards();
+  const sent = () => { const r = readForm(); return { pins: JSON.stringify(r.skill_supports), bans: JSON.stringify(r.skill_banned_supports), gems: r.owned_gems }; };
+  const before = sent();
+  document.getElementById("main_skill").value = "Fireball"; drawSkillCards();
+  const away = sent();
+  document.getElementById("main_skill").value = "Arc"; drawSkillCards();
+  const back = sent();
+  choices.require.skills = ["Spark"]; skillPins.Spark = ["Chain I"]; drawSkillCards();
+  document.getElementById("chips-require-skills").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove Spark").fire("click");
+  return { before, away, back, sparkCleared: !("Spark" in skillPins) };
+})()`, context);
+// (UI8; the manager's ruling) two tabs, one request: a stale Save asks Overwrite / Save as new / Cancel in the page,
+// each choice sends what it says; the opened version goes out with Save
+const staleSave = await (async () => {
+  const posts = [];
+  let stale = true;
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    if (u === '/api/requests' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      posts.push({ id: body.id, version: body.version, overwrite: body.overwrite, name: body.request.name });
+      if (stale && !body.overwrite && body.id !== null) {
+        return Promise.resolve({ ok: false, status: 409, statusText: 'Conflict', json: () => Promise.resolve({ detail:
+          { stale: true, current: 2, message: 'This request changed in another tab since you opened it.' } }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ id: body.id ?? 9, issues: [], version: body.id === null ? 1 : 3 }) });
+    }
+    if (u === '/api/requests/5') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+      name: 'Opened', require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {}, saved_version: 1 }) });
+    // (the Library already has the request and one copy: 'Save as new' names it '(copy 2)')
+    if (u === '/api/requests') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([
+      { id: 5, name: 'Opened' }, { id: 6, name: 'Opened (copy)' }]) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const issues = doc.getElementById('issues');
+  const buttons = () => issues.querySelectorAll('button');
+  await context.openRequest(5);
+  await context.save();
+  await settle();
+  const asked = { text: issues.textContent, buttons: buttons().map((b) => b.textContent) };
+  buttons().find((b) => b.textContent === 'Cancel').fire('click');
+  const cancelled = issues.hidden;
+  await context.save(); await settle();
+  buttons().find((b) => b.textContent === 'Overwrite').fire('click'); await settle();
+  const overwritten = vm.runInContext('({ id: currentId, version: currentVersion })', context);
+  await context.openRequest(5);
+  await context.save(); await settle();
+  buttons().find((b) => b.textContent === 'Save as new').fire('click'); await settle();
+  const asNew = vm.runInContext('({ id: currentId, version: currentVersion, field: document.getElementById("name").value })', context);
+  context.fetch = oldFetch;
+  return { posts, asked, cancelled, overwritten, asNew };
+})();
+// (UI8; UIBREAK1 F16, F15) Optimize decides on a fresh check of the request it sends; a start the server refuses (409:
+// a run already going) is said as such, not as "can't be met", and doesn't keep Optimize blocked
+const freshCheck = await (async () => {
+  const oldFetch = context.fetch;
+  let legal = true;
+  let runs = 0;
+  let busy = false;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    const reply = (ok, status, body) => Promise.resolve({ ok, status, statusText: '', json: () => Promise.resolve(body) });
+    if (u === '/api/validate') return reply(true, 200, { issues: legal ? [] : [{ level: 'error', field: 'rules.x', message: 'Arc is both required and banned' }] });
+    if (u === '/api/runs' && init.method === 'POST') { runs += 1; return busy ? reply(false, 409, { detail: 'a run is going' }) : reply(true, 200, { id: 'r1' }); }
+    return reply(true, 200, {});
+  };
+  const realPoll = context.pollRun;
+  context.pollRun = () => {}; // (no run to follow here)
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const box = doc.getElementById('request-problems');
+  // (a) the last check said 'blocked', the form is fixed since: the click starts the run
+  context.showProblems([{ level: 'error', field: 'rules.x', message: 'stale problem' }]);
+  await context.optimize(); await settle();
+  const fixed = runs;
+  // (b) the last check said nothing, the form is illegal now: nothing posted, the fresh problem shown
+  legal = false;
+  context.showProblems([]);
+  await context.optimize(); await settle();
+  const illegal = { runs, shown: box.textContent };
+  // (c) a 409 from /api/runs: said as a failed start; the next click tries again
+  legal = true; busy = true;
+  await context.optimize(); await settle();
+  const failed = { runs, shown: box.textContent };
+  busy = false;
+  await context.optimize(); await settle();
+  context.fetch = oldFetch; context.pollRun = realPoll;
+  return { fixed, illegal, failed, retried: runs };
+})();
+// (UI8; UIBREAK1 F8) the ring slots full: a 4th ring typed + Enter says the slots are full (not "isn't in the list");
+// Escape clears the note; a name that is in no list still says "isn't in the list"
+const fullRing = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { uniques: ["Ring A", "Ring B", "Ring C", "Blackheart"] }, unobtainable: {},
+    preview_lists: {}, enums: { damage: [] }, unique_types: { "Ring A": "Ring", "Ring B": "Ring", "Ring C": "Ring", Blackheart: "Ring" } };
+  choices = emptyChoices(); owned = new Set();
+  choices.require.uniques = ["Ring A", "Ring B", "Ring C"];
+  renderChoices();
+  const row = document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === "Uniques").parentNode;
+  const input = row.querySelector("input");
+  const flag = () => row.querySelector(".picker-flag").textContent;
+  input.fire("focus");
+  input.value = "blackheart"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  const full = flag();
+  input.fire("focus");
+  input.fire("keydown", { key: "Escape" });
+  const afterEscape = flag();
+  input.value = "Nothing Like It"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  return { full, afterEscape, unknown: flag(), uniques: [...choices.require.uniques] };
+})()`, context);
+// (UI8; UIBREAK1 F22) 'Load and check': three quick clicks start one calculation; an empty box says so
+const inspectOnce = await (async () => {
+  const oldFetch = context.fetch;
+  let calls = 0;
+  let finish;
+  context.fetch = (url) => {
+    if (String(url) === '/api/inspect') { calls += 1; return new Promise((r) => { finish = () => r({ ok: false, status: 400, statusText: '', json: () => Promise.resolve({ detail: 'not a build code' }) }); }); }
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  const out = doc.getElementById('inspect-result');
+  doc.getElementById('inspect-code').value = '';
+  await context.inspect();
+  const empty = out.textContent;
+  doc.getElementById('inspect-code').value = 'eNrcode';
+  const first = context.inspect(); context.inspect(); context.inspect();
+  const busy = doc.getElementById('inspect').disabled;
+  finish(); await first;
+  const result = { empty, calls, busy, after: doc.getElementById('inspect').disabled, shown: out.textContent };
+  context.fetch = oldFetch;
+  return result;
+})();
+// (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
+const ownedChange = vm.runInContext(`(() => {
+  let changes = 0;
+  document.getElementById("request-form").addEventListener("change", () => { changes += 1; });
+  setupOwned();
+  ownedItems = [];
+  ownedPending = { text: "Rarity: Rare\\nX\\nAegis Crown", slot: "Helmet", read: null };
+  document.getElementById("owned-add").fire("click");
+  const added = { items: ownedItems.length, changes };
+  const remove = document.getElementById("owned-list").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove this item");
+  remove.fire("click");
+  return { added, removed: { items: ownedItems.length, changes } };
+})()`, context);
+// (UI8; UIBREAK1 F12) the form knows when it holds edits not yet saved (the page's beforeunload asks then)
+const unsaved = vm.runInContext(`(() => {
+  writeForm({ name: "Saved one", require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} });
+  const loaded = hasUnsavedEdits();
+  document.getElementById("notes").value = "an edit";
+  const quiet = hasUnsavedEdits(); // (no event yet: a change the page made itself)
+  document.getElementById("request-form").fire("input");
+  const edited = hasUnsavedEdits();
+  markFormSaved();
+  const saved = hasUnsavedEdits();
+  choices.require.passives = ["Heartstopper"];
+  formChanged();
+  const chip = hasUnsavedEdits();
+  return { loaded, quiet, edited, saved, chip };
+})()`, context);
+// (UI8; UIBREAK1 F14) shell.js (loaded last, as the page does): a result that fails to open doesn't keep the last
+// result's title over its error
+const failedOpen = await (async () => {
+  context.location = { hash: '' };
+  context.document.title = '';
+  vm.runInContext(fs.readFileSync(path.join(dir, 'shell.js'), 'utf-8'), context, { filename: 'shell.js' });
+  const oldFetch = context.fetch;
+  context.fetch = (url) => Promise.resolve(String(url).startsWith('/api/results/')
+    ? { ok: false, status: 404, statusText: 'Not Found', json: () => Promise.resolve({ detail: 'no such result' }) }
+    : { ok: true, status: 200, json: () => Promise.resolve({}) });
+  doc.getElementById('result-title').textContent = 'Ranger · Pathfinder · Detonate Living';
+  const rendered = [...doc.getElementById('run-result').childNodes]; // (the checks printed below read the rendered result)
+  await vm.runInContext('openResult("nope.json")', context);
+  const out = { title: doc.getElementById('result-title').textContent, body: doc.getElementById('run-result').textContent };
+  doc.getElementById('run-result').replaceChildren(...rendered);
+  context.fetch = oldFetch;
+  return out;
+})();
+// (UI8; UIBREAK1 F17) one tap per action: a refused Optimize click plays the ban tap only, a click that starts the
+// select tap only; a pick by Enter taps like a click, a refused one lower
+const taps = await (async () => {
+  context.Sounds.setMuted(false);
+  const oldFetch = context.fetch;
+  let legal = false;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    const body = u === '/api/validate' ? { issues: legal ? [] : [{ level: 'error', field: 'rules.x', message: 'no' }] } : { id: 'r2' };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  };
+  const realPoll2 = context.pollRun;
+  context.pollRun = () => {};
+  const optimizeButton = new El('button'); optimizeButton.id = 'optimize'; byId.optimize = optimizeButton; doc.body.append(optimizeButton);
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const since = () => { const n = audioLog.sweeps.length; return () => audioLog.sweeps.slice(n).map((sw) => sw[0]); };
+  let read = since();
+  fireDoc('click', optimizeButton); await context.optimize(); await settle();
+  const refused = read();
+  legal = true; read = since();
+  fireDoc('click', optimizeButton); await context.optimize(); await settle();
+  const started = read();
+  const picker = context.Picker.attach(null, { items: () => [{ name: 'Arc' }, { name: 'Spark' }], kind: 'gem',
+    exclude: () => new Set(['Arc']), onPick: () => {} });
+  doc.body.append(picker.wrap);
+  picker.input.fire('focus');
+  read = since();
+  picker.input.value = 'Spark'; picker.input.fire('input'); picker.input.fire('keydown', { key: 'Enter' });
+  const enter = read();
+  read = since();
+  picker.input.value = 'Arc'; picker.input.fire('input'); picker.input.fire('keydown', { key: 'Enter' });
+  const enterRefused = read();
+  context.fetch = oldFetch; context.pollRun = realPoll2;
+  return { refused, started, enter, enterRefused };
+})();
+// (UI8; UIBREAK1 F20) the default name shows as the placeholder (an empty field), and is still what's sent
+const untitled = vm.runInContext(`(() => {
+  const blank = { require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} };
+  writeForm({ ...blank, name: "Untitled request" });
+  const fresh = { field: document.getElementById("name").value, sent: readForm().name };
+  writeForm({ ...blank, name: "My Spark build" });
+  return { fresh, named: { field: document.getElementById("name").value, sent: readForm().name } };
+})()`, context);
+// (UI8; UIBREAK1 F25) a run Stop was pressed on (in any tab): this tab's run view and strip say it's stopping
+const stopping = await (async () => {
+  const oldFetch = context.fetch;
+  const oldTimeout = context.setTimeout;
+  context.setTimeout = () => 0; // (no next poll)
+  const run = { id: 3, status: 'running', stopping: true, started: Date.now() / 1000, seconds: 600, events: [], next: 0,
+    name: 'Spark', synopsis: null };
+  context.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(run) });
+  await context.pollRun(3);
+  vm.runInContext('runStrip', context)(run);
+  const out = { button: doc.getElementById('run-cancel').textContent, disabled: doc.getElementById('run-cancel').disabled,
+    status: doc.getElementById('run-status').textContent, strip: doc.getElementById('run-strip-text').textContent,
+    phase: doc.getElementById('run-phase').textContent };
+  // the run ended by the Stop: a fresh read of the server's state (another tab, a reload) says Stopped
+  Object.assign(run, { status: 'cancelled', stopping: false, result: null });
+  await context.pollRun(3);
+  out.ended = { status: doc.getElementById('run-status').textContent, phase: doc.getElementById('run-phase').textContent,
+    buttonHidden: doc.getElementById('run-cancel').hidden, stripHidden: doc.getElementById('run-strip').hidden };
+  context.fetch = oldFetch; context.setTimeout = oldTimeout;
+  return out;
+})();
 console.log(JSON.stringify({
+  stopping,
+  untitled,
+  taps,
+  failedOpen,
+  unsaved,
+  mainSwitch,
+  copiesFlip,
+  excludedPick,
+  pinLists,
+  staleSave,
+  freshCheck,
+  fullRing,
+  inspectOnce,
+  ownedChange,
+  badNumber,
   treeSync,
   sounds,
   ui3,

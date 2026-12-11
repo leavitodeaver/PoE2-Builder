@@ -198,7 +198,7 @@ def infer_rarity(first: str, second: str | None, cat: Catalogue) -> tuple[str, s
     first_base = cat.base_in(first)
     if first_base is not None:
         return "MAGIC", f"its name line holds the base '{first_base['name']}' with affix words around it"
-    shown = f"'{first}'" + (f" or '{second}'" if second else "")
+    shown = f"'{first}'" + (f" or '{second}'" if second and second != first else "")  # (UI8; F21: not one line twice)
     return None, (f"its first line {shown} names no unique and no item base Path of Building knows; the first lines "
                   f"should be the item's name and then its base type (e.g. 'Doom Crusher' then 'Blacksmith Maul')")
 
