@@ -5215,6 +5215,8 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
                 else [line["text"] for line in (build.call("sourceLines").get("lines") or [])])
     hc_flagged, hc_flagged_how = models.haemo_flagged_inc(hc_texts)
     hc_inc += hc_flagged
+    hc_frag = r10_models10.fragment_sums(hc_texts)  # (R10 MODEL13: 1.0 "Fragment Skills ..." lines: Haemocrystals is one)
+    hc_inc += hc_frag["damage"]
     hc_more = models.number(got.get("ModSum:MORE:Damage")) + models.number(got.get("ModSum:MORE:PhysicalDamage"))
     hc_scale = max(1 + hc_inc / 100, 0.0) * max(1 + hc_more / 100, 0.0)
     hc_config = build.call("getConfig")["input"]
@@ -5225,8 +5227,11 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
         hc_armour = max(hc_armour - hc_broken, 0.0) if hc_broken >= 1 else 0.0
     return models.haemocrystals_model(
         hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
-        area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
-        armour=hc_armour, scale_how=f"+{hc_inc:g}% increased ({hc_flagged_how}), +{hc_more:g}% more Damage / Physical Damage")
+        area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")) + r10_models10.fragment_area_inc(models.HAEMOCRYSTALS,
+                                                                                                   hc_frag), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
+        armour=hc_armour, scale_how=f"+{hc_inc:g}% increased ({hc_flagged_how}" + (f"; Fragment Skills {hc_frag['damage']:+g}%"
+                                                                    if hc_frag["damage"] else "") +
+        f"), +{hc_more:g}% more Damage / Physical Damage")
 
 
 def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:
@@ -8099,6 +8104,8 @@ class Assumptions:
         # (R10 MECHBC1, 1.0.0 line 257: Hinekora's Sight's "Inevitable Attack Critical Hits"; r10_mechb3)
         r10i_mods, r10i_notes = r10_mechb3.inevitable_attack_crits(line_texts)
         stat_mods, stat_notes = stat_mods + r10i_mods, stat_notes + r10i_notes
+        r10fr_mods, r10fr_notes = r10_models10.fragment_mods(line_texts, found)  # (R10 MODEL13: 1.0 Fragment Skills lines)
+        stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
