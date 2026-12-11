@@ -68,6 +68,10 @@ def make(folder: Path, *, extra_mod: bool, extra_stat: bool, extra_type: bool) -
     w("SkillGems", [{"_index": 0, "BaseItemType": 0, "GemEffects": [0]},
                     {"_index": 1, "BaseItemType": 1, "GemEffects": [1]}])
     w("GrantedEffectsPerLevel", [])
+    w("SoulCores", [{"_index": 0, "BaseItemType": 1}])
+    w("SoulCoreStatCategories", [{"_index": 0, "Id": "All"}])
+    w("SoulCoreStats", [{"_index": 0, "SoulCore": 0, "StatCategory": 0, "Stats": [0], "StatsValues": [15],
+                         "BondedStats": [], "BondedStatsValues": []}] if extra_mod else [])
     w("ActiveSkillType", [{"Id": "Attack"}, {"Id": "Spell"}] + ([{"Id": "Gap1Type"}] if extra_type else []))
     w("GemTags", [{"Id": "attack"}] + ([{"Id": "gap1tag"}] if extra_type else []))
     return folder
@@ -84,12 +88,13 @@ def pair(tmp_path):
 def test_mods_lists_only_new_lines_and_skips_monster_mods(tmp_path):
     old, new, out = pair(tmp_path)
     rows = r.mods(old, new, out)
-    assert [x["mod"] for x in rows] == ["GapNew1"]
+    assert [x["mod"] for x in rows] == ["GapNew1", "SoulCore:Gap One:All"]  # (a rune / soul core line too)
     lines = json.loads((out / "lines.json").read_text(encoding="utf-8"))
     # both roll ends, each part of the two-line description, and the joined form
     assert "7% increased Gap Damage" in lines and "9% increased Gap Damage" in lines
     assert "while testing" in lines and "9% increased Gap Damage while testing" in lines
-    assert not any("Life" in x for x in lines)  # 0.5 renders those already; the monster mod is never read
+    assert "+15 to maximum Life" in lines
+    assert "+99 to maximum Life" not in lines and "+10 to maximum Life" not in lines  # (monster mod; 0.5's own)
 
 
 def test_render_mod_two_stat_description(tmp_path):

@@ -287,8 +287,20 @@ def gems(old: Data | None, new: Data, out: Path) -> list[dict]:
 UNRELEASED = re.compile(r"\[DNT|Playtest|Coming Soon|\{0\}")
 
 
+NOTES = ROOT.parent.parent / "manager" / "research" / "patchnotes" / "1.0.0.md"  # (from a scratch/<job>/wt worktree)
+
+
+def notes_text(path: Path | None = None) -> str:
+    """The 1.0.0 patch notes (lower case) where present: a skill they name is live in 1.0 (rank up)."""
+    for p in [path, NOTES, Path("C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes/1.0.0.md")]:
+        if p and Path(p).exists():
+            return Path(p).read_text(encoding="utf-8", errors="replace").lower()
+    return ""
+
+
 def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
     pob = pob_skills()
+    notes = notes_text()
     old_effects = set(player_effects(old)) if old else set()
     rows = []
     for effect, info in sorted(player_effects(new).items()):
@@ -296,9 +308,15 @@ def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
             continue
         rows.append({"effect": effect, "gem": info["gem"] or "", "source": info["source"],
                      "new_in_data": effect not in old_effects,
+                     "pob_same_name": next((k for k, v in pob.items() if info["gem"] and v == info["gem"]), ""),
+                     "in_1_0_notes": bool(info["gem"]) and len(info["gem"]) > 3 and info["gem"].lower() in notes,
                      "rank": 0 if UNRELEASED.search(info["gem"] or "") else 3 if info["source"].startswith("gem") else 2})
-    rows.sort(key=lambda r: (not r["new_in_data"], -r["rank"], r["effect"]))
-    write_tsv(out / "granted_gaps.tsv", rows, ["rank", "effect", "gem", "source", "new_in_data"])
+    for r in rows:  # (PoB holds a skill of that name under another id: likely the same skill, checked by hand)
+        if r["pob_same_name"]:
+            r["rank"] = min(r["rank"], 1)
+    rows.sort(key=lambda r: (-r["rank"], not r["in_1_0_notes"], not r["new_in_data"], r["effect"]))
+    write_tsv(out / "granted_gaps.tsv", rows, ["rank", "effect", "gem", "source", "new_in_data", "in_1_0_notes",
+                                                  "pob_same_name"])
     return rows
 
 
@@ -335,11 +353,32 @@ def types(old: Data | None, new: Data, out: Path) -> list[dict]:
 
 # ---------------------------------------------------------------------------------------------------- mods
 
+def soul_core_mods(data: Data) -> list[dict]:
+    """Runes / Soul Cores / Idols / Talismans' socketed lines (SoulCoreStats: per item and slot category, fixed values;
+    Bonded lines apart), as pseudo-mods for render_mod: they are not Mods rows, so the Mods pass never sees them."""
+    ids, cores, bases = data.stat_ids(), data.table("SoulCores"), data.table("BaseItemTypes")
+    cats = data.table("SoulCoreStatCategories")
+    out = []
+    for row in data.table("SoulCoreStats"):
+        core = cores[row["SoulCore"]] if isinstance(row.get("SoulCore"), int) and row["SoulCore"] < len(cores) else {}
+        base = core.get("BaseItemType")
+        name = bases[base].get("Name") if isinstance(base, int) and base < len(bases) else str(row.get("SoulCore"))
+        cat = cats[row["StatCategory"]]["Id"] if isinstance(row.get("StatCategory"), int) and             row["StatCategory"] < len(cats) else str(row.get("StatCategory"))
+        for kind, stats_key, values_key in (("", "Stats", "StatsValues"), ("Bonded ", "BondedStats",
+                                                                           "BondedStatsValues")):
+            stats = [(ids[i], float(v), float(v)) for i, v in zip(row.get(stats_key) or (), row.get(values_key) or ())
+                     if isinstance(i, int) and i < len(ids)]
+            if stats:
+                out.append({"Id": f"{kind}SoulCore:{name}:{cat}", "Domain": "soulcore", "GenerationType": kind.strip()
+                            or "socketed", "_stats": stats})
+    return out
+
+
 def render_mod(data: Data, mod: dict) -> tuple[list[str], list[str]]:
     """(the lines the game shows for the mod at its low and high rolls, the stats no description renders)."""
     from builder.engine2 import statdesc
     index = statdesc.load(str(data.stat_dir), STAT_FILES)
-    stats = mod_stats(data, mod)
+    stats = mod["_stats"] if "_stats" in mod else mod_stats(data, mod)
     lines: list[str] = []
     silent = []
     for end in (1, 2):
@@ -375,11 +414,11 @@ def mods(old: Data | None, new: Data, out: Path) -> list[dict]:
     from builder.engine2 import statdesc  # noqa: F401  (fail early if ENGINE1's module is missing)
     old_lines: set[str] = set()
     if old:
-        for m in player_mods(old):
+        for m in player_mods(old) + soul_core_mods(old):
             old_lines.update(render_mod(old, m)[0])
-    old_ids = {m["Id"]: m for m in player_mods(old)} if old else {}
+    old_ids = {m["Id"]: m for m in player_mods(old) + soul_core_mods(old)} if old else {}
     rows = []
-    for m in player_mods(new):
+    for m in player_mods(new) + soul_core_mods(new):
         lines, silent = render_mod(new, m)
         fresh = [line for line in lines if line not in old_lines]
         if not fresh and not (silent and m["Id"] not in old_ids):
