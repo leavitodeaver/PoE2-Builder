@@ -23,6 +23,13 @@ Spell for Beidat; damage over time for Ghorr; a minion skill for K'Tash, whose m
 the drains count as degeneration at the uptime (Life / Mana / Energy Shield DegenPercent, PoB's own degen). Kills: a
 lone boss gives none (no kill source in the fight: 0, said). Skill Effect Duration modifiers aren't read (an
 UNDERCOUNT of the uptime where the cooldown is longer than the duration).
+
+(AUDIT77 A67-131, the manager 11 Dec 00:30: an OVERCOUNT) The buff holds only while you stand within the Covenant's
+4 m, so it counts at the share of the fight the player stands in a circle of that radius: the Orb of Storms model's
+standing-in-a-circle share (models.orb_stand_share, MECHB44) with the Covenant's radius: the build's own dodge roll
+(models.dodge_roll: a roll longer than the 8 m circle takes you out for the roll and the way back) and the chosen boss's
+moving ceiling (bosses.moving_ceiling: you follow it out while it moves). The bolt-reach test of the Orb doesn't apply
+(the Covenant is cast where you stand; K'Tash's minions keep their own boss-distance test, above).
 """
 
 from __future__ import annotations
@@ -73,6 +80,21 @@ def uptime(cooldown: float, recovery: float = 1.0, duration: float = DURATION) -
     return min(1.0, duration / interval), 1.0 / interval
 
 
+def circle_share(roll: dict, moving: tuple[float, str]) -> tuple[float, str]:
+    """(share of the fight the player stands within the Covenant's 4 m, how): models.orb_stand_share's circle share
+    with the Covenant's radius (no bolt reach: the boss distance is passed as 0)."""
+    from builder.search import models
+
+    share, _ = models.orb_stand_share(roll, 0.0, moving, stand=RADIUS)
+    metres = models.number(roll.get("metres"))
+    seconds = models.number(roll.get("seconds")) or models.DODGE_ROLL_SECONDS
+    rolled = (f"its {metres:.2f} m dodge roll stays inside the {2 * RADIUS:g} m circle" if metres <= 2 * RADIUS else
+              f"its {metres:.2f} m dodge roll leaves the {2 * RADIUS:g} m circle: out {2 * seconds:g} s of every "
+              f"{models.DODGE_EVERY:g} s (the roll and the way back, MEDIUM-LOW)")
+    return share, (f"within the Covenant's {RADIUS:g} m {share:.0%} of the fight (the Orb of Storms circle share, "
+                   f"models.orb_stand_share: {rolled}; out while the boss moves: {moving[1]})")
+
+
 def reaches(covenant: Covenant, main: Any, stats: dict, distance: float | None) -> tuple[bool, str]:
     """Whether the buff reaches the main skill's damage, and why."""
     from builder.search import models
@@ -118,12 +140,22 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     except Exception:
         given = 0.0
     up, recasts = uptime(covenant.cooldown, recovery)
+    from builder.search import bosses
+
+    try:
+        moved = build.call("stats", fields=["MovementSpeedMod"])
+    except Exception:
+        moved = {}
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    circle_stats = {**(stats or {}), **(moved or {}), "_boss": getattr(request, "boss", None)}
+    stand, stand_how = circle_share(models.dodge_roll([t for t in texts if t], circle_stats),
+                                    bosses.moving_ceiling(circle_stats))
     ok, why = reaches(covenant, main, stats, given or None)
     label = f"Infernal Covenant: {covenant.name}{ASTERISK}"
     if not ok:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"not pressed: {why} ({LABEL}){ASTERISK}"}]
-    more = BUFF_MORE * up
+    more = BUFF_MORE * up * stand
     drain = covenant.drain_per_second * up + covenant.drain_on_cast * recasts
     mods = [models.line(covenant.line, more),
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
@@ -138,7 +170,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     notes = [{"label": label, "value": f"x{1 + more / 100:.3f}", "confidence": "MEDIUM-LOW",
               "basis": (f"{BUFF_MORE:g}% more while within the Covenant ({why}), up {up:.0%} of the fight: "
                         f"{DURATION:g} s of every {1 / recasts:.1f} s (cooldown {covenant.cooldown:g} s, {recovery_how}; "
-                        f"Skill Effect Duration not read: an UNDERCOUNT); a press costs its {CAST:g} s cast "
+                        f"Skill Effect Duration not read: an UNDERCOUNT), {stand_how} (AUDIT77 A67-131); a press costs its {CAST:g} s cast "
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")

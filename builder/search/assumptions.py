@@ -9895,6 +9895,9 @@ class Assumptions:
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
             gun_mods, gun_notes = models.run_and_gun_model(texts, stats, main, main_types, standing)
             hand_mods, hand_notes = hand_mods + gun_mods, hand_notes + gun_notes
+        from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
+
+        app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
         if any(models.APPARITION_LINE.match(t.strip()) for t in texts):  # (GEM29: Steward of Kulemak's Apparition)
             app_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types)
             app_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
@@ -9906,15 +9909,18 @@ class Assumptions:
                     app_found.append(f"{t[:50]} ({r[0]:.2g}/s)")
             if main is not None and main.name in self.inhibited():  # (GEM31: "consume a Power Charge if able")
                 app_gains, app_found = 0.0, ["Inhibitor supports the main Spell: it can't consume a Power Charge (R40-2)"]
+            if app_gains > 0 and tread_a.price_of_power_applies(texts, main, app_types, forbidden):
+                app_gains = tread_a.shared_gains(app_gains, 2)
+                app_found.insert(0, "half the build's Power Charges: Price of Power spends the same ones (one shared "
+                                    "supply, AUDIT77 A67-132)")
             app_mods, app_notes = models.abyssal_apparition_model(
                 texts, main, app_types, app_stats, app_gains, "; ".join(app_found[:3]), forbidden,
                 int(build.ctx.level or 0))  # (GEM30, R40-7: the grant levels with the character)
             hand_mods, hand_notes = hand_mods + app_mods, hand_notes + app_notes
+            app_fired = bool(app_mods)
             # (MECHC52, the manager 18:15: MIXED: its "hit_cut" key, 1 + the share of casts copied, a RAISE multiplied
             # into the other cuts; the readers clamp the product at 1, so alone it keeps PoB's rate, the lower reading)
             hit_cut(build, app_mods, main.name if main else None)
-        from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
-
         if tread_a.price_of_power_more(texts) > 0:
             pop_types = set(skill_types_of(build.ctx, name))
             pop_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
@@ -9926,9 +9932,11 @@ class Assumptions:
                     pop_found.append(f"{t[:50]} ({r[0]:.2g}/s)")
             if main is not None and main.name in self.inhibited():  # (as the Apparition's: Inhibitor blocks it)
                 pop_gains, pop_found = 0.0, ["Inhibitor supports the main Spell: it can't consume a Power Charge"]
+            if app_fired:  # (AUDIT77 A67-132: the Apparition takes the other half)
+                pop_gains = tread_a.shared_gains(pop_gains, 2)
             pop_mods, pop_notes = tread_a.price_of_power_model(
                 texts, main, pop_types, pop_stats, pop_gains, "; ".join(pop_found[:3]), forbidden,
-                steward=any(models.APPARITION_LINE.match(t.strip()) for t in texts))
+                steward=app_fired)
             hand_mods, hand_notes = hand_mods + pop_mods, hand_notes + pop_notes
         # (MECHB89) a main Grim Pillars scored on its Explosion: grim_pillars_model takes the early share itself
         own_early = {models.GRIM_PILLARS} if (main is not None and main.name == models.GRIM_PILLARS
