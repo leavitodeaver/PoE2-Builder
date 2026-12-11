@@ -434,7 +434,7 @@ def test_a_helmet_takes_zarokhs_gift_through_a_raven_touched_shard(search, monke
     build, gear, jewels = search.build, search.gear, search.jewels
     # (this test's request has no price data, so the rune catalog offers nothing: the shard is offered here)
     monkeypatch.setattr(gear.runes, "candidates", lambda *a, **k: [anoint_module.SHARD])
-    monkeypatch.setattr(gear.runes, "price", lambda name: 0.5)
+    monkeypatch.setattr(gear.runes, "price", lambda name, slot=None, before=(): 0.5)  # (UI5 81a2038c4: price(name, slot, before))
     snap = build.snapshot()
     helmet = gear.build_rare("Helmet", clock.now() + 300)
     if helmet is None:
@@ -456,7 +456,7 @@ def test_cadigans_epiphany_turns_the_gloves_sockets_into_a_filled_jewel_socket(s
     build, gear, jewels = search.build, search.gear, search.jewels
     # (this test's request has no price data, so the rune catalog offers nothing: the augment is offered here)
     monkeypatch.setattr(gear.runes, "candidates", lambda *a, **k: [module.CADIGAN])
-    monkeypatch.setattr(gear.runes, "price", lambda name: 1.0)
+    monkeypatch.setattr(gear.runes, "price", lambda name, slot=None, before=(): 1.0)  # (UI5 81a2038c4: price(name, slot, before))
     snap = build.snapshot()
     gloves = gear.build_rare("Gloves", clock.now() + 300)
     if gloves is None:
