@@ -47009,7 +47009,8 @@ ATTACK_SPEED_1_0 = {"Elemental Sundering": (-45.0, -20.0), "Glacial Cascade": (-
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
 BASE_ATTACK_TIME_1_0 = {"Embrace The Fall": 1.5, "Embrace the Fall": 1.5}
-MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7}  # (959/889/997/1019)
+MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7,  # (959/889/997/1019)
+                    "Vaulting Impact": 0.6}  # (RECHECK3E: the 1.0 export, VaultingImpact skill_minimum_use_time_ms 600)
 
 
 def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:

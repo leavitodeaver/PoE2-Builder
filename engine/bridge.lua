@@ -3829,6 +3829,41 @@ local function installCannotChill()
 	end
 end
 
+-- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are
+-- skill_overwhelming_pressure_aura_enemy_{ailment,stun}_threshold_+%_final, "less" (the 1.0 export; the 1.0 PoB overlay's
+-- act_str.lua 15003-15004), where 0.5's are the +% ids, "reduced" (L20 -24 / -25 both). PoB's SkillStatMap maps only the
+-- 0.5 ids, so with the 1.0 data the aura lowered no threshold (an UNDERCOUNT). Mapped as the 0.5 entries' mods with MORE
+-- in place of INC (CalcOffence reads the enemy's EnemyAilmentThreshold / EnemyStunThreshold through calcLib.mod, INC and
+-- MORE alike: with PoB 0.5's data, its only mapped source, the same number).
+function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local map = data and data.skillStatMap
+	if not map then
+		return
+	end
+	for _, kind in ipairs({ "ailment", "stun" }) do
+		local old = rawget(map, "skill_overwhelming_pressure_aura_enemy_" .. kind .. "_threshold_+%")
+		local new = "skill_overwhelming_pressure_aura_enemy_" .. kind .. "_threshold_+%_final"
+		if old and not rawget(map, new) then
+			local entry = copyTable(old)
+			for _, m in ipairs(entry) do
+				if m.type == "INC" then
+					m.type = "MORE"
+				end
+			end
+			map[new] = entry
+		end
+	end
+end
+
+-- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
+function bridge.statMapTypes(params)
+	local out = { }
+	for _, m in ipairs((data and data.skillStatMap and rawget(data.skillStatMap, params.stat)) or { }) do
+		out[#out + 1] = { name = m.name, type = m.type }
+	end
+	return { mods = out }
+end
+
 -- Arctic Armour's burst (MECHB55; the manager 10:15 22 Nov, an UNDERCOUNT): "Deals {0} to {1} Cold Damage per Stage"
 -- (arctic_armour_minimum / maximum_added_cold_damage_per_stack, its one stat set ArcticArmourPlayer, game 26650308) has no
 -- entry in PoB's SkillStatMap or the set's statMap (checked: act_int.lua ArcticArmourPlayer, SkillStatMap.lua), so PoB
@@ -5255,6 +5290,7 @@ local function installDerived()
 	installCannotChill()
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
+	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
