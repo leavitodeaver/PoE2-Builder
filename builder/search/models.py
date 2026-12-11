@@ -4350,9 +4350,10 @@ def roar_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[li
 # term (a Repeat's own Echo) is lost. MEDIUM: game text plus two guides, nothing official on which part may Echo. A
 # spell both Repeatable and Cascadable gets the difference as a correction line. Each copy hits the boss as the use does (Repeat: KeywordPopups, aimed where the use was), so PoB's
 # own hit share on the boss carries through the "more" lines.
-REPEAT_LINE = re.compile(r"^Repeatable Spells have (\d+(?:\.\d+)?)% chance to Repeat$", re.I)
+# (TREAD1: 1.0's Now and Again says "... chance to Repeat an additional time", ledger tree10a-repeat-additional-spells)
+REPEAT_LINE = re.compile(r"^Repeatable Spells have (\d+(?:\.\d+)?)% chance to Repeat(?: an additional time)?$", re.I)
 ECHO_LINE = re.compile(r"^Cascadable Spells have (\d+(?:\.\d+)?)% chance to Echo$", re.I)
-REPEAT_ECHO_ENTRIES = ("now-and-again-repeat", "now-and-again-echo")
+REPEAT_ECHO_ENTRIES = ("now-and-again-repeat", "now-and-again-echo", "tree10a-repeat-additional-spells")
 
 
 # MECHB2: KeywordPopups Repeat (game files 26476662): "Triggered skills, Instant skills, and Channelling skills cannot
@@ -26421,7 +26422,8 @@ GRANTS_SKILL = re.compile(r"^Grants Skill: (.+)$", re.I)
 # (R10 MECHBC1, 1.0.0 line 781) "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to
 # "Ruzhan's Gambit"": a 1.0 grant line names the Command by its new name; the model keeps the 0.5 name (its key in
 # DJINN_COMMANDS, the press tables and inner.py), so both read as one.
-COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap"}
+# (TREAD1) GGG's 1.0.0 preview tree (GGG 73854d1) spells node 25653 "Kelari's Judgement" (0.5: "Kelari's Judgment").
+COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap", "Kelari's Judgement": "Kelari's Judgment"}
 
 
 def djinn_commands_available(djinns: set[str], texts: list[str]) -> list[DjinnCommand]:
@@ -39331,7 +39333,9 @@ AFTERSHOCK_PER_QUARTER = {"Aftershock III": 15.0, "Reverberate": 15.0}  # chance
 # with the 1.0 tree / gem data (11 Dec export: WAITS-1.0-DATA); AFTERSHOCK_SUPPORTS keeps 0.5's 25 / 35 / 15 until then
 # (a labelled undercount under 1.0).
 AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the condition it needs)
-    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an additional "
+    # (TREAD1: 1.0's tree drops "additional": "N% Surpassing chance for Slam Skills you use yourself to cause an
+    # Aftershock", ledger tree10a-aftershock-surpassing; 1.0 PREVIEW, GGG 73854d1)
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an (?:additional )?"
                 r"Aftershock$", re.I), "self", ""),
     (re.compile(r"^Slam Skills you use yourself cause an additional Aftershock$", re.I), "self", ""),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
