@@ -94,3 +94,13 @@ def test_the_ledger_routes_each_line_to_its_model_and_drops_pobs_parse():
     # (each regex in the module matches exactly its entry's lines)
     for e in ours:
         assert re.search(e.raw["match"], next(t for t, i in lines.items() if i == e.id))
+
+
+def test_the_tree_hands_pob_nothing_for_these_lines():
+    from builder.ledger import translate
+
+    for line in ("Critical Hits Break 25% increased Armour", "+3 to Buried Blade Limit",
+                 "Life Flasks applied to you grant Guard for 4 seconds equal to 8% of the Life Recovery they apply",
+                 "50% reduced Slowing Potency of Debuffs on You while you have a Totem"):
+        entry, lines = translate(line)
+        assert entry.id.startswith("tree10-models-") and lines == [], line
