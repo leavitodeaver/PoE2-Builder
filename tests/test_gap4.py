@@ -3,6 +3,8 @@ models.pob_data_05() (GAP3's): applied once while PoB's data is 0.5's, not at al
 1.0's numbers), so no correction applies twice. Plus the reworked Bounty's flat charges, counted once."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from builder.search import models
@@ -262,3 +264,78 @@ def test_zerphis_base_move_names_the_base_pob_holds(monkeypatch):
     assert got["Scalper's Jacket"] == "Reckoner Jacket"
     assert got["Runeforged Scalper's Jacket"] == "Runeforged Reckoner Jacket"
     assert got["Runemastered Scalper's Jacket"] == "Runemastered Torment Jacket"
+
+
+# (GAP4, the manager 15:00) every base runeforging.json, tool_uniques.json and preview/uniques.json name exists in the
+# active version's PoB base list: vendor src/Data/Bases (0.5), or that with the 1.0 overlay's Bases files in place of
+# theirs (engine/data10.lua serves overlay files first). Known gap, both versions, not a rename: poe2db's Runeforged /
+# Runemastered quarterstaffs, in the game's BaseItemTypes (26744644 and 27312575) but not in PoB's base list.
+_BASES_ROOT = Path(__file__).resolve().parents[1]
+_OVERLAY_BASES = _BASES_ROOT / "data" / "pob-data-1_0" / "game-27312575" / "Data" / "Bases"
+_NOT_IN_POB = {"Runeforged Crescent Quarterstaff", "Runeforged Gothic Quarterstaff", "Runeforged Long Quarterstaff",
+               "Runeforged Steelpoint Quarterstaff", "Runeforged Wrapped Quarterstaff", "Runemastered Gothic Quarterstaff",
+               "Runemastered Long Quarterstaff"}
+
+
+def _pob_base_names(overlay: bool) -> set[str]:
+    import re
+
+    files = {f.name: f for f in (_BASES_ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases").glob("*.lua")}
+    if overlay:
+        files.update({f.name: f for f in _OVERLAY_BASES.glob("*.lua")})
+    return {m.group(1) for f in files.values()
+            for m in re.finditer(r'itemBases\["([^"]+)"\]', f.read_text(encoding="utf-8"))}
+
+
+def _named_bases() -> dict[str, str]:
+    from builder.data import tool_uniques_for_rules
+    from builder.preview import base_rows
+    from builder.search.base_variants import recipes
+
+    named = {}
+    for part in recipes():
+        for rows in part.values():
+            for r in rows:
+                named.setdefault(r["from"], "runeforging.json")
+                named.setdefault(r["to"], "runeforging.json")
+    for row in tool_uniques_for_rules():
+        named.setdefault(row["base"], f"tool_uniques.json {row['name']}")
+    for row in base_rows():
+        if row.get("like"):
+            named.setdefault(row["like"], f"preview/uniques.json {row['name']}")
+    return named
+
+
+@pytest.mark.parametrize("rules,data05", [("0.5", True), ("1.0", False)])
+def test_data_files_name_bases_the_active_pob_data_holds(monkeypatch, rules, data05):
+    if not data05 and not _OVERLAY_BASES.is_dir():
+        pytest.skip("no 1.0 overlay in this checkout")
+    if rules == "0.5":
+        monkeypatch.setenv("POE2_RULES", "0.5")
+    else:
+        monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", data05)
+    have = _pob_base_names(overlay=not data05)
+    missing = {n: w for n, w in _named_bases().items() if n not in have and n not in _NOT_IN_POB}
+    assert missing == {}
+
+
+def test_base_renames_follow_the_base_id(monkeypatch):
+    """1.0 swaps names: each 0.5 name goes to ITS base's 1.0 name, once; 0.5 (or 0.5 data) keeps the names."""
+    from builder import renames10
+    from builder.data import tool_uniques_for_rules
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert renames10.base_name_10("Enlightened Robe") == "Arcane Raiment"
+    assert renames10.base_name_10("Arcane Raiment") == "Enlightened Robe"
+    assert renames10.base_name_10("Ultra Greatsword") == "Montante"
+    assert renames10.base_name_10("Studded Boots") == "Studded Boots"  # (0.5's Studded Boots keeps its name)
+    thunder = next(r for r in tool_uniques_for_rules() if r["name"] == "Thunderstep")
+    assert thunder["base"] == "Studded Boots" and thunder["key"] == "Thunderstep, Studded Boots"
+    assert thunder["raw"].split("\n")[2] == "Studded Boots"
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    assert renames10.base_name_10("Enlightened Robe") == "Enlightened Robe"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert renames10.base_name_10("Enlightened Robe") == "Enlightened Robe"

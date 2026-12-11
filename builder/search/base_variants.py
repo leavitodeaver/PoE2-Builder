@@ -214,10 +214,22 @@ def ascii_name(name: str) -> str:
     return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
 
 
-@lru_cache(maxsize=1)
 def recipes() -> tuple[dict, dict]:
-    """({(unique, result base): [recipe, ...]}, {result base: [recipe, ...]}) from runeforging.json."""
+    """({(unique, result base): [recipe, ...]}, {result base: [recipe, ...]}) from runeforging.json, its bases named as
+    the active PoB data names them (GAP4: renames10.base_name_10; poe2db's file holds 0.5's names)."""
+    from builder import renames10
+
+    return _recipes(renames10.base_names_10())
+
+
+@lru_cache(maxsize=2)
+def _recipes(names_10: bool) -> tuple[dict, dict]:
+    from builder import renames10
+
     doc = json.loads(RUNEFORGING.read_text(encoding="utf-8"))
+    if names_10:
+        doc = {**doc, **{part: [{**r, "from": renames10.base_name_10(r["from"]), "to": renames10.base_name_10(r["to"])}
+                                for r in doc[part]] for part in ("unique_recipes", "base_recipes")}}
     unique: dict = {}
     for r in doc["unique_recipes"]:
         unique.setdefault((ascii_name(r["unique"]), r["to"]), []).append(r)
