@@ -289,3 +289,21 @@ def test_the_rage_while_blade_line_routes_to_its_entry():
 
     line = "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence"
     assert model_entry(line).id == "tree10-models-rage-while-buried-blade" and translate(line)[1] == []
+
+
+def test_mana_flask_infusions_at_the_builds_mana_flask_uses(monkeypatch):
+    from builder.ledger import model_entry, translate
+    from builder.search import assumptions, passive_models, r10_models10
+
+    line = "30% chance to gain a random Elemental Infusion when you use a Mana Flask"
+    monkeypatch.setattr(passive_models, "flask_uses", lambda build: {"Mana": (0.5, "test")})
+    rate, how = r10_models10.mana_flask_infusions(object(), [line])
+    assert rate == pytest.approx(0.15) and "1.0 PREVIEW" in how
+    assert r10_models10.mana_flask_infusions(object(), ["x"]) == (0.0, "")
+    monkeypatch.setattr(passive_models, "flask_uses", lambda build: {})
+    assert r10_models10.mana_flask_infusions(object(), [line])[0] == 0.0  # (no Mana Flask: 0)
+    supply, used = assumptions.infusion_supply({}, [line], set(), flask=(0.15, "test"))
+    assert all(supply[e] == pytest.approx(0.05) for e in ("Fire", "Cold", "Lightning"))
+    assert supply["_self"] == pytest.approx(0.15) and any("Mana Flask" in u for u in used)
+    assert assumptions.infusion_supply({}, [line], set())[0]["Fire"] == 0.0
+    assert model_entry(line).id == "tree10-models-mana-flask-infusion" and translate(line)[1] == []

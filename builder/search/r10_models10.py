@@ -455,3 +455,28 @@ def rage_while_blade(text: str, stats: dict, plain_gain) -> tuple[float, float, 
         return 0.0, 0.0, "not a Rage gain this reader reads: 0"
     share, how = stats.get(BLADE_PRESENCE_KEY) or (0.0, "the build's Buried Blades weren't read: 0")
     return got[0] * share, got[1] * share, f"{got[2]}, x {share:.0%} with a Buried Blade in your Presence ({how})"
+
+
+# "30% chance to gain a random Elemental Infusion when you use a Mana Flask" (1 node, TREAD3 CLAIMS 332): the chance x
+# the build's own Mana Flask uses a second (passive_models.flask_uses, the one flask-use reader), each a Fire, Cold or
+# Lightning Infusion at random (a third each, the average), into assumptions.infusion_supply as a self-driven source (no
+# boss needed: supply["_self"]), with the build's "additional Infusion" chance on it as on every Infusion gained. Not a
+# Remnant: the additional-Remnant lines don't apply. No Mana Flask: 0, said.
+MANA_FLASK_INFUSION = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain a random Elemental Infusion when you use a Mana Flask$",
+                                 re.I)
+
+
+def mana_flask_infusions(build: Any, lines: Iterable[str]) -> tuple[float, str]:
+    """(random Elemental Infusions gained a second, how) from MANA_FLASK_INFUSION lines; (0, "") without one."""
+    chance = min(_sum(MANA_FLASK_INFUSION, lines), 100.0) / 100
+    if chance <= 0:
+        return 0.0, ""
+    from builder.search import passive_models
+
+    try:
+        uses, how = passive_models.flask_uses(build).get("Mana", (0.0, "no Mana Flask equipped"))
+    except Exception as error:  # (a stand-in build without flasks)
+        uses, how = 0.0, f"the Mana Flask's uses not read ({type(error).__name__})"
+    rate = chance * max(_num(uses), 0.0)
+    return rate, (f"{chance:.0%} x {_num(uses):.3f} Mana Flask uses a second ({how}): {rate:.3f} random Elemental "
+                  f"Infusions a second, a third each element ({PREVIEW})")

@@ -134,3 +134,15 @@ def test_rage_while_a_buried_blade_reads_the_real_builds_blades(engine):
     none, none_how = r10_models10.blade_presence_share(plain, SimpleNamespace(name="Boneshatter"), stats2)
     print("PROBE MODEL11 rage blades", share, how, none, none_how, flush=True)
     assert share > 0.5 and none == 0.0
+
+
+def test_mana_flask_infusions_read_the_real_builds_mana_flask(engine):
+    from builder.search import assumptions, passive_models, r10_models10
+
+    build = _build(engine, "Boneshatter")
+    line = "30% chance to gain a random Elemental Infusion when you use a Mana Flask"
+    mana = passive_models.flask_uses(build).get("Mana", (0.0, ""))[0]
+    rate, how = r10_models10.mana_flask_infusions(build, [line])
+    supply, used = assumptions.infusion_supply({}, [line], set(), flask=(rate, how))
+    print("PROBE MODEL11 flask infusions", mana, rate, how, supply, flush=True)
+    assert rate == pytest.approx(0.3 * mana) and supply["Fire"] == pytest.approx(rate / 3)
