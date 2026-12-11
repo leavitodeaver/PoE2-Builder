@@ -40020,6 +40020,8 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
     # (R10 MECHBB4, 1.0.0 line 872) a Molten Fissure maker deals 70% less damage with its Aftershocks: the extra hits'
     # damage x0.3 (`dealt`), their count (`target`, the hit readers' and the ailments' applications) kept
     _, ms_less, _, ms_how = molten_aftershock_1_0(main.name)
+    if main.name not in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0:  # (RECHECK4: the -70 on the Fissure set only)
+        ms_less = 1.0
     dealt = 1 + (target - 1) * ms_less
     if ms_less != 1.0 and target > 1:
         why.append(f"{ms_how}: the Aftershocks' damage x{ms_less:g}, the slam's hits a use x{dealt:.2f} by damage")
@@ -47448,8 +47450,15 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
 # - the makers deal 70% less damage with Aftershocks (872): x0.3 on each Fissure Aftershock's hit; best judgment
 #   (MEDIUM-LOW, RE-CHECK at 1.0): the words cover every Aftershock those skills deal, so the slam's own chance-made
 #   Aftershocks too (aftershock_model below takes it for a maker main); row: only the Fissure Aftershocks.
+#   (RECHECK4, 11 Dec, the 1.0 files, R101-84: DIFFERENT for two makers) active_skill_aftershock_damage_+%_final -70
+#   ("Aftershocks deal 70% less damage") sits on these stat sets: VolcanicFissurePlayer, BearFuryOfTheMountainPlayer and
+#   StarbornOnslaughtPlayer, each its skill's main set, so the slam's own Aftershocks take it too; and
+#   MoltenCrashFissurePlayer and ForgeHammerFissurePlayer, the Fissure sets only. Molten Crash's and Forge Hammer's
+#   main sets (MoltenCrashPlayer, ForgeHammerPlayer) don't hold it, so their own slam Aftershocks deal full damage
+#   (MOLTEN_SLAM_AFTERSHOCK_LESS_1_0). Checked: every set using the stat on snapshot-27312575 (uses.py).
 MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer",
                                        "Starborn Onslaught"})
+MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 = frozenset({"Volcanic Fissure", "Fury of the Mountain", "Starborn Onslaught"})
 MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
 MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
 

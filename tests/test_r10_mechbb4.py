@@ -89,6 +89,14 @@ def test_872_a_makers_slam_aftershocks_deal_70_less(rules10):
     sunder = replace(fissure, name="Sunder")
     assert models.aftershock_model(hymn, {}, sunder, slam, [], {"Two Hand Mace"})[0] == [
         models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Sunder"), 2.0)]
+    # (RECHECK4, the 1.0 files, R101-84) Molten Crash / Forge Hammer hold the -70 on their Fissure sets only: their own
+    # slam Aftershocks deal full damage
+    for name in ("Molten Crash", "Forge Hammer"):
+        assert models.aftershock_model(hymn, {}, replace(fissure, name=name), slam, [], {"Two Hand Mace"})[0] == [
+            models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, name), 2.0)]
+    starborn = replace(fissure, name="Starborn Onslaught")
+    assert models.aftershock_model(hymn, {}, starborn, slam, [], {"Two Hand Mace"})[0] == [
+        models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (1.3 / 2 - 1), "Starborn Onslaught"), 2.0)]
 
 
 def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):
