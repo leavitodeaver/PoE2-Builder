@@ -265,6 +265,23 @@ def disciple(engine):
     skeleton = enumerate_skeletons(ctx, ["Spark"])[0][0]
     search = Search(engine, None, make_payload(request), skeleton.as_dict(), 0)
     search.setup(quests=False)
+    # (TESTFIX1) Mana paid, as MECHD24 did for the other engine tests on bare builds (test_engine_items / _models'
+    # pay_mana): unpaid, this bare Spark is Mana-short and the Mana-cap model reads every Disciple allocation worse than
+    # none once resolved (POE2T19510: the free ascendancy round kept nothing, the Leylines-required round ended -0.43),
+    # so radius_trial rightly kept nothing and the pairing test failed alone on main (POE2T19164). This tests the radius
+    # model, not Mana
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    paid = (worn.raw.rstrip() + "\nRegenerate 5000 Mana per second") if worn is not None else "\n".join(
+        ["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0", "Regenerate 5000 Mana per second"])
+    search.build.call("equip", slot="Amulet", raw=paid, fields=[])
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+    search.build.equipped["Amulet"] = (_replace(worn, raw=paid) if worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, paid, False, None,
+                                                  "found", 82))
+    search.build.refresh()
+    search.resolve()
     search.tree.grow(clock.now() + 60)
     if not search.jewels.sync():
         near = engine.call("frontier", maxDistance=6, sockets="only")["nodes"]
