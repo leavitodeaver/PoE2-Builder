@@ -9947,7 +9947,7 @@ class Assumptions:
             "Aggravat" in (gem_of(build.ctx, name).get("description") or "")
             or name in models.OWN_AGGRAVATE_ALT_SKILLS) else None
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
-        agg_supports = set(supports.get(main.group) or ()) & {models.RUPTURE, models.RUSTED_SPIKES} if (
+        agg_supports = set(supports.get(main.group) or ()) & {*models.RUPTURE_NAMES, models.RUSTED_SPIKES} if (
             main is not None and main.group is not None) else set()  # (MECH103: Rupture / Rusted Spikes on the main)
         if agg_supports or any(p.match(t.strip()) for t in agg_texts for p in (
                 models.AGGRAVATE_HIT, models.AGGRAVATE_CRIT, models.AGGRAVATE_OLDER, models.AGGRAVATE_EMPOWERED,

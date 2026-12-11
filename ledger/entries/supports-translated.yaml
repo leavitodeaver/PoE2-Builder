@@ -276,7 +276,9 @@
   title: Elemental Armament III, 12% more Attack Damage per Elemental Ailment on the enemy (each counted while the boss has it)
   kind: gem_stat
   support: true
-  skill: [Elemental Armament III, Elemental Conflux]  # (R10 GEM77: its 1.0 name, 1.0.0 line 1233)
+  skill: [Elemental Armament III, Elemental Confluence]  # (R10 GEM77: its 1.0 name, 1.0.0 line 1233 says "Elemental
+  # Conflux"; GAP5: the game's and PoB's 1.0 name is "Elemental Confluence" (sup_str.lua SupportElementalArmamentPlayerThree,
+  # the same per-ailment stat at 5); "Elemental Conflux" is a different skill gem in both versions (act_int.lua))
   support_stats: ['support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target']
   match: '^support_elemental_armament_attack_damage_\+%_final_per_elemental_ailment_on_target$'
   replace: ['1% more Attack Damage against Ignited Enemies', '1% more Attack Damage against Chilled Enemies',

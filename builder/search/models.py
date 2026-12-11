@@ -3357,8 +3357,15 @@ MIRAGE_METAS = {
     "Mirage Deadeye": "Deadeye notable: firing a ranged Projectile Attack creates a Mirage that uses the socketed ranged Attack "
                       "(the ascendancy round tries the notable with a ranged Attack from the mirage round in it)",
 }
+# (R10 GAP5) 1.0 renames the gem Projected Mirage (1.0.0 line 1062; PoB's 1.0 data: MetaMirageArcherPlayer "Projected
+# Mirage", checked on real PoB over the overlay, POE2T21210): the same model under both names, or over 1.0 data the Mirage
+# was never priced (an OVERCOUNT: PoB counts the socketed Attack as always on). 1.0's files keep its numbers
+# (MirageArcherSpawnPlayer base_skill_effect_duration 5050 at 1 / 6000 at 20, Cooldown 10000: snapshot-27312575 as
+# 26744644); its 1.0 change is Reservation Efficiency only (PoB's data carries it).
+MIRAGE_ARCHER_NAMES = ("Mirage Archer", "Projected Mirage")
+MIRAGE_METAS["Projected Mirage"] = MIRAGE_METAS["Mirage Archer"]
 MIRAGE_COOLDOWN = 10.0
-MIRAGE_BASE_MS = {"Mirage Archer": 5000.0, "Mirage Deadeye": 4000.0}
+MIRAGE_BASE_MS = {"Mirage Archer": 5000.0, "Projected Mirage": 5000.0, "Mirage Deadeye": 4000.0}
 MIRAGE_MS_PER_LEVEL = 50.0
 MIRAGE_MS_PER_QUALITY = 50.0
 MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1: each Mirage's share line on its own group)
@@ -3377,7 +3384,7 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
     notes: list[dict] = []
     groups: set[int] = set()
     placed = []
-    for meta in ("Mirage Deadeye", "Mirage Archer"):  # (Deadeye's comes first: it fires on every shot)
+    for meta in ("Mirage Deadeye", *MIRAGE_ARCHER_NAMES):  # (Deadeye's comes first: it fires on every shot)
         source = next((s for s in skills if s.name == meta), None)
         attack = source and next((s for s in skills if s.group == source.group and s.attack and s.name != meta), None)
         if attack is not None:
@@ -3392,10 +3399,10 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             up, basis = 0.0, "nothing fires a ranged Attack to create the Mirage (the main skill isn't one)"
         else:
             period = MIRAGE_COOLDOWN
-            if meta == "Mirage Archer" and rolling:
+            if meta in MIRAGE_ARCHER_NAMES and rolling:
                 period = math.ceil(MIRAGE_COOLDOWN / DODGE_EVERY) * DODGE_EVERY  # (the first roll after the cooldown)
             up = min(1.0, duration / period)
-            how = ("on the first dodge roll after its cooldown" if meta == "Mirage Archer"
+            how = ("on the first dodge roll after its cooldown" if meta in MIRAGE_ARCHER_NAMES
                    else f"on the first shot of {main.name} after its cooldown")
             basis = (f"one Mirage every {period:g} s ({how}; game files: 10 s cooldown), lasting {duration:.2f} s at gem "
                      f"level {level}, quality {quality} (duration modifiers not counted); PoB counts {attack.name} as used "
@@ -3411,11 +3418,11 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
         notes.append({"label": f"{meta}: share of time a Mirage uses {attack.name}", "value": round(up, 2),
                       "basis": basis + "; the Mirage's hits are counted as yours by conditions (assumed); its Attack "
                                "can't consume charges (game files), which PoB doesn't read", "confidence": "theory"})
-        if meta == "Mirage Archer" and up > 0 and not rolling and main is not None:
+        if meta in MIRAGE_ARCHER_NAMES and up > 0 and not rolling and main is not None:
             busy = DODGE_ROLL_SECONDS / MIRAGE_COOLDOWN
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
-                           PLAYER_TIME_KEY: "Mirage Archer's roll"})
-            notes.append({"label": f"Time spent dodge rolling for Mirage Archer ({main.name})",
+                           PLAYER_TIME_KEY: f"{meta}'s roll"})
+            notes.append({"label": f"Time spent dodge rolling for {meta} ({main.name})",
                           "value": f"{busy:.1%} less Attack and Cast Speed",
                           "basis": f"one roll per Mirage, every {MIRAGE_COOLDOWN:g} s, takes {DODGE_ROLL_SECONDS:g} s (the "
                                    f"dodge roll's cast time in the game files) from {main.name}", "confidence": "theory"})
@@ -9858,7 +9865,10 @@ BURGEON_CAP_STAT = "support_channelling_damage_cap"
 BURGEON_ENTRY = "model-gem10-burgeon-channel-time"
 BURGEON_RELEASE = frozenset({"Flameblast", "Blood Sacrament", "Snipe", "Plasma Blast", "Supercharged Slam", "Volcano",
                              "Bonestorm", "Detonating Arrow", "Perfect Strike", "Gathering Storm", "Kelari's Judgment",
-                             "Shield Charge"})  # (the game's descriptions, 26650308: the damage at the release)
+                             "Shield Charge",
+                             "Kelari's Judgement"})  # (the game's descriptions, 26650308: the damage at the release;
+# R10 GAP5: "Kelari's Judgement" is 1.0's spelling of the same skill: ActiveSkills djinn_hand_slam, PoB's 1.0 data
+# HandSlamSandDjinn, snapshot-27312575; the djinn Command tables map it back through COMMAND_RENAMED_10)
 BURGEON_FULL_CHARGE = frozenset({"Plasma Blast"})  # ("cannot be fired at all unless fully charged": no early release)
 FIGHT_BOSS = "_fight_boss"  # (GEM55) the request's boss preset name, handed in by Assumptions' gem_stat call
 BURGEON_LEVELS = "_burgeon_levels"  # (GEM55) {skill name: levelStats} for Burgeon carriers (side_channel_hold's stages)
@@ -30478,6 +30488,10 @@ def aggravated_top(survive, duration: float, hits: float, chance: float, rolled:
 # UNVERIFIED); Rusted Spikes' Pin hit Aggravates the Bleeds live before it (its own new Bleed: the lower reading, not).
 # Both on one build: the higher one counted, the other a row (the cycles' phases unknown: the lower reading).
 RUPTURE, RUSTED_SPIKES = "Rupture", "Rusted Spikes"
+# (R10 GAP5) 1.0's name for the same gem: "Compound Fracture" (PoB's 1.0 data SupportRupturePlayer; checked on real PoB
+# over the overlay, POE2T21210; the same stat support_rupture_aggravate_bleeding_on_hitting_heavy_stunned_enemy in
+# snapshot-27312575 as 26744644; renames_1_0.yaml). The rows keep RUPTURE as their label.
+RUPTURE_NAMES = (RUPTURE, "Compound Fracture")
 
 
 def aggravate_cycle_shares(duration: float, period: float, window: float, in_window: float, at_start: bool,
@@ -30541,7 +30555,7 @@ def aggravate_cycles(supports: set[str], stats: dict) -> list[tuple[str, float, 
     said) where the build never stuns / Pins the boss."""
     out = []
     hits = hits_per_second(stats)
-    if RUPTURE in supports:
+    if set(RUPTURE_NAMES) & set(supports):
         stuns, how = heavy_stun_rate(stats)
         stun_s = bosses.of(stats).heavy_stun_s
         if stuns > 0 and stun_s > 0:
