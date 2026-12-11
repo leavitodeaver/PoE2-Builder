@@ -127,3 +127,18 @@ def test_two_tabs_saving_one_request(tmp_path, monkeypatch):
         db.execute("CREATE TABLE requests (id INTEGER PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, updated_at REAL NOT NULL)")
         db.execute("INSERT INTO requests VALUES (7, 'x', ?, 0)", (BuildRequest(name="x").model_dump_json(),))
     assert RequestStore(old).version(7) == 1
+
+
+def test_request_errors_read_without_pydantics_prefix():
+    # (UIBREAK1 F6) "Value error, Arc is both required and forbidden (skills)" -> the sentence alone
+    import pytest
+    from fastapi import HTTPException
+
+    from builder.web import app as web
+
+    with pytest.raises(HTTPException) as refused:
+        web.parse_request({"require": {"skills": ["Arc"]}, "forbid": {"skills": ["Arc"]}})
+    messages = [d["message"] for d in refused.value.detail]
+    assert messages and not any(m.startswith(("Value error", "Assertion failed")) for m in messages), messages
+    assert any("Arc" in m for m in messages), messages
+    assert web.plain_message("Value error, x") == "x" and web.plain_message("Field required") == "Field required"

@@ -273,7 +273,16 @@ def parse_request(body: dict) -> BuildRequest:
     try:
         return BuildRequest.model_validate(body)
     except ValidationError as error:
-        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": e["msg"]} for e in error.errors()])
+        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": plain_message(e["msg"])}
+                                         for e in error.errors()])
+
+
+def plain_message(text: str) -> str:
+    """(UI8; UIBREAK1 F6) pydantic's 'Value error, ' / 'Assertion failed, ' prefix off a request error the page shows."""
+    for prefix in ("Value error, ", "Assertion failed, "):
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
 
 
 def issues_of(request: BuildRequest) -> list[dict]:
