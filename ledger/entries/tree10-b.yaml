@@ -86,9 +86,10 @@
 # INTERIM reading: PoB's "Recently" line, which it turns on while you hold a spendable charge of that kind
 # (Multiplier:Removable<Kind>Charge, limit 1; ModParser 1462; probe POE2T19850). That reads the build's own charges, not a
 # flat rate, but it is not the consumption window: an OVERCOUNT where the build holds charges it never consumes, an
-# UNDERCOUNT where its consumers keep the count under 1 (the same reading MECHC75's endurance_recent_model corrects for the
-# "Recently" Endurance lines). MODEL-NEEDED (FOR MECH): endurance_recent_model's share with an 8 s window (PoB applies none
-# of the 8 s line: pob_on 0), and its Power / Frenzy twins from build.charge_flow; then these entries become model reads.
+# UNDERCOUNT where its consumers keep the count under 1. MODELLED since TREAD2 pass 2 (the manager's ruling 10 Dec 23:16
+# (1): keep the stopgap AND model the window): builder/search/r10_tread_b.py charge_8s_model adds the difference between
+# the 8 s window share from the build's own charge spending (build.charge_flow) and PoB's on / off reading, so the
+# stopgap is what PoB alone shows and the model's correction makes the headline.
 - id: tread-b-armour-if-consumed-endurance-8s
   title: '"N% increased Armour if you''ve consumed an Endurance Charge in the past 8 seconds" (INTERIM: PoB''s Recently reading)'
   kind: pob_gap

@@ -123,3 +123,34 @@ def test_escalating_mayhem_counts_its_own_window(monkeypatch):
     four, _ = m.escalating_mayhem_model(["5% increased Damage for each Hazard triggered Recently, up to 50%"], {}, None, {})
     assert eight[0]["scale"] == pytest.approx(50.0)  # (8 hazards x 10%, capped at 50)
     assert four[0]["scale"] == pytest.approx(20.0)   # (4 hazards x 5%)
+
+
+# --- The 8 s consumed-charge model (the manager's ruling 10 Dec 23:16 (1)) ------------------------------------------------
+
+def test_charge_8s_model_reads_the_builds_own_spending():
+    from builder.search import r10_tread_b as t8
+
+    texts = ["20% increased Armour if you've consumed an Endurance Charge in the past 8 seconds",
+             "20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds",
+             "12% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds"]
+    assert [k for *_, k in t8.charge_8s_lines(texts)] == ["Endurance", "Power", "Frenzy"]
+    # Power: one consumed every 4 s, evenly (tries 0.25/s all finding one): always within 8 s; PoB's stopgap off (none held)
+    # Endurance: nothing consumes them, PoB's stopgap on (one held): corrected down by the whole line
+    # Frenzy: random reading (no asked rate), 0.05/s: 1 - e^-0.4
+    mods, notes = t8.charge_8s_model(texts, {"Power": (0.25, "Spark"), "Frenzy": (0.05, "x")},
+                                     {"Endurance": 2, "Power": 0, "Frenzy": 1}, {"Power": 0.25})
+    got = {m["line"]: m["scale"] for m in mods}
+    assert got["1% increased Critical Damage Bonus"] == pytest.approx(20.0)
+    assert got["1% increased Armour"] == pytest.approx(-20.0)
+    assert got["1% increased Skill Speed"] == pytest.approx(12.0 * ((1 - __import__("math").exp(-0.4)) - 1.0), abs=1e-3)
+    assert len(notes) == 3 and "Nothing in the build consumes Endurance" in notes[0]["play"]
+
+
+def test_charge_8s_model_respects_a_ban_and_no_lines():
+    from builder.search import r10_tread_b as t8
+
+    line8 = "20% increased Armour if you've consumed an Endurance Charge in the past 8 seconds"
+    assert t8.charge_8s_model([line8], {}, {"Endurance": 0}, forbidden={"tread-b-armour-if-consumed-endurance-8s"}) == ([], [])
+    assert t8.charge_8s_model(["20% increased Armour"], {}, {}) == ([], [])
+    # (0.5's "Recently" line is MECHC75's, not this model's)
+    assert not t8.CHARGE_8S.match("20% increased Armour if you've consumed an Endurance Charge Recently")
