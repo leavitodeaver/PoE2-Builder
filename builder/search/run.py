@@ -1653,9 +1653,22 @@ def named_main_zero(named: str | None, final: dict) -> str | None:
     main_skill_warning), never a silent FEASIBLE: bt2 asked for Ancestral Warrior Totem, its group held no Attack for
     the spirits to use, and the build read FEASIBLE 35,629 with the totem's own DPS 0 (Ancestral Spirits 93%). None
     when no main is named (the search chose it), when the main deals damage, or when nothing does (that is a reason
-    already)."""
+    already).
+
+    (BUILDTEST9 bt30, POE2T16266: a Warbringer Shockwave Totem read "deals none of the boss DPS above (635)" while the
+    result's own main_involvement gave the totem's Shockwave Slam, in Shockwave Totem's own group, 393 DPS = 62% (the
+    Slam 296 + its Poison 97). PoB's main entry for a totem / meta is the placing skill, main_dps 0; the damage of a
+    skill the main's group grants or triggers, or one the main triggers as a meta (involvement.weights' whole-weight
+    "own" reasons), IS the main's.) So the warning reads final["involvement"] too: any such source with damage, no
+    warning. A payoff the main only primes doesn't count here: the main deals none of that itself."""
     if not named or final.get("dps", 0) <= 0 or (final.get("main_dps") or 0) > 0:
         return None
+    own = ("the main skill's own damage", f"in {named}'s own group", "triggered by ")
+    for source in ((final.get("involvement") or {}).get("sources") or []):
+        why = str(source.get("why") or "")
+        if (source.get("dps") or 0) > 0 and (source.get("involved") or 0) >= 1.0 and why.startswith(own) \
+                and (not why.startswith("triggered by ") or why.endswith("the main skill")):
+            return None
     return (f"WARNING: you asked for {named} as the main skill, but it deals none of the boss DPS above "
             f"({final['dps']:,.0f}): all of it comes from other skills in the build. The setup {named} needs to deal "
             "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
