@@ -61,3 +61,32 @@ def test_overlay_is_idempotent_and_leaves_other_pools(item_pool, monkeypatch):
     assert [r["id"] for r in once] == [r["id"] for r in twice]
     other = [{"id": "SomeJewelRow1", "1": "x"}]
     assert items10.export_rows_overlay_10(other) is other
+
+
+@pytest.fixture(scope="module")
+def all_pools():
+    from builder.data import GameData
+
+    try:
+        return GameData().mods
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+
+
+def test_jewel_corruption_desecrated_rows_take_the_1_0_spawn_weights(all_pools, monkeypatch):
+    """AUDIT80 A80-7: the rows the notes-based gate missed, by the 1.0 SpawnWeight itself."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = _by_id(items10.mods_10(all_pools["Jewel"]))
+    for gone in ("JewelSpellCriticalDamage", "JewelRadiusSpellCriticalDamage", "JewelShapeshiftSpeed",
+                 "JewelRadiusShapeshiftSpeed"):
+        assert not any(jewel[gone]["weightVal"]), gone
+    dagger = _w(jewel["JewelDaggerDamage"])
+    assert dagger == {"intjewel": 1, "jewel": 0}  # (the export's "default" written as PoB's catch-all "jewel")
+    assert _w(jewel["JewelCriticalDamage"])["strjewel"] == 1
+    des = _by_id(items10.mods_10(all_pools["Desecrated"]))
+    assert not any(des["AbyssModJewelPrefixPoisonChanceAndMagnitude"]["weightVal"])
+    corr = _by_id(items10.pool_groups_10(all_pools["Corruption"]))
+    assert not any(corr["CorruptionLocalChanceToBlind1"]["weightVal"])
+    assert _w(corr["CorruptionJewelStrength1"]) == {"jewel": 1}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert items10.pool_groups_10(all_pools["Jewel"]) is all_pools["Jewel"]

@@ -457,8 +457,36 @@ def pool_groups_10(mods: list[dict]) -> list[dict]:
             if mod.get("id") in ids and have:
                 extra = sorted(wanted - set(keys))
                 mod = {**mod, "weightKey": extra + keys, "weightVal": [max(have)] * len(extra) + vals}
-        out.append(mod)
+        out.append(export_weights_10(mod))
     return out
+
+
+# (RECHECK1, AUDIT80 A80-7: "gate jewel rows by the 1.0 SpawnWeight itself") Every Jewel / Corruption / Desecrated pool
+# row PoB 0.5 has takes the 1.0 export's SpawnWeight (builder/data/mods_rows_10.json "pool_weights", from
+# data/snapshot-27312575 Mods; scratch/recheck1/gen_weights10.py), after the notes-based gates above (which it
+# supersedes: they stay as the documentation of each 1.0 line). Caught besides them: JewelSpellCriticalDamage /
+# JewelShapeshiftSpeed (+ radius twins) and AbyssModJewelPrefixPoisonChanceAndMagnitude at 0 (A80-7, OVERCOUNTS), the
+# Corruption Blind outcome 0, JewelDagger / Sword / TrapDamage (+ radius) now rolling (UNDERCOUNTS), JewelCriticalDamage
+# on every jewel, a dozen Abyss weapon / focus / gloves rows gone. The export's catch-all tag "default" is written as the
+# row's own PoB catch-all key (PoB's last key: "jewel" on jewels). NOT added (FOR REL): the 1.0 jewel rows PoB 0.5 has no
+# id for (~65: Ambush / Impale / Shade / Sand Disk / Fragment jewel rows and new Abyss jewel rows: an UNDERCOUNT).
+@functools.lru_cache(maxsize=1)
+def _pool_weights_10() -> dict[str, tuple[list, list]]:
+    return {k: (v[0], v[1]) for k, v in json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["pool_weights"].items()}
+
+
+def export_weights_10(mod: dict) -> dict:
+    """`mod` with the 1.0 export's SpawnWeight when the export has its id (see the note above), else as it is."""
+    found = _pool_weights_10().get(mod.get("id") or "")
+    if found is None:
+        return mod
+    keys, vals = list(found[0]), list(found[1])
+    own = list(mod.get("weightKey") or ())
+    if keys and keys[-1] == "default" and own and own[-1] != "default" and own[-1] not in keys:
+        keys[-1] = own[-1]
+    if keys == own and vals == list(mod.get("weightVal") or ()):
+        return mod
+    return {**mod, "weightKey": keys, "weightVal": vals}
 
 
 # Line 1532 ("a new set of Prefix Modifiers that can roll on Belts that grant your Flasks +0.56-0.62 Flask Charges per
