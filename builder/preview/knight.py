@@ -156,6 +156,23 @@ def standard_uptime(sources: list[dict]) -> float:
     return min(1.0, sum(max(0.0, s["uses"]) * max(0.0, s["stands"]) for s in sources))
 
 
+def maraketh_stage3_rate(sources: list[dict], made: float, every: float, recovery: float) -> float:
+    """(R10 MODEL10, AUDIT77 A67-123) Maraketh Whirlwinds a second that reach 3 stages, on the SHARED reading of the card's
+    "Placed Banners add a stage to a Whirlwind in their area every second" (as its sister line, ONE stage a second for all
+    the Banner's Whirlwinds, over the build's Cooldown Recovery; LOW): each placement takes at most its standing seconds x
+    recovery / 2 of the Whirlwinds it makes to 3 stages; the rest collapse at stage 1. The Chariot's charging seconds
+    make Whirlwinds (standard_rate) but add no stages (its Banner isn't placed until the charge ends)."""
+    if every <= 0:
+        return 0.0
+    steps = STANDARD_L1["Maraketh Standard"]["stages"] - 1
+    out = 0.0
+    for s in sources:
+        stands = max(0.0, s["stands"])
+        each = made + stands * recovery / every + max(0.0, s.get("charging", 0.0)) * (recovery + CHARGING_RECOVERY) / every
+        out += max(0.0, s["uses"]) * min(each, stands * recovery / steps)
+    return out
+
+
 def maraketh_factor(stages: int) -> float:
     """'Collapse deals +150% more damage per additional stage'."""
     spec = STANDARD_L1["Maraketh Standard"]
@@ -278,11 +295,20 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         rate = min(rate, spec["limit"] * recovery / (spec["stages"] - 1))  # (the limit while each waits 2 s)
         hit, hit_how = granted_weapon_hit(build, "MarakethWhirlwind", standard, pct * full, ["Area"]) if rate > 0 \
             else (0.0, "")
-        added = rate * hit
-        basis = (f"{where}. Each collapsed on the boss at 3 stages (you walk into it with the boss inside once it has "
-                 f"them, a stage a second: best judgment, LOW): {pct:g}% (60% on the card x{KNIGHT_GROWTH:.2f}) x{full:g} "
-                 f"(+150% more per extra stage) = {hit:,.0f} a hit ({hit_how or 'none'}). Rows: collapsed at stage 1 "
-                 f"{added / full:,.0f}; {growth_rows(added)}; never on the boss 0. Not counted: its Slow and Blind on the "
+        # (R10 MODEL10, AUDIT77 A67-123, an OVERCOUNT-risk) ONE stage a second shared by the Banner's Whirlwinds is the
+        # headline (maraketh_stage3_rate); every Whirlwind gaining its own stage a second (the old reading) is a row
+        full_rate = min(rate, maraketh_stage3_rate(sources, made, every, recovery))
+        each_reading = rate * hit
+        added = full_rate * hit + (rate - full_rate) * hit / full
+        basis = (f"{where}. Collapsed on the boss (you walk into it with the boss inside: best judgment, LOW). The "
+                 f"Banner adds ONE stage a second shared by its Whirlwinds (the card's 'add a stage to a Whirlwind ... "
+                 f"every second', read like its 'create a Whirlwind every 2.2 s'; AUDIT77 A67-123, LOW): "
+                 f"{full_rate:.3f} a second reach 3 stages (at most a placement's standing seconds x recovery / 2), "
+                 f"the other {rate - full_rate:.3f} collapse at stage 1. {pct:g}% (60% on the card "
+                 f"x{KNIGHT_GROWTH:.2f}) x{full:g} at 3 stages (+150% more per extra stage) = {hit:,.0f} a hit, x1 at "
+                 f"stage 1 ({hit_how or 'none'}). Rows: every Whirlwind gains its own stage a second (all at 3 stages) "
+                 f"{each_reading:,.0f}; all collapsed at stage 1 {rate * hit / full:,.0f}; {growth_rows(added)}; never "
+                 f"on the boss 0. Not counted: its Slow and Blind on the "
                  f"boss; its Evasion buff (Allies only: 'You do not count as your own Ally', KeywordPopups); 'Elemental "
                  f"Whirlwinds' (what makes one isn't printed); {tail}")
         play = (f"Walk into each Maraketh Whirlwind with the boss in it once it has 3 stages: without it 0, with it "
