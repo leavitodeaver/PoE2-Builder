@@ -755,7 +755,16 @@ const taps = await (async () => {
   context.fetch = oldFetch;
   return { refused, started, enter, enterRefused };
 })();
+// (UI8; UIBREAK1 F20) the default name shows as the placeholder (an empty field), and is still what's sent
+const untitled = vm.runInContext(`(() => {
+  const blank = { require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} };
+  writeForm({ ...blank, name: "Untitled request" });
+  const fresh = { field: document.getElementById("name").value, sent: readForm().name };
+  writeForm({ ...blank, name: "My Spark build" });
+  return { fresh, named: { field: document.getElementById("name").value, sent: readForm().name } };
+})()`, context);
 console.log(JSON.stringify({
+  untitled,
   taps,
   failedOpen,
   unsaved,

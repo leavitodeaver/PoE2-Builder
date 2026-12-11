@@ -186,6 +186,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F20) 'Untitled request' is the name field's placeholder, not its text; it is still what's sent
+    assert page["untitled"] == {"fresh": {"field": "", "sent": "Untitled request"},
+                                "named": {"field": "My Spark build", "sent": "My Spark build"}}, page["untitled"]
+    assert 'id="name" class="title-input" placeholder="Untitled request"' in (STATIC / "index.html").read_text(encoding="utf-8")
     # (UI8; UIBREAK1 F17) one tap per action (sweeps start 420 Hz select, 300 Hz ban): a refused Optimize click is the
     # ban tap alone, a starting one the select tap alone; an Enter pick taps, a refused one lower
     assert page["taps"] == {"refused": [300], "started": [420], "enter": [420], "enterRefused": [300]}, page["taps"]

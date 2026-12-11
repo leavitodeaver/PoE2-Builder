@@ -698,7 +698,9 @@ function readForm() {
 
 function writeForm(request) {
   const set = (id, value) => { $(id).value = value ?? ""; };
-  set("name", request.name);
+  // (UI8; UIBREAK1 F20) the default name is the field's placeholder, not its text (typing went into the middle of it);
+  // readForm sends "Untitled request" for an empty field, as before
+  set("name", request.name === "Untitled request" ? "" : request.name);
   set("notes", request.notes);
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
