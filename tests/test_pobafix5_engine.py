@@ -1,0 +1,43 @@
+"""POBAFIX5 on real PoB: the Movement Speed Penalty lines (POBA4 rank 221; ENGINE2B's 1.0 "increased" line)."""
+from __future__ import annotations
+
+import pytest
+
+from tests.test_pobafix4_engine import _rare, _spark, engine  # noqa: F401  (one engine per module)
+
+REDUCED = "30% reduced Movement Speed Penalty from using Skills while moving"
+INCREASED = "20% increased Movement Speed Penalty from using Skills while moving"
+
+
+def _read(build):
+    from builder.search import models
+
+    level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=["Spark"])
+                  ["skills"] if x.get("name") == "Spark"), {})
+    stats = build.call("stats", fields=["MovementSpeedWhileUsingSkillPercent"])
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    return float(models.number(level.get(models.MOMENTUM_MOVE_STAT))), stats, texts
+
+
+def test_penalty_lines_on_a_real_build(engine):
+    from builder.search import models
+
+    # (one engine: read each build before the next is made)
+    _, plain_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength"))
+    plain = _read(plain_build)
+    _, red_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength", REDUCED))
+    red = _read(red_build)
+    _, inc_build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength", INCREASED))
+    inc = _read(inc_build)
+    print("PENALTY plain", plain[:2], "reduced", red[:2], "increased", inc[:2])
+    print("PENALTY ours", [models.penalised_action_move(r[0], r[2])[0] for r in (plain, red, inc)])
+    assert plain[0] < 0  # Spark's own in-action penalty (the game's -70)
+    assert REDUCED in red[2] and INCREASED in inc[2]  # both lines reach our models through sourceLines
+    # PoB: "reduced" moves its own MovementSpeedWhileUsingSkill, "increased" moves nothing (ModParser reads only reduced)
+    pw = lambda r: float(r[1].get("MovementSpeedWhileUsingSkillPercent") or 0.0)  # noqa: E731
+    assert pw(red) > pw(plain)
+    assert pw(inc) == pytest.approx(pw(plain))
+    # ours: the penalty scaled x0.7 and x1.2
+    assert models.penalised_action_move(plain[0], plain[2])[0] == pytest.approx(plain[0])
+    assert models.penalised_action_move(red[0], red[2])[0] == pytest.approx(red[0] * 0.7)
+    assert models.penalised_action_move(inc[0], inc[2])[0] == pytest.approx(inc[0] * 1.2)

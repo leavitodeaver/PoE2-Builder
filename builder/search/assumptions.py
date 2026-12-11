@@ -3813,9 +3813,20 @@ def cry_levels(build: Build, found: list) -> dict:
     return out
 
 
-def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
+def action_support_stats(build: Build, main) -> dict:
+    """(MECHB86; POBAFIX5: shared) The main skill's supports' penalty finals (models.PLASMA_PENALTY_SUPPORTS), {} if none."""
+    try:
+        return next((x.get("supportStats") or {} for x in build.call(
+            "activeSkills", supportStats=list(models.PLASMA_PENALTY_SUPPORTS))["skills"]
+            if x.get("group") == main.group and x["name"] == main.name), {})
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+
+
+def volt_walk(build: Build, found: list, main, texts: list[str] = ()) -> tuple[bool, float, bool]:
     """(GEM55) For models.volt_model: (the main skill can be used while moving and isn't channelled, its
-    movement_speed_+%_final_while_performing_action, PoB's Standing still box); (False, 0, False) with no Volt carrier."""
+    movement_speed_+%_final_while_performing_action, PoB's Standing still box); (False, 0, False) with no Volt carrier.
+    `texts` the build's lines: their Movement Speed Penalty lines scale the penalty (POBAFIX5, models.penalised_action_move)."""
     if main is None or not any(number(s.support_stats.get(models.VOLT_PER_METRE_STAT)) > 0 for s in found):
         return False, 0.0, False
     try:
@@ -3828,6 +3839,7 @@ def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
         return False, 0.0, False
     move, _ = models.rhoa_action_move(number(level.get(models.MOMENTUM_MOVE_STAT)), types,  # (COV82: mounted)
                                        models.rhoa_penalty(build))
+    move, _ = models.penalised_action_move(move, list(texts), action_support_stats(build, main))  # (POBAFIX5)
     return (models.pob_audit2.usable_while_moving(main.name, types) and "Channel" not in types, move, standing)
 
 
@@ -7995,7 +8007,7 @@ class Assumptions:
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
                       models.CRY_LEVELS: cry_levels(build, found),  # (R10 MECH146: Corrupting Cry's 1.0 amount)
-                      models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
+                      models.VOLT_WALK: volt_walk(build, found, main, [e["text"] for e in source_lines]),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
                       **stun_bar_stats(build, found, main),  # (MECHC94: the player's Stun Bar, recovery.stun_bar_of)
                       "_fight": fight_ramp.recent_fight(build)}  # (RAMP4: cooldown_skills_share's real fight; RAMP5: none under the steady row's hold)
@@ -9882,13 +9894,14 @@ class Assumptions:
                 "activeSkills", levelStats=[main.name])["skills"] if x["name"] == main.name), {})  # (by skill name)
             mo_move, mo_rhoa = models.rhoa_action_move(number(mo_got.get(models.MOMENTUM_MOVE_STAT)), mo_types,
                                                        models.rhoa_penalty(build))  # (COV82: Rhoa Mount, mounted)
+            mo_move, mo_pen = models.penalised_action_move(mo_move, texts, action_support_stats(build, main))  # (POBAFIX5)
             mo_mods, mo_notes = models.momentum_model(
                 main, mo_types, supports.get(main.group, []),
                 {**stats, **build.call("stats", fields=["Speed", "MovementSpeedMod"])},
                 mo_move,
                 bool(build.call("getConfig")["input"].get("conditionStationary")), forbidden,
                 sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000)
-            hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes + ([mo_rhoa] if mo_rhoa else [])
+            hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes + ([mo_rhoa] if mo_rhoa else []) + ([mo_pen] if mo_pen else [])
         # (POBA2) PoB's "+N to Limit" as stored cooldown uses taken back off (pob_audit2.limit_not_cooldown_uses)
         lim_mods, lim_notes = models.pob_audit2.limit_not_cooldown_uses(
             [(s.name, set(skill_types_of(build.ctx, s.name)), supports.get(s.group, [])) for s in found
@@ -10046,10 +10059,7 @@ class Assumptions:
             if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
                 pc_moves, _, pc_run, pc_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
                 pc_walk = models.plasma_walk_speed(  # (its -70% while charging and the build's reducers, R78-1 (b))
-                    pc_run, [e["text"] for e in source_lines],
-                    next((x.get("supportStats") or {} for x in build.call(
-                        "activeSkills", supportStats=list(models.PLASMA_PENALTY_SUPPORTS))["skills"]
-                        if x.get("group") == main.group and x["name"] == main.name), {}))[0]
+                    pc_run, [e["text"] for e in source_lines], action_support_stats(build, main))[0]
                 pc_mods, pc_notes = models.plasma_charge_model(main, cr_level, number(cr_stats.get("Speed")), pc_moves,
                                                                pc_how, forbidden, plasma_move_parts(build, pc_walk),
                                                                cr_rate)

@@ -1,0 +1,59 @@
+"""POBAFIX5 (10 Dec 2026): the PoB-readings audit's remaining rows and ENGINE2 / ENGINE2B's finds (pure tests)."""
+import pytest
+
+
+def test_penalty_lines_scale_volt_and_momentum_walk():
+    """POBA4 rank 221 (UNDER) / ENGINE2B's 1.0 "increased" line (OVER): the build's Movement Speed Penalty lines scale
+    the skill's in-action penalty, PoB's (1 + increased) x more; a bonus and no line leave it alone."""
+    from builder.search import models
+
+    reduced = "30% reduced Movement Speed Penalty from using Skills while moving"
+    increased = "20% increased Movement Speed Penalty from using Skills while moving"
+    less = "10% less Movement Speed Penalty from using Skills while moving"
+    assert models.penalised_action_move(-70.0, [reduced])[0] == pytest.approx(-49.0)
+    assert models.penalised_action_move(-70.0, [increased])[0] == pytest.approx(-84.0)
+    assert models.penalised_action_move(-70.0, [reduced, less])[0] == pytest.approx(-70 * 0.7 * 0.9)
+    assert models.penalised_action_move(-70.0, ["(10-15)% increased Movement Speed Penalty from using Skills "
+                                                "while moving"])[0] == pytest.approx(-70.0)  # (a range isn't rolled)
+    assert models.penalised_action_move(-70.0, ["60% increased Movement Speed Penalty from using Skills while "
+                                                "moving", "100% increased Movement Speed Penalty from using Skills "
+                                                "while moving"])[0] == pytest.approx(-100.0)  # (capped: standing)
+    assert models.penalised_action_move(-70.0, []) == (-70.0, None)
+    assert models.penalised_action_move(10.0, [reduced]) == (10.0, None)
+    got, note = models.penalised_action_move(-70.0, [reduced],
+                                             {"support_mobility_movement_speed_penalty_+%_final_while_performing_action": -25})
+    assert got == pytest.approx(-70 * 0.7 * 0.75) and note["entry"] == models.ACTION_PENALTY_ENTRY
+    # Plasma Blast's walk reads the same scale as before
+    assert models.plasma_walk_speed(4.0, [reduced], {})[0] == pytest.approx(4.0 * (1 - 0.7 * 0.7))
+
+
+def test_penalty_lines_reach_momentum_walk():
+    """Momentum's 2 m in a use: a use of 2 / (BASE_RUN x 0.4) s walks 1.5 m at -70% (x0.30: off) and 2.55 m at -49%
+    (30% reduced penalty, x0.51: on)."""
+    from builder.search import models
+    from builder.search.models import Skill
+    from builder.search.usage import BASE_RUN
+
+    bolt = Skill("Frostbolt", 1, attack=False)
+    moving = {"UsableWhileMoving", "Projectile", "Spell"}
+    stats = {"Speed": BASE_RUN * 0.4 / 2, "MovementSpeedMod": 1.0}
+    off, _ = models.momentum_model(bolt, moving, ["Momentum"], stats, -70.0)
+    move, _ = models.penalised_action_move(-70.0, ["30% reduced Movement Speed Penalty from using Skills while moving"])
+    on, _ = models.momentum_model(bolt, moving, ["Momentum"], stats, move)
+    assert off == [] and on[0]["value"] == pytest.approx(40.0)
+    # the 1.0 "increased" line (PoB parses none of it): a use walking 2.2 m at -70% walks 1.17 m at -84%: off
+    stats = {"Speed": BASE_RUN * 0.3 / 2.2, "MovementSpeedMod": 1.0}
+    assert models.momentum_model(bolt, moving, ["Momentum"], stats, -70.0)[0][0]["value"] == pytest.approx(40.0)
+    move, _ = models.penalised_action_move(-70.0, ["20% increased Movement Speed Penalty from using Skills while moving"])
+    assert move == pytest.approx(-84.0) and models.momentum_model(bolt, moving, ["Momentum"], stats, move)[0] == []
+
+
+def test_penalty_ledger_entry_takes_the_lines_before_no_effect():
+    from builder.ledger import translate
+
+    for line in ("20% increased Movement Speed Penalty from using Skills while moving",
+                 "(10-15)% increased Movement Speed Penalty from using Skills while moving",
+                 "15% reduced Movement Speed Penalty from using Skills while moving"):
+        assert translate(line)[0].id == "model-pobafix5-action-move-penalty-lines", line
+    # a conditional wording stays where it was
+    assert translate("5% reduced Movement Speed Penalty from using Fire Skills while moving")[0].id == "no-effect-movement-speed"

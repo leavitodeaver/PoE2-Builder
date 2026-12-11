@@ -52266,9 +52266,11 @@ PLASMA_PENALTY_SUPPORTS = ("support_mobility_movement_speed_penalty_+%_final_whi
                            "support_deliberation_movement_speed_penalty_+%_final_while_performing_action")
 
 
-def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tuple[float, str]:
-    """(MECHB86) Plasma Blast's walking speed while charging, m/s: `run` (your speed, fight_moves') x (1 - 70% x the
-    penalty's increased / reduced sum x its more / less and the supports' finals), and how."""
+def action_penalty_scale(texts: list[str], support_stats: dict | None = None) -> tuple[float, list[str]]:
+    """(MECHB86; POBAFIX5: shared) The scale on a skill's in-action movement penalty from the build's unconditional
+    "N% increased / reduced / more / less Movement Speed Penalty from using Skills while moving" lines and the main
+    skill's supports' finals (PLASMA_PENALTY_SUPPORTS): max(0, 1 + the increased / reduced sum) x the more / less
+    product, PoB's own form (CalcOffence 3316-3318), and the lines used."""
     inc, more, used = 0.0, 1.0, []
     for text in texts:
         if g := PLASMA_PENALTY_LINE.search(text.strip()):
@@ -52279,10 +52281,44 @@ def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tupl
                 more *= 1 + value / 100
             used.append(text.strip())
     for stat in PLASMA_PENALTY_SUPPORTS:
-        if number(support_stats.get(stat)):
+        if number((support_stats or {}).get(stat)):
             more *= 1 + number(support_stats.get(stat)) / 100
             used.append(f"{stat} {number(support_stats.get(stat)):+g}")
-    penalty = min(1.0, max(0.0, -PLASMA_WALK_PENALTY / 100 * max(0.0, 1 + inc / 100) * more))
+    return max(0.0, 1 + inc / 100) * more, used
+
+
+# (POBAFIX5; POBA4 rank 221 UNDERCOUNT, and ENGINE2B's 1.0 find, an OVERCOUNT under 1.0) Volt's walk
+# (assumptions.volt_walk) and Momentum's (momentum_model) took the skill's movement_speed_+%_final_while_performing_action
+# (e.g. -70) without the build's penalty lines: "N% reduced Movement Speed Penalty from using Skills while moving" (body
+# armour implicits, Amanamu's passage, tree nodes; PoB parses it, but nothing of ours read PoB's
+# MovementSpeedWhileUsingSkill) walked too little, and the 1.0 Duelist node duelist41's "N% increased ... Penalty ..."
+# (PoB parses only "reduced": ModParser 6209) too far. Now the penalty (a negative final only; a bonus is left alone, as
+# Rhoa's) is scaled by action_penalty_scale, the reader Plasma Blast's walk already used. Conditional lines ("... while
+# Actively Blocking", Gem Studded's green-support line, Command skills') stay a GAP, as for Plasma.
+ACTION_PENALTY_ENTRY = "model-pobafix5-action-move-penalty-lines"
+
+
+def penalised_action_move(action_move: float, texts: list[str],
+                          support_stats: dict | None = None) -> tuple[float, dict | None]:
+    """(POBAFIX5, the note above) (the skill's in-action movement final % with the build's penalty lines, a note or
+    None when no line applies)."""
+    scale, used = action_penalty_scale(texts, support_stats)
+    if action_move >= 0 or not used or scale == 1.0:
+        return action_move, None
+    got = max(-100.0, action_move * scale)
+    return got, {"label": "Movement Speed Penalty from using Skills while moving (the build's lines)*",
+                 "value": f"{action_move:+g}% -> {got:+g}% while performing the skill", "confidence": "MEDIUM",
+                 "entry": ACTION_PENALTY_ENTRY,
+                 "basis": (f"the skill's own {action_move:+g}% while performing it x{scale:.2f} from: {'; '.join(used)} "
+                           "(PoB's form, (1 + increased) x more; read by Volt's and Momentum's walk. Row: PoB's / the "
+                           f"old reading {action_move:+g}%)")}
+
+
+def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tuple[float, str]:
+    """(MECHB86) Plasma Blast's walking speed while charging, m/s: `run` (your speed, fight_moves') x (1 - 70% x the
+    penalty's increased / reduced sum x its more / less and the supports' finals), and how."""
+    scale, used = action_penalty_scale(texts, support_stats)
+    penalty = min(1.0, max(0.0, -PLASMA_WALK_PENALTY / 100 * scale))
     return run * (1 - penalty), (f"{run:.2f} m/s x (1 - {penalty:.0%} penalty"
                                  + (f": {'; '.join(used)}" if used else ": no reducer") + ")")
 
