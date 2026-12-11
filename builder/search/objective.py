@@ -653,6 +653,16 @@ def life_reserved_open(stats: dict, hits: float) -> float | None:
     return math.exp(-max(hits, 0.0) * window)
 
 
+def corrupted_blood_taken(stats: dict, taken: dict[str, float], hits: float) -> tuple[float, str]:
+    """(MECHD34) The extra Life lost a second to the boss's Corrupted Blood under 1.0 (boss_hits.corrupted_blood_loss_10),
+    its Life damage the boss's damage after mitigation x each type's share reaching Life (boss_hits.life_reach's
+    headline; all of it without Energy Shield)."""
+    if not boss_hits.corrupted_blood(boss_hits.boss_name(stats)) or not boss_hits._rules10():
+        return 0.0, ""
+    life_taken = sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
+    return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken)
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -662,6 +672,8 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     taken, hits, deflect = boss_taken(stats)
     own = max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)  # (MECHC32: your own item's Bleed)
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
+    blood, blood_how = corrupted_blood_taken(stats, taken, hits)  # (MECHD34: 1.0's Corrupted Blood on you)
+    incoming += blood
     parts = {}
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
@@ -684,7 +696,8 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     share = recovery / incoming if incoming > 0 else float("inf")
     result = {"recovery": recovery, "incoming": incoming, "share": share, "parts": parts, "hits": hits,
               "deflect": 1 - deflect, "no_deflect_share": share, "own_degen": own, "recharging": recharging,
-              "life_recharging": life_share, "life_reserved_open": reserved,
+              "life_recharging": life_share, "life_reserved_open": reserved, "corrupted_blood": blood,
+              "corrupted_blood_how": blood_how,
               "recharge_stopped": [name for pool, name, field in (("EnergyShield", "Energy Shield", "EnergyShieldRecharge"),
                                                                   ("Life", "Life", "LifeRecharge"))
                                    if number(stats.get(field)) > 0 and own_loss(stats)[pool] > 0]}

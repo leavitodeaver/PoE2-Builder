@@ -9098,6 +9098,8 @@ class Assumptions:
         # (MECHC37; COV40's routed OVERCOUNT, The Infinite Pursuit) "N% increased Chance to be afflicted by Ailments when
         # Hit": the boss's Ignite and Shock chances on you x (1 + N%) (boss_hits.afflicted_scale, through added_stats)
         build.afflicted_inc = boss_hits.afflicted_inc([e["text"] for e in source_lines])
+        # (MECHD34: the Corrupted Blood lines, boss_hits.corrupted_blood_loss_10, through Build.added_stats)
+        build.blood_lines = boss_hits.blood_lines([e["text"] for e in source_lines])
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
         # (MECHC37) one read for the boss's ailments on you: its own, for every build (boss_hits.boss_ailments_on_you, the

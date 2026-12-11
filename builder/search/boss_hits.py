@@ -898,7 +898,7 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
         scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
         if chance > 0:
             out.append((fire * chance * (1 - avoid), IGNITE_SECONDS * scale, "Ignite"))
-    if blood := corrupted_blood(name):
+    if (blood := corrupted_blood(name)) and not _rules10():  # (MECHD34: under 1.0 it deals no damage over time)
         out.append((blood[0], blood[1] * debuff_scale(stats), "Corrupted Blood"))  # (POBAFIX2: debuff_scale's note)
     # (MECHC35) with Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (objective.DOT_HITS_ES) the
     # boss's Bleeds land on Energy Shield too, so they hold its Recharge off as well (Olroth's, _bleed_share)
@@ -946,6 +946,65 @@ def corrupted_blood(name: str) -> tuple[float, float] | None:
     if name in CORRUPTED_BLOOD:
         return 1 / sum(hit_table(name)[1].values()), CORRUPTED_BLOOD[name]
     return None
+
+
+def _rules10() -> bool:
+    from builder import rules10
+
+    return rules10.on()
+
+
+# (MECHD34; the manager's 23:43 item (2), TREAD3's CLAIMS rows 308 / 541) Corrupted Blood ON YOU under the 1.0 rules.
+# 1.0.0 line 563 (HIGH, the note's own rules; models.corrupted_blood_extra reads the same line for the boss's side): "a
+# debuff that causes additional Life Loss when taking damage. By default, a player or monster can only have Corrupted
+# Blood inflicted on them up to half their maximum Life. Losing Life due to taking damage removes an equal amount of
+# Corrupted Blood to double the amount of Life lost. If the damage causes more Life Loss than the amount of Corrupted Blood
+# that can be removed, the excess is not doubled. Excess Life Recovery will harmlessly remove Corrupted Blood. Hits that
+# inflict Corrupted Blood cannot also remove Corrupted Blood." So under 1.0 it deals no damage over time (es_dot drops it:
+# it no longer holds Energy Shield Recharge off) and instead adds Life loss: the Corrupted Blood inflicted a second, while
+# the boss's damage to Life a second can remove it, is lost again as Life: extra = min(inflicted - removed by your lines,
+# Life damage), x (1 - your "reduced additional Life Loss from Corrupted Blood"). Inflicted: corrupted_blood's share of
+# the boss's landed hits (Atziri's BloodSpearPulse, one of her damaging skills: LOW) x landed hits a second x the amount a
+# hit inflicts. That amount is not in the 1.0 notes and the 1.0 game files aren't out (WAITS-1.0-DATA): taken as the
+# default cap, half your maximum Life (CB_CAP_10, the upper reading: the cautious side for a downside, LOW; row: 0). Not
+# read (named, overcounts of the downside): Excess Life Recovery clearing it while you're at full Life; Mind over Matter's
+# share (taken as Life damage); "Remove Corrupted Blood from you when you use a Life Flask" (CLAIMS row 269, open).
+# (UNVERIFIED: whether Atziri's BloodSpearPulse still inflicts it in 1.0; the 0.5 skill is kept until the 11 Dec data.)
+CB_CAP_10 = 0.5
+CB_LESS = re.compile(r"^(\d+(?:\.\d+)?)% reduced additional Life Loss from Corrupted Blood$", re.I)
+CB_REMOVE = re.compile(r"^Remove Corrupted Blood equal to (\d+(?:\.\d+)?)% of your maximum Life per second$", re.I)
+CB_LESS_FIELD, CB_REMOVE_FIELD = "CorruptedBloodLossLess", "CorruptedBloodRemovedLifePercent"
+
+
+def blood_lines(texts: list[str]) -> dict[str, float]:
+    """{CB_LESS_FIELD: the summed "% reduced additional Life Loss from Corrupted Blood", CB_REMOVE_FIELD: the summed "%
+    of your maximum Life per second" removed}, the absent ones left out."""
+    out: dict[str, float] = {}
+    for t in texts:
+        for pattern, field in ((CB_LESS, CB_LESS_FIELD), (CB_REMOVE, CB_REMOVE_FIELD)):
+            if m := pattern.match(t.strip()):
+                out[field] = out.get(field, 0.0) + float(m.group(1))
+    return out
+
+
+def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tuple[float, str]:
+    """(MECHD34) (extra Life lost a second to the boss's Corrupted Blood under 1.0, how); (0.0, "") under 0.5, against a
+    boss without it, or with no landed hit or Life damage. `land`: its landed hits a second; `life_taken`: its damage to
+    your Life a second (the note above)."""
+    blood = corrupted_blood(boss_name(stats)) if _rules10() else None
+    life = number(stats.get("Life"))
+    if not blood or land <= 0 or life_taken <= 0 or life <= 0:
+        return 0.0, ""
+    inflicted = blood[0] * land * CB_CAP_10 * life
+    removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
+    less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
+    extra = min(max(inflicted - removed, 0.0), life_taken) * (1 - less)
+    return extra, (f"Corrupted Blood (1.0): {blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
+                   f"the cap, half your {life:,.0f} Life (the 1.0 amount unknown: LOW, the upper reading)"
+                   + (f", less {removed:,.0f} a second your lines remove" if removed > 0 else "")
+                   + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
+                   + (f", x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")
+                   + f": +{extra:,.0f} Life lost a second (without it: 0)")
 
 
 def recharge_wait(stats: dict, delay: float, land: float, ignite: bool = True) -> float:
