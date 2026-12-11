@@ -307,3 +307,17 @@ def test_mana_flask_infusions_at_the_builds_mana_flask_uses(monkeypatch):
     assert supply["_self"] == pytest.approx(0.15) and any("Mana Flask" in u for u in used)
     assert assumptions.infusion_supply({}, [line], set())[0]["Fire"] == 0.0
     assert model_entry(line).id == "tree10-models-mana-flask-infusion" and translate(line)[1] == []
+
+
+def test_impales_on_pinned_targets_at_the_bosss_pinned_share():
+    from builder.ledger import model_entry, translate
+    from builder.search import r10_models10
+
+    line = "Impales inflicted on targets Pinned by you have 50% increased Magnitude"
+    mods, how = r10_models10.impale_pinned_mods([line], SimpleNamespace(enemy_shares={"Pinned": 0.4}))
+    assert len(mods) == 1 and mods[0]["name"] == "ImpaleEffect" and mods[0]["value"] == pytest.approx(20.0)
+    assert "40%" in how and "1.0 PREVIEW" in how
+    none, none_how = r10_models10.impale_pinned_mods([line], SimpleNamespace())
+    assert none == [] and "no Pin" in none_how
+    assert r10_models10.impale_pinned_mods(["x"], SimpleNamespace()) == ([], "")
+    assert model_entry(line).id == "tree10-models-impale-pinned" and translate(line)[1] == []

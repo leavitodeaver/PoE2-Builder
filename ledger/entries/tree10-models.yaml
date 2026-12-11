@@ -233,3 +233,17 @@
     Infusion chance applies, the additional Remnant lines don't). No Mana Flask: 0. r10_models10.mana_flask_infusions.
   sources: ["builder/search/r10_models10.py (mana_flask_infusions)", "builder/search/assumptions.py (infusion_supply)"]
   status: proposed
+
+- id: tree10-models-impale-pinned
+  title: '"Impales inflicted on targets Pinned by you have N% increased Magnitude" (1.0) at the boss''s Pinned share'
+  kind: pob_gap
+  model: impale
+  match: '^Impales inflicted on targets Pinned by you have \d+(?:\.\d+)?% increased Magnitude$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 255): ImpaleEffect INC x the share of the fight the boss is Pinned (the
+    resolver's Pinned box, build.enemy_shares, a round behind; MEDIUM: Impales spread evenly over the fight). No Pin: 0.
+    r10_models10.impale_pinned_mods, read in assumptions.impale beside MODEL10's Impale lines.
+  sources: ["builder/search/r10_models10.py (impale_pinned_mods)", "builder/search/assumptions.py (impale)"]
+  status: proposed

@@ -480,3 +480,24 @@ def mana_flask_infusions(build: Any, lines: Iterable[str]) -> tuple[float, str]:
     rate = chance * max(_num(uses), 0.0)
     return rate, (f"{chance:.0%} x {_num(uses):.3f} Mana Flask uses a second ({how}): {rate:.3f} random Elemental "
                   f"Infusions a second, a third each element ({PREVIEW})")
+
+
+# "Impales inflicted on targets Pinned by you have 50% increased Magnitude" (1 node, TREAD2 CLAIMS 255): an Impale's
+# magnitude is set when it's inflicted, so the share of the build's Impales inflicted on a Pinned boss is read as the
+# share of the fight the boss is Pinned (the resolver's Pinned box, build.enemy_shares["Pinned"], a round behind, as
+# models.saitha_ignite_mods reads it; MEDIUM: Impales spread evenly over the fight), as ImpaleEffect INC x that share.
+# No Pin: 0, said.
+IMPALE_PINNED = re.compile(r"^Impales inflicted on targets Pinned by you have (\d+(?:\.\d+)?)% increased Magnitude$", re.I)
+
+
+def impale_pinned_mods(lines: Iterable[str], build: Any) -> tuple[list[dict], str]:
+    """(mods, how) for IMPALE_PINNED lines at the boss's Pinned share; ([], "") without the line."""
+    from builder.search.models import raw_mod
+
+    value = _sum(IMPALE_PINNED, lines)
+    if value <= 0:
+        return [], ""
+    share = min(max(_num((getattr(build, "enemy_shares", None) or {}).get("Pinned")), 0.0), 1.0)
+    how = (f"{value * share:.1f}% increased Impale Magnitude ({value:g}% on Pinned targets x the boss Pinned {share:.0%} "
+           f"of the fight" + ("" if share > 0 else ": no Pin, 0") + f"; MEDIUM; {PREVIEW})")
+    return ([raw_mod("ImpaleEffect", "INC", value * share)] if share > 0 else []), how
