@@ -15,7 +15,7 @@ from typing import Any
 
 from builder import ENGINE_DIR, POB_DIR
 from builder.pob import slots
-from builder.pob.lua import LuaError, LuaState
+from builder.pob.lua import LuaError, LuaState, bootstrap_args
 
 
 class PobError(RuntimeError):
@@ -272,7 +272,7 @@ class PobEngine:
 
         if data10.active() and (overlay := data10.overlay_dir()) is not None:
             self._run_file(lua, ENGINE_DIR / "data10.lua", overlay.resolve().as_posix())
-        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix())
+        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix(), *bootstrap_args())  # (PORT1: no more on Windows)
         from builder.pob import tree10  # (GGG1) PoB tree "1_0" from GGG's 1.0 export, read by bridge.lua's GGG1 block
 
         if (tree_dir := tree10.ensure(pob_dir)) is not None:

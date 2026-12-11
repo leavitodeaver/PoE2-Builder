@@ -1,8 +1,12 @@
-"""Minimal ctypes host for Path of Building's own LuaJIT (runtime/lua51.dll).
+"""Minimal ctypes host for Path of Building's own LuaJIT (runtime/lua51.dll on Windows).
 
-PoB ships a patched LuaJIT (it accepts `+=` and similar operators, which PoB's source uses),
-so the engine runs on that exact DLL rather than a stock LuaJIT. Values cross the boundary as
-strings only; the Lua side exchanges JSON.
+PoB's source uses `+=` and similar operators, so it needs the LuaJIT PoB ships: upstream LuaJIT at commit
+2460b3ff93a1c955de3d62cfc825de7d68dc272e (2026-07-20; compound assignment is upstream there), built by PoB's
+SimpleGraphic with build-flag and Windows wide-file-name patches only (PORT1, 10 Dec 2026: SimpleGraphic's vcpkg port
+luajit 2026-07-20_1; its jit.version "LuaJIT 2.1.1784580905" is that commit's time). On Windows the engine runs PoB's
+own lua51.dll. On Linux it runs a build of the same commit, made by setup-linux.sh into vendor/luajit-linux/
+(libluajit.so, with PoB's native module lua-utf8.so beside it; POE2_LUAJIT_DIR names another folder). Values cross
+the boundary as strings only; the Lua side exchanges JSON.
 """
 
 from __future__ import annotations
@@ -10,6 +14,8 @@ from __future__ import annotations
 import ctypes
 import os
 from pathlib import Path
+
+from builder import ROOT
 
 LUA_GLOBALSINDEX = -10002
 LUA_TBOOLEAN = 1
@@ -39,12 +45,46 @@ class LuaError(RuntimeError):
     pass
 
 
+LINUX_RUNTIME = ROOT / "vendor" / "luajit-linux"  # (PORT1) setup-linux.sh's build of PoB's LuaJIT and lua-utf8
+LINUX_ZLIB = "libz.so.1"  # (PORT1) the system zlib (zlib1g, on every Debian / Ubuntu) in place of PoB's zlib1.dll
+
+
+def native_dir() -> Path:
+    """(PORT1) Where the Linux LuaJIT build lives: POE2_LUAJIT_DIR, else vendor/luajit-linux."""
+    named = os.environ.get("POE2_LUAJIT_DIR", "").strip()
+    return Path(named) if named else LINUX_RUNTIME
+
+
+def _windows(windows: bool | None) -> bool:
+    return os.name == "nt" if windows is None else windows
+
+
+def library_for(runtime_dir: Path, windows: bool | None = None) -> Path:
+    """(PORT1) The LuaJIT library this OS loads: PoB's runtime/lua51.dll on Windows (as always), the Linux build's
+    libluajit.so elsewhere."""
+    return runtime_dir / "lua51.dll" if _windows(windows) else native_dir() / "libluajit.so"
+
+
+def bootstrap_args(windows: bool | None = None) -> tuple[str, ...]:
+    """(PORT1) bootstrap.lua's arguments after PoB's src folder: none on Windows (it reads PoB's runtime/ as always),
+    the folder of the native Lua modules (lua-utf8.so) and the zlib library elsewhere."""
+    return () if _windows(windows) else (native_dir().resolve().as_posix(), LINUX_ZLIB)
+
+
 class LuaState:
     def __init__(self, runtime_dir: Path) -> None:
         runtime_dir = runtime_dir.resolve()
-        # PoB's native Lua modules (lua-utf8.dll etc.) resolve their dependencies from here
-        self._dll_dir = os.add_dll_directory(str(runtime_dir))
-        lua = ctypes.CDLL(str(runtime_dir / "lua51.dll"))
+        library = library_for(runtime_dir)
+        if os.name == "nt":
+            # PoB's native Lua modules (lua-utf8.dll etc.) resolve their dependencies from here
+            self._dll_dir = os.add_dll_directory(str(runtime_dir))
+            lua = ctypes.CDLL(str(library))
+        else:
+            if not library.exists():
+                raise LuaError(f"no LuaJIT at {library}: run ./setup-linux.sh once (it builds PoB's LuaJIT for Linux)")
+            # RTLD_GLOBAL: PoB's native Lua modules (lua-utf8.so) take their lua_* functions from this LuaJIT
+            self._dll_dir = None
+            lua = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
         for name, (argtypes, restype) in _SIGNATURES.items():
             fn = getattr(lua, name)
             fn.argtypes = argtypes

@@ -18,13 +18,30 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = Path(os.environ.get("POE2_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"))
+WINDOWS_GAME = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2")
+# (PORT1) Steam's own folders on Linux (native package, its ~/.steam/steam link, the Flatpak); the game runs through
+# Proton there but its files sit in the same steamapps/common/<game> layout, beside the same appmanifest
+LINUX_STEAMS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")
+
+
+def default_game(windows: bool | None = None, home: Path | None = None) -> Path:
+    """The game folder when POE2_PATH doesn't name one: Steam's default library on this OS (on Linux the first of
+    LINUX_STEAMS that holds the game, else the first)."""
+    if os.name == "nt" if windows is None else windows:
+        return WINDOWS_GAME
+    home = Path.home() if home is None else home
+    games = [home / steam / "steamapps" / "common" / "Path of Exile 2" for steam in LINUX_STEAMS]
+    return next((game for game in games if game.is_dir()), games[0])
+
+
+GAME = Path(os.environ.get("POE2_PATH") or default_game())
 APP_ID = 2694490
 SCHEMA_URL = "https://github.com/poe-tool-dev/dat-schema/releases/download/latest/schema.min.json"
 EXPORTER = ROOT / "tools" / "datamine" / "export.mjs"
@@ -78,11 +95,17 @@ def steam_build() -> tuple[str, str]:
     return build.group(1), flags.group(1) if flags else "?"
 
 
-def node() -> Path:
-    found = sorted((ROOT / "tools" / "node").glob("node-*/node.exe"))
-    if not found:
-        raise SystemExit("no portable Node.js under tools/node/ (see this module's docstring)")
-    return found[-1]
+def node(windows: bool | None = None) -> Path:
+    """The portable Node.js under tools/node/ (node-*/node.exe on Windows, node-*/bin/node on Linux: nodejs.org's
+    layouts), else (PORT1) a `node` on PATH (e.g. a distribution's nodejs package)."""
+    windows = os.name == "nt" if windows is None else windows
+    found = sorted((ROOT / "tools" / "node").glob("node-*/node.exe" if windows else "node-*/bin/node"))
+    if found:
+        return found[-1]
+    system = shutil.which("node")
+    if not system:
+        raise SystemExit("no Node.js: unpack one under tools/node/ or install it (see this module's docstring)")
+    return Path(system)
 
 
 def export(out: Path) -> dict:
