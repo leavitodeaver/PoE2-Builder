@@ -306,6 +306,16 @@ def glory_store(texts) -> tuple[float, str]:
     return 1.0, ""
 
 
+# The 1.0 game data agrees with line 1050 (RECHECK3B, 11 Dec; RECHECK3's DIFFERENT verdict on KeywordPopups withdrawn):
+# 1.0's KeywordPopups Banner still reads "Normally you have a limit of a single Banner placed at one time", but that
+# text is 0.5's word for word, while every stat that set the shared limit is gone from 1.0's Stats table:
+# number_of_banners_allowed, virtual_number_of_banners_allowed, number_of_additional_banners_allowed and
+# unlimited_banners_allowed (present in data/game-26650308, absent in data/snapshot-27312575); Reinforced Rallying lost
+# its +1 (now remove_all_damaging_ailments_when_you_place_a_banner, banner_aura_effect_+%) and Whoever Pays Best its
+# no-limit line (now banners_gain_X_glory_per_second, skills_maximum_glory_is_double_required_glory). A stale keyword
+# text, so 1 per type stands. The per-type 1 itself has no stat (a type's gem is one skill; UNVERIFIED that nothing in
+# 1.0 raises it: searched the 1.0 Stats ids and every snapshot .csd line naming a Banner, nothing found; the 95
+# schema-less tables unsearched).
 def banner_limit_10() -> tuple[float, str] | None:
     """(the limit, how) under 1.0 (1 per type: no shared cut), None under 0.5."""
     if rules10.on():
