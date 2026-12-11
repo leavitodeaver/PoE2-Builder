@@ -159,3 +159,15 @@ def test_charge_8s_model_respects_a_ban_and_no_lines():
     assert t8.charge_8s_model(["20% increased Armour"], {}, {}) == ([], [])
     # (0.5's "Recently" line is MECHC75's, not this model's)
     assert not t8.CHARGE_8S.match("20% increased Armour if you've consumed an Endurance Charge Recently")
+
+
+def test_capped_attack_speed_per_dexterity():
+    from builder.search import r10_tread_b as t8
+
+    text = "1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%"
+    assert ledger.model_entry(text).id == "tread-b-model-capped-attack-speed-per-dex"
+    for dex, value in ((139, 6.0), (240, 12.0), (400, 12.0)):
+        mods, notes = t8.capped_dex_attack_speed([text], dex)
+        assert mods[0]["line"] == "1% increased Attack Speed" and mods[0]["scale"] == pytest.approx(value)
+    assert t8.capped_dex_attack_speed([text], 19)[0] == []
+    assert t8.capped_dex_attack_speed([text], 300, {"tread-b-model-capped-attack-speed-per-dex"}) == ([], [])

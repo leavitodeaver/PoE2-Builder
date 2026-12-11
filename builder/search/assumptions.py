@@ -8362,6 +8362,10 @@ class Assumptions:
                  for k in t8_kinds},
                 forbidden=set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
+        if any(r10_tread_b.DEX_ATTACK_SPEED.match(t.strip()) for t in texts):  # (R10 TREAD2: capped per-Dex Attack Speed)
+            t8_dex_mods, t8_dex_notes = r10_tread_b.capped_dex_attack_speed(
+                texts, build.call("stats", fields=["Dex"]).get("Dex"), set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + t8_dex_mods, hand_notes + t8_dex_notes
         # (MECHC103, R10, 1.0.0 line 279: The Biting Gale's Deflect all Hits; recovery.BITING_GALE_DEFLECT's note) own names
         gale_mods, gale_notes = recovery_mod.biting_gale_deflect(
             texts, (getattr(build, "charge_flow", None) or {}).get("Endurance"),

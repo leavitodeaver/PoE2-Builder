@@ -315,3 +315,17 @@
   notes: '1.0 PREVIEW (GGG 73854d1). Node 27761 (0.5: "next Ranged Attack"). COUNTERSTANCING takes "Projectile"; it fits a main Attack typed RangedAttack or Projectile.'
   sources: ["builder/search/models.py COUNTERSTANCING / parry_line_mods"]
   status: proposed
+
+- id: tread-b-model-capped-attack-speed-per-dex
+  title: '"N% increased Attack Speed per M Dexterity, up to a maximum of C%" (r10_tread_b.capped_dex_attack_speed, from PoB''s Dexterity)'
+  kind: pob_gap
+  model: attributes
+  match: '^(\d+(?:\.\d+)?)% increased Attack Speed per (\d+) Dexterity, up to a maximum of (\d+(?:\.\d+)?)%$'
+  replace: []
+  confidence: HIGH (the line's own numbers)
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Falcon Technique (31172). PoB has no capped per-Dexterity form (probe POE2T19851: both
+    capped wordings unread; ModParser's capped PerStat is Mana's alone, 1611-1612); uncapped it would OVERCOUNT past 240
+    Dexterity. The model counts min(C, N x floor(Dex / M))% from PoB's Dex each calculation of the build.
+  sources: ["builder/search/r10_tread_b.py DEX_ATTACK_SPEED / capped_dex_attack_speed", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1590, 1611-1612"]
+  status: proposed
