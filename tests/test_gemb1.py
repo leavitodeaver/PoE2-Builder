@@ -79,8 +79,16 @@ def test_thrill_of_the_kill_is_all_damage_under_1_0(rules10):
     stats = {"support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage": 25,
              "support_thrill_of_the_kill_buff_base_duration_ms": 8000}
     attack = Skill("Lightning Arrow", group=1, attack=True, support_stats=stats)
-    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25, "ShockChanceOnHit": 100})
     assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 8.0)]
+    # (RECHECK4, the 1.0 text: "on Culling a Shocked or Electrocuted target": the Culls x the main skill's Shock chance)
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25, "ShockChanceOnHit": 25,
+                                                                  "ShockChanceOnCrit": 75, "CritChance": 50})
+    assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 4.0)]
+    mods, notes = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    assert mods == [] and any("Shocked or Electrocuted" in n["basis"] for n in notes)
+    other = Skill("Spark", group=2, support_stats=stats)
+    assert models.thrill_shocked_share(other, {"ShockChanceOnHit": 100}, attack)[0] == 0.0  # (a side skill: not read)
 
 
 RET = {"support_max_attack_damage_+%_final_from_current_poise": 40}

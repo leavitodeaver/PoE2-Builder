@@ -8205,9 +8205,39 @@ def cull_buff_share(skill: Skill, stats: dict, main: Skill | None = None, prev: 
     if culls <= 0:
         return 0.0, ("0: the buff starts on Culling an enemy, and against a lone boss the Cull is the kill; this boss "
                      "preset has no killable adds with a known rate (bosses.kill_stats)"), play
+    shocked, shocked_how = 1.0, ""
+    if THRILL_STAT in skill.support_stats:  # (RECHECK4: Thrill of the Kill needs a Shocked / Electrocuted target)
+        shocked, shocked_how = thrill_shocked_share(skill, stats, main)
+        culls *= shocked
     share = min(1.0, culls * seconds)
     return share, (f"buff up {share:.0%} of the fight: {culls:.3g} culls/s x {seconds:g} s (its base duration; Skill "
-                   f"Effect Duration increases not counted)"), play + f" Headline: up {share:.0%} of the fight."
+                   f"Effect Duration increases not counted)" + shocked_how), play + f" Headline: up {share:.0%} of the fight."
+
+
+# (RECHECK4, 11 Dec, the 1.0 files: MECH147's Thrill of the Kill line, DIFFERENT) SupportThrillOfTheKillPlayer / Two's
+# support_thrill_of_the_kill_buff_base_duration_ms reads "Gain Thrill of the Kill Buff for {0} seconds on Culling a Shocked
+# or Electrocuted target with Supported Skills" (gem_stat_descriptions.csd, snapshot-27312575). cull_buff_share counted
+# every add Cull (an OVERCOUNT for a build that rarely Shocks). Now each Cull counts at the chance the Culled add is
+# Shocked: the supported skill's own Shock chance a hit (PoB's ShockChanceOnHit / OnCrit at its crit chance, against the
+# boss's threshold), read only when it is the main skill (a side skill's chance isn't read: no source, 0, said). LOWER
+# reading (LOW-MEDIUM): an add's Ailment Threshold is far below the boss's, and the hits before the Culling one may
+# already have Shocked it; Electrocuting an add (its own buildup) isn't counted either.
+THRILL_STAT = "support_thrill_of_the_kill_buff_base_duration_ms"
+
+
+def thrill_shocked_share(skill: Skill, stats: dict, main: Skill | None) -> tuple[float, str]:
+    """(RECHECK4) (the chance a Culled add is Shocked for Thrill of the Kill, how) (see the note above); 1.0 under 0.5."""
+    if not rules10.on():
+        return 1.0, ""
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, ("; Thrill of the Kill needs the Culled target Shocked or Electrocuted (1.0 text): the supported skill "
+                     "isn't the main skill, so its Shock chance isn't read (0, LOW)")
+    crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    p = min(1.0, max(0.0, (number(stats.get("ShockChanceOnHit")) * (1 - crit)
+                           + number(stats.get("ShockChanceOnCrit")) * crit) / 100))
+    return p, (f"; x {p:.0%}, the chance the Culled add is Shocked (1.0: 'on Culling a Shocked or Electrocuted target'; "
+               f"the main skill's Shock chance a hit against the boss's threshold: a LOWER reading, an add's threshold "
+               f"is lower and its earlier hits may have Shocked it; Electrocuting adds not counted)")
 
 
 # Fear Incarnate and Fear Overwhelming (MECH96; the open rows "Gain # Fear Incarnate when you Cull a target", 17.6 + 1.2,
