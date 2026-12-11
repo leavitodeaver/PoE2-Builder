@@ -916,7 +916,9 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name),
+      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name,
+        // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
+        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
   globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
@@ -958,15 +960,28 @@ async function copyName(name) {
   }
 }
 
-async function save(choice = null) {
+/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null. */
+async function nameTaken(name) {
+  const saved = await api("/api/requests").catch(() => []);
+  return (Array.isArray(saved) ? saved : []).find((entry) => entry.name === name && entry.id !== currentId) || null;
+}
+
+async function save(choice = null, target = null) {
   try {
     const request = readForm();
+    // (UI9; UIBREAK2 F29) a plain Save under a name the Library already has made a second row of that name, the two
+    // told apart by nothing: ask in the page (Replace it / Save as new / Cancel), as a stale save does
+    if (choice === null) {
+      const clash = await nameTaken(request.name);
+      if (clash) { askNameTaken(clash); return; }
+    }
     if (choice === "new") {
       request.name = await copyName(request.name);
       $("name").value = request.name;
     }
+    const id = choice === "new" ? null : choice === "replace" ? target.id : currentId;
     const result = await api("/api/requests", { method: "POST", body: {
-      id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
+      id, request, version: choice === "replace" ? null : currentVersion, overwrite: choice === "overwrite" || choice === "replace" } });
     currentId = result.id;
     currentVersion = result.version ?? null;
     markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
@@ -976,6 +991,16 @@ async function save(choice = null) {
     if (error.status === 409 && error.detail?.stale) { askStale(error.message); return; }
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
+}
+
+/** (UI9; F29) A Save under a name another saved request has: the choice, in the page. */
+function askNameTaken(other) {
+  const list = $("issues");
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  list.replaceChildren(el("li", { class: "error stale-save" }, `A saved request is already called "${other.name}". `,
+    button("Replace it", () => save("replace", other)), " ", button("Save as new", () => save("new")), " ",
+    button("Cancel", () => showIssues(null))));
+  list.hidden = false;
 }
 
 /** (UI8) A stale Save: the choice, in the page (no browser dialog). */
