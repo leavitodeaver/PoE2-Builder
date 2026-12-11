@@ -171,3 +171,23 @@ def test_a_repeated_first_line_is_named_once():
 
     rarity, why = infer_rarity("+10 to Strength", "+10 to Strength", Catalogue(GameData()))
     assert rarity is None and "'+10 to Strength' names no unique" in why and " or '" not in why, why
+
+
+def test_every_named_mechanic_has_a_description():
+    # (UIBREAK1 F23) the 16 entries the game doesn't define get one line of the tool's wording (marked as such) and
+    # examples from the data; an entry the game defines keeps the game's words
+    from builder.data import GameData
+    from builder.request import mechanics_catalog as mc
+
+    data = GameData()
+    cat = mc.catalog(data, mc.game_dir(data))
+    named = [e for e in cat["entries"] if not e["id"].startswith("raw:")]
+    if mc.game_dir(data) is None:
+        import pytest
+
+        pytest.skip("no exported game files (KeywordPopups) beside the PoB data")
+    assert named and all(e["tooltip"] for e in named), [e["name"] for e in named if not e["tooltip"]]
+    walls = next(e for e in named if e["id"] == "wall")
+    assert walls["tooltip"].startswith("Skills that raise a wall. For example ") and "Flame Wall" in walls["tooltip"]
+    assert walls["note"] == "this tool's wording: the game has no definition for it"
+    assert not any(e.get("note", "").startswith("this tool") for e in named if e["id"] == "fire")

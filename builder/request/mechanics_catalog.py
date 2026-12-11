@@ -265,6 +265,29 @@ def raw_names(data) -> dict[str, str]:
     return out
 
 
+# (UI8; UIBREAK1 F23, THE USER's "no tooltips" note) entries the game's KeywordPopups don't define: one plain line of
+# this tool's own wording, what the entry's tag picks out (read from the gems that carry it, 10 Dec data); the page
+# adds a few of those gems as examples, from the data in use, so the examples follow new data
+DESCRIPTIONS = {
+    "dot": "Skills that deal damage over time: damage each second while the effect lasts, not as a hit.",
+    "ranged_attack": "Attacks made from range: bow and crossbow shots, thrown spears, grenades.",
+    "instant": "Skills that happen at once, without a use time.",
+    "wall": "Skills that raise a wall.",
+    "rain": "Skills that bring arrows, strikes or growths down onto an area from above.",
+    "ground": "Skills that leave an effect on the ground for a while (burning, chilled or consecrated ground and the like).",
+    "ground_rune": "Skills that place a rune on the ground.",
+    "seals": "Skills that gather seals over time and spend them when used.",
+    "skeletons": "Skills that summon Skeleton minions.",
+    "undead": "Skills that create Undead minions (Skeletons, Spectres).",
+    "demons": "Skills that summon Demon minions.",
+    "stone_elementals": "Skills that can create Stone Elementals.",
+    "movement": "Skills that move the character.",
+    "jumping": "Skills in which the character leaps.",
+    "dodge": "Skills that take the place of the dodge roll.",
+    "non_weapon": "Attacks whose damage doesn't come from the weapon in hand.",
+}
+
+
 def game_dir(data) -> str | None:
     """The newest exported game files beside the PoB data (data/game-<build>/tables/KeywordPopups.json), or None (a
     hosted copy without them: the entries carry no tooltip)."""
@@ -293,8 +316,14 @@ def catalog(data, game_dir: str | None = None) -> dict:
         if not mine:
             continue  # (no gem of this data carries it: nothing to require or ban)
         p = pop.get(kp) if kp else None
-        entries.append({"id": eid, "name": name, "group": group, "raw": sorted(set(mine) | set(twins)), "gems": gems,
-                        "tooltip": p["definition"] if p else "", "term": p["term"] if p else ""})
+        entry = {"id": eid, "name": name, "group": group, "raw": sorted(set(mine) | set(twins)), "gems": gems,
+                 "tooltip": p["definition"] if p else "", "term": p["term"] if p else ""}
+        if not p and eid in DESCRIPTIONS:
+            wanted = {r.lower() for r in rs}
+            some = sorted(g["name"] for g in data.gems if {t.lower() for t in g["tags"] + g["skillTypes"]} & wanted)[:3]
+            entry["tooltip"] = DESCRIPTIONS[eid] + (f" For example {', '.join(some)}." if some else "")
+            entry["note"] = "this tool's wording: the game has no definition for it"
+        entries.append(entry)
     known = set(_by_raw()) | set(dropped_names())
     other = sorted((raws[r] for r in raws if r not in known), key=str.lower)
     for raw in other:
