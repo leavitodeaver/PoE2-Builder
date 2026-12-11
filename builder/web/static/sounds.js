@@ -108,6 +108,8 @@ const Sounds = (() => {
   function onClick(event) {
     const target = event.target?.closest?.(CLICKABLE);
     if (!target || target.disabled || target.id === "sound-toggle") return;
+    // (UI8; UIBREAK1 F17) Optimize plays its own one tap once it knows (app.js optimize: select to start, ban refused)
+    if (target.id === "optimize") return;
     // a Require / Ban switch about to turn to Ban, or the refused Optimize: the lower blip
     const toBan = target.classList?.contains("rb-toggle") && target.classList.contains("require");
     play(toBan ? "ban" : "select");

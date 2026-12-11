@@ -1194,6 +1194,7 @@ async function optimize() {
   clearTimeout(checkTimer);
   const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
   if (errors.length) { showProblems(errors, true); globalThis.Sounds?.play("ban"); return; }
+  globalThis.Sounds?.play("select"); // (UI8; F17: the one tap of a click that starts)
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";

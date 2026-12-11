@@ -282,8 +282,9 @@ const Picker = (() => {
       } else if (event.key === "Enter") {
         event.preventDefault();
         const chosen = active >= 0 ? matches[active] : exactly(input.value) || (matches.length === 1 ? matches[0] : null);
-        if (chosen && excluded(chosen.name)) { refuse(chosen.name); close(); }
-        else if (chosen) pick(chosen.name);
+        // (UI8; UIBREAK1 F17) a keyboard pick taps like a click does (a click's tap comes from sounds.js), a refusal lower
+        if (chosen && excluded(chosen.name)) { refuse(chosen.name); close(); globalThis.Sounds?.play("ban"); }
+        else if (chosen) { pick(chosen.name); globalThis.Sounds?.play("select"); }
         else commit();
       } else if (event.key === "Tab") close();
     });

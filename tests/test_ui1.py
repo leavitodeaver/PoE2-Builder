@@ -186,6 +186,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F17) one tap per action (sweeps start 420 Hz select, 300 Hz ban): a refused Optimize click is the
+    # ban tap alone, a starting one the select tap alone; an Enter pick taps, a refused one lower
+    assert page["taps"] == {"refused": [300], "started": [420], "enter": [420], "enterRefused": [300]}, page["taps"]
     # (UI8; UIBREAK1 F14) a result that fails to open: its error under the plain 'Result' title, not the last result's
     assert page["failedOpen"] == {"title": "Result", "body": "Couldn't open nope.json: no such result"}, page["failedOpen"]
     # (UI8; UIBREAK1 F22) three quick 'Load and check' clicks: one calculation; the button is off meanwhile

@@ -129,6 +129,10 @@ for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(reso
 const out = doc.getElementById('run-result');
 const tips = out.querySelectorAll('[data-tip]').map((e) => e.getAttribute('data-tip'));
 const icons = out.querySelectorAll('img').map((e) => e.src ?? e.getAttribute('src'));
+// (UI8) the page checks up to the sounds' own check run with no sound module in reach (an Enter pick taps since F17, a
+// key press being a user gesture): the sounds check below starts on a page with no gesture yet
+const soundsModule = context.Sounds;
+context.Sounds = undefined;
 // (UI2) the searchable dropdown: opens on focus with the whole list, typing narrows it, a click adds at once, arrows +
 // Enter add from the keyboard, a single-choice field keeps the name
 const picked = [];
@@ -384,6 +388,7 @@ const ui6 = vm.runInContext(`(() => {
   delete options.mechanics_catalog;
   return out;
 })()`, context);
+context.Sounds = soundsModule;
 // (UI3) sounds: silent until the first click, then a select blip per click, a hover tick per new target, nothing muted
 const fireDoc = (type, target) => (docHandlers[type] || []).forEach((fn) => fn({ type, target }));
 const button = doc.createElement('button');
@@ -716,7 +721,42 @@ const failedOpen = await (async () => {
   context.fetch = oldFetch;
   return out;
 })();
+// (UI8; UIBREAK1 F17) one tap per action: a refused Optimize click plays the ban tap only, a click that starts the
+// select tap only; a pick by Enter taps like a click, a refused one lower
+const taps = await (async () => {
+  context.Sounds.setMuted(false);
+  const oldFetch = context.fetch;
+  let legal = false;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    const body = u === '/api/validate' ? { issues: legal ? [] : [{ level: 'error', field: 'rules.x', message: 'no' }] } : { id: 'r2' };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  };
+  context.pollRun = () => {};
+  const optimizeButton = new El('button'); optimizeButton.id = 'optimize'; byId.optimize = optimizeButton; doc.body.append(optimizeButton);
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const since = () => { const n = audioLog.sweeps.length; return () => audioLog.sweeps.slice(n).map((sw) => sw[0]); };
+  let read = since();
+  fireDoc('click', optimizeButton); await context.optimize(); await settle();
+  const refused = read();
+  legal = true; read = since();
+  fireDoc('click', optimizeButton); await context.optimize(); await settle();
+  const started = read();
+  const picker = context.Picker.attach(null, { items: () => [{ name: 'Arc' }, { name: 'Spark' }], kind: 'gem',
+    exclude: () => new Set(['Arc']), onPick: () => {} });
+  doc.body.append(picker.wrap);
+  picker.input.fire('focus');
+  read = since();
+  picker.input.value = 'Spark'; picker.input.fire('input'); picker.input.fire('keydown', { key: 'Enter' });
+  const enter = read();
+  read = since();
+  picker.input.value = 'Arc'; picker.input.fire('input'); picker.input.fire('keydown', { key: 'Enter' });
+  const enterRefused = read();
+  context.fetch = oldFetch;
+  return { refused, started, enter, enterRefused };
+})();
 console.log(JSON.stringify({
+  taps,
   failedOpen,
   unsaved,
   mainSwitch,
