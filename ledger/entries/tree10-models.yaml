@@ -369,3 +369,75 @@
     low_charge_rate via flasks.Charges.of and charges_per_second.
   sources: ["builder/search/r10_models10.py (low_charge_rate)", "builder/search/flasks.py (charges_per_second)"]
   status: proposed
+
+# R10 MODEL13 (11 Dec): the Fragment Skills lines from the REAL 1.0 data (data/snapshot-27312575, build 27312575), not the
+# preview: KeywordPopups "Fragment", ActiveSkillType Fragment (14 ids), PassiveSkills / Mods stats. r10_models10.fragment_mods
+# (assumptions' 1.0 block) + haemocrystals_crystals (fragment_sums). Labels: "1.0 (27312575)".
+
+- id: tree10-models-fragment-plain
+  title: '"Fragment Skills deal N% increased Damage / have N% increased Area of Effect / Freeze Buildup / Detonation Time" (1.0) on the Fragment skills'
+  kind: pob_gap
+  model: models
+  match: '^Fragment Skills (deal \d+(?:\.\d+)?% (increased|reduced) Damage|have \d+(?:\.\d+)?% (increased|reduced) (Area of Effect|Freeze Buildup|Detonation Time))$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 (27312575): fragment_skill_damage_+% (10 / 12 on ~40 nodes, Congelation 50; jewel JewelFragmentDamage 10-15),
+    fragment_skill_area_of_effect_+% (8, 3 nodes), fragment_skill_hit_damage_freeze_multiplier_+% (15 / 25 / 35),
+    fragment_skill_detonation_time_+% (-10 / +10 / +30 / -30). PoB has no Fragment skill type or text (ModParser: no
+    "fragment"), so r10_models10.fragment_mods writes each as a PoB modifier (Damage / AreaOfEffect / EnemyFreezeBuildup /
+    DetonationTime INC) tagged to the Fragment skills PoB knows by NAME: "Ice Fragments" (every Ice Fragments id is typed
+    Fragment in 1.0) and "Haemocrystals" (its own model, haemocrystals_crystals, adds the Damage and Area lines). The
+    Fragment skills are the ActiveSkills typed Fragment (checked: recheck_lookup.py type Fragment, 1.0 snapshot: Ice
+    Fragments x9, Haemocrystals, Bloodmoon Crystals, Flesh Chunks x4; Fragmentation Rounds / Shockburst Shards /
+    Incendiary Shot are not); Bloodmoon Crystals and Flesh Chunks aren't in PoB 0.23.1's skill data (no row: an
+    UNDERCOUNT for builds using them, said). Detonation Time: Fragment skills are Triggered, their rate is the
+    trigger's, so the fuse only delays damage (0 DPS) except through the per-second Area line.
+  sources: ["data/snapshot-27312575/tables KeywordPopups (Fragment), ActiveSkills, PassiveSkills, Mods (JewelFragmentDamage)",
+            "builder/search/r10_models10.py (fragment_mods, fragment_sums)", "builder/search/assumptions.py (haemocrystals_crystals)"]
+  status: proposed
+
+- id: tree10-models-fragment-area-per-fuse
+  title: 'Glaciated (1.0): "Fragment Skills have N% increased Area of Effect per second of Detonation Time" at each skill''s own fuse'
+  kind: pob_gap
+  model: models
+  match: '^Fragment Skills have \d+(?:\.\d+)?% (increased|reduced) Area of Effect per second of Detonation Time$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 (27312575): fragment_skill_area_of_effect_+%_per_second_of_detonation_time 10 (Glaciated, fragment35). Area INC =
+    N x the skill's Detonation Time in seconds: its 1.0 base_skill_detonation_time (Ice Fragments 2.5 s on every
+    PoB-known variant, Haemocrystals 1.5 s; Frozen Spite's 1.5 / From the Grave's 3.0 aren't PoB rows) x (1 + the build's
+    Detonation Time lines). Continuous seconds (UNVERIFIED: whole seconds is a row in the note).
+  sources: ["data/snapshot-27312575/tables GrantedEffectStatSets (base_skill_detonation_time)", "builder/search/r10_models10.py (fragment_area_inc)"]
+  status: proposed
+
+- id: tree10-models-fragment-detonate-twice
+  title: 'Shattering Claws (1.0): "Fragments have a N% chance to Detonate a second time" as a second hit of Ice Fragments'
+  kind: pob_gap
+  model: models
+  match: '^Fragments have a \d+(?:\.\d+)?% chance to Detonate a second time$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 (27312575): ice_fragment_%_chance_to_explode_twice 20 (Shattering Claws, wolf14). Read as a second hit on the
+    boss: Damage MORE x(1 + chance) on Ice Fragments (MEDIUM). The stat id says ICE Fragments, the text "Fragments":
+    the headline follows the stat id; the note's row gives Haemocrystals the same factor (the two sources disagree;
+    both written). If the second Detonation can't hit the same enemy, x1 (a row).
+  sources: ["data/snapshot-27312575/tables PassiveSkills (wolf14), stat_descriptions.csd", "builder/search/r10_models10.py (fragment_mods)"]
+  status: proposed
+
+- id: tree10-models-fragment-projectiles
+  title: '"Fragment Skills fire N additional Projectiles" (Avalanche; Hoarfrost''s "if no Fragments have been triggered Recently") (1.0): +0 on a single boss'
+  kind: pob_gap
+  model: models
+  match: '^Fragment Skills fire \d+ additional Projectiles?( if no Fragments have been triggered Recently)?$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 (27312575): fragment_skills_fire_X_additional_projectiles 1 (Avalanche), fragment_skill_fires_X_additional_
+    projectiles_if_no_fragments_triggered_recently 3 (Hoarfrost). The 1.0 Fragment popup: "If multiple Fragments are
+    fired at the same time, only one of them can damage a single enemy", so more Fragments add no damage to a single
+    boss (0, said in the Fragment note; adds only). Not given to PoB (its Ice Fragments row would count them).
+  sources: ["data/snapshot-27312575/tables KeywordPopups (Fragment)", "builder/search/r10_models10.py (FRAG_PROJ)"]
+  status: proposed
