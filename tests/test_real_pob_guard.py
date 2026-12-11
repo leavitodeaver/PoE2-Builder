@@ -48,13 +48,21 @@ def test_no_mark_no_guard(monkeypatch):
     slots.refuse_outside_queue()
 
 
-def test_a_pool_is_refused_before_any_worker_starts(outside):
+def test_a_pool_is_refused_before_any_worker_starts(outside, monkeypatch):
+    """(PERF31) 'no worker started' is checked directly: every way a pool starts a worker process is watched. The old
+    proxy (refused in under 5 s) failed at ~96 % CPU in TRAIN 169's 11961 (25 s): under xdist, conftest's pool turn makes
+    EnginePool wait for another worker's pool to close BEFORE it runs, so the clock measured that wait, not a spawn."""
+    import multiprocessing.context as mp_context
+
     from builder.pob.pool import EnginePool
 
-    started = time.monotonic()
+    spawned = []
+    monkeypatch.setattr(EnginePool, "_spawn", lambda self: spawned.append("pool") or (_ for _ in ()).throw(AssertionError("spawned")))
+    monkeypatch.setattr(mp_context.BaseContext, "Process", property(lambda self: spawned.append("mp") or (_ for _ in ()).throw(
+        AssertionError("a process was made"))), raising=False)
     with pytest.raises(slots.RealPobRefused):
         EnginePool(workers=2)
-    assert time.monotonic() - started < 5  # no worker process was spawned
+    assert spawned == []  # no worker process was spawned
 
 
 def test_a_child_process_inherits_the_guard(outside):

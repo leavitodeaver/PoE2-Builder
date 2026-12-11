@@ -21,9 +21,23 @@ import probe_server as ps  # noqa: E402
 pytestmark = pytest.mark.spawns_processes  # a server and its probes
 
 TICKER = "import sys, time\nfor i in range(int(sys.argv[1])):\n    print('tick', i, flush=True)\n    time.sleep(0.5)\nprint('done', flush=True)"
+# (PERF31) a probe that ticks until its test says go (a file appears): its end is the test's, never a race with the PC's load
+UNTIL_GO = ("import os, sys, time\ni = 0\nwhile not os.path.exists(sys.argv[1]):\n    print('tick', i, flush=True)\n    i += 1\n"
+            "    time.sleep(0.5)\nprint('done', flush=True)")
 
 
-def _wait(condition, seconds=30.0):
+# (PERF31, 6 Dec; TRAIN 169's runs 11952 / 11961 / 11965 at ~96 % CPU) waits are for a STATE, polled, with ceilings far
+# past what an idle PC needs: a loaded PC only makes them slower, never wrong. No assert below is looser for it.
+FINISH_SECONDS = 600.0  # a client thread's whole probe: it ends in seconds on an idle PC
+
+
+def _finish(worker, seconds=FINISH_SECONDS):
+    """Join a client thread, and fail clearly (not with a KeyError on its result) if it is still waiting."""
+    worker.join(seconds)
+    assert not worker.is_alive(), f"the client still waits after {seconds:.0f} s"
+
+
+def _wait(condition, seconds=120.0):
     end = time.time() + seconds
     while time.time() < end:
         if condition():
@@ -185,13 +199,18 @@ class _FakeServer:
         self.thread.start()
 
     def _beat(self):
-        ps._write_json(self.spool / "servers" / "F.json", {
+        # (PERF31) the server's own writer: a plain os.replace is refused while a client holds the file (PERF29), which
+        # killed this thread under load and left the fake 'stuck' in its old state (11965: a 600-s wait, then KeyError)
+        ps._write_beat(self.spool / "servers" / "F.json", {
             "job": "F", "pid": os.getpid(), "beat": time.time() - self.late, "started": 0, "state": self.state, "stop_at": None,
             "waiting": len(list((self.spool / "inbox").glob("*.json"))), "running": []})
 
     def _loop(self):
         while not self.stop:
-            self._beat()
+            try:
+                self._beat()
+            except OSError:  # (PERF31) both writes refused this once: the next beat tries again, as the server's does
+                pass
             time.sleep(0.3)
 
     def inbox(self):
@@ -227,18 +246,36 @@ def test_a_probe_on_a_held_server_waits_in_its_inbox_and_is_answered_there_after
     assert worker.is_alive() and len(held.inbox()) == 1  # still waiting, never booked
     held.state = "accepting"  # the hold lifts: the server claims it in asked order
     held.claim_and_answer(held.inbox()[0])
-    worker.join(30)
+    _finish(worker)
     assert box["r"].via == "server F" and box["r"].code == 0 and "answered" in box["r"].output
 
 
-# (TRAIN 170: test_a_probe_on_a_held_server_polls_every_few_seconds_and_fast_again_once_the_hold_lifts dropped: it fails on its lane's own tip and alone (POE2T15680), timing / hold-state dependent; for the probe-server lane to re-land)
+def test_a_probe_on_a_held_server_polls_every_few_seconds_and_fast_again_once_the_hold_lifts(held, tmp_path, monkeypatch):
+    """(PERF30) A Beastking measure is spoiled by CPU spikes: while every taking server is held, the client looks every HELD_POLL_SECONDS, not 0.5 s."""
+    looks = []
+    real = client.ps.servers
+    monkeypatch.setattr(client.ps, "servers", lambda *a, **k: looks.append(time.time()) or real(*a, **k))
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1, 15)
+    time.sleep(1.0)
+    start = time.time()
+    time.sleep(2 * client.HELD_POLL_SECONDS + 0.5)
+    held_looks = [t for t in looks if start <= t]
+    assert 1 <= len(held_looks) <= 3, len(held_looks)  # (0.5 s polls would be ~21)
+    held.state = "accepting"  # the hold lifts: within one slow look the client is back to 0.5 s
+    lifted = time.time()
+    time.sleep(client.HELD_POLL_SECONDS + 2.0)
+    assert len([t for t in looks if t > lifted + client.HELD_POLL_SECONDS]) >= 3
+    held.claim_and_answer(held.inbox()[0])
+    _finish(worker)
+    assert box["r"].via == "server F" and box["r"].code == 0
 
 
 def test_a_server_that_starts_draining_during_the_hold_sends_the_probe_to_the_queue_once(held, tmp_path, capsys):
     worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
     assert _wait(lambda: len(held.inbox()) == 1, 15)
     held.state = "draining"
-    worker.join(30)
+    _finish(worker)
     assert box["r"].via.startswith("booking refused") and not held.inbox()  # taken back, then booked (refused here)
     said = capsys.readouterr().err
     assert said.count("booking it normally") == 1 and "stopping or gone" in said
@@ -262,7 +299,7 @@ def test_a_take_back_that_loses_the_race_to_the_servers_claim_is_never_booked(he
     worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
     assert _wait(lambda: len(held.inbox()) == 1, 15)
     held.state = "draining"  # the client tries to take it back ...
-    worker.join(30)
+    _finish(worker)
     assert raced["n"] == 1 and box["r"].via == "server F" and box["r"].code == 0  # ... but the server's answer wins
 
 
@@ -291,7 +328,25 @@ def test_a_held_server_is_chosen_only_while_its_expected_wait_beats_the_queues(h
     assert server is None and why.startswith("the probe server is busy (10 waiting")
 
 
-# (TRAIN 170: test_a_late_heartbeat_keeps_the_waiting_probe_and_the_server_answers_it dropped: it fails on its lane's own tip and alone (POE2T15680), timing / hold-state dependent; for the probe-server lane to re-land)
+def test_a_late_heartbeat_keeps_the_waiting_probe_and_the_server_answers_it(held, tmp_path, capsys):
+    """(PERF28, 5 Dec 13:52) six waiting probes of five lanes were booked into the queue at once while the server lived:
+    its Below Normal heartbeat thread starved on a PC at 95-97 % CPU. A stuck server whose process lives keeps them."""
+    held.state = "accepting"
+    held._beat()  # (PERF31) on file before the client looks: a client that first saw 'held' polls every 5 s (PERF30)
+    worker, box = _in_thread(argv=[sys.executable, "-c", "print(1)"], job="POE2T0", cwd=tmp_path, spool=held.spool)
+    assert _wait(lambda: len(held.inbox()) == 1)
+    held.late = ps.STALE_SECONDS + 40  # the heartbeat goes stale; the process (this one) lives
+    assert _wait(lambda: ps.servers(held.spool)[0]["state"] == "stuck")
+    err: list[str] = []  # (PERF31) wait for the client to have SEEN the late heartbeat, not a fixed few seconds
+    assert _wait(lambda: err.append(capsys.readouterr().err) or "heartbeat is late" in "".join(err))
+    time.sleep(3)  # the old client took it back after two polls (~1 s)
+    assert worker.is_alive() and len(held.inbox()) == 1  # still waiting, never booked
+    held.late = 0.0  # the server's loop runs again and claims it
+    held.claim_and_answer(held.inbox()[0])
+    _finish(worker)
+    assert box["r"].via == "server F" and box["r"].code == 0 and "answered" in box["r"].output
+    said = "".join(err) + capsys.readouterr().err
+    assert "heartbeat is late" in said and "booking it normally" not in said
 
 
 def test_a_server_found_stuck_still_takes_a_new_probe():
@@ -391,8 +446,8 @@ def test_a_measure_holds_the_server_pauses_its_probes_and_new_ones_wait_there(se
     time.sleep(3)  # well past the old two-poll take-back
     assert new_worker.is_alive() and len(list((server / "inbox").glob("*.json"))) == 1
     (queue_dir / "MEASURING.lock").unlink()
-    worker.join(60)
-    new_worker.join(60)
+    _finish(worker)
+    _finish(new_worker)
     assert box["r"].code == 0 and "done" in box["r"].output and box["r"].via.startswith("server")
     assert new_box["r"].via.startswith("server") and new_box["r"].code == 0 and "after the hold" in new_box["r"].output
     text = (server / "server.log").read_text(encoding="utf-8")
@@ -411,15 +466,18 @@ def _in_thread(**kwargs):
 def test_a_probe_held_past_its_minutes_is_never_stopped_and_finishes_on_the_server(server, queue_dir, tmp_path):
     """(PERF23; the user 26 Nov ~02:22) a hold longer than the probe's own minutes x SERVER_SLOWDOWN pauses it, never
     stops it: its paused time doesn't count (as in the queue); it goes on after the hold and its client takes the answer."""
-    limit = 0.1 * 60 * ps.SERVER_SLOWDOWN  # 9.6 s of running allowed
-    worker, box = _in_thread(argv=[sys.executable, "-c", TICKER, "6"], job="POE2T0", minutes=0.1, cwd=tmp_path, spool=server)
+    limit = 0.2 * 60 * ps.SERVER_SLOWDOWN  # 19.2 s of running allowed
+    go = tmp_path / "go"  # (PERF31) the probe runs until go (was 3 s of ticks, which a loaded PC could end before the hold)
+    worker, box = _in_thread(argv=[sys.executable, "-c", UNTIL_GO, str(go)], job="POE2T0", minutes=0.2, cwd=tmp_path,
+                             spool=server)
     assert _wait(lambda: any("tick 1" in p.read_text() for p in (server / "out").glob("*.log")))
     (queue_dir / "HOLD_poe2").write_text("unit")  # the queue's own hold file, under PC_QUEUE_DIR
-    assert _wait(lambda: any(j.get("held") for b in ps.servers(server) for j in b.get("running") or []), 15)
+    assert _wait(lambda: any(j.get("held") for b in ps.servers(server) for j in b.get("running") or []))
     time.sleep(limit + 3)  # held well past the probe's whole allowance
     assert worker.is_alive() and not list((server / "out").glob("*.json"))  # not stopped, not booked: still waiting
+    go.write_text("go")  # (the paused probe reads it only once the hold lifts)
     (queue_dir / "HOLD_poe2").unlink()
-    worker.join(60)
+    _finish(worker)
     result = box["r"]
     assert result.via.startswith("server") and result.code == 0 and "done" in result.output
     text = (server / "server.log").read_text(encoding="utf-8")
@@ -511,7 +569,7 @@ def test_the_client_books_once_the_holding_servers_process_is_gone(server, tmp_p
     assert _wait(lambda: any(b.get("running") for b in ps.servers(server)), 15)  # (the next heartbeat lists it)
     holder = next(b for b in ps.servers(server) if b.get("running"))
     os.kill(int(holder["pid"]), 9)  # the server's process alone (TerminateProcess): its job object ends the probe
-    worker.join(60)
+    _finish(worker)
     assert box["r"].via.startswith("booking refused")
     assert not ps._alive(int(holder["running"][0]["pid"]))  # its probe ended with it: nothing runs twice
 
@@ -745,16 +803,19 @@ def test_the_runs_at_once_setting_is_read_and_bounded(tmp_path):
 def test_a_running_server_follows_the_setting_and_gives_runs_3_and_4_a_second_slot_set(server, tmp_path):
     """A server running 2 at once goes to 3 within seconds of `jobs 3`, starts a 3rd run on a second set of 6 LuaJIT slots,
     and going back to 2 stops no running probe (the job's limits come down only once the runs fit)."""
-    probe = "import os, time; print('SET', os.environ['POE2_SLOT_SET'], flush=True); time.sleep(12); print('done', flush=True)"
+    go = tmp_path / "go"
+    probe = ("import os, sys, time\nprint('SET', os.environ['POE2_SLOT_SET'], flush=True)\nwhile not os.path.exists(sys.argv[1]):\n"
+             "    time.sleep(0.2)\nprint('done', flush=True)")  # (PERF31) they run until the test says go, not 12 s
     ps._write_json(server / "settings.json", {"jobs": 3})
-    assert _wait(lambda: any(b.get("jobs_at_once") == 3 for b in ps.servers(server)), 20)
-    workers = [_in_thread(argv=[sys.executable, "-c", probe], job="POE2T0", minutes=2, cwd=tmp_path, spool=server)
+    assert _wait(lambda: any(b.get("jobs_at_once") == 3 for b in ps.servers(server)))
+    workers = [_in_thread(argv=[sys.executable, "-c", probe, str(go)], job="POE2T0", minutes=2, cwd=tmp_path, spool=server)
                for _ in range(3)]
-    assert _wait(lambda: any(len(b.get("running") or []) == 3 for b in ps.servers(server)), 30)  # 3 at once
+    assert _wait(lambda: any(len(b.get("running") or []) == 3 for b in ps.servers(server)))  # 3 at once
     ps._write_json(server / "settings.json", {"jobs": 2})  # down again while 3 run
-    assert _wait(lambda: any(b.get("jobs_at_once") == 2 for b in ps.servers(server)), 20)
+    assert _wait(lambda: any(b.get("jobs_at_once") == 2 for b in ps.servers(server)))
+    go.write_text("go")
     for worker, _ in workers:
-        worker.join(90)
+        _finish(worker)
     results = [box["r"] for _, box in workers]
     assert all(r.via.startswith("server") and r.code == 0 and "done" in r.output for r in results)  # none stopped
     sets = sorted(next(line.split()[1] for line in r.output.splitlines() if line.startswith("SET")) for r in results)
@@ -819,8 +880,8 @@ def test_a_handover_replaces_the_server_with_no_gap_and_loses_no_probe(tmp_path,
         assert out.returncode == 0, out.stderr
         new = next(b["job"] for b in ps.servers(spool) if b["job"] != old)
         for worker, _ in long_ones:
-            worker.join(120)
-        waiting[0].join(120)
+            _finish(worker)
+        _finish(waiting[0])
         for _, box in long_ones:
             assert box["r"].via == f"server {old}" and box["r"].code == 0 and "done" in box["r"].output  # finished there
         assert waiting[1]["r"].via == f"server {new}" and "claimed by the new server" in waiting[1]["r"].output
@@ -835,6 +896,71 @@ def test_a_handover_replaces_the_server_with_no_gap_and_loses_no_probe(tmp_path,
         assert _wait(lambda: not any(b.get("state") != "gone" for b in ps.servers(spool)), 90)
         info = ps._read_json(spool / "keeper.json")
         assert _wait(lambda: not info or not ps._alive(int(info["pid"])), 30)
+
+
+# ---- PERF31 (6 Dec): STOP read half written made a handover's NEW server end ----
+
+def _bare_server(spool: Path, name: str):
+    """A Server object with no loop running: only its STOP reading is used."""
+    return ps.Server(name, spool, 2, None, None, live_setting=False)
+
+
+def test_a_stop_caught_empty_mid_write_is_not_a_stop_for_a_handovers_new_server(tmp_path):
+    """Before PERF31, `handover` wrote STOP with write_text (the file exists, empty, before its text): a new server that
+    read it then saw a plain stop, drained, and with nothing running ENDED. An empty STOP is now 'unsure' for
+    EMPTY_STOP_SECONDS; the text that follows decides."""
+    new = _bare_server(tmp_path, "standing-new")
+    (tmp_path / "STOP").write_text("", encoding="utf-8")  # what write_text leaves for a moment
+    assert not new._stopping() and new.state() == "accepting"
+    (tmp_path / "STOP").write_text("handover standing-new", encoding="utf-8")
+    assert not new._stopping() and new._handover_stop()
+    old = _bare_server(tmp_path, "standing-old")
+    assert old._stopping() and old.state() == "draining"  # the old one drains, as before
+
+
+def test_an_empty_stop_that_stays_empty_is_still_a_stop(tmp_path, monkeypatch):
+    """(a STOP made by hand, empty) it stops the server once it has stayed empty EMPTY_STOP_SECONDS."""
+    monkeypatch.setattr(ps, "EMPTY_STOP_SECONDS", 0.3)
+    server = _bare_server(tmp_path, "standing-x")
+    (tmp_path / "STOP").write_text("", encoding="utf-8")
+    assert not server._stopping()
+    time.sleep(0.4)
+    assert server._stopping()
+    (tmp_path / "STOP").unlink()
+    assert not server._stopping()
+
+
+def test_an_unreadable_stop_is_read_again_and_never_taken_for_a_stop_meanwhile(tmp_path, monkeypatch):
+    server = _bare_server(tmp_path, "standing-x")
+    (tmp_path / "STOP").write_text("handover standing-x", encoding="utf-8")
+    real = Path.read_text
+    fails = {"n": 2}
+
+    def read_text(self, *args, **kwargs):
+        if self.name == "STOP" and fails["n"] > 0:
+            fails["n"] -= 1
+            raise PermissionError(32, "in use")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert not server._stopping() and fails["n"] == 0  # read again, then the handover text: not a stop
+    fails["n"] = 99  # never readable: unsure, so not a stop on this look (the loop looks again in 0.25 s)
+    assert not server._stopping()
+
+
+def test_stop_is_written_atomically_by_handover_and_stop():
+    import inspect
+
+    assert "_write_stop(spool, f\"handover {new}\")" in inspect.getsource(ps.handover)
+    text = (ROOT / "tools" / "probe_server.py").read_text(encoding="utf-8")
+    assert '"STOP").write_text(' not in text  # no STOP is written in two steps any more
+
+
+def test_write_stop_leaves_the_text_and_no_temporary_file(tmp_path):
+    ps._write_stop(tmp_path, "handover standing-1")
+    ps._write_stop(tmp_path, "2026-12-06 05:30:00")  # over an existing STOP
+    assert (tmp_path / "STOP").read_text(encoding="utf-8") == "2026-12-06 05:30:00"
+    assert [p.name for p in tmp_path.iterdir()] == ["STOP"]
 
 
 # ---- PERF29 (5 Dec): the heartbeat while readers hold its file; short probes keep a slot ----
@@ -994,7 +1120,7 @@ def test_two_handovers_in_a_row_each_take_the_free_server_lock(tmp_path, queue_d
         refused = run("handover")  # the first server still drains its probe: both locks are held
         assert refused.returncode == 2 and "both server locks" in refused.stderr
         assert sorted(b["job"] for b in ps.servers(spool) if b.get("state") != "gone") == sorted([first, second])
-        slow[0].join(120)
+        _finish(slow[0])
         assert slow[1]["r"].via == f"server {first}" and slow[1]["r"].code == 0  # finished on the old server
         assert _wait(lambda: not (spool / "STOP").exists(), 60) and _wait(lambda: accepting() == [second], 30)
         assert ps.free_server_lock(spool) == "server.lock"  # the standing server now holds server-beside.lock
