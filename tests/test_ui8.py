@@ -228,3 +228,42 @@ def test_a_stopping_run_says_so_in_its_view():
     assert record.view()["stopping"] is True
     record.status = "cancelled"
     assert record.view()["stopping"] is False  # (ended: nothing is stopping any more)
+
+
+def _edge():
+    import pathlib
+
+    for root in (r"C:/Program Files (x86)/Microsoft/Edge/Application", r"C:/Program Files/Microsoft/Edge/Application"):
+        exe = pathlib.Path(root) / "msedge.exe"
+        if exe.exists():
+            return exe
+    return None
+
+
+def test_a_hidden_label_is_not_shown(tmp_path):
+    # (UIBREAK1 F19 re-test; the manager 21:36: test what's SHOWN) a headless browser computes the display of a hidden
+    # 'check' label (the preview box's kind) and a shown one, with the page's real style.css; nothing opens on screen
+    import pathlib
+    import subprocess
+
+    import pytest
+
+    edge = _edge()
+    if edge is None:
+        pytest.skip("no Edge to compute styles with")
+    css = (pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "style.css").as_uri()
+    page = tmp_path / "hidden.html"
+    page.write_text(f"""<!doctype html><html><head><link rel="stylesheet" href="{css}"></head><body>
+<form><label class="check" id="gone" hidden><input type="checkbox"> Include 1.0 preview content</label>
+<label class="check" id="kept"><input type="checkbox"> Hardcore</label></form>
+<pre id="out"></pre>
+<script>window.addEventListener("load", () => {{ document.getElementById("out").textContent =
+  "GONE=" + getComputedStyle(document.getElementById("gone")).display + ";KEPT=" + getComputedStyle(document.getElementById("kept")).display + ";"; }});</script>
+</body></html>""", encoding="utf-8")
+    done = subprocess.run([str(edge), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                           f"--user-data-dir={tmp_path / 'profile'}", "--allow-file-access-from-files",
+                           "--virtual-time-budget=3000", "--dump-dom", page.as_uri()],
+                          capture_output=True, text=True, encoding="utf-8", timeout=90, stdin=subprocess.DEVNULL)
+    out = done.stdout
+    assert "GONE=" in out, (done.returncode, out[-500:], done.stderr[-500:])
+    assert "GONE=none;" in out and "KEPT=flex;" in out, out[out.index("GONE="):][:60]
