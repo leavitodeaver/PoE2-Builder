@@ -140,7 +140,8 @@ def test_the_round_reads_free_nodes_from_the_bridge():
     free, group = tree.free_nodes({1: [5, 6], 5: [1, 7], 6: [1], 7: [5]})
     assert free == {7} and group == {7: frozenset({5})}
     allocations = tree.allocations(1, {1: [5, 6], 5: [1, 7], 6: [1], 7: [5]}, {}, set(), asc)
-    assert sorted(map(sorted, allocations)) == [[5, 6, 7]]  # (2 paid points + the free node)
+    # (GGG4, A67-148: the free node is optional, never forced: both ways)
+    assert sorted(map(sorted, allocations)) == [[5, 6], [5, 6, 7]]
 
 
 def test_bt10_a_shared_culprit_is_dropped_and_points_get_spent():
@@ -152,8 +153,83 @@ def test_bt10_a_shared_culprit_is_dropped_and_points_get_spent():
     whatif = {9: 10.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 2.0}
     build = _Build(set(), value, whatif)
     tree = _tree(build, asc, kinds, [[9, 2], [9, 3], [9, 4], [5, 2]])
+    tried = _spy(tree)
     assert tree.ascendancy_round(None)
     assert build.alloc == {5, 2}
+    assert [4, 9] not in tried, tried  # (GGG4, A67-150's NIT: the culprit rule skipped it)
+
+
+def _spy(tree):
+    tried = []
+    swap = tree.swap
+
+    def spy(current, ids):
+        tried.append(sorted(ids))
+        return swap(current, ids)
+
+    tree.swap = spy
+    return tried
+
+
+def test_a67_150_a_notable_every_try_holds_is_never_the_culprit():
+    """(GGG4) Hub 9 is in every allocation (as Smith's Masterwork, a choose-one parent or Manifold Master): after two
+    losses ([9, 2] and [9, 3] lose for 2 and 3) the hub must not be blamed, so [9, 4] is still tried and kept."""
+    asc = {1: [9], 9: [1, 2, 3, 4], 2: [9], 3: [9], 4: [9]}
+    kinds = {i: "Notable" for i in (9, 2, 3, 4)}
+    value = {9: 1.0, 2: -10.0, 3: -10.0, 4: 2.0}
+    whatif = {9: 1.0, 2: 5.0, 3: 4.0, 4: 2.0}
+    build = _Build(set(), value, whatif)
+    tree = _tree(build, asc, kinds, [[9, 2], [9, 3], [9, 4]])
+    tried = _spy(tree)
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {9, 4}, tried
+
+
+def test_a67_148_a_free_node_is_optional_so_a_locked_restriction_still_spends_points():
+    """(GGG4) Free node 7 (Smith's Masterwork) next to the start: allocations come with and without it, so one that
+    leaves it out survives when its slot is locked."""
+    class _Free(_Build):
+        def call(self, method, **kw):
+            if method == "freeNodes":
+                return {"ids": [7]}
+            return super().call(method, **kw)
+
+    core = {1: [7, 5], 7: [1], 5: [1, 6], 6: [5]}
+    build = _Free(set(), {}, {})
+    tree = _tree(build, core, {7: "Notable", 5: "Notable", 6: "Notable"}, [])
+    del tree.narrowed_allocations
+    tree.ascendancy_points = lambda: 2
+    allocations = sorted(map(sorted, tree.allocations(1, core, {}, set(), core)))
+    assert allocations == [[5, 6], [5, 6, 7]]
+    # (paid room left: the free node is the way on, so [7] alone isn't maximal)
+    core = {1: [7], 7: [1, 5], 5: [7]}
+    allocations = sorted(map(sorted, tree.allocations(1, core, {}, set(), core)))
+    assert allocations == [[5, 7]]
+
+
+def test_a67_149_the_next_point_is_valued_on_the_frontier_now():
+    """(GGG4) The node grow() just allocated (value 9, still in the kept candidates) must not set the next point's worth:
+    the frontier is evaluated afresh (2 a point)."""
+    build = _Build(set(), {}, {})
+    tree = _tree(build, ASC, {}, [])
+    tree.candidates = {200: Candidate(200, (200,), value=9.0, gain=9.0, stamp=0)}
+    fresh = [Candidate(300, (300,)), Candidate(301, (301, 302))]
+
+    def evaluate(cands):
+        for c, v in zip(cands, (2.0, 1.0)):
+            c.value, c.stamp = v, tree.round
+
+    tree.frontier = lambda limit: fresh if limit >= 1 else []
+    tree.evaluate = evaluate
+    assert tree.point_value() == 2.0
+
+
+def test_a_tie_within_epsilon_spends_the_unspent_point():
+    """(GGG4, A67-149's NIT) the 8-point allocation 1e-12 below the 7-point one still wins the tie."""
+    build = _Build({5}, {5: 4.0}, {5: 4.0, 7: -1e-12})
+    tree = _tree(build, ASC, {5: "Notable"}, [[5], [5, 7]], {7: [POINT]})
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {5, 7}
 
 
 def test_a_neutral_allocation_spends_the_points_when_every_gain_loses():

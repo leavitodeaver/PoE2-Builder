@@ -26016,6 +26016,11 @@ class Assumptions:
             return True  # its disasters' rates and Full DPS share only arrive with the assumptions (MECHB8)
         if gem_name in models.MONSTER_GEM_NAMES:
             return True  # its monster is chosen with the assumptions (MECHB51, Spectre step 3)
+        if gem_name == TEMPORAL_RIFT:
+            # (GGG4, bt10 probe POE2T20470) its uses clear Phased Form's delayed damage only in the assumptions
+            # (phased_form_kept): a what-if scored Footprints in the Sand + Phased Form level with the round's pick
+            # (0.553 both), the real resolve 1.302 vs 0.295
+            return True
         text = (self.build.ctx.all_gems.get(gem_name) or {}).get("description") or ""
         return any((c.get("skills") and re.search(c["skills"], gem_name, re.I))
                    or (c.get("skill_text") and re.search(c["skill_text"], text, re.I)) for c in conditions())
