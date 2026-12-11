@@ -226,7 +226,7 @@ def main() -> int:
         live = data10.live_json_path(build)
         if not a.no_stubs and not live.is_file():
             print(f"PBEXPORT2 WARNING: no {live} (RELEASE_DAY step 1, `uv run python -m builder.data.gamefiles`, must run "
-                  "BEFORE this): every stub-added gem stays out of the search; checks.export fails until it exists",
+                  "BEFORE this overlay can pass data10.checks_passed): until then every stub-added gem stays out of the search",
                   flush=True)
         # (AUDIT78 A67-136) a failed stub classification fails the export check: the borrowed statMaps are missing
         export_ok = export_check(result, not a.no_stubs, mapped)
@@ -240,7 +240,7 @@ def main() -> int:
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
         if result == 0 and not export_ok:
-            result = 3  # (A67-136 / A67-137: a clean export whose stub mappings or liveness data are missing isn't clean)
+            result = 3  # (A67-136: a clean export whose stub mappings are missing isn't clean)
         files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
         print(f"published {len(files)} files to {out} ({'NOT current: --no-current' if a.no_current else 'current'}); "
               f"engines use it under the 1.0 rules with POE2_POB_DATA=1.0"

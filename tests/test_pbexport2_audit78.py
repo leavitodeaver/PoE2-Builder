@@ -55,13 +55,13 @@ def test_an_overlay_without_stubs_needs_neither(game_root, tmp_path):
     assert data10.checks_passed(_overlay(tmp_path / "n", stubs=False, game_build="1", checks=CHECKS))
 
 
-@pytest.mark.parametrize("result, stubs, mapped, live, ok", [
-    (0, True, "ok", True, True),
-    (0, True, "failed (classify_stubs.py): ...", True, False),  # A67-136
-    (0, True, "not run", True, False),
-    (0, True, "ok", False, False),  # A67-137
-    (3, True, "ok", True, False),
-    (0, False, "not run", False, True),  # --no-stubs
+@pytest.mark.parametrize("result, stubs, mapped, ok", [
+    (0, True, "ok", True),
+    (0, True, "failed (classify_stubs.py): ...", False),  # A67-136
+    (0, True, "not run", False),
+    (3, True, "ok", False),
+    (0, False, "not run", True),  # --no-stubs
 ])
-def test_regen_export_check(result, stubs, mapped, live, ok):
-    assert regen.export_check(result, stubs, mapped, live) is ok
+def test_regen_export_check(result, stubs, mapped, ok):
+    # (live.json, A67-137, is read by data10.checks_passed at every ask, not baked into the export check)
+    assert regen.export_check(result, stubs, mapped) is ok
