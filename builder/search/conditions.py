@@ -19046,6 +19046,14 @@ class Conditions:
                 self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
+        # (POBAFIX5, POBA4 rank 543: pobafix4.chill_hit_lines) the Chilled box's share and the share Chilled by YOUR hits
+        # (the main skill's and the other groups', not the minions', grounds', Heart of Ice's, a beast's or Biting Frost
+        # II's consumes)
+        chill_box = (min(max(number(uptimes["conditionEnemyChilled"]), 0.0), 1.0) if "conditionEnemyChilled" in uptimes
+                     else 1.0 if "conditionEnemyChilled" in found and found["conditionEnemyChilled"][0] not in (False, 0, 0.0)
+                     else 0.0)
+        chill_hits = 1.0 - (1.0 - chill_share(stats)) * (1.0 - side_chill_share({**stats, "_side_minion_rows": ()})[0])
+        self.build.chill_hit_shares = (chill_box, min(chill_hits, chill_box) if chill_box > 0 else 0.0)
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
         self.build.ailment_ground = dict(stats.get("_ailment_ground") or {})  # (MECH75: Radiant Grief's aura)
         self.build.consume_stats = consume_stats(stats)  # (MECH135: the consumes and their grounds, for snap_stats)

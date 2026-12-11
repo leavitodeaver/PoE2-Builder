@@ -12245,6 +12245,11 @@ class Assumptions:
                 texts, models.number(build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")))
             hand_mods, hand_notes = hand_mods + light_ignite_mods, hand_notes + light_ignite_notes
         from builder.search import pobafix4 as pobafix4_light  # (POBAFIX5)
+        if any(pobafix4_light.CHILL_HIT_TAKEN.match(t.strip()) for t in texts):  # (POBAFIX5, POBA4 rank 543)
+            chill_hit_mods, chill_hit_notes = pobafix4_light.chill_hit_lines(
+                texts, models.number(build.call("stats", fields=["CurrentChill"]).get("CurrentChill")),
+                getattr(build, "chill_hit_shares", None))
+            hand_mods, hand_notes = hand_mods + chill_hit_mods, hand_notes + chill_hit_notes
         if any(pobafix4_light.LIGHT_AREA.match(t.strip()) for t in texts):  # (POBAFIX5: Cornathaum's Cultivated line, N != 50)
             light_area_mods, light_area_notes = pobafix4_light.light_area_lines(
                 texts, models.number(build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")))

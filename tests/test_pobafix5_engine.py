@@ -73,3 +73,22 @@ def test_decimal_thorns_from_body_armour_parses(engine):
     assert [(m["name"], m["tags"], m["flags"]) for m in got[0]["parsed"]] == [
         (m["name"], m["tags"], m["flags"]) for m in got[1]["parsed"]]
     assert {m["name"] for m in got[0]["parsed"]} == {"PhysicalMin", "PhysicalMax"}
+
+
+def test_chill_hit_shares_on_a_real_build(engine):
+    """POBA4 rank 543 on real PoB: Frostbolt Chills the boss with its own hits; the resolver publishes (box, hits) and
+    with no other Chill source the hits' share is the box's (PoB's add stands: no take-back)."""
+    from builder.search import pobafix4
+
+    line = "Enemies Chilled by your Hits increase damage taken by Chill Magnitude"
+    _, build = _spark(engine, "Amulet", "Gold Amulet", "Amulet", _rare("Gold Amulet", "+10 to Strength", line),
+                      main="Frostbolt")
+    shares = getattr(build, "chill_hit_shares", None)
+    stats = build.call("stats", fields=["CurrentChill", "TotalDPS"])
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    print("CHILL shares", shares, stats)
+    assert line in texts
+    assert shares is not None and 0.0 <= shares[1] <= shares[0] <= 1.0
+    mods, _ = pobafix4.chill_hit_lines(texts, float(stats.get("CurrentChill") or 0.0), shares)
+    if shares[0] > 0 and shares[1] >= shares[0] - 1e-9:
+        assert mods == []

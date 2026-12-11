@@ -161,3 +161,40 @@ def light_area_lines(texts: list[str], light_mod: float) -> tuple[list[dict], li
               "basis": (f"the build's Light Radius increases, {inc:+.3g}% (PoB's LightRadiusMod), at {share:g}% of their "
                         "value as increased Area of Effect; PoB reads the line only at 50% (ModParser 3718), so at "
                         f"{share:g}% it gave nothing")}])
+
+
+# (POBAFIX5; POBA4 rank 543, an OVERCOUNT) "Enemies Chilled by your Hits increase damage taken by Chill Magnitude" (a
+# quiver unique, PoB's Uniques/quiver.lua 16; PoB's twin wording "... have damage taken increased by Chill Effect"):
+# PoB's flag ChillEffectIncDamageTaken adds DamageTaken INC = CurrentChill under the enemy's Chilled condition
+# (CalcPerform 3293-3295), and our Chilled box is weighed at the share of the fight the boss is Chilled by ANY source
+# (conditions.chilled_share: the main skill's hits, the other groups', your Chilled Ground, Heart of Ice, a tamed beast's
+# ground, Biting Frost II's consumes). The line needs YOUR Hits' Chill: build.chill_hit_shares = (the box's share, the
+# share Chilled by your hits: the main skill's and the other groups', not the minions'). Taken back: DamageTaken INC
+# -CurrentChill x (1 - hits / box) under Chilled, so the weighed add is CurrentChill x the hits' share. The magnitude
+# stays PoB's CurrentChill (POBA3D's chill_magnitude: the main skill's hit Chill, else the game's 30% floor: MEDIUM).
+# Overlap (the boss Chilled by both a ground and a hit) is counted as hit-Chilled (the hits' share is its own).
+CHILL_HIT_TAKEN = re.compile(r"^Enemies Chilled by your Hits (?:increase damage taken by Chill Magnitude|have damage taken "
+                             r"increased by Chill Effect)$", re.I)
+CHILL_HIT_ENTRY = "model-pobafix5-chill-hit-damage-taken"
+
+
+def chill_hit_lines(texts: list[str], current_chill: float, shares: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the line above: `current_chill` PoB's CurrentChill, `shares` build.chill_hit_shares."""
+    from builder.search.models import number, raw_mod
+
+    if not shares or not any(CHILL_HIT_TAKEN.match(t.strip()) for t in texts):
+        return [], []  # (no shares yet: the conditions round publishes them)
+    box, hits = number(shares[0]), number(shares[1])
+    chill = number(current_chill)
+    label = "Enemies Chilled by your Hits take increased damage (only your Hits' Chills)*"
+    if box <= 0 or chill <= 0 or hits >= box - 1e-9:
+        return [], [{"label": label, "value": f"{chill:g}% at {hits:.0%} of the fight", "confidence": "MEDIUM",
+                     "entry": CHILL_HIT_ENTRY,
+                     "basis": "PoB's own add: every Chill on the boss comes from your hits (or it isn't Chilled)"}]
+    cut = chill * (1 - hits / box)
+    return ([raw_mod("DamageTaken", "INC", -cut, enemy=True, enemy_condition="Chilled", tag=CHILL_HIT_ENTRY)],
+            [{"label": label, "value": f"{chill:g}% at {hits:.0%} of the fight (PoB: {box:.0%})", "confidence": "MEDIUM",
+              "entry": CHILL_HIT_ENTRY,
+              "basis": (f"PoB adds the Chill's {chill:g}% damage taken whenever the boss is Chilled ({box:.0%} of the "
+                        f"fight, every source); the line needs your Hits' Chill ({hits:.0%}: the main skill's and the other "
+                        f"groups'), so {cut:.3g}% is taken back while Chilled. Row: PoB's {box:.0%}")}])

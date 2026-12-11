@@ -84,3 +84,20 @@ def test_mhacha_stale_two_feathers_read_as_the_games_three():
     lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3",
              "Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more"]
     assert models.primal_empowerment(lines, 0.0)[0] == 3.0
+
+
+def test_chill_hit_damage_taken_only_at_the_hits_share():
+    """POBA4 rank 543: PoB adds CurrentChill as damage taken whenever the boss is Chilled; the line needs your Hits'
+    Chill. Box 80%, hits 20%: 30 x (1 - 0.2 / 0.8) = 22.5 taken back while Chilled (30 x 20% weighed)."""
+    from builder.search import pobafix4
+
+    line = "Enemies Chilled by your Hits increase damage taken by Chill Magnitude"
+    mods, notes = pobafix4.chill_hit_lines([line], 30.0, (0.8, 0.2))
+    assert mods[0]["name"] == "DamageTaken" and mods[0]["value"] == pytest.approx(-22.5)
+    assert mods[0]["enemy"] and mods[0]["enemyCondition"] == "Chilled"
+    assert notes[0]["entry"] == pobafix4.CHILL_HIT_ENTRY
+    assert pobafix4.chill_hit_lines([line], 30.0, (0.5, 0.5))[0] == []  # (every Chill from your hits: PoB's)
+    assert pobafix4.chill_hit_lines([line], 30.0, None) == ([], [])
+    assert pobafix4.chill_hit_lines(["Enemies Chilled by your Hits have damage taken increased by Chill Effect"], 30.0,
+                                    (1.0, 0.0))[0][0]["value"] == pytest.approx(-30.0)
+    assert pobafix4.chill_hit_lines(["30% increased Cold Damage"], 30.0, (1.0, 0.0)) == ([], [])
