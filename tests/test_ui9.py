@@ -408,3 +408,21 @@ def test_check_a_build_judges_a_saved_result_against_its_own_request(tmp_path, m
     assert other["checked_against"] == {"kind": "form", "request_name": "Form request", "result_has_own": False}
     source = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "checkedAgainstNote(result.checked_against)" in source and "Judge against the Build form's request instead" in source
+
+
+def test_a_results_choose_one_options_name_their_parent():
+    # (UI10; UIBREAK3 F42) the result header never named the choose-one option taken (options are small nodes): the
+    # server gives each option taken its parent (the tree's isMultipleChoice node linked to it), by name, so older
+    # results get it too
+    from builder.web import app as web
+
+    nodes = {n["id"]: n for n in web.data.tree["nodes"]}
+    options = [n for n in nodes.values() if n.get("isMultipleChoiceOption")]
+    if not options:
+        pytest.skip("this tree has no choose-one options")
+    option = options[0]
+    parent = next(nodes[j]["name"] for j in option["linked"] if nodes.get(j, {}).get("isMultipleChoice"))
+    got = web.with_choice_parents([{"name": parent, "type": "Notable", "virtual": False},
+                                   {"name": option["name"], "type": "Normal", "virtual": False},
+                                   {"name": "Some small one", "type": "Normal", "virtual": False}])
+    assert got[1]["option_of"] == parent and "option_of" not in got[0] and "option_of" not in got[2], got

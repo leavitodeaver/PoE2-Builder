@@ -192,6 +192,8 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # edits until told, then shows the form; nothing unsaved: no question
     # (UI10; UIBREAK3 F44) Check a build names the request its rows judge (a saved result's own first); the button
     # re-checks against the Build form's request, and back
+    # (UI10; UIBREAK3 F42) the choose-one option taken, beside its parent; one whose parent isn't listed stays named
+    assert page["choiceLine"] == "Knight: Glorious Entrance · Lead the Crusade (Crusade of Faith) · Lone Choice · 1 small passive", page["choiceLine"]
     a = page["against"]
     assert a["bodies"] == [None, "form"], a
     assert 'searched with ("Knight request")' in a["first"]["note"] and "Build form's request instead" in a["first"]["note"], a

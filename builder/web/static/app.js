@@ -1495,13 +1495,20 @@ function resultHeader(result) {
 function ascendancyNodesLine(result) {
   const nodes = result.ascendancy_nodes || [];
   if (!nodes.length) return null;
-  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone");
-  const small = nodes.length - named.length;
+  // (UI10; UIBREAK3 F42) a choose-one option taken (option_of: its parent, from the server) is named beside its
+  // parent, 'Lead the Crusade (Crusade of Faith)', not counted among the small passives
+  const chosen = {};
+  for (const n of nodes) if (n.option_of) (chosen[n.option_of] ??= []).push(n.name);
+  const parentTaken = new Set(nodes.filter((n) => chosen[n.name]).map((n) => n.name));
+  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone" || chosen[n.name]
+    || (n.option_of && !parentTaken.has(n.option_of)));
+  const small = nodes.filter((n) => !named.includes(n) && !(n.option_of && parentTaken.has(n.option_of))).length;
   const parts = [];
   named.forEach((n, i) => {
     if (i) parts.push(" · ");
     parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
       : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
+    for (const option of chosen[n.name] || []) parts.push(" (", el("span", { class: "asc-node asc-option" }, tipThing("passives", option)), ")");
   });
   if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
   return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);

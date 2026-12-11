@@ -776,6 +776,29 @@ def list_results(detail: bool = False) -> list[dict]:
     return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
 
 
+_choice_parents: dict[str, str] | None = None
+
+
+def with_choice_parents(nodes: list[dict]) -> list[dict]:
+    """(UI10; UIBREAK3 F42) The result's ascendancy passives, each choose-one OPTION (the tree's isMultipleChoiceOption:
+    Crusade of Faith under Lead the Crusade, Point Blank / Far Shot under Projectile Proximity Specialisation, the
+    Pathfinder's Concoctions ...) given `option_of`: its parent's name (the linked isMultipleChoice node). The options
+    are small nodes, so the header counted them in 'N small passives' and never named the choice. By name: a saved
+    result lists names only (older results too)."""
+    global _choice_parents
+    if _choice_parents is None:
+        tree_nodes = {n["id"]: n for n in data.tree["nodes"]}
+        _choice_parents = {}
+        for node in tree_nodes.values():
+            if node.get("isMultipleChoiceOption") and node.get("name"):
+                parent = next((tree_nodes[j].get("name") for j in node.get("linked") or []
+                               if (tree_nodes.get(j) or {}).get("isMultipleChoice")), None)
+                if parent:
+                    _choice_parents[node["name"]] = parent
+    return [dict(n, option_of=_choice_parents[n["name"]]) if not n.get("virtual") and n.get("name") in _choice_parents
+            else n for n in nodes]
+
+
 @app.get("/api/results/{name}")
 def get_result(name: str) -> dict:
     path = RESULTS_DIR / name
@@ -783,6 +806,9 @@ def get_result(name: str) -> dict:
         raise HTTPException(404, "no such result")
     result = json.loads(path.read_text(encoding="utf-8"))
     result["saved_as"] = name  # (SEARCHD1: the page's Continue / Optimize-one-part buttons name the result by it)
+    # (UI10; UIBREAK3 F42) a choose-one option taken names its parent, so the header can say which was chosen
+    if result.get("ascendancy_nodes"):
+        result["ascendancy_nodes"] = with_choice_parents(result["ascendancy_nodes"])
     if result.get("gear"):
         # The shopping list at today's prices (the one saved with the run had the prices of its day)
         request = BuildRequest.model_validate(result["request"])

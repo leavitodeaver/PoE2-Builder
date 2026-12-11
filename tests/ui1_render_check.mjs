@@ -890,6 +890,11 @@ const against = await (async () => {
   context.fetch = oldFetch;
   return { bodies, first, second };
 })();
+// (UI10; UIBREAK3 F42) a choose-one option taken is named beside its parent, not counted as a small passive
+const choiceLine = vm.runInContext(`ascendancyNodesLine({ summary: { ascendClassName: "Knight" }, ascendancy_nodes: [
+  { name: "Glorious Entrance", type: "Notable" }, { name: "Lead the Crusade", type: "Notable" },
+  { name: "Crusade of Faith", type: "Normal", option_of: "Lead the Crusade" }, { name: "Knight", type: "Normal" },
+  { name: "Lone Choice", type: "Normal", option_of: "Untaken Parent" }] }).textContent`, context);
 // (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
 const workersFail = await (async () => {
   const oldFetch = context.fetch;
@@ -911,6 +916,7 @@ const workersFail = await (async () => {
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  choiceLine,
   against,
   discard,
   nameClash,
