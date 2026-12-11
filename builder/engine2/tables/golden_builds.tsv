@@ -1,0 +1,12 @@
+# ENGINE3: the golden build set (builder/engine2/builds.py; tools/engine2/record_golden.py). family: the main skill's kind
+# (attack, spell, minion, dot, totem, trap, ailment, mixed; joined by +). why: how it was picked.
+name	source	family	why
+2b75a	reference:2b75a	mixed	gate build (benchmarks/reference): Mercenary Gemling Legionnaire, many groups (Molten Shower, Comet, Ball Lightning, Boneshatter, Hammer of the Gods)
+2b75b	reference:2b75b	spell+ailment	gate build: Monk Acolyte of Chayula, Spellslinger / Cast on Charm Use / Withering Presence / Despair (meta skills, curses, Withered)
+2b75c	reference:2b75c	attack	gate build: Huntress Ritualist, spear attacks (Spear Stab / Spear Throw), Blood Boil, Ritual Sacrifice
+2b75d	reference:2b75d	attack	gate build: Druid Oracle, Mace Strike / Thundergod's Wrath, Cast on Critical, shield skills
+2b75e	reference:2b75e	spell	gate build: Witch Blood Mage, Freezing Shards, Cast on Elemental Ailment, Explosive Transmutation, Remnants
+boneshatter_titan	xml:benchmarks/builds/boneshatter_titan.xml	attack	benchmark build (benchmarks/builds): a plain melee attack, one group
+lightning_arrow_deadeye	xml:benchmarks/builds/lightning_arrow_deadeye.xml	attack	benchmark build: bow attack with projectiles
+spark_stormweaver	xml:benchmarks/builds/spark_stormweaver.xml	spell	benchmark build: a plain self-cast spell, one group
+zombie_infernalist	xml:benchmarks/builds/zombie_infernalist.xml	minion	benchmark build: minions (Raise Zombie)
