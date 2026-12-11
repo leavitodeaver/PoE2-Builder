@@ -3387,7 +3387,13 @@ class Gear:
             if (rare is not None and rare != build.equipped.get(slot) and (rare.price or 0.0) <= self.left_for(slot) + 1e-9
                     and self.allowed(slot, rare)):
                 options.append(rare)
-            scored = self.deltas(slot, [o.raw for o in options])
+            # (SEARCHB27, AUDIT78 A67-142) no extra flask / charm real trial starts past the slot's own deadline
+            saved_limit = getattr(build, "item_trial_deadline", None)
+            build.item_trial_deadline = deadline
+            try:
+                scored = self.deltas(slot, [o.raw for o in options])
+            finally:
+                build.item_trial_deadline = saved_limit
             current = build.equipped.get(slot)
             current_value = self.adjusted(build.score, current)
             ranked = sorted(((self.adjusted(s, o), o) for (s, _), o in zip(scored, options)), key=lambda x: -x[0])

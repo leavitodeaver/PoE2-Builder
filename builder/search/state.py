@@ -491,6 +491,7 @@ class Build:
         # The hard stop (Search.run sets it a little past the task's deadline): every step used to
         # finish its own trials first, so a 600 s gate run took about 966 s (MECH15's runs, 8 Nov)
         self.stop_at: float | None = None
+        self.item_trial_deadline: float | None = None  # (SEARCHB27, A67-142: _rescore_model_items' extra trials)
 
     def judging_keeps(self) -> bool:
         """(JUDGE) Whether this phase's keep / revert is judged on the settled score (JUDGE_KEEP_PHASES)."""
@@ -1093,10 +1094,18 @@ class Build:
                                    or POOL_LINE.search(current.get(case["slot"]) or "")))]
         if not touched:
             return scored
-        flask_touched = [i for i in touched if "active" in cases[i]] if FLASK_RESCORE_ALL else []  # (SEARCHB27)
-        others = [i for i in touched if i not in set(flask_touched)]
-        best = (sorted(flask_touched, key=lambda i: -scored[i][0])[:FLASK_RESCORE_TOP]
-                + sorted(others, key=lambda i: -scored[i][0])[:self.RESCORE_TOP])
+        # (SEARCHB27; AUDIT78 A67-142) the RESCORE_TOP best cases first, always tried (the old set); then the call's other
+        # flask / charm cases (FLASK_RESCORE_ALL), each started only while the slot's deadline (item_trial_deadline, set
+        # by Gear.deltas' caller; else the hard stop) hasn't passed: a slot reached just before its deadline no longer
+        # runs up to FLASK_RESCORE_TOP trials (~9 s each on bt9) past it
+        ranked = sorted(touched, key=lambda i: -scored[i][0])
+        guaranteed = ranked[:self.RESCORE_TOP]
+        extra = ([i for i in ranked if "active" in cases[i] and i not in set(guaranteed)][
+                 :max(0, FLASK_RESCORE_TOP - len(guaranteed))] if FLASK_RESCORE_ALL else [])
+        best = guaranteed + extra
+        limit = getattr(self, "item_trial_deadline", None)
+        limit = limit if limit is not None else getattr(self, "stop_at", None)
+        go_on = True  # (whether the next trial runs: decided at the put-back, so a skipped recalc is never left over)
         before = (self.score, dict(self.stats))
         snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         flask_cases = FLASK_TRIALS and any("active" in cases[i] for i in best)  # (SEARCHB26: FLASK_TRIALS' note)
@@ -1104,6 +1113,8 @@ class Build:
         saved_extra = self.extra_stats
         try:
             for n, i in enumerate(best):
+                if not go_on:
+                    break
                 case = cases[i]
                 old = current.get(case["slot"])
                 flask = flask_cases and "active" in case
@@ -1118,10 +1129,11 @@ class Build:
                     scored[i] = (self.objective.score(stats), stats)
                 finally:
                     self.extra_stats = saved_extra
+                    go_on = n + 1 < len(best) and (n + 1 < len(guaranteed) or limit is None or clock.now() <= limit)
                     # (PERF23: between two trials the old item goes back without a recalculation of its own: the next
                     # trial's equip is the very next engine call and recalculates the whole build; the last one as before)
                     self.call("equip", slot=case["slot"], raw=old, fields=[],
-                              **({"recalc": False} if n + 1 < len(best) else {}),
+                              **({"recalc": False} if go_on else {}),
                               **({"active": bool(was_on.get(case["slot"]))} if flask and old is not None else {}))
                 self.rescored += 1
         finally:
