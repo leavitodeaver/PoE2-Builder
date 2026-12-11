@@ -895,6 +895,25 @@ const choiceLine = vm.runInContext(`ascendancyNodesLine({ summary: { ascendClass
   { name: "Glorious Entrance", type: "Notable" }, { name: "Lead the Crusade", type: "Notable" },
   { name: "Crusade of Faith", type: "Normal", option_of: "Lead the Crusade" }, { name: "Knight", type: "Normal" },
   { name: "Lone Choice", type: "Normal", option_of: "Untaken Parent" }] }).textContent`, context);
+// (UI10; UIBREAK3 F40) the status line follows the server's phase until a build is scored, then the progress line;
+// a run that ends with none scored says Finished (not "Starting…")
+const runLine = await (async () => {
+  const oldFetch = context.fetch;
+  const oldTimeout = context.setTimeout;
+  context.setTimeout = () => 0;
+  const answer = (run) => { context.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(run) }); };
+  const base = { id: 41, status: 'running', stopping: false, started: Date.now() / 1000, seconds: 600, next: 1, name: 'x', synopsis: null };
+  const status = () => doc.getElementById('run-status').textContent;
+  const out = {};
+  answer({ ...base, events: [] }); await context.pollRun(41); out.none = status();
+  answer({ ...base, events: [{ t: 3, kind: 'status', message: 'Screening 393 skills' }] }); await context.pollRun(41); out.screening = status();
+  answer({ ...base, events: [{ t: 9, kind: 'progress', evals_per_second: 5, tasks: 2, evals: 20, leader: 'Spark', leader_dps: 100, phase: 'searching' }] });
+  await context.pollRun(41); out.scored = status();
+  answer({ ...base, id: 42, events: [{ t: 3, kind: 'status', message: 'Screening 393 skills' }] }); await context.pollRun(42);
+  answer({ ...base, id: 42, status: 'done', events: [], result: null }); await context.pollRun(42); out.endedUnscored = status();
+  context.fetch = oldFetch; context.setTimeout = oldTimeout;
+  return out;
+})();
 // (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
 const workersFail = await (async () => {
   const oldFetch = context.fetch;
@@ -916,6 +935,7 @@ const workersFail = await (async () => {
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  runLine,
   choiceLine,
   against,
   discard,

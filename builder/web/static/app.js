@@ -1191,17 +1191,28 @@ function logLine(event) {
   return el("li", {}, el("span", { class: "t" }, t), text);
 }
 
+// (UI10; UIBREAK3 F40) the status line said "Starting…" the whole time a search screened / probed skills (110 s; to
+// the end of a run that scored nothing, its phase line already "Finished."): until the first scored build it names
+// the phase the server reports, and a run that ends with none says how it ended
+const runStatus = { id: null, scored: false, phase: "" };
+
 function showRun(run, events) {
   $("run-progress").hidden = false;
+  if (runStatus.id !== run.id) Object.assign(runStatus, { id: run.id, scored: false, phase: "" });
   const log = $("run-log");
   for (const event of events) {
+    if (event.kind === "status" && event.message) runStatus.phase = event.message;
     if (event.kind === "progress") {
+      runStatus.scored = true;
       $("run-status").textContent = `${formatNumber(event.evals_per_second)} evaluations/s across ${event.tasks} searches · `
         + `${formatNumber(event.evals)} so far · leading: ${event.leader} at ${formatNumber(event.leader_dps)} DPS (${event.phase})`;
       continue;
     }
     log.append(logLine(event));
     log.scrollTop = log.scrollHeight;
+  }
+  if (!runStatus.scored && run.status === "running" && !run.stopping) {
+    $("run-status").textContent = runStatus.phase ? `${runStatus.phase} · no build scored yet` : "Starting…";
   }
   const elapsed = Date.now() / 1000 - run.started;
   $("run-bar").style.width = `${Math.min(100, (100 * elapsed) / Math.max(run.seconds, 1))}%`;
@@ -1234,6 +1245,9 @@ async function pollRun(runId, since = 0) {
   $("run-bar").style.width = "100%";
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
+  else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
+    $("run-status").textContent = run.status === "error" ? "The run failed." : "Finished.";
+  }
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {

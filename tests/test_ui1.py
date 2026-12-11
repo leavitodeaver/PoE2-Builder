@@ -192,6 +192,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # edits until told, then shows the form; nothing unsaved: no question
     # (UI10; UIBREAK3 F44) Check a build names the request its rows judge (a saved result's own first); the button
     # re-checks against the Build form's request, and back
+    # (UI10; UIBREAK3 F40) the Run page's status line: the phase until a build is scored, then progress; Finished
+    r = page["runLine"]
+    assert r["none"] == "Starting…" and r["screening"] == "Screening 393 skills · no build scored yet", r
+    assert r["scored"].startswith("5 evaluations/s") and r["endedUnscored"] == "Finished.", r
     # (UI10; UIBREAK3 F42) the choose-one option taken, beside its parent; one whose parent isn't listed stays named
     assert page["choiceLine"] == "Knight: Glorious Entrance · Lead the Crusade (Crusade of Faith) · Lone Choice · 1 small passive", page["choiceLine"]
     a = page["against"]
