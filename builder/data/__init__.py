@@ -88,6 +88,9 @@ def dump(target: Path | None = None) -> Path:
     return target
 
 
+TREE10_GAPS = "passiveGaps"  # (GGG1 3c) the 1_0 dump's key for its unread passive lines (dump_tree10)
+
+
 def tree10_file(stamp: str) -> str:
     """(GGG1) PoB's tree 1_0 dumped beside the 0_5 dump's tree.json (data/pob-<commit>/), one file per 1_0 tree (its
     stamp: data/ is shared by every worktree, each may hold another converter's tree)"""
@@ -114,6 +117,10 @@ def dump_tree10(target: Path | None = None) -> Path:
         with EnginePool(1) as pool:
             pool.broadcast("newBuild")
             payload = pool.broadcast("dumpData", part="tree")[0]
+            # (GGG1 3c) the passive lines PoB 1_0 can't read, from the LOADED 1_0 tree (bridge auditUnsupported reads the
+            # build's tree): the search's ledger corrections for tree lines (context.passive_corrections) come from here on
+            # 1_0, not from the 0_5 gaps.json (new 1.0 nodes aren't in it, changed nodes carry 0.5 text there)
+            payload[TREE10_GAPS] = pool.broadcast("auditUnsupported")[0]["passives"]
     finally:
         for k, v in old.items():
             if v is None:
@@ -228,11 +235,24 @@ class GameData:
         if tree10.active():
             path = self.dir / tree10_file(tree10.stamp())
             tree = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-            if tree is None or tree.get("tree10Stamp") != tree10.stamp():
+            if tree is None or tree.get("tree10Stamp") != tree10.stamp() or TREE10_GAPS not in tree:
                 dump_tree10(self.dir)
                 tree = json.loads(path.read_text(encoding="utf-8"))
             return tree
         return self._part("tree")
+
+    @cached_property
+    def gaps(self) -> dict:
+        """PoB's own list of the passive and unique lines it doesn't calculate (gaps.json). (GGG1 3c) With tree 1_0 active
+        the passive half is the loaded 1_0 tree's (the 1_0 dump's passiveGaps: dump_tree10), the unique half stays the
+        shared one (uniques don't depend on the tree)."""
+        from builder.ledger import gap_list
+        from builder.pob import tree10
+
+        gaps = gap_list(self.dir)
+        if tree10.active():
+            gaps = {**gaps, "passives": self.tree[TREE10_GAPS]}
+        return gaps
 
     @cached_property
     def bases(self) -> list[dict]:

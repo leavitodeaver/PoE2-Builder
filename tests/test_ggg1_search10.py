@@ -91,7 +91,8 @@ def test_game_data_reads_the_1_0_dump(on_1_0, tmp_path, monkeypatch):
 
     (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
     (tmp_path / "tree.json").write_text(json.dumps({"treeVersion": "0_5"}), encoding="utf-8")
-    (tmp_path / game_data.tree10_file("s1")).write_text(json.dumps({"treeVersion": "1_0", "tree10Stamp": "s1"}),
+    (tmp_path / game_data.tree10_file("s1")).write_text(json.dumps({"treeVersion": "1_0", "tree10Stamp": "s1",
+                                                                                    "passiveGaps": []}),
                                                     encoding="utf-8")
     monkeypatch.setattr(tree10, "stamp", lambda: "s1")
     assert game_data.GameData(tmp_path).tree["treeVersion"] == "1_0"
@@ -104,8 +105,51 @@ def test_game_data_reads_the_1_0_dump(on_1_0, tmp_path, monkeypatch):
 
     def fake_dump(target):
         calls.append(target)
-        (target / game_data.tree10_file("s2")).write_text(json.dumps({"treeVersion": "1_0", "tree10Stamp": "s2"}),
+        (target / game_data.tree10_file("s2")).write_text(json.dumps({"treeVersion": "1_0", "tree10Stamp": "s2",
+                                                                                    "passiveGaps": []}),
                                                     encoding="utf-8")
 
     monkeypatch.setattr(game_data, "dump_tree10", fake_dump)
     assert game_data.GameData(tmp_path).tree["tree10Stamp"] == "s2" and calls == [tmp_path]
+
+
+ASLAM = "25% chance for Slam Skills you use yourself to cause an additional Aftershock"  # (a ledger-translated line)
+
+
+def test_passive_corrections_read_the_1_0_tree(on_1_0, tmp_path, monkeypatch):
+    """(GGG1 3c, the manager 23:16) On 1_0 the search's passive-line corrections come from the LOADED 1_0 tree's unread
+    lines (the 1_0 dump's passiveGaps), not the 0_5 gaps.json; uniques stay shared; an old dump without them re-dumps."""
+    from builder import data as game_data
+    from builder.search.context import Context
+
+    (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "tree.json").write_text(json.dumps({"treeVersion": "0_5", "nodes": {}}), encoding="utf-8")
+    (tmp_path / "gaps.json").write_text(json.dumps({
+        "passives": [{"id": 5, "node": "Old", "line": ASLAM}],
+        "uniques": [{"unique": "U", "base": "B", "line": "x"}]}), encoding="utf-8")
+    monkeypatch.setattr(tree10, "stamp", lambda: "s3")
+    calls = []
+
+    def fake_dump(target):  # (the stand-in for the 1_0 engine's dump, with its own unread line on a new id)
+        calls.append(target)
+        (target / game_data.tree10_file("s3")).write_text(json.dumps({
+            "treeVersion": "1_0", "tree10Stamp": "s3", "nodes": {},
+            "passiveGaps": [{"id": 777, "node": "New", "line": ASLAM}]}), encoding="utf-8")
+
+    # an older 1_0 dump (no passiveGaps) is re-dumped
+    (tmp_path / game_data.tree10_file("s3")).write_text(json.dumps({"treeVersion": "1_0", "tree10Stamp": "s3"}),
+                                                    encoding="utf-8")
+    monkeypatch.setattr(game_data, "dump_tree10", fake_dump)
+    data = game_data.GameData(tmp_path)
+    assert [g["id"] for g in data.gaps["passives"]] == [777] and data.gaps["uniques"][0]["unique"] == "U"
+    assert calls == [tmp_path]
+    ctx = SimpleNamespace(data=data)
+    ctx.gaps = Context.gaps.func(ctx)
+    fixes = Context.passive_corrections.func(ctx)
+    assert [(f["id"], f["entry"]) for f in fixes] == [(777, "aftershock-chance")]
+    # 0.5 unchanged: the shared gaps.json
+    monkeypatch.setattr(tree10, "active", lambda: False)
+    data = game_data.GameData(tmp_path)
+    ctx = SimpleNamespace(data=data)
+    ctx.gaps = Context.gaps.func(ctx)
+    assert [f["id"] for f in Context.passive_corrections.func(ctx)] == [5]
