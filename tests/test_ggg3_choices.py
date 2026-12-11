@@ -111,3 +111,9 @@ def test_real_1_0_tree_cadigans_forge():
             assert len(opts) == len(set(opts)), parent["name"]
     data = SimpleNamespace(tree=tree)
     assert "Target: Cadigan's Forge (Leylines)" in constraints.passive_names(data)
+
+
+def test_the_page_says_an_assassin_passive():
+    """(UIBREAK3 nit) the removal note read "a Assassin passive"."""
+    text = (game_data.ROOT / "builder" / "web" / "static" / "live.js").read_text(encoding="utf-8")
+    assert '/^[aeiou]/i.test(where) ? "an" : "a"' in text
