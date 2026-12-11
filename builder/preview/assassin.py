@@ -103,14 +103,29 @@ def bloodstalker_use(build: Any) -> tuple[float, float, str] | None:
     return rate, models.number((row or {}).get("castTime")) or BLOODSTALKER_CAST, how
 
 
+def into_shadows_rate(build: Any, stats: dict) -> tuple[float, str, float]:
+    """(R10 NEWS4, split out of stealth_entries) (Into The Shadows' Stealth entries a second, the boss cadence's how, the
+    build's Cooldown Recovery): each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown
+    Recovery; 0 without Veil of Night / Elusive Shade."""
+    from builder.preview import duplicity
+    from builder.preview.infiltrator import recovery_ratio
+
+    if not allocated(build) & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
+        return 0.0, "", 1.0
+    hits, _, hit_how = duplicity.boss_hit_rate(stats)
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:
+        groups = []
+    recovery = recovery_ratio(build, groups)[0] if groups else 1.0
+    return min(hits, recovery / INTO_THE_SHADOWS_COOLDOWN), hit_how, recovery
+
+
 def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str]]:
     """(Stealth entries a second from the Assassin's granted skills, how, play lines). Bloodstalker: as the build uses it
     (bloodstalker_use: pressed, its cooldown with the build's Cooldown Recovery; its casts charged in assassin_model).
     Into The Shadows: each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown Recovery
-    (duplicity.boss_hit_rate: the boss preset's cadence). Each entry also makes a Shade."""
-    from builder.preview import duplicity
-    from builder.preview.infiltrator import recovery_ratio
-
+    (duplicity.boss_hit_rate: the boss preset's cadence; into_shadows_rate). Each entry also makes a Shade."""
     have = allocated(build)
     rate, how, play = 0.0, [], []
     if FIRST_BLOOD in have:
@@ -120,13 +135,7 @@ def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str
             how.append(f"Bloodstalker {use[0]:.3f}/s ({use[2]})")
             play.append("press Bloodstalker on cooldown to enter Stealth")
     if have & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
-        hits, _, hit_how = duplicity.boss_hit_rate(stats)
-        try:
-            groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
-        except Exception:
-            groups = []
-        recovery = recovery_ratio(build, groups)[0] if groups else 1.0
-        r = min(hits, recovery / INTO_THE_SHADOWS_COOLDOWN)
+        r, hit_how, recovery = into_shadows_rate(build, stats)
         rate += r
         how.append(f"Into The Shadows on the boss's landing Hits ({hit_how}), at most every "
                    f"{INTO_THE_SHADOWS_COOLDOWN / recovery:.2f} s ({INTO_THE_SHADOWS_COOLDOWN:g} s / {recovery:.2f} "

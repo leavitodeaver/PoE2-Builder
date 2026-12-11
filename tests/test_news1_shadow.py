@@ -691,10 +691,13 @@ def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(m
     assert assassin.dark_fortune_regen(_assassin_build(["First Blood"])) == 0.0
 
 
-def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends():
+def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends(monkeypatch):
     from types import SimpleNamespace
 
-    from builder.preview import stealth
+    from builder.preview import duplicity, stealth
+
+    # (R10 NEWS4) no boss Hits read: no Stealth broken before its Ambush (stealth_breaks; tests/test_news4_tree10.py)
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "no boss cadence read"))
 
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
     main = SimpleNamespace(name="Test Strike")
@@ -828,9 +831,17 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     kill, every, how = infiltrator.perfect_crime_soak(pc, stats)
     assert (kill, every) == (1, 2.0) and "2,000 off" in how
     monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
+    # (R10 NEWS4) Shade Life by meaning: no "Shades have N% increased maximum Life" line, 1433; the route small 60377's
+    # 20% (GGG's tree export 73854d1; on the 0.5 path stealth.tree_lines adds the virtual route's smalls): 1433 x 1.2
+    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433)
+    assert "1,433 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    monkeypatch.setattr(stealth, "tree_lines", lambda build: [
+        {"source": "passive:60377", "text": "Shades have 20% increased maximum Life"}])
     assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433 x 1.2)
-    # (NEWD4) the Shade Life small on Perfect Crime's route (GGG's tree export 73854d1 node 60377): 1433 x 1.2
     assert "1,720 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    monkeypatch.undo()
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.5, 0.5, "every 2 s"))
+    monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
     assert infiltrator.perfect_crime_soak(_infiltrator_build([], [], {}), stats) is None
     # in the Ambush: Bloodstalker's Shades under Perfect Crime's soak are fewer than the 6 s reading, rows both ways
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
