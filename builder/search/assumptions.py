@@ -9285,7 +9285,7 @@ class Assumptions:
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
         # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
         dots = boss_hits.pop_dot_uptimes(hand_notes)
-        ignite_len = boss_hits._self_seconds(seen, "Ignite", boss_hits.IGNITE_SECONDS)
+        ignite_len = boss_hits._self_seconds(seen, "Ignite", boss_hits.ignite_seconds())
         if number(on_you.get("ignited")) > dots.get("Ignite", (0.0, 0.0))[0]:
             dots["Ignite"] = (number(on_you.get("ignited")), ignite_len)
         if build.heartstopper:

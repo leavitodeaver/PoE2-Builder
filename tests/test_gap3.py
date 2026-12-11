@@ -27,3 +27,40 @@ def test_sniper_cooldown_not_scaled_twice_over_1_0_data(monkeypatch):
     assert models.sniper_cooldown_scale() * 6.0 == 4.0
     monkeypatch.setattr(models, "POB_DATA_05", False)
     assert models.sniper_cooldown_scale() == 1.0
+
+
+def test_queens_procession_1_0_rows_use_the_weapon_swarm(monkeypatch):
+    """1.0 (27312575): self damage 39-59 at level 20, a 0.3 s tick, the main-hand weapon's damage x0.78; still 0."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # level 20: self-hit 49; 0.65 x 49 x 1.5 x 2 / 1105 = 8.65% a tick -> stun at tick 12, 11 ticks a bout
+    row = models.queens_procession_model(92, {"StunThreshold": 1105.0}, 50_000.0)[0]
+    assert row["value"] == 0
+    assert "x0.78" in row["basis"] and "every 0.30 s" in row["basis"] and "11 ticks" in row["basis"]
+    assert "UNDERCOUNT" in row["basis"] and "3.3 s" in row["play"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = models.queens_procession_model(92, {"StunThreshold": 1105.0}, 50_000.0)[0]
+    assert "171-256 Physical" in old["basis"] and "every 0.50 s" in old["basis"]
+
+
+def test_ignite_on_you_lasts_5_s_under_1_0(monkeypatch):
+    from builder.search import boss_hits
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert boss_hits.ignite_seconds() == 5.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert boss_hits.ignite_seconds() == 4.0
+
+
+def test_lightning_conduit_scale_follows_the_pob_data(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    assert models.conduit_bolts(6.0) == 4.0  # PoB 0.5: 2 own + 4 alt -> 2 + 4 x 2/4
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.conduit_bolts(4.0) == 4.0  # the 1.0 overlay: 2 own + 2 alt already
+
+
+def test_mini_flask_share_reads_the_1_0_table(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert abs(models.mini_flask_share(20) - 3.27 / 4.08) < 1e-9 and abs(models.mini_flask_share(1) - 0.8) < 1e-9
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert abs(models.mini_flask_share(20) - 1.45 / 1.85) < 1e-9

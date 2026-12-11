@@ -10422,7 +10422,10 @@ def conduit_bolts(read: float) -> float:
     read = number(read)
     if not rules10.on() or read <= CONDUIT_OWN_BOLTS_MAX:
         return read
-    return CONDUIT_OWN_BOLTS_MAX + (read - CONDUIT_OWN_BOLTS_MAX) * CONDUIT_ALT_AT_20_1_0 / CONDUIT_ALT_AT_20_IN_POB
+    # (GAP3) over the 1.0 PoB data overlay (pob_data_05() False) the read is 1.0's already: its act_int.lua carries 0.1
+    # a quality point (+2 at 20), as the 1.0 table does (GrantedEffectQualityStats LightningConduitPlayer, 100 permille)
+    in_pob = CONDUIT_ALT_AT_20_IN_POB if pob_data_05() else CONDUIT_ALT_AT_20_1_0
+    return CONDUIT_OWN_BOLTS_MAX + (read - CONDUIT_OWN_BOLTS_MAX) * CONDUIT_ALT_AT_20_1_0 / in_pob
 
 
 def lightning_conduit_model(main: Skill | None, share: float, how: str,
@@ -24131,13 +24134,16 @@ def herald_of_ash_model(kills: float, hit: float, life: float, attack: bool, per
     def held(duration: float) -> float:
         return 1 - math.exp(-kills * share * duration)
     gain = held(seconds) * beat
+    # (GAP3) the default-Ignite row at the rules in force: 5 s under 1.0 (boss_hits.ignite_seconds: KeywordPopups
+    # Ignite + GameConstants BaseIgniteDuration 5 in 27312575), 4 s under 0.5 (HOA_IGNITE_DEFAULT)
+    hoa_default = boss_hits.ignite_seconds()
     basis = (f"{kills:.3f} add kills a second ({life:,.0f} Life each); {how}; each explosion Ignites the boss for "
              f"{pct:.1f}% of the Overkill a second ({over * pct / 100:,.0f}) through its {fire_resist:g}% Fire resistance "
              f"= {ignite:,.0f} DPS (no Ignite Magnitude modifiers: UNVERIFIED, the lower reading), only the strongest "
              f"Ignite counting: +{beat:,.0f} over the build's own {own_ignite:,.0f}, held {held(seconds):.0%} of the fight "
              f"({seconds:g} s an Ignite). LOW: the add dies within the explosion's 1.2 m of the boss (no data on where adds "
-             f"die), the main skill's hit on the boss stands in for its hit on an add. Rows: a {HOA_IGNITE_DEFAULT:g} s "
-             f"Ignite +{held(HOA_IGNITE_DEFAULT) * beat:,.1f} DPS; adds dying away from the boss +0; if the explosion's "
+             f"die), the main skill's hit on the boss stands in for its hit on an add. Rows: a {hoa_default:g} s "
+             f"Ignite +{held(hoa_default) * beat:,.1f} DPS; adds dying away from the boss +0; if the explosion's "
              "Ignite needs 50% Flammability on the boss like Ignited Ground (UNVERIFIED) it is cut by the share the "
              "boss holds that")
     return gain, [{"label": label, "value": f"+{gain:,.1f} DPS", "confidence": "LOW", "entry": HOA_ENTRY,
@@ -31204,6 +31210,25 @@ QP_LEVEL_REQUIREMENT = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64,
 QP_TICK, QP_PER_STACK, QP_MAX_STACKS, QP_SELF_STUN_MORE, QP_CRIT = 0.5, 0.02, 50, 2.0, 0.06
 QP_PLAYER_PHYSICAL_STUN = 1.5  # (KeywordPopups Stun: Player Physical damage, 50% more Heavy Stun buildup)
 QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
+# (GAP3, GAP2 numbers.tsv rows QP_DAMAGE / QP_TICK / QP_CRIT: DIFFERS) The installed 1.0 (27312575) reworked the swarm with
+# no patch note (checked: 1.0.0.md has no "Queen's Procession" / "locust" line): QueensProcessionReservationPlayer lost
+# replace_main_hand_unarmed_attack_stats_with_nothing_type and its main_hand_weapon_minimum / maximum_physical_damage
+# (0.5: 171-256 at level 20), so the swarm now Hits with YOUR main-hand weapon's damage at BaseMultiplier -22% at level 20
+# (-75% at 1, +107% at 40; AttackCritChance 0: the weapon's own crit), every 0.3 s (base_cooldown_modifiable_repeat_
+# interval_ms 300; 0.5: 500), self damage 39-59 at level 20 (0.5: 34-51). Stacks (2% a stack, 50), the self-hit's 100%
+# more Stun buildup and the 4 s loss delay are unchanged. Under 1.0 the rows use these; the weapon's hit isn't read here
+# (PoB has no skill for it), so the swarm's DPS isn't priced: still 0 in the headline, as before (an UNDERCOUNT if it ever
+# beat the main skill, named in the row). The 0.5 tables above stay for POE2_RULES=0.5.
+QP_TICK_10 = 0.3
+QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
+    1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
+    7: (13, 20, -5900), 8: (15, 23, -5700), 9: (17, 25, -5400), 10: (18, 27, -5200), 11: (20, 30, -5000),
+    12: (22, 33, -4700), 13: (24, 36, -4500), 14: (26, 39, -4200), 15: (28, 42, -3900), 16: (30, 45, -3600),
+    17: (32, 48, -3300), 18: (34, 52, -2900), 19: (37, 55, -2600), 20: (39, 59, -2200), 21: (42, 63, -1800),
+    22: (44, 67, -1400), 23: (47, 71, -1000), 24: (50, 75, -500), 25: (53, 79, 0), 26: (56, 83, 400), 27: (59, 88, 1000),
+    28: (62, 92, 1500), 29: (65, 97, 2100), 30: (68, 102, 2700), 31: (71, 107, 3300), 32: (75, 112, 4000),
+    33: (78, 117, 4700), 34: (82, 122, 5400), 35: (85, 128, 6200), 36: (89, 133, 7000), 37: (93, 139, 7900),
+    38: (97, 145, 8800), 39: (100, 151, 9700), 40: (104, 157, 10700)}
 
 
 def queens_procession_level(character_level: int) -> int:
@@ -31234,8 +31259,15 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                             level_how: str) -> list[dict]:
     from builder.search import recovery  # (recovery imports nothing of models at load)
 
-    lo, hi, self_lo, self_hi = QP_DAMAGE[level]
-    hit = (lo + hi) / 2 * (1 + QP_CRIT)  # (base crit 6% at the base +100% bonus)
+    ten = rules10.on()
+    if ten:  # (GAP3: 1.0's weapon-based swarm, QP_10's note)
+        self_lo, self_hi, base_multiplier = QP_10[level]
+        lo = hi = hit = 0.0
+        tick = QP_TICK_10
+    else:
+        lo, hi, self_lo, self_hi = QP_DAMAGE[level]
+        hit = (lo + hi) / 2 * (1 + QP_CRIT)  # (base crit 6% at the base +100% bonus)
+        tick = QP_TICK
     self_hit = (self_lo + self_hi) / 2
     armour = max(number(stats.get("Armour")), 0.0)
     cap = (number(stats.get("PhysicalDamageReductionMax")) or 90.0) / 100
@@ -31258,11 +31290,11 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
     else:
         mult = sum(1 + QP_PER_STACK * min(k, QP_MAX_STACKS) for k in range(ticks)) / ticks
         stacks = min(QP_MAX_STACKS, ticks)
-    sprint_dps = hit * mult * speed / QP_TICK if ticks > 0 else 0.0
+    sprint_dps = hit * mult * speed / tick if ticks > 0 else 0.0
     need = main_dps / sprint_dps if sprint_dps > 0 else float("inf")
     used = sprint_dps > main_dps > 0
     rows = [{"label": f"{QUEENS_PROCESSION}: the locust swarm while sprinting*", "value": 0,
-             "basis": (f"{level_how}: {lo}-{hi} Physical a Hit every {QP_TICK / speed:.2f} s ({QP_TICK:g} s / (1 + "
+             "basis": (f"{level_how}: {lo}-{hi} Physical a Hit every {tick / speed:.2f} s ({tick:g} s / (1 + "
                        f"{speed - 1:.0%} Cooldown Recovery Rate)), "
                        f"+{QP_PER_STACK:.0%} more a Swarm's Advance; {how}: up to {stacks} stacks, x{mult:.2f} on average, "
                        f"{sprint_dps:,.0f} DPS while sprinting UNSCALED (PoB has no skill for it, so the build's Attack and "
@@ -31273,9 +31305,23 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                           "modelled: counted 0 (an UNDERCOUNT, named)")),
              "confidence": "MEDIUM (stacks, R31-9) / HIGH (the x1.5 and the hit rate, R32-4) / LOW (unscaled damage)",
              "play": (f"Without it: the main skill all fight. With it: sprint through the boss in bouts of {ticks} ticks "
-                      f"({ticks * QP_TICK / speed:.1f} s), stop before the stun, and wait {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks "
+                      f"({ticks * tick / speed:.1f} s), stop before the stun, and wait {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks "
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
+    if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
+        row = rows[0]
+        row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
+                        f"damage x{1 + base_multiplier / 10000:.2f} (BaseMultiplier {base_multiplier:+g} at this level; no "
+                        f"damage of its own, no base crit) every {tick / speed:.2f} s ({tick:g} s / (1 + {speed - 1:.0%} "
+                        f"Cooldown Recovery Rate)), +{QP_PER_STACK:.0%} more a Swarm's Advance; {how}: up to {stacks} "
+                        f"stacks, x{mult:.2f} on average. The weapon's hit isn't read for it (PoB has no skill for it), so "
+                        f"its DPS while sprinting isn't priced against the main skill's {main_dps:,.0f}: counted 0 (an "
+                        "UNDERCOUNT if sprinting ever beat the main skill, named; GAP3)")
+        row["confidence"] = "MEDIUM (stacks, R31-9) / HIGH (the x1.5 and the hit rate) / LOW (its damage not priced)"
+        if ticks > 0:
+            row["play"] = (f"Without it: the main skill all fight. With it: sprint through the boss in bouts of {ticks} "
+                           f"ticks ({ticks * tick / speed:.1f} s), stop before the stun, and wait "
+                           f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear")
     return rows
 
 
@@ -55459,12 +55505,25 @@ MINI_FLASK_MULTIPLIERS = {  # gem level: (main flask, Mini Flask) BaseMultiplier
     31: (2.64, 2.28), 32: (2.73, 2.38), 33: (2.82, 2.48), 34: (2.91, 2.58), 35: (3.01, 2.69), 36: (3.11, 2.80),
     37: (3.21, 2.92), 38: (3.32, 3.04), 39: (3.43, 3.17), 40: (3.55, 3.30)}
 MINI_FLASK_LEVEL = 20
+# (GAP3, GAP2 numbers.tsv rows MINI_FLASK_MULTIPLIERS: DIFFERS) the installed 1.0 (27312575) sets' BaseMultiplier
+# (ExplosiveConcoctionPlayer / ExplosiveConcoctionSecondPlayer, 1 + value / 10000): the main flask 1.00-4.08 at levels
+# 1-20, the Mini Flask 0.80-3.27 (1.0.0 lines 725 / 726: "100-408%" / "80-327% Added Attack Damage effectiveness": the
+# same numbers). The Mini Flask's share at level 20: 3.27 / 4.08 = 0.80 (0.5: 0.78). Under POE2_RULES=0.5 the table above.
+MINI_FLASK_MULTIPLIERS_10 = {  # gem level: (main flask, Mini Flask) BaseMultiplier, 1.0
+    1: (1.00, 0.80), 2: (1.10, 0.88), 3: (1.22, 0.97), 4: (1.33, 1.07), 5: (1.45, 1.16), 6: (1.57, 1.26),
+    7: (1.70, 1.36), 8: (1.82, 1.45), 9: (1.93, 1.54), 10: (2.05, 1.64), 11: (2.19, 1.75), 12: (2.33, 1.87),
+    13: (2.49, 1.99), 14: (2.66, 2.13), 15: (2.85, 2.28), 16: (3.05, 2.44), 17: (3.28, 2.62), 18: (3.52, 2.82),
+    19: (3.79, 3.03), 20: (4.08, 3.27), 21: (4.40, 3.52), 22: (4.74, 3.79), 23: (5.10, 4.08), 24: (5.50, 4.40),
+    25: (5.92, 4.74), 26: (6.38, 5.11), 27: (6.88, 5.50), 28: (7.41, 5.93), 29: (7.98, 6.38), 30: (8.60, 6.88),
+    31: (9.26, 7.41), 32: (9.98, 7.98), 33: (10.75, 8.60), 34: (11.58, 9.26), 35: (12.47, 9.98), 36: (13.44, 10.75),
+    37: (14.48, 11.58), 38: (15.59, 12.48), 39: (16.80, 13.44), 40: (18.10, 14.48)}
 
 
 def mini_flask_share(level: int | None = None) -> float:
     """(COV78) The Mini Flask's hit over the main flask's at gem `level` (MINI_FLASK_MULTIPLIERS; 20 when unread)."""
-    lvl = min(max(int(number(level) or MINI_FLASK_LEVEL), 1), max(MINI_FLASK_MULTIPLIERS))
-    whole, mini = MINI_FLASK_MULTIPLIERS[lvl]
+    table = MINI_FLASK_MULTIPLIERS_10 if rules10.on() else MINI_FLASK_MULTIPLIERS
+    lvl = min(max(int(number(level) or MINI_FLASK_LEVEL), 1), max(table))
+    whole, mini = table[lvl]
     return mini / whole
 
 

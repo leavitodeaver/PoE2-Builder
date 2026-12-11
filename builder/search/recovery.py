@@ -3709,6 +3709,9 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # the wording rule's "Base X": MEDIUM); the other reading (8% of maximum Divinity) is a row. A pool reduced to nothing
 # (50% reduced per Corrupted item in 1.0) stores no cost: nothing paid. The 1.0 KeywordPopups text replaces this at the
 # 11 Dec export (the 0.5 export says "inherently Regenerates at a rate of 25% per second").
+# (GAP3, GAP2 numbers.tsv row DIVINITY_REGEN: checked) the installed 1.0 (27312575) KeywordPopups Divinity: "Divinity
+# inherently Regenerates at a rate of 8% per second": the 8% confirmed; it names neither base nor maximum Divinity, so the
+# base headline (the note's "of Base Divinity") and the maximum row stay as they are.
 DIVINITY_REGEN_10 = 0.08
 # (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
 # no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item

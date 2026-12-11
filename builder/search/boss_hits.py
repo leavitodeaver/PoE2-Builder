@@ -914,7 +914,17 @@ CADENCE_NOTE = ("the boss's hits: for defences and recovery one every PoB's enem
 #   exceptions, RESEARCH26 R26-59, at GROUNDS_NOTE).
 # - Bleeding (Olroth) and Poison bypass ES: they don't delay its Recharge.
 # ---------------------------------------------------------------------------------------------------------------------
-IGNITE_SECONDS = 4.0  # KeywordPopups Ignite: Fire damage over time for 4 s by default (HIGH)
+IGNITE_SECONDS = 4.0  # KeywordPopups Ignite: Fire damage over time for 4 s by default (HIGH): the 0.5 rules
+# (GAP3, GAP2 numbers.tsv row boss_hits IGNITE_SECONDS) 1.0's base Ignite is 5 s: KeywordPopups Ignite "lasts for 5 seconds
+# by default" and GameConstants BaseIgniteDuration 5 (0.5: 4) in the installed build 27312575; 1.0.0 line 552 "The base
+# duration of Ignite is now 5 seconds (previously 4 seconds)". The popup and the constant name no player / monster split,
+# so the boss's Ignite on you lasts 5 s too (as RECHECK2's poison_seconds reads Poison).
+IGNITE_SECONDS_10 = 5.0
+
+
+def ignite_seconds() -> float:
+    """An Ignite's base length, s, under the rules in force: 5 under 1.0, 4 under 0.5 (POE2_RULES=0.5)."""
+    return IGNITE_SECONDS_10 if _rules10() else IGNITE_SECONDS
 FLAMMABILITY_PER_THRESHOLD = 0.2  # KeywordPopups Flammability: 1% Ignite chance per 5% of the Ailment Threshold (HIGH)
 # Flammability on the PLAYER lasts 4 s (MECH75, Q-C2 of PATCH_CHECK.md, an OVERCOUNT of the boss Igniting you before,
 # about 2x the stacked chance): patch 0.3.0 (2025-08-29, the body and the 28-08 update): "Flammability is a debuff that
@@ -1009,7 +1019,7 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
         chance = ignite_chance(stats, land)[0]
         scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
         if chance > 0:
-            out.append((fire * chance * (1 - avoid), IGNITE_SECONDS * scale, "Ignite"))
+            out.append((fire * chance * (1 - avoid), ignite_seconds() * scale, "Ignite"))
     if (blood := corrupted_blood(name)) and not _rules10():  # (MECHD34: under 1.0 it deals no damage over time)
         out.append((blood[0], blood[1] * debuff_scale(stats), "Corrupted Blood"))  # (POBAFIX2: debuff_scale's note)
     # (MECHC35) with Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (objective.DOT_HITS_ES) the
@@ -1573,7 +1583,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
     if (x := chances.get("Ignite", 0.0)) > 0:
         fire = shares.get("Fire", 0.0)
         own, own_how = ignite_chance(stats, land) if fire > 0 else (0.0, "")
-        length = seconds("Ignite", IGNITE_SECONDS)
+        length = seconds("Ignite", ignite_seconds())
         without = up(land * fire * own * avoid("Ignite"), length)
         with_line = up(land * fire * min(1.0, own + x) * avoid("Ignite"), length)
         hit = mean_hits(name).get("Fire", 0.0)
@@ -1751,7 +1761,7 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
     if fire > 0 and land > 0:
         chance, how = ignite_chance(stats, land)
         kept = _avoid_share(stats, "Ignite")
-        length = _self_seconds(stats, "Ignite", IGNITE_SECONDS)
+        length = _self_seconds(stats, "Ignite", ignite_seconds())
         rate = land * fire * chance * kept
         ignite_immune = immune_after(texts, "Ignited")
         removal, removal_how = (removals or {}).get("Ignite", (0.0, ""))
@@ -2963,7 +2973,7 @@ def _ailment_on_you(stats: dict, ailment: str, texts: list[str], cadence: str, d
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     taken = kind_hit(stats, kind, name)[1]
     immune = immune_after(texts, _AILMENT_VERB[ailment]) if ailment != "Bleed" else 0.0
-    base_seconds = {"Ignite": IGNITE_SECONDS, "Shock": SHOCK_ON_PLAYER_SECONDS, "Chill": CHILL_SECONDS_PLAYER,
+    base_seconds = {"Ignite": ignite_seconds(), "Shock": SHOCK_ON_PLAYER_SECONDS, "Chill": CHILL_SECONDS_PLAYER,
                     "Freeze": FREEZE_SECONDS_PLAYER, "Bleed": BLEED_SECONDS}[ailment]
     length = _self_seconds(stats, ailment, base_seconds)
     if ailment == "Ignite":

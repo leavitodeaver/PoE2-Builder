@@ -517,7 +517,7 @@ def boss_ignite_taken(stats: dict) -> float:
     if burn <= 0:
         return 0.0
     return (burn * (number(stats.get("FireTakenDotMult")) if "FireTakenDotMult" in stats else 1.0)
-            * _heart(stats, "Ignite", boss_hits.IGNITE_SECONDS))  # (MECHD22: Heartstopper; MECHD30: together)
+            * _heart(stats, "Ignite", boss_hits.ignite_seconds()))  # (MECHD22: Heartstopper; MECHD30: together)
 
 
 # (MECHC35; COV38's sweep, an UNDERCOUNT) Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (PoB
