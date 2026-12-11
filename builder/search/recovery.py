@@ -4050,10 +4050,10 @@ def black_doubt_cap(income: "Income", texts: list[str], stats: dict, full_life: 
     life = drain * (_num(stats.get("LifeRecoveryRateMod")) or 1.0)
     refill = refill_rate(stats, "Mana")[0] + drain  # (PoB's ManaRegenRecovery already nets the drain off)
     paid = _num(stats.get(objective.MAIN_COST_SHARE)) if objective.MAIN_COST_SHARE in stats else 1.0
-    taken = objective.boss_taken(stats)[0]
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    # (R10 MODEL14) the hits' Mana through Mind over Matter: only what passes Energy Shield (mom_mana_drain; before:
+    # MoM x all landed hits, an overcount of the spend where Energy Shield takes hits)
     spend = (max(_num(stats.get("ManaPerSecondCost")), 0.0) * paid + _num(stats.get(objective.TOTEM_PLACING_MANA))
-             + mom * sum(taken.values()))
+             + mom_mana_drain(stats)[0])
     free = max(refill - spend, 0.0)
     kept = min(drain, free)
     how = (f"The Black Doubt: {pct:g}% of {_num(stats.get('Mana')):,.0f} Mana = {drain:,.1f} Mana/s for {life:,.1f} "

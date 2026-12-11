@@ -23,6 +23,7 @@ import re
 
 from builder.request.schema import DefenceStyle, Objective as Goal
 from builder.search import boss_hits, flasks, recovery
+from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
 from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
@@ -663,11 +664,18 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     own = max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)  # (MECHC32: your own item's Bleed)
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
     parts = {}
+    # (R10 MODEL14, the manager's 11:12 ruling) Mana recovery counts only up to the damage Mind over Matter puts on Mana:
+    # the boss's hits PAST Energy Shield (recovery.mom_mana_drain, the same figure the Mana cost cap takes off; PoB's
+    # order, CalcDefence 588-620) + MoM x the non-hit loss (own degen, your items' Bleed, the boss's Ignites; PoB puts
+    # degens through Energy Shield first too, CalcDefence 3938-3950: not split here, a small overcount where ES is up).
+    # Before: MoM x ALL landed hits, also those Energy Shield took (an OVERCOUNT of the Mana drain, so of Mana's part).
+    mom = min(max(number(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    mom_drain = (recovery_module.mom_mana_drain(stats)[0] + mom * (incoming - sum(taken.values()))) if mom > 0 else 0.0
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
         net = max(sum(number(stats.get(f)) for f in fields) + back - (number(stats.get(cost)) if cost else 0.0), 0.0)
         if pool == "Mana":
-            net = min(net, incoming * min(number(stats.get("sharedMindOverMatter")), 100) / 100)
+            net = min(net, mom_drain)
         parts[pool] = net
     recharged, recharging = es_recharge(stats, hits)
     if recharged > 0:  # (it refills only what was lost: at most the incoming damage)
