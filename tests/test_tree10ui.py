@@ -85,19 +85,24 @@ def test_types_links_and_classes(tree):
 
 
 def test_placeholders(tree):
-    ranger = next(c for c in tree["classes"] if c["name"] == "Ranger")
-    assert ranger["ascendancies"][0]["name"] == "Ranger2 (unnamed placeholder)" and ranger["ascendancies"][0]["placeholder"]
-    # an ascendancy no class lists (Marauder1): its nodes are left out and counted
-    assert 50 not in {n["id"] for n in tree["nodes"]}
-    assert tree["notes"]["dropped_nodes_of_unlisted_ascendancies"] == {"Marauder1": 1}
+    # (UIBREAK2 T2) an ascendancy GGG hasn't named (Ranger2) isn't offered; one no class lists (Marauder1) neither; both
+    # lose their nodes, counted, and the page says so
+    assert next(c for c in tree["classes"] if c["name"] == "Ranger")["ascendancies"] == []
+    assert {50, 40}.isdisjoint({n["id"] for n in tree["nodes"]})
+    assert tree["notes"]["dropped_nodes_of_unlisted_ascendancies"] == {"Marauder1": 1, "Ranger2": 1}
+    assert "Ranger2" in tree["pageNotes"][0]
     assert next(c for c in tree["classes"] if c["name"] == "Marauder")["ascendancies"] == []
 
 
 def test_class_and_ascendancy_versions(tree):
-    assert by_name(tree, "Spell Damage")["variants"]["Witch"] == {"id": 900, "name": "Witch Damage", "stats": ["Minions hurt"],
+    assert by_name(tree, "Spell Damage")["variants"]["Witch"] == {"id": 900, "name": "Witch Damage", "stats": ["Minions hurt"], "statsMarkup": ["[Minion|Minions] hurt"],
                                                                    "icon": "w.png"}
     assert by_name(tree, "Rupture")["variants"]["Abyssal Lich"]["name"] == "Abyssal Rupture"
     assert by_name(tree, "Rupture")["stats"] == ["Grants Skill: Covenant of Beidat"]
+    # (THE USER 10 Dec: skill names didn't underline) the lines with GGG's markup kept beside the plain ones
+    assert by_name(tree, "Rupture")["statsMarkup"] == ["Grants Skill: <underline>{Covenant of Beidat}"]
+    assert by_name(tree, "Spell Damage")["variants"]["Witch"]["statsMarkup"] == ["[Minion|Minions] hurt"]
+    assert "statsMarkup" not in by_name(tree, "Big Key")  # no markup: no second copy
 
 
 def test_choice_options_become_pickable_nodes(tree):
@@ -106,6 +111,33 @@ def test_choice_options_become_pickable_nodes(tree):
         assert option["type"] == "Notable" and option["ascendancy"] == "Lich" and option["linked"] == [32]
         assert 300 < math.dist((option["x"], option["y"]), (5200, 5000)) < 360
     assert {801, 802} <= set(by_name(tree, "Implanted Gems")["linked"])
+
+
+def test_markup_lines_line_up_with_added_plain_lines():
+    ggg = json.loads(json.dumps(GGG))
+    ggg["nodes"]["21"]["isFree"] = True
+    ggg["nodes"]["21"]["grantedSkill"] = {"typeLine": "Hurt"}
+    ggg["nodes"]["21"]["stats"] = ["[Hit|Hits] hurt", "Grants Skill: <underline>{Hurt}"]
+    node = by_name(tree10.convert(ggg), "Arc One")
+    # the granted skill isn't listed twice; the plain lines this module adds stay plain in the markup copy
+    assert node["stats"] == ["Hits hurt", "Grants Skill: Hurt", "Free: allocating it costs no passive point"]
+    assert node["statsMarkup"] == ["[Hit|Hits] hurt", "Grants Skill: <underline>{Hurt}", "Free: allocating it costs no passive point"]
+
+
+def test_every_markup_form_in_the_real_export_is_handled():
+    """Every markup form GGG's 1.0 export uses ([Key|Shown], [Word], <tag>{X}) leaves nothing raw in the plain text."""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / "data" / f"tree-1_0-{tree10.SOURCE_COMMIT[:7]}" / "tree.json"
+    if not source.exists():
+        pytest.skip("the converted 1.0 tree isn't on this machine")
+    converted = json.loads(source.read_text(encoding="utf-8"))
+    import re
+
+    for node in converted["nodes"]:
+        for look in [node, *(node.get("variants") or {}).values()]:
+            for line in look["stats"] + [look["name"]]:
+                assert not re.search(r"<[A-Za-z]+>\{|\[[^\]]*\]", line), line
 
 
 def test_off_tree_and_arcs(tree):
@@ -119,7 +151,9 @@ def test_payload_carries_label_notes_offtree_and_arcs(tree):
     payload = tree_payload(tree)
     assert payload["label"] == tree10.LABEL and payload["notes"]
     rows = {row[4]: row for row in payload["nodes"]}
-    assert rows["Paragon"][12] == {"offTree": "anoint-only"} and len(rows["Arc One"]) == 12
+    assert rows["Paragon"][12] == {"offTree": "anoint-only"} and rows["Arc One"][12] == {"markup": ["[Hit|Hits] hurt"]}
+    assert len(rows["Big Key"]) == 12
+    assert rows["Spell Damage"][11][0] == ["Witch", "Witch Damage", ["Minions hurt"], rows["Spell Damage"][11][0][3], ["[Minion|Minions] hurt"]]
     assert [21, 22, 0, 0] in payload["edges"] and [10, 20] in payload["edges"]
 
 

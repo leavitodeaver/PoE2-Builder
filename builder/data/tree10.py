@@ -11,9 +11,9 @@ What maps to what (GGG field -> ours):
 - classStartIndex -> ClassStart (one node is the start of two classes, as in PoB); isAscendancyStart -> AscendClassStart;
   isJewelSocket -> Socket; isKeystone -> Keystone; isNotable -> Notable; isMastery -> OnlyImage (the page doesn't draw
   those); everything else -> Normal. isGenericAttribute -> isAttribute.
-- ascendancyId ("Warrior3") -> the ascendancy's name through classes[].ascendancies. GGG's placeholder ascendancies
-  (listed with no name: Ranger2, Duelist3, Shadow3, Druid3) keep their id as "<id> (unnamed placeholder)". Ascendancy
-  ids no class lists (Marauder1-3, Templar1-3: placeholder nodes, all nameless) are left out and counted in `dropped`.
+- ascendancyId ("Warrior3") -> the ascendancy's name through classes[].ascendancies. Ascendancies GGG hasn't named
+  (listed with no name: Ranger2, Duelist3, Shadow3, Druid3; UIBREAK2 T2: never offered or put in a request) and the ids
+  no class lists (Marauder1-3, Templar1-3) are left out with their nameless nodes, counted in `dropped`.
 - classes[].overridePairs {base id: override id} + skillOverrides -> node["variants"][class name] = {id, name, stats, icon}
   (the ⇄ class versions); an ascendancy's overridePairs (Abyssal Lich on Lich's nodes) -> variants[ascendancy name], as
   the PoB dump keys them. An ascendancy with no nodes of its own (Abyssal Lich) gets its twin's start node.
@@ -59,6 +59,24 @@ def _lines(stats) -> list[str]:
     for stat in stats or []:
         out += [plain(part) for part in str(stat).split("\n") if part.strip()]
     return out
+
+
+def _raw_lines(stats) -> list[str]:
+    """The same lines as _lines, with GGG's markup kept (the page renders it: underlined skill names, keyword keys)."""
+    out = []
+    for stat in stats or []:
+        out += [part for part in str(stat).split("\n") if part.strip()]
+    return out
+
+
+def with_markup(entry: dict, raw_stats, extra: int = 0) -> dict:
+    """Adds "statsMarkup" (one line per line of entry["stats"]: GGG's text with its markup; the `extra` lines this module
+    appended after them are plain) when any line carries markup."""
+    raw = _raw_lines(raw_stats)
+    lines = raw + entry["stats"][len(raw):]
+    if len(lines) == len(entry["stats"]) and lines != entry["stats"]:
+        entry["statsMarkup"] = lines
+    return entry
 
 
 def node_type(node: dict) -> str:
@@ -123,14 +141,14 @@ def add_choice_options(kept: dict[int, dict], nodes: dict[int, dict]) -> None:
                 oid = 1_000_000 + (oid or sid * 10 + index)
             angle = away + (index - (len(effects) + 1) / 2) * spread
             stats = _lines(effect.get("stats"))
-            nodes[oid] = {"id": oid, "name": names[index - 1], "type": "Notable",
+            nodes[oid] = with_markup({"id": oid, "name": names[index - 1], "type": "Notable",
                           "stats": stats + [f"One of {len(effects)} choices for {parent['name']}"],
                           "x": parent["x"] + 330 * math.cos(angle), "y": parent["y"] + 330 * math.sin(angle),
                           "icon": parent["icon"], "iconSize": 37, "frameSize": 80, "linked": [sid],
                           "frame": {"alloc": "AscendancyFrameNormalAllocated", "path": "AscendancyFrameNormalCanAllocate",
                                     "unalloc": "AscendancyFrameNormalUnallocated"},
                           "isMultipleChoiceOption": True, "choiceOf": sid,
-                          **({"ascendancy": parent["ascendancy"]} if parent.get("ascendancy") else {})}
+                          **({"ascendancy": parent["ascendancy"]} if parent.get("ascendancy") else {})}, effect.get("stats"))
             parent["linked"].append(oid)
 
 
@@ -161,7 +179,8 @@ def ascendancy_names(ggg: dict) -> dict[str, str]:
     names = {}
     for cls in ggg["classes"]:
         for asc in cls.get("ascendancies") or []:
-            names[asc["id"]] = asc.get("name") or f"{asc['id']} (unnamed placeholder)"
+            if asc.get("name"):  # (an unnamed placeholder isn't offered: UIBREAK2 T2)
+                names[asc["id"]] = asc["name"]
     return names
 
 
@@ -198,9 +217,12 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             stats.append("Free: allocating it costs no passive point")
         granted = n.get("grantedSkill")
         if isinstance(granted, dict) and (granted.get("typeLine") or granted.get("name")):
-            stats.append(f"Grants Skill: {plain(granted.get('typeLine') or granted.get('name'))}")
+            line = f"Grants Skill: {plain(granted.get('typeLine') or granted.get('name'))}"
+            if line not in stats:  # (its stats usually say it already: no second copy)
+                stats.append(line)
         out = {"id": sid, "name": name, "type": kind, "stats": stats, "x": n["x"], "y": n["y"],
                "icon": n.get("icon") or "", "iconSize": icon_size, "linked": []}
+        with_markup(out, n.get("stats"))
         if kind != "OnlyImage":
             out["frameSize"] = frame_size
         if kind in _FRAMES:
@@ -254,8 +276,8 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
         o = overrides.get(str(oid))
         if not o:
             return None
-        return {"id": int(o.get("skill") or oid), "name": plain(o.get("name") or ""), "stats": _lines(o.get("stats")),
-                "icon": o.get("icon") or ""}
+        return with_markup({"id": int(o.get("skill") or oid), "name": plain(o.get("name") or ""),
+                            "stats": _lines(o.get("stats")), "icon": o.get("icon") or ""}, o.get("stats"))
 
     classes = []
     starts: dict[int, int] = {}
@@ -266,13 +288,14 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
     for index, cls in enumerate(ggg["classes"]):
         ascs = []
         for a_index, asc in enumerate(cls.get("ascendancies") or [], start=1):
+            if asc["id"] not in asc_names:
+                continue
             name = asc_names[asc["id"]]
             start = next((sid for sid, n in kept.items() if n.get("isAscendancyStart") and n.get("ascendancyId") == asc["id"]), None)
             if start is None:  # no nodes of its own (Abyssal Lich): the twin whose id it extends ("Witch3b" -> "Witch3")
                 twin = asc["id"].rstrip("abcdefghijklmnopqrstuvwxyz")
                 start = next((sid for sid, n in kept.items() if n.get("isAscendancyStart") and n.get("ascendancyId") == twin), None)
-            ascs.append({"id": a_index, "name": name, "startNode": start, "gggId": asc["id"],
-                         **({"placeholder": True} if not asc.get("name") else {})})
+            ascs.append({"id": a_index, "name": name, "startNode": start, "gggId": asc["id"]})
             for base, oid in (asc.get("overridePairs") or {}).items():
                 v = variant(oid)
                 if v and int(base) in nodes:
@@ -290,8 +313,9 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             "treeVersion": "1_0", "label": LABEL, "source": source,
             "arcs": [[a, b, round(cx, 2), round(cy, 2)] for (a, b), (cx, cy) in sorted(arcs.items())
                      if a in nodes and b in nodes],
-            "pageNotes": ["Marauder and Templar: GGG's 1.0 export lists no ascendancies for them; its "
-                          f"{sum(dropped.values())} unnamed placeholder nodes for them are hidden.",
+            "pageNotes": ["Ascendancies GGG hasn't named are hidden: Marauder and Templar have none in the 1.0 export, and "
+                          f"{', '.join(sorted(k for k in dropped if not k.startswith(('Marauder', 'Templar'))))} are unnamed "
+                          f"placeholders ({sum(dropped.values())} nameless nodes in all).",
                           "Delirium anoints and jewel-granted sockets aren't drawn (they aren't on the tree); "
                           "the search above still finds them."],
             "notes": {"dropped_nodes_of_unlisted_ascendancies": dropped, "missing_variants": missing_variants}}

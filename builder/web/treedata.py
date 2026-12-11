@@ -63,12 +63,15 @@ def tree_payload(tree: dict, rules: dict | None = None) -> dict:
     rows = []
     for n in nodes:
         # The version of a node near a class start that a class gets in its place: [class, name, stats, icon]
-        variants = [[cls, v["name"], v.get("stats") or [], icon_id(v.get("icon"))] for cls, v in (n.get("variants") or {}).items()]
+        # (TREE10UI, additive 5th field) a version's lines with GGG's markup, when it has any
+        variants = [[cls, v["name"], v.get("stats") or [], icon_id(v.get("icon")), *([v["statsMarkup"]] if v.get("statsMarkup") else [])]
+                    for cls, v in (n.get("variants") or {}).items()]
+        flags = {key: value for key, value in (("offTree", n.get("offTree")), ("markup", n.get("statsMarkup"))) if value}
         rows.append([n["id"], round(n["x"]), round(n["y"]), NODE_TYPES[n["type"]], n["name"], n["stats"], n.get("ascendancy") or "",
                      icon_id(n.get("icon")), frame_id(n), n.get("iconSize") or 0, n.get("frameSize") or 0, variants or None]
-                    # (TREE10UI, additive 13th field) a node not on the tree (1.0's Delirium anoints, jewel-granted sockets):
-                    # the page doesn't draw it, its search finds it
-                    + ([{"offTree": n["offTree"]}] if n.get("offTree") else []))
+                    # (TREE10UI, additive 13th field) {offTree: a node not on the tree (1.0's Delirium anoints, jewel-granted
+                    # sockets): the page doesn't draw it, its search finds it; markup: its lines with GGG's markup}
+                    + ([flags] if flags else []))
     return {
         "version": tree.get("treeVersion"),
         # (TREE10UI, additive) which tree this is, for the page to say (GGG's 1.0 preview tree carries one; PoB's none)

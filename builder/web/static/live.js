@@ -29,7 +29,8 @@ loadTreeData().then((data) => { treeInfo = data; showVariantExample(data); }).ca
 
 /** (TREE10UI) The ⇄ help's example, from the tree the server shows (0.5's Vile Wounds / Eagle Eye isn't on 1.0's tree). */
 function showVariantExample(data) {
-  for (const node of data.switchable) {
+  // (UIBREAK2 T4) a notable or keystone: what a click can pick
+  for (const node of data.switchable.filter((n) => n.type === 1 || n.type === 2)) {
     for (const [cls, view] of node.views) {
       if (cls && view.name !== node.base.name && data.allClasses.includes(cls)) {
         for (const span of document.querySelectorAll(".variant-example")) span.textContent = `${node.base.name} is ${view.name} for a ${cls}`;
@@ -274,6 +275,25 @@ function ensureClass(classes, name) {
   return notes;
 }
 
+/** (TREE10UI; UIBREAK2 T1) Requiring a version only an ASCENDANCY gets (Abyssal Lich's Steward of Kulemak): its class,
+ * and its pill ticked unless a ticked one already covers it (Lich and Abyssal Lich share a start: selection()). Banning
+ * one changes nothing: the other ascendancies never had it. */
+function ensureAscendancy(ascendancy, name, mode) {
+  const cls = classOf(ascendancy);
+  if (!cls || mode !== "require") return [];
+  const notes = [];
+  if ($("class_name").value !== cls) {
+    $("class_name").value = cls;
+    notes.push(`Class set to ${cls}.`);
+  }
+  const ticked = tickedAscendancies().filter((a) => classOf(a) === cls);
+  if (!ticked.includes(ascendancy)) {
+    setTicks([...ticked, ascendancy]);
+    notes.push(`Ticked ${ascendancy}: ${name} is the version of that node only ${ascendancy} gets.`);
+  }
+  return notes;
+}
+
 /** A click on the tree: toggle the passive in the Require or Ban list (the chips), never in both. */
 function markPassive(name, mode, info = {}) {
   const same = (n) => n.toLowerCase() === name.toLowerCase();
@@ -285,7 +305,8 @@ function markPassive(name, mode, info = {}) {
   } else {
     choices[mode].passives = [...choices[mode].passives, name];
     choices[other].passives = choices[other].passives.filter((n) => !same(n));
-    if (info.classes) notes.push(...ensureClass(info.classes, name));
+    if (info.ascendancy) notes.push(...ensureAscendancy(info.ascendancy, name, mode));
+    else if (info.classes) notes.push(...ensureClass(info.classes, name));
   }
   renderChoices();
   const done = present ? `Cleared ${name}.` : mode === "require" ? `Required: ${name}.` : `Banned: ${name}.`;

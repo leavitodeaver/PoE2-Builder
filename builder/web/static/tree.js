@@ -50,7 +50,9 @@ function loadTreeArt() {
 
 function prepareTree(raw) {
   const allClasses = raw.classes.map((c) => c.name);
-  const look = (name, stats, icon, classes) => ({ name, stats, icon, classes, key: name.toLowerCase(), text: `${name} ${stats.join(" ")}`.toLowerCase() });
+  const isClass = new Set(allClasses);
+  const ascClass = new Map(raw.ascendancies.map((a) => [a.name, a.class]));
+  const look = (name, stats, icon, classes, markup = null) => ({ name, stats, icon, classes, markup, key: name.toLowerCase(), text: `${name} ${stats.join(" ")}`.toLowerCase() });
   const switchable = [];
   const nodes = raw.nodes.map(([id, x, y, type, name, stats, asc, icon, frame, iconW, frameW, variants, flags]) => {
     const node = { id, x, y, type, asc, links: [], iconW, frameW, frame, views: null };
@@ -61,11 +63,15 @@ function prepareTree(raw) {
     // each such class to the look it has for that class
     if (variants) {
       const own = variants.map((v) => v[0]);
-      node.base = look(name, stats, icon, allClasses.filter((c) => !own.includes(c)));
-      node.views = new Map([["", node.base], ...variants.map(([cls, vname, vstats, vicon]) => [cls, look(vname, vstats, vicon, [cls])])]);
+      node.base = look(name, stats, icon, allClasses.filter((c) => !own.includes(c)), flags?.markup);
+      // (TREE10UI; UIBREAK2 T1) a version keyed by an ASCENDANCY (Abyssal Lich's on Lich's nodes) isn't a class's: it
+      // belongs to that ascendancy's class and carries `ascendancy` (shown while that ascendancy is; requiring it ticks it)
+      node.views = new Map([["", node.base], ...variants.map(([cls, vname, vstats, vicon, vmarkup]) => [cls, isClass.has(cls)
+        ? look(vname, vstats, vicon, [cls], vmarkup)
+        : { ...look(vname, vstats, vicon, [ascClass.get(cls)].filter(Boolean), vmarkup), ascendancy: cls }])]);
       switchable.push(node);
     } else {
-      node.base = look(name, stats, icon, null);
+      node.base = look(name, stats, icon, null, flags?.markup);
     }
     return node;
   });
@@ -103,7 +109,7 @@ function prepareTree(raw) {
     layerNames.set(a.name, layers.has(a.name) ? a.name : twin ? twin.name : "");
   }
   const rules = new Map(Object.entries(raw.rules || {}).map(([name, rule]) => [name.toLowerCase(), rule]));
-  const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter(Boolean)))].sort();
+  const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter((k) => isClass.has(k))))].sort();
   return {
     nodes, byId, layers, nameCount, classes, allClasses, ascendancies: raw.ascendancies, layerNames, rules, switchable,
     variantNodes, variantClasses, icons: raw.icons, frames: raw.frames, label: raw.label || null, notes: raw.notes || [],
@@ -122,6 +128,36 @@ function boundsOf(nodes) {
 }
 
 const targetable = (node) => node.type === NODE.NOTABLE || node.type === NODE.KEYSTONE;
+
+/** (TREE10UI; THE USER 10 Dec: skill names "don't underline properly") GGG's 1.0 text markup as page text:
+ * <underline>{X} underlined, <bold>{X} / <b>{X} bold, <italic>{X} / <i>{X} italic, any other <tag>{X} plain X (never the raw
+ * tag); [Key|Shown] -> Shown and [Word] -> Word, each a span keeping its key in data-key (for a later keyword feature).
+ * Returns a list of nodes and strings for h(). */
+const MARKUP = /<([A-Za-z]+)>\{([^{}]*)\}|\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]/g;
+const MARKUP_TAGS = { underline: "u", u: "u", bold: "b", b: "b", italic: "i", i: "i" };
+function renderMarkup(text) {
+  const out = [];
+  let at = 0;
+  for (const m of String(text).matchAll(MARKUP)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m[1] !== undefined) {
+      const tag = MARKUP_TAGS[m[1].toLowerCase()];
+      out.push(tag ? h(tag, { "data-markup": m[1] }, renderMarkup(m[2])) : h("span", { "data-markup": m[1] }, renderMarkup(m[2])));
+    } else {
+      const key = m[3] !== undefined ? m[3] : m[5];
+      const shown = m[3] !== undefined ? m[4] : m[5];
+      out.push(h("span", { class: "kw", "data-key": key }, renderMarkup(shown)));
+    }
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+/** A look's stat lines for display: rendered markup where the data has it, else the plain lines. */
+function statLines(look) {
+  return look.markup && look.markup.length === look.stats.length ? look.markup.map(renderMarkup) : look.stats;
+}
 
 function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -789,7 +825,9 @@ class PassiveTree {
 
   /** What a node looks like and is called for the class being shown (a node near a class start can differ by class). */
   shown(node) {
-    return node.views ? node.views.get(this.variantClass) || node.base : node.base;
+    if (!node.views) return node.base;
+    // (TREE10UI; UIBREAK2 T1) an ascendancy's version while that ascendancy is the one shown (Abyssal Lich on Lich's layer)
+    return (this.asc && node.views.get(this.asc)?.ascendancy && node.views.get(this.asc)) || node.views.get(this.variantClass) || node.base;
   }
 
   // State the page sets ---------------------------------------------------------------------------
@@ -804,6 +842,10 @@ class PassiveTree {
   applyAscendancy() {
     if (!this.data) return;
     this.ascLayerName = this.asc ? this.data.layerNames.get(this.asc) || "" : "";
+    if (this.data.switchable.some((n) => n.views.get(this.asc)?.ascendancy || n.views.get(this.shownAscVersions || "")?.ascendancy)) {
+      this.shownAscVersions = this.asc;
+      this.applyVariants(); // (TREE10UI) the names an ascendancy's versions show follow the ascendancy shown
+    }
     const layer = this.ascLayerName ? this.data.layers.get(this.ascLayerName) : null;
     this.ascTitle.textContent = this.asc ? `Ascendancy: ${this.asc}` : "Ascendancy";
     this.ascStage.classList.toggle("idle", !layer);
@@ -976,8 +1018,22 @@ class PassiveTree {
     // the query, in any order, as the start of a word in the name or the stats; abbreviations ("res", "es", "ms"...)
     // too. Every match is ringed; notables and keystones first, then the best matches.
     const compiled = q.length >= 2 ? Match.compile(q) : null;
-    const scored = compiled ? this.data.nodes.map((n) => { const look = this.shown(n); return [Match.score(compiled, look.name, look.stats), n]; })
-      .filter(([score]) => score > 0) : [];
+    // (TREE10UI; UIBREAK2 T3) a ⇄ node also matches by a version not shown now ("Natural Essence", Druid's version of
+    // Deadly Swarm, while Witch is shown): it counts, and Enter says whose version it is
+    this.otherVersion = new Map();
+    const scored = compiled ? this.data.nodes.map((n) => {
+      const look = this.shown(n);
+      const score = Match.score(compiled, look.name, look.stats);
+      if (score > 0 || !n.views) return [score, n];
+      let best = [0, null, null];
+      for (const [key, view] of n.views) {
+        if (view === look) continue;
+        const s = Match.score(compiled, view.name, view.stats);
+        if (s > best[0]) best = [s, key, view];
+      }
+      if (best[0] > 0) this.otherVersion.set(n, { key: best[1], view: best[2] });
+      return [best[0], n];
+    }).filter(([score]) => score > 0) : [];
     scored.sort((a, b) => (targetable(b[1]) - targetable(a[1])) || (b[0] - a[0]));
     this.matches = scored.map(([, n]) => n);
     if (!q) this.count.textContent = "";
@@ -986,9 +1042,11 @@ class PassiveTree {
     else {
       const elsewhere = new Set(this.matches.filter((n) => n.asc && n.asc !== this.ascLayerName && !n.offTree).map((n) => n.asc));
       const off = this.matches.filter((n) => n.offTree);
+      const versions = this.matches.filter((n) => this.otherVersion.has(n));
       this.count.textContent = `${this.matches.length} match${this.matches.length === 1 ? "" : "es"}`
         + (elsewhere.size ? `, some in ${[...elsewhere].slice(0, 3).join(", ")}${elsewhere.size > 3 ? "…" : ""}` : "")
         + (off.length ? `, ${off.length} not on the tree (${[...new Set(off.map((n) => n.offTree))].join(", ")}: ${off.slice(0, 3).map((n) => this.shown(n).name).join(", ")}${off.length > 3 ? "…" : ""})` : "")
+        + (versions.length ? `, ${versions.length} by a version not shown (⇄: ${[...new Set(versions.map((n) => this.otherVersion.get(n).view.name))].slice(0, 3).join(", ")}${versions.length > 3 ? "…" : ""})` : "")
         + " · Enter: next";
     }
     this.redraw();
@@ -1008,6 +1066,11 @@ class PassiveTree {
       else return;
     }
     (node.asc === MAIN_LAYER ? this.main : this.ascView).centreOn(node, node.asc === MAIN_LAYER ? 0.12 : 0);
+    const other = this.otherVersion?.get(node);
+    if (other) {
+      const whose = other.key ? `${other.key}'s version` : "the other classes' version";
+      this.flash(`${other.view.name}: ${whose} of ${this.shown(node).name} (⇄ above shows it)`, node.asc === MAIN_LAYER ? this.main : this.ascView);
+    }
   }
 
   // Clicks and tooltips ----------------------------------------------------------------------------
@@ -1031,7 +1094,7 @@ class PassiveTree {
     }
     // A mouse's left click requires; a tap does what the Tap switch says (a touch screen has no right click)
     const mode = button === "secondary" ? "forbid" : touch ? this.tapMode : "require";
-    this.options.onMark(look.name, mode, { classes: look.classes, node });
+    this.options.onMark(look.name, mode, { classes: look.classes, ascendancy: look.ascendancy || null, node });
   }
 
   /** A note that stays until replaced (flash fades by itself). */
@@ -1054,12 +1117,12 @@ class PassiveTree {
     const state = marks.require.has(look.key) && targetable(node) ? "Required" : marks.forbid.has(look.key) && targetable(node) ? "Banned"
       : this.allocated?.has(node.id) ? "Allocated" : this.allocated ? "Not allocated" : "";
     const lines = [h("strong", {}, look.name || NODE_KIND[node.type]), h("div", { class: "tip-kind" }, NODE_KIND[node.type] + (node.asc ? ` · ${node.asc}` : "") + (state ? ` · ${state}` : ""))];
-    if (look.stats.length) lines.push(h("ul", {}, look.stats.map((s) => h("li", {}, s))));
+    if (look.stats.length) lines.push(h("ul", {}, statLines(look).map((s) => h("li", {}, s))));
     for (const text of this.radiusNotes.get(node.id) || []) lines.push(h("div", { class: "tip-sub" }, text));
     if (node.views) {
       // The same spot is another passive for some classes
       const versions = [...node.views].map(([cls, v]) => h("li", { class: v === look ? "on" : "" },
-        h("strong", {}, cls ? `${cls}: ` : "Every other class: "), v.name, v.stats.length ? h("span", { class: "tip-stats" }, ` · ${v.stats.join("; ")}`) : null));
+        h("strong", {}, cls ? `${cls}: ` : "Every other class: "), v.name, v.stats.length ? h("span", { class: "tip-stats" }, " · ", statLines(v).map((s, i) => [i ? "; " : null, s])) : null));
       lines.push(h("div", { class: "tip-sub" }, "Differs by class"), h("ul", { class: "tip-versions" }, versions));
     }
     if (this.options.interactive) {
