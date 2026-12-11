@@ -19,9 +19,10 @@ The choice points (pick one each; the search scores each option on the build, ch
   nodes.
 - Manifold Master, then 1 free Weapon Mastery for each Weapon Set: one applies to the main skill's set (LOW: which
   weapon each mastery needs isn't legible on the screenshot, so any mastery is allowed).
-Point costs (LOW: the travel nodes' text and the links aren't shown; R102-52's layout): Formative Years 1 (next to the
-start), Traditions of Combat 2, Defensive Styles 2, Lessons in War 2 + 1 for each of its 4 nodes, Manifold Master 2,
-the masteries free; 8 points in all (tree.ASCENDANCY_POINTS).
+Point costs (R10 NEWD4: from the links in GGG's 1.0.0 preview tree export 73854d1, COST below; was R102-52's layout
+guess): Formative Years 2, Traditions of Combat 2, Defensive Styles 2, Lessons in War 2 + 1 for each of its 4 nodes,
+Manifold Master 2 (its travel small grants 1 Passive Skill Point), the masteries free; 8 points in all
+(tree.ASCENDANCY_POINTS). Each travel small's line is applied with the choice behind it (TRAVEL_LINES).
 """
 
 from __future__ import annotations
@@ -47,7 +48,21 @@ LESSONS = {
     "Conduit of the Stormy Seas": ("Deadly Current", "Lightning Strikes", "The Storm Lord", "Tsoatha's Blessing"),
 }
 MASTERIES = ("Pinpoint", "Ruin", "Conviction", "Malice", "Consideration", "Bombardment", "Determination")
-COST = {"formative": 1, "tradition": 2, "defence": 2, "lessons": 2, "fan": 1, "manifold": 2}
+# (R10 NEWD4) the point costs from the links in GGG's 1.0.0 preview tree export (73854d1; scratch/ggg1/asc/
+# Duelist1.cards.txt; 1.0 PREVIEW: subject to change). The start 62386 links to three travel smalls: 45394 Armour and
+# Evasion -> Formative Years 30726 (2 points; was 1, R102-52's layout guess); 42459 Attack Speed -> Lessons in War 635
+# (2), its 4 nodes 1 each; 34463 Passive Points -> Manifold Master 50042 (2). From Formative Years: 27144 Attack Damage
+# -> Traditions of Combat 34566 (2), 1276 Armour and Evasion -> Defensive Styles 57008 (2). The masteries are free.
+COST = {"formative": 2, "tradition": 2, "defence": 2, "lessons": 2, "fan": 1, "manifold": 2}
+# Each travel small's line (text, parsed by PoB), taken with the choice it leads to
+TRAVEL_LINES = {
+    "formative": [("Armour and Evasion", "15% increased Armour and Evasion Rating", True)],  # 45394
+    "tradition": [("Attack Damage", "15% increased Attack Damage", True)],  # 27144
+    "defence": [("Armour and Evasion", "15% increased Armour and Evasion Rating", True)],  # 1276
+    "lessons": [("Attack Speed", "4% increased Attack Speed", True)],  # 42459
+    # 34463 {'grantedPassivePoints': 1}: PoB parses it to ExtraPoints, which bridge.pointBudget credits
+    "manifold": [("Passive Points", "Grants 1 Passive Skill Point", True)],
+}
 
 # Each line: (text, parsed by PoB). Parsed: POE2T15027's parseLines (OK); the rest are modelled here or read as text.
 TRADITION_LINES = {
@@ -164,7 +179,8 @@ def points(alloc: dict) -> int:
 def lines_of(alloc: dict, held: list[str] | None = None) -> list[tuple[str, str, bool]]:
     """(node, line, parsed by PoB) for every allocated line. `held` (the main skill's weapon types, A67-58): the Weapon
     Mastery's lines only when it matches them (mastery_applies); None lists them all (no gate: a listing)."""
-    out = [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
+    out = [(node, t, p) for key, lines in TRAVEL_LINES.items() if alloc.get(key) for node, t, p in lines]
+    out += [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
     if alloc.get("tradition"):
         out += [(f"{alloc['tradition']} Artefacts", t, p) for t, p in TRADITION_LINES[alloc["tradition"]]]
     if alloc.get("defence"):

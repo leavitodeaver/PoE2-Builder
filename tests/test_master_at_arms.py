@@ -44,9 +44,23 @@ def test_every_choice_stays_within_the_eight_points():
         assert maa.points(option) <= maa.POINTS
     full = {"formative": "Sand of the Dunes", "tradition": "Vaal", "defence": "Deflect", "lessons": None, "fan": [],
             "manifold": True, "mastery": "Malice"}
-    assert maa.points(full) == 7 and not any(o.get("lessons") and o["fan"] for o in maa.options(full))
-    lessons = {**full, "defence": None, "lessons": "Forge of the Molten One", "fan": ["Heat Mirage"]}
-    assert maa.points(lessons) == 8
+    # (R10 NEWD4, GGG tree 73854d1's links: Formative Years 2 behind its travel small, the rest 2 each)
+    assert maa.points(full) == 8 and not any(o.get("lessons") for o in maa.options(full))
+    lessons = {**full, "defence": None, "tradition": None, "lessons": "Forge of the Molten One", "fan": ["Heat Mirage"]}
+    assert maa.points(lessons) == 7
+    assert maa.points({**lessons, "fan": ["Heat Mirage", "Molten Offering"]}) == 8
+
+
+def test_the_travel_smalls_from_ggg_s_tree():
+    """R10 NEWD4: each travel small's line with the choice behind it (GGG tree 73854d1: 45394, 27144, 1276, 42459,
+    34463); Manifold Master's small grants 1 Passive Skill Point (PoB's ExtraPoints)."""
+    lines = {(n, t) for n, t, _ in maa.lines_of({**maa.default_allocation(), "lessons": "Forge of the Molten One"})}
+    assert ("Armour and Evasion", "15% increased Armour and Evasion Rating") in lines
+    assert ("Attack Damage", "15% increased Attack Damage") in lines  # (Karui: a Tradition)
+    assert ("Attack Speed", "4% increased Attack Speed") in lines
+    assert ("Passive Points", "Grants 1 Passive Skill Point") in lines
+    bare = {(n, t) for n, t, _ in maa.lines_of({**maa.default_allocation(), "tradition": None, "manifold": False})}
+    assert not any(n in ("Attack Damage", "Passive Points", "Attack Speed") for n, _ in bare)
 
 
 def test_the_granted_skills_from_the_builds_own_rates():
