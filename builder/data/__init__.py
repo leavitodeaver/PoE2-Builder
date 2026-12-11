@@ -163,6 +163,38 @@ def _dump_parts(target: Path, pool) -> dict:
 TREE10_GAPS = "passiveGaps"  # (GGG1 3c) the 1_0 dump's key for its unread passive lines (dump_tree10)
 
 
+GRANTS_SKILL_LINE = re.compile(r"^Grants Skill: (.+)$")
+
+
+def name_same_named_options(tree: dict) -> dict:
+    """(GGG3, BUILDTEST7 F1) Give each option of a choose-one node a name of its own where GGG's data names two or more
+    options of ONE parent the same. On the 1.0.0 preview that's Infiltrator's 'Target: Cadigan's Forge' (15622): its four
+    options are all named "Target: Cadigan's Forge" and differ only in their "Grants Skill:" line, so a request naming
+    one required / banned all four. Each such option becomes "<name> (<granted skill>)" (else "(<first line>)", else
+    "(node <id>)"), e.g. "Target: Cadigan's Forge (Leylines)", with PoB's own name kept as `pobName`. The tree is read
+    by the request check (passive_names), the search (node names) and the page (page_tree takes the search's names), so
+    all three know the same names. Other trees pass through unchanged (0.5 has no such set; checked: every
+    isMultipleChoice parent of the 0_5 and 1_0 dumps, scratch/ggg1/scripts/ggg3_choice.py). Changes `tree` in place."""
+    nodes = {n["id"]: n for n in tree.get("nodes") or []}
+    for parent in nodes.values():
+        if not parent.get("isMultipleChoice"):
+            continue
+        options = [nodes[j] for j in parent.get("linked") or [] if nodes.get(j, {}).get("isMultipleChoiceOption")]
+        by_name: dict[str, list[dict]] = {}
+        for option in options:
+            by_name.setdefault(option.get("name") or "", []).append(option)
+        for name, same in by_name.items():
+            if len(same) < 2 or not name:
+                continue
+            for option in same:
+                lines = option.get("stats") or []
+                skill = next((m.group(1).strip() for line in lines if (m := GRANTS_SKILL_LINE.match(line))), None)
+                label = skill or (lines[0] if lines else "node " + str(option["id"]))
+                option["pobName"] = name
+                option["name"] = f"{name} ({label})"
+    return tree
+
+
 def tree10_file(stamp: str) -> str:
     """(GGG1) PoB's tree 1_0 dumped beside the 0_5 dump's tree.json (data/pob-<commit>/), one file per 1_0 tree (its
     stamp: data/ is shared by every worktree, each may hold another converter's tree)"""
@@ -312,11 +344,11 @@ class GameData:
             if tree is None or tree.get("tree10Stamp") != tree10.stamp() or TREE10_GAPS not in tree:
                 dump_tree10(self.dir)
                 tree = json.loads(path.read_text(encoding="utf-8"))
-            return tree
+            return name_same_named_options(tree)
         alt = tree_file_override()
         if alt is not None:
             return json.loads(alt.read_text(encoding="utf-8"))
-        return self._part("tree")
+        return name_same_named_options(self._part("tree"))
 
     @cached_property
     def page_tree(self) -> dict:

@@ -532,6 +532,7 @@ def glory_consumed(build: Any, main_name: str | None = None, stats: dict | None 
 
 def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's Knight allocation (none for any other build)."""
+    from builder.preview.master_at_arms import points_text
     from builder.search import conditions, models, valour
 
     if main is None or not is_knight(build):
@@ -562,7 +563,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                   "basis": (f"{ASCENDANCY} (1.0 preview, GGG's screenshots): {', '.join(n for n in NODES if n in have)}"
                             + (f"; Bannerlord: {alloc.get('standard')}" if "Bannerlord" in have else "")
                             + (f"; Lead the Crusade: option {alloc.get('crusade') or 1}" if "Lead the Crusade" in have else "")
-                            + f"; {points(alloc)} of {POINTS} points. "
+                            + f"; {points_text(build, alloc, points(alloc), POINTS)}. "
                             + ("On PoB's 1.0 tree (GGG's 1.0.0 preview export 73854d1): the nodes are PoB's own, read "
                                "from the build's allocation; PoB applies the lines it parses"
                                + ("; Bannerlord taken with no Standard picked: none" if "Bannerlord" in have and

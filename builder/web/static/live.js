@@ -167,7 +167,8 @@ function whyInvalid(name, choice) {
   const rule = treeInfo.rules.get(name.toLowerCase());
   if (!rule) return null;
   if (rule.ascendancies && !rule.ascendancies.some((a) => choice.ascendancies.has(a))) {
-    return `a ${[...new Set(rule.ascendancies)].join(" or ")} passive, and that ascendancy isn't allowed now`;
+    const where = [...new Set(rule.ascendancies)].join(" or ");  // (GGG3, UIBREAK3 nit: "an Assassin passive")
+    return `${/^[aeiou]/i.test(where) ? "an" : "a"} ${where} passive, and that ascendancy isn't allowed now`;
   }
   if (rule.classes && !rule.classes.some((c) => choice.classes.has(c))) {
     return `only ${listOf(rule.classes)} has it, and the class is ${listOf([...choice.classes])} now`;

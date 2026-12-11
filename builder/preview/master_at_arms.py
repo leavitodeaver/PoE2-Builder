@@ -206,6 +206,21 @@ def points(alloc: dict) -> int:
     return used
 
 
+def points_text(build: Any, alloc: dict, own: int, budget: int) -> str:
+    """(GGG3, BUILDTEST7 F4b) "<spent> of <available> points" for an ascendancy's note. On PoB's tree 1_0 (a real
+    allocation) PoB's own count (bridge.pointBudget's ascendancyUsed / ascendancy: every allocated ascendancy node but
+    the start, a choose-one OPTION costing nothing, as PoB's PassiveSpec counts), not the preview's cost table (`own`),
+    which knew neither the small travel nodes nor the Warband nodes: bt5 noted "6 of 8" while PoB counted 7. Else
+    `own` of `budget`."""
+    if alloc.get("real"):
+        try:
+            got = build.call("pointBudget")
+            return f"{int(got['ascendancyUsed'])} of {int(got['ascendancy'])} points (PoB's count; an option costs none)"
+        except Exception:
+            pass
+    return f"{own} of {budget} points"
+
+
 def lines_of(alloc: dict, held: list[str] | None = None) -> list[tuple[str, str, bool]]:
     """(node, line, parsed by PoB) for every allocated line. `held` (the main skill's weapon types, A67-58): the Weapon
     Mastery's lines only when it matches them (mastery_applies); None lists them all (no gate: a listing)."""
@@ -739,7 +754,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
              + (f", Defensive Styles: {alloc['defence']}" if alloc.get("defence") else "")
              + (f", {alloc['lessons']} + {', '.join(alloc['fan']) or 'no node'}" if alloc.get("lessons") else "")
              + (f", Manifold Master + Weapon Mastery: {alloc['mastery']}" if alloc.get("manifold") else "")
-             + f"; {points(alloc)} of {POINTS} points)")
+             + f"; {points_text(build, alloc, points(alloc), POINTS)})")
     notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
                   "basis": ((f"{taken}. On PoB's 1.0 tree (GGG's 1.0.0 preview export 73854d1): the nodes are PoB's own, "
                              f"read from the build's allocation; PoB applies the lines it parses, the rest are read by "
