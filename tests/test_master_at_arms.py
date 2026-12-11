@@ -172,7 +172,20 @@ def test_the_weapon_mastery_applies_only_with_its_weapon():
     assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, ["One Hand Sword"])]
     assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, [])]
     assert not maa.mastery_applies("Bombardment", ["Crossbow"]) and maa.mastery_applies("Pinpoint", ["Crossbow"])
-    assert not maa.mastery_applies("Consideration", ["Quarterstaff"]) and maa.mastery_applies("Ruin", ["Two Hand Mace"])
+    assert maa.mastery_applies("Ruin", ["Two Hand Mace"])
+    # (R10 NEWD4, the icons in GGG's tree 73854d1) Consideration = Quarterstaff, Malice = Dagger (not Claw / Staff)
+    assert maa.mastery_applies("Consideration", ["Quarterstaff"]) and not maa.mastery_applies("Consideration", ["Staff"])
+    assert maa.mastery_applies("Malice", ["Dagger"]) and not maa.mastery_applies("Malice", ["Claw"])
+    # the Lessons' "Any non-Talisman Melee Martial Weapon"
+    assert maa.lessons_usable(["Two Hand Sword"]) and maa.lessons_usable(["Quarterstaff"])
+    assert not maa.lessons_usable(["Bow"]) and not maa.lessons_usable(["Crossbow"]) and not maa.lessons_usable([])
+    assert not maa.lessons_usable(["Staff"]) and not maa.lessons_usable(["Wand"])
+    # PoB's Quarterstaff is a Staff with subType Warstaff: named Quarterstaff; a caster Staff stays a Staff
+    staves = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="Staff", sub_type="Warstaff")})
+    assert maa.held_weapons(staves) == ["Quarterstaff"]
+    assert maa.held_weapons(SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="Staff", sub_type="")})) == ["Staff"]
+    assert ("Manifold Master", "Martial Weapons have 20% reduced Attribute Requirements", False) in maa.lines_of(
+        maa.default_allocation())
     build = SimpleNamespace(ctx=SimpleNamespace(gems={"Boneshatter": {"tags": ["attack", "slam"]}}),
                             equipped={"Weapon 1": SimpleNamespace(raw="", type="Two Hand Sword")})
     maa.before_call(build, "setClass", {"className": "Duelist"})

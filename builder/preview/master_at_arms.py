@@ -67,7 +67,7 @@ TRAVEL_LINES = {
 # Each line: (text, parsed by PoB). Parsed: POE2T15027's parseLines (OK); the rest are modelled here or read as text.
 TRADITION_LINES = {
     "Vaal": [("10% chance to Aggravate Bleeding on targets you Hit with Attacks", False),
-             ("Weapons have 30% reduced Attribute Requirements", False),
+             ("Martial Weapons have 30% reduced Attribute Requirements", False),
              ("Life Leech recovers based on your Fire damage as well as Physical damage", True)],
     "Maraketh": [("Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes", False),
                  ("Hits from your Sand Disks inflict 1 Wind Blade", False),
@@ -102,7 +102,7 @@ FAN_LINES = {
     "Tsoatha's Blessing": [("Gain added Lightning Attack damage equal to 30% of thrown weapon's Lightning damage", False)],
 }
 MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weapon Mastery for each Weapon Set", False),
-                  ("Weapons have 20% reduced Attribute Requirements", False),
+                  ("Martial Weapons have 20% reduced Attribute Requirements", False),
                   ("6 Passive Skill Points become Weapon Set Skill Points", False)]
 MASTERY_LINES = {
     "Pinpoint": [("20% more Ignite duration", True), ("20% increased Cooldown Recovery Rate", True),
@@ -124,19 +124,37 @@ MASTERY_LINES = {
                       ("Parried Debuff lasts for an additional +1 second", False),
                       ("Your Strikes are Vampirically Boosted once every 6 seconds", False)],
 }
-# (AUDIT68 A67-58, an OVERCOUNT before: the mastery applied whatever the weapon) each mastery's weapon, R102-52's best
-# reading from the themes and flavour (research/master-at-arms-nodes-1-0.md 'Which weapon each mastery belongs to': the
-# icons aren't legible; LOW, RE-CHECK at 1.0): a mastery applies only when the main skill's set holds one of these
-# (matched on the item type's words, so a Crossbow isn't a Bow and a Quarterstaff isn't a Staff)
-MASTERY_WEAPONS = {"Pinpoint": ("crossbow",), "Ruin": ("mace",), "Conviction": ("spear",), "Malice": ("dagger", "claw"),
-                   "Consideration": ("staff", "sceptre"), "Bombardment": ("bow",), "Determination": ("sword",)}
+# (AUDIT68 A67-58, an OVERCOUNT before: the mastery applied whatever the weapon) each mastery's weapon (matched on the
+# item type's words, so a Crossbow isn't a Bow and a Quarterstaff isn't a Staff). R10 NEWD4: settled by each mastery's
+# icon in GGG's 1.0.0 preview tree export (73854d1, GGG1's ASSUMPTIONS_CHECK A; 1.0 PREVIEW: subject to change): the five
+# guesses CONFIRMED, Malice = Dagger (was "dagger or claw") and Consideration = Quarterstaff (was "staff or sceptre").
+# Whether a mastery applies ONLY with its weapon stays UNVERIFIED (the text says "Select 1 free Weapon Mastery for each
+# Weapon Set"; the icon gives the theme): kept (A67-58's reading), RE-CHECK at 1.0.
+MASTERY_WEAPONS = {"Pinpoint": ("crossbow",), "Ruin": ("mace",), "Conviction": ("spear",), "Malice": ("dagger",),
+                   "Consideration": ("quarterstaff",), "Bombardment": ("bow",), "Determination": ("sword",)}
+# (R10 NEWD4) every Lessons in War skill's card: "requires: Any non-Talisman Melee Martial Weapon" (GGG tree 73854d1,
+# node 635's three variants): no throw with a Bow, Crossbow, Talisman or a caster weapon in Weapon 1 (an OVERCOUNT
+# before; Weapon 1 read, the thrown weapon being the main hand's, LOW)
+MELEE_MARTIAL = ("sword", "axe", "mace", "dagger", "claw", "spear", "quarterstaff", "flail")
+
+
+def lessons_usable(held: list[str]) -> bool:
+    words = set(held[0].lower().split()) if held else set()
+    return "talisman" not in words and any(w in words for w in MELEE_MARTIAL)
 
 
 def held_weapons(build: Any) -> list[str]:
     """The main skill's set's weapon types (Weapon 1 / Weapon 2; the tool's builds use one set)."""
-    from builder.preview.weapon_rule import held_types
-
-    return held_types(build)
+    # (R10 NEWD4) PoB's Quarterstaff is type "Staff", subType "Warstaff" (Data/Bases/staff.lua; builder/search/alloys.py):
+    # named "Quarterstaff" here, so Consideration (a Quarterstaff, by its icon) and the Lessons' melee requirement read it
+    equipped = getattr(build, "equipped", None) or {}
+    out = []
+    for slot in ("Weapon 1", "Weapon 2"):
+        o = equipped.get(slot)
+        kind = getattr(o, "type", "") if o is not None else ""
+        if kind:
+            out.append("Quarterstaff" if kind == "Staff" and getattr(o, "sub_type", None) == "Warstaff" else kind)
+    return out
 
 
 def mastery_applies(mastery: str | None, held: list[str]) -> bool:
@@ -618,6 +636,11 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0){ASTERISK}"})
     # Lessons in War
     lesson = alloc.get("lessons")
+    if lesson and not lessons_usable(held):
+        notes.append({"label": f"{lesson}{ASTERISK}", "value": 0, "confidence": "MEDIUM-HIGH",
+                      "basis": (f"its card requires 'Any non-Talisman Melee Martial Weapon' (GGG's 1.0.0 preview tree "
+                                f"73854d1, node 635); Weapon 1 is {held[0] if held else 'empty'}: no throw, 0{ASTERISK}")})
+        lesson = None
     if lesson:
         share = (1 / uses) / SPHERE_SECONDS if uses > 0 else 0.0  # (a throw a 10 s sphere, at the main's attack time)
         if share > 0:
