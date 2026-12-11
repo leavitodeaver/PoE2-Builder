@@ -85,3 +85,12 @@ def test_pustule_growth_model_uses_1_0_units(monkeypatch):
     t = models.pustule_fuse_with_store(2000.0, 15.0, row["pustuleExpirePer"])
     assert t == pytest.approx(4.333, abs=0.01)  # (t + 2000 t^2 / (200 x 17.605) = 15)
     assert f"bursts at ~{t:.1f} s" in notes[0]["basis"]
+
+
+def test_poison_spores_pustule_takes_the_supported_skills_level(monkeypatch):
+    """PoB gives the Spores support one level (1): the supported skill's gem level is read (UNVERIFIED, the cautious one)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    groups = {2: {"gems": [{"name": "Lightning Arrow", "level": 18},
+                           {"name": "Poison Spores", "support": True, "level": 1}]}}
+    row = models.pustule_rates_1_0([{"index": 2}], "Poison Spores", [2], groups)[0]
+    assert row["storedPoisonPerPercent"] == pytest.approx(11070 / 300) and "gem level 18" in row["_level10"]
