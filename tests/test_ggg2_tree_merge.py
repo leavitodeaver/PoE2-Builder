@@ -203,3 +203,18 @@ def test_banned_passives_leave_the_ascendancy_round():
     assert all(6 not in a for a in _allocations(set(), {6})) and any(5 in a for a in _allocations(set(), {6}))
     assert all(not {3, 4, 5, 6} & a for a in _allocations(set(), {3}))  # (3 is the only way to the parent)
     assert all(7 not in a for a in _allocations(set(), {7}))
+
+
+def test_a_choose_one_parent_is_never_allocated_bare():
+    """(GGG5; THE USER, 11 Dec 2026, from play: "No, must pick one"; the manager 11:06) with every option of the parent
+    (4) banned, no allocation holds it, so nothing behind it either; the rest of the graph is still allocated. The round
+    and finalize's leftover spend (inner.spend_ascendancy -> Tree.ascendancy_round) both build their allocations here."""
+    found = _allocations(set(), {5, 6})
+    assert found and all(4 not in a and not {5, 6} & a for a in found)
+    assert any(7 in a for a in found)
+    from builder.search.tree import ascendancy_choices
+
+    core, options, required = ascendancy_choices({1: [4, 7], 4: [1], 7: [1]}, {4: []}, set(), set())
+    assert 4 not in core and core[1] == [7] and options == {}  # (a parent with no option in the data: out too)
+    # (with an option left, the parent is allocated only with it, as before)
+    assert all(5 in a for a in _allocations(set(), {6}) if 4 in a)

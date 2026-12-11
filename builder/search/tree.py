@@ -126,9 +126,18 @@ def ascendancy_choices(core: dict[int, list[int]], options: dict[int, list[int]]
       their parent's `options` (A67-135: the round never read the bans; only the final check caught them);
     - a required choose-one OPTION (isMultipleChoiceOption: never in `core`, so allocations() could hold no subset with
       it and the round allocated NOTHING, A67-134) becomes its parent required, with the parent's options narrowed to
-      the required ones. Returns new (core, options, required); the arguments are left as they were."""
-    core = {i: [j for j in links if j not in banned] for i, links in core.items() if i not in banned}
+      the required ones;
+    - (GGG5; THE USER, 11 Dec 2026, from play: a choose-one passive "must pick one" of its options; the manager 11:06) a
+      choose-one parent (a key of `options`) left with NO option (all banned, or none in the data) leaves `core` as a
+      banned node does, so no allocation holds it bare: allocations() would otherwise take it as a plain node (its
+      empty option list is falsy) and PoB charges it a point with no option. A request requiring such a parent is
+      refused before the search (constraints.choice_issues G3), so `required` never holds one here.
+    Returns new (core, options, required); the arguments are left as they were."""
     options = {p: [o for o in opts if o not in banned] for p, opts in options.items() if p not in banned}
+    bare = {p for p, opts in options.items() if not opts}
+    gone = set(banned) | bare
+    options = {p: opts for p, opts in options.items() if p not in bare}
+    core = {i: [j for j in links if j not in gone] for i, links in core.items() if i not in gone}
     parent_of = {o: p for p, opts in options.items() for o in opts}
     picked = {i for i in required if i in parent_of}
     for option in picked:
