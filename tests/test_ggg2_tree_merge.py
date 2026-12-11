@@ -148,3 +148,19 @@ def test_preview_note_only_on_1_0(clean):
     assert "PREVIEW" in tree10.preview_note()
     clean.setattr(tree10, "SOURCE_10", "1.0.0-abcdef0")  # (GGG's launch export: no "preview" in its label)
     assert "PREVIEW" not in tree10.preview_note() and "1.0.0-abcdef0" in tree10.preview_note()
+
+
+def test_choice_options_are_requirable():
+    """(GGG2) PoB types a choose-one option Normal (isMultipleChoiceOption); a request may require or ban it by name, as the
+    page offers it (the search's ascendancy round keeps a required option)."""
+    from types import SimpleNamespace
+
+    from builder.request import constraints
+
+    tree = {"classes": [{"name": "Duelist", "ascendancies": [{"name": "Knight", "startNode": 1}]}], "nodes": [
+        {"id": 2, "type": "Normal", "name": "Bannerlord of the Karui", "ascendancy": "Knight", "isMultipleChoiceOption": True},
+        {"id": 3, "type": "Normal", "name": "Attack Damage", "ascendancy": "Knight"},
+        {"id": 4, "type": "Notable", "name": "Bannerlord", "ascendancy": "Knight", "isMultipleChoice": True}]}
+    data = SimpleNamespace(tree=tree)
+    names = constraints.passive_names(data)
+    assert "Bannerlord of the Karui" in names and "Bannerlord" in names and "Attack Damage" not in names
