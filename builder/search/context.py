@@ -146,7 +146,8 @@ GONE_GEMS_10: dict[str, str] = {
         # Posture / Break Endurance / Shroud gain one, as the notes return them) Alignment I and II keep their crafting
         # type in 1.0 (SupportGemAlignment / AlignmentTwo: [2], levels 3 / 4) where line 1169 says "Alignment I, II, and
         # III: Can no longer be obtained": the two sources disagree; the files' reading is used (never excluded on a
-        # disputed claim), Alignment III (no crafting type in 1.0) stays gone. Branching Fissures II loses its crafting
+        # disputed claim; the manager's 10:24 ruling: ON OFFER, labelled UNVERIFIED, a re-check line kept in
+        # r10/recheck/GEM77.md), Alignment III (no crafting type in 1.0) stays gone. Branching Fissures II loses its crafting
         # type (line 1194's unsuffixed name covers both tiers): gone.
         ("Admixture", 1165), ("Alignment III", 1169), ("Branching Fissures II", 1194),
         ("Armour Break I", 1174), ("Armour Break II", 1174), ("Armour Break III", 1174), ("Barbs III", 1181),

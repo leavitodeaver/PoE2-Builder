@@ -2023,7 +2023,10 @@ DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?
 
 # (RECHECK1, 11 Dec: the 1.0 export) the bridge now gates each Nearby aura by its own radius from the game's
 # BuffTemplates.AuraRadius (bridge.lua's parseMod wrapper), not by your Presence: a build with one tries close range
-# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge.
+# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge. The radii are FIXED: not grown
+# by Presence Area modifiers (the manager's 10:24 ruling; UNVERIFIED. Checked: the 1.0 KeywordPopups Id / Term /
+# Definition for "presence" / "nearby": no "Nearby" entry; Presence: "a 4 metre radius ... modified by Presence Area
+# modifiers, but not by Skill Area modifiers", which names your Presence only, not an item aura's own radius.)
 PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
 NEARBY_AURA_RADIUS = ((re.compile(r"^\s*nearby enemies are blinded\s*$", re.I), 2.5),
                       (re.compile(r"^\s*nearby enemies are hindered, with \d+% \w+ movement speed\s*$", re.I), 3.5),
