@@ -235,7 +235,10 @@ def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_ow
 
     assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 7) == pytest.approx(2.73)
     assert mecha2.gas_arrow_10_multiplier("Explosion", 20) == pytest.approx(8.76)
-    assert 3.07 < mecha2.gas_arrow_10_multiplier("Explosion", 13) < 8.76
+    assert mecha2.gas_arrow_10_multiplier("Explosion", 13) == pytest.approx(4.74)  # (RECHECK3B: the export, not a curve)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 13) == pytest.approx(4.22)  # (the geometric curve read 4.43)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 1) == pytest.approx(1.60)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 45) == pytest.approx(52.41)
     assert mecha2.gas_arrow_10_multiplier("Arrow", 20) == 0.0
     sets = [{"label": "Arrow", "TotalDPS": 100.0, "BaseMultiplier": 0.94, "GemLevel": 20},
             {"label": "Poison Cloud", "TotalDPS": 218.0, "PoisonDPS": 50.0, "BaseMultiplier": 2.18, "GemLevel": 20},

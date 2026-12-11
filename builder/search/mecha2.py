@@ -429,13 +429,31 @@ GAS_ARROW_10_LEVELS = (7, 20)
 GAS_ARROW_10_FIELDS = ("TotalDPS", "AverageDamage", "PoisonDPS", "IgniteDPS", "BleedDPS")
 
 
+# (RECHECK3B, 11 Dec; RECHECK3's MECHBB3 890 verdict: the geometric curve read ~5% over at 13, 4.43 vs 4.22) THE 1.0
+# EXPORT (data/snapshot-27312575, GrantedEffectStatSetsPerLevel BaseMultiplier) at every gem level 1-40:
+# GasArrowGasDegenPlayer (the Cloud) and GasArrowGasExplosionPlayer (the Explosion); the notes' 7 / 20 ends to the %.
+GAS_ARROW_10_BY_LEVEL = {
+    "Poison Cloud": (
+    1.60, 1.76, 1.94, 2.13, 2.32, 2.52, 2.73, 2.94, 3.14, 3.37, 3.62, 3.90, 4.22, 4.57, 4.96, 5.40, 5.90, 6.45,
+    7.08, 7.79, 8.57, 9.42, 10.37, 11.40, 12.54, 13.80, 15.18, 16.70, 18.37, 20.20, 22.22, 24.45, 26.89, 29.58,
+    32.54, 35.79, 39.37, 43.31, 47.64, 52.41),
+    "Explosion": (
+    1.80, 1.98, 2.18, 2.39, 2.60, 2.83, 3.07, 3.30, 3.53, 3.79, 4.07, 4.39, 4.74, 5.14, 5.58, 6.08, 6.63, 7.26,
+    7.97, 8.76, 9.64, 10.60, 11.66, 12.83, 14.11, 15.52, 17.08, 18.78, 20.66, 22.73, 25.00, 27.50, 30.25, 33.28,
+    36.61, 40.27, 44.30, 48.73, 53.60, 58.96)}
+
+
 def gas_arrow_10_multiplier(label: str, level: float) -> float:
-    """Gas Arrow's 1.0 Attack Damage multiplier for set `label` at gem `level` (0.0 for a set the line doesn't name)."""
-    ends = GAS_ARROW_10.get(label)
-    if not ends or level <= 0:
+    """Gas Arrow's 1.0 Attack Damage multiplier for set `label` at gem `level` (0.0 for a set the line doesn't name):
+    the export's (GAS_ARROW_10_BY_LEVEL), linear between whole levels, clamped to 1-40."""
+    table = GAS_ARROW_10_BY_LEVEL.get(label)
+    if not table or level <= 0:
         return 0.0
-    low, high = GAS_ARROW_10_LEVELS
-    return ends[0] * (ends[1] / ends[0]) ** ((level - low) / (high - low))
+    at = min(max(float(level), 1.0), float(len(table)))
+    low = int(at)
+    if low >= len(table):
+        return table[-1]
+    return table[low - 1] + (table[low] - table[low - 1]) * (at - low)
 
 
 def gas_arrow_10_sets(sets: list[dict], scored: str | None) -> tuple[list[dict], float, list[dict]]:

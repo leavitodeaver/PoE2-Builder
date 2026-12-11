@@ -397,10 +397,12 @@ def test_toxic_domain_1_0_bloom_regeneration_on_the_1_0_range(monkeypatch):
     from builder.search import assumptions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert assumptions.toxic_heal_10(41.67) == pytest.approx(81.67)
-    assert assumptions.toxic_heal_10(27.27) == pytest.approx(52.87)
-    assert assumptions.toxic_heal_10(34.47) == pytest.approx(67.27)
-    assert assumptions.toxic_heal_10(10.0) == pytest.approx(10.0 * 52.87 / 27.27)
+    assert assumptions.toxic_heal_10(41.67) == pytest.approx(81.67, abs=0.01)
+    assert assumptions.toxic_heal_10(27.27) == pytest.approx(52.87, abs=0.01)
+    # (RECHECK3B: the 1.0 export doubles the per-level part, the 100 a minute unchanged) level 1: (100 + 240) / 60 in 0.5,
+    # (100 + 480) / 60 in 1.0 (the old range mapping read 340 / 60 x 52.87 / 27.27 = 10.99, ~14% over)
+    assert assumptions.toxic_heal_10(340 / 60) == pytest.approx(580 / 60)
+    assert assumptions.toxic_heal_10((100 + 1752) / 60) == pytest.approx((100 + 3504) / 60)  # (level 15)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.toxic_heal_10(41.67) == pytest.approx(41.67)
 

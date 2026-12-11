@@ -719,6 +719,12 @@ OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in y
 # notes, LOW, until the 11 Dec export's PerLevel). Its Pustule damage (89-138%) isn't in this lane (named in the report).
 TOXIC_HEAL_05 = (27.27, 41.67)  # (1.0.0 line 902: "previously", Life a second at levels 13 / 20)
 TOXIC_HEAL_10 = (52.87, 81.67)  # (1.0.0 line 902)
+# (RECHECK3B, 11 Dec; RECHECK3's MECHC103 902 verdict: the range mapping read ~14% over at level 1) THE 1.0 EXPORT
+# (data/snapshot-27312575 vs data/game-26650308, ToxicDomainPlayer): the constant toxic_domain_healing_per_minute_+ 100
+# unchanged; the per-level part exactly doubled at all 40 levels (240 -> 480 at 1, 1536 -> 3072 at 13, 2400 -> 4800 at
+# 20). So 1.0's Life a second = (100 + 2 x (0.5's per second x 60 - 100)) / 60 = 2 x 0.5's - 100 / 60 (the notes' 52.87 /
+# 81.67 at 13 / 20 to the digit).
+TOXIC_HEAL_BASE_PER_MINUTE = 100.0
 
 
 def toxic_heal_10(per_second: float) -> float:
@@ -727,12 +733,7 @@ def toxic_heal_10(per_second: float) -> float:
 
     if not rules10.on() or per_second <= 0:
         return per_second
-    (lo5, hi5), (lo10, hi10) = TOXIC_HEAL_05, TOXIC_HEAL_10
-    if per_second <= lo5:
-        return per_second * lo10 / lo5
-    if per_second >= hi5:
-        return per_second * hi10 / hi5
-    return lo10 + (per_second - lo5) * (hi10 - lo10) / (hi5 - lo5)
+    return max(2 * per_second - TOXIC_HEAL_BASE_PER_MINUTE / 60, 0.0)
 
 
 TOXIC_DOMAIN = "Toxic Domain"
