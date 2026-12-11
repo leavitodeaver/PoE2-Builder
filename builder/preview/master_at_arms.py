@@ -735,7 +735,7 @@ _THROWN_USED = {
 
 def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
     """(added DPS, how, the row with an Impale per Empowered HIT) of Malice's "Hits with Empowered Attacks Impale" (R104-5,
-    HIGH rules / MEDIUM 30%): each Empowered use of the main skill Impales (30% of its Physical hit stored, x the build's
+    HIGH rules / MEDIUM 30%): each hit of an Empowered use of the main skill Impales (1.0: per hit; 30% of its Physical hit stored, x the build's
     Impale effect); 1.0.0 line 565: a hit that can Impale can't Extract, so the main skill's NEXT non-Empowered hit
     Extracts it; x2 on a Poisoned boss (line 564, at its Poisoned share). The Empowered rate is the build's own
     (Assumptions.empowered_uses with no support filter: every other group's Warcry / Empowering skill at its own use rate,
@@ -773,12 +773,19 @@ def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, fl
     hits = models.number(row.get("TotalDPS")) / models._impale_field(row, "AverageHit") if models._impale_field(
         row, "AverageHit") > 0 else 0.0
     per_hit = hits / models.number(row.get("Speed")) if models.number(row.get("Speed")) > 0 else 1.0
-    per_hit_row = min(emp * max(per_hit, 1.0), max(0.0, uses - emp) * max(per_hit, 1.0)) * stored * blast
-    return dps, (f"{emp_how}; {extracted:.3f} Impales Extracted a second (each Empowered use Impales once; the next "
-                 f"non-Empowered use Extracts it), each {stored:,.0f} Physical (30% x{effect:.2f} effect of the hit's "
+    # (RECHECK2, 11 Dec: the installed 1.0) Malice 8478's stat is empowered_attacks_inflict_impale_X_times_on_hit = 1
+    # ("Hits with Empowered Attacks Impale"): ONE Impale per HIT of an Empowered attack, so a multi-hit use Impales once
+    # a hit (the headline now); each Extracted by a following non-Empowered hit. Was one per use (now the row).
+    per_use_dps = dps
+    hits_each = max(per_hit, 1.0)
+    extracted = min(emp * hits_each, max(0.0, uses - emp) * hits_each)
+    dps = extracted * stored * blast
+    return dps, (f"{emp_how}; {extracted:.3f} Impales Extracted a second (each hit of an Empowered use Impales once, "
+                 f"{hits_each:.2f} hits a use; the next non-Empowered hits Extract them), each {stored:,.0f} Physical "
+                 f"(30% x{effect:.2f} effect of the hit's "
                  f"{phys:,.0f} Physical, the boss's mitigation in, as impale_model)"
                  + (f"; x{blast:.2f}: the Extraction explodes on the Poisoned boss ({poisoned_how})" if blast > 1 else "")
-                 ), per_hit_row
+                 ), per_use_dps
 
 
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float,
@@ -979,8 +986,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         added += dps
         notes.append({"label": f"Malice: Empowered Attacks Impale{ASTERISK}", "value": f"{dps:,.0f} DPS",
                       "confidence": "LOW",
-                      "basis": (f"{how}. Rows: without an Empowering skill 0; an Impale on every hit of an Empowered "
-                                f"use {per_hit:,.0f} DPS (R104-5's rules HIGH, the 30% MEDIUM; RE-CHECK at 1.0)"
+                      "basis": (f"{how}. Rows: without an Empowering skill 0; one Impale per Empowered use (the old "
+                                f"reading) {per_hit:,.0f} DPS (per hit: the 1.0 stat, RECHECK2; the 30% MEDIUM)"
                                 f"{ASTERISK}"),
                       "play": (f"Feed Malice: use a Warcry (or another Empowering skill) before your attacks; each "
                                f"Empowered hit Impales and your next hit Extracts it. Without it 0; with it "

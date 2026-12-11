@@ -317,7 +317,7 @@ def _standard(monkeypatch, standard):
 def test_maraketh_whirlwinds_collapse_on_the_boss_from_the_chariots_banners(monkeypatch):
     row, _, uses, stands, charge = _standard(monkeypatch, "Maraketh Standard")
     made = uses * (3 + stands / 2.2 + charge * 2 / 2.2)
-    hit = 3000 * (knight.L15_PCT['Maraketh Standard'] * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
+    hit = 3000 * (knight.knight_pct('Maraketh Standard', 15) * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
     # (AUDIT77 A67-123) ONE stage a second shared: at most stands / 2 of a placement's Whirlwinds reach 3 stages, the
     # rest collapse at stage 1 (x1 of x4); the old every-Whirlwind reading stays a row
     full = uses * min(3 + stands / 2.2 + charge * 2 / 2.2, stands / 2)
@@ -342,7 +342,7 @@ def test_maraketh_stages_are_shared_by_the_banners_whirlwinds():
 def test_kalguuran_runemarks_hit_on_their_own_base(monkeypatch):
     row, _, uses, stands, charge = _standard(monkeypatch, "Kalguuran Standard")
     made = uses * (6 + stands / 0.75 + charge * 2 / 0.75)
-    hit = 3000 * (knight.L15_PCT['Kalguuran Standard'] / 100) / 5.58
+    hit = 3000 * (knight.knight_pct('Kalguuran Standard', 15) / 100) / 5.58
     assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(made * hit, abs=1)
     assert "7.8-148.4 Lightning" in row["basis"]
 
@@ -355,7 +355,7 @@ def test_karui_needs_the_builds_warcries(monkeypatch):
     monkeypatch.setattr(assumptions, "warcries_used_recently", lambda build: (4.0, "test: one a second", 4.0))
     row, _, uses, stands, charge = _standard(monkeypatch, "Karui Standard")
     made = uses * (3 + stands / 1.4 + charge * 2 / 1.4)
-    hit = 3000 * (knight.L15_PCT['Karui Standard'] / 100) / 5.58
+    hit = 3000 * (knight.knight_pct('Karui Standard', 15) / 100) / 5.58
     assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(min(made, 10.0) * hit, abs=1)
 
 
@@ -414,3 +414,15 @@ def test_the_knights_skills_read_the_granted_level():
     assert sorted(knight.KNIGHT_PCT) == list(range(1, 21))
     assert "level 15 " in knight.growth_rows(100.0, "Explosion", 20) and "level 20" not in knight.growth_rows(
         100.0, "Explosion", 20)
+
+
+def test_the_standards_own_growth_by_granted_level():
+    """(RECHECK2, the installed 1.0 27312575, at RECHECK5B's granted level) the Vaal Blood Field's own row (36.33 a minute
+    at 1, 940.64 at 15, 2126.15 at 20), the Kalguuran Runemark's own Lightning base (0.4-8.1 at 1, 7.8-148.4 at 15,
+    11.7-222.9 at 20), the Ezomyte less (55% at 1, 41% at 15, 36% at 20), the Chariot's fixed 0.5 s."""
+    assert knight.vaal_growth(1) == 1.0 and knight.vaal_growth(15) == pytest.approx(25.89, abs=0.01)
+    assert knight.vaal_growth(20) == pytest.approx(58.52, abs=0.01) and knight.VAAL_DOT_GROWTH == knight.vaal_growth(15)
+    assert knight.kalguur_base(1) == (0.4, 8.1) and knight.kalguur_base(15) == (7.8, 148.4)
+    assert knight.kalguur_base(20) == (11.7, 222.9)
+    assert (knight.ezomyte_less(1), knight.ezomyte_less(15), knight.ezomyte_less(20)) == (55.0, 41.0, 36.0)
+    assert knight.CHARIOT_TIME == 0.5

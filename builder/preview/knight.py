@@ -85,7 +85,12 @@ STANDARD_RATES = {"Maraketh Standard": (3, 2.2, "Whirlwinds"), "Karui Standard":
 CHARIOT_PCT = 558.0
 CHARIOT_GLORY = 100.0  # "Requires 100 Glory to use"
 CHARIOT_POWER_SHARE = 1.0 * 0.5  # "100% of Monster Power as Glory when you Hit with an Attack", "50% less ... Unique"
-CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s"
+CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s" (the preview card; the old reading, kept for the record)
+# (RECHECK2, 11 Dec: the installed 1.0, 27312575) a charge takes a FIXED 0.5 s: GrantedEffectsPerLevel MountedChargePlayer
+# AttackTime 500 at every level and its stat set's base_minimum_channel_time_ms 500 (a floor attack speed can't cut),
+# not "the main's attack time + 0.10 s" (the preview card's "Added Attack Time"). Was the old reading's ~0.6-1.1 s:
+# a charge cost more of the fight than it does (an UNDERCOUNT).
+CHARIOT_TIME = 0.5
 # Honourbound (R103-3 (1)): 4 Valour every 2 s with a Rare / Unique in your Presence; 4 per 10 Glory consumed
 VALOUR_PER_2S, VALOUR_PER_10_GLORY, VALOUR_PER_STRIKE = 4.0, 4.0, 5.0
 # (R10 NEWD4; were GAPs, R103-5) the level-1 numbers GGG's 1.0.0 preview tree export prints (73854d1; 1.0 PREVIEW:
@@ -163,7 +168,7 @@ SHRINE_SECONDS = 20.0
 #   Kalguuran: every Runemark is set off by the boss (it fights in the Banner's area; 0.5 m activation, limit 20), a 40%
 #     Attack on its own 1-8 Lightning, "not based on your Weapon's damage". Row: none set off (a boss standing still).
 #   Vaal: Blood Fields (2 m) stand while the Banner stands and the boss stands in one: its 10.1 Physical damage a
-#     second (Spell) over that share, the level-15 value along Contagion's damage-over-time curve (x22.8 from level 1).
+#     second (Spell) over that share, grown to the granted level along the Blood Field's own 1.0 row (vaal_growth).
 #     Row: the boss outside them (0). The build's modifiers to it not read (an UNDERCOUNT).
 #   Ezomyte: 0 (the note at its row).
 # - Their buffs go to "Allies", and "You do not count as your own Ally" (checked: KeywordPopups Allies, game 26650308,
@@ -174,8 +179,41 @@ STANDARD_L1 = {"Maraketh Standard": {"pct": 60.0, "stages": 3, "per_stage": 1.5,
                "Kalguuran Standard": {"pct": 40.0, "base": (1.0, 8.0), "limit": 20}}
 CHARIOT_BANNER_SECONDS, BANNER_DURATION_NODE = 10.0, 0.25
 CHARGING_RECOVERY = 1.0  # "Standards are Triggered while Charging with 100% increased Cooldown Recovery Rate"
-VAAL_DOT_GROWTH = 2664.0 / 117.0  # PoB ContagionPlayer's chaos damage a minute, level 15 over level 1 (soul.CONTAGION_CURVE)
-EZOMYTE_LESS_L15 = 20.0  # (the L15 screenshot's "20% less Magnitudes"; the level-1 card: 55% less)
+# (RECHECK2, 11 Dec: the installed 1.0, snapshot-27312575; levels 1-20 for granted_level's level, RECHECK5B's A80-19)
+# The Vaal Blood Field's own growth: CulturalBannerVaalBloodPoolPlayer base_physical_damage_to_deal_per_minute x PoB's
+# CalcTools effectiveness (SkillDamageBaseEffectiveness 3.885 x base 9.35 x (1 + 0.17 (actor level - 1)) x 1.0126 ^
+# (actor level - 1), the row's ActorLevel): 36.33 a minute at level 1 .. 940.64 at 15 (x25.9) .. 2126.15 at 20 (x58.5).
+# Was Contagion's curve (x22.8 at 15): an UNDERCOUNT. The level-1 card's 10.1 a second kept as the base (LOW).
+VAAL_FIELD_PER_MINUTE = (36.33, 53.07, 77.33, 105.40, 137.90, 175.50, 219.03, 269.46, 327.90, 395.68, 474.38, 565.83,
+                         672.23, 796.14, 940.64, 1109.36, 1306.62, 1537.55, 1808.28, 2126.15)
+# The Kalguuran Runemark's own Lightning base: CulturalBannerKalguurRuneExplosionPlayer's float stats
+# main_hand_weapon_minimum / maximum_lightning_damage 0.1 / 1.9 x the same effectiveness (base 1.1, incremental 0.2735):
+# 0.4-8.1 at level 1 (the card's 1-8), 7.8-148.4 at 15, 11.7-222.9 at 20. The old reading kept level 1's 1-8 (an
+# UNDERCOUNT). Absolute values LOW (PoB's formula on the 1.0 rows), the growth solid.
+KALGUUR_BASE_BY_LEVEL = ((0.4, 8.1), (0.7, 13.6), (1.1, 20.9), (1.5, 28.8), (2.0, 37.2), (2.4, 46.0), (2.9, 55.4),
+                         (3.4, 65.3), (4.0, 75.6), (4.6, 86.5), (5.2, 97.9), (5.8, 109.8), (6.4, 122.2), (7.1, 135.0),
+                         (7.8, 148.4), (8.5, 162.3), (9.3, 176.7), (10.1, 191.6), (10.9, 207.0), (11.7, 222.9))
+# The Ezomyte Standard's less Curse Magnitudes: SupportCulturalBannerEzomytePlayer support_blasphemy_curse_effect_+%_final
+# -55 at level 1, one less a level: -41 at 15, -36 at 20 (the preview screenshot's "20% less" at 15 was wrong).
+
+
+def vaal_growth(level: int) -> float:
+    """The Vaal Blood Field's damage at gem `level` over level 1's (its own 1.0 row)."""
+    return VAAL_FIELD_PER_MINUTE[min(max(int(level), 1), 20) - 1] / VAAL_FIELD_PER_MINUTE[0]
+
+
+def kalguur_base(level: int) -> tuple[float, float]:
+    """The Kalguuran Runemark's own Lightning base at gem `level` (the 1.0 row through PoB's effectiveness)."""
+    return KALGUUR_BASE_BY_LEVEL[min(max(int(level), 1), 20) - 1]
+
+
+def ezomyte_less(level: int) -> float:
+    """The Ezomyte Standard's % less Curse Magnitudes at gem `level` (the 1.0 row: 55 at 1 .. 36 at 20)."""
+    return 56.0 - min(max(int(level), 1), 20)
+
+
+VAAL_DOT_GROWTH = vaal_growth(15)  # (level 15's, the preview screenshots' level: x25.9)
+EZOMYTE_LESS_L15 = ezomyte_less(15)
 
 
 def standard_rate(made: float, every: float, recovery: float, sources: list[dict]) -> float:
@@ -317,8 +355,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
     tail = f"GGG tree 73854d1 node 36189's {standard} card (level 1); 1.0 PREVIEW: subject to change; RE-CHECK at 1.0"
     if standard == "Ezomyte Standard":
         return [], [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": (f"Banner Auras also apply the socketed Curse to enemies in them, at {EZOMYTE_LESS_L15:g}% "
-                               f"less Magnitudes (L15; 55% less at level 1). The search doesn't socket a Curse into a "
+                     "basis": (f"Banner Auras also apply the socketed Curse to enemies in them, at {ezomyte_less(lvl):g}% "
+                               f"less Magnitudes (level {lvl}, the 1.0 data; 55% less at level 1). The search doesn't socket a Curse into a "
                                f"granted skill, and a build that casts its own Curse already has it at full Magnitude on "
                                f"the boss: so 0. Its gain (the Curse without casting it: the cast time saved) isn't "
                                f"counted (an UNDERCOUNT for a Curse build); {tail}{ASTERISK}")}], 0.0
@@ -376,26 +414,26 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                 f"{added:,.0f} DPS{ASTERISK}")
     elif standard == "Kalguuran Standard":
         pct = knight_pct(standard, lvl)
-        lo, hi = spec["base"]
+        lo, hi = kalguur_base(lvl)
         hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
                                        ["Area", "Lightning"]) if rate > 0 else (0.0, "")
         added = rate * hit
         basis = (f"{where}. Each Runemark set off by the boss (it fights in the Banner's area; 0.5 m activation, limit "
                  f"{spec['limit']}: best judgment, LOW), a hit of {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files; 40% at level 1) on its "
-                 f"own {lo:g}-{hi:g} Lightning (level 1's base kept, LOW: an UNDERCOUNT if the base grows too) = "
-                 f"{hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added, standard, lvl)}; the base growing along "
-                 f"Contagion's curve instead (x{VAAL_DOT_GROWTH:.1f}, the 40% kept) "
-                 f"{added * knight_pct(standard, 1) / pct * VAAL_DOT_GROWTH:,.0f}; none set off (a boss standing still) 0. Not counted: its "
+                 f"own {lo:g}-{hi:g} Lightning (level {lvl}: the 1.0 row's base through PoB's effectiveness formula, "
+                 f"LOW; RECHECK2) = {hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added, standard, lvl)} (the "
+                 f"base held at level {lvl}'s); the card's level-1 base 1-8 kept (the old reading) "
+                 f"{added * 4.5 / ((lo + hi) / 2):,.0f}; none set off (a boss standing still) 0. Not counted: its "
                  f"Electrocution buildup; its 30 Guard and 10% of Damage as extra Lightning (Allies only, 'You do not "
                  f"count as your own Ally', KeywordPopups: your minions / Squire, not modelled); {tail}")
         play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
     elif standard == "Vaal Standard":
         up = standard_uptime(sources)
-        dot = spec["dot"] * VAAL_DOT_GROWTH
+        dot = spec["dot"] * vaal_growth(lvl)
         added = up * dot
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
                  f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
-                 f"{VAAL_DOT_GROWTH:.1f}, Contagion's damage-over-time curve to level 15, LOW; one field at a time, as "
+                 f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
                  f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
                  f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card); "
@@ -546,7 +584,7 @@ def chariot_spend(build: Any, main_name: str | None, stats: dict, texts: list[st
     chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     uses = models.number(models.at_main_share(stats).get("Speed"))
     hits = uses * chance if "attack" in _tags(build, main_name) else 0.0
-    use_time = (1 / uses if uses > 0 else 1.0) + CHARIOT_ADDED_TIME
+    use_time = CHARIOT_TIME  # (RECHECK2: the 1.0 data's fixed 500 ms; was one attack time + CHARIOT_ADDED_TIME)
     charges, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
     return {"uses": charges, "per_s": per_s, "use_time": use_time, "hits": hits, "glory": glory}
 
@@ -671,8 +709,8 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"{inc_said}"
                                 f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
                                 f"charges a second, each one hit: {charge_how}; and "
-                                f"{use_time:.2f} s of the fight (one attack time + 0.10 s, LOW: the charge's length "
-                                f"isn't published). The crash Explosion, one a charge at {boom_pct:g}% (level "
+                                f"{use_time:.2f} s of the fight (MountedChargePlayer's fixed 500 ms attack time and "
+                                f"500 ms minimum channel, the 1.0 data). The crash Explosion, one a charge at {boom_pct:g}% (level "
                                 f"{lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files, MountedChargeExplosionPlayer; 240% at level 1): "
                                 f"{boom:,.0f} a hit, {boom_dps:,.0f} DPS of the total (rows "
                                 f"{growth_rows(boom_dps, 'Explosion', lvl)}). "
