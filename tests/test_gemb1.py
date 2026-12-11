@@ -196,15 +196,22 @@ def test_from_the_icy_brink_counts_at_the_revived_recently_share():
 def test_the_reader_takes_a_support_from_the_export_tables():
     from builder.search import support10_data as d
 
-    row = d.support_row("Crazed Minions")  # (a 0.5 support: the same table shapes 1.0's export will have)
+    # (RECHECK4, 11 Dec, the manager's 10:20: GEMB1 retired) the reader reads the NEWEST export, the 1.0 one since
+    # 27312575 (Crazed Minions 40 there, 30 in 0.5's 26650308): pinned to the value of the folder it reads, and 0.5's
+    # folder read explicitly.
+    value = 40 if d.is_1_0_export() else 30
+    old = d.support_row("Crazed Minions", folder=d.ROOT / "game-26650308")
+    if old is not None:  # (the 0.5 export kept on this machine)
+        assert old["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    row = d.support_row("Crazed Minions")
     assert row["grantedEffectId"] == "SupportCrazedMinionsPlayer"
-    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": value}
     assert row["require"] == ["Minion", "Persistent", "AND"] and row["exclude"] == ["MinionsAreUndamagable"]
     assert "Revived" in row["texts"]["support_crazed_minions_minion_damage_+%_final_if_revived_recently"]
     assert set(row["require"]) <= d.pob_skill_types()
     gem = d.preview_row(row)
-    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", 30]]
-    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == 30.0
+    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", value]]
+    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == float(value)
     assert d.game_value("Crazed Minions", r"no_such", 7.0)[0] == 7.0  # (no matching stat: the provisional default)
     assert d.support_row("No Such Support") is None
 
