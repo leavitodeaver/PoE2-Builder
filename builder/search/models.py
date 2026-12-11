@@ -57,7 +57,7 @@ MODEL_FIELDS = sorted({
     *(f"{t}TakenHit" for t in DAMAGE_TYPES),
     # Iron Ward: the boss's physical hits and how much of them the build prevents
     "PhysicalEnemyDamage", "PhysicalDamageReduction", "PhysicalDamageReductionMax", "BasePhysicalDamageReductionWhenHit",
-    "Armour", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+    "Armour", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
     # Refutation: Runic Ward to spend (parry_plan)
     "Ward",
     # Run and Gun: the main skill's projectiles (run_and_gun_model); returning projectiles: its pierce (return_model)
@@ -3567,8 +3567,8 @@ FULL_BREAK_DURATION = 12.0
 # seconds (previously 12)", "Fully Broken Armour now grants 25% increased Physical Damage taken (previously 20%)",
 # "Sundered Armour now grants an additional 25% increased Physical Damage taken (previously 20%)". Under 1.0: the base
 # 15 s (full_break_base), and PoB's hard-coded Fully Broken 20 (CalcPerform 728: 20 x (1 + INC FullyBrokenArmourEffect))
-# raised to 25 by FULLY_BROKEN_INC_10 (+25% INC: exact without the build's own increased-effect lines; with them 20 x
-# their % instead of 25 x: a small UNDERCOUNT, MEDIUM), and Sunder's INC 125 a Fully Broken share (25 on 20's base).
+# raised to 25 by FULLY_BROKEN_INC_10 (+25% INC, plus a quarter of the build's own increased-effect lines: POBAFIX4,
+# rank 78, FULLY_BROKEN_EFFECT's note), and Sunder's INC 125 a Fully Broken share (25 on 20's base).
 FULL_BREAK_DURATION_10 = 15.0
 FULLY_BROKEN_INC_10, SUNDER_INC_10 = 25.0, 125.0
 
@@ -3578,9 +3578,20 @@ def full_break_base() -> float:
     return FULL_BREAK_DURATION_10 if rules10.on() else FULL_BREAK_DURATION
 
 
-def fully_broken_mods() -> list[dict]:
-    """(R10 MECH146) Fully Broken Armour's 1.0 25% (PoB: 20) as PoB's increased effect; none under 0.5."""
-    return [raw_mod("FullyBrokenArmourEffect", "INC", FULLY_BROKEN_INC_10)] if rules10.on() else []
+# (POBAFIX4, POBA4 rank 78, a small UNDERCOUNT before) with the build's own "N% increased effect of Fully Broken Armour"
+# (the only PoB template for FullyBrokenArmourEffect: ModCache, 5 lines) the game gives 25 x (1 + i), PoB 20 x (1 + X):
+# X = 0.25 + 1.25 i, so the 1.0 raise is 25 + 0.25 x i (in %), not a flat 25 (20 x (1.25 + i) before: 20/25 of the line).
+FULLY_BROKEN_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Fully Broken Armour$", re.I)
+
+
+def fully_broken_mods(texts: list[str] | None = None) -> list[dict]:
+    """(R10 MECH146) Fully Broken Armour's 1.0 25% (PoB: 20) as PoB's increased effect, scaled with the build's own
+    increased-effect lines (POBAFIX4, rank 78); none under 0.5."""
+    if not rules10.on():
+        return []
+    own = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+              for t in texts or () if (m := FULLY_BROKEN_EFFECT.match(t.strip())))
+    return [raw_mod("FullyBrokenArmourEffect", "INC", FULLY_BROKEN_INC_10 + 0.25 * own)]
 # Duration modifiers of effects you inflict (MECH44, 11 Nov 2026; before, the ledger's approved no-effect entry dropped
 # Pin / Hinder / Armour Break durations; the user, 11 Nov: count them). Game files (stat_descriptions.csd, build
 # 26476662): hinder_duration_+% "{0}% increased Hinder Duration" (passives slowed_enemies13/14_/25/26/27),
@@ -32366,7 +32377,7 @@ THORNS_ANY_HIT = "thorns can retaliate against all hits"
 THORNS_NOT_COUNTED = {
     "deal your thorns damage to enemies you stun with melee attacks": "legacy Prized Pain's Thorns on melee Stun",
 }
-THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "Tribute", "Life", "Mana", "Armour"]
+THORNS_FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "Tribute", "Life", "Mana", "Armour"]
 # Emergent Instinct's Lucky Thorns (MECH118; COV64's routed item, an UNDERCOUNT: no reader, and PoB has no ModCache entry;
 # the Emergent Instinct Soul Core in body armour, RESEARCH71 R71-7: COV64's "Dusk Skin" is no game name): "Thorns Damage
 # is Lucky against targets with Fully Broken Armour" (stat thorns_damage_is_lucky_against_enemies_with_fully_broken_armour;
@@ -39183,7 +39194,7 @@ VALAKO_SKILL = "Valako's Charge"
 VALAKO_THRESHOLD = "cast_on_damage_taken_threshold"
 VALAKO_TAG = "valakos_charge"
 VALAKO_FIELDS = tuple(f"{t}{k}" for t in boss_hits.TYPES for k in ("EnemyDamage", "TakenDamage")) + (
-    "LightningTakenHit", "EvadeChance", "EffectiveBlockChance", "enemySkillTime", "CWDTThreshold")
+    "LightningTakenHit", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime", "CWDTThreshold")
 
 
 def lightning_taken_parts(stats: dict) -> tuple[dict[str, float], float]:
@@ -45445,7 +45456,7 @@ def runic_binding_model(main: Skill | None, texts: list[str], stats: dict, forbi
 # (bosses.py's presets carry none; whether the game's bosses have one: UNVERIFIED).
 MELEE_REFLECT = re.compile(r"^(\d+(?:\.\d+)?)% of Melee Physical Damage taken reflected to Attacker$", re.I)
 MELEE_REFLECT_ENTRY = "model-mechb49-melee-reflect"
-MELEE_REFLECT_FIELDS = ["PhysicalTakenHit", "EvadeChance", "EffectiveBlockChance", "enemySkillTime"]
+MELEE_REFLECT_FIELDS = ["PhysicalTakenHit", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime"]
 
 
 def melee_reflect_model(texts: list[str], stats: dict, boss: str, every: float, land: float,
@@ -49843,13 +49854,24 @@ PRIMAL_COLD_1_0_LOW = 5.0  # (level 1: the row)
 # (the 8 s buff is spent by the main skill's own uses: one projectile main skill counted). Olroth's 1.0 cost of 500
 # Runic Ward a use (1.0.0 line 1292): how a triggered skill pays it is UNVERIFIED (MECH-C's Runic Ward): not charged, said.
 PRIMAL_MHACHA = re.compile(r"^dodging can expend up to (\d+) owl feathers", re.I)
+# (POBAFIX5; ENGINE2's F3, an UNDERCOUNT) PoB's 0.5 tree (bb52d6b368) prints The Mhacha's Gift as "up to 2 Owl Feathers":
+# the raw stat owl_feather_max_bonus_to_stack 2 without the game's add_one handler (stat_descriptions 90813-90828: the
+# line renders stat + 1). The game shows 3: GGG's own tree exports say "up to 3" (data/ggg-tree 0.5.5h-3817b72 and
+# 1.0.0-preview-73854d1), and so does PoB's 1.0 tree. Both readers (primal_empowerment, mhacha_pairs_model) take the
+# stale 2 as 3; a 3 (the 1.0 tree) is read as written. RE-CHECK at 1.0's PoB tree.
+MHACHA_STALE_TEXT = {2: 3}
+
+
+def mhacha_feathers(n: float) -> float:
+    """(POBAFIX5, the note above) The feathers a dodge can expend from the line's number."""
+    return float(MHACHA_STALE_TEXT.get(int(n), n)) if float(n).is_integer() else float(n)
 
 
 def primal_empowerment(texts: list[str], olroth: float) -> tuple[float, float, float, float, str]:
     """(feathers a dodge, Empowered uses a dodge, extra Projectiles a use: headline, all-double row, all-single row,
     how) for Primal Bounty with Olroth's Conviction (`olroth`: its extra uses) and The Mhacha's Gift (see above)."""
     k = 1 + max(0.0, number(olroth))
-    feathers = max([1.0] + [float(m.group(1)) for t in texts if (m := PRIMAL_MHACHA.match(t.strip()))])
+    feathers = max([1.0] + [mhacha_feathers(float(m.group(1))) for t in texts if (m := PRIMAL_MHACHA.match(t.strip()))])
     if feathers <= 1:
         return 1.0, k, PRIMAL_EXTRA, PRIMAL_EXTRA, PRIMAL_EXTRA, f"{k:g} Empowered use(s) a feather at +{PRIMAL_EXTRA}"
     double = PRIMAL_EXTRA * feathers  # (100% more effect per additional feather)
@@ -52396,9 +52418,11 @@ PLASMA_PENALTY_SUPPORTS = ("support_mobility_movement_speed_penalty_+%_final_whi
                            "support_deliberation_movement_speed_penalty_+%_final_while_performing_action")
 
 
-def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tuple[float, str]:
-    """(MECHB86) Plasma Blast's walking speed while charging, m/s: `run` (your speed, fight_moves') x (1 - 70% x the
-    penalty's increased / reduced sum x its more / less and the supports' finals), and how."""
+def action_penalty_scale(texts: list[str], support_stats: dict | None = None) -> tuple[float, list[str]]:
+    """(MECHB86; POBAFIX5: shared) The scale on a skill's in-action movement penalty from the build's unconditional
+    "N% increased / reduced / more / less Movement Speed Penalty from using Skills while moving" lines and the main
+    skill's supports' finals (PLASMA_PENALTY_SUPPORTS): max(0, 1 + the increased / reduced sum) x the more / less
+    product, PoB's own form (CalcOffence 3316-3318), and the lines used."""
     inc, more, used = 0.0, 1.0, []
     for text in texts:
         if g := PLASMA_PENALTY_LINE.search(text.strip()):
@@ -52409,10 +52433,44 @@ def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tupl
                 more *= 1 + value / 100
             used.append(text.strip())
     for stat in PLASMA_PENALTY_SUPPORTS:
-        if number(support_stats.get(stat)):
+        if number((support_stats or {}).get(stat)):
             more *= 1 + number(support_stats.get(stat)) / 100
             used.append(f"{stat} {number(support_stats.get(stat)):+g}")
-    penalty = min(1.0, max(0.0, -PLASMA_WALK_PENALTY / 100 * max(0.0, 1 + inc / 100) * more))
+    return max(0.0, 1 + inc / 100) * more, used
+
+
+# (POBAFIX5; POBA4 rank 221 UNDERCOUNT, and ENGINE2B's 1.0 find, an OVERCOUNT under 1.0) Volt's walk
+# (assumptions.volt_walk) and Momentum's (momentum_model) took the skill's movement_speed_+%_final_while_performing_action
+# (e.g. -70) without the build's penalty lines: "N% reduced Movement Speed Penalty from using Skills while moving" (body
+# armour implicits, Amanamu's passage, tree nodes; PoB parses it, but nothing of ours read PoB's
+# MovementSpeedWhileUsingSkill) walked too little, and the 1.0 Duelist node duelist41's "N% increased ... Penalty ..."
+# (PoB parses only "reduced": ModParser 6209) too far. Now the penalty (a negative final only; a bonus is left alone, as
+# Rhoa's) is scaled by action_penalty_scale, the reader Plasma Blast's walk already used. Conditional lines ("... while
+# Actively Blocking", Gem Studded's green-support line, Command skills') stay a GAP, as for Plasma.
+ACTION_PENALTY_ENTRY = "model-pobafix5-action-move-penalty-lines"
+
+
+def penalised_action_move(action_move: float, texts: list[str],
+                          support_stats: dict | None = None) -> tuple[float, dict | None]:
+    """(POBAFIX5, the note above) (the skill's in-action movement final % with the build's penalty lines, a note or
+    None when no line applies)."""
+    scale, used = action_penalty_scale(texts, support_stats)
+    if action_move >= 0 or not used or scale == 1.0:
+        return action_move, None
+    got = max(-100.0, action_move * scale)
+    return got, {"label": "Movement Speed Penalty from using Skills while moving (the build's lines)*",
+                 "value": f"{action_move:+g}% -> {got:+g}% while performing the skill", "confidence": "MEDIUM",
+                 "entry": ACTION_PENALTY_ENTRY,
+                 "basis": (f"the skill's own {action_move:+g}% while performing it x{scale:.2f} from: {'; '.join(used)} "
+                           "(PoB's form, (1 + increased) x more; read by Volt's and Momentum's walk. Row: PoB's / the "
+                           f"old reading {action_move:+g}%)")}
+
+
+def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tuple[float, str]:
+    """(MECHB86) Plasma Blast's walking speed while charging, m/s: `run` (your speed, fight_moves') x (1 - 70% x the
+    penalty's increased / reduced sum x its more / less and the supports' finals), and how."""
+    scale, used = action_penalty_scale(texts, support_stats)
+    penalty = min(1.0, max(0.0, -PLASMA_WALK_PENALTY / 100 * scale))
     return run * (1 - penalty), (f"{run:.2f} m/s x (1 - {penalty:.0%} penalty"
                                  + (f": {'; '.join(used)}" if used else ": no reducer") + ")")
 
@@ -55397,7 +55455,7 @@ def mhacha_pairs_model(texts: Iterable[str], main: Skill | None, main_types: set
     if main is None or "Projectile" not in main_types or uses <= 0:
         return [], [{"label": label, "value": "0", "basis": "the main skill isn't a Projectile skill to Empower",
                      "confidence": "MEDIUM", "entry": MHACHA_ENTRY}]
-    stack, more = int(m.group(1)), float(m.group(2))
+    stack, more = int(mhacha_feathers(float(m.group(1)))), float(m.group(2))  # (POBAFIX5: the game's 3)
     faster = sum(float(f.group(1)) for t in lines if (f := PRIMAL_FASTER.match(t)))
     feathers = (1 + faster / 100) / every
     count = max(1.0, projectiles)

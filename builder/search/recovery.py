@@ -72,6 +72,7 @@ FIELDS = {
              "LifeSacrificed",  # (MECHC41: Citaqualotl's Thesis' Life sacrificed per roll, NEGATIVE: life_sacrifice_income)
              "LifeRiftRecovery",  # (MECHC29: Temporal Rift's reset to 4 s ago, rift_income)
              "LifeExtraIncome",  # (MECHC94: other lanes' sources through build.extra_income, extra_income below)
+             "LifeLostOnKill",  # (POBAFIX4, POBA4 rank 449: "Lose N% of maximum Life on Kill", NEGATIVE: kill_loss_income)
              "LifeSacrificeCapped"),  # (POBAFIX3, rank 940: The Black Doubt's Life past the Mana it can take, black_doubt_cap)
     "Mana": ("ManaOnKillRecovery", "ManaRemnantRecovery", "CharmManaRecoveryRate", "ManaOnEventRecovery",
              "ManaOnConsumeRecovery", "ManaFlameLeechRecovery", "ManaRiftRecovery",
@@ -96,6 +97,7 @@ FIELDS = {
 # sustain and recovery floors (objective's ADDED_RECOVERY) take it off once; Income.pool leaves it out (its sums are the
 # event sources, and PoB's leech isn't one of them).
 NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed", "LifeSacrificed", "ManaLostOnKill",
+                   "LifeLostOnKill",
                    # (POBAFIX3) corrections to PoB's own regeneration, not event income (ManaSacrificeCapped is >= 0)
                    "LifeSacrificeCapped", "ManaSacrificeCapped"}  # (losses, not event income: Income.pool leaves them out)
 LEECH_RESISTED = {"Life": "LifeLeechResisted", "Mana": "ManaLeechResisted", "EnergyShield": "EnergyShieldLeechResisted"}
@@ -426,7 +428,7 @@ EVENT_UNREAD = {
 # isn't taken off (a small overcount of the loss); the stun animation running past 0.5 s: UNVERIFIED (R40-4). Row:
 # without Light Stuns, 0.
 LIGHT_STUN_FIELDS = ("StunThreshold", "StunAvoidChance", "StunDuration", "enemySkillTime", "EvadeChance",
-                     "EffectiveBlockChance", "DeflectChance", "DeflectEffect",
+                     "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "DeflectEffect",
                      "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit", "LightningTakenHit", "ChaosTakenHit")
 LIGHT_STUN_BASE, LIGHT_STUN_MOST = 0.5, 0.9
 # (MECHC77; the coverage audit's open unique row 14.2, 8 of NINJA1's codes: an OVERCOUNT of the time lost to Light Stuns
@@ -614,13 +616,24 @@ class Income:
         return sum(self.rates[f] for f in FIELDS[pool] if f != LEECH_RESISTED.get(pool) and f not in NEGATIVE_FIELDS)
 
 
+def kill_loss_each(texts: list[str], pool: str, size: float) -> float:
+    """The build's "Lose N% of maximum <pool> on Kill" a Kill (KILL_LOSS), at a `size` maximum."""
+    pct = sum(float(m.group(1)) for t in texts if (m := KILL_LOSS.match(t.strip())) and m.group(2).title() == pool)
+    return pct / 100 * max(size, 0.0)
+
+
 def on_kill(income: Income, stats: dict, texts: list[str], enemies: float) -> None:
-    """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second."""
+    """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second.
+    (POBAFIX4, POBA4 rank 449, an OVERCOUNT before) PoB parses "Lose N% of maximum Life on Kill" into a NEGATIVE
+    LifeOnKill BASE (PercentStat; ModCache 8519 / 8524, CalcOffence 4553), so it nets a positive on-Kill gain down before
+    the clamp at 0 here: the loss is added back to PoB's sum and taken off as its own NEGATIVE field, LifeLostOnKill, in
+    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added."""
     if enemies <= 0:
         return
     for pool in ("Life", "Mana"):
         name = f"{pool}OnKillRecovery"
-        each = max(_num(stats.get(f"{pool}OnKill")), 0.0)
+        back = kill_loss_each(texts, pool, _num(stats.get(pool))) if pool == "Life" else 0.0
+        each = max(_num(stats.get(f"{pool}OnKill")) + back, 0.0)
         income.add(name, each * enemies, f"{pool} on Kill {each:,.0f} (PoB's {pool}OnKill) x {enemies:.3f} enemy kills/s")
         pct = _sum(PRESENCE_DEATH, texts, pool)
         maximum = _num(stats.get(pool))
@@ -1476,6 +1489,23 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
 # single instance of Life Leech at a time" is UNVERIFIED against PoB's several).
 FLAME_COLOUR = re.compile(r"^all flames of chayula that you manifest are (red|blue|purple)$", re.I)
 FLAME_POOLS = {"Life": ("FlameLife", "red", "LifeFlameLeechRecovery"), "Mana": ("FlameMana", "blue", "ManaFlameLeechRecovery")}
+# (POBAFIX4, POBA4 rank 478, an OVERCOUNT before) the build's lines that stop its Leech of a pool. PoB reads "Cannot Leech
+# Life / Mana" and "Cannot Leech or Regenerate Mana" as CannotLeech{Life,Mana} FLAGs, which stop only its hit Leech
+# (CalcOffence 4209-4211); our Leech sources outside PoB's hits (the Flames of Chayula here, Mana Drain's Leech in
+# models.mana_drain_income) read them through cannot_leech. The game's stats (checked: every Stats id holding
+# cannot_leech and their Mods users, game 26650308; PoB ModItemExclusive): base_cannot_leech ("Cannot Leech": PoB parses
+# nothing, ModCache 6842; no unique in PoB's data carries it), base_cannot_leech_life, base_cannot_leech_mana
+# (CannotLeechManaUnique__1_, HandWrapsUniqueMaximumManaIncrease3), cannot_leech_or_regenerate_mana (two uniques),
+# cannot_leech_when_on_low_life (part-time: not read here, the Low Life share's question; named) and
+# cannot_leech_life_from_critical_strikes (crits only; a flame's Leech is no crit: not read).
+CANNOT_LEECH = {"Life": re.compile(r"^Cannot Leech(?: Life)?$", re.I),
+                "Mana": re.compile(r"^Cannot Leech(?: Mana| or Regenerate Mana)?$", re.I)}
+
+
+def cannot_leech(texts: list[str], pool: str) -> str:
+    """The build's line that stops its Leech of `pool` (CANNOT_LEECH), or ""."""
+    pattern = CANNOT_LEECH.get(pool)
+    return next((t.strip() for t in texts if pattern and pattern.match(t.strip())), "")
 
 
 def flame_shares(texts: list[str]) -> tuple[dict[str, float], str]:
@@ -1499,6 +1529,9 @@ def flame_income(income: Income, stats: dict, flames: float, gain: dict, texts: 
     for pool, (key, hue, name) in FLAME_POOLS.items():
         pct = _num((gain or {}).get(key))
         if pct <= 0 or shares[hue] <= 0:
+            continue
+        if stop := cannot_leech(texts, pool):  # (POBAFIX4, rank 478)
+            income.parts.append(f"{hue.title()} Flames of Chayula: 0 {pool} (\"{stop}\": a flame's recovery is Leech)")
             continue
         want = flames * shares[hue] * pct / 100 * _num(stats.get(pool))
         kept = _num(stats.get(f"{pool}LeechRate")) + income.rates.get(LEECH_RESISTED[pool], 0.0)
@@ -2948,7 +2981,7 @@ STUNNED_RECENTLY = re.compile(r"^(\d+(?:\.\d+)?)% (.+?) (if you(?:'ve| have) bee
                               r"if you haven't been stunned recently|for each time you(?:'ve| have) been stunned "
                               r"recently)$", re.I)
 NO_LIGHT_AFTER_STUN = re.compile(r"^You cannot be Light Stunned if you've been Stunned Recently$", re.I)
-STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                   "DeflectChance", "DeflectEffect", "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit",
                   "LightningTakenHit", "ChaosTakenHit")
 
@@ -4302,7 +4335,9 @@ KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Kil
 KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) (?:Enemy|Target) you've Killed Recently$", re.I)
 KILLED_PAST = re.compile(r"^You take (\d+(?:\.\d+)?) Chaos Damage per second for (\d+(?:\.\d+)?) seconds on Kill$", re.I)
 KILLED_FLAGS = re.compile(r"^[^\d]*$")  # (a body with no number is a flag, e.g. "You have Phasing": a row, no share)
-KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Mana|Energy Shield) on Kill$", re.I)
+# (POBAFIX4, POBA4 rank 449) Life too: the game's maximum_life_%_lost_on_kill and a negative recover_%_maximum_life_on_kill
+# both print "Lose N% of maximum Life on Kill" (stat_descriptions.csd 59571-59593, game 26650308)
+KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Life|Mana|Energy Shield) on Kill$", re.I)
 KILL_PCT_BODY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$", re.I)
 
 
@@ -4421,25 +4456,27 @@ def killed_recently_lines(texts: list[str], kills: tuple,
     return mods, rows
 
 
-def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float, kills: tuple) -> list[dict]:
+def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float, kills: tuple,
+                     life: float = 0.0) -> list[dict]:
     """Arvil's Wheel's "Lose N% of maximum Mana on Kill" into ManaLostOnKill (NEGATIVE) at all the build's Kills (a
-    downside: the cautious side counts own minions Killed too); the Energy Shield twin a row only (the Energy Shield
-    recovery pool doesn't read event fields yet). Returns its rows."""
+    downside: the cautious side counts own minions Killed too), and (POBAFIX4, POBA4 rank 449) the Life twin into
+    LifeLostOnKill (PoB's own negative LifeOnKill is added back in on_kill, so the loss counts once); the Energy Shield
+    twin a row only (the Energy Shield recovery pool doesn't read event fields yet). Returns its rows."""
     total, how = float(kills[1] or 0.0), kills[2] if len(kills) > 2 else ""
     rows = []
     for t in texts:
         if not (m := KILL_LOSS.match(t.strip())):
             continue
         pct, pool = float(m.group(1)), m.group(2).title()
-        size = mana if pool == "Mana" else es
+        size = {"Mana": mana, "Life": life}.get(pool, es)
         lost = pct / 100 * max(size, 0.0) * max(total, 0.0)
-        if pool == "Mana" and lost > 0:
-            income.rates["ManaLostOnKill"] -= lost
-            income.parts.append(f"Mana lost on Kill: {pct:g}% of {size:,.0f} x {total:.3f} Kills/s: -{lost:,.1f}/s")
+        if pool in ("Mana", "Life") and lost > 0:
+            income.rates[f"{pool}LostOnKill"] -= lost
+            income.parts.append(f"{pool} lost on Kill: {pct:g}% of {size:,.0f} x {total:.3f} Kills/s: -{lost:,.1f}/s")
         rows.append({"label": f"Lose {pct:g}% of maximum {pool} on Kill*",
                      "value": f"-{lost:,.1f} {pool} a second" if lost > 0 else "0: no Kills before the boss dies",
                      "basis": (f"{pct:g}% of your {size:,.0f} maximum {pool} x {total:.3f} Kills a second ({how})"
-                               + ("; counted in the Mana sustain" if pool == "Mana" else
+                               + (f"; counted in the {pool} sustain" if pool in ("Mana", "Life") else
                                   "; a row only: the Energy Shield recovery doesn't read on-Kill events yet")),
                      "confidence": "LOW (the boss preset's add kills)", "play": ""})
     return rows
@@ -5402,7 +5439,7 @@ PAIN_10_LINE = re.compile(r"^Deal (\d+(?:\.\d+)?)% more Damage for (\d+(?:\.\d+)
                           r"(?:Enemy|Target) when on Low Life$", re.I)
 PAIN_MORE_10, PAIN_SECONDS_10 = 20.0, 8.0  # (1.0.0 line 833)
 PAIN_COUNT_LOW = re.compile(r"\byou count as (?:being )?on Low Life\b", re.I)
-PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")
 
 
 def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:

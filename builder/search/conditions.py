@@ -107,7 +107,7 @@ INCISION_PART_FIELD = "EnemySelfBleedChance:Incision"
 EVIDENCE_FIELDS = [
     "CritChance", "Speed", "ShockChancePerHit", "IgniteChancePerHit", "PoisonChancePerHit", "BleedChancePerHit",
     *(f"{a}Duration" for a in AILMENT_DURATION),
-    "ChillChanceOnHit", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "enemySkillTime",
+    "ChillChanceOnHit", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime",
     "Str",  # (R10 MECHCB1: "if you have at least N Strength" gates, r10_mechc2.flask_end_event)
     "HitChance", *(f"{c}Charges{f}" for c in ("Power", "Frenzy", "Endurance") for f in ("Max", "Duration")),
     "PresenceRadius", "Ward", "Mana", "ManaPerSecondCost", "ManaRegenRecovery", "Devotion", *models.IMMOBILISE_FIELDS,
@@ -11108,7 +11108,7 @@ def cull_window_scale(full_mult: float, main_mult: float, pool: float, dps: floa
 # left once the boss is under t, the first Block comes at an exponential wait, so the Cull saves W - (1 - e^(-rW)) / r
 # (exact for Poisson blocks). Where the build Culls by hits too, the larger of the two savings counts (a small undercount).
 CULL_ON_BLOCK_LINE = re.compile(r"^(?:Enemies|Targets) are Culled on Block\s*$", re.I | re.M)
-CULL_ON_BLOCK_FIELDS = ("EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+CULL_ON_BLOCK_FIELDS = ("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")
 
 
 # Murderous Intent's Cull where PoB gives none (MECH64; MECH63's probe POE2T588: with Unleash or a Warcry, PoB makes no
@@ -15113,13 +15113,13 @@ CONDITIONS: list[Condition] = [
     Condition("conditionUsedSkillRecently", "Used a skill recently", stat=lambda s: True, fields=()),
     Condition("conditionBeenHitRecently", "Been hit recently (the boss's hits that land, in any 4 s)",
               stat=lambda s: hit_recently_share(s) >= MIN_UPTIME, uptime_fn=hit_recently_share,  # (POBAFIX3: 811 / 916)
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)",
               stat=lambda s: blocked_recently_share(s) >= MIN_UPTIME, uptime_fn=blocked_recently_share,  # (POBAFIX3)
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     # (COV82) "for each time you've Blocked in the past 10 seconds": the same hits x block share, counted over 10 s
     Condition("multiplierBlockedPast10Sec", "Times you've Blocked in the past 10 s (COV82)", value_fn=_blocked_past_10s,
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     Condition("conditionCastMarkRecently", "Used a Mark recently (COV82: the build's own Mark uses, one in any 4 s)",
               stat=_marked_recently),
     Condition("conditionHaveEnergyShield", "Have Energy Shield",  # (POBAFIX3, rank 791: have_es_box_share)
@@ -15135,10 +15135,10 @@ CONDITIONS: list[Condition] = [
     Condition("overrideFrenzyCharges", "Frenzy Charges held", value_fn=_charges_held("Frenzy"),
               fields=("Speed", "CritChance", "FrenzyChargesMax", "FrenzyChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
     Condition("overrideEnduranceCharges", "Endurance Charges held", value_fn=_charges_held("Endurance"),
-              fields=("Speed", "EffectiveBlockChance", "EnduranceChargesMax", "EnduranceChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
+              fields=("Speed", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EnduranceChargesMax", "EnduranceChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
     # (MECHC40, COV43: Lochtonial Caress's charges shared to your minions, minion_shared)
     *(Condition(f"minions{use}{kind}Charges", f"Minions hold {kind} Charges you share", value_fn=minion_shared(kind),
-                fields=("Speed", "CritChance", "EffectiveBlockChance", f"{kind}ChargesMax", f"{kind}ChargesDuration",
+                fields=("Speed", "CritChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", f"{kind}ChargesMax", f"{kind}ChargesDuration",
                         "PresenceRadius", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS))
       for kind in ("Power", "Frenzy", "Endurance") for use in ("Use", "Override")),
     Condition("multiplierWitheredStackCount", "Withered stacks on the boss", value_fn=_withered_stacks,
@@ -15156,7 +15156,7 @@ CONDITIONS: list[Condition] = [
               "Self Immolation's reflected Ignites)",
               value_fn=_self_ignited,
               fields=("CritChance", "Speed", "HitChance", "IgniteAvoidChance", "SelfIgniteDuration", "AilmentThreshold",
-                      "Life", "FireTakenHit", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+                      "Life", "FireTakenHit", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                       "IgniteChancePerHit", "IgniteDuration")),
     Condition("conditionHitsAlwaysHeavyStun", "Heavy Contact: Culling Strike on Heavy Stuns (MECH59)",
               value_fn=_heavy_contact, fields=models.IMMOBILISE_FIELDS),
@@ -15172,7 +15172,7 @@ CONDITIONS: list[Condition] = [
               fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
     *(Condition(var, label, value_fn=debuff_uptime(var),
-                fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+                fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                         *models.IMMOBILISE_FIELDS))  # (MECH85: debuffs on Heavy Stun read heavy_stun_rate)
       for var, label in (("conditionEnemyBlinded", "Blinded"), ("conditionEnemyMaimed", "Maimed"),
                          ("conditionEnemyHindered", "Hindered"), ("conditionEnemyIntimidated", "Intimidated"),
@@ -19078,6 +19078,14 @@ class Conditions:
                 self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
+        # (POBAFIX5, POBA4 rank 543: pobafix4.chill_hit_lines) the Chilled box's share and the share Chilled by YOUR hits
+        # (the main skill's and the other groups', not the minions', grounds', Heart of Ice's, a beast's or Biting Frost
+        # II's consumes)
+        chill_box = (min(max(number(uptimes["conditionEnemyChilled"]), 0.0), 1.0) if "conditionEnemyChilled" in uptimes
+                     else 1.0 if "conditionEnemyChilled" in found and found["conditionEnemyChilled"][0] not in (False, 0, 0.0)
+                     else 0.0)
+        chill_hits = 1.0 - (1.0 - chill_share(stats)) * (1.0 - side_chill_share({**stats, "_side_minion_rows": ()})[0])
+        self.build.chill_hit_shares = (chill_box, min(chill_hits, chill_box) if chill_box > 0 else 0.0)
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
         self.build.ailment_ground = dict(stats.get("_ailment_ground") or {})  # (MECH75: Radiant Grief's aura)
         self.build.consume_stats = consume_stats(stats)  # (MECH135: the consumes and their grounds, for snap_stats)

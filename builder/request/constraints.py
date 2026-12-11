@@ -22,7 +22,7 @@ FACT_FIELDS = [
     "FullDPS", "CombinedDPS", "Minion.CombinedDPS", "Life", "EnergyShield", "Mana", "Ward", "Armour", "Evasion",
     "FireResist", "ColdResist", "LightningResist", "ChaosResist", "PhysicalMaximumHitTaken",
     "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
-    "EffectiveBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+    "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
     "MovementSpeedMod",  # (the movement speed floor, THE USER 23 Nov: objective.with_movement)
     "CritExtraDamageReduction",  # (MECHC85: boss_hits.crit_more, the survive check's critting row)
 ]

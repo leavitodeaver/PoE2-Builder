@@ -1,0 +1,56 @@
+# POBAFIX5 (10 Dec 2026): fixes from the PoB-readings audit's remaining rows (scratch/manager/pobaudit/OPEN_10DEC.tsv)
+# and ENGINE2 / ENGINE2B's finds, made in our layer (scratch/manager/workers/POBAFIX5.report.md). The file sorts before
+# pob-gaps-no-effect.yaml on purpose: its lines are read by a model, so they must not fall to "no effect".
+
+- id: model-pobafix5-action-move-penalty-lines
+  title: '"N% increased / reduced / more / less Movement Speed Penalty from using Skills while moving" scale the in-action walk of Volt, Momentum and Plasma Blast (models.penalised_action_move; POBA4 rank 221 UNDER, ENGINE2B''s 1.0 "increased" OVER)'
+  kind: pob_gap
+  model: action_move
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced|more|less) Movement Speed Penalty from using Skills while moving$'
+  replace: []
+  confidence: medium
+  notes: >-
+    Stat movement_speed_penalty_+%_while_performing_action (body armour implicits, Amanamu's passage, tree nodes; the
+    1.0 Duelist node duelist41 rolls it as "increased"). PoB parses only "reduced" / "less" (ModParser 6209 / 6211) and
+    applies it to its own MovementSpeedWhileUsingSkill (CalcOffence 3315-3330), which nothing of ours reads. Our walk
+    readers (assumptions.volt_walk for Volt, momentum_model for Momentum) took the skill's own
+    movement_speed_+%_final_while_performing_action (-70) without the lines: "reduced" walked too little (rank 221,
+    UNDER: Volt's charges a metre, Momentum's 2 m), and the 1.0 "increased" (unparsed by PoB) too far was never a PoB
+    number but would have been if we had read PoB's output. Now models.action_penalty_scale ((1 + increased) x more,
+    PoB's form, with Mobility's / Deliberation's support finals) scales the penalty in both, as Plasma Blast's walk
+    (plasma_walk_speed) already did. Conditional wordings (Actively Blocking, Command skills, Fire Skills, the green
+    support line) are not this entry's and stay where they were.
+  sources: ["builder/search/models.py (action_penalty_scale, penalised_action_move, ACTION_PENALTY_ENTRY)", "builder/search/assumptions.py (volt_walk, action_support_stats)", "tests/test_pobafix5.py"]
+  status: proposed
+
+- id: model-pobafix5-light-radius-area
+  title: '"Increases and Reductions to Light Radius also apply to Area of Effect at N% of their value" below 50% (pobafix4.light_area_lines; ENGINE2: PoB reads it only at 50%)'
+  kind: pob_gap
+  model: light_area
+  match: '^Increases and Reductions to Light Radius also apply to Area of Effect at (?!50%)\d+(?:\.\d+)?% of their value$'
+  replace: []
+  confidence: medium
+  notes: >-
+    Cornathaum's Cultivated outcome UniqueMutatedVaalLightRadiusModifiersApplyToAreaOfEffect, (25-50)% (stat
+    light_radius_additive_modifiers_apply_to_area_%_value, on that mod alone: checked Stats / Mods / PassiveSkills /
+    GrantedEffectStatSets, game 26650308; PoB's ModItemExclusive 4961 the same). PoB's ModParser 3718 matches the text
+    only at 50% (then floor(INC / 2) per Light Radius INC, CalcOffence 1084-1089); the search adds the outcome at the
+    middle roll (38%), which PoB parsed into nothing. Now N% of the build's Light Radius increase (PoB's LightRadiusMod)
+    as increased Area of Effect. At 50% PoB's own reading stands.
+  sources: ["builder/search/pobafix4.py (LIGHT_AREA, light_area_lines)", "tests/test_pobafix5.py", "tests/test_pobafix5_engine.py"]
+  status: proposed
+
+- id: model-pobafix5-chill-hit-damage-taken
+  title: '"Enemies Chilled by your Hits increase damage taken by Chill Magnitude" only at the share Chilled by your Hits (pobafix4.chill_hit_lines; POBA4 rank 543: PoB counted it at every Chill''s share)'
+  kind: model
+  model: chill_hit_damage_taken
+  confidence: medium
+  notes: >-
+    Asphyxia's Wrath (quiver). PoB parses the line to ChillEffectIncDamageTaken (ModParser 4111-4112) and adds
+    DamageTaken INC = CurrentChill under the enemy's Chilled (CalcPerform 3293-3295); our Chilled box is weighed at the
+    share Chilled by any source (grounds, Heart of Ice, a beast, Biting Frost II's consumes too). The conditions round
+    publishes build.chill_hit_shares (the box's share, the main skill's and other groups' hit Chill share) and the
+    model takes CurrentChill x (1 - hits / box) back off while Chilled. PoB's parse of the line stays (this entry
+    claims no line).
+  sources: ["builder/search/pobafix4.py (CHILL_HIT_TAKEN, chill_hit_lines)", "builder/search/conditions.py (chill_hit_shares)", "tests/test_pobafix5.py"]
+  status: proposed

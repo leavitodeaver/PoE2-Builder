@@ -508,6 +508,36 @@ do
 	end
 end
 
+-- (POBAFIX5; ENGINE2B's find, an UNDERCOUNT) "Gain Physical Thorns damage equal to N% of Item Armour on Equipped Body
+-- Armour" with a decimal N: the corruption upgrade CorruptionUpgradeThornsFromPercentBodyArmour rolls the permyriad stat
+-- base_body_armour_permyriad_to_gain_as_physical_thorns_damage 5-10, shown divide_by_one_hundred as 0.05-0.1% (game
+-- 26650308; PoB's stat_descriptions 4688). PoB's tag "equal to (%d+)% of ... armour on equipped body armour" (ModParser
+-- 1615) takes whole numbers only, so the line left text over and added nothing (ModCache 7790). Here it is parsed as the
+-- whole-number line with the tag's percent set to N (the same PercentStat ArmourOnBody Armour; the Heart prefix's 4-6%
+-- and the getting_hit9 passive already parse).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" then
+			local n = line:lower():match("^%s*gain physical thorns damage equal to (%d*%.%d+)%% of item armour on equipped body armour%s*$")
+			if n and tonumber(n) then
+				local list, extra = parseBefore("Gain Physical Thorns damage equal to 1% of Item Armour on Equipped Body Armour", ...)
+				if type(list) == "table" and not extra then
+					for _, mod in ipairs(list) do
+						for _, tag in ipairs(mod) do
+							if type(tag) == "table" and tag.type == "PercentStat" then
+								tag.percent = tonumber(n)
+							end
+						end
+					end
+					return list, nil
+				end
+			end
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- (POBA3B, probes POE2T18206 / 18207; an UNDERCOUNT) "Empowered Attacks deal N% increased Damage" is PoB's EmpoweredIncrease INC
 -- tagged Condition:Empowered (ModParser 2705). CalcOffence 3747-3757 already applies it only at the Empowered uptime
 -- (ExertedAttackUptimeRatio: Infernal Cry and the Ancestral sources), but sums it under the condition, which nothing in
