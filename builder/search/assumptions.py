@@ -20931,6 +20931,12 @@ class Assumptions:
             if pressed_mana > 0:
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
+            # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
+            # from Mana come off the Mana that pays the costs
+            mom_drain, mom_how = recovery_mod.mom_mana_drain(stats) if pool == "Mana" and stats else (0.0, "")
+            if mom_drain > 0:
+                extra -= mom_drain
+                how += f", less {mom_how}"
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share

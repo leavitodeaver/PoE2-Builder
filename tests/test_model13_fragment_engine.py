@@ -113,3 +113,36 @@ def test_the_readied_lines_pob_lines_parse_and_move_a_real_main(engine):
     print("PROBE MODEL13 readied", before, after, notes[0]["value"], flush=True)
     assert float(after["TotalDPS"]) > float(before["TotalDPS"])
     assert float(after["CritMultiplier"]) > float(before["CritMultiplier"])
+
+
+def test_mind_over_matter_hits_come_off_the_mana_the_cost_cap_counts(engine):
+    from builder.search import models, recovery
+    from builder.search.assumptions import MANA_CAP_TAG, Assumptions
+
+    payload = make_payload(BuildRequest(main_skill="Comet", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Comet"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.settle()
+    build, assumptions = search.build, search.assumptions
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    main = next(s for s in found if s.name == "Comet")
+
+    def cut(mods):
+        line = next((m for m in mods if m.get("tag") == MANA_CAP_TAG), None)
+        return 1 + line["value"] / 100 if line else 1.0
+
+    build.call("setAssumptions", mods=[], fields=[])
+    plain_stats = Assumptions.cap_stats(build)
+    plain, _ = assumptions.mana_cap(main, {}, found)
+    build.call("setAssumptions", mods=[models.raw_mod("DamageTakenFromManaBeforeLife", "BASE", 100)], fields=[])
+    stats = Assumptions.cap_stats(build)
+    drain, how = recovery.mom_mana_drain(stats)
+    mom, notes = assumptions.mana_cap(main, {}, found)
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL13 mom", plain_stats.get("sharedMindOverMatter"), stats.get("sharedMindOverMatter"), drain, how,
+          cut(plain), cut(mom), [n.get("basis", "")[:400] for n in notes][:2], flush=True)
+    assert float(plain_stats.get("sharedMindOverMatter") or 0) == 0
+    assert float(stats.get("sharedMindOverMatter")) == pytest.approx(100)
+    assert drain > 0
+    assert cut(mom) < cut(plain) or cut(plain) == 0
