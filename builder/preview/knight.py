@@ -13,8 +13,9 @@ Mercenary with no ascendancy, read back as a Duelist); this module holds the Kni
   Rare / Unique in your Presence (conditions.boss_in_presence), Liberator's Chariot (its Glory from the main's Attack
   hits on the boss and the build's Glory lines), the Honourbound cycle (Valour from the boss in your Presence and the
   Glory the Chariot consumes; Strikes spend it), Oathsworn's Shrine buff share of that cycle.
-GAPS (no numbers on any source, R103-5): Wave of Justice, the Chariot's Explosion / Banner tabs, the five Standards'
-damage and buffs, the Shrine pool: rows at 0, said (UNDERCOUNTs), never silent.
+GAPS (no numbers on any source, R103-5): the Chariot's Banner tab (Stun only), the Standards' buffs (Allies only) and
+Ezomyte's Curse: rows at 0, said (UNDERCOUNTs), never silent. (R10 NEWD4: Wave of Justice, the Chariot's Explosion and
+the Standards' damage are now modelled from GGG's 1.0.0 preview tree export 73854d1: STANDARD_L1's note.)
 
 The layout (R103-3, MEDIUM-HIGH; the minors' places from knight.json's 'after', MEDIUM): five branches from the start;
 Lead the Crusade after Glorious Entrance OR Bannerlord (through the second Glory Generation, LOW: one shared small taken,
@@ -76,7 +77,7 @@ SINGLE_LESS_TAKEN = "15% less Damage taken while a single Rare or Unique enemy i
 CRUSADE = {1: [(SINGLE_MORE, False), ("15% less Damage taken while Surrounded", True)],
            2: [("15% more Damage while Surrounded", True), (SINGLE_LESS_TAKEN, False)]}
 CRUSADE_MORE = 15.0
-# The Standards' rates (L15 cards, R103-3): (made when a Banner is placed, one every N s); their damage / buffs: GAP
+# The Standards' rates (L15 cards, R103-3): (made when a Banner is placed, one every N s); their damage: STANDARD_L1
 STANDARD_RATES = {"Maraketh Standard": (3, 2.2, "Whirlwinds"), "Karui Standard": (3, 1.4, "Earthen Protrusions"),
                   "Vaal Standard": (2, 8.0, "Blood Fields"), "Ezomyte Standard": (0, 0.0, "curses"),
                   "Kalguuran Standard": (6, 0.75, "Runemarks")}
@@ -101,6 +102,241 @@ WAVE_L1, WAVE_COOLDOWN, EXPLOSION_L1 = 80.0, 0.25, 240.0
 def growth_rows(dps: float) -> str:
     return ", ".join(f"{name} {dps * g / KNIGHT_GROWTH:,.0f}" for name, g in KNIGHT_GROWTH_ROWS)
 SHRINE_SECONDS = 20.0
+
+# (R10 NEWD4) Bannerlord's five Standards, from the level-1 cards in GGG's 1.0.0 preview tree export (73854d1, node 36189;
+# variants Maraketh 20710, Karui 21650, Vaal 44073, Ezomyte 55212, Kalguuran 4106; 1.0 PREVIEW: subject to change;
+# scratch/ggg1/asc/Duelist2.cards.txt). Their rates stay STANDARD_RATES' L15 screenshot numbers (the tool's level for
+# the Knight's skills); their damage percentages are the level-1 cards' x KNIGHT_GROWTH (LOW, as Wave of Justice).
+# - How often: the build's OWN Banner placements (no flat rate): each Banner skill's placements a second and the time it
+#   stands in the boss's area, read by Conditions.banner_placements (the same reading the BannerPlanted box uses: Glory
+#   uses x 1.0's 10 s x its duration modifiers x the melee stay share), one per type at a time (1.0.0 lines 625 / 1050);
+#   and each Chariot charge, which places its Banner when it ends ("Banner duration after Charge is 10 seconds", +25%
+#   from Banner Duration, which Bannerlord needs). A Standard makes N objects on a placement, then one every T s while the
+#   Banner stands (T over the build's Cooldown Recovery: "Modifiers to Cooldown Recovery Rate also apply"), and runs at
+#   +100% Cooldown Recovery while the Chariot charges. No Banner skill and no Chariot: 0, said.
+# - Whether a lone boss sets each off (best judgment, LOW, RE-CHECK at 1.0; the alternatives kept as rows):
+#   Maraketh: the Whirlwinds form on enemies in the Banner's area ("Slowing enemies and Blinding them in its area"), and
+#     "Entering or leaving" collapses one: you walk into it with the boss inside once it has 3 stages (a stage a second
+#     from the Banner), a hit of 60% x (1 + 150% x 2) each. Rows: collapsed at stage 1; never on the boss (0).
+#   Karui: a Warcry near the protrusions shatters every one (each a 140% Slam, 1 m): explosions a second = the
+#     protrusions made, at most 10 (the limit) a Warcry, at the build's own Warcry rate (assumptions.warcries_used_
+#     recently). No Warcry: 0. The boss taken within 1 m of each (the Banner planted at it). Row: none reach it (0).
+#   Kalguuran: every Runemark is set off by the boss (it fights in the Banner's area; 0.5 m activation, limit 20), a 40%
+#     Attack on its own 1-8 Lightning, "not based on your Weapon's damage". Row: none set off (a boss standing still).
+#   Vaal: Blood Fields (2 m) stand while the Banner stands and the boss stands in one: its 10.1 Physical damage a
+#     second (Spell) over that share, the level-15 value along Contagion's damage-over-time curve (x22.8 from level 1).
+#     Row: the boss outside them (0). The build's modifiers to it not read (an UNDERCOUNT).
+#   Ezomyte: 0 (the note at its row).
+# - Their buffs go to "Allies", and "You do not count as your own Ally" (checked: KeywordPopups Allies, game 26650308,
+#   the tool's reading everywhere: models.py / recovery.py's Ally notes): rows, for the build's minions / Squire only.
+STANDARD_L1 = {"Maraketh Standard": {"pct": 60.0, "stages": 3, "per_stage": 1.5, "limit": 6},
+               "Karui Standard": {"pct": 140.0, "limit": 10},
+               "Vaal Standard": {"dot": 10.1, "limit": 3},
+               "Kalguuran Standard": {"pct": 40.0, "base": (1.0, 8.0), "limit": 20}}
+CHARIOT_BANNER_SECONDS, BANNER_DURATION_NODE = 10.0, 0.25
+CHARGING_RECOVERY = 1.0  # "Standards are Triggered while Charging with 100% increased Cooldown Recovery Rate"
+VAAL_DOT_GROWTH = 2664.0 / 117.0  # PoB ContagionPlayer's chaos damage a minute, level 15 over level 1 (soul.CONTAGION_CURVE)
+EZOMYTE_LESS_L15 = 20.0  # (the L15 screenshot's "20% less Magnitudes"; the level-1 card: 55% less)
+
+
+def standard_rate(made: float, every: float, recovery: float, sources: list[dict]) -> float:
+    """Objects a Standard makes a second: for each placement source, its placements a second x (N on placing + the
+    seconds it stands x recovery / T + the Chariot's charging seconds x (recovery + 1) / T)."""
+    if every <= 0:
+        return 0.0
+    out = 0.0
+    for s in sources:
+        out += max(0.0, s["uses"]) * (made + max(0.0, s["stands"]) * recovery / every
+                                      + max(0.0, s.get("charging", 0.0)) * (recovery + CHARGING_RECOVERY) / every)
+    return out
+
+
+def standard_uptime(sources: list[dict]) -> float:
+    """The share of the fight a placed Banner (of any source) stands in the boss's area, capped at 1."""
+    return min(1.0, sum(max(0.0, s["uses"]) * max(0.0, s["stands"]) for s in sources))
+
+
+def maraketh_factor(stages: int) -> float:
+    """'Collapse deals +150% more damage per additional stage'."""
+    spec = STANDARD_L1["Maraketh Standard"]
+    return 1 + spec["per_stage"] * (max(1, min(stages, spec["stages"])) - 1)
+
+
+def karui_explosions(made: float, cries: float) -> float:
+    """Protrusions shattered a second: all made, at most the limit a Warcry; no Warcry: 0."""
+    if cries <= 0:
+        return 0.0
+    return min(made, STANDARD_L1["Karui Standard"]["limit"] * cries)
+
+
+def _recovery(build: Any) -> tuple[float, str]:
+    """The build's global Cooldown Recovery multiplier: the lowest over its enabled skills (PoB's calcLib.mod of
+    CooldownRecovery on each; a skill's own supports only raise it), 1 when not read."""
+    try:
+        rows = [s for s in build.call("activeSkills")["skills"] if not s.get("disabled")]
+        got = [float(s.get("cooldownRecovery") or 0) for s in rows if float(s.get("cooldownRecovery") or 0) > 0]
+    except Exception as error:
+        return 1.0, f"Cooldown Recovery not read ({type(error).__name__}): x1"
+    if not got:
+        return 1.0, "no Cooldown Recovery read: x1"
+    return min(got), f"Cooldown Recovery x{min(got):.2f} (the lowest over the build's skills)"
+
+
+def standard_sources(build: Any, main_name: str, have: set, spend: dict) -> tuple[list[dict], list[str]]:
+    """([{name, uses: placements a second, stands: seconds in the boss's area a placement, charging}], how): the build's
+    Banner skills (Conditions.banner_placements) and the Chariot's charges (the note above)."""
+    from builder.search import conditions
+
+    out, how = [], []
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    try:
+        groups = build.call("groups")["groups"]
+        banners = sorted({n["name"] for g in groups if g.get("enabled") is not False for n in g.get("gems") or []
+                          if n.get("enabled", True) and n["name"] in conditions.BANNERS})
+    except Exception as error:
+        banners = []
+        how.append(f"the Banner skills not read ({type(error).__name__})")
+    if banners:
+        try:
+            placed, _texts = conditions.Conditions(build, main_name).banner_placements(banners)
+        except Exception as error:
+            placed = []
+            how.append(f"{', '.join(banners)}: placements not read ({type(error).__name__}): 0")
+        for p in placed:
+            uses = max(0.0, float(p["uses"]))
+            stands = p["duration"] * p["stay"]
+            if uses > 0:
+                stands = min(stands, 1 / uses)  # (one per type: the next placement replaces it)
+            out.append({"name": p["name"], "uses": uses, "stands": stands, "charging": 0.0})
+            how.append(f"{p['name']} placed {uses:.3f}/s (its Glory, as the Banner placed box reads it), "
+                       f"{stands:.1f} s in the boss's area each ({p['duration']:.1f} s x{p['stay']:.2f}: a melee main "
+                       f"follows the boss out of it, conditions.banner_stay)")
+    else:
+        how.append("no Banner skill in the build")
+    if "Glorious Entrance" in have and spend.get("uses", 0) > 0:
+        uses = spend["uses"]
+        seconds = CHARIOT_BANNER_SECONDS * (1 + (BANNER_DURATION_NODE if "Banner Duration" in have else 0.0))
+        try:
+            boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)}
+            types = (gems.get(main_name) or {}).get("skillTypes") or []
+            stay, _ = conditions.banner_stay(types, boss, seconds)
+        except Exception as error:
+            stay = 1.0
+            how.append(f"the boss's moves not read ({type(error).__name__}): taken to stay in the Banner's area")
+        stands = min(seconds * stay, 1 / uses)
+        out.append({"name": "Liberator's Chariot", "uses": uses, "stands": stands,
+                    "charging": spend.get("use_time", 0.0)})
+        how.append(f"each Chariot charge ({uses:.3f}/s) places its Banner, {seconds:g} s (10 s + 25% Banner Duration; "
+                   f"other duration modifiers not read) x{stay:.2f} in the boss's area (its own Banner type beside a "
+                   f"Banner skill's, LOW), and the Standard runs +100% Cooldown Recovery during the "
+                   f"{spend.get('use_time', 0.0):.2f} s charge")
+    return out, how
+
+
+def flat_attack_hit(build: Any, skill_id: str, name: str, pct: float, damage: dict,
+                    types: list[str]) -> tuple[float, str]:
+    """One hit of a granted Attack on its OWN base damage (not the weapon's): bridge.grantedAttackHit with `damage`."""
+    from builder.search import models
+
+    try:
+        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=5, damage=damage,
+                         types=list(types))
+    except Exception as error:
+        return 0.0, f"not scored ({type(error).__name__})"
+    hit = models.number(row.get("AverageDamage"))
+    if hit <= 0:
+        return 0.0, f"PoB scored no hit ({row.get('reason') or 'no reason given'})"
+    return hit, (f"its own base {', '.join(f'{lo:g}-{hi:g} {k}' for k, (lo, hi) in damage.items())} at {pct:g}% with the "
+                 f"build's global modifiers (PoB's grantedAttackHit; 5% critical chance, LOW)")
+
+
+def standard_model(build: Any, main_name: str, standard: str, have: set,
+                   spend: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the chosen Standard (the note above STANDARD_L1)."""
+    from builder.preview.master_at_arms import granted_weapon_hit
+
+    made, every, what = STANDARD_RATES[standard]
+    label = f"Bannerlord: {standard}{ASTERISK}"
+    tail = f"GGG tree 73854d1 node 36189's {standard} card (level 1); 1.0 PREVIEW: subject to change; RE-CHECK at 1.0"
+    if standard == "Ezomyte Standard":
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"Banner Auras also apply the socketed Curse to enemies in them, at {EZOMYTE_LESS_L15:g}% "
+                               f"less Magnitudes (L15; 55% less at level 1). The search doesn't socket a Curse into a "
+                               f"granted skill, and a build that casts its own Curse already has it at full Magnitude on "
+                               f"the boss: so 0. Its gain (the Curse without casting it: the cast time saved) isn't "
+                               f"counted (an UNDERCOUNT for a Curse build); {tail}{ASTERISK}")}], 0.0
+    sources, how = standard_sources(build, main_name, have, spend)
+    recovery, rec_how = _recovery(build)
+    rate = standard_rate(made, every, recovery, sources)
+    spec = STANDARD_L1[standard]
+    where = (f"{made} {what} a placement and one every {every:g} s at L15 (over {rec_how}); placements: "
+             + "; ".join(how) + f": {rate:.3f} {what} a second")
+    added, notes, play = 0.0, [], ""
+    if standard == "Maraketh Standard":
+        pct = spec["pct"] * KNIGHT_GROWTH
+        full = maraketh_factor(spec["stages"])
+        rate = min(rate, spec["limit"] * recovery / (spec["stages"] - 1))  # (the limit while each waits 2 s)
+        hit, hit_how = granted_weapon_hit(build, "MarakethWhirlwind", standard, pct * full, ["Area"]) if rate > 0 \
+            else (0.0, "")
+        added = rate * hit
+        basis = (f"{where}. Each collapsed on the boss at 3 stages (you walk into it with the boss inside once it has "
+                 f"them, a stage a second: best judgment, LOW): {pct:g}% (60% on the card x{KNIGHT_GROWTH:.2f}) x{full:g} "
+                 f"(+150% more per extra stage) = {hit:,.0f} a hit ({hit_how or 'none'}). Rows: collapsed at stage 1 "
+                 f"{added / full:,.0f}; {growth_rows(added)}; never on the boss 0. Not counted: its Slow and Blind on the "
+                 f"boss; its Evasion buff (Allies only: 'You do not count as your own Ally', KeywordPopups); 'Elemental "
+                 f"Whirlwinds' (what makes one isn't printed); {tail}")
+        play = (f"Walk into each Maraketh Whirlwind with the boss in it once it has 3 stages: without it 0, with it "
+                f"{added:,.0f} DPS{ASTERISK}")
+    elif standard == "Karui Standard":
+        from builder.search.assumptions import warcries_used_recently
+        from builder.search import conditions
+
+        try:
+            count, cry_how, _ = warcries_used_recently(build)
+        except Exception as error:
+            count, cry_how = 0.0, f"Warcries not read ({type(error).__name__})"
+        cries = count / conditions.RECENTLY
+        booms = karui_explosions(rate, cries)
+        pct = spec["pct"] * KNIGHT_GROWTH
+        hit, hit_how = granted_weapon_hit(build, "KaruiExplosion", standard, pct, ["Melee", "Slam", "Area"]) \
+            if booms > 0 else (0.0, "")
+        added = booms * hit
+        basis = (f"{where}. A Warcry near them shatters them all (at most {spec['limit']} a Warcry): the build's "
+                 f"Warcries {cries:.3f}/s ({cry_how}), so {booms:.3f} explosions a second, each {pct:g}% (140% on the card "
+                 f"x{KNIGHT_GROWTH:.2f}) = {hit:,.0f} a hit ({hit_how or 'none'}); the boss taken within 1 m of each "
+                 f"(the Banner planted at it, LOW). No Warcry: 0. Rows: {growth_rows(added)}; none reach the boss 0. "
+                 f"Not counted: its Armour buff (Allies only: 'You do not count as your own Ally', KeywordPopups); {tail}")
+        play = (f"Warcry beside the Karui protrusions at the boss: without a Warcry 0, with your Warcries "
+                f"{added:,.0f} DPS{ASTERISK}")
+    elif standard == "Kalguuran Standard":
+        pct = spec["pct"] * KNIGHT_GROWTH
+        lo, hi = spec["base"]
+        hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
+                                       ["Area", "Lightning"]) if rate > 0 else (0.0, "")
+        added = rate * hit
+        basis = (f"{where}. Each Runemark set off by the boss (it fights in the Banner's area; 0.5 m activation, limit "
+                 f"{spec['limit']}: best judgment, LOW), a hit of {pct:g}% (40% on the card x{KNIGHT_GROWTH:.2f}) on its "
+                 f"own {lo:g}-{hi:g} Lightning (level 1's base kept, LOW: an UNDERCOUNT if the base grows too) = "
+                 f"{hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added)}; the base growing along "
+                 f"Contagion's curve instead (x{VAAL_DOT_GROWTH:.1f}, the 40% kept) "
+                 f"{added / KNIGHT_GROWTH * VAAL_DOT_GROWTH:,.0f}; none set off (a boss standing still) 0. Not counted: its "
+                 f"Electrocution buildup; its 30 Guard and 10% of Damage as extra Lightning (Allies only, 'You do not "
+                 f"count as your own Ally', KeywordPopups: your minions / Squire, not modelled); {tail}")
+        play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
+    elif standard == "Vaal Standard":
+        up = standard_uptime(sources)
+        dot = spec["dot"] * VAAL_DOT_GROWTH
+        added = up * dot
+        basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
+                 f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
+                 f"{VAAL_DOT_GROWTH:.1f}, Contagion's damage-over-time curve to level 15, LOW; one field at a time, as "
+                 f"ground effects); the build's modifiers to it not read (an UNDERCOUNT). Rows: level 1 "
+                 f"{up * spec['dot']:,.1f}; the boss outside them 0. Not counted: its 30% Recoup (Allies only: 'You do "
+                 f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card); "
+                 f"{tail}")
+    notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
+                  **({"play": play} if play else {})})
+    return [], notes, added
 
 
 def default_allocation() -> dict:
@@ -388,17 +624,12 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"{1 + factor:.2f} then, from {crit:.0%} at x{multi:.2f}); the rest are defence / loot "
                                     f"(rows only); RE-CHECK at 1.0{ASTERISK}")})
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
-    if "Bannerlord" in have:
+    if "Bannerlord" in have:  # (R10 NEWD4: the Standards from GGG's tree export; were GAPs at 0, STANDARD_L1's note)
         standard = alloc.get("standard") or STANDARDS[0]
-        made, every, what = STANDARD_RATES[standard]
-        rate = (f"{made} {what} a placed Banner and one every {every:g} s (Cooldown Recovery applies)" if made else
-                "the socketed Curse through Banner Auras, 20% less Magnitudes (not modelled: a build casting its own "
-                "Curse keeps it)")
-        notes.append({"label": f"Bannerlord: {standard}{ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"{rate}; Banners placed by the build's Banner skills"
-                                f"{' and each Chariot charge' if 'Glorious Entrance' in have else ''}. Their damage and "
-                                f"buffs are on no source (GAP, an UNDERCOUNT): 0 until the 11 Dec data. Vaal Standard's "
-                                f"Corrupted Blood is poe2db-only (not on GGG's card): not modelled{ASTERISK}")})
+        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend)
+        mods += std_mods
+        notes += std_notes
+        added += std_added
     if "Esteemed Mentor" in have:
         notes.append({"label": f"Summon Squire{ASTERISK}", "value": 0, "confidence": "LOW",
                       "basis": ("a Reviving Companion with the gear and melee skills you give it (90 to all Attributes, "

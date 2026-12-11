@@ -16503,6 +16503,24 @@ class Conditions:
 
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
+        placed, texts = self.banner_placements(banners)
+        shares = [(min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
+                   f"{p['how']}; it stands {p['duration']:.1f} s" + p["stay_how"] + p["linger_how"]) for p in placed]
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050)
+        up, how = min(shares)
+        limit, limit_how = banner_limit(texts)
+        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
+            up *= limit / len(banners)
+            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
+                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
+        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
+                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
+                    "Banners have no Valour since 0.3.0)")
+
+    def banner_placements(self, banners: list[str]) -> tuple[list[dict], list[str]]:
+        """(R10 NEWD4: _banner_share's per-banner reading, split out so the Knight's Standards read the SAME placements)
+        ([{name, uses: placements a second (models.glory_uses), duration (s), stay (the share of it a melee main stays
+        in its area, banner_stay), linger (s), how, stay_how, linger_how}], the build's sourceLines texts)."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
         group = self.build.main_group()
         main = next((s for s in found if group and s.group == group["index"] and s.name == self.main_skill), None)
@@ -16530,17 +16548,9 @@ class Conditions:
             stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
             linger, linger_how = models.banner_linger(texts)  # (COVP2: models.BANNER_LINGER's note)
             # (TRAIN 170 merge of MECHC101 x COVP2: the time in the area, then the linger once a banner, LOW; MECH-C to confirm)
-            shares.append((min(1.0, uses * (duration * stay + linger)),
-                           f"{how}; it stands {duration:.1f} s" + stay_how + linger_how))
-        up, how = min(shares)
-        limit, limit_how = banner_limit(texts)
-        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
-            up *= limit / len(banners)
-            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
-                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
-        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
-                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
-                    "Banners have no Valour since 0.3.0)")
+            shares.append({"name": name, "uses": uses, "duration": duration, "stay": stay, "linger": linger,
+                           "how": how, "stay_how": stay_how, "linger_how": linger_how})
+        return shares, texts
 
     def _skill_duration(self, name: str) -> float:
         """PoB's duration for the enabled skill `name` (its group's useRates row), 0 when not found."""
