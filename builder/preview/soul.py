@@ -14,7 +14,7 @@ parts are the same skill's Chaos damage over time, scaled by the same modifiers:
 bonus and the removal now come from the 1.0 data by level, SOUL_*_PER_MINUTE_10: the bonus is 10x the base, the
 removal 308.6 a second at 9; poe2db's card is a row. PoB's base in gems.json still follows Contagion's curve.)
 
-The build's Decay sources (decay_sources): each other enabled group's Contagion / Profane Ritual at its gem level
+The build's Decay sources (decay_sources): each other enabled group's Contagion / Essence Drain / Profane Ritual at its gem level
 (models.decay_per_second_10), at the share of the fight its debuff is on the boss (its uses a second,
 conditions.skill_use_rate: its cooldown, else once a duration, else the search's press choice, x its duration, capped
 at 1); and the per-hit sources the 1.0 nodes set this pass (build.decay_sources: Herald of Chayula). Profane Decay
@@ -91,7 +91,9 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
             continue
         skills = [s.get("name") for s in group.get("skills") or []]
         for at, name in enumerate(skills, start=1):
-            if name not in models.DECAY_PER_SECOND_10 or name == models.PROFANE_DECAY:
+            # (RECHECK4, AUDIT80 A80-11: the 1.0 table's sources, Essence Drain included; was DECAY_PER_SECOND_10, the
+            # notes' ends, which hold no Essence Drain. Profane Decay stays out: its rate is MECH's support_dots', said.)
+            if name not in models.DECAY_PER_MINUTE_LEVELS_10 or name == models.PROFANE_DECAY:
                 continue
             level = _gem_level(group, name)
             per = models.decay_per_second_10(name, level)

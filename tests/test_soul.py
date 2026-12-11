@@ -51,3 +51,19 @@ def test_the_decay_bonus_from_the_builds_own_sources(monkeypatch):
     assert soul.soul_model(bare, main, {})[0] == []
     # another main skill: nothing
     assert soul.soul_model(build, SimpleNamespace(name="Fireball"), {}) == ([], [], 0.0)
+
+
+def test_essence_drain_is_a_decay_source(monkeypatch):
+    """(RECHECK4, AUDIT80 A80-11) decay_sources reads the 1.0 table (models.DECAY_PER_MINUTE_LEVELS_10), so Essence Drain
+    (EssenceDrainDotPlayer: 13,644 a minute at 20) counts; Profane Decay stays MECH's (support_dots)."""
+    from builder.search import conditions, models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda rate, choices=None: (0.2, "once a duration", False))
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    groups = [{"index": 1, "gems": [{"name": "Soul Extraction", "level": 9}]},
+              {"index": 2, "enabled": True, "skills": [{"name": "Essence Drain"}, {"name": models.PROFANE_DECAY}],
+               "gems": [{"name": "Essence Drain", "level": 20}]}]
+    build = _Build(decay_sources=[], objective=None, groups=lambda: groups)
+    out, how = soul.decay_sources(build)
+    assert out == [("Essence Drain", pytest.approx(13644 / 60), 1.0)], how
