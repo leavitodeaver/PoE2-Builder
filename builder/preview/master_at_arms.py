@@ -371,35 +371,64 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
                  f"modifiers, none of the main skill's supports (PoB's grantedAttackHit)")
 
 
-# (RESEARCH104 R104-1..3, LOW, RE-CHECK at 1.0) the thrown skills' own hits (Flare, Molten Eruption, Ice Burst, Icy Slam,
-# Brinerot Arc) print no damage anywhere: best judgment ~55% Attack Damage a hit (the tree's other triggered attacks:
-# Sand of the Dunes L15 47%, Blades of the Blackguard L13 66%), rows 0 / 47 / 66%; each on Weapon 1's damage (the thrown
-# weapon read as a copy of it, LOW). Their rates from the cards (R102-52 / R104):
-THROWN_PCT, THROWN_ROWS = 55.0, (0.0, 47.0, 66.0)
+# (R10 NEWD4; the manager 10 Dec 21:44, GGG1) the thrown skills' sub-hits AS PRINTED in GGG's 1.0.0 preview tree export
+# (grindinggear/poe2-skilltree-export 73854d1, node 635 "Lessons in War", its three variants' skill cards, LEVEL 1;
+# scratch/ggg1/asc/Duelist1.cards.txt; 1.0 PREVIEW: subject to change). Before: one best-judgment 55% for every sub-hit
+# (R104-1..3, "no source prints it"). Icy Slam (Avalanche) prints no number: best judgment Ice Burst's (the same
+# Tempest's other hit, LOW).
+THROWN_L1 = {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0, "Living Bolt": 15.0,
+             "Brinerot Arc": 60.0}
+# The cards are level 1; the tool reads the Master at Arms' other granted attacks at their screenshot levels (Sand of the
+# Dunes 47% at L15, Blades of the Blackguard 66% at L13). Best judgment (LOW, RE-CHECK at the 11 Dec gem data): the same
+# growth as Sand of the Dunes, 20% at L1 -> 47% at L15 (x2.35); rows: level 1 (x1) and the Chariot's growth (180% ->
+# 558%, x3.1).
+THROWN_LEVEL_GROWTH, THROWN_GROWTH_ROWS = 47.0 / 20.0, (("level 1", 1.0), ("the Chariot's growth", 558.0 / 180.0))
+# "While Dual Wielding, both weapons Hit separately with 30% less damage" (Flare, Eruption, Ice Burst's tabs; not on
+# Living Bolt's or Brinerot Arc's): x2 x 0.7 when dual wielding, the second weapon read as a copy of Weapon 1 (LOW)
+THROWN_DUAL = {"Flare", "Molten Eruption", "Ice Burst"}
+DUAL_LESS = 0.30
+NOT_WEAPONS = ("shield", "buckler", "focus", "quiver")
+LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 5, 30 s)
+
+
+def thrown_pct(sub: str, growth: float = THROWN_LEVEL_GROWTH) -> float:
+    return THROWN_L1[sub] * growth
+
+
+def dual_wielding(held: list[str]) -> bool:
+    """Two weapons held (Weapon 2 not a Shield / Buckler / Focus / Quiver)."""
+    return len(held) >= 2 and not any(w in held[1].lower() for w in NOT_WEAPONS)
 SPHERE_DURABILITY, TEMPEST_DURABILITY, CONDUIT_DURABILITY = 6, 10, 10  # (Slams take 1 / 2 / -, Projectiles - / 1 / ?)
 ARC_EVERY = 0.15  # "at most one Brinerot Arc every 0.15 seconds"
 # (AUDIT69 A67-77; scored as Physical before: the build's elemental modifiers missed) each Lessons in War skill's own
 # hits in its element (checked: the official cards, research/master-at-arms-nodes-1-0.md: Forge of the Molten One is
 # tagged Fire ("a fiery flare", "an eruption of lava"), Tempest of the Snowy Peaks Cold ("bursts of ice", Icy Slam),
 # Conduit of the Stormy Seas Lightning ("deadly Brinerot Arcs", "lightning bolts"); poe2db: no 1.0 page for any of them
-# (R104: the 18 page names 404); 1.0.0: no line). The sub-hits' own tabs aren't shown, so how much of each hit is
-# converted is UNVERIFIED: best judgment all of Weapon 1's Physical dealt as the element (LOW, RE-CHECK at 1.0), the
-# Physical reading a row.
+# (R104: the 18 page names 404); 1.0.0: no line). How much is converted: ALL, now printed (R10 NEWD4: GGG's 1.0.0
+# preview tree export 73854d1, node 635's cards: every sub-hit tab (Flare, Eruption, Ice Burst, Living Bolt, Brinerot
+# Arc) says "Converts 100% of Physical damage to <element> damage"; was UNVERIFIED). The Physical reading stays a row.
 THROWN_ELEMENT = {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks": "Cold",
                   "Conduit of the Stormy Seas": "Lightning"}
 VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
 
 
 def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[float, str]:
-    """(hits on the boss a second, how) of the chosen Lessons in War skill's own hits from the main skill's uses (`tags`:
-    its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its reach."""
+    """(hits on the boss a second, how): thrown_parts' rates summed."""
+    parts, how = thrown_parts(lesson, fans, tags, uses)
+    return sum(rate for _, rate in parts), how
+
+
+def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[list[tuple[str, float]], str]:
+    """([(sub-hit, hits on the boss a second)], how) of the chosen Lessons in War skill's own hits from the main skill's
+    uses (`tags`: its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its
+    reach. Each sub-hit is a THROWN_L1 key (its own printed Attack Damage)."""
     life = SPHERE_SECONDS
     if lesson == "Forge of the Molten One":
         flares = min(uses, 1 / REDBLADE_EVERY) if "strike" in tags else 0.0
         eruptions = min(uses, SPHERE_DURABILITY / life) if "slam" in tags else 0.0
-        return flares + eruptions, (f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) "
-                                    f"{flares:.2f}/s; Molten Eruptions: a Slam each, 6 a Sphere (its durability) "
-                                    f"{eruptions:.2f}/s")
+        return [("Flare", flares), ("Molten Eruption", eruptions)], (
+            f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) {flares:.2f}/s; Molten Eruptions: a "
+            f"Slam each, 6 a Sphere (its durability) {eruptions:.2f}/s")
     if lesson == "Tempest of the Snowy Peaks":
         tempests, durability = (3, 6) if "Myriad Flurry" in fans else (1, TEMPEST_DURABILITY)
         bursts = min(uses, tempests * durability / 2 / life) if "slam" in tags else 0.0
@@ -408,19 +437,27 @@ def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tu
             slams = min(uses / durability, tempests / life)  # (a Tempest destroyed by Projectiles: 1 each)
         elif "Avalanche" in fans and "projectile" in tags:
             slams = min(uses / durability, tempests / life)
-        return bursts + slams, (f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) "
-                                f"{bursts:.2f}/s; Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not "
-                                f"counted: the Tempest's copied Projectiles (a row: UNDERCOUNT)")
+        return [("Ice Burst", bursts), ("Icy Slam", slams)], (
+            f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) {bursts:.2f}/s; "
+            f"Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not counted: the Tempest's copied Projectiles "
+            f"(a row: UNDERCOUNT)")
     if lesson == "Conduit of the Stormy Seas":
+        conduits = 2 if "Deadly Current" in fans else 1
         through = uses if "projectile" in tags else 0.0
         if "Lightning Strikes" in fans and "strike" in tags:
             through += uses
-        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * (2 if "Deadly Current" in fans else 1) / life)
-        return arcs, (f"Brinerot Arcs: Projectiles through the Conduit"
-                      + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
-                      + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): "
-                        f"{arcs:.2f}/s; chains: no second target on a lone boss")
-    return 0.0, ""
+        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * conduits / life)
+        # (R10 NEWD4, the 1.0 card: "Striking the Conduit Triggers Living Conduits ... Living Conduits disperse after 3
+        # Bolts", limit 5, 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
+        living = min(uses, CONDUIT_DURABILITY * conduits / life) if "strike" in tags else 0.0
+        bolts = LIVING_BOLTS * living
+        return [("Brinerot Arc", arcs), ("Living Bolt", bolts)], (
+            f"Brinerot Arcs: Projectiles through the Conduit"
+            + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
+            + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): {arcs:.2f}/s; "
+              f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each: "
+              f"{bolts:.2f}/s; chains: no second target on a lone boss")
+    return [], ""
 
 
 def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
@@ -596,21 +633,33 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             else:
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
-        rate, rate_how = thrown_hits(lesson, list(alloc.get("fan") or []), tags, uses)
+        parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses)
         element = THROWN_ELEMENT[lesson]
-        one, one_how = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}", lesson, THROWN_PCT, [element],
-                                          element) if rate > 0 else (0.0, "")
-        phys, _ = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}Physical", lesson, THROWN_PCT,
-                                     ["Physical"]) if rate > 0 else (0.0, "")
-        dps = rate * one
+        dual = dual_wielding(held)
+        dps = phys_dps = 0.0
+        each = []
+        for sub, rate in parts:
+            if rate <= 0:
+                continue
+            pct = thrown_pct(sub)
+            weapons = 2 * (1 - DUAL_LESS) if dual and sub in THROWN_DUAL else 1.0
+            one, one_how = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}", sub, pct, [element], element)
+            phys, _ = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}Physical", sub, pct, ["Physical"])
+            dps += rate * one * weapons
+            phys_dps += rate * phys * weapons
+            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% ({THROWN_L1[sub]:g}% on the level-1 card)"
+                        + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
+                        + (f" [{one_how}]" if one_how and not each else ""))
         added += dps
-        rows = ", ".join(f"{pct:g}%: {dps * pct / THROWN_PCT:,.0f}" for pct in THROWN_ROWS)
-        rows += (f"; scored as {element} (the card tags the skill {element}; the share converted UNVERIFIED, best "
-                 f"judgment all, A67-77), row as Physical: {rate * phys:,.0f}")
+        rows = ", ".join(f"{name} {dps * growth / THROWN_LEVEL_GROWTH:,.0f}" for name, growth in THROWN_GROWTH_ROWS)
+        rows += (f"; scored as {element} (the cards: 'Converts 100% of Physical damage to {element} damage' on each "
+                 f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-                      "basis": (f"{rate_how}; each hit {one:,.0f} ({one_how or 'none'}) at {THROWN_PCT:g}% Attack Damage, "
-                                f"BEST JUDGMENT (no source prints it: R104-1..3; RE-CHECK at 1.0), rows {rows}; its throw "
-                                f"every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+                      "basis": (f"{rate_how}; " + ("; ".join(each) or "no sub-hit lands") + ". Each sub-hit's Attack "
+                                f"Damage as printed on GGG's 1.0.0 preview tree export (73854d1, node 635, level 1) x"
+                                f"{THROWN_LEVEL_GROWTH:.2f} (Sand of the Dunes' L1 -> L15 growth, BEST JUDGMENT, RE-CHECK "
+                                f"at the 11 Dec gem data), rows {rows}; its throw every 10 s costs {main.name} {share:.1%} "
+                                f"of the fight{ASTERISK}")})
     if alloc.get("manifold") and alloc.get("mastery") == "Determination" and mastery_applies("Determination", held):
         boosted = min(1.0, 1 / (VAMPIRIC_EVERY * uses)) if "strike" in tags and uses > 0 else 0.0
         if boosted > 0:

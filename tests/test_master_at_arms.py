@@ -179,8 +179,23 @@ def test_the_thrown_skills_hits_from_the_cards():
     assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(0.5)  # (10 / 2 / 10 s)
     assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(0.9)
     assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(1.0)  # (10 / 10 s)
-    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"strike"}, 3.0)[0] == 0  # (no Lightning Strikes)
-    assert maa.THROWN_PCT == 55 and maa.THROWN_ROWS == (0.0, 47.0, 66.0)
+    # (R10 NEWD4) a Strike on the Conduit makes a Living Conduit (10 Hits a Conduit), 3 Bolts each; no Arc without
+    # Lightning Strikes
+    parts, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0)
+    assert dict(parts) == {"Brinerot Arc": 0.0, "Living Bolt": pytest.approx(3.0)}
+    assert dict(maa.thrown_parts("Conduit of the Stormy Seas", ["Deadly Current"], {"strike"}, 3.0)[0])[
+        "Living Bolt"] == pytest.approx(6.0)  # (two Conduits)
+
+
+def test_the_thrown_sub_hits_as_printed_on_ggg_s_tree():
+    """R10 NEWD4 (GGG's 1.0.0 preview tree export 73854d1, node 635's cards, level 1): each sub-hit its own Attack
+    Damage, x2.35 to the tool's granted-skill level (Sand of the Dunes' growth, LOW); dual wielding x2 at 30% less on
+    the three sub-hits whose tabs say so."""
+    assert maa.THROWN_L1 == {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0,
+                             "Living Bolt": 15.0, "Brinerot Arc": 60.0}
+    assert maa.thrown_pct("Flare") == pytest.approx(45 * 47 / 20)
+    assert maa.dual_wielding(["One Hand Sword", "One Hand Sword"]) and not maa.dual_wielding(["One Hand Sword", "Shield"])
+    assert not maa.dual_wielding(["Two Hand Sword"]) and maa.THROWN_DUAL == {"Flare", "Molten Eruption", "Ice Burst"}
 
 
 class _Bridge(SimpleNamespace):
@@ -205,7 +220,11 @@ def test_vampiric_boost_and_the_thrown_hits_in_the_model(monkeypatch):
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
     boost = next(m for m in mods if m.get("name") == "PhysicalDamage")
     assert boost["value"] == pytest.approx(30 / 12, abs=1e-3)  # (one Strike in 12: 2/s over 6 s)
-    assert added == pytest.approx((1 / 0.6) * 550)  # (Flares at 55% of the weapon's 10: 550 in the fake bridge)
+    # (Flares at 45% x 2.35 of the weapon's 10 in the fake bridge; R10 NEWD4, GGG tree 73854d1)
+    assert added == pytest.approx((1 / 0.6) * 10 * 45 * 47 / 20)
+    build.equipped["Weapon 2"] = SimpleNamespace(raw="", type="One Hand Sword")  # (dual wielding: x2 at 30% less)
+    assert maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)[2] == pytest.approx(
+        (1 / 0.6) * 10 * 45 * 47 / 20 * 1.4)
     assert any("BEST JUDGMENT" in n["basis"] for n in notes)
 
 
