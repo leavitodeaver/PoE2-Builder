@@ -53467,10 +53467,15 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
     taken = number(level_stats.get(BONE_OFFERING_TAKEN))
     threshold = number(level_stats.get(BONE_OFFERING_THRESHOLD)) or 25.0
     after = number(level_stats.get(BONE_OFFERING_AFTER_LOSS))  # (COV81: the 0.5 quality stat, BONE_OFFERING_AFTER's note)
+    seconds = BONE_OFFERING_AFTER_SECONDS
     if rules10.on():  # (COV81 / RECHECK1: the 1.0 export's threshold 5%, and the after-loss less = the level's own)
+        quality = abs(after) / BONE_OFFERING_QUALITY_05 if after else 0.0  # (PoB 0.5's quality line gives the quality)
+        seconds = BONE_OFFERING_AFTER_SECONDS_10 + BONE_OFFERING_QUALITY_MS_10 / 1000.0 * quality
         threshold, after = BONE_OFFERING_THRESHOLD_10, taken
     shield = (1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration)
-    return (*shield, max(1.0 + after / 100.0, 0.0)) if after else shield
+    if not after:
+        return shield
+    return (*shield, max(1.0 + after / 100.0, 0.0)) + ((seconds,) if rules10.on() else ())
 
 
 # Bone Offering's "1 second after Shield is lost" (COV81; coverage template bone_offering_damage_taken_+%_final_after_
@@ -53500,6 +53505,12 @@ BONE_OFFERING_AFTER_SECONDS = 1.0
 # damage-taken value (equal at L1 / L10 / L20 in the export) and the window 3 s.
 BONE_OFFERING_THRESHOLD_10 = 5.0
 BONE_OFFERING_AFTER_SECONDS_10 = 3.0
+# (RECHECK1; AUDIT80's nit) 1.0 quality: GrantedEffectQualityStats BoneOfferingPlayer
+# bone_offering_after_shield_loss_buff_duration_ms +100 a quality point (3 s -> 5 s at 20). PoB 0.5's levelStats carry
+# 0.5's quality line instead (bone_offering_damage_taken_+%_final_after_shield_loss -1.5 a point), so the gem's quality is
+# read back from it (|value| / 1.5); none there: quality 0.
+BONE_OFFERING_QUALITY_05 = 1.5
+BONE_OFFERING_QUALITY_MS_10 = 100.0
 
 
 def bone_offering_after_seconds() -> float:
@@ -53895,7 +53906,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                                      shield, minion, proximal)
         after_how = ""
         if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
-            seconds = bone_offering_after_seconds()
+            seconds = number(shield[5]) if len(shield) > 5 else bone_offering_after_seconds()  # (RECHECK1: quality)
             window = min(1.0, max(losses, 0.0) * seconds)
             if window > 0:
                 lost, _, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
