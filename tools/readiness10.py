@@ -170,19 +170,19 @@ KEY = re.compile(r'\["([^"]+)"\]\s*=\s*\{')
 def reads() -> dict:
     """coverage.calc_reads() once (it reads PoB's whole source, ~1 s, and isn't cached itself)."""
     from builder.ledger import coverage as cov
-    return cov.calc_reads()
+    return cov.calc_reads(POB_SRC) if POB_SRC != cov.POB_SRC else cov.calc_reads()
 
 
 @lru_cache(maxsize=1)
 def global_map_keys() -> frozenset[str]:
     from builder.ledger import coverage as cov
-    return frozenset(KEY.findall(cov._global_stat_map()))
+    return frozenset(KEY.findall(cov._global_stat_map(POB_SRC)))
 
 
 @lru_cache(maxsize=None)
 def skill_map_keys(skill_id: str) -> frozenset[str]:
     from builder.ledger import coverage as cov
-    return frozenset(KEY.findall(cov._pob_skill_blocks().get(skill_id, "")))
+    return frozenset(KEY.findall(cov._pob_skill_blocks(POB_SRC).get(skill_id, "")))
 
 
 @lru_cache(maxsize=1)
@@ -206,8 +206,8 @@ def stat_status(stat: str, skill_id: str, gem_name: str | None) -> tuple[str, st
     # (gem_stat_pattern_entry(stat, None) takes every skill-limited entry as matching: always name the skill)
     if entry := gem_ledger_entry(stat, gem_name or skill_id):
         return "ledger", entry.id
-    if stat in cov.skill_flag_stats():
-        return "pob", "skill flag " + cov.skill_flag_stats()[stat]
+    if stat in cov.skill_flag_stats(POB_SRC):
+        return "pob", "skill flag " + cov.skill_flag_stats(POB_SRC)[stat]
     if stat not in global_map_keys() and stat not in skill_map_keys(skill_id):
         return "unmapped", "neither SkillStatMap.lua nor the skill's statMap holds it"
     mapped = cov.pob_stat_map_names(stat, skill_id)
@@ -318,7 +318,7 @@ def gem_rows(data: Data) -> list[dict]:
     """One row per (player effect, stat) with PoB's status."""
     from builder.ledger import coverage as cov
     sets = cov.game_set_stats(data.tables)
-    pob = pob_skills()
+    pob = pob_skills(POB_SRC)
     rows = []
     for effect, info in sorted(player_effects(data).items()):
         for label, stats in sets.get(effect, ()):
@@ -363,7 +363,7 @@ def notes_text(path: Path | None = None) -> str:
 
 
 def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
-    pob = pob_skills()
+    pob = pob_skills(POB_SRC)
     notes = notes_text()
     old_effects = set(player_effects(old)) if old else set()
     rows = []
@@ -387,7 +387,7 @@ def granted(old: Data | None, new: Data, out: Path) -> list[dict]:
 
 def types(old: Data | None, new: Data, out: Path) -> list[dict]:
     rows = []
-    pob_types = pob_skill_types()
+    pob_types = pob_skill_types(POB_SRC)
     old_types = {r["Id"] for r in old.table("ActiveSkillType")} if old else set()
     for r in new.table("ActiveSkillType"):
         if r["Id"] not in pob_types:
@@ -749,7 +749,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lines", help="a JSON list of lines (parse / lines)")
     ap.add_argument("--parse-out", help="where parse writes PoB's answers")
     ap.add_argument("--job", default="POE2T20000", help="queue id if the probe falls back to a booking")
+    ap.add_argument("--pob-src", help="a PoB src folder to read skills / stat maps from (default: the vendor pin; e.g. "
+                                      "PBEXPORT1's regenerated data). The parse step always uses the engine's own PoB.")
     a = ap.parse_args(argv)
+    if a.pob_src:
+        global POB_SRC
+        POB_SRC = Path(a.pob_src)
+        if not (POB_SRC / "Data" / "SkillStatMap.lua").exists():
+            raise SystemExit(f"{POB_SRC}: no Data/SkillStatMap.lua (not a PoB src folder)")
     if a.step == "parse":
         parse(Path(a.lines), Path(a.parse_out))
         return 0
