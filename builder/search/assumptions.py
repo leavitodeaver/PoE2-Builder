@@ -4971,7 +4971,11 @@ def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
     slower = sum(float(m.group(1)) for line in build.call("sourceLines").get("lines") or []
                  if str(line.get("source", "")).startswith(("passive:", "item:"))
                  and (m := models.COMBO_SLOWER.match(str(line.get("text", "")).strip())))
-    return {"any_attack": use.has_passive(usage_mod.MARTIAL_MASTER), "falloff": -slower,  # (GEM42, R59-8)
+    # (PBEXPORT2) Flow on a Combo-keeping skill: its own "lose Combo N% slower" (models.COMBO_FALLOFF_STAT, negative);
+    # the strongest one where several skills carry it (one Combo count: MEDIUM)
+    flow = min((number(s.support_stats.get(models.COMBO_FALLOFF_STAT)) for s in skills
+                if number(s.support_stats.get(conditions_mod.COMBO_MAX_STAT))), default=0.0)
+    return {"any_attack": use.has_passive(usage_mod.MARTIAL_MASTER), "falloff": -slower + min(flow, 0.0),  # (GEM42, R59-8)
             "gain": 1.0 + adept + min(chance, 100.0) / 100.0,
             "groups": {g: 1.0 + adept + min(chance + use.group_combo_chance(g), 100.0) / 100.0 for g in groups}}
 

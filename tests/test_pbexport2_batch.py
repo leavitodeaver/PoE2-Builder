@@ -58,3 +58,15 @@ def test_hand_file_maps_rime_and_excoriate_once_per_count():
     assert block.count('mod("Damage", "MORE"') == 1
     for var in ("Ignited", "Chilled", "Frozen", "Shocked", "Electrocuted"):
         assert f'var = "{var}"' in block
+
+
+def test_flow_stat_is_summed_for_the_combo_model():
+    assert models.COMBO_FALLOFF_STAT in models.gem_stat_support_stats()
+
+
+def test_left_only_blocks_name_our_readers():
+    hand = cs.hand_map(ROOT / "tools" / "pbexport" / "stub_statmaps.txt")
+    for skill, stat in (("UnbreakableSupportPlayer", models.UNBREAKABLE_LIGHT_STAT),
+                        ("SupportDevastatePlayer", "fully_break_enemies_armour_on_heavy_stun"),
+                        ("SupportFlowPlayer", models.COMBO_FALLOFF_STAT)):
+        assert stat in hand[skill]["left"] and not hand[skill]["mapped"]

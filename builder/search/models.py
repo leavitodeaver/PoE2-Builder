@@ -7475,7 +7475,7 @@ def gem_stat_support_stats() -> list[str]:
                                          VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, RATHA_DODGE_STAT,
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
-                                         COMBO_DECAY_STAT, *RETREAT_STATS, RISING_TEMPEST_STAT})  # (gem_stat_life_loss and muster_kinds_model read these;
+                                         COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, RISING_TEMPEST_STAT})  # (gem_stat_life_loss and muster_kinds_model read these;
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -8635,6 +8635,10 @@ COMBO_FACTS = "_combo"
 # leaves "Skills lose Combo 20% slower" unparsed, so the bridge's sourceLines carry it) and the Flow support (-60), which
 # PoB's gem data doesn't hold, so no build here can socket it. COMBO_FACTS' "falloff" is the summed speed from the lines.
 COMBO_SLOWER = re.compile(r"^Skills lose Combo (\d+(?:\.\d+)?)% slower$", re.I)
+# (PBEXPORT2) The Flow support itself (SupportFlowPlayer, constant -60; gem_stat_descriptions "Supported Skills lose Combo
+# {0}% faster", so -60 = 60% slower): socketable once the 1.0 PoB data overlay stubs it. Read from the Combo-keeping
+# skills' summed support stats (gem_stat_support_stats), added to the lines' summed speed in assumptions.combo_facts.
+COMBO_FALLOFF_STAT = "combo_falloff_speed_+%"
 
 
 def _combo_builder(skill: Skill, any_attack: bool = False) -> bool:

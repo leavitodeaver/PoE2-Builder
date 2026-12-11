@@ -104,3 +104,35 @@ statMap = {
 	},
 },
 #skillEnd
+
+-- (PBEXPORT2) Stats our own layer reads (no PoB mapping: it would count twice). A block with only "left" lines.
+#skill UnbreakableSupportPlayer
+#set UnbreakableSupportPlayer
+-- left: support_unbreakable_light_stun_threshold_+%_final_while_performing_action ours: models.UNBREAKABLE_LIGHT_STAT (action_light_stun_lost's more_pct); a PoB StunThreshold map would also raise the Heavy Stun bar
+-- left: support_stability_heavy_stun_threshold_+%_final_while_performing_action ours: recovery.UNBREAKABLE_HEAVY
+#skillEnd
+
+#skill SupportDevastatePlayer
+#set SupportDevastatePlayer
+-- left: fully_break_enemies_armour_on_heavy_stun ours: conditions.BREAK_STATS (a Full Break per Heavy Stun)
+#skillEnd
+
+#skill SupportEnduranceChargeOnArmourBreak
+#set SupportEnduranceChargeOnArmourBreak
+-- left: chance_to_gain_endurance_charge_on_armour_break_% ours: conditions.py (MECHC53, at the build's Full Breaks)
+#skillEnd
+
+#skill SupportOutmaneuverPlayer
+#set SupportOutmaneuverPlayer
+-- left: armour_break_physical_damage_%_dealt_as_armour_break_vs_parried_enemies ours: conditions.BREAK_STATS, read as a labelled 0 until the model lane rates the Parried uptime (MODEL10)
+#skillEnd
+
+#skill SupportTumultPlayer
+#set SupportTumultPlayer
+-- left: skill_consume_frenzy_charge_to_armour_break_for_%_of_physical_damage ours: conditions.BREAK_STATS, read as a labelled 0 until the model lane rates the Frenzy Charge gains (MODEL10)
+#skillEnd
+
+#skill SupportFlowPlayer
+#set SupportFlowPlayer
+-- left: combo_falloff_speed_+% ours: models.COMBO_FALLOFF_STAT (assumptions.combo_facts' falloff)
+#skillEnd
