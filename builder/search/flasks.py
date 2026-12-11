@@ -240,7 +240,8 @@ class Charges:
     # (MECHC95, kept LAST: from_bridge fills the fields by position)
     corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
     sanguine_alt: tuple = ()  # (MECHC103, A66-3) under 1.0: spent_life_charges' 0.5 reading, (made, need, how), for the row (after the positional fields)
-    # (MECHD30, A66-56: BOUNTY_10's note) flat Life Flask, Mana Flask and Charm charges per add kill (each pool), 1.0's Bounty
+    # (MECHD30, A66-56) once 1.0 Bounty's flat charges per add kill; UNUSED since RECHECK4 (AUDIT80 A80-10: they were
+    # counted here AND in `bounty`; bounty_charges' `bounty` is the one path). Kept so keyword construction stays valid.
     bounty_flat: float = 0.0
     # (POBAFIX1: recovery_length's note) the build's global "increased Flask Recovery rate", "Flask Life / Mana Recovery
     # rate" (INC sums) and PoB's LifeRecoveryRateMod / ManaRecoveryRateMod (multipliers); filled by keyword
@@ -1049,8 +1050,9 @@ def kill_charges(gain: Charges, pool: str | None = None) -> float:
     from builder.search.models import ADD_POWER
 
     more = {"Life": gain.kill_more_life, "Mana": gain.kill_more_mana, "Charm": gain.kill_more_charm}.get(pool, 0.0)
-    flat = gain.add_kills * gain.bounty_flat if pool in ("Life", "Mana", "Charm") else 0.0  # (MECHD30: BOUNTY_10)
-    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER + flat
+    # (RECHECK4, AUDIT80 A80-10: 1.0 Bounty's flat charges were added here too, through bounty_flat, AND by
+    # bounty_charges into gain.bounty: 30 a kill. They come only from bounty_charges now.)
+    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER
 
 
 # (MECHD22; MECHC9's open UNDERCOUNT, the manager 9 Dec 01:37) Bounty I / II, Charm / Life / Mana Bounty: "Enemies killed
@@ -1076,7 +1078,12 @@ BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blo
 # Charges gained" as the kill charges do (UNVERIFIED, MEDIUM-LOW). Charm / Life / Mana Bounty aren't in the 1.0 notes:
 # they stand (checked: 1.0.0.md 'Bounty' lines 739-740 Primal Bounty, 1191-1192 only). One Bounty-family support per
 # skill (R102-17), so a group with the reworked Bounty has no other Bounty more.
-BOUNTY_10_NAMES = {"Bounty", "Bounty I", "Bounty II"}
+# (RECHECK4, 11 Dec, the 1.0 files: MECHD22's Bounty II line, DIFFERENT) SupportBountyPlayerTwo still carries
+# support_life_flask_charges_gained_+%_final_from_killing_blow / _mana_ / _charm_ 100 ("Enemies killed by Hits from
+# Supported Skills grant 100% more Life Flask Charges", snapshot-27312575); only SupportBountyPlayer (Bounty / Bounty I)
+# was reworked (gain_X_flask_and_charm_charges_on_kill 5, ..._after_4_seconds_after_on_kill 10: CONFIRMED). So Bounty II
+# keeps its 100% more (PoB's data, the 0.5 path) and gets no flat charges.
+BOUNTY_10_NAMES = {"Bounty", "Bounty I"}
 BOUNTY_10_FLAT = 5.0 + 10.0
 
 
@@ -1091,7 +1098,7 @@ def bounty_10(build) -> tuple[str | None, float]:
              if g.get("support") and g.get("enabled", True) and g.get("name") in BOUNTY_10_NAMES]
     if not names:
         return None, 0.0
-    return names[0], (0.0 if names[0] == "Bounty II" else BOUNTY_10_FLAT)
+    return names[0], BOUNTY_10_FLAT
 
 
 def bounty_kill_more(build, gain: Charges) -> Charges:
@@ -1101,9 +1108,9 @@ def bounty_kill_more(build, gain: Charges) -> Charges:
 
     from builder.search.conditions import main_entry
 
-    reworked, flat = bounty_10(build)
-    if reworked is not None:
-        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0, bounty_flat=flat)
+    reworked, _ = bounty_10(build)
+    if reworked is not None:  # (RECHECK4, AUDIT80 A80-10: the flat 15 a kill is bounty_charges' alone, one path)
+        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0)
     rows = build.call("activeSkills", levelStats=[gain.main_skill], supportStats=list(BOUNTY_STATS.values()))["skills"]
     sup = main_entry(build, gain.main_skill, rows).get("supportStats") or {}
     more = {pool: max(float(sup.get(stat) or 0.0), 0.0) for pool, stat in BOUNTY_STATS.items()}
@@ -3029,8 +3036,9 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
 # R101-38, MEDIUM: the headline; the unraised reading a row). Kill-only ("from kills") modifiers: not applied to it
 # (R101-38: UNVERIFIED; the flasks' increases read here are the general ones). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
 # (a rate over the fight: a small overcount, named).
-BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
-BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
+# (RECHECK4, AUDIT80 A80-10) the ONE path for 1.0 Bounty's flat charges: bounty_kill_more only drops the reworked gem's
+# 0.5 "more" (BOUNTY_10's note); the names and the 15 are BOUNTY_10_NAMES / BOUNTY_10_FLAT above, not a second copy.
+BOUNTY_10_CHARGES = BOUNTY_10_FLAT  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
 
 
 def bounty_charges(build, gain: "Charges") -> "Charges":

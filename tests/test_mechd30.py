@@ -159,11 +159,17 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     base = replace(flasks.Charges.from_bridge({}), add_kills=0.2, kill_more_life=50.0, main_skill="Spark")
     got = flasks.bounty_kill_more(fake("Bounty I"), base)
-    assert got.kill_more_life == 0.0 and got.bounty_flat == pytest.approx(15.0)
+    assert got.kill_more_life == 0.0 and got.bounty_flat == 0.0  # (RECHECK4, A80-10: no flat here, one path)
     plain = flasks.kill_charges(replace(base, kill_more_life=0.0))
-    assert flasks.kill_charges(got, "Life") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.kill_charges(got, "Charm") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.bounty_kill_more(fake("Bounty II"), base).bounty_flat == 0.0
+    assert flasks.kill_charges(got, "Life") == pytest.approx(plain)
+    # (AUDIT80 A80-10) both readers in the order Charges.from_bridge runs them: 15 a kill in each pool, ONCE, not 30
+    both = flasks.bounty_kill_more(fake("Bounty I"), flasks.bounty_charges(fake("Bounty I"), base))
+    none = flasks.bounty_charges(fake("Spark"), replace(base, kill_more_life=0.0))  # (no Bounty: no PoB more read)
+    for info, pool in (({"kind": "Flask"}, "Life"), ({"kind": "Flask"}, "Mana"), ({"kind": "Charm"}, "Charm")):
+        assert (flasks.charges_per_second(info, both, pool) - flasks.charges_per_second(info, none, pool)
+                == pytest.approx(0.2 * 15.0)), pool
+    # (RECHECK4: the 1.0 data keeps Bounty II's 100% more from killing blows, PoB's own path; no flat charges)
+    assert flasks.bounty_10(fake("Bounty II")) == (None, 0.0)
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)

@@ -170,8 +170,10 @@ def test_corrupting_cry_under_1_0_inflicts_its_level_amount_x1_5_on_a_unique(mon
     from builder.search import bosses, conditions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.cry_blood_10(1) == pytest.approx(21.0) and models.cry_blood_10(20) == pytest.approx(1033.0)
-    assert 21.0 < models.cry_blood_10(10) < (21.0 + 1033.0) / 2  # (geometric between the ends: provisional)
+    # (RECHECK4: the 1.0 data's table, x20 Power x 50% less on a Unique = x10)
+    assert models.cry_blood_10(1) == 13.0 and models.cry_blood_10(10) == 259.0 and models.cry_blood_10(20) == 1458.0
+    assert models.cry_blood_10(40) == 46183.0 and models.cry_blood_10(99) == 46183.0 and models.CRY_BLOOD_UNIQUE_10 == 10.0
+    assert models.cry_blood_10(20, models.TWISTED_BLOOD_LEVELS_10) == 2372.0
     spark = models.Skill("Spark", 1, spell=True)
     cry, cc = models.Skill("Infernal Cry", 2), models.Skill("Corrupted Cry", 2, triggered=True)
     dps = conditions.boss_pool(bosses.of({}).name) / 100
@@ -179,7 +181,7 @@ def test_corrupting_cry_under_1_0_inflicts_its_level_amount_x1_5_on_a_unique(mon
                                         main=spark, groups={2: {"speed": 0.25, "_press": None, "name": "Infernal Cry"}})
     assert any(m.get("name") == "Damage" and m.get("skill") == "Corrupted Cry" and m["value"] == -100 for m in mods)
     note = next(n for n in notes if n.get("entry") == models.CRY_ENTRY)
-    assert "1,550 (level 20" in note["basis"] and note["value"].startswith("+")
+    assert "14,580 (level 20" in note["basis"] and "x10 on a Unique" in note["basis"] and note["value"].startswith("+")
 
 
 def test_ailment_base_durations_follow_the_1_0_rules(monkeypatch):
@@ -433,7 +435,8 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
     """(RECHECK4, the 1.0 files) One with Winter / the Crescent and Lunar Quarterstaff implicit / Conquerors' mods
     ('Freeze you inflict can be Consumed +1 times before being removed'), Conquerors' gloves ('Pinned you inflict on Rare
     or Unique targets can be Consumed +1 time ...') and Rhythm of Ice's 5% Surpassing per Power (x the boss's 20 = +1)
-    raise the boss's 3; Specialty Sapper's Hazard-only line isn't read. Frostfire consumes them all."""
+    raise the boss's 3; Specialty Sapper's 'Freeze / Electrocute you inflict with Hazards can be Consumed an additional
+    time' adds +1 only when the inflicting skill is a Hazard (Electrocute: 1 by default). Frostfire consumes them all."""
     from builder.search import conditions as c
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -447,10 +450,16 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
     assert c.consume_extras(lines[1:2]) == {}
     pin = "7.5% Surpassing chance per monster Power for Pin you inflict to be Consumable +1 time before being removed"
     assert c.consume_extras([pin]) == {"Pin": pytest.approx(1.5)}
-    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 2) == 1
+    sapper = lines[3:] + ["Electrocute you inflict with Hazards can be Consumed an additional time"]
+    assert c.consume_extras(lines + sapper[1:], hazard=True) == {"Freeze": 2, "Pin": 1, "Electrocute": 1}
+    assert c.consume_extras(sapper) == {}  # (not a Hazard: nothing)
+    assert models.hazard_skill({"tags": ["hazard"]}, "X") and not models.hazard_skill({}, "Spark")
+    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 0) == 1
+    assert models.consumes_to_remove("Electrocute", 1) == 2  # (RECHECK4: Specialty Sapper on a Hazard's Electrocute)
+    assert models.consumes_to_remove("Electrocute", {"_consume_extra": {"Electrocute": 1}}) == 2
     freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50, "_consumes": {"Freeze": "X"}}
     assert "5th hit" in models.immobilised_share({**freeze, "_consume_extra": {"Freeze": 2}}, "Freeze")[1]
     _, notes = models.frostfire_10(50.0, 0.2, 4.0, "Spark", extra=1)
     assert "all 4 of its Freeze consumptions" in notes[0]["basis"] and "125% more" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert models.consumes_to_remove("Freeze", 2) == 1
+    assert models.consumes_to_remove("Freeze", 2) == 1 and models.consumes_to_remove("Electrocute", 1) == 1

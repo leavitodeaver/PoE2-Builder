@@ -6318,7 +6318,8 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         notes += decay_notes
     if pacts and rules10.on():  # (R10 MECH147, 1.0.0 line 544: Corrupted Blood a pool, no DoT; models.twisted_pact_10)
         tp_cry = next((models.number(n.get("cb_inflict")) for n in stat_notes if n.get("entry") == models.CRY_ENTRY), 0.0)
-        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden)
+        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden,
+                                                            models.anaemia_10(texts, stats)[0])  # (RECHECK4)
         mods += tp_mods + ([models.added_input("TwistedPact", added)] if abs(added) > 1e-9 else [])
         notes += pact_notes
     elif pacts:
@@ -12244,7 +12245,8 @@ class Assumptions:
                     ff_more, models.number(build.freeze_rate[0]),
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
                     forbidden, extra=conditions_mod.consume_extras(  # (RECHECK4: 1.0's Freeze consume raisers)
-                        [e["text"] for e in source_lines]).get("Freeze", 0)
+                        [e["text"] for e in source_lines], hazard=models.hazard_skill(
+                            (getattr(build.ctx, "gems", {}) or {}).get(main.name), main.name)).get("Freeze", 0)
                     + r10_models10.freeze_extra_consumes(  # (+ the Surpassing line, its one owner: the 12:55 ruling)
                         [e["text"] for e in source_lines], stats)[0])
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes

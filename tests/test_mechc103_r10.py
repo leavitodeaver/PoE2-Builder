@@ -369,6 +369,7 @@ def test_bounty_1_0_gives_15_of_each_charge_per_kill_by_the_supported_skill(monk
     assert "Bounty (1.0)" in got.corpse_how
     assert flasks.bounty_charges(FakeBuild(["Spark"]), gain) is gain
     assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), flasks.Charges()).bounty == 0.0
+    assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty II"]), gain) is gain  # (RECHECK4: no flat for Bounty II)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty II"]), gain) is gain
 

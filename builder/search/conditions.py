@@ -8264,7 +8264,13 @@ def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -
 # (an UNDERCOUNT where Shattering Parry could support Refutation: UNVERIFIED which skills it supports). The line reaches
 # this reader only as text: the 1.0 gem isn't in our data (FOR GEMB1: map its stat to this wording, from Parry's group,
 # once the 11 Dec export holds it; RE-CHECK the amount, provisional poe2db 1.0).
-PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour on applying (?:the )?parried(?: debuff)?\b", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files: MECH148 line 1148, DIFFERENT) SupportParryArmourBreakPlayer (allowed: AppliesParried)
+# carries apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills by gem level, 3 at 1, 263 at 10,
+# 5,361 at 20 (not poe2db's flat 50), worded "Supported skills Break {0} Armour when inflicting Parried"
+# (stat_descriptions.csd, snapshot-27312575): the regex takes that wording beside poe2db's, so the amount comes from the
+# gem's own line at its level once PoB's 1.0 data carries the gem (FOR GEMB1 / the 1.0 data lane: map the stat to it).
+PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour (?:on applying|when inflicting) (?:the )?parried(?: debuff)?\b",
+                           re.I)
 
 
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:
@@ -11002,29 +11008,39 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
 #     in models.consumes_to_remove), so it is SKIPPED here; Pin's Surpassing line (no carrier found in the 1.0 tables,
 #     read anyway) stays here. Surpassing at its EXPECTED value, chance / 100 (whole hundreds certain, the remainder a
 #     chance): 150% = 1.5, not floored to 1 (the floor was an UNDERCOUNT);
-#   freeze_applied_by_hazards_can_be_consumed_an_additional_time (Specialty Sapper, shadow_traps1): Hazard Freezes only:
-#     NOT read (the main skill's Freezes aren't told apart by Hazard: an UNDERCOUNT for a Hazard build, said).
+#   freeze_applied_by_hazards_can_be_consumed_an_additional_time / electrocute_applied_by_hazards_can_be_consumed_an_
+#     additional_time (Specialty Sapper, shadow_traps1; checked: their only carrier on snapshot-27312575, uses.py over
+#     Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats): "Freeze / Electrocute you inflict with Hazards
+#     can be Consumed an additional time": +1 when the Freezing / Electrocuting skill is a Hazard (models.hazard_skill),
+#     else 0 (RECHECK4; was not read: an UNDERCOUNT for a Hazard build). The main skill's (and a Frostfire main's) only:
+#     a side Hazard's Freezes under a non-Hazard main are not told apart (MEDIUM).
 # Base (KeywordPopups Freeze / Pinned, 1.0): "can be Consumed 1 additional time from Rare enemies ..., or 2 additional
 # times from Unique enemies" = models.CONSUMES_UNIQUE_10 (3).
 CONSUME_EXTRA_LINES = (
     (re.compile(r"^(Freeze|Pinned|Pin) you inflict (?:on (?:Rare or )?Unique (?:Enemies|targets) )?can be Consumed "
                 r"\+?(\d+) times? before being removed$", re.I), None),
+    (re.compile(r"^(Freeze|Electrocute) you inflict with Hazards can be Consumed an additional time$", re.I), "hazard"),
     (re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for (Freeze|Pinned|Pin) you inflict to be "
                 r"Consumable \+1 time before being removed$", re.I), "surpass"),
 )
 CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
 
 
-def consume_extras(texts: list[str], power: float = 20.0) -> dict[str, float]:
-    """{"Freeze" / "Pin": extra Consumes before the boss's one is removed} from the build's lines (note above; Freeze's
-    Surpassing line is main's r10_models10 reader's, skipped here)."""
+def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, float]:
+    """{"Freeze" / "Pin" / "Electrocute": extra Consumes before the boss's one is removed} from the build's lines (note
+    above; Freeze's Surpassing line is main's r10_models10 reader's, skipped here); `hazard`: the inflicting skill is
+    a Hazard (Specialty Sapper's lines count only then)."""
     out: dict[str, float] = {}
     surpass: dict[str, float] = {}
     for t in texts or []:
         line = (t or "").strip()
         for rx, kind in CONSUME_EXTRA_LINES:
             if m := rx.match(line):
-                if kind == "surpass":
+                if kind == "hazard":
+                    if hazard:
+                        what = m.group(1).capitalize()
+                        out[what] = out.get(what, 0) + 1
+                elif kind == "surpass":
                     what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
                     if what == "Freeze":  # (one owner: models.consumes_to_remove via r10_models10, the 12:55 ruling)
                         break
@@ -18459,7 +18475,8 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
-        if rules10.on() and (extra := consume_extras(texts)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
+        hazard = models.hazard_skill((getattr(self.build.ctx, "gems", {}) or {}).get(self.main_skill), self.main_skill)
+        if rules10.on() and (extra := consume_extras(texts, hazard=hazard)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
             stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])

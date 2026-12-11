@@ -90,11 +90,11 @@ def test_twisted_pact_under_1_0_inflicts_into_the_one_pool_and_has_no_dot(monkey
     part = {"rate": 0.2, "where": "Infernal Cry", "level": 20.0}
     alone, mods, notes = models.twisted_pact_10([part], stats)
     assert mods == [models.raw_mod("Damage", "MORE", -100, models.TWISTED_PACT)]
-    each = 1033.0 * 1.5
+    each = 2372.0 * 10.0  # (RECHECK4: Twisted Pact's own 1.0 table at 20, x20 Power x 50% less on a Unique)
     share = bosses.life_share_of_pool(bosses.of({}).name)
     pool = conditions.boss_pool(bosses.of({}).name)
     assert alone == pytest.approx(models.corrupted_blood_extra(0.2 * each, dps, pool * share, pool * (1 - share))[0])
-    assert "RE-CHECK" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    assert "RECHECK4" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
     beside, _, _ = models.twisted_pact_10([part], stats, cry_inflict=0.3 * each)
     both = models.corrupted_blood_extra(0.5 * each, dps, pool * share, pool * (1 - share))[0]
     cry = models.corrupted_blood_extra(0.3 * each, dps, pool * share, pool * (1 - share))[0]
@@ -102,19 +102,55 @@ def test_twisted_pact_under_1_0_inflicts_into_the_one_pool_and_has_no_dot(monkey
     assert models.twisted_pact_10([], stats) == (0.0, [], [])
 
 
-def test_anaemia_adds_nothing_under_1_0_and_says_so(monkeypatch):
-    """R101-3: Anaemia has no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool: 0, with a labelled note."""
+def test_twisted_pact_reads_its_more_per_10_upfront_life_cost(monkeypatch):
+    """RECHECK4 (the 1.0 files): Twisted Pact inflicts 1.05-2.5% more per 10 upfront Life cost of its warcry, and
+    Paquate's Pact makes the warcry cost 10% of maximum Life a use Recently, up to 30%: the build's rate decides."""
     from builder.search import bosses, conditions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # 0.5 uses a second: 2 in 4 s -> 20% of 5,000 = 1,000 Life; at 20 2% per 10 -> 1 + 0.02 x 100 = x3.
+    assert models.twisted_pact_life_more_10(0.5, 5000.0, 20)[:2] == pytest.approx((1000.0, 3.0))
+    assert models.twisted_pact_life_more_10(2.0, 5000.0, 1)[:2] == pytest.approx((1500.0, 1 + 0.0105 * 150))  # (cap 30%)
+    assert models.twisted_pact_life_more_10(0.1, 5000.0, 40)[:2] == pytest.approx((200.0, 1 + 0.025 * 20))
+    assert models.twisted_pact_life_more_10(0.0, 5000.0, 20)[1] == 1.0  # (no use Recently: no Life cost, no more)
+    pool = conditions.boss_pool(bosses.of({}).name)
+    dps = pool / 100
+    part = {"rate": 0.5, "where": "Infernal Cry", "level": 20.0}
+    share = bosses.life_share_of_pool(bosses.of({}).name)
+    added, _, notes = models.twisted_pact_10([part], {"FullDPS": dps, "Life": 5000.0})
+    each = 2372.0 * 10.0 * 3.0
+    assert added == pytest.approx(models.corrupted_blood_extra(0.5 * each, dps, pool * share, pool * (1 - share))[0])
+    assert "Life cost 20% of 5,000" in notes[0]["basis"]
+
+
+def test_anaemia_raises_corrupted_bloods_extra_life_loss_under_1_0(monkeypatch):
+    """RECHECK4 (the 1.0 files): 'Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by N%'
+    (GenesisTreeAmuletAnaemiaOnHit, 2-3; KeywordPopups Anaemia, 60 s): each point removed from the pool takes 1 + N%
+    extra Life; the 0.5 '+N debuffs' line counts nothing under 1.0."""
+    from builder.search import bosses, conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    line = "Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by 3%"
+    assert models.anaemia_10([line], {"Speed": 1.0})[0] == 3.0
+    assert models.anaemia_10([line], {"Speed": 0.0})[0] == 0.0  # (no hits: never inflicted)
+    assert models.anaemia_10(["Anaemia allows +3 Corrupted Blood debuffs to be inflicted on enemies"], {"Speed": 1})[0] == 0
+    # the pool arithmetic: inflict >= dps, no shield: the Life phase runs at (1 + k) x dps
+    assert models.corrupted_blood_extra(200.0, 100.0, 1000.0, 0.0, 1.03)[0] == pytest.approx(1000 / (1000 / 203) - 100)
+    assert models.corrupted_blood_extra(200.0, 100.0, 1000.0, 0.0)[0] == pytest.approx(100.0)  # (doubled, as before)
     spark = models.Skill("Spark", 1, spell=True)
     cry, cc = models.Skill("Infernal Cry", 2), models.Skill("Corrupted Cry", 2, triggered=True)
     stats = {"Speed": 1.4, "FullDPS": conditions.boss_pool(bosses.of({}).name) / 100, models.CRY_LEVELS: {2: 20}}
     groups = {2: {"speed": 0.25, "_press": None, "name": "Infernal Cry"}}
     _, plain = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups)
-    _, with_a = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups, anaemia=(2.0, "Anaemia (+3)"))
-    assert plain[0]["value"] == with_a[0]["value"] and "Anaemia: 0 under 1.0" in with_a[0]["basis"]
-    assert plain[0]["cb_inflict"] == pytest.approx(0.25 * 1033.0 * 1.5)
+    _, old = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups, anaemia=(2.0, "Anaemia (+3)"))
+    assert plain[0]["value"] == old[0]["value"]  # (a 0.5 reading's tuple: no boost under 1.0)
+    _, with_a = models.corrupting_cry_model([spark, cry, cc], stats, spark, groups,
+                                            anaemia=models.anaemia_10([line], stats))
+    gain = lambda n: float(n[0]["value"].strip("+ DPS").replace(",", ""))
+    assert gain(with_a) > gain(plain) and "Anaemia:" in with_a[0]["basis"]
+    assert plain[0]["cb_inflict"] == pytest.approx(0.25 * 1458.0 * 10.0)  # (RECHECK4: the 1.0 data)
+    part = {"rate": 0.2, "where": "Infernal Cry", "level": 20.0}
+    assert (models.twisted_pact_10([part], stats, anaemia=3.0)[0] > models.twisted_pact_10([part], stats)[0])
 
 
 def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):
@@ -309,10 +345,13 @@ def test_decay_on_the_boss_for_a_remover_follows_the_sources_rates(monkeypatch):
     """Row 545 (NEWD1's Soul Extraction): Decay inflicted a second by the build's sources against the remover's rate;
     the note's numbers per level; 0.5: no Decay."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.decay_per_second_10("Contagion", 20) == pytest.approx(47.0)
-    assert models.decay_per_second_10("Contagion", 1) == pytest.approx(1.0)
+    assert models.decay_per_second_10("Contagion", 20) == pytest.approx(47.0, abs=0.05)
+    assert models.decay_per_second_10("Contagion", 1) == pytest.approx(58 / 60)
     assert models.decay_per_second_10("Profane Ritual", 7) == pytest.approx(39.0)
-    assert models.decay_per_second_10("Essence Drain", 20) == 0.0  # (no number yet: 0, said)
+    # (RECHECK4: the 1.0 data; Essence Drain now has its table, Profane Decay 246-11,896 a minute at 1-20)
+    assert models.decay_per_second_10("Essence Drain", 20) == pytest.approx(13644 / 60)
+    assert models.decay_per_second_10(models.PROFANE_DECAY, 20) == pytest.approx(11896 / 60)
+    assert models.decay_per_second_10("Soul Extraction", 20) == 0.0  # (a remover, not a source)
     share, how = models.decay_on_target([("Profane Ritual", 326.1, 0.5)], 334.5)
     assert share == pytest.approx(326.1 * 0.5 / 334.5) and "RE-CHECK" in how
     assert models.decay_on_target([("Profane Ritual", 326.1, 1.0), ("Contagion", 47.0, 1.0)], 334.5)[0] == 1.0

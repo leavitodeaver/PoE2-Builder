@@ -7699,7 +7699,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     crit_mods, crit_notes = inexorable_model(skills, stats or {}, main, forbidden)
     mods, notes = mods + crit_mods, notes + crit_notes
     cry_mods, cry_notes = corrupting_cry_model(skills, stats or {}, main, groups or {}, forbidden,
-                                               anaemia_cap(texts or [], stats or {}))  # (MECH83: Anaemia's cap)
+                                               anaemia_10(texts or [], stats or {}) if rules10.on()  # (RECHECK4)
+                                               else anaemia_cap(texts or [], stats or {}))  # (MECH83: Anaemia's cap)
     mods, notes = mods + cry_mods, notes + cry_notes
     burgeon_mods, burgeon_notes = burgeon_model(skills, main, forbidden, stats, groups, texts)  # (GEM55)
     mods, notes = mods + burgeon_mods, notes + burgeon_notes
@@ -8205,9 +8206,39 @@ def cull_buff_share(skill: Skill, stats: dict, main: Skill | None = None, prev: 
     if culls <= 0:
         return 0.0, ("0: the buff starts on Culling an enemy, and against a lone boss the Cull is the kill; this boss "
                      "preset has no killable adds with a known rate (bosses.kill_stats)"), play
+    shocked, shocked_how = 1.0, ""
+    if THRILL_STAT in skill.support_stats:  # (RECHECK4: Thrill of the Kill needs a Shocked / Electrocuted target)
+        shocked, shocked_how = thrill_shocked_share(skill, stats, main)
+        culls *= shocked
     share = min(1.0, culls * seconds)
     return share, (f"buff up {share:.0%} of the fight: {culls:.3g} culls/s x {seconds:g} s (its base duration; Skill "
-                   f"Effect Duration increases not counted)"), play + f" Headline: up {share:.0%} of the fight."
+                   f"Effect Duration increases not counted)" + shocked_how), play + f" Headline: up {share:.0%} of the fight."
+
+
+# (RECHECK4, 11 Dec, the 1.0 files: MECH147's Thrill of the Kill line, DIFFERENT) SupportThrillOfTheKillPlayer / Two's
+# support_thrill_of_the_kill_buff_base_duration_ms reads "Gain Thrill of the Kill Buff for {0} seconds on Culling a Shocked
+# or Electrocuted target with Supported Skills" (gem_stat_descriptions.csd, snapshot-27312575). cull_buff_share counted
+# every add Cull (an OVERCOUNT for a build that rarely Shocks). Now each Cull counts at the chance the Culled add is
+# Shocked: the supported skill's own Shock chance a hit (PoB's ShockChanceOnHit / OnCrit at its crit chance, against the
+# boss's threshold), read only when it is the main skill (a side skill's chance isn't read: no source, 0, said). LOWER
+# reading (LOW-MEDIUM): an add's Ailment Threshold is far below the boss's, and the hits before the Culling one may
+# already have Shocked it; Electrocuting an add (its own buildup) isn't counted either.
+THRILL_STAT = "support_thrill_of_the_kill_buff_base_duration_ms"
+
+
+def thrill_shocked_share(skill: Skill, stats: dict, main: Skill | None) -> tuple[float, str]:
+    """(RECHECK4) (the chance a Culled add is Shocked for Thrill of the Kill, how) (see the note above); 1.0 under 0.5."""
+    if not rules10.on():
+        return 1.0, ""
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, ("; Thrill of the Kill needs the Culled target Shocked or Electrocuted (1.0 text): the supported skill "
+                     "isn't the main skill, so its Shock chance isn't read (0, LOW)")
+    crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    p = min(1.0, max(0.0, (number(stats.get("ShockChanceOnHit")) * (1 - crit)
+                           + number(stats.get("ShockChanceOnCrit")) * crit) / 100))
+    return p, (f"; x {p:.0%}, the chance the Culled add is Shocked (1.0: 'on Culling a Shocked or Electrocuted target'; "
+               f"the main skill's Shock chance a hit against the boss's threshold: a LOWER reading, an add's threshold "
+               f"is lower and its earlier hits may have Shocked it; Electrocuting adds not counted)")
 
 
 # Fear Incarnate and Fear Overwhelming (MECH96; the open rows "Gain # Fear Incarnate when you Cull a target", 17.6 + 1.2,
@@ -9464,43 +9495,92 @@ CRY_SECONDS, CRY_MAX = 5.0, 10.0
 # can't remove it: a warcry's own hit is left in (small; MEDIUM). Corrupting Cry (1217): "Inflicts 21-1033 Corrupted
 # Blood (scaling with parent gem level). It now also has Inflicts 50% more Corrupted Blood on Unique enemies": per
 # warcry, at the warcry's gem level (1-20; between the ends geometric, provisional until the 11 Dec game files; one table,
-# CRY_BLOOD_10), x1.5 on a Unique boss; PoB's 0.5 Corrupted Blood damage over time on Corrupted Cry is zeroed under 1.0.
+# CRY_BLOOD_10), x1.5 on a Unique boss (RECHECK4: the 1.0 data replaces both, below); PoB's 0.5 Corrupted Blood damage over time on Corrupted Cry is zeroed under 1.0.
 # Not yet under 1.0 (WAITS-1.0-DATA, the 0.5 reading kept, said): Twisted Pact's, Bloodbarrier's and the other
 # Corrupted Blood sources' 1.0 amounts (the notes give none).
-CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends; geometric between them: provisional)
-CRY_BLOOD_UNIQUE_10 = 1.5  # ("Inflicts 50% more Corrupted Blood on Unique enemies")
+CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends: the notes' numbers, kept for the record)
+# (RECHECK4, 11 Dec, the 1.0 files: DIFFERENT) TriggeredCorruptingCryPlayer / TwoPlayer's skill_corrupted_blood_amount_to_
+# apply ("Inflicts {0} Corrupted Blood") resolves by gem level to CRY_BLOOD_LEVELS_10 (GrantedEffectStatSetsPerLevel
+# BaseResolvedValues, snapshot-27312575: 13 at 1, 259 at 10, 1,458 at 20, 46,183 at 40), and Twisted Pact's
+# (TriggeredCorruptingCryThreePlayer) to TWISTED_BLOOD_LEVELS_10 (25 at 1, 476 at 10, 2,372 at 20, 51,546 at 40). All
+# three carry corrupted_blood_is_multiplied_by_monster_power ("Inflicts more Corrupted Blood based on the targets Monster
+# Power": x the boss's 20, KeywordPopups Power, MEDIUM: read as a plain multiplier) and support_corrupting_cry_corrupted_
+# blood_inflicted_on_uniques_+%_final -50 ("Inflict 50% less Corrupted Blood on Unique enemies"; the notes said 50% MORE):
+# x20 x0.5 = x10 on a Unique boss (CRY_BLOOD_UNIQUE_10; was x1.5). Second source (manager's ruling, 11 Dec 10:20):
+# poe2db's Corrupting Cry I / II and Twisted Pact pages read "Inflict 50% less Corrupted Blood on Unique enemies" and
+# "Inflicts more Corrupted Blood based on the targets Monster Power", with the same 13 / 259 / 1,458 / 46,183 and 25 / 476
+# / 2,372 / 51,546 (levels 1 / 10 / 20 / 40). Note: the game's own description has only a positive branch ("{0}% more"),
+# so the -50 is hidden on the in-game tooltip. Arithmetic at gem level 20 on a Unique: old = 1,033 x 1.5 = 1,550;
+# new = 1,458 x 20 x 0.5 = 14,580 (x9.4). The "x Power" form is the stat id's (corrupted_blood_is_multiplied_by_monster_power;
+# its text only says "based on"): MEDIUM. Twisted Pact's "more per 10 Upfront Life Cost" is read below
+# (twisted_pact_life_more_10).
+CRY_BLOOD_LEVELS_10 = (13, 24, 41, 60, 82, 108, 138, 173, 213, 259, 314, 377, 450, 536, 636, 752, 889, 1049, 1237, 1458,
+                       1717, 2023, 2385, 2811, 3317, 3916, 4628, 5475, 6485, 7691, 9134, 10863, 12940, 15438, 18448,
+                       22084, 26483, 31816, 38296, 46183)
+TWISTED_BLOOD_LEVELS_10 = (25, 48, 79, 116, 158, 206, 260, 323, 395, 476, 570, 678, 801, 943, 1105, 1292, 1507, 1755, 2041,
+                           2372, 2754, 3196, 3708, 4303, 4994, 5798, 6735, 7828, 9105, 10599, 12349, 14403, 16817, 19658,
+                           23007, 26960, 31636, 37173, 43741, 51546)
+CRY_BLOOD_POWER_10, CRY_BLOOD_LESS_ON_UNIQUE_10 = 20.0, 0.5  # (the boss's Power; "50% less ... on Unique enemies")
+CRY_BLOOD_UNIQUE_10 = CRY_BLOOD_POWER_10 * CRY_BLOOD_LESS_ON_UNIQUE_10  # x10 on a Unique boss (RECHECK4; was 1.5)
 CRY_LEVELS = "_cry_levels"  # (R10 MECH146) {Corrupted Cry's group: its warcry's gem level} (assumptions.cry_levels)
 
 
-def cry_blood_10(level: float) -> float:
-    """(R10 MECH146) Corrupted Blood a Corrupting Cry warcry inflicts under 1.0 at the warcry's gem `level` (before the
-    Unique multiplier; see the note above)."""
-    (lo, at_lo), (hi, at_hi) = CRY_BLOOD_10
-    level = min(max(level, lo), hi)
-    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+def cry_blood_10(level: float, table: tuple = CRY_BLOOD_LEVELS_10) -> float:
+    """(R10 MECH146; RECHECK4: the 1.0 data's table) Corrupted Blood a Corrupting Cry warcry inflicts under 1.0 at the
+    warcry's gem `level` (before the Unique multiplier; see the note above); `table` TWISTED_BLOOD_LEVELS_10 for Twisted
+    Pact."""
+    return float(table[min(max(int(round(number(level) or 20)), 1), len(table)) - 1])
 
 
-def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
+# (RECHECK4, 11 Dec, the 1.0 files; was 0 under 1.0) Anaemia under 1.0: KeywordPopups Anaemia "a Debuff that increases
+# the amount of additional Life Loss caused by Corrupted Blood on the target ... lasts for 60 seconds";
+# apply_anaemia_magnitude_on_hit "Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by {0}%"
+# (Mods GenesisTreeAmuletAnaemiaOnHit / ...Crafted, 2-3; checked: their only carriers on snapshot-27312575, uses.py over
+# Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats). Read: each point of Life a hit removes from the
+# pool causes 1 + N% extra Life loss instead of 1, the pool still drained point for point (MEDIUM: the keyword says the
+# loss rises, not the removal). Up the whole fight once the build hits (60 s, re-applied on every hit: MEDIUM, the first
+# hit's moment ignored); on the boss, so every pool source gains (Corrupting Cry, Twisted Pact, Bloodbarrier).
+ANAEMIA_10 = re.compile(r"^Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by (\d+(?:\.\d+)?)%$",
+                        re.I)
+
+
+def anaemia_10(texts: list[str], stats: dict) -> tuple[float, str]:
+    """(RECHECK4) (Anaemia's % more additional Life loss from Corrupted Blood under 1.0, how); (0, "") without it."""
+    pct = max((float(m.group(1)) for t in texts or [] if (m := ANAEMIA_10.match((t or "").strip()))), default=0.0)
+    if pct <= 0 or not rules10.on():
+        return 0.0, ""
+    if number(stats.get("Speed")) <= 0:
+        return 0.0, f"Anaemia ({pct:g}%): the build doesn't hit, so it is never inflicted"
+    return pct, (f"Anaemia: Corrupted Blood's additional Life loss {pct:g}% higher (on Hit, 60 s: up the whole fight, "
+                 "MEDIUM)")
+
+
+def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float,
+                          boost: float = 1.0) -> tuple[float, str]:
     """(R10 MECH146) (added DPS over the boss's whole pool, how) from `inflict` Corrupted Blood a second on a boss of
-    `life` Life and `shield` Energy Shield hit at `dps` (the note above)."""
+    `life` Life and `shield` Energy Shield hit at `dps` (the note above); `boost`: the extra Life lost per point of
+    Corrupted Blood removed (1; 1 + Anaemia's % under 1.0, ANAEMIA_10's note)."""
     if inflict <= 0 or dps <= 0 or life <= 0:
         return 0.0, "no Corrupted Blood inflicted or no damage: 0"
+    k = max(boost, 0.0)
     cap = life / 2
     t_shield = shield / dps
     bank = min(inflict * t_shield, cap)
     if inflict >= dps:  # (the pool never runs dry: every point of Life lost is doubled)
-        t_life = life / (2 * dps)
+        t_life = life / ((1 + k) * dps)
     else:
         t_full = bank / (dps - inflict)  # (the banked pool drains at what the damage removes minus what is inflicted)
-        if 2 * dps * t_full >= life:
-            t_life = life / (2 * dps)
+        if (1 + k) * dps * t_full >= life:
+            t_life = life / ((1 + k) * dps)
         else:
-            t_life = t_full + (life - 2 * dps * t_full) / (dps + inflict)
+            t_life = t_full + (life - (1 + k) * dps * t_full) / (dps + k * inflict)
     fight = t_shield + t_life
     extra = (life + shield) / fight - dps
     return extra, (f"{inflict:,.0f} Corrupted Blood a second against {dps:,.0f} DPS on {life:,.0f} Life"
                    + (f" + {shield:,.0f} Energy Shield (it banks {bank:,.0f} while the shield goes, at most half the "
-                      f"Life)" if shield > 0 else "") + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
+                      f"Life)" if shield > 0 else "") + (f", each point removed {k:.3g}x extra Life (Anaemia)"
+                                                         if abs(k - 1) > 1e-9 else "")
+                   + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
 
 
 def corrupted_blood_held(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
@@ -9575,8 +9655,10 @@ def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
     dps = number(stats.get("FullDPS"))
-    both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part))
-    alone = corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part))[0] if other_inflict > 0 else 0.0
+    k = 1 + anaemia_10(texts, stats)[0] / 100  # (RECHECK4: Anaemia's 1.0 boost on the one pool)
+    both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
+    alone = (corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
+             if other_inflict > 0 else 0.0)
     added = max(both - alone, 0.0)
     return added, [{
         "label": "Bloodbarrier: Corrupted Blood on Block (1.0)*", "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM",
@@ -9609,19 +9691,18 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
         each = cry_blood_10(level) * unique
         inflict += max(r, 0.0) * each
         parts.append(f"{max(r, 0.0):.3g} warcries/s x {each:,.0f} (level {level:g}"
-                     + ("" if levels.get(index) else ", not read: 20 taken") + ", x1.5 on a Unique)")
+                     + ("" if levels.get(index) else ", not read: 20 taken") + ", x10 on a Unique: 20 Power x 50% less)")
     zero = [raw_mod(CRY_MULTIPLIER, "OVERRIDE", 0), raw_mod("Damage", "MORE", -100, CORRUPTED_CRY)]
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
-    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share))
+    k = 1 + (anaemia[0] / 100 if rules10.on() and anaemia[1].startswith("Anaemia:") else 0.0)  # (RECHECK4: anaemia_10)
+    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share), k)
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
             "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
-            "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values between 21 and 1,033: "
-                      "geometric, provisional until the 11 Dec game files; no damage of its own)"
-                      + (f". Anaemia: 0 under 1.0 (R101-3: no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool; "
-                         f"RE-CHECK at 1.0; row: if it raises the half-Life cap; 0.5 reading: {anaemia[1]})"
-                         if anaemia[1] else ""))}
+            "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values from the 1.0 data, "
+                      "RECHECK4; no damage of its own)"
+                      + (f". {anaemia[1]}" if anaemia[1] else ""))}
     return zero + ([added_input("CorruptedBlood", extra)] if extra > 0 else []), [note]
 
 
@@ -19447,11 +19528,39 @@ def twisted_pact_model(parts: list[dict], fight: float | None, cap: float = CRY_
 # (checked: grep -i "twisted pact|paquate" 1.0.0.md: 0 hits; 1217 reworks Corrupting Cry only). BEST JUDGMENT (LOW,
 # RE-CHECK at 1.0: scratch/manager/r10/recheck/MECH147.md): Twisted Pact is a triggered Corrupting Cry (the game's
 # TriggeredCorruptingCryThreePlayer), so each trigger inflicts Corrupting Cry's 1.0 amount at its warcry's gem level
-# (cry_blood_10, x1.5 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
+# (cry_blood_10; RECHECK4: its own 1.0 table, x10 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
 # on the boss with Corrupting Cry's (a pool point doubles one point of Life loss, whoever inflicted it): its gain is
 # corrupted_blood_extra(both) - corrupted_blood_extra(the Cry's alone), never a second pool.
+# (RECHECK4, 11 Dec, the 1.0 files; was an UNDERCOUNT) Twisted Pact's "Inflict {0}% more Corrupted Blood per 10 Upfront
+# Life Cost of Triggered Skill" (support_corrupting_cry_apply_corrupted_blood_+%_final_permyriad_per_10_upfront_life_cost_
+# of_triggering_skill, divide_by_one_hundred: 1.05% at 1 .. 2% at 20 .. 2.5% at 40; poe2db's Twisted Pact page gives the
+# same 1.05 / 1.5 / 2 / 2.5). The triggering skill is the warcry, whose upfront Life cost Paquate's Pact itself sets:
+# "Supported Skills Cost 10% of maximum Life for each time they have been used or Triggered Recently, up to a maximum of
+# 30%" (SupportCorruptingCryPlayerThree). The build decides it: the uses in the 4 s before this one, the warcry's own
+# rate x RECENTLY (MEDIUM: the current use not counted; a steady average, not per-use counts). A warcry used less often
+# than every 4 s costs no Life and gets no more. Other Life costs on the warcry (Lifetap, Blood Magic) are not read: an
+# UNDER, said. The "more" is a final multiplier on each trigger's amount: 1 + pct/100 x Life cost / 10 (no floor of 10:
+# MEDIUM, read as continuous).
+TWISTED_PER10_PERMYRIAD_10 = (105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 190,
+                              195, 200, 202, 205, 207, 210, 212, 215, 217, 220, 222, 225, 227, 230, 232, 235, 237, 240,
+                              242, 245, 247, 250)
+PAQUATE_LIFE_COST_PCT_10, PAQUATE_LIFE_COST_CAP_10 = 10.0, 30.0  # (% of maximum Life a use Recently; its cap)
+
+
+def twisted_pact_life_more_10(rate: float, life: float, level: float) -> tuple[float, float, str]:
+    """(the warcry's upfront Life cost, Twisted Pact's final 'more' multiplier, how) at `rate` warcry uses a second."""
+    uses = max(rate, 0.0) * RECENTLY
+    pct = min(PAQUATE_LIFE_COST_PCT_10 * uses, PAQUATE_LIFE_COST_CAP_10)
+    cost = max(life, 0.0) * pct / 100
+    lv = min(max(int(round(level or 20.0)), 1), len(TWISTED_PER10_PERMYRIAD_10))
+    per10 = TWISTED_PER10_PERMYRIAD_10[lv - 1] / 100  # (% more per 10 Life)
+    more = 1 + per10 / 100 * cost / 10
+    return cost, more, (f"Life cost {pct:.3g}% of {life:,.0f} = {cost:,.0f} ({uses:.2f} uses in 4 s) x {per10:.3g}% "
+                        f"per 10 = x{more:.3g}")
+
+
 def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
-                    forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), anaemia: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Twisted Pact under 1.0 (see above): `parts` as twisted_pact_model's (+ "level", its
     warcry's gem level); `cry_inflict` the Corrupted Blood a second Corrupting Cry already inflicts (its note's
     cb_inflict)."""
@@ -19463,23 +19572,28 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     inflict, where = 0.0, []
     for p in parts:
         r, level = max(number(p.get("rate")), 0.0), number(p.get("level"))
-        each = cry_blood_10(level or 20.0) * CRY_BLOOD_UNIQUE_10
+        each = cry_blood_10(level or 20.0, TWISTED_BLOOD_LEVELS_10) * CRY_BLOOD_UNIQUE_10  # (RECHECK4: its own table)
+        life, more, cost_how = twisted_pact_life_more_10(r, number(stats.get("Life")), level or 20.0)
+        each *= more
         inflict += r * each
         where.append(f"{p.get('where')}: {r:.3g}/s x {each:,.0f} (level {level or 20:g}"
-                     + ("" if level else ", not read: 20 taken") + ")")
+                     + ("" if level else ", not read: 20 taken") + f"; {cost_how})")
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
     dps = number(stats.get("FullDPS"))
-    both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share))
-    alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share))[0] if cry_inflict > 0 else 0.0
+    k = 1 + max(anaemia, 0.0) / 100  # (RECHECK4: Anaemia's 1.0 boost, anaemia_10)
+    both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share), k)
+    alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share), k)[0] if cry_inflict > 0 else 0.0
     added = max(both - alone, 0.0)
     return added, zero, [{
         "label": "Paquate's Pact: Twisted Pact's Corrupted Blood (1.0)*", "value": f"+{added:,.0f} DPS",
         "confidence": "LOW", "entry": TWISTED_PACT_ENTRY, "cb_inflict": inflict,  # (bloodbarrier_10: one pool)
         "basis": (f"1.0.0 line 544: Corrupted Blood deals no damage, it doubles the boss's Life loss up to a pool of half "
-                  f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (BEST JUDGMENT, RE-CHECK at 1.0: "
-                  f"Corrupting Cry's 1.0 amount a trigger, x1.5 on a Unique): {'; '.join(where)}"
+                  f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (the 1.0 data, RECHECK4: "
+                  f"Twisted Pact's own amount a trigger at its warcry's level, x20 Power x50% less on a Unique = x10, "
+                  f"x its more per 10 upfront Life cost of the warcry: Paquate's Pact's own 10% of maximum Life a use "
+                  f"Recently, up to 30%; other Life costs on the warcry not read, an UNDER): {'; '.join(where)}"
                   + (f"; beside Corrupting Cry's {cry_inflict:,.0f}/s in one pool" if cry_inflict > 0 else "")
                   + f"; {how}. Row: 0 if Twisted Pact inflicts nothing under 1.0.")}]
 
@@ -30047,7 +30161,7 @@ CONSUME_IMMUNE = 1.0
 # files): the base is CONFIRMED (KeywordPopups Freeze / Pinned: "2 additional times from Unique enemies"), and the 1.0
 # files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
 # Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
-# Electrocute isn't in the line: once, as before.
+# Electrocute isn't in the line: once, as before, + Specialty Sapper's +1 for a Hazard's Electrocute (RECHECK4).
 CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
@@ -30061,6 +30175,8 @@ def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: f
     floor). A number as the second argument is `extra` (RECHECK4's callers)."""
     if isinstance(stats, (int, float)):
         extra, stats = float(stats), None
+    if rules10.on() and ailment == "Electrocute":  # (RECHECK4: once by default; Specialty Sapper's Hazard +1)
+        return 1 + max(float(extra), 0.0) + (consume_extra(stats, ailment) if stats is not None else 0.0)
     if not (rules10.on() and ailment in CONSUMED_MANY_10):
         return 1
     many = CONSUMES_UNIQUE_10 + max(float(extra), 0.0)
@@ -40076,6 +40192,8 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
     # (R10 MECHBB4, 1.0.0 line 872) a Molten Fissure maker deals 70% less damage with its Aftershocks: the extra hits'
     # damage x0.3 (`dealt`), their count (`target`, the hit readers' and the ailments' applications) kept
     _, ms_less, _, ms_how = molten_aftershock_1_0(main.name)
+    if main.name not in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0:  # (RECHECK4: the -70 on the Fissure set only)
+        ms_less = 1.0
     dealt = 1 + (target - 1) * ms_less
     if ms_less != 1.0 and target > 1:
         why.append(f"{ms_how}: the Aftershocks' damage x{ms_less:g}, the slam's hits a use x{dealt:.2f} by damage")
@@ -47566,8 +47684,15 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
 # - the makers deal 70% less damage with Aftershocks (872): x0.3 on each Fissure Aftershock's hit; best judgment
 #   (MEDIUM-LOW, RE-CHECK at 1.0): the words cover every Aftershock those skills deal, so the slam's own chance-made
 #   Aftershocks too (aftershock_model below takes it for a maker main); row: only the Fissure Aftershocks.
+#   (RECHECK4, 11 Dec, the 1.0 files, R101-84: DIFFERENT for two makers) active_skill_aftershock_damage_+%_final -70
+#   ("Aftershocks deal 70% less damage") sits on these stat sets: VolcanicFissurePlayer, BearFuryOfTheMountainPlayer and
+#   StarbornOnslaughtPlayer, each its skill's main set, so the slam's own Aftershocks take it too; and
+#   MoltenCrashFissurePlayer and ForgeHammerFissurePlayer, the Fissure sets only. Molten Crash's and Forge Hammer's
+#   main sets (MoltenCrashPlayer, ForgeHammerPlayer) don't hold it, so their own slam Aftershocks deal full damage
+#   (MOLTEN_SLAM_AFTERSHOCK_LESS_1_0). Checked: every set using the stat on snapshot-27312575 (uses.py).
 MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer",
                                        "Starborn Onslaught"})
+MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 = frozenset({"Volcanic Fissure", "Fury of the Mountain", "Starborn Onslaught"})
 MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
 MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
 
@@ -59458,7 +59583,27 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
 # passives' "increased Decay inflicted" (824) and the Vaal Cultivation Orb's (485). (R10 NEWD3) Herald of Chayula's hits
 # (786) are in DECAY_PER_HIT_10 below, a per-hit source.
 DECAY_PER_SECOND_10 = {"Contagion": ((1, 1.0), (20, 47.0)), "Profane Ritual": ((7, 39.0), (20, 326.1)),
-                       PROFANE_DECAY: ((1, 2.95), (20, 143.5))}
+                       PROFANE_DECAY: ((1, 2.95), (20, 143.5))}  # (the notes' ends / R101-61: kept for the record)
+# (RECHECK4, 11 Dec, the 1.0 files) base_decay_to_inflict_per_minute by gem level 1-40 (GrantedEffectStatSetsPerLevel
+# BaseResolvedValues, snapshot-27312575), a minute's Decay (/ 60 a second): ContagionPlayer (0.97 / 47.0 a second at 1 /
+# 20: the notes' 1-47 CONFIRMED), ProfaneRitualPlayer (39.0 at 7, 326.1 at 20: CONFIRMED), TriggeredDecayingHexPlayer
+# (Profane Decay: 4.1 / 198.3 at 1 / 20; R101-61's half of 0.5's DoT, 2.95-143.5, was DIFFERENT: an UNDERCOUNT) and
+# EssenceDrainDotPlayer (Essence Drain: 3.9 / 227.4 at 1 / 20; had no number: 0 before, an UNDERCOUNT). The removers'
+# own rates (base_decay_to_consume_per_minute: SoulExtractionPlayer 1,554-160,087 a minute at 1-20, SoulrendDotPlayer
+# 1,036-106,725) are their owners' (NEWD lanes'; not changed here).
+DECAY_PER_MINUTE_LEVELS_10 = {
+    "Contagion": (58, 85, 123, 166, 216, 272, 337, 411, 495, 592, 703, 829, 974, 1141, 1332, 1551, 1804, 2095, 2430, 2817,
+                  3265, 3782, 4382, 5077, 5885, 6824, 7918, 9193, 10683, 12425, 14466, 16860, 19672, 22981, 26880,
+                  31482, 36922, 43364, 51003, 60079),
+    "Essence Drain": (233, 341, 496, 676, 885, 1126, 1406, 1729, 2104, 2539, 3044, 3631, 4314, 5109, 6036, 7119, 8385,
+                      9867, 11604, 13644, 16042, 18867, 22198, 26134, 30792, 36313, 42868, 50664, 59954, 71042, 84302,
+                      100189, 119257, 142187, 169816, 203172, 243520, 292424, 351818, 424099),
+    "Profane Ritual": (405, 588, 852, 1153, 1497, 1890, 2340, 2853, 3440, 4111, 4879, 5758, 6766, 7922, 9249, 10774, 12528,
+                       14548, 16877, 19565, 22671, 26265, 30428, 35257, 40865, 47387, 54983, 63841, 74187, 86286, 100458,
+                       117081, 136610, 159588, 186665, 218624, 256404, 301137, 354191, 417216),
+    PROFANE_DECAY: (246, 358, 518, 701, 910, 1149, 1423, 1735, 2091, 2500, 2966, 3501, 4114, 4817, 5623, 6551, 7617, 8845,
+                    10261, 11896, 13784, 15969, 18500, 21436, 24846, 28811, 33430, 38816, 45106, 52462, 61078, 71185,
+                    83059, 97030, 113493, 132923, 155893, 183091, 215348, 253667)}
 DECAY_ENTRY = "model-mech147-decay"
 # (R10 NEWD3; the manager's grant 10 Dec 02:12 for this one registration, r10/shared_functions.tsv) Decay sources that
 # inflict an amount a HIT rather than a second: Decay a second = the amount x the build's qualifying hits a second
@@ -59478,13 +59623,12 @@ def decay_from_hits(name: str, hits: float) -> float:
 
 
 def decay_per_second_10(name: str, level: float) -> float:
-    """(R10 MECH147) Decay a second skill `name` inflicts at gem `level` under 1.0 (DECAY_PER_SECOND_10; 0 if unknown)."""
-    ends = DECAY_PER_SECOND_10.get(name)
-    if not ends:
+    """(R10 MECH147; RECHECK4: the 1.0 data, DECAY_PER_MINUTE_LEVELS_10 / 60) Decay a second skill `name` inflicts at gem
+    `level` under 1.0 (0 if unknown; no level read: 20)."""
+    table = DECAY_PER_MINUTE_LEVELS_10.get(name)
+    if not table:
         return 0.0
-    (lo, at_lo), (hi, at_hi) = ends
-    level = min(max(number(level) or hi, lo), hi)
-    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+    return table[min(max(int(round(number(level) or 20)), 1), len(table)) - 1] / 60.0
 
 
 def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank_seconds: float = 0.0,
@@ -59498,7 +59642,7 @@ def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank
     inflict = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _, r, u in sources)
     if inflict <= 0:
         return 0.0, ("no Decay source of the build on the boss: 0 (sources the tool counts: "
-                     + ", ".join([*DECAY_PER_SECOND_10, *DECAY_PER_HIT_10]) + "; others not yet numbered, said)")
+                     + ", ".join([*DECAY_PER_MINUTE_LEVELS_10, *DECAY_PER_HIT_10]) + "; others not yet numbered, said)")
     if remove <= 0:
         return 1.0, f"{inflict:,.1f} Decay a second inflicted and nothing removes it: held all fight"
     steady = min(1.0, inflict / remove)
