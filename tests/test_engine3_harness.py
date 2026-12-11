@@ -214,6 +214,11 @@ def test_tables_load():
             assert (ROOT / "benchmarks" / "reference" / f"{where}.txt").exists(), entry.name
         elif kind in ("xml", "code"):
             assert (ROOT / where).exists(), entry.name
+        elif kind == "result":
+            doc = entry.result()
+            assert doc["code"] and doc["request"] and doc["skeleton"]["main_skill"], entry.name
+    families = {f for b in builds for f in b.family.split("+")}
+    assert {"attack", "spell", "minion", "dot", "totem", "ailment"} <= families
 
 
 # -- the shadow --------------------------------------------------------------------------------------------------------

@@ -1,5 +1,8 @@
 # ENGINE3: the golden build set (builder/engine2/builds.py; tools/engine2/record_golden.py). family: the main skill's kind
-# (attack, spell, minion, dot, totem, trap, ailment, mixed; joined by +). why: how it was picked.
+# (attack, spell, minion, dot, totem, trap, grenade, ailment, mixed; joined by +). why: how it was picked. The result:
+# builds are BUILDTEST / COV7x search results (feasible ones, one or two per family) copied into tests/fixtures/engine2/
+# golden_builds/ (request, skeleton, code). No trap build: none of the 34 BUILDTEST / COV7x results has a trap main skill
+# (checked: their request.main_skill, 10 Dec); the grenade build stands nearest. A trap build needs a search run (queue).
 name	source	family	why
 2b75a	reference:2b75a	mixed	gate build (benchmarks/reference): Mercenary Gemling Legionnaire, many groups (Molten Shower, Comet, Ball Lightning, Boneshatter, Hammer of the Gods)
 2b75b	reference:2b75b	spell+ailment	gate build: Monk Acolyte of Chayula, Spellslinger / Cast on Charm Use / Withering Presence / Despair (meta skills, curses, Withered)
@@ -10,3 +13,12 @@ boneshatter_titan	xml:benchmarks/builds/boneshatter_titan.xml	attack	benchmark b
 lightning_arrow_deadeye	xml:benchmarks/builds/lightning_arrow_deadeye.xml	attack	benchmark build: bow attack with projectiles
 spark_stormweaver	xml:benchmarks/builds/spark_stormweaver.xml	spell	benchmark build: a plain self-cast spell, one group
 zombie_infernalist	xml:benchmarks/builds/zombie_infernalist.xml	minion	benchmark build: minions (Raise Zombie)
+bt15_totem	result:tests/fixtures/engine2/golden_builds/bt15_totem.json	totem	BUILDTEST2 bt15, feasible: Ancestral Warrior Totem Warbringer (the totem family)
+bt22_ballista	result:tests/fixtures/engine2/golden_builds/bt22_ballista.json	totem+attack	BUILDTEST2 bt22, feasible: Siege Ballista Deadeye (a ballista: totem + attack)
+bt11_spectre	result:tests/fixtures/engine2/golden_builds/bt11_spectre.json	minion	BUILDTEST2 bt11, feasible: Summon Spectre Lich (minions, spectre data)
+cov76_beast	result:tests/fixtures/engine2/golden_builds/cov76_beast.json	minion	COV76 bt5, feasible: Tame Beast Tactician (a companion)
+cov76_essence	result:tests/fixtures/engine2/golden_builds/cov76_essence.json	dot+spell	COV76 bt1, feasible: Essence Drain Lich (a damage-over-time spell)
+cov76_poisonburst	result:tests/fixtures/engine2/golden_builds/cov76_poisonburst.json	ailment+attack	COV76 bt4, feasible: Poisonburst Arrow Pathfinder (Poison, a bow attack)
+bt7_grenade	result:tests/fixtures/engine2/golden_builds/bt7_grenade.json	grenade+ailment	BUILDTEST2 bt7, feasible: Gas Grenade Witchhunter (a grenade; the nearest to the trap family in the results)
+bt1_5_stormwave	result:tests/fixtures/engine2/golden_builds/bt1_5_stormwave.json	attack	BUILDTEST1 bt05, feasible: Storm Wave Lich (a quarterstaff attack)
+cov78_icenova	result:tests/fixtures/engine2/golden_builds/cov78_icenova.json	spell	COV78 bt02, feasible: Ice Nova Stormweaver (a self-cast spell)

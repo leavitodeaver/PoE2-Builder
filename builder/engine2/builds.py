@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TABLE = Path(__file__).resolve().parent / "tables" / "golden_builds.tsv"
-FAMILIES = ("attack", "spell", "minion", "dot", "totem", "trap", "ailment", "mixed")
+FAMILIES = ("attack", "spell", "minion", "dot", "totem", "trap", "grenade", "ailment", "mixed")
 
 
 def _root() -> Path:
@@ -32,6 +32,14 @@ class Entry:
     family: str
     why: str
 
+    def result(self) -> dict:
+        """A result source's saved JSON (request, skeleton, code ...)."""
+        kind, _, where = self.source.partition(":")
+        if kind != "result":
+            raise ValueError(f"{self.name}: not a result source")
+        path = Path(where) if Path(where).is_absolute() else _root() / where
+        return json.loads(path.read_text(encoding="utf-8"))
+
     def xml(self) -> str:
         from builder.pob import codes
 
@@ -45,7 +53,7 @@ class Entry:
         if kind == "code":
             return codes.decode(path.read_text(encoding="utf-8").strip())
         if kind == "result":
-            return codes.decode(json.loads(path.read_text(encoding="utf-8"))["code"])
+            return codes.decode(self.result()["code"])
         raise ValueError(f"{self.name}: source kind {kind!r} (reference | xml | code | result)")
 
 

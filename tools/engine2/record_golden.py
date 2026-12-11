@@ -13,6 +13,8 @@ its own freshly booted engine, as benchmarks/gate4.py scores a reference:
     reference_request), its own-config score (own_config_dps), and damage_main_group where the saved main deals nothing;
   * "fair": gate4.fair_reference: the build scored as the search scores its own builds (Search.settle, the conditions
     round, play choices, press rates, uptimes: the calls the search makes).
+A saved search result (source result:...) is recorded as ONE session, "fresh": inner.fresh_score with the result's own
+request and skeleton (what finalize_task runs on an exported code).
 Writes <out>/<name>.golden.json.zst and <out>/run.json (what ran, how long, peak memory).
 --shadow: the "fair" session goes through a ShadowEngine whose second engine is another PoB (PoB vs PoB): its differences
   go to <out>/<name>.shadow.jsonl (none are expected but PoB's proven run-to-run orders, pob_nondeterminism.tsv).
@@ -52,7 +54,58 @@ def peak_mb() -> float:
         return 0.0
 
 
+def record_result(entry, shadow_log: Path | None) -> golden.Recording:
+    """A saved search result: one session "fresh" on a fresh engine, inner.fresh_score with the result's OWN request and
+    skeleton (finalize_task's rescore of an exported code: the search's way), not gate4's derived request."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import make_payload
+    from builder.search.inner import fresh_score
+    from builder.pob.engine import PobEngine
+
+    doc = entry.result()
+    xml = entry.xml()
+    started = time.perf_counter()
+    request = BuildRequest(**doc["request"])
+    rec = golden.Recording({"name": entry.name, "source": entry.source, "family": entry.family,
+                            "xml_sha256_16": golden.xml_digest(xml), "request": doc["request"],
+                            "skeleton": doc["skeleton"], "main_skill": doc["skeleton"].get("main_skill"),
+                            "saved_dps": doc.get("dps")}, golden.code_identity())
+    engine = PobEngine()
+    recorder = golden.Recorder(engine, "fresh")
+    target, second = _shadowed(recorder, entry, shadow_log)
+    try:
+        rec.build["fresh_dps"] = fresh_score(target, make_payload(request), doc["skeleton"], xml)
+    finally:
+        _unshadow(rec, target, second)
+        engine.close()
+    rec.sessions.extend(recorder.sessions)
+    rec.build["seconds"] = {"all": round(time.perf_counter() - started, 1)}
+    return rec
+
+
+def _shadowed(recorder, entry, shadow_log):
+    if shadow_log is None:
+        return recorder, None
+    from builder.engine2.shadow import ShadowEngine
+    from builder.pob.engine import PobEngine
+
+    second = PobEngine()
+    return ShadowEngine(recorder, second, log=shadow_log, build=entry.name), second
+
+
+def _unshadow(rec, target, second) -> None:
+    if second is None:
+        return
+    target.flush()
+    rec.build["shadow"] = {"calls": target.index, "diffs": len(target.result.diffs),
+                           "unexplained": len(target.result.unexplained()), "native_errors": target.native_errors,
+                           "compared": {k: v for k, v in target.result.compared.items() if v}}
+    second.close()
+
+
 def record_build(entry, shadow_log: Path | None) -> golden.Recording:
+    if entry.source.startswith("result:"):
+        return record_result(entry, shadow_log)
     import gate4
     from builder.pob import codes
     from builder.pob.engine import PobEngine
@@ -92,22 +145,11 @@ def record_build(entry, shadow_log: Path | None) -> golden.Recording:
     # -- the fair score, as the search scores its own builds (a fresh engine) --
     engine = PobEngine()
     recorder = golden.Recorder(engine, "fair")
-    target = recorder
-    second = None
-    if shadow_log is not None:
-        from builder.engine2.shadow import ShadowEngine
-
-        second = PobEngine()
-        target = ShadowEngine(recorder, second, log=shadow_log, build=entry.name)
+    target, second = _shadowed(recorder, entry, shadow_log)
     try:
         fair = gate4.fair_reference(target, xml, request, main_group=main_group)
     finally:
-        if second is not None:
-            target.flush()
-            rec.build["shadow"] = {"calls": target.index, "diffs": len(target.result.diffs),
-                                   "unexplained": len(target.result.unexplained()), "native_errors": target.native_errors,
-                                   "compared": {k: v for k, v in target.result.compared.items() if v}}
-            second.close()
+        _unshadow(rec, target, second)
         engine.close()
     rec.sessions.extend(recorder.sessions)
     rec.build["fair_dps"] = fair["dps"]
@@ -148,8 +190,8 @@ def main() -> int:
             continue
         path = golden.save(rec, out / f"{name}.golden.json.zst")
         row = {"name": name, "file": str(path), "bytes": path.stat().st_size, "calls": rec.call_count(),
-               "sessions": {s.name: len(s.calls) for s in rec.sessions}, "fair_dps": rec.build["fair_dps"],
-               "own_config_dps": rec.build["own_config_dps"], "seconds": round(time.perf_counter() - started, 1),
+               "sessions": {s.name: len(s.calls) for s in rec.sessions}, "fair_dps": rec.build.get("fair_dps"),
+               "own_config_dps": rec.build.get("own_config_dps"), "fresh_dps": rec.build.get("fresh_dps"), "seconds": round(time.perf_counter() - started, 1),
                "shadow": rec.build.get("shadow"), "peak_mb": round(peak_mb())}
         rows.append(row)
         print(json.dumps(row), flush=True)
