@@ -1344,7 +1344,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                     orb: tuple[float, str] = (0.0, ""), far: bool = False,
                     verisium: tuple[float, str] = (0.0, ""),
                     extraction: tuple[float, str] = (0.0, ""),
-                    delays: dict[str, tuple[float, str]] | None = None) -> tuple[dict[str, float], list[str]]:
+                    delays: dict[str, tuple[float, str]] | None = None,
+                    flask: tuple[float, str] = (0.0, "")) -> tuple[dict[str, float], list[str]]:
     """Elemental Infusions per second by element ("Any": Verisium Infusions, usable as any element), and what makes them.
     `present`: the build's enabled skills by name; `lines`: its modifier lines; `ailments`: the resolver's active
     condition vars (which ailment Snap consumes), a set (each always up) or each var's share of the fight; `siphon`: Siphon Elements' Cold Remnants per second and how
@@ -1460,6 +1461,13 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     if extraction[0] > 0:  # (MECHC93: EXTRACTION_STAT's note; an add's Verisium Infusion Remnant, not self-driven)
         supply["Any"] += extraction[0] * remnants * gain
         used.append(f"Runic Extraction {extraction[0] * remnants * gain:.3f}/s Verisium ({extraction[1]})")
+    if flask[0] > 0:  # (R10 MODEL11: r10_models10.MANA_FLASK_INFUSION's note; gained, not a Remnant)
+        for e in ("Fire", "Cold", "Lightning"):
+            supply[e] += flask[0] * gain / 3
+        own += flask[0] * gain
+        used.append(f"Mana Flask uses {flask[0] * gain:.3f}/s random Elemental Infusions ({flask[1]})")
+    elif flask[1]:
+        used.append(f"Mana Flask uses: 0/s ({flask[1]})")
     if remnants != 1.0:
         used.append(f"x{remnants:g} Infusion Remnants (additional ones, collected twice, or pickups counting twice)")
     if gain != 1.0:
@@ -18423,7 +18431,8 @@ class Assumptions:
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
-                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
+                                       delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
+                                       flask=r10_models10.mana_flask_infusions(build, lines))  # (R10 MODEL11)
         mods, notes = [], []
         for m in found:
             value, element, collected, seconds = float(m.group(1)), m.group(2).capitalize(), m.group(3).capitalize(), \
@@ -18465,7 +18474,8 @@ class Assumptions:
         supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
-                                       delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
+                                       delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
+                                       flask=r10_models10.mana_flask_infusions(build, lines))  # (R10 MODEL11)
         keep = infusion_keep(lines, getattr(build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         # (COV76: COVU4's hook, models.ALT_KEEP_INFUSION's note) the main skill's own alternate-quality keep (Ice Nova,
         # Firestorm under Advanced Thaumaturgy), added to the build's lines' chance (one chance, MEDIUM), at most 1
