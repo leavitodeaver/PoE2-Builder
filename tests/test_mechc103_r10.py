@@ -53,8 +53,12 @@ def test_valour_from_metres_travelled_gives_more_armour_and_evasion_and_blocks_r
     assert all(m["tag"] == valour.VALOUR_TAG for m in mods)
     assert "Rage held 0" in rows[0]["value"] and rows[1]["value"] == "0 in the headline"
     assert valour.valour_held(KNIGHT_ERRANT_10 + ["+10 to maximum Valour"], 0.5)[0] == 50.0
-    # a move every 50 s: lost 1 at 20 s and 1 at 40 s idle: (30 + 10) / 50 = 0.8 lost on average
-    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0)[0] == pytest.approx(39.2)
+    # (RECHECK3B, the 1.0 KeywordPopups Valour: ALL lost after 20 s idle) a move every 50 s: each 4.6 m roll gains 4.6
+    # back, held 20 s of every 50: 4.6 x 20 / 50
+    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0)[0] == pytest.approx(4.6 * 20 / 50)
+    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0, metres=100.0)[0] == pytest.approx(40 * 20 / 50)  # (capped)
+    held, how = valour.valour_held(KNIGHT_ERRANT_10, 0.0)  # (no moves: full 20 s of the first minute)
+    assert held == pytest.approx(40 / 3) and "ALL of it lost" in how
     assert valour.valour_held(["Gain 5 Rage on Hit"], 1.0) == (0.0, "")
 
 
@@ -792,7 +796,9 @@ def test_recheck_labels_reach_the_output(monkeypatch):
     rows = recovery.totem_cost_10(stats, "Shockwave Totem")[1]
     assert rows and "RE-CHECK at 1.0" in rows[0]["confidence"]
     rows = valour.valour_model(KNIGHT_ERRANT_10, 0.5)[1]
-    assert rows and all("RE-CHECK at 1.0" in r["confidence"] for r in rows)
+    # (RECHECK3B) the Valour row is checked against the 1.0 export's keyword now; the Alternating row still waits
+    assert rows and "the 1.0 Valour keyword" in rows[0]["confidence"]
+    assert all("RE-CHECK at 1.0" in r["confidence"] for r in rows[1:])
     regen, how = recovery.lifesprig_10(1, 1.0)
     assert regen > 0 and "RE-CHECK at 1.0" in how
 

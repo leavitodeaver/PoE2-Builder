@@ -9480,9 +9480,11 @@ class Assumptions:
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
             # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
             # your Presence feed valour.honourbound_held)
-            valour_failed = ""
+            valour_failed, valour_metres = "", None
             try:
-                valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
+                valour_moves_all = fight_moves(build, 0.0)
+                valour_moves = max(number(valour_moves_all[0]), 0.0)
+                valour_metres = number((valour_moves_all[1] or {}).get("metres")) or None  # (RECHECK3B: a move's roll)
             except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
                 valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
             valour_strikes, valour_inside, valour_stats = 0.0, True, None
@@ -9499,7 +9501,7 @@ class Assumptions:
 
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes,
                                                                valour_knight.glory_consumed(build, name, valour_stats),
-                                                               valour_inside)  # (A67-74: this pass's spend)
+                                                               valour_inside, valour_metres)  # (A67-74: this pass's spend)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
