@@ -37,11 +37,13 @@ def test_1038_whirling_assault_1_s_total_to_1_5_s_added(rules10):
     wa = Skill("Whirling Assault", group=3, attack=True, attack_time_added=1.0, speed_mult=2.0,
                attack_speed_multiplier=-15)
     mods, notes = models.added_attack_time_1_0(wa)
-    assert [m["name"] for m in mods if m.get("name")] == ["TotalAttackTime", "Speed"]
-    assert mods[0]["value"] == pytest.approx(-1.0) and mods[1]["value"] == pytest.approx(1.5)  # (A67-31: Speed BASE)
+    named = [m for m in mods if m.get("name")]
+    assert [m["name"] for m in named] == ["TotalAttackTime", "Speed"]
+    assert named[0]["value"] == pytest.approx(-1.0) and named[1]["value"] == pytest.approx(1.5)  # (A67-31: Speed BASE)
     assert _use_delta(mods, 2.0) == pytest.approx(1.5 / 2.0 - 1.0, abs=1e-6)
-    # (its -15% isn't one of the "100% of base" lines: no SkillData)
-    assert not any(m.get("kind") == "SkillData" for m in mods)
+    # (RECHECK3D: its -15% is 0 in the 1.0 export, WhirlingAssaultPlayer AttackSpeedMultiplier -15 -> 0, though no
+    # patch-note line says so: the game data wins)
+    assert [m["value"] for m in mods if m.get("kind") == "SkillData"] == [0.0]
 
 
 def test_965_sunder_loses_its_penalty_and_gains_0_7_s_added(rules10):

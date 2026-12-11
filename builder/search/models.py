@@ -46843,7 +46843,7 @@ LEAP_SIDE = os.environ.get("POE2_LEAP_SIDE", "1") != "0"
 # only past them); Embrace the Fall's base-time rework (line 466); a skill's own other changes in the same line (Hand of
 # Chayula's 100% of base, line 1030; the Mace skills' new added times, line 949 ff.: their rows').
 ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line of 852's rule, one entry each)
-    "Shattering Spite": 0.45,  # 377, Atziri's Contempt (was 0.35 s Total)
+    "Shattering Spite": 0.5,  # 377, Atziri's Contempt (was 0.35 s Total; the note says 0.45, the 1.0 export 500 ms: RECHECK3D)
     # 466, Soaring Midnight: a 1.5 s BASE time, no added time (BASE_ATTACK_TIME_1_0)
     "Embrace The Fall": 0.0, "Embrace the Fall": 0.0,
     "Righteous Descent": 2.5,  # 515 (was 2 s Total)
@@ -46867,6 +46867,8 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
     "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
     "Earthshatter": 0.1,  # 955 (new; R10 MECHBB3)
     "Molten Blast": 0.2,  # 960 (new; R10 MECHBB4; its Ignite's Armour Break: MECHAB1's)
+    "Boneshatter": 0.45,  # 949 (new; RECHECK3D: the 1.0 export, BoneshatterPlayer 450 ms)
+    "Earthquake": 0.2,  # (new; RECHECK3D: the 1.0 export, EarthquakePlayer 200 ms; no patch-note line read)
 }
 # The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
 # total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
@@ -46878,7 +46880,21 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
 # of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
 SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula",
                      "Earthshatter",  # (R10 MECHBB3: 955, 80% -> 100%; PoB's data -20)
-                     "Molten Blast"}  # (R10 MECHBB4: 960, 75% -> 100%; PoB's data -25, act_str.lua MoltenBlastPlayer)
+                     "Molten Blast",  # (R10 MECHBB4: 960, 75% -> 100%; PoB's data -25, act_str.lua MoltenBlastPlayer)
+                     # (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHBB3 11, and a sweep of every *Player
+                     # granted effect's level-20 AttackSpeedMultiplier, snapshot-26744644 vs snapshot-27312575:
+                     # scratch/recheck3d/speed_sweep.py) the same 1.0 change, missed before (UNDERCOUNTS of their rate):
+                     "Boneshatter",  # (-40 -> 0, + 0.45 s Added Attack Time; 1.0.0 line 949)
+                     "Whirling Assault",  # (-15 -> 0)
+                     "Earthquake",  # (-25 -> 0, + 0.2 s Added Attack Time)
+                     "Lightning Arrow",  # (-10 -> 0)
+                     "Rolling Magma"}  # (-15 -> 0)
+# (RECHECK3D, the same sweep) 1.0 attack speed multipliers that moved but not to 100% of base: {skill: (0.5's, 1.0's)},
+# applied while PoB's data still reads the 0.5 value. Blade Dance (BladeDancePlayer -15 -> -20, an OVERCOUNT if PoB had
+# it) isn't in PoB 0.5's data; the default attacks (MeleeAxeAxePlayer and the like, 0 -> +30) aren't a build's main:
+# both named, not read.
+ATTACK_SPEED_1_0 = {"Elemental Sundering": (-45.0, -20.0), "Glacial Cascade": (-25.0, -20.0),
+                    "Stormcaller Arrow": (-20.0, -10.0)}
 # (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
@@ -46893,16 +46909,19 @@ def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
         return [], []
     old = skill.attack_time_added
     asm = number(skill.attack_speed_multiplier)
-    slow05 = skill.name in SPEED_OF_BASE_1_0 and asm < 0
+    target = (0.0 if skill.name in SPEED_OF_BASE_1_0 and asm < 0 else
+              ATTACK_SPEED_1_0[skill.name][1] if skill.name in ATTACK_SPEED_1_0
+              and abs(asm - ATTACK_SPEED_1_0[skill.name][0]) < 1e-6 else None)
+    slow05 = target is not None
     if old <= 0 and not slow05:
         return [], []
     new = ADDED_ATTACK_TIME_1_0.get(skill.name, old)
     m = skill.speed_mult
     mods, parts = [], []
     if slow05:  # (the data's own penalty goes: the weapon's rate x 1 / (1 + asm / 100))
-        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackSpeedMultiplier", "value": 0})
-        parts.append(f"an Attack Speed of 100% of base (0.5's data: {100 + asm:g}%), x{100 / (100 + asm):.2f} its base "
-                     "rate")
+        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackSpeedMultiplier", "value": target})
+        parts.append(f"an Attack Speed of {100 + target:g}% of base (0.5's data: {100 + asm:g}%), "
+                     f"x{(100 + target) / (100 + asm):.2f} its base rate")
     base_new = BASE_ATTACK_TIME_1_0.get(skill.name)
     if base_new and old > 0:
         mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackTime", "value": base_new * 1000})

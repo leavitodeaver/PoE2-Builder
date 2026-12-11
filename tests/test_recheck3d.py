@@ -110,3 +110,37 @@ def test_the_executioner_line_turns_on_the_low_life_weighing():
     src = inspect.getsource(inner)
     assert "mecha2.EXECUTIONER_LINE.search(t) for t in lines" in src
     assert not conditions.LOW_LIFE_LINE.search("You have Executioner")  # (why the line needs its own trigger)
+
+
+# --- (c) the 1.0 attack speed multipliers and Added Attack Times the tables missed (the 1.0 export) --------------------
+def _attack(name, asm, added=0.0, mult=1.0):
+    from builder.search.models import Skill
+    skill = Skill(name, group=1, attack=True)
+    skill.attack_speed_multiplier, skill.attack_time_added, skill.speed_mult = asm, added, mult
+    return skill
+
+
+@pytest.mark.parametrize("name,asm05,asm10,added", [
+    ("Boneshatter", -40, 0, 0.45), ("Whirling Assault", -15, 0, 1.5), ("Earthquake", -25, 0, 0.2),
+    ("Lightning Arrow", -10, 0, 0.0), ("Rolling Magma", -15, 0, 0.0), ("Elemental Sundering", -45, -20, 0.0),
+    ("Glacial Cascade", -25, -20, 0.0), ("Stormcaller Arrow", -20, -10, 0.0)])
+def test_1_0_attack_speed_of_base(name, asm05, asm10, added, monkeypatch):
+    """GrantedEffectsPerLevel level 20, AttackSpeedMultiplier and _unnamed23 (Added Attack Time, ms): snapshot-26744644
+    vs snapshot-27312575 (scratch/recheck3d/speed_sweep.py)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    old_total = 1.0 if name == "Whirling Assault" else 0.0  # (0.5's Total Attack Time, PoB's data)
+    mods, notes = models.added_attack_time_1_0(_attack(name, asm05, old_total, 1.2))
+    speed = [m for m in mods if m.get("key") == "attackSpeedMultiplier"]
+    assert [m["value"] for m in speed] == [asm10]
+    base = [m for m in mods if m.get("name") == "Speed" and m.get("type") == "BASE"]
+    assert [m["value"] for m in base] == ([pytest.approx(added)] if added else [])
+    assert models.added_attack_time_1_0(_attack(name, asm10, 0.0, 1.2)) == ([], [])  # (the data already 1.0: no change)
+
+
+def test_shattering_spites_1_0_added_time_is_the_exports_half_second():
+    assert models.ADDED_ATTACK_TIME_1_0["Shattering Spite"] == 0.5  # (ShatteringSpitePlayer _unnamed23 500; note: 0.45)
+
+
+def test_the_1_0_speed_tables_off_under_0_5(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.added_attack_time_1_0(_attack("Boneshatter", -40)) == ([], [])
