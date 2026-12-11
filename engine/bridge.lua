@@ -4785,6 +4785,68 @@ function BRIDGE_R10.installExposureDefault()
 	end
 end
 
+-- (GGG4, 1.0.0 line 621: "The Inevitable Critical Hits granted by the Forced Outcome Notable now have 50% less Critical
+-- Damage Bonus per missed Critical Hit (previously 30%)"; OVERCOUNT) The 1.0 game (build 27312575) agrees: KeywordPopups
+-- InevitableCriticalHits says "50% less ... for each time Critical Hit chance was re-rolled" (0.5: 30%), Forced Outcome's
+-- oracle_hits_eventually_crit_..._per_failed_roll is -50 (0.5: -30), and the only other 1.0 row with an
+-- *_eventually_crit_* stat, Hinekora's Sight's InevitableAttackCriticalHitsUnique__1, is -50 too (checked: every Stats id
+-- holding "eventually_crit" against Mods, PassiveSkills, GrantedEffectStatSets(PerLevel) of snapshot-27312575).
+-- PoB 0.5 hardcodes the 30 step (CalcOffence 3909-3931: 1, 0.7, 0.4, 0.1 of the bonus after 0-3 re-rolls) and adds the
+-- result as CritMultiplier MORE, source "Tree:55135", for EVERY InevitableCriticalHits flag (so also our Attack-only one
+-- for Hinekora's Sight, r10_mechb3). Under the 1.0 rules that MORE is recomputed with the 50 step, read as PoB reads 30:
+-- the stat's value times the re-rolls, floored at no bonus, so 1, 0.5, then 0: c x (1 + 0.5 q) instead of
+-- c x (1 + 0.7 q + 0.4 q^2 + 0.1 q^3), q = 1 - c. PoB's own Bifurcate scaling (a factor on the whole sum) is kept: the
+-- new value is PoB's critBonusMultiplier x the ratio of the two sums. c and critBonusMultiplier are the calling
+-- function's locals (debug.getlocal), read at the NewMod call; if either is missing PoB's value stays (the 0.5 step).
+BRIDGE_R10.INEVITABLE_STEP_10 = 0.5
+function BRIDGE_R10.inevitableSum(q, step)
+	local sum, k = 0, 0
+	while 1 - step * k > 0 and k < 64 do
+		sum = sum + (1 - step * k) * q ^ k
+		k = k + 1
+	end
+	return sum
+end
+
+function BRIDGE_R10.inevitableMore(critChance, critBonusMultiplier, step)
+	local q = 1 - critChance
+	local old = 1 + 0.7 * q + 0.4 * q ^ 2 + 0.1 * q ^ 3  -- (PoB 0.5's series, CalcOffence 3916-3920)
+	local multiplier = critBonusMultiplier * BRIDGE_R10.inevitableSum(q, step) / old
+	return round((1 - multiplier) * -100.0, 0)
+end
+
+function BRIDGE_R10.installInevitableStep()
+	if BRIDGE_R10.inevitableStepInstalled or not common or not common.classes then
+		return
+	end
+	BRIDGE_R10.inevitableStepInstalled = true
+	for _, className in ipairs({ "ModList", "ModDB" }) do
+		local class = common.classes[className]
+		if class and class.NewMod then
+			local newMod = class.NewMod
+			class.NewMod = function(self, name, modType, value, source, ...)
+				if name == "CritMultiplier" and modType == "MORE" and source == "Tree:55135" and rules10_on() then
+					local critChance, critBonusMultiplier
+					for i = 1, 200 do
+						local localName, localValue = debug.getlocal(2, i)
+						if not localName then
+							break
+						elseif localName == "critChance" then
+							critChance = localValue
+						elseif localName == "critBonusMultiplier" then
+							critBonusMultiplier = localValue
+						end
+					end
+					if type(critChance) == "number" and type(critBonusMultiplier) == "number" and critChance > 0 then
+						value = BRIDGE_R10.inevitableMore(critChance, critBonusMultiplier, BRIDGE_R10.INEVITABLE_STEP_10)
+					end
+				end
+				return newMod(self, name, modType, value, source, ...)
+			end
+		end
+	end
+end
+
 -- (R10 ITEMS1; 1.0.0 line 558: "You can now have up to a maximum of 6 Charm Slots (previously 3)"; MECHC103's FOR) Under
 -- BRIDGE_RULES10 the charm cap is 6: PoB's calcs.perform caps the count at 3 (CalcPerform 1781: m_min(..., 3)) and its
 -- ItemsTab has only Charm 1-3 (ItemsTab.lua 32, baseSlots). 0.5: 3, and no slots added.
@@ -5263,6 +5325,7 @@ local function installDerived()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
 	BRIDGE_R10.installExposureDefault()  -- (R10 POBA2D: 1.0.0 line 556, Exposure's default -30%)
 	installNoCritReroll()
+	BRIDGE_R10.installInevitableStep()  -- (GGG4, R10: 1.0.0 line 621, Inevitable Critical Hits' 50% step)
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
 	installGrantedLevel()
