@@ -41,6 +41,9 @@ _WORD = re.compile(r"\[([^\]]*)\]")
 # PoB's unique-text header lines (not lines the item gives)
 _HEADER = re.compile(r"^(?!Grants Skill:)[A-Z][A-Za-z ]*:")  # "League: ...", "Variant: Pre", "Implicits: 1", "Armour: 500"...
 # (UI10; AUDIT76's NIT) but 'Grants Skill: ...' is a line the item gives: a unique is found by its granted skill
+# (UI11; UIBREAK3's F35 re-test) PoB's line modifiers in front of a unique's line ('{variant:1,2}', '{range:0.5}',
+# '{tags:life,mana}', '{enchant}', '{base:2}', ...): not shown in game; left in, compact made each a '#'
+_POB_PREFIX = re.compile(r"^(?:\{[a-z]+(?::[^}]*)?\})+")
 
 
 def compact(line: str) -> str:
@@ -109,7 +112,8 @@ def build(data, lore_index: dict, tables: Path | None) -> dict[str, dict[str, st
     for unique in data.uniques:  # every version's lines (PoB's text: the name, the base, then headers and lines)
         if unique.get("name"):
             raw.setdefault(unique["name"], []).extend(
-                ln for ln in (unique.get("raw") or "").splitlines()[2:] if ln.strip() and not _HEADER.match(ln.strip()))
+                _POB_PREFIX.sub("", ln.strip()) for ln in (unique.get("raw") or "").splitlines()[2:]
+                if ln.strip() and not _HEADER.match(ln.strip()))
     for name in data.unique_names:
         out["uniques"][name] = _join(raw.get(name, []))
     runes = {r["name"]: r for r in data.runes if r.get("name")}

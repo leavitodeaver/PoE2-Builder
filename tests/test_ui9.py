@@ -318,6 +318,13 @@ def test_search_text_lines_read_as_shown():
     lines = [line for names in got.values() for text in names.values() for line in text.split(" · ")]
     assert any(line.startswith("+5") for line in lines), "no line keeps its +5"
     assert any("#% more" in text for text in got["supports"].values()), "no support keeps its number's place"
+    # (UI11; UIBREAK3's F35 re-test: Ashrend '##+(20-30)% to Fire Resistance') PoB's line modifiers ('{variant:1}',
+    # '{range:0.5}', '{tags:...}', '{enchant}', '{base:2}') are not part of a unique's line: none left, none as '#'
+    unique_lines = [line for text in got["uniques"].values() for line in text.split(" · ")]
+    stray = [line for line in unique_lines if line.startswith("#") or "{" in line or "}" in line]
+    assert not stray, stray[:5]
+    assert "+(20-30)% to Fire Resistance" in got["uniques"]["Ashrend"].split(" · ")
+    assert "+50 to Spirit" in got["uniques"]["Chober Chaber"].split(" · ")
 
 
 def test_a_new_build_is_never_served_from_an_old_cache(tmp_path, monkeypatch):
