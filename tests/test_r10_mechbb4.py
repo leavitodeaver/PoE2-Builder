@@ -70,7 +70,7 @@ def test_mean_growth_edges():
 def test_871_872_molten_aftershock_rules(rules10):
     for name in ("Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer", "Starborn Onslaught"):
         gap, less, branches, how = models.molten_aftershock_1_0(name)
-        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "RE-CHECK at 1.0" in how
+        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "the 1.0 export" in how  # (RECHECK3D)
     assert models.molten_aftershock_1_0("Sunder")[:3] == (0.2, 1.0, True)
 
 
@@ -91,6 +91,11 @@ def test_872_a_makers_slam_aftershocks_deal_70_less(rules10):
     sunder = replace(fissure, name="Sunder")
     assert models.aftershock_model(hymn, {}, sunder, slam, [], {"Two Hand Mace"})[0] == [
         models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Sunder"), 2.0)]
+    # (RECHECK3D) Molten Crash / Forge Hammer: the -70% is on their Fissure set only (the 1.0 export), so the slam's
+    # own Aftershocks deal full damage, as a non-maker's
+    for name in ("Molten Crash", "Forge Hammer"):
+        assert models.aftershock_model(hymn, {}, replace(fissure, name=name), slam, [], {"Two Hand Mace"})[0] == [
+            models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, name), 2.0)], name
 
 
 def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):

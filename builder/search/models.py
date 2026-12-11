@@ -40031,6 +40031,8 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
     # (R10 MECHBB4, 1.0.0 line 872) a Molten Fissure maker deals 70% less damage with its Aftershocks: the extra hits'
     # damage x0.3 (`dealt`), their count (`target`, the hit readers' and the ailments' applications) kept
     _, ms_less, _, ms_how = molten_aftershock_1_0(main.name)
+    if main.name not in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0:  # (RECHECK3D: only the main-set carriers, the note there)
+        ms_less = 1.0
     dealt = 1 + (target - 1) * ms_less
     if ms_less != 1.0 and target > 1:
         why.append(f"{ms_how}: the Aftershocks' damage x{ms_less:g}, the slam's hits a use x{dealt:.2f} by damage")
@@ -47545,6 +47547,14 @@ MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury
                                        "Starborn Onslaught"})
 MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
 MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHBB4 11 / MECHBB5 11) The 1.0 export settles the
+# best judgment above: active_skill_aftershock_damage_+%_final -70 sits on the MAIN stat set of Volcanic Fissure,
+# Fury of the Mountain (BearFuryOfTheMountainPlayer) and Starborn Onslaught, so all their Aftershocks; but only on the
+# FISSURE set of Molten Crash (MoltenCrashFissurePlayer) and Forge Hammer (ForgeHammerFissurePlayer), not on
+# MoltenCrashPlayer / ForgeHammerPlayer (GrantedEffectStatSets, snapshot-27312575; the stat is absent in 0.5). So those
+# two slams' own chance-made Aftershocks deal full damage (aftershock_model): before x0.3, an UNDERCOUNT. Which set the
+# engine uses for a slam's chance-made Aftershock is UNVERIFIED (the set carrying the stat is the evidence).
+MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 = frozenset({"Volcanic Fissure", "Fury of the Mountain", "Starborn Onslaught"})
 
 
 def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
@@ -47554,9 +47564,10 @@ def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
     if not rules10.on() or name not in MOLTEN_FISSURE_SKILLS_1_0:
         return MOLTEN_AFTERSHOCK_GAP_05, 1.0, True, ""
     return (MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_LESS_1_0, False,
-            f"1.0.0 lines 871 / 872: {name}'s Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; best "
-            "judgment, MEDIUM-LOW, RE-CHECK at 1.0: every Aftershock it deals, the slam's chance-made ones too; row: only "
-            f"its Molten Fissures'), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
+            f"1.0.0 lines 871 / 872: {name}'s Fissure Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; "
+            + ("every Aftershock it deals: the stat is on its main set" if name in MOLTEN_SLAM_AFTERSHOCK_LESS_1_0 else
+               "its slam's own Aftershocks at full damage: the stat is on its Fissure set only")
+            + f", the 1.0 export), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
             "before), and a Fissure with its branches is one Fissure for hitting a target")
 
 
