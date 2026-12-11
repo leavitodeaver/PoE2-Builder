@@ -388,6 +388,15 @@ def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None
 # (SEARCH71) _rescore_model_items' capped-pool trials: an item line naming a pool the cost cut reads.
 # POE2_SEARCH_CAPPED_POOL_TRIALS=0: old (no trial for them).
 CAPPED_POOL_TRIALS = os.environ.get("POE2_SEARCH_CAPPED_POOL_TRIALS", "1") != "0"
+# (SEARCHB26; GGG2 via the manager 11 Dec 03:48: no search result had ANY flask) A flask / charm what-if (Gear.deltas)
+# carries the slot's on / off state ("active") and the search's own flask recovery ("extra": Gear.recovery_stats,
+# FlaskManaRecoveryRate / FlaskLifeRecoveryRate), which Gear.put sets on a commit. The real trial below equipped the raw
+# alone: the flask read with no recovery, so a Mana flask on a Mana-capped build never lifted the cut. bt9 (POE2T17071:
+# Essence Drain at x0.519 of its use rate): the screen read every Mana flask -0.00044 (never tried), while put + settle +
+# the gate's finished scoring read an Ultimate Mana Flask x1.284 DPS (score -10.365 -> -8.223), Transcendent x1.261,
+# Gargantuan x1.169. With the switch the trial equips the case as Gear.put would (its "active", its "extra" merged into
+# extra_stats for the trial) and puts the old item back with its own on / off state. POE2_SEARCH_FLASK_TRIALS=0: old.
+FLASK_TRIALS = os.environ.get("POE2_SEARCH_FLASK_TRIALS", "1") != "0"
 POOL_LINE = re.compile(r"\bmana\b|\blife\b|energy shield|\bcosts?\b", re.I)
 
 
@@ -1075,21 +1084,30 @@ class Build:
         best = sorted(touched, key=lambda i: -scored[i][0])[:self.RESCORE_TOP]
         before = (self.score, dict(self.stats))
         snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
+        flask_cases = FLASK_TRIALS and any("active" in cases[i] for i in best)  # (SEARCHB26: FLASK_TRIALS' note)
+        was_on = (self.call("chargeGain").get("active") or {}) if flask_cases else {}
+        saved_extra = self.extra_stats
         try:
             for n, i in enumerate(best):
                 case = cases[i]
                 old = current.get(case["slot"])
-                self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
+                flask = flask_cases and "active" in case
+                if flask:
+                    self.extra_stats = {**saved_extra, **(case.get("extra") or {})}
+                self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[],
+                          **({"active": bool(case["active"])} if flask else {}))
                 try:
                     _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
                 finally:
+                    self.extra_stats = saved_extra
                     # (PERF23: between two trials the old item goes back without a recalculation of its own: the next
                     # trial's equip is the very next engine call and recalculates the whole build; the last one as before)
                     self.call("equip", slot=case["slot"], raw=old, fields=[],
-                              **({"recalc": False} if n + 1 < len(best) else {}))
+                              **({"recalc": False} if n + 1 < len(best) else {}),
+                              **({"active": bool(was_on.get(case["slot"]))} if flask and old is not None else {}))
                 self.rescored += 1
         finally:
             _after_item_trials(self, before, snap)
