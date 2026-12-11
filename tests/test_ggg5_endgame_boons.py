@@ -114,3 +114,23 @@ def test_the_boons_reach_pob_under_1_0_only(engine, monkeypatch):
     for element in ("Fire", "Cold", "Lightning"):
         assert off[element + "Resist"] == pytest.approx(old[element + "Resist"]), (element, old, off)
     assert off["Spirit"] == pytest.approx(new["Spirit"]) and off["Life"] == pytest.approx(new["Life"])
+
+
+def test_olroths_boon_point_is_counted_by_default_under_1_0_only(monkeypatch):
+    """(GGG5, the manager's ruling 11 Dec 12:14) Olroth's Boon's Weapon Set point, modelled as the other Boons: by default
+    1 under the 1.0 rules, 0 under 0.5; a request's own value always wins; the page starts its box from the rules."""
+    from builder import data as game_data
+    from builder.request.schema import BuildRequest, weapon_set_points
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert BuildRequest().extra_weapon_set_points is None and weapon_set_points(BuildRequest()) == 1
+    assert weapon_set_points(BuildRequest(extra_weapon_set_points=0)) == 0
+    assert weapon_set_points(BuildRequest(extra_weapon_set_points=2)) == 2
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert weapon_set_points(BuildRequest()) == 0
+    assert weapon_set_points(BuildRequest(extra_weapon_set_points=1)) == 1
+    static = game_data.ROOT / "builder" / "web" / "static" / "app.js"
+    assert "request.extra_weapon_set_points ?? (options && options.rules_1_0 ? 1 : 0)" in static.read_text(encoding="utf-8")
+    for rel in ("builder/search/inner.py", "builder/search/run.py"):
+        text = (game_data.ROOT / rel).read_text(encoding="utf-8")
+        assert "weapon_set_points(" in text and "request.extra_weapon_set_points)" not in text, rel

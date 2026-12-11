@@ -27,7 +27,7 @@ from builder.ledger.coverage import build_blind_spots
 from builder.ledger.parse_audit import GATED_FIELDS
 from builder.pob import codes
 from builder.request.constraints import FACT_FIELDS, meta_socketed
-from builder.request.schema import WeaponSwap
+from builder.request.schema import WeaponSwap, weapon_set_points
 from builder.search.assumptions import Assumptions, fold_granted_twins, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
@@ -708,7 +708,7 @@ class Search:
         self.build = Build(engine, self.ctx, Objective(self.ctx, full, goal=goal), report, self.skeleton.label)
         # (SEARCH38) the point budget's extras, on this engine, for a fresh or a resumed task alike
         engine.call("setExtraPoints", points=self.ctx.request.extra_passive_points + self.skeleton.import_points,
-                    weaponSetPoints=self.ctx.request.extra_weapon_set_points)  # (SEARCH39)
+                    weaponSetPoints=weapon_set_points(self.ctx.request))  # (SEARCH39; GGG5: the rules' default)
         self.rng = random.Random(seed)
         self.gems = Gems(self.build)
         self.gems.rng = self.rng
@@ -5853,7 +5853,7 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     the screen shortlist) adds the free choice of main skill when the request names none (SEARCHD4; THE USER 28 Nov);
     None (gate4's reference path) leaves it out."""
     extra = ctx.request.extra_passive_points
-    engine.call("setExtraPoints", points=extra, weaponSetPoints=ctx.request.extra_weapon_set_points)
+    engine.call("setExtraPoints", points=extra, weaponSetPoints=weapon_set_points(ctx.request))  # (GGG5)
     engine.call("loadXml", xml=xml)
     facts = engine.call("facts", fields=[])
     found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)

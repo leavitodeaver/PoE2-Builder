@@ -504,9 +504,14 @@ class Run:
         else:
             self.notes.append("Passive points: no Martyr of the First Edict point counted (set 1 once your league has a "
                               "Martyr and you have opened the Fortress)")
-        if weapon := getattr(self.request, "extra_weapon_set_points", 0):  # (SEARCH39, RESEARCH56 R56-13)
-            self.notes.append(f"Weapon-set passive points: {weapon} extra counted in each weapon set's allowance, as you "
-                              "asked (Olroth's Boon grants one Weapon Set Passive Skill Point: HIGH; a new character has "
+        from builder.request.schema import weapon_set_points
+
+        if weapon := weapon_set_points(self.request):  # (SEARCH39, RESEARCH56 R56-13; GGG5: the 1.0 rules' default)
+            asked = getattr(self.request, "extra_weapon_set_points", None) is not None
+            self.notes.append(f"Weapon-set passive points: {weapon} extra counted in each weapon set's allowance, "
+                              + ("as you asked" if asked else "Olroth's Boon's, taken by default under the 1.0 rules like "
+                                 "the other endgame Expedition Boons (set 0 for a character without it)")
+                              + " (Olroth's Boon grants one Weapon Set Passive Skill Point: HIGH; a new character has "
                               "none).")
         self.probes: dict[str, dict] = {}  # skeleton label -> latest result
         self.live: dict[int, dict] = {}  # task index -> latest progress
