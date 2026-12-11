@@ -106,10 +106,12 @@ def link_ggpk(src: Path, ggpk: Path) -> None:
                    capture_output=True)
 
 
-def export_check(result: int, stubs: bool, mapped: str, live_exists: bool) -> bool:
+def export_check(result: int, stubs: bool, mapped: str) -> bool:
     """(PBEXPORT2, AUDIT78) The manifest's checks.export: every script ok and no file missing (result 0) and, with stubs,
-    the stub classification ran ("ok": A67-136) and the build's live.json exists (A67-137)."""
-    return result == 0 and (not stubs or (mapped == "ok" and live_exists))
+    the stub classification ran ("ok": A67-136). The build's live.json (A67-137) is NOT baked in here: an export made
+    before RELEASE_DAY step 1 wrote it would otherwise stay failed for good; data10.checks_passed reads its presence at
+    every ask instead (regen only warns)."""
+    return result == 0 and (not stubs or mapped == "ok")
 
 
 def main() -> int:
@@ -227,7 +229,7 @@ def main() -> int:
                   "BEFORE this): every stub-added gem stays out of the search; checks.export fails until it exists",
                   flush=True)
         # (AUDIT78 A67-136) a failed stub classification fails the export check: the borrowed statMaps are missing
-        export_ok = export_check(result, not a.no_stubs, mapped, live.is_file())
+        export_ok = export_check(result, not a.no_stubs, mapped)
         pob_head = subprocess.run(["git", "-C", str(VENDOR_POB), "rev-parse", "--short", "HEAD"], capture_output=True,
                                   text=True, creationflags=NO_WINDOW).stdout.strip()
         out = data10.publish(src, label, {
