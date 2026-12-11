@@ -3353,6 +3353,7 @@ class Gear:
                        and not (s in CHARM_SLOTS and CHARM_SLOTS.index(s) >= self.charges.charm_limit)]
         gear_deadline = reserve_cut(round_start, loop_deadline, open_flasks, visits) if whole else loop_deadline
         flask_started: tuple[str, float] | None = None
+        visited: set[str] = set()  # (SEARCHB27: the slots this round's loop worked on, for the round log)
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
         for at, slot in enumerate(slots):
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
@@ -3385,6 +3386,7 @@ class Gear:
                 if build.equipped.get(slot) is not None:  # the belt changed: a charm PoB no longer counts
                     self.put(slot, None)
                 continue
+            visited.add(slot)
             if whole and is_flask_slot(slot):
                 flask_started = (slot, clock.now())
             options = self.candidates(slot)
@@ -3490,7 +3492,12 @@ class Gear:
                             "left": round(tail_deadline - tail_start, 2), "cut": self.resume is not None,
                             "tail": round(clock.now() - tail_start, 2), "runes": bool(getattr(build, "character_runes", None)),
                             "granted": self.fill_granted is not None, "purity": os.environ.get(SWITCH_PURITY, "0") == "1",
-                            "share": os.environ.get(SWITCH_ROUND_SHARE, "0") == "1"})
+                            "share": os.environ.get(SWITCH_ROUND_SHARE, "0") == "1",
+                            # (SEARCHB27: the flask reserve's reading) the slot loop's time, the reserve, the empty usable
+                            # flask / charm slots, which of them were visited and each one's last visit's seconds
+                            "loop": round(loop_deadline - round_start, 2), "reserve": round(loop_deadline - gear_deadline, 2),
+                            "open_flasks": open_flasks, "flask_visited": sorted(s for s in visited if is_flask_slot(s)),
+                            "flask_visits": {k: round(v, 1) for k, v in visits.items()}})
         if whole:
             self.update_lambda()
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
