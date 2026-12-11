@@ -151,6 +151,116 @@ def rename_unique_bases(src: Path, renames: dict[str, str]) -> list[str]:
     return done
 
 
+def renames_in_effect(src: Path, renames: dict[str, str], original: Path | None = None) -> list[str]:
+    """(PBEXPORT2, the manager's 10:07 ask) The base renames the work copy's unique templates CARRY, against PoB's shipped
+    templates (original: VENDOR_POB/src/Export/Uniques): "file: old -> new" whether rename_unique_bases made them in this
+    run or in an earlier run on the same --work (then it returns none, and the manifest read [] on game-27312575)."""
+    original = original or VENDOR_POB / "src" / "Export" / "Uniques"
+    out = []
+    for f in sorted((src / "Export" / "Uniques").glob("*.lua")):
+        orig = original / f.name
+        if not orig.is_file():
+            continue
+        now = f.read_bytes().decode("utf-8").split("\n")
+        was = orig.read_bytes().decode("utf-8").split("\n")
+        if len(now) != len(was):
+            continue  # not a whole-line rewrite of this file: nothing of ours
+        for old_line, new_line in zip(was, now):
+            key = old_line.rstrip("\r")
+            if key in renames and new_line.rstrip("\r") == renames[key]:
+                out.append(f"{f.name}: {key} -> {renames[key]}")
+    return out
+
+
+def extend_skill_types(src: Path) -> list[str]:
+    """(PBEXPORT2, the 1.0 sweep, 11 Dec) PoB's SkillType enum lives in its HAND-KEPT src/Data/Global.lua, which no export
+    script writes; the skills export writes `[SkillType.<ActiveSkillType Id>] = true` for every type a skill has. 1.0's
+    new types (Hit, Strike, ShieldSkill, ...: 45 on 27312575) were nil keys, so real PoB failed to boot on the overlay
+    ("act_str.lua:15: table index is nil"). Every SkillType.<name> the regenerated src/Data uses and the enum lacks is
+    appended after the enum's highest value (existing values never move). Returns the names added."""
+    glob_lua = src / "Data" / "Global.lua"
+    text = glob_lua.read_bytes().decode("utf-8")
+    m = re.search(r"^SkillType = \{\r?\n(.*?)^\}", text, re.S | re.M)
+    if not m:
+        raise SystemExit(f"no SkillType enum in {glob_lua}")
+    body = m.group(1)
+    have = set(re.findall(r"^\s*(\w+)\s*=", body, re.M))
+    top = max(int(v) for v in re.findall(r"=\s*(\d+)", body))
+    used = set()
+    for f in (src / "Data").rglob("*.lua"):
+        if f.name != "Global.lua":
+            used.update(re.findall(r"SkillType\.(\w+)", f.read_bytes().decode("utf-8", errors="replace")))
+    added = sorted(used - have)
+    if added:
+        nl = "\r\n" if "\r\n" in body else "\n"
+        extra = "".join(f"\t{name} = {top + i}, -- (PBEXPORT2) new in the game data, not in PoB's enum{nl}"
+                        for i, name in enumerate(added, 1))
+        glob_lua.write_bytes((text[:m.end(1)] + extra + text[m.end(1):]).encode("utf-8"))
+    return added
+
+
+def guard_vaal_named_gems(src: Path) -> list[str]:
+    """(PBEXPORT2, the 1.0 sweep, 11 Dec) PoB's Modules/Data.lua (1057-1059) treats EVERY gem whose id holds "Vaal" as a
+    Vaal gem: data.gemGrantedEffectIdForVaalGemId[gem.secondaryGrantedEffectId] = gemId. 1.0's "Vaal Standard"
+    (SkillGemCulturalBannerVaal) is a banner, not a Vaal gem, and has none: a nil index, so real PoB failed to boot on
+    the overlay. PoB's code is never edited: such a gem gets secondaryGrantedEffectId = its own grantedEffectId (that
+    field is read only by that loop, which then pairs the gem with itself; the pair table is read only for gems with
+    vaalGem set: CalcTools.getGameIdFromGemName). Returns the gem ids guarded."""
+    gems = src / "Data" / "Gems.lua"
+    text = gems.read_bytes().decode("utf-8")
+    done = []
+
+    def fix(m: re.Match) -> str:
+        block = m.group(0)
+        if "secondaryGrantedEffectId" in block:
+            return block
+        g = re.search(r'^(\s*)grantedEffectId = "([^"]+)",(\r?\n)', block, re.M)
+        if not g:
+            return block
+        done.append(m.group(1))
+        line = f'{g.group(1)}secondaryGrantedEffectId = "{g.group(2)}", -- (PBEXPORT2) PoB reads every "Vaal" id as a Vaal gem{g.group(3)}'
+        return block[:g.end()] + line + block[g.end():]
+
+    text = re.sub(r'^\t\["([^"]*Vaal[^"]*)"\] = \{.*?^\t\},?', fix, text, flags=re.M | re.S)
+    if done:
+        gems.write_bytes(text.encode("utf-8"))
+    return done
+
+
+def keep_read_constants(src: Path, vendor_src: Path | None = None) -> list[str]:
+    """(PBEXPORT2, the 1.0 sweep, 11 Dec) Data/Misc.lua's constant tables (data.characterConstants, data.gameConstants
+    ...) are regenerated from the game; a key the new build DROPPED but PoB's code still reads becomes nil (1.0:
+    CalcSetup.lua 989-990 reads characterConstants base_number_of_traps_allowed / base_number_of_remote_mines_allowed, so
+    ModDB.lua:152 failed on a nil value and real PoB couldn't boot). Such a key keeps PoB's own (0.5) value, marked in the
+    file and returned as "table.key = value": a LABELLED ASSUMPTION (the new build's own value is UNVERIFIED), never a 0."""
+    vendor_src = vendor_src or VENDOR_POB / "src"
+    misc = src / "Data" / "Misc.lua"
+    text = misc.read_bytes().decode("utf-8")
+    old = (vendor_src / "Data" / "Misc.lua").read_bytes().decode("utf-8")
+    code = "\n".join(p.read_bytes().decode("utf-8", errors="replace")
+                     for d in ("Modules", "Classes") for p in (vendor_src / d).glob("*.lua"))
+    table_re = re.compile(r"^(data\.\w+) = \{\r?\n(.*?)^\}", re.M | re.S)
+    entry_re = re.compile(r'^\t\["([^"]+)"\] = (.*?),\r?$', re.M)
+    kept = []
+    for m in table_re.finditer(old):
+        name = m.group(1)
+        new = re.search(r"^" + re.escape(name) + r" = \{\r?\n(.*?)^\}", text, re.M | re.S)
+        if not new:
+            continue
+        have = set(re.findall(r'^\t\["([^"]+)"\] = ', new.group(1), re.M))  # (any line, a commented one too)
+        add = [(k, v) for k, v in entry_re.findall(m.group(2)) if k not in have and f'"{k}"' in code]
+        if not add:
+            continue
+        nl = "\r\n" if "\r\n" in new.group(1) else "\n"
+        lines = "".join(f'\t["{k}"] = {v}, -- (PBEXPORT2) not in this build\'s data; PoB\'s own value kept (PoB reads it){nl}'
+                        for k, v in add)
+        text = text[:new.end(1)] + lines + text[new.end(1):]
+        kept += [f"{name}.{k} = {v}" for k, v in add]
+    if kept:
+        misc.write_bytes(text.encode("utf-8"))
+    return kept
+
+
 def export_check(result: int, stubs: bool, mapped: str) -> bool:
     """(PBEXPORT2, AUDIT78) The manifest's checks.export: every script ok and no file missing (result 0) and, with stubs,
     the stub classification ran ("ok": A67-136). The build's live.json (A67-137) is NOT baked in here: an export made
@@ -211,16 +321,26 @@ def main() -> int:
                      None)
     renamed = []
     if new_bases and a.old_bases.is_file():
-        renamed = rename_unique_bases(src, base_renames(a.old_bases, new_bases))
-        print(f"PBEXPORT2 base renames in the unique templates: {len(renamed)}"
+        pairs = base_renames(a.old_bases, new_bases)
+        now = rename_unique_bases(src, pairs)
+        renamed = renames_in_effect(src, pairs)  # the manifest lists every rename the templates carry, not just this run's
+        print(f"PBEXPORT2 base renames in the unique templates: {len(renamed)} ({len(now)} made in this run)"
               + (" (" + "; ".join(renamed[:6]) + ")" if renamed else ""), flush=True)
     else:
         print(f"PBEXPORT2 base renames: not checked (no BaseItemTypes for build {build_now} or {a.old_bases})", flush=True)
 
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
-    env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"))
+    # (PBEXPORT2) PoB's hand blocks carried to the ids a build renamed (stub_new_skills.lua reads it)
+    env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"),
+               PBEXPORT2_SKILL_RENAMES=str(TOOLS / "skill_renames.txt"))
     env.pop("PBEXPORT1_STUB_BORROW", None)
+    if not a.no_stubs:
+        # (PBEXPORT2) stub_new_skills.lua rewrites the work copy's skill templates in place (its stub section, the blocks
+        # it drops or carries): start each run from PoB's own (the work copy's first commit is vendor's src), so a reused
+        # --work still holds the blocks skill_renames.txt carries
+        subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Skills"], creationflags=NO_WINDOW,
+                       capture_output=True, check=True)
     result = 0
     absent = []  # (PBEXPORT2) files a script asks for that the game itself doesn't hold (PoB's own export can't have them)
     for rnd in range(1, a.rounds + 2):
@@ -276,6 +396,21 @@ def main() -> int:
             print("GEMMAP1 WARNING: classify_stubs.py failed; the stubs carry the hand statMaps only (manifest "
                   "stub_mappings says so)")
 
+    # (PBEXPORT2) the SkillType names the regenerated skills use that PoB's hand-kept enum lacks (else PoB can't boot)
+    # no export script writes Data/Global.lua: start from PoB's own (the work copy's first commit), so a reused --work
+    # lists every added name in the manifest, not just this run's (the base_renames gap again)
+    subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Data/Global.lua"], creationflags=NO_WINDOW,
+                   capture_output=True, check=True)
+    new_types = extend_skill_types(src)
+    print(f"PBEXPORT2 SkillType names added to Data/Global.lua: {len(new_types)}"
+          + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
+    constants_kept = keep_read_constants(src)
+    print(f"PBEXPORT2 constants this build dropped that PoB reads, PoB's value kept (UNVERIFIED for this build): "
+          f"{len(constants_kept)}" + (" (" + "; ".join(constants_kept) + ")" if constants_kept else ""), flush=True)
+    vaal_guarded = guard_vaal_named_gems(src)
+    print(f"PBEXPORT2 'Vaal'-named gems that aren't Vaal gems, guarded for PoB's Data.lua: {len(vaal_guarded)}"
+          + (" (" + ", ".join(vaal_guarded) + ")" if vaal_guarded else ""), flush=True)
+
     if not a.no_publish:
         from builder.pob import data10
 
@@ -301,7 +436,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

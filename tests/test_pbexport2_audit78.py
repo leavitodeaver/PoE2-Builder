@@ -83,3 +83,72 @@ def test_base_renames_by_id_and_whole_line_rewrite(tmp_path):
     text = (uniques / "staff.lua").read_bytes().decode("utf-8")
     assert done == ["staff.lua: Wyrm Quarterstaff -> Aeonic Quarterstaff"]
     assert "\nAeonic Quarterstaff\r\n" in text and "Not Wyrm Quarterstaff" in text
+
+
+def test_renames_in_effect_on_a_reused_work_copy(tmp_path):
+    """(PBEXPORT2, the manager's 10:07 ask) a second regen on the same --work makes no rename (they're already there), but
+    the manifest still lists every rename the templates carry: game-27312575's manifest read [] before this."""
+    renames = {"Wyrm Quarterstaff": "Aeonic Quarterstaff"}
+    original = tmp_path / "vendor"
+    original.mkdir()
+    (original / "staff.lua").write_bytes(b"[[\nCollapsing Horizon\nWyrm Quarterstaff\r\n]]")
+    uniques = tmp_path / "src" / "Export" / "Uniques"
+    uniques.mkdir(parents=True)
+    (uniques / "staff.lua").write_bytes((original / "staff.lua").read_bytes())
+    assert regen.rename_unique_bases(tmp_path / "src", renames)  # first run: made
+    assert regen.rename_unique_bases(tmp_path / "src", renames) == []  # reused work copy: nothing left to make
+    assert regen.renames_in_effect(tmp_path / "src", renames, original) == [
+        "staff.lua: Wyrm Quarterstaff -> Aeonic Quarterstaff"]
+
+
+def test_extend_skill_types_appends_the_names_pob_lacks(tmp_path):
+    """(PBEXPORT2, the 1.0 sweep) real PoB failed to boot on game-27312575: act_str.lua used SkillType.Hit etc., which
+    PoB's hand-kept enum lacked (nil table index). Missing names go after the highest value; existing ones never move."""
+    data = tmp_path / "src" / "Data"
+    (data / "Skills").mkdir(parents=True)
+    (data / "Global.lua").write_bytes(b"X = 1\r\nSkillType = {\r\n\tAttack = 1,\r\n\tSpell = 2, -- note\r\n}\r\nY = 2\r\n")
+    (data / "Skills" / "act_str.lua").write_text(
+        "skillTypes = { [SkillType.Attack] = true, [SkillType.Strike] = true, [SkillType.Hit] = true, }", encoding="utf-8")
+    assert regen.extend_skill_types(tmp_path / "src") == ["Hit", "Strike"]
+    text = (data / "Global.lua").read_bytes().decode("utf-8")
+    assert "\tAttack = 1,\r\n\tSpell = 2, -- note\r\n\tHit = 3," in text and "\tStrike = 4," in text
+    assert text.endswith("}\r\nY = 2\r\n")
+    assert regen.extend_skill_types(tmp_path / "src") == []  # a second run adds nothing
+
+
+def test_guard_vaal_named_gems(tmp_path):
+    """(PBEXPORT2, the 1.0 sweep) PoB's Data.lua reads every gem id holding "Vaal" as a Vaal gem and indexes by its
+    secondaryGrantedEffectId: 1.0's banner "Vaal Standard" had none (nil index, no boot). It gets its own effect id."""
+    data = tmp_path / "src" / "Data"
+    data.mkdir(parents=True)
+    (data / "Gems.lua").write_bytes(
+        b'return {\r\n\t["Metadata/Items/Gems/SkillGemCulturalBannerVaal"] = {\r\n\t\tname = "Vaal Standard",\r\n'
+        b'\t\tgrantedEffectId = "CulturalBannerVaalPlayer",\r\n\t\ttags = {\r\n\t\t\tbuff = true,\r\n\t\t},\r\n\t},\r\n'
+        b'\t["Metadata/Items/Gems/SkillGemVaalX"] = {\r\n\t\tgrantedEffectId = "X",\r\n'
+        b'\t\tsecondaryGrantedEffectId = "VaalX",\r\n\t},\r\n}\r\n')
+    assert regen.guard_vaal_named_gems(tmp_path / "src") == ["Metadata/Items/Gems/SkillGemCulturalBannerVaal"]
+    text = (data / "Gems.lua").read_bytes().decode("utf-8")
+    assert '\t\tgrantedEffectId = "CulturalBannerVaalPlayer",\r\n\t\tsecondaryGrantedEffectId = "CulturalBannerVaalPlayer",' in text
+    assert text.count("secondaryGrantedEffectId") == 2  # a real Vaal gem keeps its own
+    assert regen.guard_vaal_named_gems(tmp_path / "src") == []
+
+
+def test_keep_read_constants(tmp_path):
+    """(PBEXPORT2, the 1.0 sweep) a constant the build dropped that PoB's code reads keeps PoB's value (labelled);
+    one PoB doesn't read is left out (1.0: CalcSetup's trap / mine limits were nil, so ModDB failed at boot)."""
+    vendor = tmp_path / "vendor"
+    (vendor / "Data").mkdir(parents=True)
+    (vendor / "Modules").mkdir()
+    (vendor / "Classes").mkdir()
+    (vendor / "Modules" / "CalcSetup.lua").write_text('x = data.characterConstants["base_number_of_traps_allowed"]')
+    (vendor / "Data" / "Misc.lua").write_bytes(
+        b'data.characterConstants = {\r\n\t["life"] = 1,\r\n\t["base_number_of_traps_allowed"] = 15,\r\n'
+        b'\t["number_of_banners_allowed"] = 1,\r\n}\r\n')
+    src = tmp_path / "src"
+    (src / "Data").mkdir(parents=True)
+    (src / "Data" / "Misc.lua").write_bytes(b'data.characterConstants = {\r\n\t["life"] = 2,\r\n}\r\n')
+    assert regen.keep_read_constants(src, vendor) == ["data.characterConstants.base_number_of_traps_allowed = 15"]
+    text = (src / "Data" / "Misc.lua").read_bytes().decode("utf-8")
+    assert '\t["life"] = 2,\r\n\t["base_number_of_traps_allowed"] = 15, -- (PBEXPORT2)' in text
+    assert "banners" not in text
+    assert regen.keep_read_constants(src, vendor) == []  # a second run adds nothing

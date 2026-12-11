@@ -1,0 +1,54 @@
+# (PBEXPORT2, the manager's 11 Dec 10:07 ask) PoB's hand-written template blocks carried over to the ids a game build renamed.
+# Read by stub_new_skills.lua BEFORE it drops blocks whose #skill id the build lacks: a block named on the left (and absent
+# from the build) is emitted once per id on the right, its "#set <old>" lines rewritten by the "set" pairs; old sets with no
+# pair are then dropped as usual (their stat set is gone). A carried id is named by a template, so it is not auto-stubbed.
+# A line applies only when the left id is NOT in the build and every right id IS (else it is skipped and printed).
+#
+#   skill <old GrantedEffect> -> <new GrantedEffect>[, <new2> ...]
+#   set <old stat set> -> <new stat set>
+#   split <old stat set> -> <new GrantedEffect>   (a gone #set section of a KEPT skill becomes the new effect's own block;
+#                                                   the new effect's stat set must carry the same id)
+#
+# Evidence for every pair (1.0 = 27312575 vs 0.5 = 26744644): scratch/pbexport2/tools/successors.py (the 0.5 gem effect
+# that granted it, and what that gem effect, or the same gem item, grants in 1.0) and scratch/pbexport2/tools/set_overlap.py
+# (shared stat ids, Jaccard).
+
+# Galvanic Shards -> Galvanic Rounds; Shockburst Rounds -> Shockburst Shards. 1.0 RESHUFFLED these two: each gem ITEM kept
+# its main projectile set (SkillGemGalvanicShards now grants ShockburstShards*: main sets share 25 of 26 stats), while the
+# beam / explosion sub-sets follow the names (beam 3/3 shared, explosion 4/4). PoB's hand data here is only #flags, and
+# they are the same under either pairing (main: attack projectile; beam: attack projectile; explosion: + area), so the
+# pairing by name (sub-set shape) is used.
+skill GalvanicShardsPlayer -> GalvanicRoundsPlayer
+set GalvanicShardsPlayer -> GalvanicRoundsPlayer
+set GalvanicShardsBeamPlayer -> GalvanicRoundsBeamPlayer
+skill GalvanicShardsAmmoPlayer -> GalvanicRoundsAmmoPlayer
+set GalvanicShardsAmmoPlayer -> GalvanicRoundsAmmoPlayer
+skill ShockburstRoundsPlayer -> ShockburstShardsPlayer
+set ShockburstRoundsPlayer -> ShockburstShardsPlayer
+set ShockburstRoundsExplosionPlayer -> ShockburstShardsExplosionPlayer
+skill ShockburstRoundsAmmoPlayer -> ShockburstShardsAmmoPlayer
+set ShockburstRoundsAmmoPlayer -> ShockburstShardsAmmoPlayer
+
+# Armour Explosion (gem effect ArmourExplosionSupport): the triggered explosion, 5 of its 6 stats shared (0.83).
+# The support half (SupportArmourExplosionPlayer) is new in 1.0 and stays an auto-stub.
+skill ArmourExplosionPlayer -> TriggeredArmourExplosionPlayer
+set ArmourExplosion -> TriggeredArmourExplosionPlayer
+
+# Poison Spores (gem effect PoisonSporesSupport): the support (1 of 1 stats), and the pustule, whose 1.0 set is 0.5's
+# EXPLOSION set (all 7 of its stats shared, 0.70); 0.5's no-damage pustule set is gone.
+skill SupportPoisonSpores -> SupportPoisonSporesPlayer
+set SupportPoisonSpores -> SupportPoisonSporesPlayer
+skill TriggeredPoisonSporesPustule -> TriggeredPoisonSporesPustulePlayer
+set TriggeredPoisonSporesExplosion -> TriggeredPoisonSporesPustulePlayer
+
+# Toxic Domain: 0.5's second set (the pustule explosion) is 1.0's own effect ToxicDomainPustulePlayer (gem effect
+# ToxicDomain grants it; all 8 of the old set's stats shared, 0.89): its section becomes that skill's block.
+split ToxicDomainPustuleExplosion -> ToxicDomainPustulePlayer
+
+# NOT carried (1.0 reworked the mechanic, so 0.5's hand data doesn't describe the new skill; listed in the report for a
+# modelling lane):
+# - Acidic Concoction's poison burst (became a cloud: AcidicConcoctionCloud*; the burst's statMap stats are gone).
+# - Empowered Sparks (TriggeredSparkEmpowerPlayer: 0.5's attack-empower helper; 1.0 triggers Spark on spells instead;
+#   the cold-infused set is gone).
+# - Living Lightning (the 0.5 minion zap and its statMaps; in 1.0 the support grants Attack and Spell variants and the
+#   zaps, and the minion's own skill list is MinionMeleeStep only).

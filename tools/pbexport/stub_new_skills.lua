@@ -41,15 +41,16 @@ end
 -- (PBEXPORT2, RELEASE_DAY 1d on 27312575) A template block whose #skill id the game files no longer hold (1.0 renamed
 -- GalvanicShards* to GalvanicRounds*) makes skills.lua crash (its #set reads a missing stat set: Common.lua 511 "table
 -- index is nil"). In THIS work copy only, such blocks (with a "#noGem" line right before) are dropped and listed; the new
--- ids get auto stubs below, and the dropped block's hand statMaps must be moved to them by hand (GEMMAP's list).
+-- ids get auto stubs below, unless tools/pbexport/skill_renames.txt carries the block to them (carry() below).
 local goneBlocks = { }
 local goneSets = { }
+local renameSplit, splitOut = { }, { }  -- (PBEXPORT2) "split <old set> -> <new skill>": filled from skill_renames.txt below
 -- PBEXPORT2: inside a kept #skill block, drop each "#set <id>" section (its lines up to the next
 -- #set or #skillEnd) whose stat set the build lacks (1.0 removed ToxicDomainPustuleExplosion,
 -- AcidicConcoctionPoisonBurstPlayer, TriggeredEmpoweredSparkColdInfusedPlayer while keeping their
 -- skills; skills.lua then crashes on a nil index). Returns nil when no #set is left.
 local function dropGoneSets(block, name, skillId)
-	local lines, kept, skipping, sets = { }, 0, false, 0
+	local lines, kept, skipping, sets, split = { }, 0, false, 0, nil
 	for line, nl in block:gmatch("([^\n]*)(\n?)") do
 		if line == "" and nl == "" then
 			break
@@ -57,23 +58,91 @@ local function dropGoneSets(block, name, skillId)
 		local setId = line:match("^#set (%S+)")
 		if setId then
 			sets = sets + 1
-			skipping = not dat("GrantedEffectStatSets"):GetRow("Id", (setId:gsub("\r$", "")))
+			skipping = not dat("GrantedEffectStatSets"):GetRow("Id", setId)
+			split = nil
 			if skipping then
-				goneSets[#goneSets + 1] = name .. ":" .. skillId .. "/" .. setId:gsub("\r$", "")
+				local into = renameSplit[setId]
+				if into and dat("GrantedEffects"):GetRow("Id", into) and dat("GrantedEffectStatSets"):GetRow("Id", into) then
+					split = { "#skill " .. into .. nl, "#set " .. into .. nl }
+					splitOut[#splitOut + 1] = split
+					goneSets[#goneSets + 1] = name .. ":" .. skillId .. "/" .. setId .. " (split into #skill " .. into .. ")"
+				else
+					goneSets[#goneSets + 1] = name .. ":" .. skillId .. "/" .. setId
+				end
 			else
 				kept = kept + 1
 			end
 		elseif line:match("^#skillEnd") then
 			skipping = false
+			split = nil
+		elseif split then
+			split[#split + 1] = line .. nl
 		end
 		if not skipping then
 			lines[#lines + 1] = line .. nl
+		end
+	end
+	for _, s in ipairs(splitOut) do  -- a split section becomes its own block, emitted after this one
+		if not s.done then
+			s.done = true
+			local eol = s[1]:match("\r?\n$") or "\n"
+			s[#s + 1] = "#skillEnd" .. eol
+			lines[#lines + 1] = (lines[#lines] and lines[#lines]:match("\n$") and "" or eol) .. eol .. table.concat(s)
 		end
 	end
 	if sets > 0 and kept == 0 then
 		return nil
 	end
 	return table.concat(lines)
+end
+-- (PBEXPORT2, the manager's 11 Dec 10:07 ask) tools/pbexport/skill_renames.txt (path in PBEXPORT2_SKILL_RENAMES): a
+-- gone block named there is carried to its new id(s) with its hand data (#flags, statMap, #baseMod ...), its #set ids
+-- rewritten by the file's set pairs, instead of being dropped.
+local renameSkill, renameSet, carried, carrySkipped = { }, { }, { }, { }
+do
+	local path = os.getenv("PBEXPORT2_SKILL_RENAMES")
+	local f = path and io.open(path, "rb")
+	if f then
+		for line in f:read("*a"):gmatch("[^\r\n]+") do
+			local kind, old, new = line:match("^(%a+)%s+(%S+)%s*%->%s*(.-)%s*$")
+			if kind == "skill" then
+				renameSkill[old] = { }
+				for id in new:gmatch("[^,%s]+") do
+					table.insert(renameSkill[old], id)
+				end
+			elseif kind == "set" then
+				renameSet[old] = new
+			elseif kind == "split" then
+				renameSplit[old] = new
+			end
+		end
+		f:close()
+	end
+end
+local function carry(block, id, name)
+	local targets = renameSkill[id]
+	if not targets then
+		return nil
+	end
+	for _, newId in ipairs(targets) do
+		if not dat("GrantedEffects"):GetRow("Id", newId) then
+			carrySkipped[#carrySkipped + 1] = name .. ":" .. id .. " (no " .. newId .. ")"
+			return nil
+		end
+	end
+	local out = { }
+	for _, newId in ipairs(targets) do
+		local b = block:gsub("^#skill " .. id, "#skill " .. newId, 1)
+		b = b:gsub("\n#set (%S+)", function(set)
+			return "\n#set " .. (renameSet[set] or set)
+		end)
+		b = dropGoneSets(b, name, newId)
+		if b then
+			out[#out + 1] = b
+			carried[#carried + 1] = name .. ":" .. id .. "->" .. newId
+		end
+	end
+	return #out > 0 and table.concat(out, "\n") or nil
 end
 local function dropGone(text, name)
 	local out, pos = { }, 1
@@ -84,7 +153,12 @@ local function dropGone(text, name)
 		end
 		local _, stop = text:find("#skillEnd", e + 1, true)
 		stop = stop or #text
-		local block = dat("GrantedEffects"):GetRow("Id", id) and dropGoneSets(text:sub(s, stop), name, id)
+		local block
+		if dat("GrantedEffects"):GetRow("Id", id) then
+			block = dropGoneSets(text:sub(s, stop), name, id)
+		else
+			block = carry(text:sub(s, stop), id, name)
+		end
 		if block then
 			out[#out + 1] = text:sub(pos, s - 1) .. block
 		else
@@ -367,6 +441,12 @@ print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stu
 	noGemCount.noSupportRow, skipped.unreleased, skipped.baseline, skipped.nameTaken))
 if #takenSkipped > 0 then
 	print("GEMMAP1 name-taken stubs skipped: " .. table.concat(takenSkipped, ", "))
+end
+if #carried > 0 then
+	print("PBEXPORT2 template blocks carried to the build's renamed ids (skill_renames.txt): " .. table.concat(carried, ", "))
+end
+if #carrySkipped > 0 then
+	print("PBEXPORT2 WARNING: skill_renames.txt lines skipped (a new id isn't in this build): " .. table.concat(carrySkipped, ", "))
 end
 if #goneSets > 0 then
 	print("PBEXPORT2 template #set sections dropped (their stat set isn't in this build's GrantedEffectStatSets): " .. table.concat(goneSets, ", "))
