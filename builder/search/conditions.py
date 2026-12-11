@@ -18425,6 +18425,8 @@ class Conditions:
         chill = beast_ground_share(stats, beast_live_grounds, "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
+        # (MODEL15: its grounds alone, for models.creeping_chill_dot_model's 1.0 damage over time)
+        self.build.creeping_ground_up = chilled_ground(stats, [], set(), creeping) if creeping else (0.0, "")
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
                       and g["index"] != (group or {}).get("index")
                       and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))

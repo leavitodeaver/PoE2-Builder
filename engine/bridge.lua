@@ -9407,7 +9407,8 @@ function bridge.grantedAttackHit(args)
 		skillTypes[SkillType.NonWeaponAttack], skillTypes[SkillType.Area] = nil, nil
 		baseFlags = { attack = true, melee = args.melee and true or nil }
 	elseif args.spell then
-		skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggered] = true,
+		-- (PoB PoE2 0.5's hit type is SkillType.Damage, "Skill hits"; a later PoB's may be SkillType.Hit)
+		skillTypes = { [SkillType.Spell] = true, [SkillType.Hit or SkillType.Damage] = true, [SkillType.Triggered] = true,
 			[SkillType.Triggerable] = true, [SkillType.NoAttackOrCastTime] = true }
 		baseFlags = { spell = true, hit = true }
 	end

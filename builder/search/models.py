@@ -36450,6 +36450,45 @@ def living_lightning_model(parts: list[dict], ten: bool = False) -> tuple[float,
     return total, [note]
 
 
+# (MODEL15, GAP3; the manager 11 Dec 14:04 / 14:37) Creeping Chill's 1.0 damage: 1.0.0 line 1221 "Now deals Cold
+# damage per second based on the level of the supported skill, dealing 9.7-469.6 Cold Damage per second at gem levels
+# 1-20" (game 27312575 TriggeredCreepingChillPlayer base_cold_damage_to_deal_per_minute 583 at 1, 28,174 at 20, 600,791 at
+# 40; base_skill_effect_duration 6000). 0.5's skill dealt none. PoB's 1.0 data carries the stat, and PoB scores a ground
+# damage over time as ONE instance up all fight (CalcOffence 6174-6180, as COV76-V9's Bitter Dead): an OVERCOUNT where
+# the boss isn't always in the ground. Here: PoB's own TotalDot for the Creeping Chill skill (the build's Cold and DoT
+# modifiers, the boss's resistance: PoB's) x the share of the fight the boss stands in a Creeping Chill ground
+# (Conditions' chilled_ground over the Creeping Chill sources alone: its triggers a second from the Power Charges, 6 s a
+# ground, the boss walking out of one made at it, the reach of one made at you), as an added source; PoB's own entry out
+# of Full DPS. Grounds don't stack: one at a time (the strongest group's). On PoB's 0.5 data (no damage stat) it reads 0:
+# an UNDERCOUNT under the 1.0 rules, said. MEDIUM: the ground share's own readings (LOW-MEDIUM per crystal / per use).
+CREEPING_CHILL_SKILL = "Creeping Chill"
+CREEPING_CHILL_DOT_1_0 = (583, 28174, 600791)  # (per minute at levels 1 / 20 / 40, for the note)
+
+
+def creeping_chill_dot_model(dots: list[tuple[str, float]], share: float, share_how: str) -> tuple[float, list[dict]]:
+    """(added DPS, notes): `dots` (group label, PoB's TotalDot of its Creeping Chill), `share` of the fight the boss
+    stands in a Creeping Chill ground (how)."""
+    if not dots:
+        return 0.0, []
+    label, dot = max(dots, key=lambda d: d[1])
+    share = min(1.0, max(0.0, share))
+    if dot <= 0:
+        return 0.0, [{"label": "Creeping Chill's ground damage (1.0)*", "value": "0 DPS", "confidence": "MEDIUM",
+                      "basis": ("1.0 gives the ground Cold damage over time (1.0.0 line 1221: 9.7-469.6 a second at "
+                                "levels 1-20), but this PoB data scores none (0.5's skill had no damage): an "
+                                "UNDERCOUNT under the 1.0 rules; the 1.0 data counts it at the ground's share"),
+                      "full_dps": {CREEPING_CHILL_SKILL: 0.0}}]
+    dps = dot * share
+    return dps, [{"label": "Creeping Chill's ground damage (1.0): while the boss stands in it*",
+                  "value": f"{dps:,.1f} DPS", "confidence": "MEDIUM", "full_dps": {CREEPING_CHILL_SKILL: 0.0},
+                  "basis": (f"1.0.0 line 1221: the ground deals Cold damage over time by the supported skill's level; "
+                            f"PoB's {dot:,.1f} DPS ({label}; your modifiers and the boss's resistance in) counts it all "
+                            f"fight, but the boss stands in a Creeping Chill ground {share:.0%} of it ({share_how}): "
+                            f"{dps:,.1f} DPS; PoB's own entry out. Grounds don't stack (the strongest counted)"),
+                  "play": ("Keep the boss on your Creeping Chill ground: it deals Cold damage over time only there "
+                           f"({share:.0%} of the fight as played)")}]
+
+
 # Dark Effigy's Vile Effusion (MECHB43, an OVERCOUNT of one projectile a volley; RESEARCH34 R34-7, research/dark-effigy-
 # debuff-count.md). The game (ActiveSkills / poe2db Dark_Effigy): "Fire a Projectile at every nearby enemy that is afflicted
 # by a Chaos damage over time Debuff. Fires multiple Projectiles at enemies afflicted by multiple Debuffs": on a lone boss,

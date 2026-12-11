@@ -4240,6 +4240,25 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
     return models.living_lightning_model(parts, ten=ten)
 
 
+def creeping_chill_dot(build: Build) -> tuple[float, list[dict]]:
+    """(MODEL15; models.creeping_chill_dot_model) Under the 1.0 rules: each enabled group's Creeping Chill skill's TotalDot
+    (bridge setRates) x the boss's share in a Creeping Chill ground (build.creeping_ground_up, Conditions')."""
+    if not rules10.on():
+        return 0.0, []
+    dots = []
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        n = next((i for i, x in enumerate(group.get("skills") or [], 1) if x["name"] == models.CREEPING_CHILL_SKILL), 0)
+        if not n:
+            continue
+        sets = build.call("setRates", index=group["index"], active=n).get("sets") or []
+        dot = max((number(x.get("TotalDot")) for x in sets), default=0.0)
+        dots.append((f"group {group['index']}", dot))
+    share, how = getattr(build, "creeping_ground_up", None) or (0.0, "")
+    return models.creeping_chill_dot_model(dots, number(share), how or "no ground read")
+
+
 def main_row(rows: list[dict], name: str | None, group) -> dict | None:
     """(MECHB89, MECHB88's by-name lookups) the activeSkills row of the main skill `name`: its own group's copy first (a
     gem and an item-granted copy can share a name: 67daeb5342's gem Lightning Bolt in group 2 and Choir of the Storm's,
@@ -11953,6 +11972,11 @@ class Assumptions:
         hand_mods += [models.added_input("LivingLightning", lightning)] if lightning > 0 else []
         hand_notes += lightning_notes
         for note in lightning_notes:
+            build.objective.entry_scales.update(note.get("full_dps") or {})
+        creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
+        hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
+        hand_notes += creeping_notes
+        for note in creeping_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         # (R10 MECH149, COV80 bt2: a 5,533 DPS OVERCOUNT, the whole headline) a triggered skill PoB rates at Speed 0 keeps
         # its ailments in PoB's "Best <ailment> DPS" (PoB's single-cast / cooldown assumption, CalcOffence 5256-5262), and
