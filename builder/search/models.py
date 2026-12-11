@@ -43216,14 +43216,20 @@ def ward_income(regen: float, pool: float, texts: list[str], *, kalguur: dict | 
                                           else "") + f": {paid / 2:,.0f} Ward/s; MEDIUM-LOW)")
     if kalguur:
         gain = number(kalguur.get("ward_remnants_gain_per_globe"))
-        chance = number(kalguur.get("ward_remnants_chance_to_spawn_remnant_on_stun_%")) / 100
-        cooldown = number(kalguur.get("ward_remnants_spawn_remnant_on_stun_cooldown_ms")) / 1000
+        # (GAP3, GAP2 numbers.tsv rows KALGUUR_CHANCE / KALGUUR_COOLDOWN: LOOKUP FAILED = renamed) the installed 1.0
+        # (27312575) MetaRemnantsOfKalguurPlayer holds ward_remnants_chance_to_spawn_remnant_on_immobilise_% 50 and
+        # ward_remnants_spawn_remnant_on_immobilise_cooldown_ms 3000 (0.5: ..._on_stun_..., the same values); PoB data
+        # regenerated from 1.0 carries the new ids, so either is read (the old alone read 0 there: no Remnants)
+        chance = number(kalguur.get("ward_remnants_chance_to_spawn_remnant_on_stun_%")
+                        or kalguur.get("ward_remnants_chance_to_spawn_remnant_on_immobilise_%")) / 100
+        cooldown = number(kalguur.get("ward_remnants_spawn_remnant_on_stun_cooldown_ms")
+                          or kalguur.get("ward_remnants_spawn_remnant_on_immobilise_cooldown_ms")) / 1000
         on_kill = number(kalguur.get("ward_remnants_chance_to_spawn_orb_on_killing_enemy_%")) / 100
         more = number(kalguur.get("multiplier")) or 1.0
         from_stuns = 1.0 / (cooldown + 1.0 / (chance * stuns)) if stuns > 0 and chance > 0 else 0.0
         remnants = (from_stuns + on_kill * kills[0]) * more
         income += remnants * gain
-        parts.append(f"Remnants of Kalguur {remnants:.3f}/s x {gain:g} Ward ({chance:.0%} a Stun at {stuns:.2f} Stuns/s"
+        parts.append(f"Remnants of Kalguur {remnants:.3f}/s x {gain:g} Ward ({chance:.0%} a{'n Immobilise' if rules10.on() else ' Stun'} at {stuns:.2f} /s"
                      + (f" [{stuns_how}]" if stuns_how else "") + ", "
                      f"at most one per {cooldown:g} s; {on_kill:.0%} a kill at {kills[0]:.3f} kills/s"
                      + (f"; x{more:.2f} the build's extra Remnants and pickups" if more != 1.0 else "") + ")")

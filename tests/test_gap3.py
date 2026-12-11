@@ -81,3 +81,14 @@ def test_channel_end_reads_the_1_0_stat_id_too():
     assert models.channel_end_pct({"channel_end_duration_as_%_of_attack_time": 35}) == 35
     assert models.channel_end_pct({"channel_end_duration_as_%_of_use_time": 35}) == 35
     assert models.channel_end_pct({}) == 0
+
+
+def test_kalguur_ward_reads_the_1_0_stat_ids(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    old = {"ward_remnants_gain_per_globe": 205, "ward_remnants_chance_to_spawn_remnant_on_stun_%": 50,
+           "ward_remnants_spawn_remnant_on_stun_cooldown_ms": 3000}
+    new = {"ward_remnants_gain_per_globe": 205, "ward_remnants_chance_to_spawn_remnant_on_immobilise_%": 50,
+           "ward_remnants_spawn_remnant_on_immobilise_cooldown_ms": 3000}
+    a = models.ward_income(0.0, 1000.0, [], kalguur=old, stuns=1.0)
+    b = models.ward_income(0.0, 1000.0, [], kalguur=new, stuns=1.0)
+    assert a[0] == b[0] > 0 and "Immobilise" in " ".join(b[1])

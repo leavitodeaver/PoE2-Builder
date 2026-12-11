@@ -15772,6 +15772,11 @@ class Assumptions:
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds, own minions)
         melee = bool(next((s for s in skills if s["name"] == main), {}).get("melee"))
         stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
+        if kalguur is not None and rules10.on():  # (GAP3: 1.0.0 line 1045, as the Infusion path: its Immobilises)
+            from builder.search import r10_mechc2
+
+            stuns, stuns_how = r10_mechc2.kalguur_events(
+                {**pools, **self.build.call("stats", fields=list(r10_mechc2.KALGUUR_EXTRA_FIELDS))}, melee)
         regen, pool = number(pools.get("WardRegenRecovery")), number(pools.get("Ward"))
         feeds = self.ward_feeds(texts, main, uses, mods, skills)  # (MECHB14: charms, Life flasks, Life sacrificed on Attack)
         feeds, budget, split = self.ward_life_split(skills, texts, feeds, main)  # (MECHC99, A60-42: one Life budget)
