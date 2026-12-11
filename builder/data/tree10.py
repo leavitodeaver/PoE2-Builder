@@ -33,6 +33,7 @@ SOURCE = f"github.com/grindinggear/poe2-skilltree-export {SOURCE_COMMIT} (1.0.0 
 ART_FILES = tuple(f"{stem}.{ext}" for stem in ("skills", "frame") for ext in ("json", "webp"))
 LABEL = "1.0.0 preview tree (GGG 11 Dec), subject to change"
 
+_TAGGED = re.compile(r"<[A-Za-z]+>\{([^{}]*)\}")  # "<underline>{Covenant of Beidat}" -> "Covenant of Beidat"
 _MARKUP = re.compile(r"\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]")
 # PoB's sizes for each node kind (main tree, ascendancy), so the page's hit areas match what it draws for 0.5
 _SIZES = {"Normal": ((37, 54), (37, 80)), "Notable": ((54, 80), (54, 100)), "Keystone": ((82, 120), (82, 120)),
@@ -45,10 +46,11 @@ _FRAMES = {"Normal": ("PSSkillFrameActive", "PSSkillFrameHighlighted", "PSSkillF
 
 
 def plain(text: str) -> str:
-    """GGG's stat markup to plain text: "[Hit|Hits]" -> "Hits", "[Fire]" -> "Fire"."""
+    """GGG's stat markup to plain text: "[Hit|Hits]" -> "Hits", "[Fire]" -> "Fire", "<underline>{X}" -> "X"."""
     previous = None
     while previous != text:
         previous, text = text, _MARKUP.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(3), text)
+        text = _TAGGED.sub(lambda m: m.group(1), text)
     return text
 
 
@@ -70,9 +72,88 @@ def node_type(node: dict) -> str:
         return "Keystone"
     if node.get("isMastery"):
         return "OnlyImage"
-    if node.get("isNotable"):
+    if node.get("isNotable") or node.get("isMultipleChoiceOption"):  # (an option of a choose-one node: pickable)
         return "Notable"
     return "Normal"
+
+
+def _option_name(parent: str, index: int, stats: list[str]) -> str:
+    for line in stats:
+        for lead in ("Grants Skill: ", "Grants Item: "):
+            if line.startswith(lead):
+                return f"{parent}: {line[len(lead):]}"
+    return f"{parent}: option {index}"
+
+
+def _option_names(parent: str, stats: list[list[str]]) -> list[str]:
+    """Names for a choose-one node's options: the skill or item each grants; else the few words that tell it from its
+    siblings ("Implanted Gems: Dexterity"); else "option N"."""
+    names = [_option_name(parent, i, lines) for i, lines in enumerate(stats, start=1)]
+    if any(name.endswith(f"option {i}") for i, name in enumerate(names, start=1)) or len(set(names)) < len(names):
+        words = [re.findall(r"[A-Za-z']+", " ".join(lines)) for lines in stats]
+        common = set.intersection(*(set(w) for w in words)) if words else set()
+        own = [[w for w in ws if w not in common and w.lower() not in ("a", "an", "the", "of")] for ws in words]
+        if all(0 < len(o) <= 3 for o in own) and len({" ".join(o) for o in own}) == len(own):
+            names = [f"{parent}: {' '.join(o)}" for o in own]
+        elif len(set(names)) < len(names):
+            names = [f"{parent}: option {i}" for i in range(1, len(stats) + 1)]
+    return names
+
+
+def add_choice_options(kept: dict[int, dict], nodes: dict[int, dict]) -> None:
+    """A choose-one node's options (GGG's variantEffects: Implanted Gems' three attributes, Bannerlord's standards ...)
+    become nodes of their own, on a small arc beyond the parent and linked to it, so the page can require or ban one.
+    Ids: GGG's effect ids (unique passive ids; one that clashes gets 1_000_000 + id)."""
+    import math
+
+    for sid, n in kept.items():
+        effects = n.get("variantEffects") or []
+        if not effects or sid not in nodes:
+            continue
+        parent = nodes[sid]
+        near = [nodes[o] for o in parent["linked"] if o in nodes]
+        cx = sum(o["x"] for o in near) / len(near) if near else parent["x"]
+        cy = sum(o["y"] for o in near) / len(near) if near else parent["y"] + 1
+        away = math.atan2(parent["y"] - cy, parent["x"] - cx) if near else -math.pi / 2
+        spread = math.radians(40)
+        names = _option_names(parent["name"], [_lines(e.get("stats")) for e in effects])
+        for index, effect in enumerate(effects, start=1):
+            oid = int(effect.get("effect") or 0)
+            if not oid or oid in nodes:
+                oid = 1_000_000 + (oid or sid * 10 + index)
+            angle = away + (index - (len(effects) + 1) / 2) * spread
+            stats = _lines(effect.get("stats"))
+            nodes[oid] = {"id": oid, "name": names[index - 1], "type": "Notable",
+                          "stats": stats + [f"One of {len(effects)} choices for {parent['name']}"],
+                          "x": parent["x"] + 330 * math.cos(angle), "y": parent["y"] + 330 * math.sin(angle),
+                          "icon": parent["icon"], "iconSize": 37, "frameSize": 80, "linked": [sid],
+                          "frame": {"alloc": "AscendancyFrameNormalAllocated", "path": "AscendancyFrameNormalCanAllocate",
+                                    "unalloc": "AscendancyFrameNormalUnallocated"},
+                          "isMultipleChoiceOption": True, "choiceOf": sid,
+                          **({"ascendancy": parent["ascendancy"]} if parent.get("ascendancy") else {})}
+            parent["linked"].append(oid)
+
+
+def arc_centres(ggg: dict, kept: dict[int, dict]) -> dict[tuple[int, int], tuple[float, float]]:
+    """Links the game draws as arcs: {(low id, high id): centre}. GGG's `connections` name a centre (orbitX, orbitY) when
+    `orbit` isn't 0 (both ends sit at the same distance from it: checked, all 1991); a link between two nodes on the same
+    orbit of the same group without one curves round the group's centre."""
+    groups = ggg.get("groups") or {}
+    arcs: dict[tuple[int, int], tuple[float, float]] = {}
+    for sid, n in kept.items():
+        for con in n.get("connections") or []:
+            if con.get("orbit") and "orbitX" in con and con.get("to") not in (None, "root"):
+                arcs[tuple(sorted((sid, int(con["to"]))))] = (con["orbitX"], con["orbitY"])
+    for sid, n in kept.items():
+        group = groups.get(str(n.get("group")))
+        for other in n.get("out") or []:
+            if other == "root":
+                continue
+            o = kept.get(int(other))
+            key = tuple(sorted((sid, int(other))))
+            if o and group and n.get("orbit") and o.get("group") == n.get("group") and o.get("orbit") == n.get("orbit")                     and key not in arcs:
+                arcs[key] = (group["x"], group["y"])
+    return arcs
 
 
 def ascendancy_names(ggg: dict) -> dict[str, str]:
@@ -107,9 +188,14 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             name = "Unnamed placeholder passive"
         stats = _lines(n.get("stats"))
         if n.get("variantEffects"):
-            stats += [f"Choose one: {'; '.join(_lines(v.get('stats')))}" for v in n["variantEffects"]]
+            stats.append(f"Choose one of {len(n['variantEffects'])} options (the nodes around it; each can be required or banned)")
         if n.get("isMultipleChoice"):
-            stats.append("(Choose one of the options linked to it)")
+            stats.append("Choose one of the options linked to it")
+        parents = [kept.get(int(o)) for o in (n.get("in") or []) if o != "root"]
+        if any(pn and pn.get("weaponPassivePointsGranted") and pn.get("ascendancyId") == "Duelist1" for pn in parents):
+            stats.append("Master at Arms weapon-set node: Manifold Master gives one free Weapon Mastery for each Weapon Set")
+        if n.get("isFree"):
+            stats.append("Free: allocating it costs no passive point")
         granted = n.get("grantedSkill")
         if isinstance(granted, dict) and (granted.get("typeLine") or granted.get("name")):
             stats.append(f"Grants Skill: {plain(granted.get('typeLine') or granted.get('name'))}")
@@ -142,6 +228,10 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             if n.get(flag):
                 out[flag] = n[flag]
         out["gggId"] = n.get("id")
+        if n.get("isBlighted") and not (n.get("in") or n.get("out")):
+            # Not on the tree: Delirium anoints and the sockets a Voices / Zarokh's jewel adds (THE MANAGER 10 Dec 21:56:
+            # hidden from the canvas, found by the tree search)
+            out["offTree"] = "anoint-only" if "Anoint" in (n.get("id") or "") and kind != "Socket" else "jewel-granted socket"
         nodes[sid] = out
     # Links: GGG lists each from one end (out) and the other (in); ours lists both ends on each node
     for sid, n in kept.items():
@@ -154,6 +244,8 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
                     nodes[sid]["linked"].append(oid)
                 if sid not in nodes[oid]["linked"]:
                     nodes[oid]["linked"].append(sid)
+    arcs = arc_centres(ggg, kept)
+    add_choice_options(kept, nodes)
     for node in nodes.values():
         node["linked"].sort()
     overrides = ggg.get("skillOverrides") or {}
@@ -196,6 +288,12 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
         classes.append({"id": index, "name": cls["name"], "startNode": starts.get(index), "ascendancies": ascs})
     return {"classes": classes, "nodes": sorted(nodes.values(), key=lambda n: n["id"]), "sprites": {},
             "treeVersion": "1_0", "label": LABEL, "source": source,
+            "arcs": [[a, b, round(cx, 2), round(cy, 2)] for (a, b), (cx, cy) in sorted(arcs.items())
+                     if a in nodes and b in nodes],
+            "pageNotes": ["Marauder and Templar: GGG's 1.0 export lists no ascendancies for them; its "
+                          f"{sum(dropped.values())} unnamed placeholder nodes for them are hidden.",
+                          "Delirium anoints and jewel-granted sockets aren't drawn (they aren't on the tree); "
+                          "the search above still finds them."],
             "notes": {"dropped_nodes_of_unlisted_ascendancies": dropped, "missing_variants": missing_variants}}
 
 

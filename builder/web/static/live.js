@@ -25,7 +25,19 @@ let loadingForm = false; // writeForm is filling the form: that isn't an edit
 let lastClass = "";
 let treeSignature = ""; // the class and ascendancy ticks the tree last followed
 let noteTimer = null;
-loadTreeData().then((data) => { treeInfo = data; }).catch(() => { /* the tree panel says so */ });
+loadTreeData().then((data) => { treeInfo = data; showVariantExample(data); }).catch(() => { /* the tree panel says so */ });
+
+/** (TREE10UI) The ⇄ help's example, from the tree the server shows (0.5's Vile Wounds / Eagle Eye isn't on 1.0's tree). */
+function showVariantExample(data) {
+  for (const node of data.switchable) {
+    for (const [cls, view] of node.views) {
+      if (cls && view.name !== node.base.name && data.allClasses.includes(cls)) {
+        for (const span of document.querySelectorAll(".variant-example")) span.textContent = `${node.base.name} is ${view.name} for a ${cls}`;
+        return;
+      }
+    }
+  }
+}
 
 function passiveMarks() {
   return { require: lowerSet(choices.require.passives), forbid: lowerSet(choices.forbid.passives) };
@@ -269,7 +281,8 @@ function treeHelp() {
     item(el("span", { class: "req" }, "Left click"), " a notable or keystone to require it, ",
       el("span", { class: "ban" }, "right click"), " to ban it; click again to clear. On a touch screen use the Tap switch."),
     item("It edits the Passives lists under Requirements and bans, and follows them. Small passives share names, so only notables and keystones (ascendancy ones too) can be picked."),
-    item("Nodes marked ⇄ are a different passive for some classes (Vile Wounds is Eagle Eye for a Huntress). Choose which class's version to show above; requiring or banning one sets the class to match."));
+    item("Nodes marked ⇄ are a different passive for some classes (", el("span", { class: "variant-example" }, "Vile Wounds is Eagle Eye for a Huntress"),
+      "). Choose which class's version to show above; requiring or banning one sets the class to match."));
 }
 
 /** Class and ascendancy ticks on the form decide which ascendancy the tree's second view offers. */

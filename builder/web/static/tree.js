@@ -14,6 +14,7 @@ const NODE_KIND = ["Small passive", "Notable", "Keystone", "Jewel socket", "Clas
 const NODE_SIZE = [[55, 1], [105, 2], [160, 3.5], [100, 2.5], [170, 4.5], [140, 3.5]];
 const ART_MIN_PX = 6; // frames smaller than this on screen are drawn as dots
 const MAIN_LAYER = "";
+const OFF_TREE_LAYER = "(off the tree)"; // (TREE10UI) nodes the search finds but no view draws
 let treeDataPromise = null;
 let treeArtPromise = null;
 
@@ -51,8 +52,11 @@ function prepareTree(raw) {
   const allClasses = raw.classes.map((c) => c.name);
   const look = (name, stats, icon, classes) => ({ name, stats, icon, classes, key: name.toLowerCase(), text: `${name} ${stats.join(" ")}`.toLowerCase() });
   const switchable = [];
-  const nodes = raw.nodes.map(([id, x, y, type, name, stats, asc, icon, frame, iconW, frameW, variants]) => {
+  const nodes = raw.nodes.map(([id, x, y, type, name, stats, asc, icon, frame, iconW, frameW, variants, flags]) => {
     const node = { id, x, y, type, asc, links: [], iconW, frameW, frame, views: null };
+    // (TREE10UI) not on the tree (1.0's Delirium anoints, jewel-granted sockets): kept in a layer no view shows, so the
+    // search finds it but nothing draws it
+    if (flags?.offTree) { node.offTree = flags.offTree; node.asc = OFF_TREE_LAYER; }
     // A node near a class start can be another passive for a class: `views` maps "" (every other class) and
     // each such class to the look it has for that class
     if (variants) {
@@ -72,13 +76,13 @@ function prepareTree(raw) {
     return layers.get(name);
   };
   for (const node of nodes) layerFor(node.asc).nodes.push(node);
-  for (const [a, b] of raw.edges) {
+  for (const [a, b, cx, cy] of raw.edges) {
     const from = byId.get(a);
     const to = byId.get(b);
     if (!from || !to) continue;
     from.links.push(to);
     to.links.push(from);
-    layerFor(from.asc).edges.push([from, to]);
+    layerFor(from.asc).edges.push(cx === undefined ? [from, to] : [from, to, { x: cx, y: cy }]);
   }
   for (const layer of layers.values()) layer.bounds = boundsOf(layer.nodes);
   const nameCount = new Map();
@@ -102,7 +106,7 @@ function prepareTree(raw) {
   const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter(Boolean)))].sort();
   return {
     nodes, byId, layers, nameCount, classes, allClasses, ascendancies: raw.ascendancies, layerNames, rules, switchable,
-    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames, label: raw.label || null,
+    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames, label: raw.label || null, notes: raw.notes || [],
   };
 }
 
@@ -322,12 +326,22 @@ class TreeView {
     // Edges: plain ones, then (in a result) those between allocated nodes
     const plain = new Path2D();
     const lit = new Path2D();
-    for (const [a, b] of this.layer.edges) {
+    for (const [a, b, centre] of this.layer.edges) {
       const ax = a.x * scale + tx, ay = a.y * scale + ty, bx = b.x * scale + tx, by = b.y * scale + ty;
-      if ((ax < -10 && bx < -10) || (ax > w + 10 && bx > w + 10) || (ay < -10 && by < -10) || (ay > hgt + 10 && by > hgt + 10)) continue;
+      if (!centre && ((ax < -10 && bx < -10) || (ax > w + 10 && bx > w + 10) || (ay < -10 && by < -10) || (ay > hgt + 10 && by > hgt + 10))) continue;
       const path = alloc && alloc.has(a.id) && alloc.has(b.id) ? lit : plain;
       path.moveTo(ax, ay);
-      path.lineTo(bx, by);
+      if (centre) {
+        // (TREE10UI) an arc round its orbit's centre, the short way (the 1.0 tree's links along an orbit)
+        const cx = centre.x * scale + tx, cy = centre.y * scale + ty;
+        const from = Math.atan2(ay - cy, ax - cx), to = Math.atan2(by - cy, bx - cx);
+        let turn = to - from;
+        if (turn > Math.PI) turn -= 2 * Math.PI;
+        if (turn < -Math.PI) turn += 2 * Math.PI;
+        path.arc(cx, cy, Math.hypot(ax - cx, ay - cy), from, from + turn, turn < 0);
+      } else {
+        path.lineTo(bx, by);
+      }
     }
     ctx.lineCap = "round";
     ctx.lineWidth = Math.max(1, Math.min(2.4, 8 * scale));
@@ -747,7 +761,8 @@ class PassiveTree {
     this.data = data;
     // (TREE10UI) which tree this is when the server names one (POE2_TREE=1.0: GGG's 1.0 preview tree)
     if (data.label && !this.root.querySelector(".tree-version")) {
-      this.root.prepend(h("p", { class: "tree-version hint", role: "note" }, `Showing the ${data.label}.`));
+      this.root.prepend(h("p", { class: "tree-version hint", role: "note" }, `Showing the ${data.label}.`,
+        ...data.notes.map((note) => [h("br"), note]).flat()));
     }
     this.main.setEmpty("");
     this.main.setLayer(data.layers.get(MAIN_LAYER));
@@ -963,9 +978,12 @@ class PassiveTree {
     else if (q.length < 2) this.count.textContent = "type two letters";
     else if (!this.matches.length) this.count.textContent = "no match";
     else {
-      const elsewhere = new Set(this.matches.filter((n) => n.asc && n.asc !== this.ascLayerName).map((n) => n.asc));
+      const elsewhere = new Set(this.matches.filter((n) => n.asc && n.asc !== this.ascLayerName && !n.offTree).map((n) => n.asc));
+      const off = this.matches.filter((n) => n.offTree);
       this.count.textContent = `${this.matches.length} match${this.matches.length === 1 ? "" : "es"}`
-        + (elsewhere.size ? `, some in ${[...elsewhere].slice(0, 3).join(", ")}${elsewhere.size > 3 ? "…" : ""}` : "") + " · Enter: next";
+        + (elsewhere.size ? `, some in ${[...elsewhere].slice(0, 3).join(", ")}${elsewhere.size > 3 ? "…" : ""}` : "")
+        + (off.length ? `, ${off.length} not on the tree (${[...new Set(off.map((n) => n.offTree))].join(", ")}: ${off.slice(0, 3).map((n) => this.shown(n).name).join(", ")}${off.length > 3 ? "…" : ""})` : "")
+        + " · Enter: next";
     }
     this.redraw();
   }
@@ -974,6 +992,11 @@ class PassiveTree {
     if (!this.matches.length) return;
     this.cursor = (this.cursor + 1) % this.matches.length;
     const node = this.matches[this.cursor];
+    if (node.offTree) {  // (TREE10UI) nothing to centre on: say what it is
+      const look = this.shown(node);
+      this.flash(`${look.name} (${node.offTree}, not on the tree): ${look.stats.join(" · ")}`, this.main);
+      return;
+    }
     if (node.asc !== MAIN_LAYER && node.asc !== this.ascLayerName) {
       if (this.ascSelect) { this.asc = node.asc; this.fillAscendancies(); this.ascSelect.value = node.asc; this.applyAscendancy(); }
       else return;
