@@ -142,3 +142,23 @@ def test_request_errors_read_without_pydantics_prefix():
     assert messages and not any(m.startswith(("Value error", "Assertion failed")) for m in messages), messages
     assert any("Arc" in m for m in messages), messages
     assert web.plain_message("Value error, x") == "x" and web.plain_message("Field required") == "Field required"
+
+
+def test_the_hands_message_matches_its_count():
+    # (UIBREAK1 F24) three two-handers (sword, axe, mace) with swap 'never': blocked either way, and the words agree
+    # with the number: 3 hands under Giant's Blood (one each), 6 without it (both hands each)
+    from builder.data import GameData
+    from builder.request.constraints import compile_request
+
+    data = GameData()
+
+    def hands(**extra):
+        request = BuildRequest(weapon_swap="never", require={"item_classes": ["Two Hand Sword", "Two Hand Axe", "Two Hand Mace"]}, **extra)
+        return [i.message for i in compile_request(request, data).issues if i.field == "rules.hands" and i.level == "error"]
+
+    with_giants = hands()
+    assert len(with_giants) == 1 and "need 3 hands" in with_giants[0], with_giants
+    assert "even with Giant's Blood" in with_giants[0] and "takes both hands" not in with_giants[0], with_giants
+    banned = hands(forbid={"passives": ["Giant's Blood"], "uniques": ["Treefingers", "Flesh Crucible", "The Bringer of Rain"]})
+    assert len(banned) == 1 and "need 6 hands" in banned[0] and "each two-hander takes both hands" in banned[0], banned
+    assert "Giant's Blood isn't possible: banned" in banned[0], banned

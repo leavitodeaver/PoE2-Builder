@@ -361,10 +361,16 @@ def hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_asc
     loose = hand_slots(types, giants=bool(giants), focus_staff=iop, sceptre_talisman=lotw)
     sets_word = lambda n: {1: "one weapon set holds", 2: "two weapon sets hold", 3: "three weapon sets hold"}[n]
     if loose > 2 * most:
+        # (UI8; UIBREAK1 F24) the words follow the count: under Giant's Blood (`loose`) a two-handed axe, mace or sword
+        # was counted as one hand, so "each two-hander takes both hands" contradicted the number
         extra = []
-        if any(t in TWO_HANDED for t in types):
-            extra.append("each two-hander takes both hands" + (" (Giant's Blood isn't possible: banned)" if
-                         any(t in ONE_HAND_FOR_GIANTS for t in types) and not giants else ""))
+        if giants:
+            extra.append("even with Giant's Blood, which holds a two-handed axe, mace or sword in one hand")
+            if any(t in TWO_HANDED and t not in ONE_HAND_FOR_GIANTS for t in types):
+                extra.append("a bow, crossbow, staff or talisman still takes both")
+        elif any(t in TWO_HANDED for t in types):
+            extra.append("each two-hander takes both hands" + ("; Giant's Blood isn't possible: banned" if
+                         any(t in ONE_HAND_FOR_GIANTS for t in types) else ""))
         return [Found("hands", f"{len(hand_items)} weapons and off-hands ({names}) need {loose} hands"
                                f"{' (' + '; '.join(extra) + ')' if extra else ''}, and {sets_word(most)} {2 * most}"
                                f"{THIRD_SET_WITH if third else ''}.")]
