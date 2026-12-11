@@ -3874,13 +3874,28 @@ VANGUARD_SECONDS = 4.0
 # UNVERIFIED: the 11 Dec export's per-level table replaces vanguard_10_amounts), held at the level-20 value above 20 (the
 # lower reading); the Heavy Stun amount ADDS to the Stun amount, as the 0.5 text's "additional" (MEDIUM).
 VANGUARD_10 = {"Vanguard I": ((10.0, 66.0), (10.0, 200.0)), "Vanguard II": ((10.0, 66.0), (15.0, 300.0))}
+# (RECHECK3C, 11 Dec; RECHECK3's MECHC103 verdict "DIFFERENT shape") THE 1.0 EXPORT (data/snapshot-27312575):
+# SupportVanguardPlayer / ...Two gain_X_guard_on_stun 10 + 2 a level to 30 at 11, then + 4 a level (66 at 20, 146 at 40),
+# the same for both; gain_X_guard_on_heavy_stun 10 x level (I) / 15 x level (II) at every level 1-40 (200 / 300 at 20).
+# The note's ends are right; the linear stand-in was up to 23% high on the Stun amount mid-range (38 at 10.5 vs 29), and
+# holding 20's values above 20 UNDERCOUNTED (40: 146 / 400 / 600). FLAT amounts, not per 10 Strength: the stats lost 0.5's
+# _per_10_strength and gem_stat_descriptions.csd reads "Gain {1} [Guard] when you [Stun] an Enemy / Gain an additional {0}
+# [Guard] if [HeavyStun|Heavy Stunning]": the HEAVY AMOUNT ADDS to the Stun amount (the 1.0 file keeps "additional";
+# AUDIT66 A66-25's "the Heavy amount alone" read the notes' wording, which drops it: now the row).
+
+
+def _vanguard_stun_10(level: int) -> float:
+    return 10.0 + 2.0 * (min(level, 11) - 1) + 4.0 * max(level - 11, 0)
+
+
+VANGUARD_HEAVY_PER_LEVEL_10 = {"Vanguard I": 10.0, "Vanguard II": 15.0}
 
 
 def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
-    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (the note above)."""
-    (s1, s20), (h1, h20) = VANGUARD_10[name]
-    t = (min(max(level, 1.0), 20.0) - 1) / 19
-    return s1 + (s20 - s1) * t, h1 + (h20 - h1) * t
+    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (1-40, whole levels; the
+    export's table above)."""
+    at = int(min(max(_num(level) or 1.0, 1.0), 40.0))
+    return _vanguard_stun_10(at), VANGUARD_HEAVY_PER_LEVEL_10[name] * at
 SAVAGE_GUARD = re.compile(r"^Gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life for (\d+(?:\.\d+)?) seconds on taking "
                           r"Savage Hit$", re.I)
 SAVAGE_SHARE = 0.15  # KeywordPopups SavageHit (HIGH)

@@ -303,12 +303,15 @@ def test_unwavering_stance_1_0_lets_you_sprint_at_half_the_bonus(monkeypatch):
 
 def test_vanguard_1_0_guard_by_the_parent_gems_level():
     """1.0.0 lines 1369-1370: 10-66 Guard on a Stun, 10-200 (I) / 15-300 (II) more on a Heavy Stun, by the parent gem's
-    level (the ends read linearly over levels 1-20, LOW; held at 20 above it)."""
+    level. (RECHECK3C) the 1.0 export's table: Stun +2 a level to 30 at 11, then +4 (146 at 40); Heavy 10 / 15 x level."""
     assert recovery.vanguard_10_amounts("Vanguard I", 1) == (10.0, 10.0)
     assert recovery.vanguard_10_amounts("Vanguard I", 20) == (66.0, 200.0)
-    assert recovery.vanguard_10_amounts("Vanguard II", 25) == (66.0, 300.0)
-    stun, heavy = recovery.vanguard_10_amounts("Vanguard II", 10.5)
-    assert stun == pytest.approx(38.0) and heavy == pytest.approx(157.5)
+    assert recovery.vanguard_10_amounts("Vanguard II", 20) == (66.0, 300.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 25) == (86.0, 375.0)  # (above 20: no longer held at 20's)
+    assert recovery.vanguard_10_amounts("Vanguard I", 11) == (30.0, 110.0)
+    assert recovery.vanguard_10_amounts("Vanguard I", 12) == (34.0, 120.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 40) == (146.0, 600.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 10.5) == (28.0, 150.0)  # (a whole level: 10)
 
 
 def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatch):
@@ -761,7 +764,7 @@ RECHECK_ROWS = [
     ("assumptions.py", '"label": "Life Regeneration per Rage held*"'),
     ("assumptions.py", '"label": "Raise Shield taps for Retaliate (1.0)*"'),
     ("assumptions.py", '"label": "Toxic Domain: Life regeneration in the Bloom*"'),
-    ("assumptions.py", "f\"1.0 (1.0.0 lines 1369-1370): by the parent gem's level"),
+    # (RECHECK3C: Vanguard's 1.0 row now reads the 1.0 export's table: re-checked, no longer provisional)
     ("assumptions.py", "{olroth_lost:g}% of the current Runic Ward lost at its end"),
     ("flasks.py", '"label": "Uhtred\'s Rite (1.0): a Life flask in the past 8 s*"'),
     ("flasks.py", 'return [], [{"label": "Trarthan Ingenuity (1.0)*"'),
