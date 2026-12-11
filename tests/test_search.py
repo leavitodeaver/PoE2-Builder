@@ -1394,6 +1394,7 @@ def test_each_task_event_names_the_requirements_its_build_still_misses():
     run = Run.__new__(Run)
     run.on_event, run.started, run.notes, run.probes, run.best, run.live = events.append, 0.0, [], {}, None, {}
     run.evals_done, run.seed_start = 0, None
+    run.unloadable_gems = {}  # (SEARCH73 277e51e5e: _record merges each task's skipped gems into it)
     run.goal_of = lambda result: result["dps"]
     short = {"label": "Skeleton A", "dps": 2e6, "score": 1.0,
              "deficits": [{"label": "Cold resistance 70%", "amount": 0.1, "hard": False},
