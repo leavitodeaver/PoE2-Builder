@@ -709,8 +709,10 @@ const failedOpen = await (async () => {
     ? { ok: false, status: 404, statusText: 'Not Found', json: () => Promise.resolve({ detail: 'no such result' }) }
     : { ok: true, status: 200, json: () => Promise.resolve({}) });
   doc.getElementById('result-title').textContent = 'Ranger · Pathfinder · Detonate Living';
+  const rendered = [...doc.getElementById('run-result').childNodes]; // (the checks printed below read the rendered result)
   await vm.runInContext('openResult("nope.json")', context);
   const out = { title: doc.getElementById('result-title').textContent, body: doc.getElementById('run-result').textContent };
+  doc.getElementById('run-result').replaceChildren(...rendered);
   context.fetch = oldFetch;
   return out;
 })();
