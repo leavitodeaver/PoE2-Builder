@@ -690,6 +690,31 @@ def slot_order_on() -> bool:
     return os.environ.get(SWITCH_SLOT_ORDER, "0").strip() == "1"
 
 
+# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) A RESERVED SLICE FOR THE FLASK AND CHARM SLOTS. They come
+# last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs of
+# SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", so a short search never tried a flask or charm,
+# and a caster lost its Mana flask (bt9: x1.26 with one, POE2T17072). With the switch on, a full round's other slots stop
+# FLASK_RESERVE_SHARE of the round's slot-loop time early; the flask and charm slots keep the loop's whole deadline, so
+# they are reached in a cut round too (the round still resumes at the first slot it cut, as before). A flask slot's work
+# is one what-if batch plus at most Build.RESCORE_TOP real trials. FLASK_RESERVE_SHARE = 0.1 (LOW, a search-effort
+# setting, as ROUND_SHARE). POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
+SWITCH_FLASK_RESERVE = "POE2_SEARCH_FLASK_RESERVE"
+FLASK_RESERVE_SHARE = 0.1
+
+
+def flask_reserve_on() -> bool:
+    """POE2_SEARCH_FLASK_RESERVE (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_FLASK_RESERVE, "0").strip() == "1"
+
+
+def reserve_cut(start: float, deadline: float, slots: list[str], locked: "set[str] | tuple" = ()) -> float:
+    """The slot loop's deadline for the slots that are NOT flask / charm slots: FLASK_RESERVE_SHARE of the loop's time
+    early when some flask or charm slot in `slots` isn't locked (flask_reserve_on), else `deadline`."""
+    if not flask_reserve_on() or not any(is_flask_slot(s) and s not in locked for s in slots):
+        return deadline
+    return deadline - FLASK_RESERVE_SHARE * max(0.0, deadline - start)
+
+
 def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
     """`slots` empty first, then unmeasured (no entry in `gains`), then by measured gain (most first); stable."""
     def key(item: tuple[int, str]) -> tuple[int, int, float, int]:
@@ -3315,12 +3340,15 @@ class Gear:
         if whole:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
         loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
+        # (SEARCHB27: FLASK_RESERVE's note) the other slots' end when the flask / charm slots keep a reserved slice
+        gear_deadline = reserve_cut(round_start, loop_deadline, slots, build.locked_slots) if whole else loop_deadline
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
         for at, slot in enumerate(slots):
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
                 visit = None
-            deadline = loop_deadline
+            cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
+            deadline = cut_at
             if clock.now() > deadline:
                 if ordered:
                     gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
@@ -3328,10 +3356,12 @@ class Gear:
                     self.resume = slot
                     # (SEARCHD1 hook: each slot keeps its item; the next whole round starts here)
                     unfinished.note(self, "gear round", f"{slot} and the slots after it", detail=(
-                        "the last full gear round ran out of time before these slots; each kept the item it had"))
+                        "the last full gear round ran out of time before these slots; each kept the item it had"
+                        + ("; the flask and charm slots still had their reserved time" if gear_deadline < loop_deadline
+                           else "")))
                 continue
             if ordered:
-                deadline = slot_end(clock.now(), loop_deadline, len(slots) - at)
+                deadline = slot_end(clock.now(), cut_at, len(slots) - at)
                 visit = (slot, build.score)
             if slot in build.locked_slots:
                 if full and (locked := build.equipped.get(slot)) is not None:  # a required unique is still anointed
