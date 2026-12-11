@@ -155,3 +155,19 @@ def test_the_result_lists_the_ascendancy_nodes_taken():
         build = SimpleNamespace(virtual_ascendancy=asc)
         got = {n["name"] for n in names(build, {"passives": []})}
         assert got and got == set(shadow.nodes_of(build, asc))
+
+
+def test_solo_self_found_sits_beside_hardcore_and_the_gear_tier_stays():
+    """(UI7; THE USER 10 Dec) only the 'Solo self-found' box moves, into Character right after Hardcore; the 'Gear tier,
+    solo self-found only' select stays in Budget & goal."""
+    import re
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "index.html").read_text(encoding="utf-8")
+    sections = dict(re.findall(r'<section id="(sec-[a-z]+)">(.*?)</section>', html, re.S))
+    character, budget = sections["sec-character"], sections["sec-budget"]
+    assert 'id="ssf"' in character and 'id="ssf"' not in budget and html.count('id="ssf"') == 1
+    assert character.index('id="ssf"') > character.index('id="hardcore"')
+    between = character[character.index('id="hardcore"'):character.index('id="ssf"')]
+    assert between.count("id=") == 1  # nothing else between the two boxes (only the Hardcore box's own id)
+    assert 'id="gear_tier"' in budget and 'id="gear_tier"' not in character

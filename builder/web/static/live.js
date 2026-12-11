@@ -308,6 +308,14 @@ extend("renderChoices", (original) => {
   if (!loadingForm) liveEdited();
 });
 
+// (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
+// tree. those need to match up") the Passives chips' switch, × and picker redraw only their row (drawChips), not the
+// whole table: the tree follows every redraw of the Passives row, so the list and the tree are one state
+extend("drawChips", (original, mode, key) => {
+  original(mode, key);
+  if (key === "passives") requestTree?.refresh();
+});
+
 extend("writeForm", (original, request) => {
   loadingForm = true;
   try {

@@ -92,12 +92,21 @@ const fetchStub = (url) => {
   return Promise.resolve({ ok: body != null, json: () => Promise.resolve(body ?? {}) });
 };
 // (UI3) a fake WebAudio: counts the notes sounds.js plays
-const audioLog = { notes: 0, contexts: 0 };
+const audioLog = { notes: 0, contexts: 0, sweeps: [], bands: [], buffers: 0 };
 class FakeAudioContext {
   constructor() { audioLog.contexts += 1; this.state = 'running'; this.currentTime = 0; this.destination = {}; }
   resume() { return Promise.resolve(); }
-  createOscillator() { return { type: '', frequency: { setValueAtTime() {} }, connect: (g) => g, start() { audioLog.notes += 1; }, stop() {} }; }
+  createOscillator() {
+    let from = null;
+    return { type: '', frequency: { setValueAtTime(v) { from = v; }, exponentialRampToValueAtTime(v) { audioLog.sweeps.push([from, v]); } },
+      connect: (g) => g, start() { audioLog.notes += 1; }, stop() {} };
+  }
   createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (d) => d }; }
+  // (UI7) the wooden tap's noise burst: one buffer made once, a band-pass filter, a buffer source per tap
+  get sampleRate() { return 48000; }
+  createBuffer(_channels, length) { audioLog.buffers += 1; const data = new Float32Array(length); return { getChannelData: () => data }; }
+  createBufferSource() { return { buffer: null, connect: (f) => f, start() { audioLog.notes += 1; }, stop() {} }; }
+  createBiquadFilter() { return { type: '', frequency: { setValueAtTime(v) { audioLog.bands.push(v); } }, Q: { setValueAtTime() {} }, connect: (g) => g }; }
 }
 const context = {
   AudioContext: FakeAudioContext,
@@ -390,8 +399,63 @@ context.Sounds.setMuted(true);
 const muted = audioLog.notes;
 fireDoc('click', button);
 sounds.mutedSilent = audioLog.notes === muted;
+sounds.sweeps = audioLog.sweeps;
+sounds.bands = audioLog.bands;
 context.Sounds.setMuted(false);
+sounds.buffers = audioLog.buffers; // (UI7) two taps played (the click, the un-mute): still one buffer
+sounds.taps = audioLog.sweeps.length;
+
+// (UI8; THE USER 10 Dec) the request tree and the Passives list are one state, both ways. live.js loads over app.js as
+// the page loads it; tree.js needs a canvas, so a stand-in PassiveTree records what marks() gives it at each refresh
+// (the real refresh() draws exactly those names: tree.js 909)
+El.prototype.dispatchEvent = ((orig) => function (ev) { if (ev && ev.target === undefined) ev.target = this; return orig.call(this, ev); })(El.prototype.dispatchEvent);
+context.loadTreeData = () => Promise.resolve(null);
+context.treeExpandButton = () => new El('button');
+doc.getElementById('tree-panel').append((() => { const head = new El('div'); head.className = 'tree-panel-head'; return head; })());
+context.PassiveTree = class {
+  constructor(root, opts) { this.options = opts; this.asc = ''; this.drawn = { require: [], forbid: [] }; context.__tree = this; }
+  refresh() { const m = this.options.marks(); this.drawn = { require: [...m.require].sort(), forbid: [...m.forbid].sort() }; }
+  flash() {} setNote() {} setAscendancyChoices() {} setClass() {} setAscendancy() {} destroy() {}
+};
+vm.runInContext(fs.readFileSync(path.join(dir, 'live.js'), 'utf-8'), context, { filename: 'live.js' });
+const treeSync = vm.runInContext(`(() => {
+  const out = {};
+  options = { support_slots: 5, classes: { Witch: ["Infernalist"] }, lists: { passives: ["Heartstopper", "Eldritch Battery"] },
+    unobtainable: {}, preview_lists: {} };
+  document.getElementById("class_name").value = "";
+  choices = emptyChoices(); owned = new Set(); skillPins = {}; skillBans = {};
+  renderChoices();
+  const tree = globalThis.__tree;
+  const snap = () => ({ list: { require: [...choices.require.passives], forbid: [...choices.forbid.passives] },
+    tree: JSON.parse(JSON.stringify(tree.drawn)) });
+  const chip = (mode) => document.getElementById("chips-" + mode + "-passives").querySelectorAll(".chip")[0];
+  // tree -> list: a left click requires, a right click bans
+  tree.options.onMark("Heartstopper", "require", {});
+  out.treeRequire = snap();
+  tree.options.onMark("Eldritch Battery", "forbid", {});
+  out.treeBan = snap();
+  // list -> tree: the chip's switch (require -> ban, then ban -> require), its ×, the row's picker
+  chip("require").querySelector(".rb-toggle").fire("click");
+  out.listToBan = snap();
+  document.getElementById("chips-forbid-passives").querySelectorAll(".chip").find((c) => c.textContent.includes("Eldritch Battery"))
+    .querySelector(".rb-toggle").fire("click");
+  out.listToRequire = snap();
+  chip("forbid").querySelector(".chip-x").fire("click");
+  out.listRemoved = snap();
+  addChoice("require", "passives", "Heartstopper");
+  out.pickerAdded = snap();
+  // tree again: clicking a required one clears it (the list follows)
+  tree.options.onMark("Eldritch Battery", "require", {});
+  out.treeCleared = snap();
+  // a saved request loaded: the list and the tree both draw it
+  options.enums = { damage: [] };
+  writeForm({ require: { passives: ["Eldritch Battery"] }, forbid: { passives: ["Heartstopper"] },
+    floors: { resists: {}, max_hit: {} }, budget: {} });
+  out.loaded = snap();
+  return out;
+})()`, context);
 console.log(JSON.stringify({
+  treeSync,
   sounds,
   ui3,
   ui6,
