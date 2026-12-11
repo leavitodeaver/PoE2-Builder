@@ -59530,15 +59530,23 @@ FROSTFIRE = "Frostfire"
 FROSTFIRE_STAT = "ignite_effect_+%_final_against_frozen_enemies"
 FROSTFIRE_BASE_10, FROSTFIRE_PER_10 = 25.0, 25.0
 FROSTFIRE_ENTRY = "model-mech147-frostfire"
+# (GAP4) PoB's 1.0 data (the overlay, game 27312575 sup_int.lua SupportFrostfirePlayer) keeps FROSTFIRE_STAT at 1.0's 25
+# (0.5: 50, plus ..._vs_frozen_unique_enemies 25) and adds this per-consumption stat (25), which PoB maps to nothing. So
+# over the overlay `more_05` is 1.0's base (still cancelled: PoB applies it on its Frozen condition) and the two values
+# come from the data: base = FROSTFIRE_STAT's, per = this one's. Over 0.5 data (no such stat): the 1.0.0 line 1257
+# constants above. (checked: both sup_int.lua copies; snapshot-27312575 GrantedEffectStatSets the same ids)
+FROSTFIRE_PER_STAT_10 = "support_frostfire_ignite_effect_+%_final_per_freeze_consumption"
 
 
 def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
-                 forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value."""
+                 forbidden: set[str] = frozenset(), per_10: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's FROSTFIRE_STAT value;
+    `per_10` the gem's FROSTFIRE_PER_STAT_10 when PoB's data has it (1.0 data: then the base is `more_05`)."""
     if not rules10.on() or more_05 <= 0 or FROSTFIRE_ENTRY in forbidden:
         return [], []
     many = consumes_to_remove("Freeze")
-    more = FROSTFIRE_BASE_10 + FROSTFIRE_PER_10 * many
+    base, per = (more_05, per_10) if per_10 > 0 else (FROSTFIRE_BASE_10, FROSTFIRE_PER_10)
+    more = base + per * many
     share = min(1.0, max(freeze_rate, 0.0) * max(ignite_seconds, 0.0))
     mods = [raw_mod("AilmentMagnitude", "MORE", 100.0 / (1.0 + more_05 / 100.0) - 100.0, skill=skill,
                     keywords=["Ignite"], enemy_condition="Frozen")]
@@ -59548,9 +59556,10 @@ def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skil
         "label": "Frostfire (1.0): Ignite boosted by consuming the Freeze*", "value": f"{share * more:.0f}% more Ignite",
         "confidence": "MEDIUM", "entry": FROSTFIRE_ENTRY,
         "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many} of its Freeze consumptions for "
-                  f"{FROSTFIRE_BASE_10:g}% + {many} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
+                  f"{base:g}% + {many} x {per:g}% = {more:g}% more Ignite ("
+                  + ("the gem's own 1.0 values" if per_10 > 0 else "1.0.0 line 1257's values") + "); the boss Frozen "
                   f"{freeze_rate:.3f}/s, the boosted Ignite lasting {ignite_seconds:.2f} s: {share:.0%} of the fight "
-                  f"(the strongest Ignite; all {many} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
+                  f"(the strongest Ignite; all {many} consumptions taken as left); PoB's {more_05:g}% more vs Frozen cancelled"),
         "play": ("Freeze the boss, then Ignite it with the Frostfire skill: the Freeze ends at once, and the Ignite runs "
                  f"{more:g}% stronger. Without Freezes: no boost.")}]
 

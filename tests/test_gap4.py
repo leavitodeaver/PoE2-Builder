@@ -216,3 +216,16 @@ def test_banner_place_rate_without_a_banner():
 
     build = SimpleNamespace(call=lambda what, **_: {"groups": [{"enabled": True, "gems": [{"name": "Fireball"}]}]})
     assert assumptions.banner_place_rate(build, "Fireball")[0] == 0.0
+
+
+def test_frostfire_reads_its_1_0_values_from_the_data(monkeypatch):
+    """(GAP4) Over PoB's 1.0 data Frostfire carries ignite_effect_+%_final_against_frozen_enemies 25 (0.5: 50) and the new
+    per-consumption stat 25: base and per come from the gem; PoB's 25% vs Frozen cancelled. A one-Freeze-in-10-s boss, a
+    4 s Ignite: 40% of the fight at 25 + 3 x 25 = 100% more."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.frostfire_10(25, 0.1, 4.0, "Fireball", per_10=25)
+    cancel, boost = mods
+    assert cancel["value"] == pytest.approx(100 / 1.25 - 100, abs=0.01) and cancel["enemyCondition"] == "Frozen"
+    assert boost["value"] == pytest.approx(40.0) and "the gem's own 1.0 values" in notes[0]["basis"]
+    other, _ = models.frostfire_10(25, 0.1, 4.0, "Fireball", per_10=40)  # (a data value, not the constant)
+    assert other[1]["value"] == pytest.approx(0.4 * (25 + 3 * 40))
