@@ -32,10 +32,13 @@ def test_energy_shield_that_holds_leaves_mana_nothing_to_recover():
 def test_the_mana_part_is_the_shared_drain_plus_moms_share_of_the_degen():
     stats = _stats(40, es=5000.0, EnergyShieldRegenRecovery=100.0, PhysicalEnergyShieldBypass=25.0,
                    TotalBuildDegen=50.0)
+    # (R10 MODEL16, A67-163) the shared drain now holds the degen too (one figure for the cap and survival): the part IS
+    # the drain, the hits' drain + MoM x the degen (no Energy Shield bypass on it, its regeneration spent on the hits)
     drain = recovery.mom_mana_drain(stats)[0]
-    assert drain > 0
+    hits_only = 0.4 * sum(recovery.past_energy_shield(stats))
+    assert drain == pytest.approx(hits_only + 0.4 * 50.0)
     part = objective.boss_recovery(stats, rows=False)["parts"]["Mana"]
-    assert part == pytest.approx(drain + 0.4 * 50.0)
+    assert part == pytest.approx(drain)
     taken = sum(objective.boss_taken(stats)[0].values())
     assert part < 0.4 * (taken + 50.0)  # (the old reading: MoM x all landed hits)
 

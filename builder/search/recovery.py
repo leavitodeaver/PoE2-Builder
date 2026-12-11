@@ -1688,16 +1688,29 @@ def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) ->
 # Per-type "N% of <Type> Damage taken from Mana before Life" ({Type}MindOverMatter) isn't read (an UNDERCOUNT of the
 # drain where a build has one, LOW). Chaos Inoculation (1.0: "Maximum Life is 1 / Immune to Chaos Damage and
 # Bleeding") doesn't change it: with the keystone all damage past Energy Shield is taken from Mana first.
+# (R10 MODEL16, AUDIT82 A67-163, the manager 17:12: ONE figure, ONE order) the drain also holds the non-hit loss (the
+# build's own degen and Bleed, the boss's Ignites) past Energy Shield, as objective.boss_recovery read it since MODEL15's
+# ruling 4 (before: the cost cap took the hits only, survival hits + non-hits: two figures). Every reader takes this one:
+# Assumptions.mana_cap (off the Mana that pays costs), objective.boss_recovery (Mana's recovery part), black_doubt_cap.
+# The ORDER: Mind over Matter's draw first, the casts from what is left (the cap's; a hit takes Mana whenever there is
+# any, a cast needs its whole cost), so the readers net only the cost the cap lets the build pay (objective.
+# cost_paid: before, survival netted the FULL cost and then capped Mana's part at the drain, the same Mana spent
+# twice: survival UNDERCOUNTED on every MoM build whose cap binds).
 def mom_mana_drain(stats: dict) -> tuple[float, str]:
-    """(Mana a second the boss's landed hits take through Mind over Matter, how) (the note above); (0, "") without it."""
+    """(Mana a second the boss's landed hits and the non-hit loss take through Mind over Matter, how) (the notes above);
+    (0, "") without it."""
+    from builder.search import objective
+
     mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
     if mom <= 0:
         return 0.0, ""
-    to_life, spill = past_energy_shield(stats)
+    nonhit = objective.nonhit_split(stats, objective.own_nonhit_loss(stats))
+    to_life, spill = past_energy_shield(stats, nonhit)
     drain = (to_life + spill) * mom
-    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits through Mind over Matter ({mom:.0%} of "
-                   f"{to_life + spill:,.1f}/s past Energy Shield" + (f", {spill:,.1f}/s of it what Energy Shield's "
-                                                                       f"recovery doesn't refill" if spill > 0 else "")
+    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits" + (" and the damage over time" if sum(nonhit) > 0
+                                                                        else "")
+                   + f" through Mind over Matter ({mom:.0%} of {to_life + spill:,.1f}/s past Energy Shield"
+                   + (f", {spill:,.1f}/s of it what Energy Shield's recovery doesn't refill" if spill > 0 else "")
                    + ")")
 
 

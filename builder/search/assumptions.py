@@ -16841,9 +16841,10 @@ class Assumptions:
         life, mana = number(seen.get("Life")), number(seen.get("Mana"))
         life_drains = hit_life + cost + steady
         life_how = "; ".join([*parts, *([f"{steady:,.1f}/s of your own steady loss"] if steady > 0 else [])])
-        mom = min(max(number(seen.get("sharedMindOverMatter")), 0.0), 100) / 100
-        mana_cost = max(number(seen.get("ManaPerSecondCost")), 0.0)
-        mana_hits = hit_life * mom / (1 - mom) if 0 < mom < 1 else 0.0
+        # (R10 MODEL16, A67-163's nit) the one shared Mind over Matter drain (recovery.mom_mana_drain; before: hit_life x
+        # MoM / (1 - MoM), 0 at the keystone's 100%) and the cost the cap lets the build pay (objective.cost_paid)
+        mana_cost = objective.cost_paid(seen, "Mana")
+        mana_hits = recovery.mom_mana_drain(seen)[0]
         mana_drains = mana_cost + mana_hits
         mana_how = f"{mana_cost:,.1f}/s of Mana costs" + (f", {mana_hits:,.1f}/s of the boss's hits through Mind over "
                                                           "Matter" if mana_hits > 0 else "")
@@ -20992,6 +20993,7 @@ class Assumptions:
                 else number(getattr(self, "count_held", 1.0)) or 1.0)
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
+        self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
@@ -21252,6 +21254,9 @@ class Assumptions:
         # keeps MECHD24's row; every other main (hand-cast, triggered, any totem_cut) takes the scale
         unclassified = totem_main and not self.totem_cut
         self.cost_scale = 1.0 if unclassified else scale
+        # (R10 MODEL16, A67-163) the share of the main's costs the build really pays, published for boss_recovery's
+        # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
+        self.build.cost_cap_paid = self.cost_scale
         self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
         if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)

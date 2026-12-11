@@ -678,7 +678,7 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     (cProfile inflates Python calls), run at every score (boss_hits.biggest_reading's mean_hits rebuilds every real
     preset's hit tables for the worst-case pinnacle)."""
     taken, hits, deflect = boss_taken(stats)
-    own = max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)  # (MECHC32: your own item's Bleed)
+    own = own_nonhit_loss(stats)  # (MECHC32: your own item's Bleed)
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
     parts = {}
     # (R10 MODEL14, the manager's 11:12 ruling) Mana recovery counts only up to the damage Mind over Matter puts on Mana:
@@ -689,11 +689,14 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     # (MODEL15, the manager's ruling 4 of 11 Dec 13:21: YES) the non-hit loss now goes through Energy Shield first as
     # the hits do (recovery.past_energy_shield's `nonhit`, one shared function: CalcDefence 3938-3950), so only what
     # bypasses Energy Shield or what its recovery doesn't refill reaches Mind over Matter (before: MoM x all of it)
-    mom = min(max(number(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    mom_drain = mom * sum(recovery_module.past_energy_shield(stats, nonhit_split(stats, own))) if mom > 0 else 0.0
+    # (R10 MODEL16, A67-163: recovery.mom_mana_drain's note) the one shared drain, and only the cost the cap lets the
+    # build pay (cost_paid: Mind over Matter's draw first, the casts from what is left, the cap's order); before,
+    # the FULL cost came off first and Mana's part was then capped at the drain: the same Mana spent twice
+    mom_drain = recovery_module.mom_mana_drain(stats)[0]
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
-        net = max(sum(number(stats.get(f)) for f in fields) + back - (number(stats.get(cost)) if cost else 0.0), 0.0)
+        net = max(sum(number(stats.get(f)) for f in fields) + back - (cost_paid(stats, pool) if cost else 0.0),
+                  0.0)
         if pool == "Mana":
             net = min(net, mom_drain)
         parts[pool] = net
@@ -855,6 +858,29 @@ MAIN_COST_SHARE = "MainCostShare"
 # (MECHBB4) the Mana a second a main the totem USES (Shockwave Totem's slam) costs the player in placing the totems it
 # keeps up (Assumptions.mana_cap: the summoner's cost a placement x the placements a second): PoB's main skill holds none
 TOTEM_PLACING_MANA = "TotemPlacingManaPerSecond"
+# (R10 MODEL16, AUDIT82 A67-163) the share of the main's costs the Mana cost cap lets the build pay (Assumptions.
+# cost_scale: its casts slowed to what its pools pay, a DPS MORE line, so PoB's cost fields stay at the full pace;
+# Build.added_stats publishes it below 1). Absent: 1.
+COST_CAP_PAID = "CostCapPaidShare"
+
+
+def own_nonhit_loss(stats: dict) -> float:
+    """The build's own loss a second that isn't a boss hit: its degen (TotalBuildDegen) + its own items' Bleed
+    (self_bleed_taken; MECHC32), boss_recovery's `own` (the boss's Ignites are nonhit_split's)."""
+    return max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)
+
+
+def cost_paid(stats: dict, pool: str) -> float:
+    """(R10 MODEL16, A67-163: recovery.mom_mana_drain's note) a pool's skill cost a second the build really pays: PoB's
+    cost field x MAIN_COST_SHARE (+ TOTEM_PLACING_MANA for Mana), x the share the cost cap lets it pay (COST_CAP_PAID),
+    the cap having taken Mind over Matter's drain off first. boss_recovery and recovery.black_doubt_cap net this."""
+    field = {"Mana": "ManaPerSecondCost", "Life": "LifePerSecondCost"}.get(pool)
+    if field is None:
+        return 0.0
+    share = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
+    capped = min(max(number(stats.get(COST_CAP_PAID)), 0.0), 1.0) if COST_CAP_PAID in stats else 1.0
+    return (max(number(stats.get(field)), 0.0) * share
+            + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)) * capped
 
 
 def sustain(stats: dict) -> tuple[float, str | None]:
