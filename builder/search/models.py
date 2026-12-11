@@ -27193,7 +27193,8 @@ IMPALE_STORED = 0.30  # (KeywordPopups Impale: "stores 30%")
 IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect", "LedgerImpaleCount",
                  "LedgerImpaleExtract", "AverageHit", "TotalDPS", "CritChance", "PhysicalHitAverage",
                  "PhysicalCritAverage", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
-                 "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem"]
+                 "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
+                 "LedgerImpaleExtractEach"]  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
 IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
@@ -27210,7 +27211,9 @@ def impale_mods(texts: list[str]) -> list[dict]:
         mods.append(raw_mod("ImpaleChance", "BASE", 100, condition="CriticalStrike"))
     if any(IMPALE_NO_CRIT_EXTRACT.match(t.strip()) for t in texts):
         mods.append(raw_mod(IMPALE_NO_CRIT_FLAG, "FLAG", 1))
-    return mods
+    from builder.search import r10_models10  # (R10 MODEL10: 1.0's Surpassing extra Extraction, bridge setImpale's field)
+
+    return mods + r10_models10.impale_extra_mods(texts)
 
 
 def _impale_field(row: dict, name: str) -> float:
@@ -27230,7 +27233,8 @@ def impale_parts(row: dict) -> dict:
               / p if p > 0 else 0.0)
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
-            "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c),
+            "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c)
+            * (number(row.get("LedgerImpaleExtractEach")) or 1.0),  # (R10 MODEL10: after the 1.0 cap, as the bridge)
             "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored}
 
 
