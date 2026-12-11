@@ -66,3 +66,28 @@ def test_fragment_mods_reach_pobs_ice_fragments_row_only(engine):
     assert 1.2 < ratio <= 1.5 * 1.2 + 1e-3  # (x1.2 more, and +50% on top of the row's own increases)
     if "Escape Shot" in before:
         assert after["Escape Shot"] == pytest.approx(before["Escape Shot"])
+
+
+def test_boosted_share_on_a_real_strike_main_and_its_damage_lands_on_it(engine):
+    from builder.search import models, r10_models10
+    from builder.search.context import skill_types_of
+
+    build = _build(engine, "Boneshatter")
+    main = build.main_group()["skills"][0]["name"] if build.main_group().get("skills") else "Boneshatter"
+    tags = {t.lower() for t in ((build.ctx.gems.get("Boneshatter") or {}).get("tags") or [])}
+    build.call("setAssumptions", mods=[], fields=[])
+    seen = build.call("stats", fields=["Speed", "TotalDPS", *r10_models10.ANCESTRAL_RATIOS])
+    lines = ["Your Strikes are Vampirically Boosted once every 6 seconds", "Boosted Skills deal 15% increased Damage",
+             "Boosted Skills deal 15% increased Damage"]
+    b, how = r10_models10.boosted_share(lines, "Boneshatter", skill_types_of(build.ctx, "Boneshatter"),
+                                        float(seen["Speed"]), strike="strike" in tags)
+    mods, notes = r10_models10.boosted_mods(lines, "Boneshatter", b, how)
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=["TotalDPS"])
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL13 boosted", main, tags, seen, b, how, after, flush=True)
+    assert "strike" in tags
+    assert b == pytest.approx(min(1.0, 1 / (6 * float(seen["Speed"]))))
+    assert float(after["TotalDPS"]) > float(seen["TotalDPS"])
+    # (the INC is +30% x b; a bigger hit loses a smaller share to the boss's Armour, so a little over 1 + 0.3 b)
+    assert float(after["TotalDPS"]) / float(seen["TotalDPS"]) < 1 + 0.30 * b * 1.15

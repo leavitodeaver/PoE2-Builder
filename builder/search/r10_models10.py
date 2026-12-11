@@ -912,3 +912,136 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
             "play": ("Fragment lines only scale Triggered Fragment skills (Ice Fragments, Haemocrystals, Bloodmoon "
                      "Crystals, Flesh Chunks): take them only with one of those in the build.")}
     return mods, [note]
+
+
+# --- Boosted Skills (R10 MODEL13, 1.0: 20 boosted_skills nodes) -----------------------------------------------------------
+# 1.0 KeywordPopups "Boosted" (data/snapshot-27312575): "Boosted Skills are ... Ancestrally Boosted, Holyflame Boosted,
+# Lunaris Boosted, Vampirically Boosted, Runically Boosted. Skills can have multiple different boosts at the same time.
+# Boosted skills are considered Empowered." So "Boosted" is exactly those five boosts (a Wind skill "boosted by Elemental
+# Ground Surfaces" is not one of them: not counted here, checked against that list). b = the share of the main skill's
+# uses that carry any boost, from each source the build has, at its own rate (no flat rate, CLAUDE.md; no source = 0):
+#   "Your Strikes are Vampirically / Holyflame Boosted once every T seconds" (Sword / Mace implicits 6 / 8 s, Master at
+#     Arms' Determination 6 s, the Assassin coin 6 s) and "Strikes are Ancestrally Boosted, no more than once every T
+#     seconds" (Spear implicit 6 s): a Strike main at u uses a second gets min(1, 1 / (T u)) ("once every") or 1 if
+#     T u <= 1 else 1 / (T u + 0.5) ("no more than once": the next boost waits for the first use after T, MECHB34's
+#     reading); separate lines read as separate timers (UNVERIFIED: one shared timer is a row);
+#   "Your next Strike Skill is Vampirically Boosted after using a Life Flask" (Vial of Tainted Blood): min(1, the Life
+#     Flask's uses a second (passive_models.flask_uses) / u) for a Strike main;
+#   "Strike skills which create Bells are Ancestrally Boosted" (unique): 1 for a Strike main whose name holds "Bell";
+#   PoB's own Ancestral Boost uptimes (Fist of War, Ancestral Empowerment: AncestralEmpowermentUptimeRatio /
+#     CombinedUptimeRatio / FistOfWarUptimeRatio), PoB's reading (models.ancestral_boost_model's corrections, the Kaom
+#     embodiment and the Shapeshift unique, aren't read here: an UNDERCOUNT where they apply, said);
+#   Runic boosts: Assumptions.kalguur_boost's share for the main (build.kalguur_boosted, a round behind);
+#   "Ambushing Strikes are Lunaris Boosted" (Dagger implicit), Guided Hand, the totem / Fire Infusion / Kaom's Blessing
+#     boosts: not read (0 here, an UNDERCOUNT for builds using them, said in the note).
+# Sources combine as independent (a use with two boosts counts once): b = 1 - prod(1 - s_i) (MEDIUM).
+# Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
+# the main skill (exact for Damage: damage is linear in the summed increase); "Boosted Skills have a N% chance to
+# Intimidate on hit": the conditions resolver's generic debuff reader read it as N% on EVERY hit (an OVERCOUNT before);
+# now N x b% (boosted_debuff_text); "N% increased effect of Intimidate inflicted by Boosted Skills", "Skills gain N
+# Glory when you use a Boosted Skill" and "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": not read yet
+# (said: an UNDERCOUNT; Onslaught on a Killing Blow needs the boss's adds).
+BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted once every (\d+(?:\.\d+)?) seconds$", re.I)
+BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
+BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
+BOOST_BELL = re.compile(r"^Strike skills which create Bells are Ancestrally Boosted$", re.I)
+BOOST_UNREAD = re.compile(r"^(Ambushing Strikes are Lunaris Boosted|The next Attack you use within \d+ seconds after Heavy "
+                          r"Stunning a Rare or Unique Enemy is Ancestrally Boosted|.*\bare Ancestrally Boosted when you "
+                          r"Warcry|Your next \d+ Fire Spells are Ancestrally Boosted.*)$", re.I)
+BOOSTED_DAMAGE = re.compile(r"^Boosted Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
+BOOSTED_AREA = re.compile(r"^Boosted Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I)
+BOOSTED_INTIMIDATE = re.compile(r"^Boosted Skills have a (\d+(?:\.\d+)?)% chance to Intimidate on hit$", re.I)
+BOOSTED_UNREAD = re.compile(r"^(\d+(?:\.\d+)?% increased effect of Intimidate inflicted by Boosted Skills|Skills gain \d+ "
+                            r"Glory when you use a Boosted Skill|Gain Onslaught for \d+ seconds on Killing Blow with "
+                            r"Boosted Skills)$", re.I)
+BOOSTED_LINES = (BOOSTED_DAMAGE, BOOSTED_AREA, BOOSTED_INTIMIDATE, BOOSTED_UNREAD)
+BOOSTED_KEY = "_boosted_share"
+ANCESTRAL_RATIOS = ("AncestralEmpowermentUptimeRatio", "AncestralEmpowermentCombinedUptimeRatio", "FistOfWarUptimeRatio")
+
+
+def boosted_lines(lines: Iterable[str]) -> bool:
+    return any(p.match((t or "").strip()) for t in lines for p in BOOSTED_LINES)
+
+
+def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Iterable[str], uses: float,
+                  flask_uses: float = 0.0, ancestral_ratio: float = 0.0, runic: float = 0.0,
+                  flask_how: str = "", strike: bool | None = None) -> tuple[float, str]:
+    """(b, how): the share of the main skill's uses that are Boosted (the comment above). `uses` the main's uses a
+    second (PoB Speed), `flask_uses` the Life Flask's uses a second, `ancestral_ratio` PoB's Ancestral Boost uptime (0-1),
+    `runic` the main's Runic share, `strike` whether the main is a Strike (PoB's gem tag "strike", as
+    preview.master_at_arms reads it: PoB 0.23.1 has no Strike skill type; None: a "Strike" type in `main_types`)."""
+    lines = [(t or "").strip() for t in lines if t]
+    types = set(main_types or ())
+    strike = ("Strike" in types) if strike is None else bool(strike)
+    u = max(_num(uses), 0.0)
+    parts, shares, unread = [], [], []
+    for t in lines:
+        if (m := BOOST_EVERY.match(t)) or (n := BOOST_NO_MORE.match(t)):
+            every = _num(m.group(2)) if m else _num(n.group(1))
+            kind = m.group(1) if m else "Ancestrally"
+            if not strike or u <= 0 or every <= 0:
+                parts.append(f"{kind} once every {every:g} s: 0 (the main skill isn't a Strike)")
+                continue
+            s = min(1.0, 1 / (every * u)) if m else (1.0 if every * u <= 1 else 1 / (every * u + 0.5))
+            shares.append(s)
+            parts.append(f"{kind} once every {every:g} s at {u:.2f} Strikes/s: {s:.0%}")
+        elif BOOST_FLASK.match(t):
+            if not strike or u <= 0:
+                parts.append("Vampiric after a Life Flask: 0 (the main skill isn't a Strike)")
+                continue
+            s = min(1.0, max(_num(flask_uses), 0.0) / u)
+            shares.append(s)
+            parts.append(f"Vampiric after each Life Flask use ({_num(flask_uses):.3f}/s{': ' + flask_how if flask_how else ''}): "
+                         f"{s:.0%}")
+        elif BOOST_BELL.match(t):
+            s = 1.0 if strike and "bell" in (main_name or "").lower() else 0.0
+            shares.append(s)
+            parts.append(f"Ancestral on Bell-making Strikes: {s:.0%}")
+        elif BOOST_UNREAD.match(t):
+            unread.append(t)
+    if ancestral_ratio > 0:
+        shares.append(min(1.0, ancestral_ratio))
+        parts.append(f"PoB's Ancestral Boost uptime {ancestral_ratio:.0%}")
+    if runic > 0:
+        shares.append(min(1.0, runic))
+        parts.append(f"Runic {runic:.0%} (kalguur_boost)")
+    b = 1.0 - math.prod(1.0 - s for s in shares) if shares else 0.0
+    how = (("; ".join(parts) + f" -> {b:.0%} of {main_name or 'the main skill'}'s uses Boosted (independent sources)")
+           if parts else f"no Boost source for {main_name or 'the main skill'}: 0")
+    if unread:
+        how += f"; not read (0, an UNDERCOUNT): {'; '.join(unread)}"
+    return b, how
+
+
+def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Boosted Damage / Area lines on the main skill at its Boosted share b."""
+    from builder.search.models import raw_mod
+
+    lines = [t for t in lines if t]
+    if not boosted_lines(lines) or not main_name:
+        return [], []
+    damage, area = _signed(BOOSTED_DAMAGE, lines), _signed(BOOSTED_AREA, lines)
+    mods = ([raw_mod("Damage", "INC", damage * b, skill=main_name)] if damage and b > 0 else []) + (
+        [raw_mod("AreaOfEffect", "INC", area * b, skill=main_name)] if area and b > 0 else [])
+    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip())]
+    value = (f"{damage * b:+.1f}% Damage" if damage else "") + (" / " if damage and area else "") + (
+        f"{area * b:+.1f}% Area" if area else "")
+    note = {"label": "Boosted Skills (1.0 tree lines)*", "value": value or f"{b:.0%} Boosted",
+            "confidence": "MEDIUM",
+            "basis": (f"{how}. Lines at that share: {damage:+g}% Damage, {area:+g}% Area of Effect on Boosted uses"
+                      + (f"; not read yet (0, an UNDERCOUNT): {'; '.join(unread)}" if unread else "")
+                      + ". 1.0 data 27312575 (KeywordPopups Boosted: Ancestral, Holyflame, Lunaris, Vampiric, Runic)"),
+            "play": ("Boosted lines pay only with a Boost source for the main skill (a Sword / Mace / Spear implicit, "
+                     "Master at Arms, Vial of Tainted Blood with Life Flask use, Fist of War / Ancestral Empowerment, "
+                     f"Runic Slams): without one x1.000; here {b:.0%} of uses are Boosted.")}
+    return mods, [note]
+
+
+def boosted_debuff_text(text: str, stats: dict) -> str:
+    """BOOSTED_INTIMIDATE's line as the plain chance at the Boosted share (stats[BOOSTED_KEY] = (b, how)), for the
+    conditions resolver's debuff reader; any other line unchanged."""
+    m = BOOSTED_INTIMIDATE.match((text or "").strip())
+    if not m:
+        return text
+    b = min(max(_num((stats.get(BOOSTED_KEY) or (0.0, ""))[0]), 0.0), 1.0)
+    return f"{_num(m.group(1)) * b:.4g}% chance to Intimidate on hit"

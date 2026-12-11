@@ -441,3 +441,37 @@
     boss (0, said in the Fragment note; adds only). Not given to PoB (its Ice Fragments row would count them).
   sources: ["data/snapshot-27312575/tables KeywordPopups (Fragment)", "builder/search/r10_models10.py (FRAG_PROJ)"]
   status: proposed
+
+- id: tree10-models-boosted-damage-area
+  title: '"Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect" (1.0) at the main skill''s Boosted share'
+  kind: pob_gap
+  model: models
+  match: '^Boosted Skills (deal \d+(?:\.\d+)?% (increased|reduced) Damage|have \d+(?:\.\d+)?% (increased|reduced) Area of Effect)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 (27312575): boosted_skills_damage_+% 15 (13 nodes), boosted_skills_area_of_effect_+% 8 (5 nodes). KeywordPopups
+    Boosted: Ancestrally, Holyflame, Lunaris, Vampirically or Runically Boosted. r10_models10.boosted_share: b = the share
+    of the main skill's uses Boosted, from the build's own sources at their own rates (Strike timers "once every T s" at
+    the main's Strikes a second, Vial of Tainted Blood at the Life Flask's uses, Bell Strikes, PoB's Ancestral Boost
+    uptimes, the Runic share), independent (1 - prod(1 - s)); Damage / AreaOfEffect INC b x N on the main skill
+    (assumptions' 1.0 block). No source: 0. Not read (said): Lunaris on Ambush, Guided Hand, Kaom's Blessing, the Fire
+    Infusion unique.
+  sources: ["data/snapshot-27312575/tables KeywordPopups (Boosted), PassiveSkills (boosted_skills*), Mods (weapon implicits)",
+            "builder/search/r10_models10.py (boosted_share, boosted_mods)"]
+  status: proposed
+
+- id: tree10-models-boosted-intimidate
+  title: '"Boosted Skills have a N% chance to Intimidate on hit" (1.0) at the Boosted share (was read on every hit)'
+  kind: pob_gap
+  model: conditions
+  match: '^Boosted Skills have a \d+(?:\.\d+)?% chance to Intimidate on hit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 (27312575): boosted_skills_%_chance_to_intimidate_on_hit 25 / 50 (3 nodes). The conditions resolver's generic
+    debuff reader took it as N% on every main-skill hit (an OVERCOUNT); r10_models10.boosted_debuff_text now hands it N x b%
+    (b: build.boosted_share, a round behind). Its partner "N% increased effect of Intimidate inflicted by Boosted Skills"
+    is not read (an UNDERCOUNT, small).
+  sources: ["builder/search/r10_models10.py (boosted_debuff_text)", "builder/search/conditions.py (_debuff_source)"]
+  status: proposed
