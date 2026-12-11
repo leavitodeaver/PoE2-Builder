@@ -104,3 +104,28 @@ def test_the_tree_hands_pob_nothing_for_these_lines():
                  "50% reduced Slowing Potency of Debuffs on You while you have a Totem"):
         entry, lines = translate(line)
         assert entry.id.startswith("tree10-models-") and lines == [], line
+
+
+def test_harmony_withins_1_0_totem_cost_efficiency_stands_down_on_tree_1_0(monkeypatch):
+    """(AUDIT77 A67-133) GGG's export puts the line on Unnamed Heartwood, not Harmony Within: on PoB's tree 1_0 the
+    model adds none (the node's own line is read there); on the 0.5 tree under the 1.0 rules it still adds it."""
+    from builder import rules10
+    from builder.pob import tree10
+    from builder.search import models
+
+    class Inp:
+        def has(self, name):
+            return True
+
+        def condition(self, name, default):
+            return []
+
+    def eff(mods):
+        return [m for m in mods if m.get("line") == "1% increased Cost Efficiency"]
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(tree10, "active", lambda: False)
+    assert eff(models.harmony_model(Inp(), {"ManaUnreserved": 10, "Life": 100}, "Fireball")[0])
+    monkeypatch.setattr(tree10, "active", lambda: True)
+    mods, notes = models.harmony_model(Inp(), {"ManaUnreserved": 10, "Life": 100}, "Fireball")
+    assert not eff(mods) and not any("Cost Efficiency" in n["label"] for n in notes)

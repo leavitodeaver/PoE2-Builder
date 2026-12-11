@@ -20737,7 +20737,21 @@ HARMONY = "HarmonyWithin"
 # totem_cut mains a totem uses, not a summoner whose own cost is the placement: placing is your skill), which PoB divides
 # its cost by (CalcOffence 2132: calcLib.mod CostEfficiency); under the passive's ledger condition, as the other line.
 # Other totem-used skills than the main: not given it (said).
+# (R10 MODEL10, AUDIT77 A67-133, an OVERCOUNT on tree 1_0) GGG's 1.0 export (73854d1) puts the line on Unnamed Heartwood
+# ("+1 to maximum number of Summoned Totems | Totems die 6 seconds after ... | 50% increased Cost Efficiency of Skills used
+# by Totems") and NOT on Harmony Within (its three lines: Mana before Life, 15% less Life, 15% less Mana) (checked: every
+# node of data/ggg-tree/1.0.0-preview-73854d1/data.json with the line or either name, 11 Dec). The notes (line 620) and
+# the export disagree; both are written here. On PoB's tree 1_0 (tree10.active()) the export's node line is the tree's
+# own (the ledger reads it), so this addition stands down there: a Harmony Within build would get it without the node,
+# and with Unnamed Heartwood twice. It stays on the 0.5 tree under the 1.0 rules (no node there carries it).
 HARMONY_TOTEM_EFFICIENCY_1_0 = 50.0
+
+
+def harmony_10_addition() -> bool:
+    """(A67-133) Whether harmony_model adds the 1.0 totem Cost Efficiency: the 1.0 rules on and PoB NOT on tree 1_0."""
+    from builder.pob import tree10
+
+    return rules10.on() and not tree10.active()
 
 
 def harmony_model(inputs: Inputs, stats: dict, totem_skill: str | None = None) -> tuple[list[dict], list[dict]]:
@@ -20747,7 +20761,7 @@ def harmony_model(inputs: Inputs, stats: dict, totem_skill: str | None = None) -
     when = inputs.condition(HARMONY, True)
     if when is None:
         return [], []
-    if rules10.on() and totem_skill:
+    if totem_skill and harmony_10_addition():
         cheaper = [line("1% increased Cost Efficiency", HARMONY_TOTEM_EFFICIENCY_1_0, when=when, skill=totem_skill)]
         cheaper_notes = [{"label": "Harmony Within: totem skills' Cost Efficiency (1.0)*", "value": "50% increased",
                           "basis": (f"1.0.0 line 620: 50% increased Cost Efficiency of Skills used by Totems, on "
