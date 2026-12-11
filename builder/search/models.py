@@ -59234,7 +59234,27 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
 # passives' "increased Decay inflicted" (824) and the Vaal Cultivation Orb's (485). (R10 NEWD3) Herald of Chayula's hits
 # (786) are in DECAY_PER_HIT_10 below, a per-hit source.
 DECAY_PER_SECOND_10 = {"Contagion": ((1, 1.0), (20, 47.0)), "Profane Ritual": ((7, 39.0), (20, 326.1)),
-                       PROFANE_DECAY: ((1, 2.95), (20, 143.5))}
+                       PROFANE_DECAY: ((1, 2.95), (20, 143.5))}  # (the notes' ends / R101-61: kept for the record)
+# (RECHECK4, 11 Dec, the 1.0 files) base_decay_to_inflict_per_minute by gem level 1-40 (GrantedEffectStatSetsPerLevel
+# BaseResolvedValues, snapshot-27312575), a minute's Decay (/ 60 a second): ContagionPlayer (0.97 / 47.0 a second at 1 /
+# 20: the notes' 1-47 CONFIRMED), ProfaneRitualPlayer (39.0 at 7, 326.1 at 20: CONFIRMED), TriggeredDecayingHexPlayer
+# (Profane Decay: 4.1 / 198.3 at 1 / 20; R101-61's half of 0.5's DoT, 2.95-143.5, was DIFFERENT: an UNDERCOUNT) and
+# EssenceDrainDotPlayer (Essence Drain: 3.9 / 227.4 at 1 / 20; had no number: 0 before, an UNDERCOUNT). The removers'
+# own rates (base_decay_to_consume_per_minute: SoulExtractionPlayer 1,554-160,087 a minute at 1-20, SoulrendDotPlayer
+# 1,036-106,725) are their owners' (NEWD lanes'; not changed here).
+DECAY_PER_MINUTE_LEVELS_10 = {
+    "Contagion": (58, 85, 123, 166, 216, 272, 337, 411, 495, 592, 703, 829, 974, 1141, 1332, 1551, 1804, 2095, 2430, 2817,
+                  3265, 3782, 4382, 5077, 5885, 6824, 7918, 9193, 10683, 12425, 14466, 16860, 19672, 22981, 26880,
+                  31482, 36922, 43364, 51003, 60079),
+    "Essence Drain": (233, 341, 496, 676, 885, 1126, 1406, 1729, 2104, 2539, 3044, 3631, 4314, 5109, 6036, 7119, 8385,
+                      9867, 11604, 13644, 16042, 18867, 22198, 26134, 30792, 36313, 42868, 50664, 59954, 71042, 84302,
+                      100189, 119257, 142187, 169816, 203172, 243520, 292424, 351818, 424099),
+    "Profane Ritual": (405, 588, 852, 1153, 1497, 1890, 2340, 2853, 3440, 4111, 4879, 5758, 6766, 7922, 9249, 10774, 12528,
+                       14548, 16877, 19565, 22671, 26265, 30428, 35257, 40865, 47387, 54983, 63841, 74187, 86286, 100458,
+                       117081, 136610, 159588, 186665, 218624, 256404, 301137, 354191, 417216),
+    PROFANE_DECAY: (246, 358, 518, 701, 910, 1149, 1423, 1735, 2091, 2500, 2966, 3501, 4114, 4817, 5623, 6551, 7617, 8845,
+                    10261, 11896, 13784, 15969, 18500, 21436, 24846, 28811, 33430, 38816, 45106, 52462, 61078, 71185,
+                    83059, 97030, 113493, 132923, 155893, 183091, 215348, 253667)}
 DECAY_ENTRY = "model-mech147-decay"
 # (R10 NEWD3; the manager's grant 10 Dec 02:12 for this one registration, r10/shared_functions.tsv) Decay sources that
 # inflict an amount a HIT rather than a second: Decay a second = the amount x the build's qualifying hits a second
@@ -59251,13 +59271,12 @@ def decay_from_hits(name: str, hits: float) -> float:
 
 
 def decay_per_second_10(name: str, level: float) -> float:
-    """(R10 MECH147) Decay a second skill `name` inflicts at gem `level` under 1.0 (DECAY_PER_SECOND_10; 0 if unknown)."""
-    ends = DECAY_PER_SECOND_10.get(name)
-    if not ends:
+    """(R10 MECH147; RECHECK4: the 1.0 data, DECAY_PER_MINUTE_LEVELS_10 / 60) Decay a second skill `name` inflicts at gem
+    `level` under 1.0 (0 if unknown; no level read: 20)."""
+    table = DECAY_PER_MINUTE_LEVELS_10.get(name)
+    if not table:
         return 0.0
-    (lo, at_lo), (hi, at_hi) = ends
-    level = min(max(number(level) or hi, lo), hi)
-    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+    return table[min(max(int(round(number(level) or 20)), 1), len(table)) - 1] / 60.0
 
 
 def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank_seconds: float = 0.0,
@@ -59271,7 +59290,7 @@ def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank
     inflict = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _, r, u in sources)
     if inflict <= 0:
         return 0.0, ("no Decay source of the build on the boss: 0 (sources the tool counts: "
-                     + ", ".join([*DECAY_PER_SECOND_10, *DECAY_PER_HIT_10]) + "; others not yet numbered, said)")
+                     + ", ".join([*DECAY_PER_MINUTE_LEVELS_10, *DECAY_PER_HIT_10]) + "; others not yet numbered, said)")
     if remove <= 0:
         return 1.0, f"{inflict:,.1f} Decay a second inflicted and nothing removes it: held all fight"
     steady = min(1.0, inflict / remove)

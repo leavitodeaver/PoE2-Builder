@@ -309,10 +309,13 @@ def test_decay_on_the_boss_for_a_remover_follows_the_sources_rates(monkeypatch):
     """Row 545 (NEWD1's Soul Extraction): Decay inflicted a second by the build's sources against the remover's rate;
     the note's numbers per level; 0.5: no Decay."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.decay_per_second_10("Contagion", 20) == pytest.approx(47.0)
-    assert models.decay_per_second_10("Contagion", 1) == pytest.approx(1.0)
+    assert models.decay_per_second_10("Contagion", 20) == pytest.approx(47.0, abs=0.05)
+    assert models.decay_per_second_10("Contagion", 1) == pytest.approx(58 / 60)
     assert models.decay_per_second_10("Profane Ritual", 7) == pytest.approx(39.0)
-    assert models.decay_per_second_10("Essence Drain", 20) == 0.0  # (no number yet: 0, said)
+    # (RECHECK4: the 1.0 data; Essence Drain now has its table, Profane Decay 246-11,896 a minute at 1-20)
+    assert models.decay_per_second_10("Essence Drain", 20) == pytest.approx(13644 / 60)
+    assert models.decay_per_second_10(models.PROFANE_DECAY, 20) == pytest.approx(11896 / 60)
+    assert models.decay_per_second_10("Soul Extraction", 20) == 0.0  # (a remover, not a source)
     share, how = models.decay_on_target([("Profane Ritual", 326.1, 0.5)], 334.5)
     assert share == pytest.approx(326.1 * 0.5 / 334.5) and "RE-CHECK" in how
     assert models.decay_on_target([("Profane Ritual", 326.1, 1.0), ("Contagion", 47.0, 1.0)], 334.5)[0] == 1.0
