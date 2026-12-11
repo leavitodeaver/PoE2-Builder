@@ -3974,11 +3974,19 @@ class Gear:
         build, rows = self.build, []
         self.late_rows = rows
 
+        weighs: list[list] = []  # (SEARCHB28, the slot log: each weigh's first and full readings and their seconds)
+        log_weighs = bool(os.environ.get(SWITCH_SLOT_LOG))
+
         def weigh() -> None:  # (the cheap reading: one more settle and weigh past the drifting first one)
             if reweigh is not None:
+                t0 = clock.now() if log_weighs else 0.0
                 reweigh()
+                if log_weighs:
+                    first, t1 = build.score, clock.now()
                 self.settle()
                 reweigh()
+                if log_weighs:
+                    weighs.append([round(first, 6), round(build.score, 6), round(t1 - t0, 2), round(clock.now() - t1, 2)])
 
         def ok(base: tuple[float, float, float]) -> bool:
             return (build.score > base[0] + EPSILON and shortfall_of(build) <= base[1] + 1e-9
@@ -4045,6 +4053,9 @@ class Gear:
                          "gate_before": checked, "seconds": round(clock.now() - now, 2)})
             if not kept and (found is not None or was is not None):
                 build.restore(snap)
+        if log_weighs:  # (SEARCHB28: the weighs in order, with the rows' keep decisions, for the cheaper-weigh question)
+            round_log(os.environ[SWITCH_SLOT_LOG], {"pid": os.getpid(), "wall": round(time.time(), 1),
+                                                    "late_weighs": weighs, "rows": rows})
         return rows
 
     def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None,
