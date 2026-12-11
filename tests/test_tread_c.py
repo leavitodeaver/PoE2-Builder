@@ -125,3 +125,20 @@ def test_tread3_conditions_name_pob_skill_types():
     conditions = {c["id"]: c for c in ledger.conditions()}
     assert conditions["TreadShieldSkillMain"]["skill_types"] == ["RequiresShield"]
     assert conditions["TreadFissureMain"]["skill_types"] == ["CreatesFissure"]
+
+
+def test_tread3_flask_used_past_8s_lines():
+    """The 1.0 tree's "used a Flask in the past 8 seconds" lines count at the share the build's flask uses keep them on."""
+    from builder.search import passive_models as pm
+
+    tree = ["10% increased Attack Speed if you've used a Flask in the past 8 seconds",
+            "50% increased Accuracy Rating if you've used a Life Flask in the past 8 seconds",
+            "10% increased Cast Speed if you've used a Mana Flask in the past 8 seconds"]
+    mods, notes = pm.flask_used_model(tree, {"Life": (0.0625, "x"), "Mana": (0.0, "none")})
+    by = {m["line"]: m["scale"] for m in mods}
+    assert by["1% increased Accuracy Rating"] == pytest.approx(25.0)  # 0.0625/s x 8 s = 50% of the fight
+    assert by["1% increased Attack Speed"] == pytest.approx(5.0)  # either kind: Life's 50%
+    assert "1% increased Cast Speed" not in by  # no Mana Flask uses: 0, with its note
+    assert any("Life or Mana Flask" in n["play"] for n in notes)
+    assert all(any(p.match(t) for p in pm.flask_used_patterns()) for t in tree)
+    assert ledger.translate(tree[0])[0].id == "tread3-flask-used-past-8s"

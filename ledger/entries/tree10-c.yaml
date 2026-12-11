@@ -396,3 +396,19 @@
     non-Boosted hits, still count them: an OVERCOUNT, routed to the debuff model's owner, MECH lane).
   sources: ["builder/search/conditions.py (_debuff_pattern, _debuff_source)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 70-71"]
   status: proposed
+
+- id: tread3-flask-used-past-8s
+  title: '"N% increased <Accuracy / Attack Speed / Cast Speed / Elemental Damage with Attack Skills> if you''ve used a (Life / Mana) Flask in the past 8 seconds" (passive_models.flask_used_model)'
+  kind: pob_gap
+  model: flask_used
+  match: '^\d+(?:\.\d+)?% increased (?:Accuracy Rating if you''ve used a Life Flask|Cast Speed if you''ve used a Mana Flask|Attack Speed if you''ve used a Flask|Elemental Damage with Attack Skills if you''ve used a Flask) in the past 8 seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 4 nodes. PoB reads none of them on 1_0 (its "in the past 10 seconds" / "recently" forms,
+    ModParser 1884-1886, are PoB's flask-active condition, which the ledger already replaces for 0.5's lines:
+    passives-wrong-mana-flask-used-recently). passive_models.FLASK_USED_LINES_10 (TREAD3) counts each at the share of the
+    fight the build's own flask uses keep it on (flask_uses: its Life / Mana Flask's uses a second x 8 s, up to 1; "a
+    Flask": either kind, 1 - (1 - Life's) x (1 - Mana's)); no flask, or no charges to use it: 0, with a play row.
+  sources: ["builder/search/passive_models.py (FLASK_USED_LINES_10, flask_used_model)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1884-1886"]
+  status: proposed
