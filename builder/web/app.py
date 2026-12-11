@@ -15,7 +15,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
@@ -120,22 +121,66 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.middleware("http")
 async def always_revalidate_page(request, call_next):
-    # Browsers otherwise keep showing an old page after an update; revalidating is free locally
+    # Browsers otherwise keep showing an old page after an update; revalidating is free locally. (UI9; the manager
+    # 23:00: a restarted server's new page wasn't shown) every HTML response, whatever its path, and every static file
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if (request.url.path.startswith("/static/") or request.url.path == "/"
+            or response.headers.get("content-type", "").startswith("text/html")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
 
+# (UI9; the manager 23:00, a launch-critical bug: after a server update the browser kept the old page and scripts)
+# A page shell is sent with each /static/ script and stylesheet URL versioned by that file's content
+# (/static/tree.js?v=<hash>): a new build's page always names new URLs, so no cached copy of an old file can be used;
+# the shell itself carries an ETag (its own hash) and Last-Modified, and is revalidated on every load (no-cache).
+_STATIC_REF = re.compile(r'((?:src|href)="/static/)([^"?#]+)"')
+_versions: dict[str, tuple[float, int, str]] = {}
+
+
+def static_version(name: str) -> str:
+    """A short hash of a static file's content (re-read when its size or time changes)."""
+    import hashlib
+
+    path = STATIC / name
+    try:
+        stat = path.stat()
+    except OSError:
+        return "0"
+    known = _versions.get(name)
+    if known and known[:2] == (stat.st_mtime, stat.st_size):
+        return known[2]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    _versions[name] = (stat.st_mtime, stat.st_size, digest)
+    return digest
+
+
+def page_shell(request: Request, name: str) -> Response:
+    """A page's HTML with versioned static URLs, an ETag and Last-Modified; 304 when the browser's copy is current."""
+    import hashlib
+    from email.utils import formatdate
+
+    path = STATIC / name
+    raw = path.read_text(encoding="utf-8")
+    html = _STATIC_REF.sub(lambda m: f'{m.group(1)}{m.group(2)}?v={static_version(m.group(2))}"', raw)
+    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:16] + '"'
+    files = [path] + [STATIC / ref for _, ref in _STATIC_REF.findall(raw) if (STATIC / ref).exists()]
+    newest = max(f.stat().st_mtime for f in files)  # the page changes when any file it names does
+    headers = {"Cache-Control": "no-cache", "ETag": etag, "Last-Modified": formatdate(newest, usegmt=True)}
+    if etag in [tag.strip() for tag in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return HTMLResponse(html, headers=headers)
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index(request: Request) -> Response:
+    return page_shell(request, "index.html")
 
 
 @app.get("/mechanics")
-def mechanics_page() -> FileResponse:
+def mechanics_page(request: Request) -> Response:
     """The mechanics catalog (builder/ledger/mechanics.py): every mechanic PoB doesn't simulate, with its plan."""
-    return FileResponse(STATIC / "mechanics.html")
+    return page_shell(request, "mechanics.html")
 
 
 @app.get("/api/mechanics")
@@ -396,6 +441,16 @@ def supports_for(skill: str) -> dict:
     return {"skill": skill, "supports": names}
 
 
+@app.get("/api/search_text")
+def search_text() -> dict:
+    """(UI9, additive) What each picker entry can also be found by: {skills | supports | uniques | augments: {name:
+    text}}, the gems' descriptions and stat lines, the uniques' and augments' mod lines (builder/web/search_text.py)."""
+    from builder.web import search_text as st
+    from builder.web.lore import tables_dir
+
+    return st.cached(data, lore.index(), tables_dir(lore.root))
+
+
 @app.get("/api/lore/keywords")
 def lore_keywords() -> dict:
     """Every game keyword's id and term (KeywordPopups), so the page can mark keywords in any text."""
@@ -504,7 +559,8 @@ def resolve_code(text: str) -> str:
 @app.post("/api/inspect")
 def inspect(body: InspectBody) -> dict:
     try:
-        xml = codes.decode(resolve_code(body.code))
+        code = resolve_code(body.code)
+        xml = codes.decode(code)
     except Exception as error:  # bad base64/zlib, or the link didn't resolve
         raise HTTPException(400, f"That doesn't look like a PoB code or share link ({error}).")
     facts = engine.facts_of(xml)
@@ -516,6 +572,8 @@ def inspect(body: InspectBody) -> dict:
         "warnings": facts["warnings"],
         "items": facts["items"],
         "checks": None,
+        # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
+        "result_match": result_with_code(code),
     }
     if body.request is not None:
         compiled = compile_request(parse_request(body.request), preview.data_for(parse_request(body.request), data))
@@ -658,6 +716,24 @@ def cancel_run(run_id: int) -> dict:
 _result_cards: dict[str, tuple[float, dict]] = {}
 
 
+def code_hash(code: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()[:16] if code.strip() else ""
+
+
+def result_with_code(code: str) -> dict | None:
+    """(UI9; F31) The newest saved result whose PoB code is this one: its name and DPS figures, else None."""
+    wanted = code_hash(code)
+    if not wanted or not RESULTS_DIR.exists():
+        return None
+    for path in sorted(RESULTS_DIR.glob("*.json"), reverse=True):
+        card = result_card(path)
+        if card.get("code_hash") == wanted:
+            return {"name": path.name, "dps": card.get("dps"), "pob_dps": card.get("pob_dps"), "label": card.get("label")}
+    return None
+
+
 def result_card(path) -> dict:
     """(UI1) What the Library shows of a saved result: its class, main skill, DPS and verdict (cached by file time)."""
     stamp = path.stat().st_mtime
@@ -674,7 +750,10 @@ def result_card(path) -> dict:
             # (UI2, additive) both names, for the row's class / ascendancy art
             "base_class": summary.get("className"), "ascendancy": summary.get("ascendClassName"),
             "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
-            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name")}
+            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name"),
+            # (UI9; UIBREAK2 F31, additive) PoB's own DPS with the search's assumptions, and the code's fingerprint, so
+            # Check a build can name a saved result's numbers beside its own
+            "pob_dps": (result.get("dps") or {}).get("pob_full"), "code_hash": code_hash(result.get("code") or "")}
     _result_cards[path.name] = (stamp, card)
     return card
 

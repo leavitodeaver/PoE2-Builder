@@ -59,7 +59,7 @@ const Picker = (() => {
     input.setAttribute("aria-controls", list.id);
     input.autocomplete = "off";
     if (opts.placeholder) input.placeholder = opts.placeholder;
-    if (!input.title && globalThis.Match) input.title = Match.HELP; // (UI9) how the search reads what's typed
+    Match.adopt(input); // (UI9) searched by the shared matcher; its tooltip says how
     if (opts.ariaLabel) input.setAttribute("aria-label", opts.ariaLabel);
 
     let matches = [];
@@ -101,7 +101,10 @@ const Picker = (() => {
       // (UI9) a row found by its stats says which line matched ("Critical Exploit: 25% increased Critical Hit Chance")
       if (highlight && item.search && !Match.score(highlight, item.name, item.note || "")) {
         const lines = item.search.split(" · ");
-        const best = lines.map((line) => [Match.spans(highlight, line).length, line]).sort((a, b) => b[0] - a[0])[0];
+        // the line that matches best on its own, else the one with the most matched letters (a word-start "Critical" over
+        // an inside-word "crit" of "Alacrity")
+        const best = lines.map((line) => [Match.score(highlight, line) * 1000 + Match.spans(highlight, line).reduce((n, [a, b]) => n + b - a, 0), line])
+          .sort((a, b) => b[0] - a[0])[0];
         if (best && best[0]) { const why = make("span", "picker-why", best[1]); why.title = item.search; li.append(why); }
       }
       if (highlight) Match.mark(highlight, li); // (UI9) the matched parts of the name, note and line

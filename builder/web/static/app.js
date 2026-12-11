@@ -143,13 +143,22 @@ function pickerItems(key) {
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
-    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) } : item));
+    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
+      : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
+}
+// (UI9; THE USER 10 Dec: "apply the same rules for searching skills, supports, gear, whatever") what each entry can also
+// be found by: gems' descriptions and stat lines, uniques' and augments' lines (/api/search_text), loaded once after the
+// form is up; until it arrives the pickers search names only
+let searchText = {};
+function loadSearchText() {
+  return api("/api/search_text").then((got) => { searchText = got || {}; }).catch(() => { /* names only */ });
 }
 function mechanicItems() {
   return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
     tip: [e.term && e.term !== e.name ? `${e.term}: ` : "", e.tooltip || "", e.note ? ` (${e.note})` : ""].join("")
       + `${e.tooltip || e.note ? "\n\n" : ""}Skills of this kind: ${e.gems}. Game names: ${e.raw.join(", ")}.`,
-    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}` }));
+    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}`,
+    search: [e.term, e.tooltip, e.note].filter(Boolean).join(" · ") }));
 }
 
 /** (UI6) A mechanic name as the catalog shows it: an entry's name stays; a raw tag / skill type of an older request
@@ -597,7 +606,8 @@ function renderThemes() {
   const groups = [...new Set(themes.map((t) => t.group))];
   const chips = el("div", { class: "chips", id: "chips-themes" });
   const picker = Picker.attach(null, {
-    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" ") })),
+    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" "),
+      search: [t.measures, t.notes].filter(Boolean).join(" · ") })), // (UI9) found by what it measures too
     groups,
     exclude: () => new Set(themes.filter((t) => t.id in themeCosts).map((t) => t.name)),
     placeholder: "Add a theme to favour (a slider: the DPS you'd give up for it)…",
@@ -909,6 +919,7 @@ async function refreshSaved() {
       el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
+  globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
 }
 
 async function openRequest(id) {
@@ -1034,6 +1045,23 @@ function simpleTable(headers, rows) {
     el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, i) => el("td", { class: isNum(headers[i]) ? "num" : "" }, cell)))))));
 }
 
+// (UI9; UIBREAK2 F31: the same code read 869,788 DPS here and 219,497 on its Result page) which figure each page shows:
+// here PoB's own number for the code as it is; a result's headline counts the search's assumptions, which a code can't
+// hold (the search's verify step puts them back before it reloads: inner.reload_code). A saved result's code names
+// that result's figures beside
+const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top of PoB (how often each skill is used, time "
+  + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
+  + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
+  + "them, and the number can differ a lot.";
+function checkDpsNote(match) {
+  return el("p", { class: "hint dps-basis" },
+    "DPS (PoB) here is Path of Building's number for this code as it is: the boss and conditions in its own "
+    + "Configuration, nothing else. " + RESULT_DPS_NOTE,
+    match ? [" This code is the saved result ", el("a", { href: `#/result/${encodeURIComponent(match.name)}` }, match.label || match.name),
+      `: the search counted ${formatNumber(match.dps)} DPS`
+      + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
+}
+
 async function inspect() {
   const output = $("inspect-result");
   const button = $("inspect");
@@ -1062,6 +1090,7 @@ async function inspect() {
       ` · main skill ${result.mainSkill || "none"} · ${result.buttons.length} button${result.buttons.length === 1 ? "" : "s"}`
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
+    checkDpsNote(result.result_match),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
   if (result.issues?.some((issue) => issue.level === "error")) {
@@ -1389,6 +1418,10 @@ function resultHeader(result) {
         el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
           + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
           + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
+      // (UI9; F31) what the headline counts, and why PoB / Check a build read the code differently
+      el("div", { class: "hint dps-basis" }, "The search's DPS: PoB with the search's assumptions"
+        + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
+        + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
@@ -1981,6 +2014,7 @@ async function loadSettings() {
 
 async function start() {
   options = await api("/api/options");
+  loadSearchText(); // (UI9) not awaited: the form doesn't wait for it
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   if (options.tree_preview) {  // (TREE10UI) look-only server: GGG's 1.0 preview tree, Optimize refuses
