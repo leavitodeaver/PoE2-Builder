@@ -1,0 +1,272 @@
+# TREAD3 (part C of scratch/manager/r10/tree10read/CLAIMS.tsv): 1.0 tree lines PoB's ModParser can't read on tree 1_0
+# (GGG's 1.0.0 preview export, poe2-skilltree-export 73854d1; GGG1's tree10_unparsed.tsv, probe POE2T19663).
+# Every text here is '1.0 PREVIEW (GGG 73854d1)': re-check against the 11 Dec game files (scratch/manager/r10/recheck/TREAD3.md).
+# Rewordings: each `replace` is the line PoB's ModParser reads for the same stat (cited by line); proven on real PoB with
+# the 1_0 tree (scratch/tread_c/work/probe_c.py: parseLines + applyPassiveCorrections on the 1_0 nodes).
+
+# ---- Rewordings of lines PoB already models ------------------------------------------------------------------------
+
+- id: tread3-es-to-stun-threshold
+  title: '"Add N% of maximum Energy Shield to your Stun / Ailment / Freeze Threshold" (1.0 wording of 0.5''s "Gain N% of maximum Energy Shield as additional ... Threshold")'
+  kind: pob_gap
+  match: '^Add (\d+(?:\.\d+)?)% of maximum Energy Shield to your Stun Threshold$'
+  replace: ['Gain {1}% of maximum Energy Shield as additional Stun Threshold']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 0.5's tree says "Gain 15% of maximum Energy Shield as additional Freeze Threshold" (PoB
+    0_5 tree.json, 4 nodes); 1.0's preview says "Add 15% of maximum Energy Shield to your Freeze Threshold" on the same
+    kind of node, and adds the Stun / Ailment pairs (26 + 16 node lines). PoB's ModParser 5333 "gain (%d+)% of maximum
+    energy shield as additional (%a+) threshold" makes <Type>Threshold BASE 1 per PercentStat EnergyShield N, the
+    same modifier. Scores read them: boss_hits.py (AilmentThreshold: the boss's ailments on you), assumptions.py
+    (StunThreshold). The keystone that turns these into Mana (tread3-threshold-es-to-mana) is model-needed: with it
+    allocated these lines still count Energy Shield (an OVERCOUNT for that build until the model lands).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5333", "vendor/PathOfBuilding-PoE2/src/TreeData/0_5/tree.json (Gain 15% of maximum Energy Shield as additional Freeze Threshold)",
+            "data/ggg-tree/1.0.0-preview-73854d1/data.json"]
+  status: proposed
+
+- id: tread3-es-to-ailment-threshold
+  title: '"Add N% of maximum Energy Shield to your Ailment Threshold" (as tread3-es-to-stun-threshold)'
+  kind: pob_gap
+  match: '^Add (\d+(?:\.\d+)?)% of maximum Energy Shield to your Ailment Threshold$'
+  replace: ['Gain {1}% of maximum Energy Shield as additional Ailment Threshold']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-es-to-stun-threshold (one entry per threshold: the ledger's templates fill numbers only)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5333"]
+  status: proposed
+
+- id: tread3-es-to-freeze-threshold
+  title: '"Add N% of maximum Energy Shield to your Freeze Threshold" (0.5: "Gain N% of maximum Energy Shield as additional Freeze Threshold")'
+  kind: pob_gap
+  match: '^Add (\d+(?:\.\d+)?)% of maximum Energy Shield to your Freeze Threshold$'
+  replace: ['Gain {1}% of maximum Energy Shield as additional Freeze Threshold']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-es-to-stun-threshold."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5333"]
+  status: proposed
+
+- id: tread3-opening-blows-crit-damage
+  title: '"Opening Blows have N% increased Critical Damage Bonus" as Critical Damage Bonus against enemies on Full Life (the Opening Blow window)'
+  kind: pob_gap
+  match: '^Opening Blows have (\d+(?:\.\d+)?)% increased Critical Damage Bonus$'
+  replace: ['{1}% increased Critical Damage Bonus against Enemies on Full Life']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). An Opening Blow is a Hit on an enemy above a Life threshold (95% for a Unique; 1.0.0 line
+    546). The tool's Opening Blow window is PoB's enemy Full Life condition: conditions.py _full_life_readers counts a
+    build line holding "Opening Blow" (OPENING_BLOW_TEXT) as a Full Life reader, and _enemy_full_life sets the box's
+    share to the boss's shield plus its top 5% of Life (opening_blow_share, R10 MECH146). So the line is PoB's "against
+    enemies on full life" (ModParser 2097: ActorCondition enemy FullLife), counted for that share. PoB 1.0's own
+    condition for Opening Blows is UNVERIFIED (as MECH146's note).
+  sources: ["builder/search/conditions.py (OPENING_BLOW_TEXT, opening_blow_share, _enemy_full_life)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2097",
+            "scratch/manager/research/patchnotes/1.0.0.md line 546"]
+  status: proposed
+
+- id: tread3-melee-damage-close-range
+  title: '"N% increased Melee Damage with Hits on targets within 2 metres" as Melee Hit Damage at Close Range'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% increased Melee Damage with Hits on (?:targets|enemies) within 2 metres$'
+  replace: ['{1}% increased Melee Damage with Hits at Close Range']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB's Close Range is a Configuration box (conditionAtCloseRange, ModParser 2093 "at
+    close range": Condition AtCloseRange) which the tool switches on for a melee main skill (conditions.py
+    Condition("conditionAtCloseRange", main_types=("Melee",))). A melee Hit lands within 2 metres of the player (Melee
+    strike range is under 2 m for most weapons: LOW for long-reach weapons such as Spears / Quarterstaffs with +range).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2093", "builder/search/conditions.py (conditionAtCloseRange)"]
+  status: proposed
+
+- id: tread3-attack-speed-per-enemy-close
+  title: '"N% increased Attack Speed per Enemy within 2 metres" as PoB''s "per Enemy in Close Range"'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% increased Attack Speed per (?:Enemy|Target) within 2 metres$'
+  replace: ['{1}% increased Attack Speed per Enemy in Close Range']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). ModParser 1569 "per enemy in close range" (Condition AtCloseRange x Multiplier
+    NearbyEnemies); conditions.py (11508) sets the count to 1 for the one boss and AtCloseRange for a melee main skill.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1569", "builder/search/conditions.py 11508"]
+  status: proposed
+
+- id: tread3-aftershock-mace-surpassing
+  title: '"N% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock" (1.0 drops "additional")'
+  kind: pob_gap
+  match: '^(\(\d+-\d+\)|\d+)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an Aftershock$'
+  replace: ['Slam Skills have {1}% more DPS while wielding a Mace']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). The same line as aftershock-chance-mace (coverage-batch1.yaml) with 1.0's "an
+    Aftershock" for 0.5's "an additional Aftershock"; the same reading (an Aftershock repeats the slam's hit: more DPS).
+    Surpassing: a chance past 100% gives a second Aftershock (1.0 keyword), so the expected Aftershocks stay chance / 100:
+    "more DPS" by the chance holds past 100% too.
+  sources: ["ledger/entries/coverage-batch1.yaml (aftershock-chance-mace)", "https://poe2db.tw/us/Keywords (Aftershock)"]
+  status: proposed
+
+- id: tread3-aftershock-any-surpassing
+  title: '"N% Surpassing chance for Slam Skills to cause an Aftershock" (1.0 drops "additional")'
+  kind: pob_gap
+  match: '^(\(\d+-\d+\)|\d+)% (?:Surpassing )?chance for Slam Skills to cause an Aftershock$'
+  replace: ['Slam Skills have {1}% more DPS']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As aftershock-chance-any with 1.0's wording; Surpassing as tread3-aftershock-mace-surpassing."
+  sources: ["ledger/entries/coverage-batch1.yaml (aftershock-chance-any)"]
+  status: proposed
+
+- id: tread3-hazard-rearm-surpassing
+  title: '"Hazards have N% Surpassing Chance to Rearm" as PoB''s Hazard rearm chance'
+  kind: pob_gap
+  match: '^Hazards have (\d+(?:\.\d+)?)% (?:Surpassing )?Chance to Rearm$'
+  replace: ['Hazards have {1}% chance to Rearm after they are triggered']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). ModParser 4723 (HazardRearmChance, SkillType Hazard), 0.5's wording. Surpassing only
+    matters past 100% (a second rearm); the tree's 5-15% never gets there alone.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4723"]
+  status: proposed
+
+- id: tread3-pinned-cannot-crit
+  title: '"Enemies Pinned by you cannot deal Critical Hits" (PoB''s "Pinned enemies cannot deal Critical Hits")'
+  kind: pob_gap
+  match: '^(?:Enemies|Targets) Pinned by you cannot deal Critical Hits$'
+  replace: ['Pinned Enemies cannot deal Critical Hits']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). ModParser 3838 (EnemyModifier NeverCrit while Pinned)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3838"]
+  status: proposed
+
+- id: tread3-non-minion-reservation
+  title: '"N% increased Reservation Efficiency of non-Minion Skills"'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% increased Reservation Efficiency of non-Minion Skills$'
+  replace: ['Non-Minion Skills have {1}% increased Reservation Efficiency']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). ModParser 1242 prefix \"non-minion skills have\" (SkillType Minion, neg) + 235 \"reservation efficiency of skills\"."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1242, 235"]
+  status: proposed
+
+- id: tread3-totem-chill-duration
+  title: '"N% reduced duration of Chill inflicted on you while you have a Totem"'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?)% reduced duration of Chill inflicted on you while you have a Totem$'
+  replace: ['{1}% reduced Chill Duration on you while you have a Totem']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). PoB's SelfChillDuration with ModParser 1837 \"while you have a totem\" (Condition HaveTotem, which PoB sets for a totem skill)."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1837"]
+  status: proposed
+
+- id: tread3-totem-max-elemental-res
+  title: '"+N% to Maximum Elemental Resistances while you have a Totem"'
+  kind: pob_gap
+  match: '^\+(\d+(?:\.\d+)?)% to Maximum Elemental Resistances while you have a Totem$'
+  replace: ['+{1}% to all Maximum Elemental Resistances while you have a Totem']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). PoB reads \"+N% to all maximum elemental resistances\" with ModParser 1837 \"while you have a totem\"."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1837"]
+  status: proposed
+
+- id: tread3-cold-as-fire-vs-frozen
+  title: '"Gain N% of Cold Damage as Extra Fire Damage against Frozen targets"'
+  kind: pob_gap
+  match: '^Gain (\d+(?:\.\d+)?)% of Cold Damage as Extra Fire Damage against Frozen (?:targets|enemies)$'
+  replace: ['Gain {1}% of Cold Damage as Extra Fire Damage against Frozen Enemies']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). 1.0's \"targets\" for \"Enemies\" (1.0.0 line 587); PoB's \"against frozen enemies\" (ActorCondition enemy Frozen)."
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md line 587"]
+  status: proposed
+
+- id: tread3-storm-plant-header
+  title: '"Storm and Plant Spells:" (the header line of the Wildsurge Incantation node; its bullets carry the numbers)'
+  kind: pob_gap
+  match: '^Storm and Plant Spells:$'
+  replace: []
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). The node's three bullets (tread3-storm-plant-bullet) each carry their own number; the header adds nothing."
+  status: proposed
+
+- id: tread3-storm-plant-damage
+  title: '"• deal N% more damage" (Storm and Plant Spells, Wildsurge Incantation)'
+  kind: pob_gap
+  match: '^• deal (\d+)% more damage$'
+  replace: ['Storm and Plant Spells: deal {1}% more damage cost 0% less have 0% less duration']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). The 1.0 node splits PoB's one-line Wildsurge Incantation ("storm and plant spells: deal
+    (%d+)% more damage cost (%d+)% less have (%d+)% less duration", ModParser 6052) into a header and three bullet
+    lines; each bullet is that line with its own number and the other two at 0 (MORE 0 changes nothing). The bullet text
+    is matched alone: no other 1.0 tree line is "• deal N% more damage" (checked: the 1_0 tree's node lines, 73854d1).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 6052"]
+  status: proposed
+
+- id: tread3-storm-plant-cost
+  title: '"• cost N% less" (Storm and Plant Spells, Wildsurge Incantation)'
+  kind: pob_gap
+  match: '^• cost (\d+)% less$'
+  replace: ['Storm and Plant Spells: deal 0% more damage cost {1}% less have 0% less duration']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-storm-plant-damage."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 6052"]
+  status: proposed
+
+- id: tread3-storm-plant-duration
+  title: '"• have N% less duration" (Storm and Plant Spells, Wildsurge Incantation)'
+  kind: pob_gap
+  match: '^• have (\d+)% less duration$'
+  replace: ['Storm and Plant Spells: deal 0% more damage cost 0% less have {1}% less duration']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-storm-plant-damage."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 6052"]
+  status: proposed
+
+- id: tread3-support-colour-immunity-header
+  title: '"Gain immunity to an Elemental Ailment if you have more socketed Support Gems of one colour than any other:" (header; the bullets carry each colour)'
+  kind: pob_gap
+  match: '^Gain immunity to an Elemental Ailment if you have more socketed Support Gems of one colour than any other:$'
+  replace: []
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). Crystallised Immunity's 1.0 form; its three bullets (tread3-support-colour-immunity) carry the effects."
+  status: proposed
+
+- id: tread3-sword-aoe-per-kill
+  title: '"Sword Skills have N% increased Area of Effect per Enemy killed Recently, up to a maximum of M%"'
+  kind: pob_gap
+  match: '^Sword Skills have (\d+(?:\.\d+)?)% increased Area of Effect per (?:Enemy|Target) killed Recently, up to a maximum of (\d+(?:\.\d+)?)%$'
+  replace: ['{1}% increased Area of Effect with Swords per Enemy killed Recently, up to {2}%']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). ModParser 1551 "per enemy killed recently, up to (%d+)%" (Multiplier EnemyKilledRecently,
+    limitTotal), which the tool's kill model sets from the boss preset's adds (a boss alone: 0, as for every per-kill line).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1551"]
+  status: proposed
+
+- id: tread3-support-colour-immunity-red
+  title: '"• Red: Ignite" (Crystallised Immunity: Ignite immunity while Red supports are the most numerous)'
+  kind: pob_gap
+  match: '^• Red: Ignite$'
+  replace: ['Immunity to Ignite if a majority of your socketed support gems are Red']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB's ModParser 5330 "immun[ei]t?y? to (%a+) if a majority of your socketed support gems
+    are (%a+)" (Condition Majority<Colour>SocketedSupports), which CalcSetup 2586-2592 sets when that colour's count is
+    strictly above each other colour's: the node's "more ... of one colour than any other". One entry per colour: the
+    ledger's templates fill numbers only, not words.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5330", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 2586-2592"]
+  status: proposed
+
+- id: tread3-support-colour-immunity-green
+  title: '"• Green: Shock" (Crystallised Immunity)'
+  kind: pob_gap
+  match: '^• Green: Shock$'
+  replace: ['Immunity to Shock if a majority of your socketed support gems are Green']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-support-colour-immunity-red."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5330"]
+  status: proposed
+
+- id: tread3-support-colour-immunity-blue
+  title: '"• Blue: Chill" (Crystallised Immunity)'
+  kind: pob_gap
+  match: '^• Blue: Chill$'
+  replace: ['Immunity to Chill if a majority of your socketed support gems are Blue']
+  confidence: datamined
+  notes: "1.0 PREVIEW (GGG 73854d1). As tread3-support-colour-immunity-red."
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5330"]
+  status: proposed
