@@ -204,18 +204,22 @@ def test_dominate_curses_the_boss_from_gem_level_18(monkeypatch):
     Unique, up 9 / 10.5; cast only when the main hit's Chaos share pays for its 0.7 s casts. Was 'never the boss'."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert [nn.dominate_level(c) for c in (77, 78, 84, 90, 100)] == [0, 18, 19, 20, 20]
+    assert nn.dominate_level(0) == 20  # (A80-19: granted_level's shared rule, an unread level reads 20)
     off, cost, gain, how = nn.dominate_curse(90, 1.0, 0.0)
     assert off == pytest.approx(49 * 0.5 * 9 / 10.5) and cost == pytest.approx(0.7 / 10.5)
     assert gain == pytest.approx(off / 100) and "gem level 20" in how
     assert nn.dominate_curse(77, 1.0, 0.0)[0] == 0.0  # (gem level 17: capped at 78, the boss is 82)
 
     class Blood(_Build):
-        def __init__(self, chaos_hit, level):
+        def __init__(self, chaos_hit, level, curses=None):
             super().__init__(ascendancy="Blood Mage", passives=(), taken=("Dominion of Blood",))
+            self._curses = curses or {"curses": [], "slotNames": [], "slotsUsed": 0, "curseLimit": 1}
             self.ctx = SimpleNamespace(level=level)
             self._stats = {"ChaosHitAverage": chaos_hit, "PhysicalHitAverage": 100.0 - chaos_hit}
 
         def call(self, method, **kw):
+            if method == "cursesInflicted":
+                return self._curses
             return self._stats if method == "stats" else super().call(method, **kw)
 
     main, stats = SimpleNamespace(name="Contagion"), {"TotalDPS": 500.0}
@@ -227,3 +231,15 @@ def test_dominate_curses_the_boss_from_gem_level_18(monkeypatch):
     mods, notes, _ = nn.new_nodes_model(Blood(0.0, 90), main, stats)  # (no Chaos: not worth its casts)
     assert mods == [] and next(n for n in notes if n["label"].startswith("Dominate: its Curse"))["value"] == 0
     assert nn.new_nodes_model(Blood(100.0, 70), main, stats)[0] == []  # (gem level under 18)
+    # (AUDIT80 A80-18, an OVERCOUNT) a build whose curse already fills the boss's one slot gets no Dominate (a row);
+    # once PoB applies Dominate itself (the 1.0 overlay), the raw mod isn't added again
+    full = {"curses": [{"name": "Despair"}], "slotNames": ["Despair"], "slotsUsed": 1, "curseLimit": 1}
+    mods, notes, _ = nn.new_nodes_model(Blood(100.0, 90, full), main, stats)
+    row = next(n for n in notes if n["label"].startswith("Dominate: its Curse"))
+    assert mods == [] and row["value"] == 0 and "Despair" in row["basis"] and "curse slot" in row["basis"]
+    two = {"curses": [{"name": "Despair"}], "slotNames": ["Despair"], "slotsUsed": 1, "curseLimit": 2}
+    assert any(m.get("name") == "ChaosResist" for m in nn.new_nodes_model(Blood(100.0, 90, two), main, stats)[0])
+    pob = {"curses": [{"name": "Dominate"}], "slotNames": ["Dominate"], "slotsUsed": 1, "curseLimit": 1}
+    mods, notes, _ = nn.new_nodes_model(Blood(100.0, 90, pob), main, stats)
+    assert mods == [] and "PoB already applies" in next(
+        n for n in notes if n["label"].startswith("Dominate: its Curse"))["basis"]

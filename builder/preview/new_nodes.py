@@ -226,14 +226,19 @@ def pressed_buttons(build: Any) -> list[str]:
 # boss presets, MonsterUnique13; 1.0 UNVERIFIED). Pressed only when the main hit's Chaos share gains more than the casts
 # cost (Chaos damage over time not read for that choice: an UNDERCOUNT). Curse effect modifiers: not read (an UNDERCOUNT).
 DOMINATE_CHAOS = {18: 47.0, 19: 48.0, 20: 49.0}
-DOMINATE_LEVEL_REQ = ((90, 20), (84, 19), (78, 18))  # (character level needed, gem level)
+DOMINATE_REACH = 18  # (the lowest gem level whose cap is 0; 17's 78 is under the boss's 82)
 DOMINATE_DURATION, DOMINATE_DELAY, DOMINATE_CAST = 9.0, 1.5, 0.7
 UNIQUE_CURSE_LESS = 0.5
 
 
 def dominate_level(character: int) -> int:
-    """The gem level the node grants Dominate at, 18+ only (0 below: the curse is capped under the boss's level)."""
-    return next((lvl for need, lvl in DOMINATE_LEVEL_REQ if character >= need), 0)
+    """The gem level the node grants Dominate at, 18+ only (0 below: the curse is capped under the boss's level).
+    (AUDIT80 A80-19: granted_level.granted_skill_level, the one rule every granted skill reads; an unread character
+    level reads 20 there.)"""
+    from builder.search.granted_level import granted_skill_level
+
+    level = granted_skill_level(character)
+    return level if level >= DOMINATE_REACH else 0
 
 
 def dominate_curse(character: int, chaos_share: float, resist: float) -> tuple[float, float, float, str]:
@@ -411,6 +416,21 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         resist = _config(build, "enemyChaosResist")
         character = int(getattr(getattr(build, "ctx", None), "level", 0) or 0)
         off, cost, gain, how = dominate_curse(character, chaos, resist)
+        # (AUDIT80 A80-18, an OVERCOUNT) Dominate is a Curse: it needs a free curse slot on the boss (PoB's limit, 1 by
+        # default: CalcSetup EnemyCurseLimit; CalcPerform's slot rule), read from bridge.cursesInflicted. A build whose
+        # curses already fill the slots gets no Dominate (0, with a row: "instead of" isn't compared here). And once
+        # PoB's 1.0 overlay grants Dominate itself, PoB applies its curse: then PoB's own counts and the raw mod is
+        # skipped (no double count).
+        slots = build.call("cursesInflicted") or {}
+        held = [str(n) for n in slots.get("slotNames") or []] or [str(c.get("name")) for c in slots.get("curses") or []]
+        limit, used = slots.get("curseLimit"), slots.get("slotsUsed")
+        if off > 0 and "Dominate" in held:
+            how += "; PoB already applies Dominate's Curse (its 1.0 data): counted there, not again here"
+            off = 0.0
+        elif off > 0 and limit is not None and used is not None and models.number(used) >= models.number(limit):
+            how += (f"; your curses ({', '.join(held) or 'unnamed'}) fill all {models.number(limit):g} curse slot(s) on "
+                    f"the boss, so Dominate's would replace one (not compared here: 0, an UNDERCOUNT if it beats it)")
+            off = 0.0
         pressed = off > 0 and (1 + gain) * (1 - cost) > 1
         if pressed:
             buttons.append("Dominate")
