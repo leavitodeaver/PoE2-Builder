@@ -97,6 +97,10 @@ def recovery_text(recovery: dict) -> str:
     if "biggest_share" in recovery:  # (MECHC32: the manager's 03:28 ruling, the biggest-hit row; boss_hits.biggest_reading)
         from builder.search.boss_hits import BIGGEST_LABEL
         text += f"; {BIGGEST_LABEL}:{min(recovery['biggest_share'], 9.99):.0%}"
+    if recovery.get("corrupted_blood", 0) > 0:  # (MECHD35, AUDIT78 A67-139: 1.0's Corrupted Blood on you, LOW, visible)
+        text += (f"; ASSUMPTION (LOW): the boss's damage taken includes {recovery['corrupted_blood_how']}"
+                 + (f"; without that Life loss (the 0.5 rules count none; also the reading if a hit inflicts little): "
+                    f"{min(recovery['no_blood_share'], 9.99):.0%}" if "no_blood_share" in recovery else ""))
     return text
 FINALIZE_MAX = 60.0
 # What finalize does after its polish (export, reload check, blind spots, facts): 3-10 s in the gate runs of 8 Nov, so

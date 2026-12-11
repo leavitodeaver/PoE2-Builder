@@ -1990,7 +1990,7 @@ def test_a_chill_lasts_8_s_on_the_boss_or_pob_s_chill_duration():
 
 
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
-def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits():
+def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits(monkeypatch):
     """Energy Shield Recharge needs `delay` s with no damage: every landing boss hit restarts it (MECH46, FLAT_RATES A8:
     was a flat 2 x delay)."""
     import math
@@ -2003,8 +2003,14 @@ def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits():
     dodgy = dict(base, EvadeChance=50, EffectiveBlockChance=50)
     land = rate * (0.35 + 0.65 / 4)
     assert blizzard(dodgy).wait == pytest.approx(math.expm1(land * 4.0) / land)
-    phase1 = dict(dodgy, _boss="Atziri, the Red Queen")  # (her Corrupted Blood: 1 of 28 hits leaves 3 s more, MECHC6)
+    phase1 = dict(dodgy, _boss="Atziri, the Red Queen")
     q = rate / 4
+    # (MECHD35, AUDIT78 A67-138) 1.0 (1.0.0 notes line 544): Corrupted Blood is no longer damage over time, so it no
+    # longer holds Energy Shield Recharge off (MECHD34 1a87d405d): her landing hits restart the delay alone
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert blizzard(phase1).wait == pytest.approx(math.expm1(q * 4.0) / q)
+    # 0.5: her Corrupted Blood, 1 of 28 hits leaves 3 s more (MECHC6)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert blizzard(phase1).wait == pytest.approx((27 / 28 * math.exp(q * 4.0) + 1 / 28 * math.exp(q * 7.0) - 1) / q)
     assert blizzard(dict(base, EvadeChance=100, _boss="Atziri, the Red Queen")).wait == pytest.approx(4.0)  # never hit
     assert blizzard(dict(base, EvadeChance=100)).wait > 4.0  # the Arbiter's red-flash hits still land

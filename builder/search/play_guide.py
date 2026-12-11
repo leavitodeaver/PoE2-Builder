@@ -574,13 +574,21 @@ def orb_near_row(search: Any, headline: float) -> dict | None:
     def away(orb: dict, main_rate: dict | None, *args: Any, **kwargs: Any) -> tuple[float, float, dict]:
         return cycle(orb, {**main_rate, "speed": 0.0} if main_rate else main_rate, *args, **kwargs)
 
+    # (MECHD34; TRAIN176's bisect, first bad a7e6d5021: the put-back settle drifted, 44.0596 vs 44.0579) put back from a
+    # saved copy (Build.snapshot / restore: PoB's XML, the assumptions and the build's round-behind fields, such as the
+    # player-time ledger's shares press_mana reads a round late), not by one more settle, whose resting point depends on
+    # where it starts; a stand-in build with no snapshot is settled back as before
+    snap = build.snapshot() if callable(getattr(build, "snapshot", None)) else None
     models.orb_cycle = away
     try:
         search.settle()
         without = build.objective.dps(build.stats)
     finally:
         models.orb_cycle = cycle
-        search.settle()
+        if snap is not None:
+            build.restore(snap)
+        else:
+            search.settle()
     return {"var": "orb:near", "label": f"Orb of Storms: cast {main} near the Orb*", "kind": PLAYER, "counted": True,
             "play": (f"Cast {main} where your Orb of Storms is: each cast fires a bolt from it, so an Orb ends at its "
                      f"most bolts sooner and you recast it. {headline:,.0f} DPS casting near it (the headline), "

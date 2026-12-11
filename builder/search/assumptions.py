@@ -6861,10 +6861,12 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             else []), [note]
 
 
-def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -> dict | None:
+def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], mana_uses=None) -> dict | None:
     """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
     Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
-    (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses). `warcry_uses` is called only when its line is there."""
+    (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses), each Mana Flask use with Blackfire Brew / Tempered Chalice
+    (boss_hits.REMOVE_IGNITE_ON_MANA_FLASK; `mana_uses()`: the Mana Flask's uses a second, MECHD34). `warcry_uses` and
+    `mana_uses` are called only when their line is there."""
     from builder.search import boss_hits
 
     lines = [t.strip() for t in texts]
@@ -6878,6 +6880,11 @@ def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -
         rate += each
         parts.append(f"your next Command skill (Amanamu's Gaze; {each:.3g} Command uses a second: "
                      + (", ".join(how) if how else "no Command this model maps, 0") + ")")
+    if mana_uses is not None and any(boss_hits.REMOVE_IGNITE_ON_MANA_FLASK.match(t) for t in lines):
+        each = max(float(mana_uses() or 0.0), 0.0)
+        rate += each
+        parts.append(f"your next Mana Flask use ({each:.3g} a second" + ("" if each > 0 else ": no Mana Flask use, 0")
+                     + ")")
     return {"Ignite": (rate, " or ".join(parts))} if parts else None
 
 
@@ -9158,6 +9165,8 @@ class Assumptions:
         # (MECHC37; COV40's routed OVERCOUNT, The Infinite Pursuit) "N% increased Chance to be afflicted by Ailments when
         # Hit": the boss's Ignite and Shock chances on you x (1 + N%) (boss_hits.afflicted_scale, through added_stats)
         build.afflicted_inc = boss_hits.afflicted_inc([e["text"] for e in source_lines])
+        # (MECHD34: the Corrupted Blood lines, boss_hits.corrupted_blood_loss_10, through Build.added_stats)
+        build.blood_lines = boss_hits.blood_lines([e["text"] for e in source_lines])
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
         # (MECHC37) one read for the boss's ailments on you: its own, for every build (boss_hits.boss_ailments_on_you, the
@@ -9207,7 +9216,8 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.PER_POISON_FIELDS)))
             hand_mods, hand_notes = hand_mods + poison_mods, hand_notes + poison_rows
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
-        removals = ignite_removals(self.warcry_uses, found, texts)  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+        removals = ignite_removals(self.warcry_uses, found, texts,  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+                                   lambda: mana_flask_uses(build))  # (MECHD34: the Mana Flask removal)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
@@ -9268,6 +9278,8 @@ class Assumptions:
         own = sum(number(m.get("value")) for m in self.mods or []
                   if m.get("tag") == "BossChill" and m.get("name") == "ActionSpeed")
         chill_texts, charm_slow_how = charm_slow_texts(build, texts)  # (MECHC95: recovery.CHARM_SLOW_POTENCY)
+        if any(boss_hits.REMOVE_CHILL_ON_MANA_FLASK.match(t.strip()) for t in texts):  # (MECHD34: Deep Chalice)
+            chill_seen = {**chill_seen, boss_hits.CHILL_REMOVAL_KEY: mana_flask_uses(build)}
         inc, frozen, chill_rows = boss_hits.chill_and_freeze_on_you(
             chill_seen, freeze_seen, chill_texts,
             bool(config_in.get("conditionChilled") or config_in.get("conditionOnChilledGround")),
@@ -18622,6 +18634,18 @@ class Assumptions:
             # line is on PoB's numbers now)
             busy = (self.remnant_presses(raw, self.main_skill())[1] or [{"value": 0.0}])[0]["value"]
             uses *= (1.0 - busy) / (1.0 - self.press_busy)
+        # (MECHD34; TESTFIX1's routed lead (a), an UNDERCOUNT of the Infused share on a Mana-short build) the casts the
+        # build's Mana pays for: PoB's Speed x the Mana cap's share (build.mana_cap_scale, mana_cap's cut on the main
+        # skill's casts, this pass's or a round behind). Before, the supply was spread over PoB's uncut casts (TESTFIX1's
+        # bare Spark: x0.178 sustained, ~0.09 casts/s against 0.139 Frost Bomb Infusions/s, read 28% Infused). Not for a
+        # `casts` given by the caller (its own rate) nor a totem main (its cut also sets its kept totems: mana_cap's note)
+        held = getattr(self, "cap_pass", None)
+        totem = held is not None and held[0] is not None and (bool(getattr(held[0], "by_totem", False))
+                                                              or number(getattr(held[0], "totem_limit", 0)) > 0)
+        paid = min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0)
+        unpaid = uses
+        if casts is None and not totem and paid < 1.0:
+            uses *= paid
         have = supply[element] + supply["Any"]
         others, other_how = self.other_infusion_users(element)
         needed = uses * (1.0 - keep)
@@ -18635,6 +18659,7 @@ class Assumptions:
         seconds = infusion_pool_seconds(lines, element, supply)  # (MECHC46: each lasts this long; MECHC63: the pool)
         share = infusion_found(have, uses + others, keep, cap, seconds) if uses + others > 0 else float(have > 0)
         basis = (f"{have:.2f} {element} Infusions/s from {', '.join(used) or 'nothing'} for {uses:.2f} casts/s"
+                 + (f" (the {paid:.0%} of PoB's {unpaid:.2f} casts/s the Mana pays for)" if uses < unpaid else "")
                  + (f", {keep:.0%} of casts keeping theirs" if keep else "")
                  + (f"; shared with {other_how}, so {mine:.2f}/s reach the main skill" if others > 0 else "")
                  + f"; at most {cap} held (Infusions picked up at the cap are lost; random pickups, MEDIUM-LOW), each "
