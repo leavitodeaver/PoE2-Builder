@@ -47001,6 +47001,29 @@ GEM_DAMAGE_LEVELS_1_0["Gas Grenade"]["Explosion"] = (
     1.2006), (27, 1.2008), (28, 1.1998), (29, 1.1997), (30, 1.2002), (31, 1.2001), (32, 1.2005), (33, 1.2004), (34,
     1.1998), (35, 1.1999), (36, 1.1999), (37, 1.2004), (38, 1.2001), (39, 1.2000), (40, 1.2000))
 GEM_DAMAGE_ENDS_ONLY_1_0.discard("Gas Grenade")  # (every level read now)
+# RECHECK3C (11 Dec; AUDIT81's A80-4 for Volcano, line 1004): GEM_DAMAGE_1_0 held the notes' level-20 ratio (x1.070
+# Eruption, x1.078 Projectiles) at every level, but 1.0 changes the sets' DamageIncrementalEffectiveness, so the ratio
+# GROWS with gem level: an OVERCOUNT below 20 (x1.000 at 1, x1.036 / x1.042 at 13) and an UNDERCOUNT above (x1.221 /
+# x1.256 at 40). THE 1.0 EXPORT's ratio at every gem level 1-40 (data/snapshot-27312575 vs data/game-26650308):
+# VolcanoPlayer (PoB's "Eruption") and VolcanoProjectilePlayer ("Projectiles"), PoB's effectiveness formula (CalcTools
+# 189-192) at each level's ActorLevel; their damage floats and BaseMultiplier unchanged (0 both builds). Level 20 gives
+# the notes' x1.0695 / x1.0798 (the note's rounded 1.078). Firestorm's sets read one ratio at every level (x1.196 /
+# x1.198 / x1.195 at 1 and 40 alike), so its GEM_DAMAGE_1_0 constant stays.
+GEM_DAMAGE_LEVELS_1_0["Volcano"] = {
+    "Eruption": (
+        (1, 1.0000), (2, 1.0017), (3, 1.0040), (4, 1.0065), (5, 1.0091), (6, 1.0119), (7, 1.0149), (8, 1.0180),
+        (9, 1.0213), (10, 1.0248), (11, 1.0285), (12, 1.0323), (13, 1.0363), (14, 1.0405), (15, 1.0448), (16, 1.0494),
+        (17, 1.0541), (18, 1.0590), (19, 1.0641), (20, 1.0694), (21, 1.0749), (22, 1.0806), (23, 1.0865), (24, 1.0926),
+        (25, 1.0989), (26, 1.1054), (27, 1.1121), (28, 1.1191), (29, 1.1262), (30, 1.1336), (31, 1.1412), (32, 1.1491),
+        (33, 1.1572), (34, 1.1655), (35, 1.1740), (36, 1.1829), (37, 1.1919), (38, 1.2012), (39, 1.2108), (40, 1.2207)),
+    "Projectiles": (
+        (1, 1.0000), (2, 1.0019), (3, 1.0046), (4, 1.0074), (5, 1.0104), (6, 1.0136), (7, 1.0170), (8, 1.0206),
+        (9, 1.0244), (10, 1.0284), (11, 1.0326), (12, 1.0370), (13, 1.0416), (14, 1.0464), (15, 1.0514), (16, 1.0567),
+        (17, 1.0621), (18, 1.0678), (19, 1.0737), (20, 1.0798), (21, 1.0861), (22, 1.0927), (23, 1.0995), (24, 1.1066),
+        (25, 1.1139), (26, 1.1214), (27, 1.1292), (28, 1.1373), (29, 1.1456), (30, 1.1542), (31, 1.1631), (32, 1.1723),
+        (33, 1.1817), (34, 1.1914), (35, 1.2014), (36, 1.2117), (37, 1.2224), (38, 1.2333), (39, 1.2446), (40, 1.2562))}
+# The tables read from the export at every level (the basis line says so, not "the notes' numbers").
+GEM_DAMAGE_EXPORT_1_0 = {"Essence Drain", "Gas Grenade", "Volcano"}
 
 
 def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
@@ -47196,7 +47219,10 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                     {skill.name}), [{
         "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
         "basis": (f"1.0.0 line {GEM_DAMAGE_LINE_1_0.get(skill.name, 1004)}: the {label} set's base damage "
-                  + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
+                  + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the 1.0 export's ratio at every gem level "
+                     "1-40 over PoB's 0.5 data, POB_DATA_05; data/snapshot-27312575 vs data/game-26650308)"
+                     if skill.name in GEM_DAMAGE_EXPORT_1_0 else
+                     f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
                      "data, POB_DATA_05; linear between the levels given, "
                      + ("LOW: the note gives only both ends)" if skill.name in GEM_DAMAGE_ENDS_ONLY_1_0 else "MEDIUM)")
                      if skill.name in GEM_DAMAGE_LEVELS_1_0 else

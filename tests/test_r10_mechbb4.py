@@ -291,7 +291,7 @@ def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio
     from builder.search.models import Skill
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
     assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
-    assert "1.0.0 line 917" in notes[0]["basis"] and "MEDIUM" in notes[0]["basis"]
+    assert "1.0.0 line 917" in notes[0]["basis"] and "1.0 export" in notes[0]["basis"]  # (RECHECK3C: read at every level)
 
 
 # ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----
