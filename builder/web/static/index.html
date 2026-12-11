@@ -119,6 +119,7 @@
             <label>Min block % <input id="floor-block" type="number" min="0" max="100" placeholder="None"></label>
             <label>Min evade % <input id="floor-evade" type="number" min="0" max="100" placeholder="None"></label>
             <label>Spare spirit <input id="floor-spare_spirit" type="number" min="0" placeholder="None"></label>
+            <label title="Increased movement speed, net of armour penalties (PoB's), that a build of level 65 or more must have: 25 by default (THE USER's rule: a build to play outside the campaign). Empty: no floor. Below level 65 it isn't applied.">Min move speed % (level 65+) <input id="floor-movement_speed" type="number" min="-100" max="500" placeholder="None"></label>
             <label title="Optional, off when empty. The share of a boss's damage per second (after armour, evasion, block and resistances; PoB's boss preset) that the build gets back by recovery it can keep up in the fight: Life, Energy Shield and Mana regeneration, leech, recovery on hit, flasks at the rate a boss fight refills them, and recoup, minus what its skills cost. Mana counts only for damage Mind over Matter sends to Mana; Energy Shield recharge doesn't count. 100% means it heals as fast as the boss hurts it. Every result reports this number, required or not.">Min recovery % of boss damage <input id="floor-recovery" type="number" min="0" max="1000" placeholder="None"></label>
           </div>
           <p class="hint">Recovery %: the share of the boss's damage per second, after mitigation, that sustained regeneration, leech, recovery on hit, flasks and recoup give back (minus skill costs). Off when empty; always reported in results.</p>
@@ -223,6 +224,7 @@
           <h1 id="library-title">Library</h1>
           <p class="page-purpose">Your saved requests, and every result a search saved.</p>
         </div>
+        <label class="library-find">Find <input type="search" id="library-filter" placeholder="a name, class, skill… (e.g. spark witch)" aria-label="Find in the Library"> <span class="hint" id="library-shown" aria-live="polite"></span></label>
       </header>
       <div class="library">
         <section class="card">
@@ -271,6 +273,7 @@
             limit per user.)</p>
           <label class="inline">Workers <select id="workers"></select></label>
           <p class="hint" id="workers-hint"></p>
+          <p class="error-text" id="workers-error" role="alert" hidden></p>
         </section>
         <section class="card">
           <h2>Prices</h2>
@@ -311,6 +314,7 @@
 <script src="/static/sounds.js"></script>
 <script src="/static/art.js"></script>
 <script src="/static/tooltip.js"></script>
+<script src="/static/match.js"></script>
 <script src="/static/picker.js"></script>
 <script src="/static/itemcard.js"></script>
 <script src="/static/tree.js"></script>

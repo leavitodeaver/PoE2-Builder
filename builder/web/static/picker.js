@@ -59,6 +59,7 @@ const Picker = (() => {
     input.setAttribute("aria-controls", list.id);
     input.autocomplete = "off";
     if (opts.placeholder) input.placeholder = opts.placeholder;
+    Match.adopt(input); // (UI9) searched by the shared matcher; its tooltip says how
     if (opts.ariaLabel) input.setAttribute("aria-label", opts.ariaLabel);
 
     let matches = [];
@@ -74,15 +75,10 @@ const Picker = (() => {
         return all.filter((item) => item.name.toLowerCase() === query).concat(all.filter((item) => item.name.toLowerCase() !== query));
       }
       if (!query) return grouped(all);
-      const starts = [];
-      const within = [];
-      for (const item of all) {
-        const name = item.name.toLowerCase();
-        if (name.startsWith(query)) starts.push(item);
-        else if (name.includes(query) || (item.note || "").toLowerCase().includes(query)
-          || (item.group || "").toLowerCase().includes(query)) within.push(item);
-      }
-      return grouped(starts.concat(within));
+      // (UI9; THE USER 10 Dec: "crit chance" finds "Critical Hit Chance") the shared matcher (match.js): every word,
+      // any order, as a word-start in the name (best), its note, group or search text (opts / item.search: e.g. a
+      // unique's or passive's stat lines); abbreviations too. Best first, then kept under their groups.
+      return grouped(Match.rank(query, all, (item) => [item.name, item.note || "", item.group || "", item.search || ""]));
     }
 
     // (UI6) items with a group stay under it, the groups in opts.groups' order (a stable sort: the best matches first
@@ -102,6 +98,16 @@ const Picker = (() => {
       name.tabIndex = -1; // the field keeps the keyboard; the row's hover card opens on the mouse
       li.append(name);
       if (item.note) li.append(make("span", "picker-note", item.note));
+      // (UI9) a row found by its stats says which line matched ("Critical Exploit: 25% increased Critical Hit Chance")
+      if (highlight && item.search && !Match.score(highlight, item.name, item.note || "")) {
+        const lines = item.search.split(" · ");
+        // the line that matches best on its own, else the one with the most matched letters (a word-start "Critical" over
+        // an inside-word "crit" of "Alacrity")
+        const best = lines.map((line) => [Match.score(highlight, line) * 1000 + Match.spans(highlight, line).reduce((n, [a, b]) => n + b - a, 0), line])
+          .sort((a, b) => b[0] - a[0])[0];
+        if (best && best[0]) { const why = make("span", "picker-why", best[1]); why.title = item.search; li.append(why); }
+      }
+      if (highlight) Match.mark(highlight, li); // (UI9) the matched parts of the name, note and line
       if (item.tip) li.title = item.tip;
       return li;
     }
@@ -122,8 +128,13 @@ const Picker = (() => {
       shown = end;
     }
 
+    let highlight = null; // the compiled query the rows mark, or null (the whole list)
+
     function draw() {
       matches = filter();
+      const typed = input.value.trim();
+      highlight = typed && !(opts.single && input.dataset.typing !== "1" && matches[0]?.name.toLowerCase() === typed.toLowerCase())
+        ? Match.compile(typed) : null;
       shown = 0;
       active = -1;
       list.replaceChildren();

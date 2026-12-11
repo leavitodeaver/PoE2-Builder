@@ -120,7 +120,7 @@ const context = {
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'picker.js', 'app.js']) {
+for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'match.js', 'picker.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);
@@ -789,7 +789,60 @@ const stopping = await (async () => {
   context.fetch = oldFetch; context.setTimeout = oldTimeout;
   return out;
 })();
+// (UI9; UIBREAK2 F29) a plain Save of a NEW request under a name the Library has asks first; Save as new names it
+// '(copy)'; Replace it overwrites that row
+const nameClash = await (async () => {
+  const posts = [];
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    const u = String(url);
+    if (u === '/api/requests' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      posts.push({ id: body.id, overwrite: body.overwrite, name: body.request.name });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ id: body.id ?? 11, issues: [], version: 1 }) });
+    }
+    if (u === '/api/requests') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([{ id: 7, name: 'My build', updated_at: 1795808574 }]) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const issues = doc.getElementById('issues');
+  const buttons = () => issues.querySelectorAll('button');
+  vm.runInContext('currentId = null; currentVersion = null', context);
+  doc.getElementById('name').value = 'My build';
+  await context.save(); await settle();
+  const asked = { text: issues.textContent, buttons: buttons().map((b) => b.textContent), posts: posts.length };
+  buttons().find((b) => b.textContent === 'Save as new').fire('click'); await settle();
+  vm.runInContext('currentId = null; currentVersion = null', context);
+  doc.getElementById('name').value = 'My build';
+  await context.save(); await settle();
+  buttons().find((b) => b.textContent === 'Replace it').fire('click'); await settle();
+  context.fetch = oldFetch;
+  return { asked, posts };
+})();
+// (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
+const workersFail = await (async () => {
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    if (String(url) === '/api/settings' && init.method === 'POST') return Promise.resolve({ ok: false, status: 409, statusText: 'Conflict', json: () => Promise.resolve({ detail: 'a run is starting' }) });
+    if (String(url) === '/api/settings') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ workers: 10, max_workers: 13, recommended_workers: 6, cpu_threads: 14 }) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  await context.loadSettings();
+  const select = doc.getElementById('workers');
+  select.value = '9';
+  select.fire('change');
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  const error = doc.getElementById('workers-error');
+  context.fetch = oldFetch;
+  return { value: String(select.value), error: error.hidden ? null : error.textContent };
+})();
+// (UI9; UIBREAK2 F27) the Keep working minutes boxes: what each typed value gets
+const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
+  .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  nameClash,
+  workersFail,
+  minutes,
   stopping,
   untitled,
   taps,

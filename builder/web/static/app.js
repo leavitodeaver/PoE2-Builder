@@ -4,7 +4,7 @@ const CATEGORIES = [
   ["skills", "Skills"], ["supports", "Supports"], ["passives", "Passives"], ["uniques", "Uniques"],
   ["item_classes", "Item classes"], ["augments", "Augments"], ["mechanics", "Mechanics"],
 ];
-const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spare_spirit", "recovery"];
+const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spare_spirit", "recovery", "movement_speed"]; // (UI9; F32: movement_speed)
 
 let options = null;
 let currentId = null;
@@ -142,13 +142,23 @@ function pickerItems(key) {
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
-    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
+    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
+      : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
+}
+// (UI9; THE USER 10 Dec: "apply the same rules for searching skills, supports, gear, whatever") what each entry can also
+// be found by: gems' descriptions and stat lines, uniques' and augments' lines (/api/search_text), loaded once after the
+// form is up; until it arrives the pickers search names only
+let searchText = {};
+function loadSearchText() {
+  return api("/api/search_text").then((got) => { searchText = got || {}; }).catch(() => { /* names only */ });
 }
 function mechanicItems() {
   return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
     tip: [e.term && e.term !== e.name ? `${e.term}: ` : "", e.tooltip || "", e.note ? ` (${e.note})` : ""].join("")
       + `${e.tooltip || e.note ? "\n\n" : ""}Skills of this kind: ${e.gems}. Game names: ${e.raw.join(", ")}.`,
-    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}` }));
+    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}`,
+    search: [e.term, e.tooltip, e.note].filter(Boolean).join(" · ") }));
 }
 
 /** (UI6) A mechanic name as the catalog shows it: an entry's name stays; a raw tag / skill type of an older request
@@ -596,7 +606,8 @@ function renderThemes() {
   const groups = [...new Set(themes.map((t) => t.group))];
   const chips = el("div", { class: "chips", id: "chips-themes" });
   const picker = Picker.attach(null, {
-    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" ") })),
+    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" "),
+      search: [t.measures, t.notes].filter(Boolean).join(" · ") })), // (UI9) found by what it measures too
     groups,
     exclude: () => new Set(themes.filter((t) => t.id in themeCosts).map((t) => t.name)),
     placeholder: "Add a theme to favour (a slider: the DPS you'd give up for it)…",
@@ -905,9 +916,12 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name),
+      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name,
+        // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
+        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
+  globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
 }
 
 async function openRequest(id) {
@@ -946,15 +960,28 @@ async function copyName(name) {
   }
 }
 
-async function save(choice = null) {
+/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null. */
+async function nameTaken(name) {
+  const saved = await api("/api/requests").catch(() => []);
+  return (Array.isArray(saved) ? saved : []).find((entry) => entry.name === name && entry.id !== currentId) || null;
+}
+
+async function save(choice = null, target = null) {
   try {
     const request = readForm();
+    // (UI9; UIBREAK2 F29) a plain Save under a name the Library already has made a second row of that name, the two
+    // told apart by nothing: ask in the page (Replace it / Save as new / Cancel), as a stale save does
+    if (choice === null) {
+      const clash = await nameTaken(request.name);
+      if (clash) { askNameTaken(clash); return; }
+    }
     if (choice === "new") {
       request.name = await copyName(request.name);
       $("name").value = request.name;
     }
+    const id = choice === "new" ? null : choice === "replace" ? target.id : currentId;
     const result = await api("/api/requests", { method: "POST", body: {
-      id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
+      id, request, version: choice === "replace" ? null : currentVersion, overwrite: choice === "overwrite" || choice === "replace" } });
     currentId = result.id;
     currentVersion = result.version ?? null;
     markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
@@ -964,6 +991,16 @@ async function save(choice = null) {
     if (error.status === 409 && error.detail?.stale) { askStale(error.message); return; }
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
+}
+
+/** (UI9; F29) A Save under a name another saved request has: the choice, in the page. */
+function askNameTaken(other) {
+  const list = $("issues");
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  list.replaceChildren(el("li", { class: "error stale-save" }, `A saved request is already called "${other.name}". `,
+    button("Replace it", () => save("replace", other)), " ", button("Save as new", () => save("new")), " ",
+    button("Cancel", () => showIssues(null))));
+  list.hidden = false;
 }
 
 /** (UI8) A stale Save: the choice, in the page (no browser dialog). */
@@ -1033,6 +1070,23 @@ function simpleTable(headers, rows) {
     el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, i) => el("td", { class: isNum(headers[i]) ? "num" : "" }, cell)))))));
 }
 
+// (UI9; UIBREAK2 F31: the same code read 869,788 DPS here and 219,497 on its Result page) which figure each page shows:
+// here PoB's own number for the code as it is; a result's headline counts the search's assumptions, which a code can't
+// hold (the search's verify step puts them back before it reloads: inner.reload_code). A saved result's code names
+// that result's figures beside
+const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top of PoB (how often each skill is used, time "
+  + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
+  + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
+  + "them, and the number can differ a lot.";
+function checkDpsNote(match) {
+  return el("p", { class: "hint dps-basis" },
+    "DPS (PoB) here is Path of Building's number for this code as it is: the boss and conditions in its own "
+    + "Configuration, nothing else. " + RESULT_DPS_NOTE,
+    match ? [" This code is the saved result ", el("a", { href: `#/result/${encodeURIComponent(match.name)}` }, match.label || match.name),
+      `: the search counted ${formatNumber(match.dps)} DPS`
+      + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
+}
+
 async function inspect() {
   const output = $("inspect-result");
   const button = $("inspect");
@@ -1061,6 +1115,7 @@ async function inspect() {
       ` · main skill ${result.mainSkill || "none"} · ${result.buttons.length} button${result.buttons.length === 1 ? "" : "s"}`
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
+    checkDpsNote(result.result_match),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
   if (result.issues?.some((issue) => issue.level === "error")) {
@@ -1383,6 +1438,10 @@ function resultHeader(result) {
         el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
           + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
           + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
+      // (UI9; F31) what the headline counts, and why PoB / Check a build read the code differently
+      el("div", { class: "hint dps-basis" }, "The search's DPS: PoB with the search's assumptions"
+        + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
+        + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
@@ -1545,6 +1604,18 @@ function focusParts(result) {
     ["The tree", [{ label: "The passive tree (and ascendancy)", kind: "tree", focus: { kind: "tree" } }]]];
 }
 
+/** (UI9; UIBREAK2 F27) A minutes box's problem, or null: the Build page's rule (F10: text that isn't a number is
+ * refused, nothing sent), and the server's range, whole minutes 1-240 (it used to send 5 for 0, "1e" or nothing, and
+ * pass 2.5 on to a raw server error). */
+function minutesProblem(text, unreadable = false) {
+  const value = String(text ?? "").trim();
+  if (unreadable) return "What's typed in the minutes box isn't a number: fix it or type a whole number from 1 to 240.";
+  if (!value) return "Type how many minutes to search: a whole number from 1 to 240.";
+  const minutes = Number(value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return `The search time must be a whole number of minutes from 1 to 240 (not ${value}).`;
+  return null;
+}
+
 function keepWorkingSection(result) {
   const minutes = el("input", { type: "number", min: 1, max: 240, value: Math.min(result.request?.effort_minutes || 5, 240),
     class: "minutes" });
@@ -1556,9 +1627,13 @@ function keepWorkingSection(result) {
     groups.map(([label, list]) => el("optgroup", { label }, list.map((p) => el("option", { value: choices.indexOf(p) }, p.label)))));
   partMinutes.value = choices.length ? PART_MINUTES[choices[0].kind] : 3;
   const start = async (focus, chosen) => {
+    const problem = minutesProblem(chosen.value, chosen.validity?.badInput);
+    status.classList.toggle("error-text", Boolean(problem));
+    if (problem) { status.textContent = problem; chosen.focus?.(); return; } // (UI9; F27) nothing is sent
+    status.textContent = "";
     try {
       const run = await api("/api/runs/continue", { method: "POST",
-        body: { result: result.saved_as, minutes: Number(chosen.value) || 5, focus } });
+        body: { result: result.saved_as, minutes: Number(chosen.value), focus } });
       $("run-hint").textContent = focus ? "Optimizing one part of this build; everything else is held as it is."
         : "Continuing from this exact build. The result is never worse than it.";
       $("run-log").replaceChildren();
@@ -1566,6 +1641,7 @@ function keepWorkingSection(result) {
       pollRun(run.id);
       globalThis.go?.("run");  // (UI1) the Run page shows the progress; this result stays on the Result page until the new one ends
     } catch (error) {
+      status.classList.add("error-text");
       status.textContent = error.message;
     }
   };
@@ -1966,8 +2042,20 @@ async function loadSettings() {
   }
   select.value = s.workers;
   describeWorkers(s);
+  let saved = s.workers; // (UI9; UIBREAK2 F30) what the server holds: the select goes back to it when a save fails
   select.addEventListener("change", async () => {
-    describeWorkers(await api("/api/settings", { method: "POST", body: { workers: Number(select.value) } }));
+    const error = $("workers-error");
+    try {
+      const now = await api("/api/settings", { method: "POST", body: { workers: Number(select.value) } });
+      saved = now.workers;
+      error.hidden = true;
+      describeWorkers(now);
+    } catch (failure) {
+      // the select, the hint and the rail badge kept three different stories: put the select back and say so
+      select.value = saved;
+      error.textContent = `Couldn't change the workers (${failure.message}): the search still uses ${saved}.`;
+      error.hidden = false;
+    }
   });
 }
 
@@ -1975,6 +2063,7 @@ async function loadSettings() {
 
 async function start() {
   options = await api("/api/options");
+  loadSearchText(); // (UI9) not awaited: the form doesn't wait for it
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   buildDatalists();
