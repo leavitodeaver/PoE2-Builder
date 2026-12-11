@@ -26,6 +26,28 @@ SKIP_UNLOADABLE = os.environ.get("POE2_SEARCH_SKIP_UNLOADABLE", "1") != "0"  # (
 UNLOADABLE_RESULT = {"FullDPS": 0.0, "CombinedDPS": 0.0, "TotalDPS": 0.0, "SkillDPS": []}
 
 
+def unloadable_row(skipped: dict[str, int]) -> str | None:
+    """(SEARCH73; AUDIT74's A67-105 via the manager 10 Dec 19:01) The result's note naming the gems Build._skip_unloadable
+    left untried (the whole run's: every task's and finalize's counts); None when none was skipped. A plain note, not an
+    "assumptions" entry: nothing was assumed, a trial was left out."""
+    if not skipped:
+        return None
+    from builder import preview
+
+    names = preview.names()
+    return ("Gems never tried: " + "; ".join(
+        f"skipped: {name} (PoB can't load it yet: {'a 1.0 preview gem' if name in names else 'not in this PoB'}; "
+        f"{count} trial(s) left out)" for name, count in sorted(skipped.items()))
+        + ". The search never chose them, so the build may lack a support that would help.")
+
+
+def merge_unloadable(into: dict[str, int], more: dict | None) -> dict[str, int]:
+    """Add one result's unloadable_gems counts into `into` (returned)."""
+    for name, count in (more or {}).items():
+        into[name] = into.get(name, 0) + int(count)
+    return into
+
+
 def unloadable_case(case: dict, name: str) -> bool:
     """Whether a gemDeltas case asks PoB for the gem `name` (put in a slot, or one of a new group's gems)."""
     return case.get("gem") == name or name in (case.get("newGroup") or ())

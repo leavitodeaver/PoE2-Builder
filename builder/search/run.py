@@ -37,6 +37,7 @@ from builder.search import involvement as involvement_mod  # (SEARCH71: the name
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
+from builder.search.state import merge_unloadable, unloadable_row  # (SEARCH73, A67-105)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -481,6 +482,7 @@ class Run:
         self.probes: dict[str, dict] = {}  # skeleton label -> latest result
         self.live: dict[int, dict] = {}  # task index -> latest progress
         self.evals_done = 0
+        self.unloadable_gems: dict[str, int] = {}  # (SEARCH73, A67-105: every task's skipped gems, for the result's row)
         self.seed_start: dict | None = None  # the PoB code's own numbers under this request
         self.best: dict | None = None
         self.seen: list[dict] = []  # (SEARCH64, FINAL_LINES: every result with a state, for final_candidates)
@@ -539,6 +541,7 @@ class Run:
             if result is None:
                 continue
             self.evals_done += result.get("evals", 0)
+            merge_unloadable(self.unloadable_gems, result.get("unloadable_gems"))
             # Every search's result, for comparing a run's lines: where it ended, its main group, the steps that ran
             # past the task's deadline (the hard stop caps them), its wall time, the time its clock left out, each
             # phase's seconds, evaluations and gain, its requirement raises and its reverts; the requirements
@@ -1306,6 +1309,10 @@ class Run:
             self.notes.insert(0, source_note)
         self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
+        skipped_gems = merge_unloadable(dict(getattr(self, "unloadable_gems", None) or {}), final.get("unloadable_gems"))
+        final["skipped_gems"] = skipped_gems  # (SEARCH73, AUDIT74's A67-105: the gems PoB couldn't load, named)
+        if unloadable_row(skipped_gems):
+            self.notes.append(unloadable_row(skipped_gems))
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
             # Said plainly, before anything else: no build met every requirement
@@ -1337,6 +1344,7 @@ class Run:
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
             "main_skill_warning": named_zero,
             "assumptions": final.get("assumptions") or [], "flasks": final.get("flasks") or [],
+            "skipped_gems": final.get("skipped_gems") or {},  # (SEARCH73, A67-105: {gem: trials left out}, PoB lacks it)
             "seed": self.seed_start,
             "blind_spots": annotate_blind_spots(final.get("blind_spots") or []),
             "timing": final.get("timing"), "escalations": final.get("escalations"),
