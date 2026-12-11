@@ -292,27 +292,43 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         # (soul.decay_sources: the Herald's hits, Contagion, Profane Ritual) is consumed once by an explosion, at
         # poe2db's level-20 13 Chaos per Decay (R103-4, the module's level), through the boss's Chaos resistance; the
         # further explosions consume Decay already consumed: none on a lone boss.
+        # (R10 NEWD5, AUDIT75 A67-120, an OVERCOUNT fixed) The Herald explodes off the build's non-Herald ATTACK hits
+        # (Monk3 card, node 34817: "when your Attacks land Killing Blows ... These explosions can also be caused before
+        # a target is killed by using Dreamer's Wrath"): with no attack hits on the boss (a spell main: Contagion's or
+        # Profane Ritual's Decay sits there unexploded) 0. The build's other attacks' hits would set it off too: not
+        # read (the main's hits only, an UNDERCOUNT, the Decay row's). One Decay pool with Soul Extraction: soul_model
+        # scores only a Soul Extraction MAIN, a Spell (soul.py's gate), so with it the main lands no attack hits and
+        # the explosions are 0 here: the two never both read the same supply in one score.
         from builder.preview.soul import decay_sources
 
-        try:
-            sources, _ = decay_sources(build)
-        except Exception:
-            sources = [("Herald of Chayula", decay, 1.0)]
+        if hits > 0:
+            try:
+                sources, _ = decay_sources(build)
+            except Exception:
+                sources = [("Herald of Chayula", decay, 1.0)]
+        else:
+            sources = []
         fed = sum(rate * up for _n, rate, up in sources)
         resist = _config(build, "enemyChaosResist")
         wrath = WRATH_PER_DECAY * fed * (1 - resist / 100)
         added += wrath
         notes.append({"label": f"Herald of Chayula: Dreamer's Wrath explosions{ASTERISK}", "value": f"{wrath:,.0f} DPS",
                       "confidence": "LOW",
-                      "basis": (f"the Herald explodes on the Decayed boss (GGG's tree 73854d1, node 34817's card), "
-                                f"consuming its Decay: {fed:,.1f} Decay a second from the build's sources ("
-                                + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
-                                + f") x {WRATH_PER_DECAY:g} Chaos per Decay (poe2db L20; the card's level 4: 1) through the "
-                                f"boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 further "
-                                f"explosions find no Decay left on a lone boss: LOW). Rows: at the card's level-4 "
-                                f"value {wrath / WRATH_PER_DECAY:,.0f}. Not counted: attack / Chaos damage modifiers on the "
-                                f"explosion (base only, an UNDERCOUNT); a Soul Extraction channel removing the same Decay "
-                                f"(both read the whole supply: an OVERCOUNT when both are used){ASTERISK}"),
+                      "basis": ((f"the Herald explodes on the Decayed boss (GGG's tree 73854d1, node 34817's card), "
+                                 f"off your non-Herald Attack hits ({main.name}: {hits:.2f} a second), consuming its "
+                                 f"Decay: {fed:,.1f} Decay a second from the build's sources ("
+                                 + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
+                                 + f") x {WRATH_PER_DECAY:g} Chaos per Decay (poe2db L20; the card's level 4: 1) through "
+                                 f"the boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 "
+                                 f"further explosions find no Decay left on a lone boss: LOW). Rows: at the card's "
+                                 f"level-4 value {wrath / WRATH_PER_DECAY:,.0f}. Not counted: attack / Chaos damage "
+                                 f"modifiers on the explosion (base only, an UNDERCOUNT). One Decay pool: Soul "
+                                 f"Extraction is scored only as a Spell main, when no attack hit sets the Herald off "
+                                 f"(AUDIT75 A67-120){ASTERISK}") if hits > 0 else
+                                (f"the Herald explodes off your non-Herald Attack hits (node 34817's card): {main.name} "
+                                 f"lands none on the boss, so no explosion consumes the build's Decay (Contagion's, "
+                                 f"Profane Ritual's): 0. The build's other attacks would set it off: not read (an "
+                                 f"UNDERCOUNT for a spell main with side attacks). AUDIT75 A67-120{ASTERISK}")),
                       "play": (f"Keep hitting the boss with Herald of Chayula up: its Decay explodes "
                                f"(without Herald 0; with it {wrath:,.0f} DPS){ASTERISK}" if wrath > 0 else "")})
     gaps = {

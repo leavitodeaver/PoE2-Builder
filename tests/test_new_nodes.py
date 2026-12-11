@@ -172,3 +172,27 @@ def test_pressed_buttons_reads_the_build_now(monkeypatch):
     keeper = Fresh(ascendancy="Acolyte of Chayula", passives=(), taken=("Shared Teachings", "Order of the Keepers"))
     assert nn.pressed_buttons(keeper) == ["Dreamer's Path"]
     assert nn.pressed_buttons(Fresh(ascendancy="Titan")) == []
+
+
+def test_dreamers_wrath_needs_attack_hits_on_the_boss(monkeypatch):
+    """(R10 NEWD5, AUDIT75 A67-120) The Herald explodes off non-Herald ATTACK hits (Monk3 card, node 34817): a spell
+    main with Contagion's Decay on the boss scores no Dreamer's Wrath; an attack main consumes the whole supply."""
+    from builder.preview import soul
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(soul, "decay_sources",
+                        lambda build: ([*build.decay_sources, ("Contagion", 47.0, 0.5)], []))
+    stats = {"TotalDPS": 500.0, "Speed": 2.0, "HitChance": 90.0}
+    spell = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    _, notes, added = nn.new_nodes_model(spell, SimpleNamespace(name="Contagion", attack=False), stats)
+    assert added == 0.0
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert wrath["value"] == "0 DPS" and "lands none" in wrath["basis"] and wrath["play"] == ""
+    # Soul Extraction (a Spell main): no attack hits, so no explosion reads the Decay it consumes (one pool)
+    _, _, soul_added = nn.new_nodes_model(spell, SimpleNamespace(name="Soul Extraction", attack=False), stats)
+    assert soul_added == 0.0
+    attack = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    _, notes, added = nn.new_nodes_model(attack, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * (10 * 2.0 * 0.9 + 47.0 * 0.5))
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert "Contagion 23.5/s" in wrath["basis"] and "A67-120" in wrath["basis"]
