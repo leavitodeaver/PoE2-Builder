@@ -8,8 +8,13 @@ Steward of Kulemak's Abyssal Apparition reads them, models.abyssal_apparition_mo
 1; those casts deal 40% more (hits and the ailments they make: a "more Damage" on the skill). The main Spell becomes a
 Power Charge consumer at its casts in the charge model (conditions.py, as Steward of Kulemak's), so per-charge bonuses
 see the charges it spends. Not counted: a Spell that already consumes Power Charges (its own text: no change); other
-Power Charge spenders taking charges first (the upper reading, named); with Steward of Kulemak too, whether one charge
-serves both is UNVERIFIED (each counted at the same share: an OVERCOUNT risk, named in the note).
+Power Charge spenders taking charges first (the upper reading, named).
+
+(AUDIT77 A67-132, the manager 11 Dec 00:30: an OVERCOUNT) With Steward of Kulemak's Abyssal Apparition also firing on the
+main Spell ("Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition"), both lines draw on ONE
+supply of Power Charges: a cast takes up to two. Which line gets a lone charge first is UNVERIFIED, so the supply is
+split evenly by default: each reads half the gains (share = min(1, gains / 2 / casts) each; with two charges or more a
+cast, both on every cast). assumptions.py halves the gains it passes to both models (shared_gains).
 """
 
 from __future__ import annotations
@@ -29,10 +34,25 @@ def price_of_power_more(texts: list[str]) -> float:
     return sum(float(m.group(1)) for t in texts or () if (m := PRICE_OF_POWER.match(str(t).strip())))
 
 
+def price_of_power_applies(texts: list[str], main: Skill | None, main_types: set[str],
+                           forbidden: set[str] = frozenset()) -> bool:
+    """Whether Price of Power spends Power Charges on the main skill (the line held, the main a Spell that doesn't
+    already consume them, the entry not banned): then it shares the supply with the Abyssal Apparition."""
+    return (price_of_power_more(texts) > 0 and PRICE_OF_POWER_ENTRY not in forbidden and main is not None
+            and bool(main.spell) and "SkillConsumesPowerChargesOnUse" not in main_types)
+
+
+def shared_gains(gains: float, spenders: int) -> float:
+    """(AUDIT77 A67-132) The Power Charges a second each of `spenders` lines consuming one on the same casts reads:
+    one shared supply split evenly (which takes a lone charge first: UNVERIFIED)."""
+    return max(number(gains), 0.0) / max(spenders, 1)
+
+
 def price_of_power_model(texts: list[str], main: Skill | None, main_types: set[str], stats: dict, gains: float,
                          gains_how: str, forbidden: set[str] = frozenset(),
                          steward: bool = False) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Price of Power on the main Spell: `gains` the build's Power Charges a second."""
+    """(mods, notes) for Price of Power on the main Spell: `gains` the build's Power Charges a second, already its share
+    of them (shared_gains) where `steward` (the Abyssal Apparition also spends them on the main Spell)."""
     more = price_of_power_more(texts)
     if more <= 0 or PRICE_OF_POWER_ENTRY in forbidden:
         return [], []
@@ -60,7 +80,8 @@ def price_of_power_model(texts: list[str], main: Skill | None, main_types: set[s
                   f"of {main.name}: {share:.0%} of casts find one and deal {more:g}% more (hits and their ailments). "
                   "The main Spell is a Power Charge consumer in the charge model, so charges held drop. Other Power "
                   "Charge spenders not taken off first (the upper reading)"
-                  + ("; with Steward of Kulemak too, whether one charge serves both is UNVERIFIED (each at this share: "
-                     "an OVERCOUNT risk)" if steward else "") + f". {LABEL}"),
+                  + ("; with Steward of Kulemak's Abyssal Apparition too, one shared supply: these are half the "
+                     "build's Power Charges, the Apparition reading the other half (which takes a lone charge first: "
+                     "UNVERIFIED; AUDIT77 A67-132)" if steward else "") + f". {LABEL}"),
         "play": (f"Price of Power: keep Power Charges coming; {share:.0%} of {main.name} casts here find one "
                  f"(x{1 + more / 100:.2f} each). Without Power Charges: none.")}]
