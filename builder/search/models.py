@@ -25074,6 +25074,17 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
 # support). The model shows a labelled 0 row when the build carries a 0.5 Volatility source, never a silent drop.
 
 
+VOLATILITY_GONE_EVIDENCE_10 = (
+    "checked (RECHECK3B, 11 Dec): every 1.0 Stats id holding 'volatil' (data/snapshot-27312575) in PassiveSkills, "
+    "Mods and the skill stat sets: no passive carries one (0.5's Unstable Bond, the 18 Volatility cluster nodes, the Monk "
+    "notable's line and Catharsis' set are gone), and the Volatility support lost its Gemcutting row (CraftingTypes [7] "
+    "-> []); second source: poe2db's Volatility page, its 1.0.0 history verbatim as the notes, Unstable_Bond 404. "
+    "Left in the tables: the Volatile Power support (no Gemcutting row, Tier 0: the 'support gems relating to it' the "
+    "notes delete), the hand-wraps unique mod HandWrapsUniqueColdResist25 (poe2db: Gravebind Fists of Stone, summary "
+    "only) and Kurgal's PassageUniqueKurgalAbyssalWastingVolatility: whether those items still drop is UNVERIFIED (the "
+    "client tables don't link uniques to mods)")
+
+
 def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
     """(R10 GEM77) None under 0.5's rules (the Volatility models run as before); under 1.0's, ([], notes): a labelled 0
     row when the build carries a 0.5 Volatility source (Inner Turmoil, Volatility on Crit / Kill / Stun, Unstable
@@ -25091,7 +25102,7 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
     return [], [{"label": "Volatility (removed in 1.0)*", "value": "+0", "confidence": "HIGH",
                  "basis": ("PoE2 1.0 removes the Volatility buff and all its sources (1.0.0 line 555; poe2db's 1.0 row "
                            f"agrees): this build's {'; '.join(dict.fromkeys(carried))} gives none; POE2_RULES=0.5 "
-                           "scores it as 0.5 did")}]
+                           f"scores it as 0.5 did. {VOLATILITY_GONE_EVIDENCE_10}")}]
 
 
 # (R10 GEM77; MECHCB1's routed row 38) Growing Peril in PoE2 1.0, 1.0.0 line 847: "The Growing Peril Annoint-Only Notable
@@ -39565,7 +39576,8 @@ def unstable_bond_model(texts: list[str], deaths: tuple[float, str]) -> tuple[li
     if rules10.on():  # (R10 MECHBC1, from GEM77 via the manager 20:21: 1.0.0 line 555)
         return [], [{"label": label, "value": "+0 (1.0: no Volatility)", "confidence": "HIGH",
                      "basis": ("1.0 (patch 1.0.0 line 555): \"The Volatility buff is no longer obtainable. All sources of it "
-                               "have been removed\": a 0.5 line granting it gives nothing under the 1.0 rules")}]
+                               "have been removed\": a 0.5 line granting it gives nothing under the 1.0 rules; the "
+                               "Unstable Bond notable itself is gone from the 1.0 tree. " + VOLATILITY_GONE_EVIDENCE_10)}]
     cap = min([float(m.group(1)) for t in texts if (m := VOLATILITY_MAX.match(t.strip()))] or [VOLATILITY_CAP])
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := VOLATILITY_DELAY.match(t.strip())))
