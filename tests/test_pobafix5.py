@@ -73,3 +73,14 @@ def test_light_radius_area_below_50():
     assert pobafix4.light_area_lines([line], 1.0) == ([], [])
     assert pobafix4.light_area_lines([line], 0.8)[0][0]["value"] == pytest.approx(-7.6)  # (reductions apply too)
     assert translate(line)[0].id == pobafix4.LIGHT_AREA_ENTRY
+
+
+def test_mhacha_stale_two_feathers_read_as_the_games_three():
+    """ENGINE2 F3: PoB's 0.5 tree prints The Mhacha's Gift's stat 2 without add_one ("up to 2"); the game (and GGG's
+    0.5.5h / 1.0 trees) say 3. Both readers take 3; a 3 is read as written."""
+    from builder.search import models
+
+    assert models.mhacha_feathers(2) == 3.0 and models.mhacha_feathers(3) == 3.0 and models.mhacha_feathers(1) == 1.0
+    lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3",
+             "Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more"]
+    assert models.primal_empowerment(lines, 0.0)[0] == 3.0

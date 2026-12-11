@@ -49713,13 +49713,24 @@ PRIMAL_COLD_1_0_LOW = 5.0  # (level 1: the row)
 # (the 8 s buff is spent by the main skill's own uses: one projectile main skill counted). Olroth's 1.0 cost of 500
 # Runic Ward a use (1.0.0 line 1292): how a triggered skill pays it is UNVERIFIED (MECH-C's Runic Ward): not charged, said.
 PRIMAL_MHACHA = re.compile(r"^dodging can expend up to (\d+) owl feathers", re.I)
+# (POBAFIX5; ENGINE2's F3, an UNDERCOUNT) PoB's 0.5 tree (bb52d6b368) prints The Mhacha's Gift as "up to 2 Owl Feathers":
+# the raw stat owl_feather_max_bonus_to_stack 2 without the game's add_one handler (stat_descriptions 90813-90828: the
+# line renders stat + 1). The game shows 3: GGG's own tree exports say "up to 3" (data/ggg-tree 0.5.5h-3817b72 and
+# 1.0.0-preview-73854d1), and so does PoB's 1.0 tree. Both readers (primal_empowerment, mhacha_pairs_model) take the
+# stale 2 as 3; a 3 (the 1.0 tree) is read as written. RE-CHECK at 1.0's PoB tree.
+MHACHA_STALE_TEXT = {2: 3}
+
+
+def mhacha_feathers(n: float) -> float:
+    """(POBAFIX5, the note above) The feathers a dodge can expend from the line's number."""
+    return float(MHACHA_STALE_TEXT.get(int(n), n)) if float(n).is_integer() else float(n)
 
 
 def primal_empowerment(texts: list[str], olroth: float) -> tuple[float, float, float, float, str]:
     """(feathers a dodge, Empowered uses a dodge, extra Projectiles a use: headline, all-double row, all-single row,
     how) for Primal Bounty with Olroth's Conviction (`olroth`: its extra uses) and The Mhacha's Gift (see above)."""
     k = 1 + max(0.0, number(olroth))
-    feathers = max([1.0] + [float(m.group(1)) for t in texts if (m := PRIMAL_MHACHA.match(t.strip()))])
+    feathers = max([1.0] + [mhacha_feathers(float(m.group(1))) for t in texts if (m := PRIMAL_MHACHA.match(t.strip()))])
     if feathers <= 1:
         return 1.0, k, PRIMAL_EXTRA, PRIMAL_EXTRA, PRIMAL_EXTRA, f"{k:g} Empowered use(s) a feather at +{PRIMAL_EXTRA}"
     double = PRIMAL_EXTRA * feathers  # (100% more effect per additional feather)
@@ -55303,7 +55314,7 @@ def mhacha_pairs_model(texts: Iterable[str], main: Skill | None, main_types: set
     if main is None or "Projectile" not in main_types or uses <= 0:
         return [], [{"label": label, "value": "0", "basis": "the main skill isn't a Projectile skill to Empower",
                      "confidence": "MEDIUM", "entry": MHACHA_ENTRY}]
-    stack, more = int(m.group(1)), float(m.group(2))
+    stack, more = int(mhacha_feathers(float(m.group(1)))), float(m.group(2))  # (POBAFIX5: the game's 3)
     faster = sum(float(f.group(1)) for t in lines if (f := PRIMAL_FASTER.match(t)))
     feathers = (1 + faster / 100) / every
     count = max(1.0, projectiles)
