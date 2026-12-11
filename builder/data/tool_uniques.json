@@ -46,9 +46,10 @@
     "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Nebuloch, Execratus Hammer, the same five lines",
     "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): 3 worn copies, all Execratus Hammer"
    ],
-   "raw_1_0": "Nebuloch\nExecratus Hammer\nAdds (39-48) to (69-79) Physical Damage\n+(20-30)% to Critical Damage Bonus\nAdds (25-36) to (44-55) Chaos damage\n(40-75)% increased Critical Hit Chance\nAttacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage\nTake 100 Chaos damage per second per Endurance Charge\n",
+   "raw_1_0": "Nebuloch\nExecratus Hammer\nAdds (39-48) to (69-79) Physical Damage\n+(20-30)% to Critical Damage Bonus\nAdds (25-36) to (44-55) Chaos damage\n(40-75)% increased Critical Hit Chance\nDamaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as Chaos damage\nTake 100 Chaos damage per second per Endurance Charge\n",
    "sources_1_0": [
     "1.0.0 patch notes lines 286-288 (scratch/manager/research/patchnotes/1.0.0.md): 'No longer has Attacks consume an Endurance Charge if able to Critically Hit.' / 'It now consumes an Endurance Charge to gain 150% of damage as extra Chaos Damage and also has 40-75% increased Critical Hit Chance. Existing items are unaffected by this change.'",
+    "RECHECK3D (11 Dec 2026): the patch notes' wording replaced by the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1, 'Charges' sic; the 1.0 PoB overlay's ModItemExclusive.lua the same). The readers take both wordings.",
     "poe2db https://poe2db.tw/us/Nebuloch (fetched 8 Dec 2026, COV75): still the 0.5 text with the 1.0 note beside it; no 1.0 card yet",
     "PROVISIONAL (poe2db 1.0 not out, 8 Dec 2026): the new line's exact wording is UNVERIFIED (the note paraphrases it; written here in the game's 'Gain N% of Damage as Extra X Damage' form behind 'Attacks consume an Endurance Charge to'); the lines the note doesn't name (the two Adds, the Critical Damage Bonus, the 100 Chaos damage per Endurance Charge) kept as 0.5's (UNVERIFIED that they stay). Replace from the 1.0 game files (Mods Unique*Nebuloch*) on 11 Dec."
    ]
@@ -1219,12 +1220,13 @@
     "game files build 26650308: UniqueStashLayout 204 (Words 1603 'The Sentry')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "The Sentry\nGothic Quarterstaff\nVariant: Pre 0.1.1\nVariant: Current\n{variant:2}No Physical Damage\n{variant:1}Adds (8-12) to (16-20) Fire Damage\n{variant:2}Adds (25-32) to (40-50) Fire Damage\n+(20-30)% to Fire Resistance\nYour Ignites deal Damage 10% faster per Ignite you have inflicted Recently, up to a maximum of 200%\n100% increased Flammability Magnitude\n30% increased Light Radius\n",
+   "raw_1_0": "The Sentry\nGothic Quarterstaff\nVariant: Pre 0.1.1\nVariant: Current\n{variant:2}No Physical Damage\n{variant:1}Adds (8-12) to (16-20) Fire Damage\n{variant:2}Adds (25-32) to (40-50) Fire Damage\n+(20-30)% to Fire Resistance\nIgnites you inflict deal Damage 10% faster per Ignite you\nhave inflicted Recently, up to a maximum of 200%\n100% increased Flammability Magnitude\n30% increased Light Radius\n",
    "sources_1_0": [
     "1.0.0 patch notes line 518: It also now grants +20-30% Fire Resistance (previously 20%). [line 517: No longer grants Accuracy Rating; it now grants your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to 200%]",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "The new Ignite line (517) is MECH-A's model and is not added here; only its Accuracy line is taken out.",
-    "MECHAB1 (1.0.0 line 517): 'It now grants your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to a maximum of 200%.' Wording PROVISIONAL; read by mecha2.SENTRY_LINE."
+    "MECHAB1 (1.0.0 line 517): 'It now grants your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to a maximum of 200%.' Wording PROVISIONAL; read by mecha2.SENTRY_LINE.",
+    "RECHECK3D (11 Dec 2026): the patch notes' wording replaced by the 1.0 export's own words (Mods UniqueIgnitesFasterBurnPerRecentIgnite1, two item lines where the stat description breaks it; the 1.0 PoB overlay's ModItemExclusive.lua the same). The readers take both wordings."
    ]
   },
   {
@@ -1386,11 +1388,12 @@
     "game files build 26650308: UniqueStashLayout 242 (Words 1370 'Olroth's Resolve')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Olroth's Resolve\nUltimate Life Flask\nSource: Drops from unique{Olroth, Origin of the Fall}\nVersion: Pre 0.4.0\nVersion: Pre 0.5.0\nVersion: Current\n{version:1,2}Instant Recovery\n(100-150)% increased Charges per use\n{version:3}Lose 50% of Current Runic Ward when Effect ends to gain 200% of that amount as Guard for 10 seconds\n{version:1}Excess Life Recovery added as Guard for 10 seconds\n{version:2}Excess Life Recovery added as Guard for 20 seconds\n",
+   "raw_1_0": "Olroth's Resolve\nUltimate Life Flask\nSource: Drops from unique{Olroth, Origin of the Fall}\nVersion: Pre 0.4.0\nVersion: Pre 0.5.0\nVersion: Current\n{version:1,2}Instant Recovery\n(100-150)% increased Charges per use\n{version:3}Lose 50% of current Runic Ward when Effect ends to gain\n{version:3}200% of that amount as Guard for 10 seconds\n{version:1}Excess Life Recovery added as Guard for 10 seconds\n{version:2}Excess Life Recovery added as Guard for 20 seconds\n",
    "sources_1_0": [
     "1.0.0 patch notes line 468: No longer has Regenerate 2.5-5% of maximum Runic Ward per second during Effect, or Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends. Now has Lose 50% of Current Runic Ward when effect ends to gain 200% of that amount as Guard for 10 seconds. (lines 468-469)",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
-    "AUDIT66 A66-17(d): read by recovery.WARD_END_GUARD_10 (MECHC103)."
+    "AUDIT66 A66-17(d): read by recovery.WARD_END_GUARD_10 (MECHC103).",
+    "RECHECK3D (11 Dec 2026): the patch notes' wording replaced by the 1.0 export's own words (Mods UniqueFlaskWardGainedAsGuard2, two item lines where the stat description breaks it; the 1.0 PoB overlay's ModItemExclusive.lua the same). The readers take both wordings."
    ]
   },
   {
@@ -1407,11 +1410,12 @@
     "game files build 26650308: UniqueStashLayout 13 (Words 280 'Briskwrap')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nBriskwrap\nRhoahide Coat\nEvasion: 363\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:3}Runemastered Rhoahide Coat\n{base:1}Rhoahide Coat\n{base:2}Runeforged Rhoahide Coat\nQuality: 20\nLevelReq: 22\nImplicits: 0\n{variant:2,3}{range:0.5}(60-100)% increased Evasion Rating\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}+(20-30)% to Cold Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (20-30)% of Evasion Rating\nEvery 3 seconds, Consume a Corpse in your Presence\n{range:0.5}Gain +(1-3) Life Flask Charges when you Consume a Corpse\n{range:0.5}Gain +(1-3) Mana Flask Charges when you Consume a Corpse\n25% chance to gain a Frenzy Charge when you Consume a Corpse",
+   "raw_1_0": "Rarity: UNIQUE\nBriskwrap\nRhoahide Coat\nEvasion: 363\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:3}Runemastered Rhoahide Coat\n{base:1}Rhoahide Coat\n{base:2}Runeforged Rhoahide Coat\nQuality: 20\nLevelReq: 22\nImplicits: 0\n{variant:2,3}{range:0.5}(60-100)% increased Evasion Rating\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}+(20-30)% to Cold Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (20-30)% of Evasion Rating\nConsume a Corpse in your Presence every 3 seconds\n{range:0.5}Gain +(1-3) Life Flask Charges when you Consume a Corpse\n{range:0.5}Gain +(1-3) Mana Flask Charges when you Consume a Corpse\n25% chance to gain a Frenzy Charge when you Consume a Corpse",
    "sources_1_0": [
     "1.0.0 patch notes line 228: It now grants 60-100% Increased Evasion Rating, +20-30 to Dexterity, +20-30% to Cold Resistance, and Gain Deflection Rating equal to 20-30% of Evasion Rating. In addition, it now has Every 3 seconds, Consume a Corpse in your Presence, Gain +1-3 Life Flask Charges when you Consume a Corpse, Gain +1-3 Mana Flask Charges when you Consume a Corpse, and 25% Chance to gain a Frenzy Charge when you Consume a Corpse. Existing Items are not affected. (lines 227-228)",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
-    "AUDIT66 A66-17(d): read by flasks.BRISK_TICK / BRISK_CHARGES (MECHC103). The two 0.5 Flask Recovery lines are dropped (the note's 'now grants' list leaves them out: UNVERIFIED)."
+    "AUDIT66 A66-17(d): read by flasks.BRISK_TICK / BRISK_CHARGES (MECHC103). The two 0.5 Flask Recovery lines are dropped (the note's 'now grants' list leaves them out: UNVERIFIED).",
+    "RECHECK3D (11 Dec 2026): the patch notes' wording replaced by the 1.0 export's own words (Mods UniqueConsumeNearbyCorpse1: 'Consume a Corpse in your Presence every 3 seconds'; the 1.0 PoB overlay's ModItemExclusive.lua the same). The readers take both wordings."
    ]
   },
   {

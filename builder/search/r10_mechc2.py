@@ -410,8 +410,12 @@ def combo_required(name: str, value: float) -> float:
 # Damage as extra Chaos Damage" (its PROVISIONAL wording, tool_uniques.json raw_1_0), N x build.nebuloch_found. Here the
 # charge flow counts that line as an Endurance consumer, as MECHC46 counts the 0.5 crit line (conditions.NEBULOCH_CRIT),
 # so nebuloch_found is set for it. Both lines stay read: imported 0.5 copies keep the crit line (existing items unaffected).
-NEBULOCH_SPEND_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
-                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+# (RECHECK3D, 11 Dec 2026) and the REAL 1.0 wording (models.NEBULOCH_CHAOS_10's note: "Damaging Attacks which do not
+# already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as Chaos damage")
+NEBULOCH_SPEND_10 = re.compile(r"^(?:Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume "
+                               r"Endurance Charges consume an Endurance Charges? if able to Gain \d+(?:\.\d+)?% of "
+                               r"damage as (?:extra )?Chaos damage)$", re.I)
 
 
 def nebuloch_spends(text: str, crit: re.Pattern) -> bool:

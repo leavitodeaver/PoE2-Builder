@@ -56831,6 +56831,14 @@ def poison_kill_life(texts: list[str], life: float, kills: float, poisons: tuple
 SPLIT_LINES = (  # (each fragment's pattern, in order); the joined line is the fragments joined by single spaces
     (r"\d+(?:\.\d+)?% Surpassing chance per (?:enemy|target) Power to gain", r"Mountain's Teachings on Immobilising (?:an enemy|a target) if",
      r"you have the Way of the Mountain Ascendancy Passive Skill"),
+    # (RECHECK3D, 11 Dec 2026) two 1.0 unique lines whose stat description holds a line break (the 1.0 export's
+    # stat_descriptions; the 1.0 PoB overlay's ModItemExclusive.lua 6400 / 2550 hold each as two lines): The Sentry's
+    # UniqueIgnitesFasterBurnPerRecentIgnite1 (mecha2.SENTRY_LINE) and Olroth's Resolve's UniqueFlaskWardGainedAsGuard2
+    # (recovery.WARD_END_GUARD_10). Read only as one line before, so a real 1.0 copy counted 0 (UNDERCOUNTS).
+    (r"Ignites you inflict deal Damage \d+(?:\.\d+)?% faster per Ignite you",
+     r"have inflicted Recently, up to a maximum of \d+(?:\.\d+)?%"),
+    (r"Lose \d+(?:\.\d+)?% of current Runic Ward when Effect ends to gain",
+     r"\d+(?:\.\d+)?% of that amount as Guard for \d+(?:\.\d+)? seconds"),
 )
 _SPLIT_LINES = tuple(tuple(re.compile(f"^{p}$", re.I) for p in run) for run in SPLIT_LINES)
 _TREE_MARKUP = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
@@ -59635,8 +59643,17 @@ wire_raise_taps()
 # read (an undercount, labelled, as the 0.5 line's side crits). Until the charge flow counts this line as an Endurance
 # consumer (FOR MECH-C: conditions' consumers / nebuloch_found match NEBULOCH_CRIT only), found is None: 0, said.
 NEBULOCH_CHAOS_GAIN_10 = 150.0  # (1.0.0 line 287: "150% of damage as extra Chaos Damage"; PROVISIONAL until 11 Dec's Mods)
-NEBULOCH_CHAOS_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage"
-                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 50) The REAL 1.0 line: the 1.0 export's Mods
+# UniqueConsumeEnduranceChargeChaosDamage1, stat attack_consume_endurance_charge_to_gain_%_of_damage_as_chaos 150, "Damaging
+# Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as
+# Chaos damage" (the 1.0 PoB overlay's ModItemExclusive.lua 2784, the same; "Charges" sic). The note's wording alone was
+# read, so a real 1.0 Nebuloch's gain and spend counted 0 (an UNDERCOUNT). Both wordings are read now (the 150 is the
+# export's: NEBULOCH_CHAOS_GAIN_10 CONFIRMED). The real line says "Damaging Attacks which do not already consume Endurance
+# Charges": an Attack that spends charges by itself isn't helped (not read: the charge flow counts every Attack, MEDIUM).
+NEBULOCH_CHAOS_10 = re.compile(r"^(?:Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume "
+                               r"Endurance Charges consume an Endurance Charges? if able to Gain (\d+(?:\.\d+)?)% of "
+                               r"damage as (?:extra )?Chaos damage)$", re.I)
 NEBULOCH_CHAOS_ENTRY = "uniques-cov75-nebuloch-1-0-chaos"
 
 
@@ -59646,7 +59663,7 @@ def nebuloch_chaos_model(texts: list[str], main: str | None, found: tuple | None
     hit = next((NEBULOCH_CHAOS_10.match(t.strip()) for t in texts if NEBULOCH_CHAOS_10.match(t.strip())), None)
     if hit is None or not main:
         return [], []
-    pct = float(hit.group(1))
+    pct = float(hit.group(1) or hit.group(2))
     label = "Nebuloch (1.0): Attacks spend an Endurance Charge to gain Chaos damage*"
     if not found:
         return [], [{"label": label, "value": "+0 (not read yet)", "confidence": "LOW", "entry": NEBULOCH_CHAOS_ENTRY,

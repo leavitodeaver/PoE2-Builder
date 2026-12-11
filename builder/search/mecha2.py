@@ -355,8 +355,14 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # Ignite's damage a second up and its duration down by the same factor, so PoB's average Ignite DPS rises only where the
 # Ignite is kept up: a rarely-up Ignite deals the same total, sooner; POE2T16100). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
 # bonus (both MEDIUM, small). No Ignite: 0, said.
-SENTRY_LINE = re.compile(r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?"
-                         r"(\d+)%", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 27) The REAL 1.0 line: the 1.0 export's Mods
+# UniqueIgnitesFasterBurnPerRecentIgnite1, stat ignites_you_inflict_deal_damage_+%_faster_per_ignite_inflicted_recently_up_
+# to_200% 10, "Ignites you inflict deal Damage 10% faster per Ignite you\nhave inflicted Recently, up to a maximum of 200%"
+# (the 1.0 PoB overlay's ModItemExclusive.lua 6400: two item lines). The note's wording had no "you inflict" and one line,
+# so a real 1.0 Sentry counted 0 (an UNDERCOUNT). Now "you inflict" is optional and the two lines are joined
+# (models.join_split_lines). PoB applies neither fragment (Item.lua skips a line with leftover text), so no double count.
+SENTRY_LINE = re.compile(r"Ignites (?:you inflict )?deal Damage (\d+)% faster per Ignite you\s+have inflicted Recently, "
+                         r"up to (?:a maximum of )?(\d+)%", re.I)
 RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds; conditions.RECENTLY)
 
 
@@ -376,7 +382,7 @@ def ignites_a_second(stats: dict) -> tuple[float, str]:
 
 def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for The Sentry's 1.0 line at `rate` Ignites inflicted a second (the note above)."""
-    m = next((m for t in texts if (m := SENTRY_LINE.search(t))), None)
+    m = next((m for t in models.join_split_lines(list(texts)) if (m := SENTRY_LINE.search(t))), None)
     if m is None:
         return [], []
     each, cap = float(m.group(1)), float(m.group(2))

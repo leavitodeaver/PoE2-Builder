@@ -16124,7 +16124,7 @@ class Assumptions:
         from builder.search import boss_hits, flasks, objective, recovery
 
         build, out = self.build, []
-        stripped = [t.strip() for t in texts]
+        stripped = [t.strip() for t in models.join_split_lines(list(texts))]  # (RECHECK3D: Olroth's 1.0 two-line mod)
         life = number(stats.get("Life"))
         # (MECHC42, RESEARCH33 R33-6: "Maximum amount of Guard is based on maximum Energy Shield instead" caps EVERY Guard
         # source at 200% of maximum Energy Shield, not of Life: MEDIUM; before, only Decree of Flight's own Guard read it)
