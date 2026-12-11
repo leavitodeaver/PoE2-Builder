@@ -12199,7 +12199,8 @@ class Assumptions:
                 ff_mods, ff_notes = models.frostfire_10(
                     ff_more, models.number(build.freeze_rate[0]),
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
-                    forbidden)
+                    forbidden, extra=conditions_mod.consume_extras(  # (RECHECK4: 1.0's Freeze consume raisers)
+                        [e["text"] for e in source_lines]).get("Freeze", 0))
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
         # (COV77, 9 Dec 2026) Deep Venom's line (MECH114's deep_venom_model) is no longer handed to PoB here: its only
         # carrier is Undying Hate's Historic override notable, and the bridge's overrideNode now gives PoB its bare

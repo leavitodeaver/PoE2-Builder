@@ -29902,15 +29902,26 @@ CONSUME_IMMUNE = 1.0
 # immobilisation is removed ... Unique monsters three times. Enemies with a Debuff consumed this way will not become immune
 # until the effect has been Consumed enough times to fully remove it". Every boss preset is Unique (bosses.py's x6 Poise
 # and rarity notes), so 3. "There are also methods available for increasing the number": none in the 0.5 game files
-# (checked: game 26650308 stat ids pairing consum with freeze or pin: none counts consumes) and the 1.0 files aren't held
-# (UNVERIFIED; not modelled, an UNDERCOUNT for a build with one). Electrocute isn't in the line: once, as before.
+# (checked: game 26650308 stat ids pairing consum with freeze or pin: none counts consumes). RECHECK4 (11 Dec, the 1.0
+# files): the base is CONFIRMED (KeywordPopups Freeze / Pinned: "2 additional times from Unique enemies"), and the 1.0
+# files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
+# Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
+# Electrocute isn't in the line: once, as before.
 CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
 
-def consumes_to_remove(ailment: str) -> int:
-    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 for Freeze and Pin under 1.0)."""
-    return CONSUMES_UNIQUE_10 if rules10.on() and ailment in CONSUMED_MANY_10 else 1
+def consumes_to_remove(ailment: str, extra: int = 0) -> int:
+    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 + the build's `extra` raisers for
+    Freeze and Pin under 1.0)."""
+    if rules10.on() and ailment in CONSUMED_MANY_10:
+        return CONSUMES_UNIQUE_10 + max(int(extra), 0)
+    return 1
+
+
+def consume_extra(stats: dict, ailment: str) -> int:
+    """(RECHECK4) The build's extra Consumes for `ailment` (conditions.consume_extras, in stats["_consume_extra"])."""
+    return int(number((stats.get("_consume_extra") or {}).get(ailment)))
 
 
 def _nth(n: int) -> str:
@@ -29962,7 +29973,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # lower reading, consistent with buildup pausing while Frozen, the user's 11 Nov rule; KeywordPopups Consume says
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
-        many = consumes_to_remove(ailment)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
+        many = consumes_to_remove(ailment, consume_extra(stats, ailment))  # (1.0 line 566: 3 on a Unique + raisers)
         if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
             many = 1
         last = min(d, many / hits)
@@ -29983,7 +29994,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # or d, (1 - e^(-r d)) / r on average with uses random in time; the bar refills from then (buildup paused while
         # Frozen) after the 1 s immunity (buildup during it taken as LOST: MECH81, RESEARCH26 R26-30 (c), as above; an
         # OVERCOUNT before, max(1 s, the refill))
-        rate, many = side[0], consumes_to_remove(ailment)
+        rate, many = side[0], consumes_to_remove(ailment, consume_extra(stats, ailment))
         last = consumed_last(rate, d, many)  # (1.0 line 566: until the 3rd use on a Unique)
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
@@ -59306,11 +59317,14 @@ FROSTFIRE_ENTRY = "model-mech147-frostfire"
 
 
 def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
-                 forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value."""
+                 forbidden: set[str] = frozenset(), extra: int = 0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value; `extra`
+    the build's Freeze consume raisers (RECHECK4: conditions.consume_extras; the 1.0 gem data CONFIRMS 25 + 25 per
+    consumption: SupportFrostfirePlayer ignite_effect_+%_final_against_frozen_enemies 25,
+    support_frostfire_ignite_effect_+%_final_per_freeze_consumption 25, consume_all_freeze_on_ignite)."""
     if not rules10.on() or more_05 <= 0 or FROSTFIRE_ENTRY in forbidden:
         return [], []
-    many = consumes_to_remove("Freeze")
+    many = consumes_to_remove("Freeze", extra)
     more = FROSTFIRE_BASE_10 + FROSTFIRE_PER_10 * many
     share = min(1.0, max(freeze_rate, 0.0) * max(ignite_seconds, 0.0))
     mods = [raw_mod("AilmentMagnitude", "MORE", 100.0 / (1.0 + more_05 / 100.0) - 100.0, skill=skill,
