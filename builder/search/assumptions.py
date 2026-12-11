@@ -9622,6 +9622,9 @@ class Assumptions:
         if any(recovery_mod.PER_RUNE_LINE.search(t.strip()) for t in texts):  # (MECHC40, R31-14: a row only)
             swap_row = recovery_mod.swap_runes_row(texts, build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([swap_row] if swap_row else [])
+        if rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts):  # (RECHECK3E: a named GAP)
+            storm_row = models.storm_caster_gap_row(build.call("equipped").get("slots") or {})
+            hand_notes = hand_notes + ([storm_row] if storm_row else [])
         if any(flasks_mod.NO_LIFE_USES.match(t.strip()) for t in texts):  # (MECHC42: Last Stand, MECH89's never-on)
             stand_mods, stand_rows = flasks_mod.no_life_uses_model(build, texts)
             hand_mods, hand_notes = hand_mods + stand_mods, hand_notes + stand_rows

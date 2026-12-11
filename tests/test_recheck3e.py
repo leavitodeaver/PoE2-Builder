@@ -32,3 +32,18 @@ def test_totem_free_placer_finds_the_placer_in_the_group(monkeypatch):
     assert models.totem_free_placer([models.Skill("Fireball", group=5)], models.Skill("Fireball", group=5)) is None
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.totem_free_placer(skills, main) is None
+
+
+# --- the manager 14:06 ruling 2: Storm Caster (Byrnabas, 1.0) a named UNDERCOUNT, not a silent 0 -------------------------
+BYRNABAS_RAW = ("Rarity: UNIQUE\nByrnabas\nWide Belt\nImplicits: 1\nHas 2 Charm Slots\n+(30-40)% to Lightning Resistance\n"
+                "Cannot be Shocked\n")
+
+
+def test_byrnabas_storm_caster_is_a_named_gap_under_1_0(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    row = models.storm_caster_gap_row({"Belt": BYRNABAS_RAW, "Ring 1": "Rarity: RARE\nGale Loop\nRuby Ring\n"})
+    assert row is not None and "UNDERCOUNT" in row["value"] and row["confidence"] == "LOW"
+    assert models.storm_caster_gap_row({"Ring 1": "Rarity: RARE\nGale Loop\nRuby Ring\nCannot be Shocked\n"}) is None
+    assert models.BYRNABAS_GATE.match("Cannot be Shocked") and models.BYRNABAS_GATE.match("+1 to Limit of Storm Skills")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.storm_caster_gap_row({"Belt": BYRNABAS_RAW}) is None  # (0.5's Byrnabas grants no skill)

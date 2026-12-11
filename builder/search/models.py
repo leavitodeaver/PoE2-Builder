@@ -21800,6 +21800,36 @@ def totem_free_placer(skills: list, main) -> str | None:
     return next((s.name for s in group if s.name in TOTEM_PLACE_COST_1_0 and TOTEM_PLACE_COST_1_0[s.name][0] == 0), None)
 
 
+# (RECHECK3E; the manager 14:06 ruling 2: a named UNDERCOUNT, the model AFTER_LAUNCH) Byrnabas in 1.0 grants the Storm
+# Caster skill (1.0.0 line 230; poe2db: gem level 5): a Lightning or Cold tornado (the 1.0 PoB overlay's
+# ByrnabasTornadoCold/LightningPlayer, Data/Skills/other.lua: a Spell, 6 s, a hit every 0.2 s; ByrnabasCold/
+# LightningPlayer: one every 6 s, Cooldown Recovery applies). Nothing prices it: no Mods row carries the grant (RECHECK3D:
+# the 1.0 Mods' Byrnabas rows are the two resistance variations; UNVERIFIED where the grant lives) and the bridge has no
+# path for an item-granted spell's hits. So a build wearing it under 1.0 gets this row, not a silent 0 (CLAUDE.md rule 5).
+# The gate lines are ones every Byrnabas text carries (the tool's 1.0 copy, the 1.0 overlay's and PoB 0.5's): a cheap
+# check before reading the equipped items' names.
+BYRNABAS = "Byrnabas"
+BYRNABAS_GATE = re.compile(r"^(?:Cannot be (?:Shocked|Chilled)|\+\d+ to Limit of Storm Skills)$", re.I)
+
+
+def storm_caster_gap_row(slots: dict) -> dict | None:
+    """(RECHECK3E) the labelled GAP row for Byrnabas's Storm Caster under 1.0 (the note above), or None (0.5, or no
+    Byrnabas in `slots`: bridge.equipped's raw texts, its name a line of its own; weapon-swap slots count too, a belt
+    has none)."""
+    worn = any(isinstance(raw, str) and BYRNABAS in [line.strip() for line in raw.splitlines()[:3]]
+               for raw in (slots or {}).values())
+    if not rules10.on() or not worn:
+        return None
+    return {"label": "Storm Caster (Byrnabas, 1.0): not counted*", "value": "0 (a GAP: an UNDERCOUNT)",
+            "confidence": "LOW",
+            "basis": ("1.0.0 line 230: Byrnabas grants the Storm Caster skill (gem level 5, poe2db), a Lightning or Cold "
+                      "tornado set off every 6 s (the 1.0 PoB overlay's ByrnabasCold/LightningPlayer) that hits every "
+                      "0.2 s for 6 s. Its damage isn't counted yet: no item line grants it in the data we read and the "
+                      "tool has no path for an item-granted spell's hits. Small at gem level 5; modelled after launch "
+                      "(AFTER_LAUNCH.txt)"),
+            "play": ""}
+
+
 def totem_place_rate(stats: dict) -> tuple[float, str]:
     """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
     cost read (no placement cap then). PoB charges every totem's cost at its TotemPlacementSpeed (CalcOffence 6202-6204:
