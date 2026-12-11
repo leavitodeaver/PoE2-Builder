@@ -21,8 +21,8 @@ Modelled (from the build's own sources, no flat rates):
   one use a Keeper revival; none without the Keeper.
 GAPS (rows, 0, said): the explosions' minion / spell damage modifiers (base damage only: an UNDERCOUNT), the Keeper of
 the Flame's and the Demon Magus' own DPS (a second build of socketed skills), Flame Training, Dreamer's Wrath (MISSING on
-poe2db: Herald of Chayula's explosions need a Killing Blow, so 0 on a boss without it), Dominate (minions from slain adds
-for 15 s at 50% of monster damage, the curse's own effect unlisted).
+poe2db: Herald of Chayula's explosions need a Killing Blow, so 0 on a boss without it), Dominate's minions (from slain adds
+for 15 s at 50% of monster damage). Dominate's Curse on the boss: modelled (RECHECK5B, DOMINATE_CHAOS' note).
 """
 
 from __future__ import annotations
@@ -228,6 +228,54 @@ def pressed_buttons(build: Any) -> list[str]:
         return list(getattr(build, "new_nodes_buttons", None) or [])
 
 
+# Dominate's Curse on the boss (RECHECK5B, the manager's START HERE item 3; RECHECK5's finding 4; was "never the boss").
+# 1.0 files 27312575 (GrantedEffectStatSetsPerLevel, DominatePlayer): skill_curses_cannot_apply_to_targets_above_level 20
+# at gem level 1 ... 74 at 15, 78 at 17, 0 from 18; base_skill_buff_chaos_damage_resistance_%_to_apply -47 / -48 / -49 at
+# 18 / 19 / 20; base_skill_effect_duration 9 s; curse_delay_duration_ms 1500; cast 0.7 s. 0 = NO cap: the same per-level
+# table as the six curse gems, read so by MECH100 (models.CURSE_LEVEL_STAT; poe2db's Despair table, 0 at 18-20); the
+# stat's wording ("[Curse] does not apply to enemies above level {0}", skill_stat_descriptions.csd 66149) has no 0 case,
+# and a 0 stat is not shown (UNVERIFIED in game: a labelled assumption, CLAUDE.md rule 5). The gem level the node grants:
+# PoB's rule for tree-granted skills (CalcSetup getGrantedSkillLevel: the highest level whose requirement the character
+# meets; PBEXPORT2's 1.0 data Skills/other.lua DominatePlayer: 78 / 84 / 90 for 18 / 19 / 20), the game's own rule
+# UNVERIFIED (the PassiveSkills row holds no level). Under 18 the cap (78 at 17) is below the boss (82): 0. Played: cast
+# at the boss as each Curse ends (a cycle of 9 s + the 1.5 s delay: up 9 / 10.5, the lower reading; recast before it ends
+# if a refresh keeps it: a row), each cast 0.7 s of the player's time; a Unique boss takes 50% less Curse effect (PoB's
+# boss presets, MonsterUnique13; 1.0 UNVERIFIED). Pressed only when the main hit's Chaos share gains more than the casts
+# cost (Chaos damage over time not read for that choice: an UNDERCOUNT). Curse effect modifiers: not read (an UNDERCOUNT).
+DOMINATE_CHAOS = {18: 47.0, 19: 48.0, 20: 49.0}
+DOMINATE_REACH = 18  # (the lowest gem level whose cap is 0; 17's 78 is under the boss's 82)
+DOMINATE_DURATION, DOMINATE_DELAY, DOMINATE_CAST = 9.0, 1.5, 0.7
+UNIQUE_CURSE_LESS = 0.5
+
+
+def dominate_level(character: int) -> int:
+    """The gem level the node grants Dominate at, 18+ only (0 below: the curse is capped under the boss's level).
+    (AUDIT80 A80-19: granted_level.granted_skill_level, the one rule every granted skill reads; an unread character
+    level reads 20 there.)"""
+    from builder.search.granted_level import granted_skill_level
+
+    level = granted_skill_level(character)
+    return level if level >= DOMINATE_REACH else 0
+
+
+def dominate_curse(character: int, chaos_share: float, resist: float) -> tuple[float, float, float, str]:
+    """(Chaos Resistance taken off the boss on average, its share of the player's time, the gain on the main hit, how)."""
+    level = dominate_level(character)
+    if level <= 0:
+        return 0.0, 0.0, 0.0, (f"at character level {character} the node grants Dominate under gem level 18, whose curse "
+                               f"can't apply above level 78 (the boss is 82): 0")
+    up = DOMINATE_DURATION / (DOMINATE_DURATION + DOMINATE_DELAY)
+    off = DOMINATE_CHAOS[level] * UNIQUE_CURSE_LESS * up
+    cost = DOMINATE_CAST / (DOMINATE_DURATION + DOMINATE_DELAY)
+    gain = max(chaos_share, 0.0) * off / max(100.0 - resist, 1.0)
+    how = (f"gem level {level} (character level {character}; PoB's granted-skill rule): no level cap (0 from 18, as the "
+           f"curse gems: UNVERIFIED in game), -{DOMINATE_CHAOS[level]:g}% Chaos Resistance x 50% on a Unique x {up:.0%} up "
+           f"(9 s, 1.5 s delay, recast as it ends) = -{off:.1f}; {chaos_share:.0%} of the main hit is Chaos: "
+           f"{gain:+.1%} against {DOMINATE_CAST:g} s of casting every {DOMINATE_DURATION + DOMINATE_DELAY:g} s "
+           f"(-{cost:.1%})")
+    return off, cost, gain, how
+
+
 def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's 1.0 nodes on Infernalist / Acolyte of Chayula / Blood Mage."""
     from builder.search import models
@@ -377,12 +425,46 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                              "cast speed / 100 Spirit not on the card): its spells are a second build"),
         "Herald of the Dreamer": ("Herald of Chayula's Killing-Blow explosion (adds only: the boss dies once); its Decay "
                                   "is a source and Dreamer's Wrath's explosions are counted (the rows above)"),
-        # (R10 NEWD4: the Dominate card in GGG's tree export 73854d1, node 65518: "Curse does not apply to enemies above
-        # level 20", limit 12 Dominated Minions: never the boss (an endgame boss is far above level 20), and only the
-        # boss's low-level adds; the level-20 limit may grow with the skill's level: RE-CHECK at 1.0)
-        "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s (limit 12); its Curse 'does not apply to "
-                              "enemies above level 20' (GGG's tree 73854d1, level 1): never the boss or an endgame add"),
+        # (R10 NEWD4's "never the boss" came from the card's level-1 cap of 20; RECHECK5B: from gem level 18 the cap is 0,
+        # DOMINATE_CHAOS' note: its Curse on the boss is modelled below; the Dominated minions stay a GAP)
+        "Dominion of Blood": ("Dominate's Dominated minions: slain monsters fight for you 15 s (limit 12), from the "
+                              "boss's adds only; a lone boss leaves none (its Curse on the boss: the row above)"),
     }
+    if "Dominion of Blood" in have:
+        typed = models.typed_averages(build.call("stats", fields=models.TYPED_FIELDS))
+        total = sum(hit for hit, _ in typed.values())
+        chaos = (typed.get("Chaos") or (0.0, 0.0))[0] / total if total > 0 else 0.0
+        resist = _config(build, "enemyChaosResist")
+        character = int(getattr(getattr(build, "ctx", None), "level", 0) or 0)
+        off, cost, gain, how = dominate_curse(character, chaos, resist)
+        # (AUDIT80 A80-18, an OVERCOUNT) Dominate is a Curse: it needs a free curse slot on the boss (PoB's limit, 1 by
+        # default: CalcSetup EnemyCurseLimit; CalcPerform's slot rule), read from bridge.cursesInflicted. A build whose
+        # curses already fill the slots gets no Dominate (0, with a row: "instead of" isn't compared here). And once
+        # PoB's 1.0 overlay grants Dominate itself, PoB applies its curse: then PoB's own counts and the raw mod is
+        # skipped (no double count).
+        slots = build.call("cursesInflicted") or {}
+        held = [str(n) for n in slots.get("slotNames") or []] or [str(c.get("name")) for c in slots.get("curses") or []]
+        limit, used = slots.get("curseLimit"), slots.get("slotsUsed")
+        if off > 0 and "Dominate" in held:
+            how += "; PoB already applies Dominate's Curse (its 1.0 data): counted there, not again here"
+            off = 0.0
+        elif off > 0 and limit is not None and used is not None and models.number(used) >= models.number(limit):
+            how += (f"; your curses ({', '.join(held) or 'unnamed'}) fill all {models.number(limit):g} curse slot(s) on "
+                    f"the boss, so Dominate's would replace one (not compared here: 0, an UNDERCOUNT if it beats it)")
+            off = 0.0
+        pressed = off > 0 and (1 + gain) * (1 - cost) > 1
+        if pressed:
+            buttons.append("Dominate")
+            mods.append(models.raw_mod("ChaosResist", "BASE", -off, enemy=True))
+            mods.append({**models.raw_mod("DPS", "MORE", -100 * cost, main.name),
+                         models.PLAYER_TIME_KEY: "Dominate casts"})
+        notes.append({"label": f"Dominate: its Curse on the boss (1.0){ASTERISK}",
+                      "value": f"-{off:.1f}% Chaos Resistance" if pressed else 0,
+                      "confidence": "LOW (labelled assumption: a level cap of 0 = none, UNVERIFIED in game)",
+                      "basis": how + ("" if pressed or off <= 0 else ": not cast (the casts cost more)") + ASTERISK,
+                      "play": (f"Curse the boss with Dominate each time the Curse ends (without it: +0%; with it: "
+                               f"{(1 + gain) * (1 - cost) - 1:+.1%} on {main.name}'s hits, more on its Chaos damage over "
+                               f"time){ASTERISK}" if pressed else "")})
     for name, what in gaps.items():
         if name in have:
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW",

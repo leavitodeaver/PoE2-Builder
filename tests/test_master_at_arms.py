@@ -12,6 +12,14 @@ import pytest
 
 from builder.data import GameData
 from builder.preview import master_at_arms as maa
+
+
+@pytest.fixture(autouse=True)
+def _card_level(request, monkeypatch):
+    """(RECHECK5B, A80-19) the model tests below pin the level-15 numbers (13 was the Blackguard's screenshot level: its
+    expectations read granted_pct at 15 now); the granted level itself: test_..._read_the_granted_level."""
+    if "read_the_granted_level" not in request.node.name:
+        monkeypatch.setattr(maa, "granted_level_of", lambda build: 15)
 from builder.request.schema import BuildRequest
 
 
@@ -87,7 +95,8 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats) == ([], [], 0.0)  # (not a Master at Arms)
     maa.before_call(build, "setClass", {"className": "Duelist"})
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
-    assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4)[0])
+    assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4,
+                                                     maa.granted_pct("Blades of the Blackguard", 15))[0])
     assert any(m.get("line") == "+200 to maximum Life" for m in mods)  # (Karui, PoB parses it)
     # (R10 NEWD5) Karui's 15% of the Life Cost: added by the shared Life Cost reader from sourceLines, not here too
     assert not any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" for m in mods)
@@ -385,3 +394,17 @@ def test_thrown_objects_last_their_own_duration_and_are_rethrown_on_the_cooldown
     assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 3.0) == pytest.approx(1 / 6)
     assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 0.1) == pytest.approx(1 / 30)
     assert maa.lesson_throws("Forge of the Molten One", [], {"slam"}, 0.3) == pytest.approx(1 / 10)  # (6 / 0.3 = 20 s > its 10 s: one a duration)
+
+
+def test_the_master_at_arms_skills_read_the_granted_level():
+    """AUDIT80 A80-19 (an UNDERCOUNT x1.21-1.37 at level 20): every granted skill's Attack Damage at granted_level's
+    level (PoB's rule from the character level, UNVERIFIED for 1.0); the 1.0 files' rows at every level."""
+    from types import SimpleNamespace
+
+    lvl = lambda c: maa.granted_level_of(SimpleNamespace(ctx=SimpleNamespace(level=c)))
+    assert [lvl(c) for c in (52, 64, 78, 90, 95)] == [13, 15, 18, 20, 20]
+    assert maa.granted_pct("Sand of the Dunes", 15) == 47.0 and maa.granted_pct("Sand of the Dunes", 1) == 20.0
+    assert maa.granted_pct("Blades of the Blackguard", 13) == 66.0 and maa.granted_pct("Blades of the Blackguard", 20) == 94.0
+    assert maa.thrown_pct("Flare", 20) == 163.0 and maa.thrown_pct("Living Bolt", 18) == 37.0
+    assert maa.thrown_pct("Molten Eruption", 15) == 238.0 and sorted(maa.THROWN_BY_LEVEL) == list(range(1, 21))
+    assert maa.dunes_dps(0.2, 1000.0, 100.0, maa.granted_pct("Sand of the Dunes", 20)) == pytest.approx(0.2 * 9 * 580)

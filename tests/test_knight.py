@@ -18,6 +18,14 @@ from builder.preview import master_at_arms as maa
 from builder.request.schema import BuildRequest
 
 
+@pytest.fixture(autouse=True)
+def _card_level(request, monkeypatch):
+    """(RECHECK5B, A80-19) the model tests below pin the level-15 numbers; the granted level itself is pinned by
+    test_the_knights_skills_read_the_granted_level."""
+    if "read_the_granted_level" not in request.node.name:
+        monkeypatch.setattr(knight, "knight_level", lambda build: 15)
+
+
 def test_honourbound_gives_4_valour_not_5_and_oathsworn_is_an_event():
     """R103-3 (1) / (2): GGG's card says 4 (poe2db's 5 was an OVERCOUNT); Oathsworn fires on becoming Honourbound."""
     lines = [t for t, _ in knight.NODES["Honourbound"][1]]
@@ -392,3 +400,17 @@ def test_the_standards_read_the_builds_banners_on_real_pob(engine, monkeypatch):
                                       {"Lightning": [1.0, 8.0]}, ["Area", "Lightning"])
     print("PROBE runemark", hit, how)
     assert hit > 0, how
+
+
+def test_the_knights_skills_read_the_granted_level():
+    """AUDIT80 A80-19 (an UNDERCOUNT x1.28-1.57 at level 20): the Knight's granted skills at granted_level's level from
+    the character level (PoB's rule, UNVERIFIED for 1.0), the 1.0 files' row at every level (MountedChargePlayer etc.)."""
+    lvl = lambda c: knight.knight_level(SimpleNamespace(ctx=SimpleNamespace(level=c)))
+    assert [lvl(c) for c in (64, 77, 78, 84, 90, 95)] == [15, 17, 18, 19, 20, 20]
+    assert knight.knight_level(SimpleNamespace()) == 20  # (an unread level: the shared rule's 20)
+    assert knight.chariot_pct(15) == 558.0 and knight.chariot_pct(20) == 876.0 and knight.chariot_pct(1) == 180.0
+    assert knight.knight_pct("Explosion", 20) == 1168.0 and knight.knight_pct("Wave of Justice", 20) == 250.0
+    assert knight.knight_pct("Kalguuran Standard", 18) == 161.0 and knight.knight_pct("Karui Standard", 19) == 475.0
+    assert sorted(knight.KNIGHT_PCT) == list(range(1, 21))
+    assert "level 15 " in knight.growth_rows(100.0, "Explosion", 20) and "level 20" not in knight.growth_rows(
+        100.0, "Explosion", 20)
