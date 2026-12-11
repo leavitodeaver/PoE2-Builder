@@ -6891,7 +6891,7 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
 
 
 def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], mana_uses=None,
-                    flask_rates=None) -> dict | None:
+                    flask_rates=None, banner_rates=None) -> dict | None:
     """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
     Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
     (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses), each Mana Flask use with Blackfire Brew / Tempered Chalice
@@ -6917,8 +6917,22 @@ def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], m
                      + ")")
     out = {"Ignite": (rate, " or ".join(parts))} if parts else {}
     out = r10_models10.flask_removals(out, texts, flask_rates)  # (R10 MODEL10: 1.0's Mana Flask removals)
+    out = r10_models10.banner_removals(out, texts, banner_rates)  # (GAP4: 1.0 Reinforced Rallying)
     return out or None
 
+
+
+def banner_place_rate(build, main_name: str | None) -> tuple[float, str]:
+    """(GAP4) (the build's Banner placements a second, how): every enabled Banner skill's placements as
+    conditions.Conditions.banner_placements reads them (models.glory_uses); no Banner skill: (0, said)."""
+    groups = build.call("groups")["groups"]
+    banners = sorted({n["name"] for g in groups if g.get("enabled") is not False for n in g.get("gems") or []
+                      if n.get("enabled", True) and n["name"] in conditions_mod.BANNERS})
+    if not banners:
+        return 0.0, "no Banner skill in the build: 0"
+    placed, _ = conditions_mod.Conditions(build, main_name).banner_placements(banners)
+    total = sum(max(0.0, number(p["uses"])) for p in placed)
+    return total, "; ".join(f"{p['name']} {number(p['uses']):.3f}/s ({p['how']})" for p in placed)
 
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Hunt's explosions as the main skill (MECH75; models.blood_hunt_model's note): its
@@ -9256,6 +9270,15 @@ class Assumptions:
             build.self_poison *= poison_cut
             hand_notes = hand_notes + [{"label": "Poison on you removed by Life Flasks*", "value": f"x{poison_cut:.2f}",
                                         "confidence": "MEDIUM", "basis": poison_cut_how + "*"}]
+        if getattr(build, "self_poison", 0.0) and any(r10_models10.BANNER_AILMENTS.match(t.strip()) for t in texts):
+            # (GAP4: 1.0 Reinforced Rallying, r10_models10.BANNER_AILMENTS: the build's Banner placements end it too)
+            length = boss_hits.POISON_SECONDS * (number(seen.get("SelfPoisonDuration")) / 100
+                                                 if "SelfPoisonDuration" in seen else 1.0)
+            banner_cut, banner_cut_how = r10_models10.banner_poison_scale(
+                texts, lambda: banner_place_rate(build, name), length)
+            build.self_poison *= banner_cut
+            hand_notes = hand_notes + [{"label": "Poison on you removed by placing Banners*", "value": f"x{banner_cut:.2f}",
+                                        "confidence": "MEDIUM", "basis": banner_cut_how + "*"}]
         if any(p.match(t.strip()) for t in texts for p in (recovery_mod.PER_POISON_DAMAGE, recovery_mod.PER_POISON_SPEED,
                                                              recovery_mod.PER_POISON_CHAOS)):
             # (MECHC43, R33-19: the Fists of Stone "per Poison on you" lines, from your own reflected Poisons)
@@ -9265,7 +9288,8 @@ class Assumptions:
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
         removals = ignite_removals(self.warcry_uses, found, texts,  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
                                    lambda: mana_flask_uses(build),  # (MECHD34: the Mana Flask's Ignite removal)
-                                   flask_rates=lambda: passive_models.flask_uses(build))  # (R10 MODEL10: 1.0's Shock removal)
+                                   flask_rates=lambda: passive_models.flask_uses(build),  # (R10 MODEL10: 1.0's Shock removal)
+                                   banner_rates=lambda: banner_place_rate(build, name))  # (GAP4: Reinforced Rallying)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
@@ -16463,7 +16487,7 @@ class Assumptions:
         lowered = [t.lower() for t in texts]
         has = lambda pattern: any(pattern.search(t) for t in lowered)  # noqa: E731
         recovery.on_kill(income, stats, texts, enemies)
-        pickup = has(recovery.REMNANT_PICKUP)
+        pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []
             infos = {}

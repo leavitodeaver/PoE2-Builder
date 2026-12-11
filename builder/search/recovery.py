@@ -117,6 +117,17 @@ REMNANT_DEFAULTS = {LIFE_EVERY: 3000.0, LIFE_ON_KILL: 25.0, MANA_EVERY: 2000.0, 
 NUM = r"(\d+(?:\.\d+)?)"
 PRESENCE_DEATH = re.compile(rf"recover {NUM}% of your maximum (life|mana) when (?:an enemy|a target) dies in your presence", re.I)
 REMNANT_PICKUP = re.compile(rf"recover {NUM}% of maximum (life|mana) when you collect a remnant", re.I)
+# (GAP4, 1.0 Arcane Remnants / Vigorous Remnants, an UNDERCOUNT before: no entry read the reworked nodes' 1.0 line, and
+# PoB's 1.0 tree leaves it unmatched: statmap_tree10_special node:remnant9 / remnant10) "Regenerate 2% of maximum Mana /
+# Life per second if you have collected a Remnant Recently": N% of the pool a second for the share of the fight a Remnant
+# was collected in the past 4 s ("Recently", KeywordPopups), at the build's own collected Remnants a second (the same
+# supply as REMNANT_PICKUP: its Life / Mana Remnants and its other Remnant sources, remnant_income). The share as
+# 1 - exp(-4 x rate) (Remnants at random times; evenly spaced ones give min(1, 4 x rate), shown as a row: MEDIUM).
+# Into the pool's RemnantRecovery field, so PoB's Life / Mana Regeneration rate modifiers are not applied (an
+# undercount where the build has them, said). No Remnant source: 0, with the note.
+REMNANT_RECENT_REGEN = re.compile(
+    rf"regenerate {NUM}% of maximum (life|mana) per second if you have collected a remnant recently", re.I)
+RECENTLY_S = 4.0
 CHARM_OWN = re.compile(rf"^recover {NUM} (life|mana) when used$", re.I)
 CHARM_ANY = re.compile(rf"recover {NUM}% of maximum mana when a charm is used", re.I)
 WARCRY_BOTH = re.compile(rf"recover {NUM}% of maximum life and mana when you use a warcry", re.I)
@@ -688,6 +699,20 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
                        + ("; " if count and other else "")
                        + (f"other Remnants {other:.3f}/s{times}: {others[1]}" if other else "")
                        + "; each taken as collected)", made / (count + other))
+        regen = _sum(REMNANT_RECENT_REGEN, texts, pool)
+        if regen > 0:
+            got = count + other
+            share = 1.0 - math.exp(-RECENTLY_S * got) if got > 0 else 0.0
+            even = min(1.0, RECENTLY_S * got)
+            if share > 0:
+                income.add(f"{pool}RemnantRecovery", regen / 100 * _num(stats.get(pool)) * share,
+                           f"Regenerate {regen:g}% of maximum {pool} a second while a Remnant was collected in the past "
+                           f"{RECENTLY_S:g} s: {share:.0%} of the fight at {got:.3f} Remnants collected/s (at random "
+                           f"times; evenly spaced: {even:.0%}; PoB's {pool} Regeneration rate modifiers not applied, "
+                           "an undercount where the build has them; MEDIUM)", made / got)
+            else:
+                income.parts.append(f"Regenerate {regen:g}% of maximum {pool} a second if a Remnant was collected "
+                                    "Recently: 0, the build makes no Remnant")
 
 
 def charm_income(income: Income, charms: list[tuple[str, str, float, str]], stats: dict, texts: list[str]) -> None:

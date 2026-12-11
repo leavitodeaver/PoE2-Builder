@@ -170,3 +170,49 @@ def test_supports_read_their_1_0_stat_ids(monkeypatch):
                    support_stats={"support_max_attack_damage_+%_final_if_current_poise_is_nonzero": 35})
     mods, notes = models.gem_stat_model([strike], main=strike, stats={})
     assert mods == [] and "no buildup source" in notes[0]["basis"]  # (read, and 0 without a buildup source)
+
+
+def test_remnant_recently_regen_reads_the_builds_remnants():
+    """(GAP4, 1.0 Arcane / Vigorous Remnants) N% of the pool a second for the share of the fight a Remnant was collected in
+    the past 4 s, at the build's own collected Remnants; no Remnant: 0, said."""
+    import math
+
+    from builder.search import recovery
+
+    line = "Regenerate 2% of maximum Life per second if you have collected a Remnant Recently"
+    income = recovery.Income()
+    recovery.remnant_income(income, {}, {"Life": 1000, "Mana": 500}, [line], hits=0, crits=0, ailment_share=0,
+                            ailment_how="", enemies=0, others=(0.25, "Into the Breach"))
+    share = 1 - math.exp(-4 * 0.25)
+    assert income.rates["LifeRemnantRecovery"] == pytest.approx(0.02 * 1000 * share)
+    assert income.rates["ManaRemnantRecovery"] == 0
+    none = recovery.Income()
+    recovery.remnant_income(none, {}, {"Life": 1000}, [line], hits=0, crits=0, ailment_share=0, ailment_how="",
+                            enemies=0)
+    assert none.rates["LifeRemnantRecovery"] == 0 and any("makes no Remnant" in p for p in none.parts)
+
+
+def test_banner_removes_ailments_at_its_placements():
+    """(GAP4, 1.0 Reinforced Rallying) each Banner placement is an Ignite removal and cuts the build's own Poison."""
+    import math
+
+    from builder.search import r10_models10
+
+    line = ["Remove all Damaging Ailments on you when you place a Banner"]
+    out = r10_models10.banner_removals({}, line, lambda: (0.1, "War Banner"))
+    assert out["Ignite"][0] == pytest.approx(0.1) and out["Ignite"][1].startswith("your next Banner")
+    both = r10_models10.banner_removals({"Ignite": (0.2, "your next Warcry")}, line, lambda: (0.1, "x"))
+    assert both["Ignite"][0] == pytest.approx(0.3)
+    assert r10_models10.banner_removals({}, ["other"], lambda: (0.1, "x")) == {}
+    scale, _ = r10_models10.banner_poison_scale(line, lambda: (0.5, "x"), 2.0)
+    assert scale == pytest.approx((1 - math.exp(-1.0)) / 1.0)
+    assert r10_models10.banner_poison_scale(line, lambda: (0.0, "none"), 2.0)[0] == 1.0
+
+
+def test_banner_place_rate_without_a_banner():
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    build = SimpleNamespace(call=lambda what, **_: {"groups": [{"enabled": True, "gems": [{"name": "Fireball"}]}]})
+    assert assumptions.banner_place_rate(build, "Fireball")[0] == 0.0
