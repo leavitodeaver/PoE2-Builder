@@ -425,8 +425,9 @@ function drawSkillCards() {
   const holder = document.getElementById("chips-require-skills");
   if (!holder) return;
   const skills = pinnedSkills();
-  for (const name of Object.keys(skillPins)) if (!skills.includes(name)) delete skillPins[name];
-  for (const name of Object.keys(skillBans)) if (!skills.includes(name)) delete skillBans[name];
+  // (UI8; UIBREAK1 F18) a skill that leaves the list only because the main skill changed keeps its pins, per-skill
+  // bans and their owned ticks while the form is open, so switching back restores them; the request sends pins only
+  // for the skills listed (readPins, ownedLists). Removing a skill (its x) or banning it still clears them.
   holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
 }
 

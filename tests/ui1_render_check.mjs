@@ -475,6 +475,26 @@ const badNumber = await (async () => {
   label.remove(); resist.remove();
   return { issues: issues.map((i) => i.message), posted, shown, after };
 })();
+// (UI8; UIBREAK1 F18) the main skill changes and back: its pins, per-skill bans and owned ticks come back; while it is
+// away they aren't sent; removing a skill by its x still clears them
+const mainSwitch = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: { Witch: ["Infernalist"] }, lists: { skills: ["Arc", "Fireball", "Spark"], supports: [] },
+    unobtainable: {}, preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set();
+  document.getElementById("main_skill").value = "Arc";
+  skillPins = { Arc: ["Arcane Surge"] }; skillBans = { Arc: ["Ambush"] };
+  owned.add(ownKey("pin", "Arc|Arcane Surge"));
+  drawSkillCards();
+  const sent = () => { const r = readForm(); return { pins: JSON.stringify(r.skill_supports), bans: JSON.stringify(r.skill_banned_supports), gems: r.owned_gems }; };
+  const before = sent();
+  document.getElementById("main_skill").value = "Fireball"; drawSkillCards();
+  const away = sent();
+  document.getElementById("main_skill").value = "Arc"; drawSkillCards();
+  const back = sent();
+  choices.require.skills = ["Spark"]; skillPins.Spark = ["Chain I"]; drawSkillCards();
+  document.getElementById("chips-require-skills").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove Spark").fire("click");
+  return { before, away, back, sparkCleared: !("Spark" in skillPins) };
+})()`, context);
 // (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
 const ownedChange = vm.runInContext(`(() => {
   let changes = 0;
@@ -505,6 +525,7 @@ const unsaved = vm.runInContext(`(() => {
 })()`, context);
 console.log(JSON.stringify({
   unsaved,
+  mainSwitch,
   ownedChange,
   badNumber,
   treeSync,

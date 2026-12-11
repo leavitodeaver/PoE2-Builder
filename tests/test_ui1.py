@@ -186,6 +186,12 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F18) the main skill switched away and back: its pins, bans and owned ticks come back, and aren't
+    # sent while it is away; a skill's x still clears its pins
+    ms = page["mainSwitch"]
+    assert ms["before"] == ms["back"] and json.loads(ms["back"]["pins"]) == [{"skill": "Arc", "supports": ["Arcane Surge"]}], ms
+    assert json.loads(ms["back"]["bans"]) == [{"skill": "Arc", "supports": ["Ambush"]}] and ms["back"]["gems"] == ["Arcane Surge"]
+    assert ms["away"] == {"pins": "[]", "bans": "[]", "gems": []} and ms["sparkCleared"], ms
     # (UI8; UIBREAK1 F12) unsaved edits: none after a load or a save, nor for a change the page made by itself; yes
     # after a typed edit or a chip change (the page's beforeunload asks then)
     assert page["unsaved"] == {"loaded": False, "quiet": False, "edited": True, "saved": False, "chip": True}
