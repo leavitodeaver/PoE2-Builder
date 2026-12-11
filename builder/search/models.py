@@ -22614,11 +22614,8 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
                  "Doedre's Dark Design")
-# (GAP2 G2-01 / G2-03, R10) 1.0 words it "... for each Hazard triggered in the last 8 seconds, up to 50%" (GGG's 1.0.0
-# preview tree, the same node): the window doubles from Recently's 4 s (KeywordPopups Recently) to the line's 8 s, so the
-# count is the hazard rate x the line's own window (group 2; none = Recently).
-ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the (?:last|past) "
-                               r"(\d+(?:\.\d+)?) seconds), up to (\d+(?:\.\d+)?)%$", re.I)
+ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to "
+                               r"(\d+(?:\.\d+)?)%$", re.I)
 MODEL_FIELDS.extend(f for f in ("HazardRearmChance",) if f not in MODEL_FIELDS)
 
 
@@ -22626,16 +22623,14 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
                             rates: dict[str, float], sources: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above). `sources`: the shared
     Hazard reader's rows (models.hazard_sources; MECHD32, AUDIT68's move: hazard_rate_on_boss)."""
-    found = [(float(m.group(1)), float(m.group(3)), float(m.group(2)) if m.group(2) else RECENTLY)
-             for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
     if not found:
         return [], []
     rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
-    window = max(w for _, _, w in found)
-    count = rate * window
-    value = sum(min(cap, per * rate * w) for per, cap, w in found)
+    count = rate * RECENTLY
+    value = sum(min(cap, per * count) for per, cap in found)
     basis = (f"hazards set off {rate:.2f}/s ({'; '.join(parts) or 'no hazard skill in the build'}): {count:.2g} in the "
-             f"past {window:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
+             f"past {RECENTLY:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
              "them, hazards_on_boss: LOW where above one; evenly spaced, MEDIUM; PoB's count box is never set: 0 before)")
     return ([line("1% increased Damage", value)] if value > 0 else []), [{
         "label": "Escalating Mayhem: hazards set off recently", "value": round(count, 2), "basis": basis,

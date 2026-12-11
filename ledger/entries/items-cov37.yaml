@@ -75,7 +75,7 @@
   title: '"N% increased Damage for each Hazard triggered Recently, up to N%" (models.escalating_mayhem_model)'
   kind: pob_gap
   model: escalating_mayhem
-  match: '^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the (?:last|past) \d+(?:\.\d+)? seconds), up to (\d+(?:\.\d+)?)%$'  # (GAP2) 1.0: 8 s
+  match: '^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to (\d+(?:\.\d+)?)%$'
   replace: []
   confidence: theory
   notes: >-

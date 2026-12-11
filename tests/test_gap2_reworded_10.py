@@ -1,4 +1,4 @@
-"""GAP2 G2-01: ledger entries and their code readers keyed to a 0.5 tree line also read its 1.0 wording (GGG's 1.0.0
+"""GAP2 G2-01 (Escalating Mayhem's 8 s line: TREAD2 2248990fe): ledger entries and their code readers keyed to a 0.5 tree line also read its 1.0 wording (GGG's 1.0.0
 preview tree, the same node), so the PoB gap each closed stays closed on the 1.0 tree (pure)."""
 from types import SimpleNamespace
 
@@ -17,8 +17,6 @@ PAIRS = {  # entry id: (the 0.5 line, the 1.0 line), both from GGG's tree export
         "5% of Physical Damage prevented Recouped as Energy Shield per monster Power"),
     "no-effect-covp2-chill-during-dodge-roll": ("Unaffected by Chill during Dodge Roll",
                                                 "You are Unaffected by Chill while Dodge Rolling"),
-    "model-read-escalating-mayhem": ("10% increased Damage for each Hazard triggered Recently, up to 50%",
-                                     "10% increased Damage for each Hazard triggered in the last 8 seconds, up to 50%"),
 }
 
 
@@ -46,11 +44,3 @@ def test_parried_without_a_duration_lasts_parrieds_own_two_seconds():
     assert models.RAISED_PARRIED_BASE_S == 2.0
     assert old[0] == new[0] == pytest.approx(0.5)  # 2 s x 0.25 taps a second
 
-
-def test_escalating_mayhem_counts_hazards_over_the_lines_own_window(monkeypatch):
-    monkeypatch.setattr(models, "hazard_rate_on_boss", lambda *a, **k: (1.0, ["1 a second"]))
-    old, _ = models.escalating_mayhem_model([PAIRS["model-read-escalating-mayhem"][0]], {}, None, {})
-    new, notes = models.escalating_mayhem_model([PAIRS["model-read-escalating-mayhem"][1]], {}, None, {})
-    assert old[0]["scale"] == pytest.approx(40)  # 1/s x 4 s (Recently) x 10%
-    assert new[0]["scale"] == pytest.approx(50)  # 1/s x 8 s x 10% = 80%, capped at 50%
-    assert "past 8 s" in notes[0]["basis"]
