@@ -25,7 +25,7 @@ def test_worst_case_reads_its_own_hits_red_flash_ignite_and_corrupted_blood(monk
     assert "+8.0% increased" in how and chance == pytest.approx(0.2 * 1.08)
     # Corrupted Blood: the real preset with the largest share (one of the Fell Serpent's 11 damaging skills, 3 s)
     assert boss_hits.corrupted_blood(worst) == pytest.approx((1 / 11, 3.0))
-    # (MECHD34) under 0.5 it holds Energy Shield Recharge off; under 1.0 it deals no damage over time (1.0.0 line 563)
+    # (MECHD34) under 0.5 it holds Energy Shield Recharge off; under 1.0 it deals no damage over time (1.0.0 line 544)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert ("Corrupted Blood" in [w for _, _, w in boss_hits.es_dot({**stats, "IgniteAvoidChance": 100})])
     monkeypatch.setenv("POE2_RULES", "1.0")

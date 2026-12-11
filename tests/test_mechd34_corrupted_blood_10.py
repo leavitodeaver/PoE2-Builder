@@ -1,4 +1,4 @@
-"""(MECHD34) 1.0's Corrupted Blood on you (1.0.0 line 563): a pool that doubles Life lost, not 0.5's damage over time
+"""(MECHD34) 1.0's Corrupted Blood on you (1.0.0 line 544): a pool that doubles Life lost, not 0.5's damage over time
 (boss_hits.corrupted_blood_loss_10, objective.corrupted_blood_taken)."""
 import pytest
 

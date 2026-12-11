@@ -967,7 +967,7 @@ def _rules10() -> bool:
 
 
 # (MECHD34; the manager's 23:43 item (2), TREAD3's CLAIMS rows 308 / 541) Corrupted Blood ON YOU under the 1.0 rules.
-# 1.0.0 line 563 (HIGH, the note's own rules; models.corrupted_blood_extra reads the same line for the boss's side): "a
+# 1.0.0 line 544 (HIGH, the note's own rules; models.corrupted_blood_extra reads the same line for the boss's side): "a
 # debuff that causes additional Life Loss when taking damage. By default, a player or monster can only have Corrupted
 # Blood inflicted on them up to half their maximum Life. Losing Life due to taking damage removes an equal amount of
 # Corrupted Blood to double the amount of Life lost. If the damage causes more Life Loss than the amount of Corrupted Blood
