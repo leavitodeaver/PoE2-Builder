@@ -3915,9 +3915,16 @@ class Gear:
             return (build.score > base[0] + EPSILON and shortfall_of(build) <= base[1] + 1e-9
                     and build.spent() <= max(self.ctx.budget, base[2]) + 1e-9)
 
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        log_start = clock.now() if slot_log else 0.0
         weigh()  # (the starting score read as each slot's cheap after-score is)
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
+        log_weighed = clock.now() if slot_log else 0.0
         slots = self.late_order(self.late_slots(flasks=rescore is not None))
+        if slot_log:  # (SEARCHB28: the late fill's window and what its weigh and its order screen took of it)
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "late_fill": True,
+                                 "given": round(deadline - log_start, 2), "weigh": round(log_weighed - log_start, 2),
+                                 "order": round(clock.now() - log_weighed, 2), "slots": slots})
         for i, slot in enumerate(slots):
             now = clock.now()
             if now >= deadline:

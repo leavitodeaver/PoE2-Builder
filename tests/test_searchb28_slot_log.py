@@ -46,3 +46,18 @@ def test_on_a_cut_round_logs_its_skipped_slots(monkeypatch, tmp_path):
     row = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
     assert row["full"] and row["whole"] and row["given"] == -100.0 and row["phase"] == "gear"
     assert row["slots"] == [["Helmet", "skipped"], ["Gloves", "skipped"]] and row["resume_next"] == "Helmet"
+
+
+def test_late_fill_logs_its_window_and_order(monkeypatch, tmp_path):
+    clean(monkeypatch)
+    log = tmp_path / "slots.jsonl"
+    monkeypatch.setenv(gear.SWITCH_SLOT_LOG, str(log))
+    times = iter([0.0, 1.0, 5.0, 50.0, 50.0, 50.0, 50.0])
+    monkeypatch.setattr(gear.clock, "now", lambda: next(times))
+    monkeypatch.setattr(gear.unfinished, "note", lambda *a, **k: None)
+    g = SimpleNamespace(build=SimpleNamespace(score=1.0, equipped={}, snapshot=lambda: {}),
+                        late_slots=lambda flasks=False: ["Amulet", "Belt"], late_order=lambda slots: list(slots))
+    assert gear.Gear.late_fill(g, 30.0) == []
+    row = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+    assert row["late_fill"] and row["given"] == 30.0 and row["weigh"] == 1.0 and row["order"] == 4.0
+    assert row["slots"] == ["Amulet", "Belt"]
