@@ -176,3 +176,65 @@ def test_the_named_main_warning_goes_in_after_the_no_build_note_so_it_reads_firs
     assert no_build < first  # (inserted at 0 after it: the first note)
     assert "if source_note and not named_short:" in src  # (no second, overlapping WARNING)
     assert run_module.NAMED_MAIN_FIRST
+
+
+# (FINALIZE1) unreserved Spirit: the persistent step in what the point spend leaves of the window, or a named row
+
+def _spirit_search(unreserved, floor=0, gain=True):
+    build = SimpleNamespace(score=1.0, stats={"SpiritUnreserved": unreserved, "Spirit": 200})
+    gems = SimpleNamespace(ctx=SimpleNamespace(request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=floor))),
+                           calls=0)
+
+    def optimize_persistent(deadline):
+        gems.calls += 1
+        if gain:
+            build.stats["SpiritUnreserved"] = 0
+            build.score += 0.3
+        return gain
+
+    gems.optimize_persistent = optimize_persistent
+    s = SimpleNamespace(build=build, gems=gems, weigh_uptimes=lambda: None)
+    s.step = lambda phase, fn, *args: fn(*args)
+    return s
+
+
+def test_unreserved_spirit_gets_the_persistent_step_and_no_row():
+    s, trace = _spirit_search(200), []
+    inner.spend_spirit_round(s, 8.0, trace)
+    assert s.gems.calls == 1 and s.spirit_stop == "no gain"  # (ran to its end)
+    assert trace[0][0] == "unspent spirit (200 -> 0 unreserved)"
+    assert inner.spent_spirit_row(s, "ascendancy") is None
+
+
+def test_spirit_within_the_spare_floor_is_left_alone():
+    s, trace = _spirit_search(60, floor=100), []
+    inner.spend_spirit_round(s, 8.0, trace)
+    assert s.gems.calls == 0 and s.spirit_stop == "spent" and trace == []
+    assert inner.spent_spirit_row(s, "ascendancy") is None
+
+
+def test_spirit_left_with_no_try_is_named_only_when_the_pass_never_reached_persistent():
+    s = _spirit_search(200)
+    inner.spend_spirit_round(s, 0.5, [])  # (no time left in the window: nothing runs)
+    assert s.gems.calls == 0
+    row = inner.spent_spirit_row(s, "ascendancy")
+    assert row["step"] == "spirit" and row["detail"].startswith("200 Spirit unreserved: the search's last pass stopped "
+                                                                "before its persistent-skills step")
+    s2 = _spirit_search(200)
+    assert inner.spent_spirit_row(s2, None) is None  # (the line's pass finished: its persistent step ran)
+    assert inner.spent_spirit_row(s2, "meta gems") is None  # (stopped after it)
+    s2.spirit_stop = "time"
+    assert "time ran out while finalize was trying" in inner.spent_spirit_row(s2, None)["detail"]
+
+
+def test_before_persistent_is_the_pass_order():
+    src = inspect.getsource(inner.Search.blocks)
+    at = [src.index(f'("{phase}", ') for phase in inner.BEFORE_PERSISTENT]
+    assert at == sorted(at) and at[-1] < src.index('("persistent", ')
+
+
+def test_finalize_tries_spirit_after_the_points_in_the_same_window():
+    src = inspect.getsource(inner.finalize_task)
+    assert src.index("spend_points_round(search, spend, trace)") < src.index(
+        "spend_spirit_round(search, window - clock.now(), trace)") < src.index("search.run(deadline")
+    assert "spent_spirit_row(search, line_resume)" in src

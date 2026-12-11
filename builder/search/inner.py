@@ -6340,6 +6340,66 @@ def spent_points_row(search: "Search") -> dict | None:
         f"{left} passive point{'s' if left != 1 else ''} unspent: {why}; allocate them in game, or Continue"))
 
 
+# (FINALIZE1) the same for unreserved Spirit (both bt3 results above: Spirit 200, 200 unreserved, no persistent skill):
+# the persistent step comes after the tree in the line's pass (Search.blocks), so a pass that never gets past
+# 'ascendancy' never tries one. What the point spend leaves of its window goes to Gems.optimize_persistent; Spirit still
+# unreserved (over the request's spare Spirit floor) is a "Not finished" row when that try was cut or never ran
+# (spent_spirit_row). The pass's phases before 'persistent', in Search.blocks' order (a test checks it)
+BEFORE_PERSISTENT = ("gear", "ascendancy", "supports", "tree rebuild", "tree", "attributes", "jewels", "conditions",
+                     "press rates", "condition sources")
+
+
+def _spare_spirit(search: "Search") -> tuple[float, float]:
+    """(FINALIZE1) (unreserved Spirit, the request's spare Spirit floor)."""
+    floors = getattr(getattr(getattr(search.gems, "ctx", None), "request", None), "floors", None)
+    return number(search.build.stats.get("SpiritUnreserved")), max(0.0, number(getattr(floors, "spare_spirit", 0) or 0))
+
+
+def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
+    """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.optimize_persistent) within
+    `seconds`. Sets search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
+    from builder.pob.pool import Cancelled
+
+    unreserved, floor = _spare_spirit(search)
+    if unreserved <= floor:
+        search.spirit_stop = "spent"
+        return
+    if seconds <= 1.0:
+        return
+    deadline = clock.now() + seconds
+    try:
+        search.weigh_uptimes()
+        search.step("unspent spirit", search.gems.optimize_persistent, deadline)
+        search.weigh_uptimes()
+    except Cancelled:
+        pass
+    search.spirit_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"
+    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved)",
+                  round(search.build.score, 4)])
+
+
+def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
+    """(FINALIZE1) The "Not finished" row for Spirit left unreserved over the spare floor when finalize's persistent try
+    was cut, or never ran while the line's last pass stopped before its persistent step (`line_resume`). None otherwise
+    (the try ran to its end: no persistent skill raised the score) or with the switch off."""
+    if not spend_points_on():
+        return None
+    try:
+        unreserved, floor = _spare_spirit(search)
+    except Exception:
+        return None
+    stop = getattr(search, "spirit_stop", None)
+    if unreserved <= floor or stop in ("spent", "no gain"):
+        return None
+    if stop is None and line_resume not in BEFORE_PERSISTENT:
+        return None
+    why = ("time ran out while finalize was trying persistent skills in it" if stop == "time" else
+           "the search's last pass stopped before its persistent-skills step and finalize had no time to try them")
+    return unfinished.note(search, "spirit", "persistent skills", detail=(
+        f"{unreserved:,.0f} Spirit unreserved" + (f" (past the {floor:,.0f} you asked to keep spare)" if floor else "")
+        + f": {why}; Continue can try them"))
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
@@ -6354,6 +6414,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.load(state)
+    line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
     build = search.build
@@ -6374,9 +6435,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
-    if spend > 0:  # (FINALIZE1: unspent passive points first, the polish's deadline moved by the window: an unused part
-        try:       # goes to the polish)
+    if spend > 0:  # (FINALIZE1: unspent passive points first, then unreserved Spirit with what is left of the window;
+        window = clock.now() + spend  # the polish's deadline moved by the window: an unused part goes to the polish)
+        try:
             spend_points_round(search, spend, trace)
+            spend_spirit_round(search, window - clock.now(), trace)
         except Cancelled:
             pass
         deadline += spend
@@ -6635,6 +6698,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
+    spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
     added = build.objective.added_report()
     if ADDED_SOURCES_ON:
         added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],
