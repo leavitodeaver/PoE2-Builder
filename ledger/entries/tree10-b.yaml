@@ -207,7 +207,7 @@
 - id: tread-b-physical-per-blinded-enemy
   title: '"N% increased Physical Damage per Blinded Enemy in your Presence" against the one boss: Physical Damage against Blinded Enemies'
   kind: pob_gap
-  match: '^(\d+)% increased Physical Damage per Blinded Enemy in your Presence$'
+  match: '^(\d+)% increased Physical Damage per Blinded (?:Enemy|Target) in your Presence$'
   replace: ['{1}% increased Physical Damage against Blinded Enemies']
   confidence: theory
   notes: >-

@@ -64,7 +64,7 @@
 - id: tread3-melee-damage-close-range
   title: '"N% increased Melee Damage with Hits on targets within 2 metres" as Melee Hit Damage at Close Range'
   kind: pob_gap
-  match: '^(\d+(?:\.\d+)?)% increased Melee Damage with Hits on (?:targets|enemies) within 2 metres$'
+  match: '^(\d+(?:\.\d+)?)% increased Melee Damage with Hits on (?:enemies|targets) within 2 metres$'
   replace: ['{1}% increased Melee Damage with Hits at Close Range']
   confidence: theory
   notes: >-
@@ -166,7 +166,7 @@
 - id: tread3-cold-as-fire-vs-frozen
   title: '"Gain N% of Cold Damage as Extra Fire Damage against Frozen targets"'
   kind: pob_gap
-  match: '^Gain (\d+(?:\.\d+)?)% of Cold Damage as Extra Fire Damage against Frozen (?:targets|enemies)$'
+  match: '^Gain (\d+(?:\.\d+)?)% of Cold Damage as Extra Fire Damage against Frozen (?:enemies|targets)$'
   replace: ['Gain {1}% of Cold Damage as Extra Fire Damage against Frozen Enemies']
   confidence: datamined
   notes: "1.0 PREVIEW (GGG 73854d1). 1.0's \"targets\" for \"Enemies\" (1.0.0 line 587); PoB's \"against frozen enemies\" (ActorCondition enemy Frozen)."
