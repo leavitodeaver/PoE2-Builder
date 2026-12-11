@@ -120,6 +120,8 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     # at 13 Chaos (poe2db L20); the fake has no groups: the Herald's own Decay only, 0% Chaos resistance)
     assert added == pytest.approx(nn.WRATH_PER_DECAY * 10 * 2.0 * 0.9)
     assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
+    decay_row = next(n for n in notes if n["label"].startswith("Herald of Chayula: Decay"))
+    assert "UNDERCOUNT" in decay_row["basis"] and "other attacks" in decay_row["basis"]  # (AUDIT70: side attacks)
     wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
     assert "level-4" in wrath["basis"] and "without Herald 0" in wrath["play"]
     resisted = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",), chaos=50.0)

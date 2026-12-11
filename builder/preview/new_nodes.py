@@ -277,9 +277,11 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                       "basis": (f"10 Decay per non-Herald Attack Hit (1.0.0 line 786; poe2db L20, R103-4): {main.name} "
                                 + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
                                    "isn't a non-Herald Attack: 0")
-                                + ". A Decay source for models.decay_on_target (models.DECAY_PER_HIT_10); no DPS by "
-                                  "itself: it pays through a skill that removes or reads Decay (Soul Extraction; none "
-                                  f"of the build's is modelled yet: 0 here){ASTERISK}"),
+                                + ". Only the main skill's hits are counted: the build's other attacks' hits on the "
+                                  "boss also inflict it (line 786: any non-Herald Attack Hit), not added (an "
+                                  "UNDERCOUNT, AUDIT70). A Decay source for models.decay_on_target "
+                                  "(models.DECAY_PER_HIT_10): Soul Extraction and Dreamer's Wrath (below) read it"
+                                  f"{ASTERISK}"),
                       "play": (f"Hit the boss with your attacks while Herald of Chayula is up: {decay:,.0f} Decay a "
                                f"second for your Decay skills{ASTERISK}" if decay > 0 else "")})
         # (R10 NEWD4; was a GAP, "numbers MISSING") Dreamer's Wrath, a tab of the granted Herald of Chayula on GGG's 1.0.0
