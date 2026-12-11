@@ -360,6 +360,23 @@ do
 	end
 end
 
+-- The Fox Idol's 1.0 line (PBEXPORT2, BRIDGE_POB_DATA_10): the 1.0 overlay's ModRunes (game-27312575 ModRunes.lua 9702)
+-- reads "Other Idols socketed in this item gain the benefits of their Bonded modifiers" (PoB's 0.5 data: "Idols ...").
+-- PoB's parser has only the 0.5 wording (ModParser 3458: flag SocketedIdolsUseBondedModifiers) and its scan leaves
+-- "other " as extra text, so Item.lua drops the line: no Idol's Bonded line would count. Handed over as PoB's own flag;
+-- "Other" (the Fox Idol's own Bonded line excluded) is bridge.installFoxIdolOwnBonded's rule already.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string"
+				and line:lower() == "other idols socketed in this item gain the benefits of their bonded modifiers" then
+			return { modLib.createMod("SocketedIdolsUseBondedModifiers", "FLAG", true, "Fox Idol") }, nil
+		end
+		return list, extra
+	end
+end
+
 -- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
 -- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
 -- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own
@@ -1251,10 +1268,32 @@ do
 					row[2] = 30
 				end
 			end
-			local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
-			rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
-				keywordFlags = 0, source = derange.modSource } })
-			table.insert(set.constantStats, { esCost, 100 })
+			-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Derange carries 1.0's own two stats (game-27312575
+			-- sup_int.lua: support_derange_damage_over_time_+%_final 30, base_skill_gain_es_cost_%_of_mana_cost 100) and
+			-- no per-Int row, but PoB's code maps neither (checked: vendor SkillStatMap.lua and the overlay's statMap): each
+			-- is mapped here to PoB's own mod for it (the per-Int row's Dot MORE without its PerStat tag; Replica
+			-- Covenant's ManaCostAsEnergyShieldCost), only where nothing maps it yet and the set carries it, so the
+			-- 0.5-data edits above find nothing and the 1.0 numbers come from the data, once.
+			local carried = { }
+			for _, row in ipairs(set.constantStats or { }) do
+				carried[row[1]] = true
+			end
+			local newDot, newCost = "support_derange_damage_over_time_+%_final", "base_skill_gain_es_cost_%_of_mana_cost"
+			if BRIDGE_POB_DATA_10 and carried[newDot] and not set.statMap[newDot] then
+				rawset(set.statMap, newDot, { { name = "Damage", type = "MORE", flags = ModFlag.Dot, keywordFlags = 0,
+					source = derange.modSource } })
+			end
+			if BRIDGE_POB_DATA_10 and carried[newCost] then
+				if not set.statMap[newCost] then
+					rawset(set.statMap, newCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+						keywordFlags = 0, source = derange.modSource } })
+				end
+			else
+				local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
+				rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+					keywordFlags = 0, source = derange.modSource } })
+				table.insert(set.constantStats, { esCost, 100 })
+			end
 			for k = #(set.stats or { }), 1, -1 do
 				if set.stats[k] == "gain_energy_shield_cost_equal_to_intelligence" then
 					table.remove(set.stats, k)
@@ -4637,7 +4676,12 @@ function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
 		end
 	end
 	BRIDGE_R10.baseSaved = { }
-	if not on then
+	-- (PBEXPORT2, BRIDGE_POB_DATA_10: PoB's data is the 1.0 overlay, engine/data10.lua) its bases already carry 1.0's
+	-- speed / crit / reload and base damage from the game files (checked on game-27312575: 110 override fields equal;
+	-- 3 differ, where the game files win: Gemini Crossbow reload 0.8 (table 1.1), Runeforged Bombard Crossbow rate 1.55 /
+	-- reload 0.75 (table 1.6 / 0.65); Felled Greatclub 11-15 is 1.0's damage, x1.3/1.4 again would count the change
+	-- twice), so neither the table nor the damage factor is applied. Bases the overlay lacks aren't in data.itemBases.
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, over in pairs(overrides) do

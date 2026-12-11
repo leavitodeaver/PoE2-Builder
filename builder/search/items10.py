@@ -841,11 +841,22 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
     return base_type in TWO_HAND_MARTIAL_10 or (base_type == "Staff" and sub_type == "Warstaff")
 
 
-def base_10(base: dict) -> dict:
+def base_10(base: dict, pob10: bool | None = None) -> dict:
     """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10, TWO_HAND_DAMAGE_10), implicits (BASE_IMPLICITS_10) and
-    shield class (shield_base_10); 0.5: as it is."""
+    shield class (shield_base_10); 0.5: as it is.
+    (PBEXPORT2, the manager's ruling 11 Dec 12:13) pob10: PoB's data is the 1.0 overlay (builder.pob.data10.active(), the
+    same decision that sets the bridge's BRIDGE_POB_DATA_10; asked here when None). Our game-data dump is then read from
+    PoB under the overlay, whose weapon bases already carry 1.0's speed / crit / reload and base damage from the game
+    files, so neither the table nor the two-handed factor is applied again (the game files win where they differ: Gemini
+    Crossbow reload, Runeforged Bombard Crossbow rate / reload). Implicits and shield class as before."""
     from builder import rules10
 
+    if pob10 is None:
+        from builder.pob import data10
+
+        pob10 = data10.active()
+    if pob10:
+        return shield_base_10(implicit_10(base))
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         base = {**base, "weapon": {**base["weapon"], **over}}
@@ -1032,6 +1043,10 @@ def _two_hand_rows(equipped: dict) -> list[dict]:
     martial bases x 1.4 / 1.3 and two-handed unchanged, i.e. the build's weapon base damage x 1.4 / 1.3 either way."""
     weapon = equipped.get("Weapon 1")
     if weapon is None:
+        return []
+    from builder.pob import data10
+
+    if data10.active():  # (PBEXPORT2) the 1.0 overlay: the bases' damage is the game files' own, no reading to label
         return []
     two = two_hand_martial_10(getattr(weapon, "type", None), getattr(weapon, "sub_type", None))
     if not two and getattr(weapon, "type", None) not in ONE_HAND_MARTIAL_10:

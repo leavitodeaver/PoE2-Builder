@@ -390,9 +390,11 @@ class GameData:
         # (ITEMS1; 1.0.0 line 1431) 1.0's Tower / Crest Shields, Targes and Bucklers read as type "Shield" (their class in
         # "shieldClass"), so every "Shield" check holds whatever the data calls them (builder/search/items10.py); and the
         # 1.0 weapon bases' attack speed / crit / reload (items10.BASE_OVERRIDES_10, 1.0.0 lines 1436-1487)
+        from builder.pob import data10
         from builder.search.items10 import base_10
 
-        return [base_10(b) for b in self._part("bases")["bases"]]
+        pob10 = data10.active()  # (PBEXPORT2: the 1.0 overlay's bases are 1.0's already; asked once, not per base)
+        return [base_10(b, pob10) for b in self._part("bases")["bases"]]
 
     @cached_property
     def uniques(self) -> list[dict]:
