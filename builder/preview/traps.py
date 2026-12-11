@@ -389,6 +389,106 @@ def scrap_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                        f"throw that ignores the cooldown. Without them: one throw a cooldown{ASTERISK}")}])
 
 
+
+# (RECHECK2B, the manager's 12:50 NEXT; THE USER's "no flat rates where the build decides") the skills a trap base grants
+# (the 1.0 files' ItemInherentSkills: TRAP_IMPLICITS_10's "Grants Skill" lines) fire when a TRAP TRIGGERS (their
+# descriptions: "Releases a Lightning beam at a nearby enemy when a Trap is Triggered"; "Releases a cloud of Poisonous gas
+# when a Trap is Triggered"), so their rate is the build's own trap triggers: the main trap skill's throws a second (PoB's
+# Speed, its cooldown and stored uses included), one trigger a throw at a boss standing in it, plus the re-arm's second
+# trigger (PoB's HazardRearmChance), capped by the granted skill's own cooldown (PoB's Cooldown for the item's group; the
+# 1.0 export's level table: Conduit 1 s, Release Toxins 4 s). Damage a use: PoB's own calculation of the item's group
+# (useRates' combinedDPS, else totalDPS, over its speed: hits, and its Poison for Release Toxins). Its level: the base's
+# "Level (1-20)" at PoB's middle roll (LOW: the files give no level for an inherent skill).
+TRAP_GRANTED_10 = {"Conduit": 1.0, "Release Toxins": 4.0}  # (name -> the 1.0 export's cooldown, s: the fallback)
+
+
+def granted_rate(throws: float, rearm: float, cooldown: float) -> tuple[float, float]:
+    """(uses a second, trap triggers a second): one trigger a throw, x (1 + the re-arm chance), at most 1 / cooldown."""
+    triggers = max(0.0, throws) * (1 + max(0.0, min(rearm, 100.0)) / 100)
+    return (min(triggers, 1 / cooldown) if cooldown > 0 else triggers), triggers
+
+
+def held_base_notes(build: Any, main: Any) -> list[dict]:
+    """(the manager's 12:50: the labels in the RESULT's notes) the held trap base's re-arm (Lead, Heavy: x2, LOW) and
+    extra Cooldown Use (Clockwork, Mechanised: UNVERIFIED recharge), each with what changes it."""
+    held = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    base = getattr(held, "base", None) or ""
+    lines = TRAP_IMPLICITS_10.get(base) or []
+    notes = []
+    if REARM_LINE in lines:
+        notes.append({"label": f"{base}'s re-arm{ASTERISK}", "value": "x2 trap detonations", "confidence": "LOW",
+                      "basis": (f"100% Surpassing Chance to Rearm (the 1.0 files): each trap of {main.name} goes off "
+                                f"twice (PoB's Rearm: x2 DPS), its re-arm after 4 s taken as the boss staying on the trap "
+                                f"that long (LOW). Rows: a boss that moves off the trap within 4 s x1 (the second "
+                                f"detonation lost); a boss standing still x2{ASTERISK}"),
+                      "play": (f"Throw {main.name} under the boss where it stays: a trap re-arms after 4 s and goes off "
+                               f"again{ASTERISK}")})
+    if any("Cooldown Use" in line for line in lines):
+        notes.append({"label": f"{base}'s extra Cooldown Use{ASTERISK}", "value": "+1 stored throw",
+                      "confidence": "UNVERIFIED",
+                      "basis": (f"+1 Cooldown Use for skills which throw traps (the 1.0 files): one more stored throw of "
+                                f"{main.name}, a burst at the start; PoB recharges uses one at a time, so the sustained "
+                                f"throws a second are unchanged (how 1.0 recharges uses is UNVERIFIED: if all recharge "
+                                f"together, more throws a second, an UNDERCOUNT here){ASTERISK}")})
+    return notes
+
+
+def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) for the skills the build's trap weapon grants (Conduit, Release Toxins)."""
+    from builder.search import models
+
+    if main is None:
+        return [], [], 0.0
+    base_notes = held_base_notes(build, main)
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    granted = [(g, s["name"]) for g in groups if g.get("fromItem") and not g.get("main")
+               for s in g.get("skills") or [] if s.get("name") in TRAP_GRANTED_10]
+    if not granted:
+        return [], base_notes, 0.0
+    gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
+           next((r for r in _preview_rows() if r.get("name") == main.name), {}))
+    is_trap = TRAP_TYPE in (gem.get("weaponTypes") or []) or "ThrowsTrap" in (gem.get("skillTypes") or [])
+    share = models.at_main_share(stats)
+    throws = models.number(share.get("Speed")) if is_trap else 0.0
+    rearm = models.number(stats.get("HazardRearmChance"))
+    mods, notes, added = [], list(base_notes), 0.0
+    for group, name in granted:
+        label = f"{name} (granted by the trap weapon){ASTERISK}"
+        if group.get("fullDPS"):  # (PoB already counts it in Full DPS: not twice)
+            notes.append({"label": label, "value": "in Full DPS", "confidence": "LOW",
+                          "basis": f"the item's {name} group is ticked for Full DPS, so PoB counts it; not added again"})
+            continue
+        if not is_trap:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": (f"{name} fires when a Trap is triggered; the main skill {main.name} throws no trap, "
+                                    f"so no source: 0{ASTERISK}")})
+            continue
+        row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"] if r.get("name") == name),
+                   None) or {}
+        cooldown = models.number(row.get("cooldown")) or TRAP_GRANTED_10[name]
+        speed = models.number(row.get("speed"))
+        damage = models.number(row.get("combinedDPS") or row.get("totalDPS"))
+        per_use = damage / speed if speed > 0 else 0.0
+        used, triggers = granted_rate(throws, rearm, cooldown)
+        dps = per_use * used
+        added += dps
+        level = next((x.get("level") for x in group.get("gems") or [] if x.get("name") == name), None)
+        notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "basis": (f"{used:.3f} uses a second = the trap triggers of {main.name} ({throws:.3f} throws a "
+                                f"second x {1 + min(rearm, 100) / 100:g} for the re-arm = {triggers:.3f}), at most one a "
+                                f"{cooldown:g} s cooldown; {per_use:,.0f} damage a use (PoB's own calculation of the "
+                                f"weapon's {name}, level {level or '?'}: the base's Level (1-20) at PoB's middle roll, LOW "
+                                f"until a source gives it). One trigger a throw, the boss standing in the trap (LOW: a "
+                                f"boss that moves off it triggers fewer); other trap skills of the build not counted (an "
+                                f"UNDERCOUNT){ASTERISK}"),
+                      "play": (f"Throw {main.name} where the boss stands: each trap that goes off fires the weapon's "
+                               f"{name} (at most once every {cooldown:g} s). Without traps going off: no {name}"
+                               f"{ASTERISK}")})
+    if added > 0:
+        mods.append(models.added_input("PreviewTrapGranted", added))
+    return mods, notes, added
+
+
 def _preview_rows() -> list[dict]:
     from builder.preview import gem_rows
 

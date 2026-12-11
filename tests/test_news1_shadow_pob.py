@@ -290,3 +290,38 @@ def test_pob_reads_the_1_0_trap_base_implicits(engine):
     assert clock["StoredUses"] == plain["StoredUses"] + 1
     assert clock["TotalDPS"] == pytest.approx(plain["TotalDPS"], rel=1e-6)  # (PoB: uses recharge one at a time)
     assert trap("Refined Trap", ["+1 to Trap Limit"])["ActiveTrapLimit"] == trap("Refined Trap", [])["ActiveTrapLimit"] + 1
+
+
+def test_pob_fires_conduit_trap_s_conduit_at_the_trap_skill_s_triggers(engine):
+    """(RECHECK2B) a Conduit Trap grants Conduit (the 1.0 files' ItemInherentSkills): PoB makes the item's group and
+    calculates it; traps.granted_model adds it at Fire Trap's own throws (one trigger a throw, at most one a 1 s
+    cooldown), not PoB's nonstop rate. PoB 0.5 lacks the gem: only with the 1.0 data."""
+    from builder.pob import data10
+    from builder.preview import traps
+
+    if not data10.active():
+        pytest.skip("PoB 0.5 has no Conduit gem (the line is dropped)")
+    traps.install(engine)
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    lines = traps.TRAP_IMPLICITS_10["Conduit Trap"]
+    engine.call("addItem", raw="\n".join(["Rarity: Normal", "Conduit Trap", f"Implicits: {len(lines)}", *lines, ""]))
+    engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+    groups = engine.call("groups")["groups"]
+    item = [g for g in groups if g.get("fromItem") and any(s["name"] == "Conduit" for s in g.get("skills") or [])]
+    assert item, [(g.get("label"), [s["name"] for s in g.get("skills") or []]) for g in groups]
+    row = next(r for r in engine.call("useRates", indices=[item[0]["index"]])["rates"] if r["name"] == "Conduit")
+    assert row["speed"] > 0 and (row.get("combinedDPS") or row.get("totalDPS") or 0) > 0, row
+
+    class Build:
+        ctx = None
+        call = staticmethod(engine.call)
+
+    class Main:
+        name = "Fire Trap"
+
+    stats = engine.call("stats", fields=["Speed", "HazardRearmChance"])
+    mods, notes, added = traps.granted_model(Build(), Main(), stats)
+    per_use = (row.get("combinedDPS") or row["totalDPS"]) / row["speed"]
+    assert added == pytest.approx(per_use * min(stats["Speed"], 1 / (row.get("cooldown") or 1.0)), rel=1e-6), notes
+    assert added > 0 and mods

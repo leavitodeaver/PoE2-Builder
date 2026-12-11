@@ -313,6 +313,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     scrap_mods, scrap_notes = scrap_model(build, main, stats)
     mods, notes = mods + scrap_mods, notes + scrap_notes
+    # (RECHECK2B) the skills a trap weapon grants (Conduit, Release Toxins), at the build's own trap triggers (traps.py)
+    from builder.preview.traps import granted_model
+
+    trap_granted_mods, trap_granted_notes, _trap_granted_added = granted_model(build, main, stats)
+    mods, notes = mods + trap_granted_mods, notes + trap_granted_notes
     # (NEWS1, 9 Dec) Blade Vortex's blades from the Impales the build's other skills put on the boss (vortex.py)
     from builder.preview.vortex import vortex_model
 

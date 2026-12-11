@@ -909,3 +909,71 @@ def test_the_shade_limit_is_read_from_passives_and_items():
     assert limit == 3 and "not read" in how
     assert stealth.shades_alive(0.5, limit=7) == 7 and stealth.shades_alive(0.5) == 3
     assert shade_dashes(3.0, 7) == (1.0, 6) and shade_dashes(3.0) == (1.0, 3)  # (a Final Strike a second, 6 s)
+
+
+def test_a_trap_weapons_granted_skill_fires_at_the_builds_own_trap_triggers():
+    # (RECHECK2B, the manager's 12:50 NEXT; THE USER's no-flat-rates rule) Conduit / Release Toxins fire when a trap
+    # triggers: the main trap skill's throws x the re-arm, at most one a cooldown; no trap skill: 0, never a flat rate
+    from builder.preview import traps
+
+    assert traps.granted_rate(0.5, 0, 1.0) == (0.5, 0.5)
+    assert traps.granted_rate(0.5, 100, 1.0) == (1.0, 1.0)  # (Lead Trap's re-arm: two triggers a throw)
+    assert traps.granted_rate(0.5, 100, 4.0) == (0.25, 1.0)  # (Release Toxins' 4 s cooldown binds)
+    assert traps.granted_rate(0.0, 100, 1.0) == (0.0, 0.0)
+    assert traps.TRAP_GRANTED_10 == {"Conduit": 1.0, "Release Toxins": 4.0}
+
+    class Main:
+        name = "Fire Trap"
+
+    def build(full: bool = False):
+        groups = [{"index": 1, "main": True, "fromItem": False, "gems": [{"name": "Fire Trap"}], "skills": []},
+                  {"index": 2, "main": False, "fromItem": True, "fullDPS": full, "gems": [{"name": "Conduit", "level": 11}],
+                   "skills": [{"name": "Conduit"}]}]
+
+        class B:
+            ctx = None
+
+            @staticmethod
+            def call(name, **_):
+                if name == "groups":
+                    return {"groups": groups}
+                return {"rates": [{"name": "Conduit", "speed": 2.0, "cooldown": 1.0, "totalDPS": 400.0}]}
+        return B()
+
+    stats = {"Speed": 0.4, "HazardRearmChance": 100}
+    mods, notes, added = traps.granted_model(build(), Main(), stats)
+    assert added == pytest.approx(200 * 0.8) and mods and "0.800 uses a second" in notes[0]["basis"]
+    assert "middle roll, LOW" in notes[0]["basis"] and "boss that moves off" in notes[0]["basis"]
+    _, notes, added = traps.granted_model(build(full=True), Main(), stats)
+    assert added == 0 and notes[0]["value"] == "in Full DPS"  # (PoB counts it already: not twice)
+
+    class Strike:
+        name = "Ice Strike"
+
+    _, notes, added = traps.granted_model(build(), Strike(), stats)
+    assert added == 0 and "no source: 0" in notes[0]["basis"]
+
+
+def test_a_held_lead_or_clockwork_trap_labels_its_re_arm_and_stored_use_in_the_notes():
+    # (RECHECK2B, the manager's 12:50) the re-arm's "boss stays 4 s" (LOW) and the stored-use recharge (UNVERIFIED)
+    # sit in the result's notes, with what changes them
+    from builder.preview import traps
+
+    class Main:
+        name = "Fire Trap"
+
+    def build(base: str):
+        class Held:
+            pass
+        held = Held()
+        held.base = base
+
+        class B:
+            equipped = {"Weapon 1": held}
+        return B()
+
+    lead = traps.held_base_notes(build("Lead Trap"), Main())
+    assert len(lead) == 1 and lead[0]["confidence"] == "LOW" and "moves off the trap within 4 s x1" in lead[0]["basis"]
+    clock = traps.held_base_notes(build("Mechanised Trap"), Main())
+    assert len(clock) == 1 and clock[0]["confidence"] == "UNVERIFIED" and "one at a time" in clock[0]["basis"]
+    assert traps.held_base_notes(build("Spike Trap"), Main()) == []
