@@ -695,7 +695,23 @@ function writeForm(request) {
   set("effort_minutes", request.effort_minutes);
   showIssues(null);
   scheduleCheck(); // (UI3)
+  markFormSaved(); // (UI8; F12)
 }
+
+// (UI8; UIBREAK1 F12) a reload, closing the tab or typing a URL dropped the whole form silently: the browser now asks
+// first while the form differs from what was last loaded, started fresh or saved
+// (both must hold: the user edited something (an input or change event on the form) AND it differs, so nothing the page
+// settles by itself after a load can make it ask)
+let formBaseline = null;
+let formTouched = false;
+function markFormSaved(request = readForm()) { formBaseline = JSON.stringify(request); formTouched = false; }
+function hasUnsavedEdits() { return formTouched && formBaseline !== null && JSON.stringify(readForm()) !== formBaseline; }
+for (const type of ["input", "change"]) $("request-form").addEventListener(type, () => { formTouched = true; });
+window.addEventListener("beforeunload", (event) => {
+  if (!hasUnsavedEdits()) return;
+  event.preventDefault();
+  event.returnValue = ""; // (older browsers need it set to ask)
+});
 
 // (UI3) An older request's Weapons fields, in today's rows: the weapon unique a required unique (owned stays owned),
 // the weapon type and a Shield / Focus / Quiver off hand a required item class; "no off hand" / "dual wield" have no
@@ -858,8 +874,10 @@ function newRequest() {
 
 async function save() {
   try {
-    const result = await api("/api/requests", { method: "POST", body: { id: currentId, request: readForm() } });
+    const request = readForm();
+    const result = await api("/api/requests", { method: "POST", body: { id: currentId, request } });
     currentId = result.id;
+    markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
     showIssues(result.issues, result.note ? `Saved. ${result.note}` : "Saved."); // (UI8; F13)
     refreshSaved();
   } catch (error) {

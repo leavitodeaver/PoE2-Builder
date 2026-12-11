@@ -488,7 +488,23 @@ const ownedChange = vm.runInContext(`(() => {
   remove.fire("click");
   return { added, removed: { items: ownedItems.length, changes } };
 })()`, context);
+// (UI8; UIBREAK1 F12) the form knows when it holds edits not yet saved (the page's beforeunload asks then)
+const unsaved = vm.runInContext(`(() => {
+  writeForm({ name: "Saved one", require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} });
+  const loaded = hasUnsavedEdits();
+  document.getElementById("notes").value = "an edit";
+  const quiet = hasUnsavedEdits(); // (no event yet: a change the page made itself)
+  document.getElementById("request-form").fire("input");
+  const edited = hasUnsavedEdits();
+  markFormSaved();
+  const saved = hasUnsavedEdits();
+  choices.require.passives = ["Heartstopper"];
+  formChanged();
+  const chip = hasUnsavedEdits();
+  return { loaded, quiet, edited, saved, chip };
+})()`, context);
 console.log(JSON.stringify({
+  unsaved,
   ownedChange,
   badNumber,
   treeSync,
