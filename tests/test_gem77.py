@@ -71,8 +71,19 @@ def test_1_0_rules_remove_the_volatility_buff_with_a_labelled_row(monkeypatch):
     assert "Gain 1 Volatility on inflicting an Elemental Ailment" in notes[0]["basis"]
     mods, notes = models.volatility_model([], FOUR, support_crit=100.0)
     assert mods == [] and "the Volatility support" in notes[0]["basis"]
-    mods, notes = models.volatility_model(["40% chance to gain Volatility on Kill"], FOUR, kills=(1.0, 1.0, "test"))
-    assert mods == [] and notes[0]["value"] == "+0"
+    # (the manager 11 Dec 10:57) the gloves' Volatility on Kill is still in the 1.0 tables: it WORKS, labelled
+    # OBTAINABILITY UNVERIFIED, scored as under 0.5 on its own line; the gone sources beside it stay 0
+    kill_line = ["40% chance to gain Volatility on Kill"]
+    mods, notes = models.volatility_model(kill_line, FOUR, kills=(1.0, 1.0, "test"))
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old_mods, _ = models.volatility_model(kill_line, FOUR, kills=(1.0, 1.0, "test"))
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert mods == old_mods and mods and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
+    mods, notes = models.volatility_model(kill_line + TURMOIL, FOUR, kills=(1.0, 1.0, "test"))
+    assert mods == old_mods and any(n["value"] == "+0" and "removed in 1.0" in n["label"] for n in notes)
+    # Kurgal's / Volatile Power's lines: no model yet, a labelled GAP row, never a silent zero
+    mods, notes = models.volatility_model(["Gain 1 Volatility when you kill an enemy affected by Abyssal Wasting"], FOUR)
+    assert mods == [] and "GAP" in notes[0]["value"] and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
     assert models.volatility_model(["Gain 1% of Damage as Extra Chaos Damage"], FOUR) == ([], [])
 
 

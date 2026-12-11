@@ -24884,6 +24884,23 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     (R10 GEM77) Under the 1.0 rules: no Volatility at all (volatility_gone_10)."""
     if (gone := volatility_gone_10(texts, support_crit)) is not None:
         return gone
+    from builder import rules10
+
+    if not rules10.on():
+        return _volatility_cycle(texts, stats, support_crit, kills, deaths, overrides)
+    # (the manager 11 Dec 10:57) under 1.0 only the surviving sources work (the gone ones stay 0), labelled
+    surviving = volatility_surviving_10(texts)
+    mods, notes = _volatility_cycle(surviving, stats, 0.0, kills, deaths, overrides)
+    gone_rows = (volatility_gone_10([t for t in texts if t.strip() not in surviving], support_crit) or ([], []))[1]
+    label = f"1.0: only {'; '.join(surviving)} counted ({VOLATILITY_UNVERIFIED_10})"
+    notes = [{**n, "basis": f"{n.get('basis', '')}; {label}", "confidence": "LOW"} for n in notes] or [
+        {"label": "Volatility on Kill (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
+    return mods, notes + gone_rows
+
+
+def _volatility_cycle(texts: list[str], stats: dict, support_crit: float = 0.0, kills: tuple | None = None,
+                      deaths: tuple | None = None, overrides: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """volatility_model's 0.5 body (MECH90-93), on the lines it is given."""
     stats = at_main_share(stats)  # (MECH93: the main skill's hits at its share of the fight, AT_MAIN_SHARE)
     inner = any(INNER_TURMOIL.match(t.strip()) for t in texts)
     on_crit = min(100.0, max(0.0, support_crit) + sum(float(m.group(1)) for t in texts
@@ -25087,6 +25104,24 @@ VOLATILITY_GONE_EVIDENCE_10 = (
     "client tables don't link uniques to mods)")
 
 
+# (the manager's ruling, 11 Dec 10:57; CLAUDE.md rule 5) The three Volatility sources still in the 1.0 tables (above)
+# WORK if a build has one: never a silent zero. Volatility on Kill (the gloves' mod) runs through volatility_model as in
+# 0.5; Volatile Power's and Kurgal's lines have no model yet (a GAP, said in the row). Each row carries
+# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility on Crit / when Stunned, Unstable Bond,
+# the Volatility support) stay 0 beside them.
+VOLATILE_POWER_LINE = re.compile(r"^gain (\d+) volatility on using supported skills while they are empowered$", re.I)
+KURGAL_VOLATILITY_LINE = re.compile(r"^gain (\d+) volatility when you kill an enemy affected by abyssal wasting$", re.I)
+VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutting entry carries it in 1.0, and "
+                            "poe2db / the 1.0.0 notes (line 555) say every Volatility source was removed; the mod / gem "
+                            "row is still in the 1.0 tables, so a build that has it is scored with it")
+
+
+def volatility_surviving_10(texts: list[str]) -> list[str]:
+    """The build's lines from the three Volatility sources left in the 1.0 tables (the note above)."""
+    return [t.strip() for t in texts if any(rx.match(t.strip()) for rx in
+                                            (VOLATILITY_ON_KILL, VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
+
+
 def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
     """(R10 GEM77) None under 0.5's rules (the Volatility models run as before); under 1.0's, ([], notes): a labelled 0
     row when the build carries a 0.5 Volatility source (Inner Turmoil, Volatility on Crit / Kill / Stun, Unstable
@@ -25095,16 +25130,23 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
 
     if not rules10.on():
         return None
-    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_ON_KILL, VOLATILITY_STUNNED, UNSTABLE_BOND)
+    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_STUNNED, UNSTABLE_BOND)
     carried = [t.strip() for t in texts if any(rx.match(t.strip()) for rx in sources)]
     if support_crit > 0:
         carried.append("the Volatility support")
+    surviving = volatility_surviving_10(texts)
+    if any(VOLATILITY_ON_KILL.match(t) for t in surviving):
+        return None  # (the ruling: it works; volatility_model runs it on the surviving lines alone, labelled)
+    rows = [{"label": "Volatility source with no model (1.0)*", "value": "0 (not modelled: a GAP)",
+             "confidence": "LOW", "basis": (f"{'; '.join(surviving)}: {VOLATILITY_UNVERIFIED_10}; its gains on "
+                                            "Empowered uses / Abyssal Wasting kills aren't modelled yet (a GAP, not a "
+                                            "claim that it gives nothing)")}] if surviving else []
     if not carried:
-        return [], []
+        return [], rows
     return [], [{"label": "Volatility (removed in 1.0)*", "value": "+0", "confidence": "HIGH",
                  "basis": ("PoE2 1.0 removes the Volatility buff and all its sources (1.0.0 line 555; poe2db's 1.0 row "
                            f"agrees): this build's {'; '.join(dict.fromkeys(carried))} gives none; POE2_RULES=0.5 "
-                           f"scores it as 0.5 did. {VOLATILITY_GONE_EVIDENCE_10}")}]
+                           f"scores it as 0.5 did. {VOLATILITY_GONE_EVIDENCE_10}")}] + rows
 
 
 # (R10 GEM77; MECHCB1's routed row 38) Growing Peril in PoE2 1.0, 1.0.0 line 847: "The Growing Peril Annoint-Only Notable
