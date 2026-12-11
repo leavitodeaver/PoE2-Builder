@@ -174,6 +174,8 @@ def our_sources() -> tuple[str, list]:
     (builder.ledger.entries(): gem_stat `match` regexes and `stats` lists, each scoped by its `skill` names). A stub
     stat a ledger entry for that gem (or an unscoped one) already reads must NOT also get a PoB mapping: the bridge
     would count it twice."""
+    if str(ROOT) not in sys.path:  # run as a script (regen_pob_data.py), not from the repo root
+        sys.path.insert(0, str(ROOT))
     from builder.ledger import entries
 
     parts = []
@@ -281,7 +283,6 @@ def main() -> int:
     ours_tokens = set(re.findall(r"[\w%+\-]+", ours_text))
 
     rows, stat_rows, emit = [], [], []
-    sys.path.insert(0, str(ROOT))
     for template, sid, gem, *_ in stubs:
         if template == "template":  # the header row
             continue

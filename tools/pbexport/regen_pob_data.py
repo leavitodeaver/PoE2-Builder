@@ -41,6 +41,10 @@ TOOLS = Path(__file__).resolve().parent
 MAIN = Path(r"C:\PROJECTS\PoE2 Builder")  # worktrees have no tools/node: the main checkout's
 NODE = next(iter(sorted([*(ROOT / "tools" / "node").glob("node-*/node.exe"),
                          *(MAIN / "tools" / "node").glob("node-*/node.exe")])), None)
+# (PBEXPORT2) classify_stubs.py reads our ledger (yaml ...): the project venv's Python, not the one running this (a bare
+# `python` in a queue booking is the system one, without the project's packages)
+VENV_PY = next((p for p in (ROOT / ".venv" / "Scripts" / "python.exe", MAIN / ".venv" / "Scripts" / "python.exe")
+                if p.is_file()), Path(sys.executable))
 STEAM = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2")
 VENDOR_POB = ROOT / "vendor" / "PathOfBuilding-PoE2"
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
@@ -172,11 +176,12 @@ def main() -> int:
         if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
             print(line)
 
+    mapped = "not run"  # (PBEXPORT2) the borrowed-statMap pass, recorded in the manifest
     if not a.no_stubs and (work / "pbexport1_stubs.tsv").is_file():
         # (GEMMAP1) classify the stubs (what calculates, what needs a hand: <work>/gemmap1_classes.tsv, ranked;
         # per stat: gemmap1_stats.tsv), write the borrowed statMaps, and re-export the skills with them
         borrow = work / "gemmap1_borrow.txt"
-        if run([sys.executable, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src,
+        if run([VENV_PY, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src,
                 "--emit-borrow", borrow]) == 0 and borrow.is_file():
             env["PBEXPORT1_STUB_BORROW"] = str(borrow)
             log = work / "export_borrow.log"
@@ -187,9 +192,12 @@ def main() -> int:
                     print(line)
             if rc:
                 result = 3
-            run([sys.executable, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src])  # the final classes
+            mapped = "failed (skills re-export)" if rc else "ok"
+            run([VENV_PY, "-X", "utf8", TOOLS / "classify_stubs.py", "--src", src])  # the final classes
         else:
-            print("GEMMAP1: classify_stubs.py failed; the stubs carry the hand statMaps only")
+            mapped = "failed (classify_stubs.py): the stubs carry the hand statMaps only"
+            print("GEMMAP1 WARNING: classify_stubs.py failed; the stubs carry the hand statMaps only (manifest "
+                  "stub_mappings says so)")
 
     if not a.no_publish:
         from builder.pob import data10
@@ -206,13 +214,14 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if result == 0 else "failed", "sweep": None}}, make_current=not a.no_current)
         files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
-        print(f"published {len(files)} files to {out} (current); engines use them under the 1.0 rules with "
-              f"POE2_POB_DATA=1.0")
+        print(f"published {len(files)} files to {out} ({'NOT current: --no-current' if a.no_current else 'current'}); "
+              f"engines use it under the 1.0 rules with POE2_POB_DATA=1.0"
+              f"{' once it is named in current.txt' if a.no_current else ''}")
     print(f"done in {time.time() - started:.0f} s, exit {result}")
     return result
 
