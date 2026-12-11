@@ -71,3 +71,61 @@ def crit_magnitude_lines(texts: list[str], stats: dict) -> tuple[list, list]:
                       "play": (f"Only {ailment}s your Critical Hits inflict get it: more crit chance gives it more "
                                f"(here {1 - share:.0%} of the {ailment} damage).")})
     return mods, notes
+
+
+# Flat damage taken from Attack Hits / Projectile Attacks (POBA4 ranks 139 / 456; an UNDER- or OVERCOUNT by the boss).
+# PoB adds "N Physical Damage taken from Attack Hits" (PhysicalDamageTakenFromAttacks) and "N Physical damage taken from
+# Projectile Attacks" (PhysicalDamageTakenFromProjectileAttacks) to every hit at a fixed weight under its "Average"
+# enemy damage type (CalcDefence 2584-2590: attacks / 2, projectile attacks / 4; enemyDamageType is never set here),
+# whatever the boss's mix. The only PoB lines feeding those sums are these two templates (checked: every ModCache line
+# with a DamageTakenFrom{Attacks,ProjectileAttacks,Spells,SpellProjectiles,MeleeAttacks} mod, 12 lines). Here each line
+# counts at the boss's own share: attacks = its slams / slashes / melee plus its projectile attacks (RESEARCH9's
+# melee_hi_pct + proj_attack_pct; the rest are spells: each row sums to 100), projectile attacks = proj_attack_pct
+# (scratch/manager/research/boss-presets-0-5.md: MEDIUM as a share of skills, LOW as a share of hits: no use weights).
+# The difference goes into PoB as PhysicalDamageTakenWhenHit BASE (summed into the same takenFlat, 2584, hits only).
+# The worst-case pinnacle (no row of its own) takes each line at the real presets' worst: a reduction at the lowest share,
+# an increase at the highest.
+ATTACK_FLAT = re.compile(r"^([+-]?\d+(?:\.\d+)?) Physical Damage taken from Attack Hits$", re.I)
+PROJ_ATTACK_FLAT = re.compile(r"^([+-]?\d+(?:\.\d+)?) Physical damage taken from Projectile Attacks$", re.I)
+_KING = (0.43, 0.57)  # (the King's two forms by fight share, as bosses.MELEE_SHARE)
+ATTACK_SHARE: dict[str, tuple[float, float]] = {  # (attacks, projectile attacks) of the boss's damaging skills
+    "Arbiter of Ash": (0.53, 0.0), "Arbiter of Divinity": (0.70, 0.08), "Xesht, We That Are One": (0.33, 0.0),
+    "The King in the Mists": (_KING[0] * 0.67 + _KING[1] * 0.25, 0.0), "Zarokh, the Temporal": (0.28, 0.14),
+    "The Raven Trickster": (0.33, 0.0), "The Bodach": (0.59, 0.05), "Olroth, Origin of the Fall": (0.86, 0.19),
+    "The Aberration": (0.56, 0.04), "Vessel of Kulemak": (0.40, 0.0), "Atziri, the Red Queen": (0.34, 0.04),
+    "Atziri, the Fell Serpent": (0.56, 0.0),
+}
+POB_ATTACK_WEIGHT, POB_PROJ_WEIGHT = 0.5, 0.25
+ATTACK_FLAT_TAG = "POBAFIX4AttackFlat"
+
+
+def attack_flat_readers(texts: list[str]) -> bool:
+    return any(ATTACK_FLAT.match(t.strip()) or PROJ_ATTACK_FLAT.match(t.strip()) for t in texts)
+
+
+def attack_flat_lines(texts: list[str], boss: str) -> tuple[list, list]:
+    """(mods, notes): the build's flat Attack / Projectile Attack damage-taken lines at the boss's own shares."""
+    from builder.search import models
+
+    delta, rows = 0.0, []
+    for t in texts:
+        line = t.strip()
+        for pattern, col, pob in ((ATTACK_FLAT, 0, POB_ATTACK_WEIGHT), (PROJ_ATTACK_FLAT, 1, POB_PROJ_WEIGHT)):
+            if m := pattern.match(line):
+                value = float(m.group(1))
+                if boss in ATTACK_SHARE:
+                    share, where = ATTACK_SHARE[boss][col], boss
+                else:
+                    shares = [v[col] for v in ATTACK_SHARE.values()]
+                    share = min(shares) if value < 0 else max(shares)  # (the worst case for this line)
+                    where = "the worst case over the pinnacles"
+                delta += value * (share - pob)
+                rows.append(f"{line}: at {share:.0%} of the boss's hits ({where}; PoB: {pob:.0%})")
+    if not rows:
+        return [], []
+    mods = [models.raw_mod("PhysicalDamageTakenWhenHit", "BASE", delta, tag=ATTACK_FLAT_TAG)] if delta else []
+    notes = [{"label": "Flat damage taken from Attack / Projectile Attack hits at the boss's own mix*",
+              "value": f"{delta:+.1f} Physical damage taken a hit on average beside PoB's reading",
+              "confidence": "LOW (a share of the boss's skills, not weighted by use: RESEARCH9)",
+              "basis": "; ".join(rows) + " (POBAFIX4, POBA4 ranks 139 / 456)", "play": ""}]
+    return mods, notes

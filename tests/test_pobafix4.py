@@ -100,3 +100,26 @@ def test_crit_only_ailment_magnitude_is_taken_off_the_non_crit_ailments():
     none, _ = pobafix4.crit_magnitude_lines(["35% increased Magnitude of Poison you inflict with Critical Hits"], {})
     assert none[0]["value"] == pytest.approx(-35.0)
     assert not pobafix4.crit_magnitude_readers(["35% increased Magnitude of Poison you inflict"])
+
+
+def test_flat_taken_from_attacks_at_the_bosss_own_mix():
+    """POBA4 ranks 139 / 456: PoB counts "N Physical Damage taken from Attack Hits" at 1/2 and "... from Projectile
+    Attacks" at 1/4 of every hit (its "Average" enemy damage type); here at the boss's own attack / projectile shares."""
+    from builder.search import pobafix4
+
+    lines = ["-40 Physical Damage taken from Attack Hits", "-20 Physical damage taken from Projectile Attacks"]
+    mods, notes = pobafix4.attack_flat_lines(lines, "Olroth, Origin of the Fall")
+    # Olroth: 86% attacks, 19% projectile attacks
+    assert mods[0]["name"] == "PhysicalDamageTakenWhenHit"
+    assert mods[0]["value"] == pytest.approx(-40 * (0.86 - 0.5) - 20 * (0.19 - 0.25), abs=0.01)
+    # Xesht: 33% attacks, no projectile attacks: the reductions are worth less than PoB's half / quarter
+    xesht, _ = pobafix4.attack_flat_lines(lines, "Xesht, We That Are One")
+    assert xesht[0]["value"] == pytest.approx(-40 * (0.33 - 0.5) - 20 * (0.0 - 0.25), abs=0.01)
+    # the worst case: a reduction at the lowest share, an increase at the highest
+    worst, _ = pobafix4.attack_flat_lines(["-40 Physical Damage taken from Attack Hits"], "Pinnacle (worst case)")
+    assert worst[0]["value"] == pytest.approx(-40 * (0.28 - 0.5), abs=0.01)
+    worse, _ = pobafix4.attack_flat_lines(["+10 Physical Damage taken from Attack Hits"], "Pinnacle (worst case)")
+    assert worse[0]["value"] == pytest.approx(10 * (0.86 - 0.5), abs=0.01)
+    assert pobafix4.attack_flat_lines(["+10 to Armour"], "The Bodach") == ([], [])
+    from builder.search import bosses
+    assert set(pobafix4.ATTACK_SHARE) <= set(bosses.PRESETS)

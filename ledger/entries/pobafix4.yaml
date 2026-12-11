@@ -34,3 +34,18 @@
     "more Effect of Poison you inflict with Critical Hits" (no PoB parse) and the non-damaging ailments' crit lines.
   sources: ["builder/search/pobafix4.py (CRIT_MAGNITUDE, crit_magnitude_lines)", "builder/search/assumptions.py (beside the not-Poisoned block)", "tests/test_pobafix4.py"]
   status: proposed
+
+- id: model-pobafix4-attack-flat-taken
+  title: '"N Physical Damage taken from Attack Hits" / "N Physical damage taken from Projectile Attacks" at the boss''s own attack and projectile-attack shares (pobafix4.attack_flat_lines; POBA4 ranks 139 / 456: PoB fixes them at 1/2 and 1/4)'
+  kind: pob_gap
+  model: attack_flat_taken
+  match: '^[+-]?\d+(?:\.\d+)? Physical (?:Damage taken from Attack Hits|damage taken from Projectile Attacks)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB's "Average" enemy damage type (CalcDefence 2584-2590; enemyDamageType never set) adds the attack line at 1/2 and
+    the projectile-attack line at 1/4 of every hit. The model puts the difference to the boss's own shares (RESEARCH9's
+    boss-presets-0-5.md: melee_hi + proj_attack for attacks, proj_attack for projectile attacks; a share of skills, LOW)
+    into PhysicalDamageTakenWhenHit BASE; the worst-case pinnacle takes each line at the real presets' worst share.
+  sources: ["builder/search/pobafix4.py (ATTACK_FLAT, ATTACK_SHARE, attack_flat_lines)", "scratch/manager/research/boss-presets-0-5.md", "tests/test_pobafix4.py"]
+  status: proposed
