@@ -368,11 +368,11 @@ class Charges:
             from dataclasses import replace  # (MECHC103, A66-3: under 1.0 the 0.5 reading is the row's, sanguine_10_note)
 
             gain = replace(gain, sanguine_alt=alt)
-        if STOCK and any((getattr(build, "equipped", None) or {}).get(slot) is not None
-                         for slot in [*FLASK_SLOTS, *CHARM_SLOTS]):  # (MECHC66: STOCK's note)
+        worn = any((getattr(build, "equipped", None) or {}).get(slot) is not None for slot in [*FLASK_SLOTS, *CHARM_SLOTS])
+        if STOCK and (worn or STOCK_EMPTY):  # (MECHC66: STOCK's note; SEARCHB26: STOCK_EMPTY's)
             from dataclasses import replace
 
-            fight, how = fight_length(build, boss)
+            fight, how = fight_length(build, boss, plain=not worn)
             count, share, refill_how = bosses.flask_refills({"_boss": boss})  # (MECHC67)
             gain = replace(gain, fight=fight, fight_how=how, refills=count * share, refill_how=refill_how)
         return gain
@@ -1265,6 +1265,13 @@ def spent_life_charges_05(build, texts: list[str], data: dict) -> tuple[float, f
 # is that reading. A charm's uses with "N% chance to not consume Charges" are counted in expectation (the stock's charges
 # / the average charges a use).
 STOCK = os.environ.get("POE2_FLASK_STOCK", "1") != "0"
+# (SEARCHB26; GGG2 via the manager 11 Dec 03:48: no search result had any flask) The fight length was read only while a
+# flask or charm was already worn, so with every flask and charm slot EMPTY the candidates' starting stock counted 0 and,
+# on a build with no other charge source, every flask read up 0% of the fight: the first flask could never count (bt02,
+# POE2T17074: fight 0.0, every Life / Mana flask share 0.000, plain and unique). With nothing worn the fight "with every
+# flask and charm off" is the build's own Full DPS, so it's read from the stats, no PoB call (fight_length's `plain`).
+# POE2_FLASK_STOCK_EMPTY=0: old (no fight read with the slots empty).
+STOCK_EMPTY = os.environ.get("POE2_FLASK_STOCK_EMPTY", "1") != "0"
 
 
 # Dread Banner's flask charges (MECHC66; RESEARCH63 R63-5's check, probe POE2T9617, an OVERCOUNT where the banner stands
@@ -1407,11 +1414,12 @@ def fight_key(build, stats: dict | None = None) -> tuple | None:
                  if k in FIGHT_KEY_FIELDS or "DPS" in k)
 
 
-def fight_length(build, boss: str | None = None, stats: dict | None = None) -> tuple[float, str]:
+def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
     no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build). `stats` (MECHD30):
     the stats of the PoB state being scored, for the cache key and the scored-share scale; None: Build.stats (the last
-    commit's, which a trial's equip(fields=[]) leaves a change behind)."""
+    commit's, which a trial's equip(fields=[]) leaves a change behind). `plain` (SEARCHB26: STOCK_EMPTY's note): no flask
+    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before)."""
     from builder.search import bosses
     from builder.search import conditions as conditions_mod
 
@@ -1426,6 +1434,9 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None) -> t
         except AttributeError:
             pass
     got = cache.get(key) if key[0] is not None else None
+    held = stats if stats is not None else getattr(build, "stats", None)
+    if got is None and plain:  # (never a PoB call: no DPS in the stats reads no fight, as before)
+        got = {"FullDPS": (held or {}).get("FullDPS"), "CombinedDPS": (held or {}).get("CombinedDPS")}
     if got is None:
         got = build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"])
         if key[0] is not None:
