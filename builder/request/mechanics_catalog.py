@@ -141,7 +141,7 @@ ENTRIES = (
     ("bow", "Bow skills", "Weapons", "Bow", ("Bow",)),
     ("crossbow", "Crossbow ammunition", "Weapons", "Ammunition", ("ammunition", "CrossbowAmmoSkill", "CrossbowSkill")),
     ("spear", "Spear skills", "Weapons", "Spear", ("Spear",)),
-    ("shield", "Shield skills", "Weapons", "Shield", ("RequiresShield", "RequiresBuckler")),
+    ("shield", "Shield skills", "Weapons", "Shield", ("RequiresShield", "RequiresBuckler", "ShieldSkill")),  # (RECHECK2: 1.0's type)
     ("dual_wield", "Dual wielding only", "Weapons", "DualWield", ("DualWieldOnly",)),
     ("palm", "Palm skills (unarmed)", "Weapons", "UnarmedAttack", ("Palm",)),
     ("non_weapon", "Attacks without a weapon's damage", "Weapons", None, ("NonWeaponAttack",)),

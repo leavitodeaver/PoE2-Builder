@@ -15329,7 +15329,9 @@ QUALIFIERS = [
     (re.compile(r"\battacks?\b", re.I), {"Attack"}),
     (re.compile(r"\bwarcr(?:y|ies)\b", re.I), {"Warcry"}),
     (re.compile(r"\btotems?\b", re.I), {"Totem"}),
-    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield"}),
+    # (RECHECK2, 27312575: 1.0 renamed the type ShieldSkill; ActiveSkillType has no RequiresShield. PoB's 0.5 data
+    # keeps RequiresShield, so either)
+    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield", "ShieldSkill"}),
     (re.compile(r"\bminions?\b", re.I), set()),
 ]
 

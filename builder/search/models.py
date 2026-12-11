@@ -39706,12 +39706,22 @@ AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the c
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an (?:additional )?"
                 r"Aftershock$", re.I), "self", ""),
     (re.compile(r"^Slam Skills you use yourself cause an additional Aftershock$", re.I), "self", ""),
-    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
-                r"Aftershock$", re.I), "self", "Mace"),
+    # (RECHECK2, 27312575 stat_descriptions.csd: 1.0's your_mace_slam_aftershock_chance_% (mace11-13, mace15 Split the
+    # Earth, Amanamu's mace suffixes) and slam_aftershock_chance_% (fire76 Rhythm of Fire, the Aftershock supports) read
+    # "... to cause an [Aftershock]" with no "additional": before, aftershock_model didn't read them under 1.0, so only
+    # the ledger's flat "more DPS" (tread3-aftershock-*-surpassing) counted them: no one-slot ailment, Tremors /
+    # Seismic or delayed-Aftershock (still_there) correction. aftershock_model's "more" replaces the ledger's
+    # (ledger_slam_mores), as for 0.5's words)
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an "
+                r"(?:additional )?Aftershock$", re.I), "self", "Mace"),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an "
                 r"(?:additional )?Aftershock$", re.I), "self", "Shapeshift"),  # (TREAD4: 1.0's words drop "additional")
-    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an additional Aftershock$", re.I),
-     "any", ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an (?:additional )?Aftershock$",
+                re.I), "any", ""),
+    # (RECHECK2) 1.0's mace_slam_aftershock_chance_%: "N% Surpassing chance for Mace Slams to cause an Aftershock" (no
+    # carrier found in Mods / PassiveSkills / GrantedEffectStatSets / SoulCoreStats of 27312575: read in case one appears)
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slams to cause an (?:additional )?Aftershock$",
+                re.I), "any", "Mace"),
 )
 # (MECHB71; GEM49's unread-stat ranking, the manager 27 Nov 03:10 / 05:35: a possible OVERCOUNT; MECHD9's reader rule)
 # Some slams' Aftershocks land LATER than the impact: aftershock_delay_ms on their own stat sets (game 26650308
@@ -44303,9 +44313,10 @@ def shield_wave_model(cry_row: dict, echo_less: float, shield_hits: float, hits_
         "basis": (f"PoB gives Shield Wave no trigger rate. Each cry Triggers it once per {SHIELD_WAVE_PER:g} enemy Power "
                   f"(up to {SHIELD_WAVE_CAP:g}) when later Shield Attacks deal damage (game files): {n_how}; capped by the "
                   f"Shield Attack hits in its {SHIELD_WAVE_WINDOW:g} s ({hits_how}: {shield_hits * SHIELD_WAVE_WINDOW:.1f}"
-                  f"), so {per:g} a cry x {cries:.3f} cries/s. A Shield Wave isn't a Shield Attack (no RequiresShield "
-                  "type, RESEARCH36 R36-11): it can't feed itself. Other pressed shield skills not counted (an "
-                  f"undercount){echo_row}"),
+                  f"), so {per:g} a cry x {cries:.3f} cries/s. Shield Wave's own hits aren't counted as feeding more Waves "
+                  "(1.0 types it ShieldSkill + Attack, ActiveSkills fortifying_cry_shockwave in 27312575; whether a "
+                  "Triggered Wave triggers another is UNVERIFIED, so a possible undercount). Other pressed shield skills "
+                  f"not counted (an undercount){echo_row}"),
         "play": (f"Hit with Shield Attacks after each {FORTIFYING_CRY}: {per:g} Shield Waves a cry, {rate:.2f}/s"
                  + (f" (with no Shield Attack, 0)" if per > 0 else
                     f" (this build has no Shield Attack: 0; with one, up to {full:.2f}/s)"))}]
@@ -44656,8 +44667,7 @@ FISSURE_CHANCE = re.compile(r"^skills which create fissures have a (\d+(?:\.\d+)
 # (TREAD4, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "N% Surpassing Chance to create an additional Fissure" (Chance for
 # Additional Fissures x6, Clawed Hammer, Splitting Ground): a Surpassing Chance (KeywordPopups SurpassChance: one extra
 # Fissure for each 100%, then the rest as a chance), so not capped at 100%: the extra Fissures a use are the summed
-# chance / 100. Whether 1.0's gem stat and 0.5-worded lines become Surpassing too is UNVERIFIED (1.0 PREVIEW): with a
-# Surpassing line present they're summed with it uncapped; without one, 0.5's cap at 100% stands (fissure_extra_chance).
+# chance / 100. The plain chance stays its own capped stat in 1.0 (RECHECK2, below in fissure_extra_chance).
 FISSURE_SURPASSING = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure$", re.I)
 
 
@@ -44665,9 +44675,13 @@ def fissure_extra_chance(texts: list[str], own: float) -> float:
     """(TREAD4) The extra Fissures a use from the chance lines and the skill's own chance stat `own` (the note above)."""
     plain = sum(float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(str(t).strip())))
     surpassing = sum(float(m.group(1)) for t in texts if (m := FISSURE_SURPASSING.match(str(t).strip())))
-    if surpassing <= 0:
-        return min(1.0, (plain + own) / 100.0)
-    return max(0.0, (plain + own + surpassing) / 100.0)
+    # (RECHECK2, 27312575) 1.0 keeps the plain chance a separate, non-Surpassing stat (skill_additional_fissure_chance_%:
+    # "Skills which create Fissures have a N% chance to create an additional Fissure", on Mods AdditionalFissure1, the
+    # Amanamu mace suffixes, a corruption, a Verisium implicit, gem quality) beside the tree's
+    # surpassing_chance_%_to_create_an_additional_fissure. How the game combines the two is UNVERIFIED: the lower
+    # reading, the plain one capped at 100% plus the Surpassing one uncapped (before: summed uncapped, an OVERCOUNT
+    # when the plain chances pass 100%)
+    return min(1.0, max(0.0, plain + own) / 100.0) + max(0.0, surpassing) / 100.0
 FISSURE_MAX_A_USE = {"Forge Hammer": 10.0, "Molten Crash": 8.0}  # (forge_hammer_base_maximum_number_of_fissures; its Limit 8)
 # (GEM41, the manager's 21:27 item 1) the stat and base of each cap above, read with the build's Limit sources
 # (Assumptions.stat_limit: Overabundance I-III, the "+N to Limit" lines by skill type). Forge Hammer has the Limit type

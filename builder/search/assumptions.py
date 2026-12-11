@@ -19094,6 +19094,10 @@ class Assumptions:
                               for name, text in zip(actives, texts) if re.search(condition["skill_text"], text, re.I))
             # skill_types: the main skill has every one of these PoB skill types (e.g. Spell and Multicastable: it can Repeat)
             by_type = condition.get("skill_types") and set(condition["skill_types"]) <= main_types
+            # (RECHECK2) skill_types_any: the main skill has ANY of these types (1.0 renamed RequiresShield to ShieldSkill);
+            # main_skills: a regex on the main skill's own name (1.0 members PoB's 0.5 data doesn't type yet)
+            by_type = by_type or bool(set(condition.get("skill_types_any") or []) & main_types) or bool(
+                condition.get("main_skills") and main and re.search(condition["main_skills"], main, re.I))
             # not_skill_types / not_triggered: the main skill must also lack these types and not be Triggered in PoB's
             # calculation (a meta gem or trigger support adds Triggered; e.g. "Triggered skills, Instant skills, and
             # Channelling skills cannot Repeat", KeywordPopups Repeat)
@@ -26034,6 +26038,14 @@ class Assumptions:
 # Fissures have a N% chance to create an additional Fissure": four Mods, the passive area_attacks40_) and
 # fissure_skills_limit_+ (physical70_), both on skills that already create them; PoB's Data/Uniques: no Fissure line.
 # So no item, passive or soul core makes another Slam create Fissures; poe2db not checked.)
+# (RECHECK2, 11 Dec, installed 1.0 build 27312575) CreatesFissure keeps its id and gains Earthrend, Blade Plunge and
+# Entangling Fissures (checked: ActiveSkills carrying CreatesFissure, snapshot-27312575 vs 26744644); PoB's 0.5 gem data
+# has none of the three, so they count by name (FISSURE_SKILLS_10) until PoB's data is 1.0's. 1.0 also adds an item mod
+# that Triggers a separate Crater skill on Slam landing (Mods ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlam
+# Landing1, "Spend an Endurance Charge if able when you Slam to Trigger Crater"; TriggeredCraterFromEnduranceChargePlayer
+# is CreatesFissure): whether that makes the Slam one "that creates Fissures" for Mountain Splitter is UNVERIFIED, so
+# not read here (the Slam keeps Mountain Splitter: a possible OVERCOUNT on such an item, LOW).
+FISSURE_SKILLS_10 = frozenset({"Earthrend", "Blade Plunge", "Entangling Fissures"})
 CRATER = "Crater"
 
 
@@ -26050,7 +26062,7 @@ def mountain_splitter_slam(main: str | None, main_types: set[str], main_info: di
         return False, "no main skill: 0"
     if "Slam" not in main_types or not main_info.get("attack", "Attack" in main_types):
         return False, f"{main} is not a Slam Attack: 0"
-    if "CreatesFissure" in main_types:
+    if "CreatesFissure" in main_types or main in FISSURE_SKILLS_10:
         return False, f"{main} creates Fissures (the game's CreatesFissure type): 0"
     gems = (main_group or {}).get("gems") or []
     if any(g.get("name") == CRATER and g.get("enabled", True) for g in gems):
