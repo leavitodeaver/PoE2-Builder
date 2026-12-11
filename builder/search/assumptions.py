@@ -6848,7 +6848,7 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             else []), [note]
 
 
-def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -> dict | None:
+def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], flask_rates=None) -> dict | None:
     """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
     Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
     (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses). `warcry_uses` is called only when its line is there."""
@@ -6865,7 +6865,9 @@ def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -
         rate += each
         parts.append(f"your next Command skill (Amanamu's Gaze; {each:.3g} Command uses a second: "
                      + (", ".join(how) if how else "no Command this model maps, 0") + ")")
-    return {"Ignite": (rate, " or ".join(parts))} if parts else None
+    out = {"Ignite": (rate, " or ".join(parts))} if parts else {}
+    out = r10_models10.flask_removals(out, texts, flask_rates)  # (R10 MODEL10: 1.0's Mana Flask removals)
+    return out or None
 
 
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
@@ -9157,7 +9159,8 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.PER_POISON_FIELDS)))
             hand_mods, hand_notes = hand_mods + poison_mods, hand_notes + poison_rows
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
-        removals = ignite_removals(self.warcry_uses, found, texts)  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+        removals = ignite_removals(self.warcry_uses, found, texts,  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+                                   lambda: passive_models.flask_uses(build))  # (R10 MODEL10: the Mana Flask removals)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
