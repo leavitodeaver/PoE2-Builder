@@ -1359,7 +1359,9 @@ function resultHeader(result) {
   const s = result.summary;
   const verdict = result.feasible
     ? el("div", { class: "verdict ok" }, "Every requirement is met.")
-    : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:" : "Infeasible: no build met every requirement.",
+    : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
+      : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
+      : "Infeasible: no build met every requirement.",
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
   if (!s) return [verdict];

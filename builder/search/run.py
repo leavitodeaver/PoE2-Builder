@@ -434,6 +434,10 @@ def assumption_notes(assumptions: list) -> list[str]:
     return notes
 
 
+STOPPED_REASON = ("Stopped before any build was found: the search was stopped before it had a build to show, so "
+                  "whether the request can be met isn't judged. Run it again and let it finish.")
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
@@ -1208,9 +1212,22 @@ class Run:
         return result
 
     def result_infeasible(self, problems: list[str]) -> dict:
+        if self.should_cancel():
+            return self.result_stopped(problems)
         result = self._base("infeasible")
         result["feasible"] = False
         result["reasons"] = problems or ["no legal build found"]
+        return result
+
+    def result_stopped(self, problems: list[str]) -> dict:
+        """(SEARCH73; UIBREAK2's F26 via the manager 10 Dec 22:06) A run stopped before it had any build: Stop during the
+        skill screen left an empty shortlist, which read as "no allowed skill deals damage in PoB with the allowed
+        weapons" under "Infeasible". The request's feasibility is not judged (feasible None, status "stopped"); what the
+        early exit would have said is kept apart (stop_context), not shown as a reason."""
+        result = self._base("stopped")
+        result["feasible"] = None
+        result["reasons"] = [STOPPED_REASON]
+        result["stop_context"] = list(problems or [])
         return result
 
     def result(self, final: dict, problems: list[str]) -> dict:
