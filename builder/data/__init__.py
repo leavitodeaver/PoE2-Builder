@@ -56,7 +56,11 @@ def pin() -> dict:
 
 
 def data_dir() -> Path:
-    return DATA_ROOT / f"pob-{pin()['commit'][:10]}"
+    """data/pob-<commit>/; (PBEXPORT1) with PoB data regenerated from the 1.0 files active (builder/pob/data10.py),
+    data/pob-<commit>-d10-<stamp>/, so that dump never overwrites, or is read as, the dump of PoB's own data."""
+    from builder.pob import data10
+
+    return DATA_ROOT / f"pob-{pin()['commit'][:10]}{data10.dump_suffix()}"
 
 
 def dump(target: Path | None = None) -> Path:

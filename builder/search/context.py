@@ -179,10 +179,16 @@ def _rules10_on() -> bool:
 
 def gone_gems() -> dict[str, str]:
     """The gems the search never offers: GONE_GEMS, plus GONE_GEMS_10 under the 1.0 rules (rules10.on(), the default;
-    POE2_RULES=0.5 keeps 0.5's list)."""
+    POE2_RULES=0.5 keeps 0.5's list), plus (PBEXPORT1) the gems a 1.0 PoB data overlay's stubs add that our game data
+    doesn't mark live (builder/pob/data10.stub_gems_not_live)."""
     from builder import rules10
 
-    return {**GONE_GEMS, **GONE_GEMS_10} if rules10.on() else GONE_GEMS
+    if not rules10.on():
+        return GONE_GEMS
+    # (PBEXPORT1) gems the 1.0 PoB data overlay's stubs add that our game data doesn't mark live (data10)
+    from builder.pob import data10
+
+    return {**GONE_GEMS, **GONE_GEMS_10, **data10.stub_gems_not_live()}
 
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from
