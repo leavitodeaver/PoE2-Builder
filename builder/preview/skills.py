@@ -30,16 +30,30 @@ FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBase
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
-SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 122.0, 2  # (NEWS1: poe2db 1.0, 8 Dec, provisional)
+# (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
+# multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
+# The Backstab over the hit is 1.50 at every level 1-20 (90/60, 172/115, 181/121, 281/187), and only that ratio is used
+# (each is scored against PoB's own Shadow Extraction hit): both at L11, the level poe2db's 122% / 177% sat near. Was
+# 177 / 122 = 1.45 (the two read at different levels): an UNDERCOUNT of 3%.
+SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 121.0, 2
 PESTILENT_VOLLEY, VOLLEY_HIT_PCT, VOLLEY_EXPLOSION_PCT = "Pestilent Volley", 44.0, 548.0  # (NEWS1: poe2db 1.0, 8 Dec)
-EXTRACTION_BACKSTAB_PCT = 177.0  # (NEWS1: poe2db 1.0, 8 Dec, provisional; R101-17: once per Engulfed in Darkness)
+EXTRACTION_BACKSTAB_PCT = 181.0  # (RECHECK2 P3: L11, beside EXTRACTION_PCT's L11; R101-17: once per Engulf consumed)
+# (RECHECK2 P3) KeywordPopups EngulfedInDarkness (27312575): "can be Consumed 1 additional time from Rare enemies ... or 2
+# additional times from Unique enemies": 3 Consumes an Engulf on a Unique boss (was 1). ActiveSkills engulfed_in_darkness:
+# "Targets that are Engulfed in Darkness also explode if they are killed or Immobilised, OR IF THE DEBUFF IS CONSUMED": a
+# Backstab's Consume sets the explosion off too (was: one or the other). The explosion is EngulfedInDarknessPlayer, the
+# Engulfing gem's secondary skill: 102% at L20 against Shadow Extraction's 187% at L20 (LOW: its level is the Engulfing
+# gem's, not Shadow Extraction's; the same modifiers taken to apply).
+ENGULF_CONSUMES_UNIQUE = 3
+ENGULF_EXPLOSION_OVER_EXTRACTION = 102.0 / 187.0
 EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35  # (R101-17, MEDIUM-LOW: a row only)
 VOLLEY_KNIVES = 6  # (R101-18: one explosion per knife)
 
 
-def backstab_share(engulfs: float, uses: float) -> float:
-    """Shadow Extraction uses that find the boss Engulfed: one Backstab per application (the hit consumes it)."""
-    return min(1.0, max(0.0, engulfs) / uses) if uses > 0 else 0.0
+def backstab_share(engulfs: float, uses: float, consumes: int = ENGULF_CONSUMES_UNIQUE) -> float:
+    """Shadow Extraction uses that find the boss Engulfed: one Backstab a use, `consumes` per application (a Unique boss's
+    Engulf can be Consumed 3 times: RECHECK2 P3)."""
+    return min(1.0, max(0.0, engulfs) * consumes / uses) if uses > 0 else 0.0
 
 
 def extraction_more(share: float) -> float:
@@ -130,6 +144,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         # Immobilise take one first.
         immobilise, _ = models.immobilise_rate(stats, IMMOBILISE) if engulfs > 0 else (0.0, "")
         eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses))
+        # (RECHECK2 P3) each Consume also explodes the Engulf (ActiveSkills engulfed_in_darkness, 27312575)
+        blast = share * uses * hit * ENGULF_EXPLOSION_OVER_EXTRACTION
+        added += blast
         notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
@@ -138,8 +155,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"hit). Backstab ({EXTRACTION_BACKSTAB_PCT:g}%, a Shade's): once per Engulfed in Darkness "
                                 f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
                                 f"{engulfs:.3f}/s ({'; '.join(sources) or 'no Engulf source: Blade of Night, Duplicity or Null Trap'}) "
-                                f"over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
-                                f"One consumer per Engulf (R101-34): an Immobilise while Engulfed explodes it instead; the play "
+                                f"x {ENGULF_CONSUMES_UNIQUE} Consumes each on a Unique boss (the 1.0 Engulfed in Darkness "
+                                f"text) over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
+                                f"An Immobilise while Engulfed explodes it too (R101-34; whether that removes the Engulf isn't in the 1.0 files); the play "
                                 f"picks the Backstab. Rows: if the build's Immobilises ({immobilise:.3f}/s) each took an "
                                 f"Engulf first x{eaten:.2f}; without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
                                 f"less (R101-17 MEDIUM-LOW) x{dual:.2f} of the two hits. Its Shades otherwise not "
@@ -147,6 +165,14 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "play": (f"Engulf the boss (Blade of Night, Duplicity or Null Trap) before each Shadow Extraction: "
                                f"its hit consumes the Engulf for a {EXTRACTION_BACKSTAB_PCT:g}% Backstab ({share:.0%} of "
                                f"uses here). Without an Engulf: two {EXTRACTION_PCT:g}% hits only{ASTERISK}")})
+        if blast > 0:
+            notes.append({"label": f"Engulf explosions from Shadow Extraction's Consumes{ASTERISK}",
+                          "value": f"{blast:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"the Engulf explodes when its Debuff is Consumed (the 1.0 game files' Engulfed in "
+                                    f"Darkness text): one explosion a Backstab, {share * uses:.3f}/s, each "
+                                    f"{ENGULF_EXPLOSION_OVER_EXTRACTION:.2f} of Shadow Extraction's hit ({hit:,.0f}): the "
+                                    f"explosion's 102% against its 187%, both at level 20 (LOW: the explosion takes the "
+                                    f"Engulfing gem's level). Row without it: 0{ASTERISK}")})
     elif main.name == PESTILENT_VOLLEY:  # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit
         k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))

@@ -22686,8 +22686,16 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # (MECHD32, AUDIT68's move; an UNDERCOUNT before) The count now comes from the shared Hazard reader (hazard_sources,
 # NEWS1): every Hazard skill of the build (gem tag / SkillType Hazard / HAZARD_SKILLS / the 1.0 traps), pressed or
 # triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
+# (RECHECK2 P3, 11 Dec: the installed 1.0 files, build 27312575) ActiveSkillType 'Hazard' also on Bonespear Field, Fungal
+# Terrain, Ruzhan's Gambit (djinn_fire_rune), Runemark (cultural_banner_kalguur_rune), Chayula's Grasp and the trap throws
+# (Poison Trap, Weaver's Trap among them; the others are builder/preview/gems.json's rows); each with is_hazard on its
+# placed / explosion stat set. Added by name for a PoB without 1.0 skill data. NOT changed here: Permafrost Bolts' cone
+# set (PermafrostBoltsConePlayer) carries is_hazard in 26744644 but not in 27312575 and no 1.0 Permafrost skill has the
+# Hazard type (checked: GrantedEffectStatSets is_hazard / curse_zones_are_hazards carriers, ActiveSkillType Hazard), so
+# it may no longer be a Hazard in 1.0: left in pending a second source (patch notes / poe2db), for the manager.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
-                 "Doedre's Dark Design")
+                 "Doedre's Dark Design", "Bonespear Field", "Fungal Terrain", "Ruzhan's Gambit", "Runemark",
+                 "Chayula's Grasp", "Poison Trap", "Weaver's Trap")
 # (R10 TREAD2, 1.0 PREVIEW tree GGG 73854d1) 1.0's Escalating Mayhem (42032) says "for each Hazard triggered in the last 8
 # seconds, up to 50%": the same reading over its own window (the named group; Recently: the past 4 s).
 ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the last "
