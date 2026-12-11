@@ -242,13 +242,11 @@ SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes
 
 
 def preview_tree_note() -> str | None:
-    """(GGG1) On PoB tree 1_0 (builder/pob/tree10.active()) the result says it's planned on GGG's 1.0 PREVIEW tree."""
+    """(GGG1) On PoB tree 1_0 (builder/pob/tree10.active()) the result says it's planned on GGG's 1.0 PREVIEW tree.
+    (GGG2) The same note goes into the result's PoB code (its Notes tab: inner's export, codes.with_note)."""
     from builder.pob import tree10
 
-    if not tree10.active():
-        return None
-    return (f"Passive tree: GGG's 1.0 PREVIEW tree (their export {tree10.SOURCE_10}), subject to change before and at "
-            "launch; node names, values and paths may differ in the released game.")
+    return tree10.preview_note()
 
 
 def assumption_notes(assumptions: list) -> list[str]:
@@ -266,6 +264,10 @@ def assumption_notes(assumptions: list) -> list[str]:
     return notes
 
 
+class SearchTreeRefused(RuntimeError):
+    """(GGG2; AUDIT75 A67-121) No search on a tree PoB can't build on (builder.data.search_tree_refusal says why)."""
+
+
 class Run:
     regrow_seconds = 0.0  # (plan: finalize's final tree regrow time)
     complement_seconds = 0.0  # (plan: finalize's complement step time, SYNERGY6)
@@ -274,6 +276,12 @@ class Run:
                  seconds: float | None = None, on_event: Callable[[dict], None] | None = None,
                  should_cancel: Callable[[], bool] | None = None, cpu_clock: bool = False,
                  seed_base: int = 0) -> None:
+        # (GGG2; AUDIT75 A67-121) every search entry (the web, the CLI's optimize, the queue's and gate scripts' runs) comes
+        # through here: a tree the switch names that PoB can't build on refuses plainly, before any engine starts
+        from builder.data import search_tree_refusal
+
+        if (why := search_tree_refusal()) is not None:
+            raise SearchTreeRefused(why)
         self.request = request
         self.price_table = prices
         self.payload = make_payload(request, prices)
@@ -1065,6 +1073,7 @@ class Run:
             "skeleton": final["skeleton"], "label": final["label"],
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
+            "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
             "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
                     "excluded": final.get("excluded_dps"), "excluded_from": final.get("excluded_from"),
                     "added": final.get("added_dps") or {}},  # (damage computed outside PoB, by source: SEARCH14)
@@ -1137,7 +1146,9 @@ class Run:
         return [{**row, "text": unfinished.describe(row)} for row in rows]
 
     def report_prices(self) -> dict:
-        return {"augments": self.ctx.augment_prices, "gems": self.ctx.gem_prices, "league": self.payload["league"],
+        # (UI5) market prices, owned augments too: the shopping list frees one copy per owned entry (request.owned_*)
+        return {"augments": getattr(self.ctx, "augment_market", self.ctx.augment_prices), "gems": self.ctx.gem_prices,
+                "league": self.payload["league"],
                 "emotions": self.ctx.emotion_prices,
                 "rare_model": self.payload["rare_model"], "materials": self.payload.get("craft_prices"),
                 "unique_versions": unique_versions.load(self.payload["league"])}

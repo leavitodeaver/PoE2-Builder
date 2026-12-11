@@ -25,7 +25,20 @@ let loadingForm = false; // writeForm is filling the form: that isn't an edit
 let lastClass = "";
 let treeSignature = ""; // the class and ascendancy ticks the tree last followed
 let noteTimer = null;
-loadTreeData().then((data) => { treeInfo = data; }).catch(() => { /* the tree panel says so */ });
+loadTreeData().then((data) => { treeInfo = data; showVariantExample(data); }).catch(() => { /* the tree panel says so */ });
+
+/** (TREE10UI) The ⇄ help's example, from the tree the server shows (0.5's Vile Wounds / Eagle Eye isn't on 1.0's tree). */
+function showVariantExample(data) {
+  // (UIBREAK2 T4) a notable or keystone: what a click can pick
+  for (const node of data.switchable.filter((n) => n.type === 1 || n.type === 2)) {
+    for (const [cls, view] of node.views) {
+      if (cls && view.name !== node.base.name && data.allClasses.includes(cls)) {
+        for (const span of document.querySelectorAll(".variant-example")) span.textContent = `${node.base.name} is ${view.name} for a ${cls}`;
+        return;
+      }
+    }
+  }
+}
 
 function passiveMarks() {
   return { require: lowerSet(choices.require.passives), forbid: lowerSet(choices.forbid.passives) };
@@ -41,31 +54,106 @@ function setTicks(names) {
   for (const box of $("ascendancies").querySelectorAll("input")) box.checked = names.includes(box.value);
 }
 
-/** All the ascendancies on the form, grouped by class, whatever the class is: ticking one picks its class. */
+/** The ascendancies, grouped by class: ticking one picks its class. (UI3; THE USER 10 Dec: "if you select a base class,
+ * filter the ascendancies down to the ones that can be chosen for that class (click the class again to unselect it and
+ * display all ascendancies)") with a class chosen only its group shows (the others are hidden, not removed, so a tick
+ * the class change undoes is still named in the note). A ticked or banned pill carries the Require / Ban switch. */
 globalThis.renderAscendancies = (selected = []) => {
   const container = $("ascendancies");
   container.replaceChildren();
   for (const [name, ascendancies] of Object.entries(options.classes)) {
-    const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name" }, name));
-    for (const ascendancy of ascendancies) {
-      group.append(el("label", {}, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }), ascendancy));
-    }
+    // (UI7) a 1.0 class the preview modules add: the asterisk (app.js isPreviewClass)
+    const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name",
+      title: previewTitle(name, isPreviewClass(name)) }, previewMark(name, isPreviewClass(name))));
+    for (const ascendancy of ascendancies) group.append(ascendancyPill(name, ascendancy, selected.includes(ascendancy)));
     container.append(group);
   }
   markClassGroup();
 };
 
+function ascendancyPill(className, ascendancy, ticked) {
+  const banned = bannedAscendancies.has(ascendancy);
+  const box = el("input", { type: "checkbox", value: ascendancy, checked: ticked && !banned });
+  // (UI7) a 1.0 ascendancy: the asterisk, and a hover saying the tool chooses its passives (app.js PREVIEW_PASSIVES_NOTE)
+  const added = isPreviewAscendancy(ascendancy);
+  const pill = el("div", { class: `asc-pill${banned ? " banned" : ""}${added ? " preview" : ""}`, "data-asc": ascendancy,
+    ...(added ? { title: previewTitle(ascendancy, true, `: ${PREVIEW_PASSIVES_NOTE}`) } : {}) });
+  box.addEventListener("change", () => {  // (a banned pill clicked again: required, the ban gone)
+    if (box.checked && bannedAscendancies.delete(ascendancy)) pill.classList.remove("banned");
+    drawPillSwitch();
+  });
+  const drawPillSwitch = () => {
+    pill.querySelector(".rb-toggle")?.remove();
+    const mode = bannedAscendancies.has(ascendancy) ? "forbid" : box.checked ? "require" : null;
+    if (mode) pill.append(modeToggle(mode, ascendancy, () => flipAscendancy(ascendancy, box, pill)));
+  };
+  // (UI2) each ascendancy with the game's illustration of it
+  pill.append(el("label", {}, box, globalThis.Art ? Art.portrait(className, ascendancy, 40) : null, previewMark(ascendancy, added)));
+  drawPillSwitch();
+  return pill;
+}
+
+/** (UI3) An ascendancy's switch: required (ticked) <-> banned (request.banned_ascendancies). */
+function flipAscendancy(ascendancy, box, pill) {
+  if (bannedAscendancies.has(ascendancy)) {
+    bannedAscendancies.delete(ascendancy);
+    box.checked = true;
+  } else {
+    bannedAscendancies.add(ascendancy);
+    box.checked = false;
+  }
+  pill.classList.toggle("banned", bannedAscendancies.has(ascendancy));
+  box.dispatchEvent(new Event("change", { bubbles: true })); // (the class and passives follow, as for a tick)
+}
+
 function markClassGroup() {
   const className = $("class_name").value;
-  for (const group of $("ascendancies").querySelectorAll(".class-group")) group.classList.toggle("current", group.dataset.class === className);
+  renderClassCards(); // (UI2: the class cards follow the class, whoever set it)
+  for (const group of $("ascendancies").querySelectorAll(".class-group")) {
+    group.classList.toggle("current", group.dataset.class === className);
+    group.hidden = Boolean(className) && group.dataset.class !== className; // (UI3: only the class's own)
+    group.querySelector(".class-name").hidden = Boolean(className);
+  }
 }
+
+/** (UI9) For the Passives picker's search: a passive's stat lines (every version of the name), so "crit chance" finds
+ * the notables that grant Critical Hit Chance, not only those named so. "" until the tree has loaded. */
+let passiveStatText = null;
+globalThis.passiveSearchText = (name) => {
+  if (!treeInfo) return "";
+  if (!passiveStatText) {
+    passiveStatText = new Map();
+    for (const node of treeInfo.nodes) {
+      for (const look of node.views ? node.views.values() : [node.base]) {
+        if (!look?.name) continue;
+        if (!passiveStatText.has(look.key)) passiveStatText.set(look.key, new Set());
+        for (const line of look.stats || []) passiveStatText.get(look.key).add(line);
+      }
+    }
+    for (const [key, lines] of passiveStatText) passiveStatText.set(key, [...lines].join(" · "));
+  }
+  return passiveStatText.get(String(name).toLowerCase()) || "";
+};
+
+/** (UI3) For the Passives picker: does this passive fit the class and ascendancies the form allows now? */
+globalThis.passiveFilter = () => {
+  if (!treeInfo || !options) return null;
+  const choice = selection();
+  // (UI3) a required ascendancy passive keeps the others to its own ascendancy (legal.py 'two_ascendancies')
+  for (const name of choices.require.passives) {
+    const home = treeInfo.rules.get(name.toLowerCase())?.ascendancies;
+    if (home) choice.ascendancies = new Set([...choice.ascendancies].filter((a) => home.includes(a)));
+  }
+  return (name) => !whyInvalid(name, choice);
+};
 
 /** What the form allows now: the classes, and the ascendancies (those sharing a start node, like Lich and Abyssal Lich, count as one). */
 function selection() {
   const className = $("class_name").value;
   const ticked = tickedAscendancies();
   const classes = className ? [className] : ticked.length ? [...new Set(ticked.map(classOf))] : Object.keys(options.classes);
-  const names = ticked.length ? ticked : className ? options.classes[className] : Object.values(options.classes).flat();
+  const names = (ticked.length ? ticked : className ? options.classes[className] : Object.values(options.classes).flat())
+    .filter((name) => !bannedAscendancies.has(name)); // (UI3: a banned ascendancy's nodes aren't offered)
   const all = treeInfo?.ascendancies || [];
   const starts = new Map(all.map((a) => [a.name, a.start]));
   const ascendancies = new Set(names);
@@ -132,6 +220,12 @@ function classChanged() {
       setTicks(keep);
       notes.push(`Unticked ${listOf(ticked.filter((a) => !keep.includes(a)))}: not ${className} ascendancies.`);
     }
+    const otherBans = [...bannedAscendancies].filter((a) => !options.classes[className].includes(a));
+    if (otherBans.length) {  // (UI3) a ban on another class's ascendancy means nothing now: dropped, and said
+      otherBans.forEach((a) => bannedAscendancies.delete(a));
+      renderAscendancies(tickedAscendancies());
+      notes.push(`Cleared the ban on ${listOf(otherBans)}: not ${className} ascendancies.`);
+    }
   }
   settle(notes);
 }
@@ -181,6 +275,25 @@ function ensureClass(classes, name) {
   return notes;
 }
 
+/** (TREE10UI; UIBREAK2 T1) Requiring a version only an ASCENDANCY gets (Abyssal Lich's Steward of Kulemak): its class,
+ * and its pill ticked unless a ticked one already covers it (Lich and Abyssal Lich share a start: selection()). Banning
+ * one changes nothing: the other ascendancies never had it. */
+function ensureAscendancy(ascendancy, name, mode) {
+  const cls = classOf(ascendancy);
+  if (!cls || mode !== "require") return [];
+  const notes = [];
+  if ($("class_name").value !== cls) {
+    $("class_name").value = cls;
+    notes.push(`Class set to ${cls}.`);
+  }
+  const ticked = tickedAscendancies().filter((a) => classOf(a) === cls);
+  if (!ticked.includes(ascendancy)) {
+    setTicks([...ticked, ascendancy]);
+    notes.push(`Ticked ${ascendancy}: ${name} is the version of that node only ${ascendancy} gets.`);
+  }
+  return notes;
+}
+
 /** A click on the tree: toggle the passive in the Require or Ban list (the chips), never in both. */
 function markPassive(name, mode, info = {}) {
   const same = (n) => n.toLowerCase() === name.toLowerCase();
@@ -192,7 +305,8 @@ function markPassive(name, mode, info = {}) {
   } else {
     choices[mode].passives = [...choices[mode].passives, name];
     choices[other].passives = choices[other].passives.filter((n) => !same(n));
-    if (info.classes) notes.push(...ensureClass(info.classes, name));
+    if (info.ascendancy) notes.push(...ensureAscendancy(info.ascendancy, name, mode));
+    else if (info.classes) notes.push(...ensureClass(info.classes, name));
   }
   renderChoices();
   const done = present ? `Cleared ${name}.` : mode === "require" ? `Required: ${name}.` : `Banned: ${name}.`;
@@ -207,7 +321,8 @@ function treeHelp() {
     item(el("span", { class: "req" }, "Left click"), " a notable or keystone to require it, ",
       el("span", { class: "ban" }, "right click"), " to ban it; click again to clear. On a touch screen use the Tap switch."),
     item("It edits the Passives lists under Requirements and bans, and follows them. Small passives share names, so only notables and keystones (ascendancy ones too) can be picked."),
-    item("Nodes marked ⇄ are a different passive for some classes (Vile Wounds is Eagle Eye for a Huntress). Choose which class's version to show above; requiring or banning one sets the class to match."));
+    item("Nodes marked ⇄ are a different passive for some classes (", el("span", { class: "variant-example" }, "Vile Wounds is Eagle Eye for a Huntress"),
+      "). Choose which class's version to show above; requiring or banning one sets the class to match."));
 }
 
 /** Class and ascendancy ticks on the form decide which ascendancy the tree's second view offers. */
@@ -244,6 +359,14 @@ extend("renderChoices", (original) => {
   original();
   requestTree?.refresh();
   if (!loadingForm) liveEdited();
+});
+
+// (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
+// tree. those need to match up") the Passives chips' switch, × and picker redraw only their row (drawChips), not the
+// whole table: the tree follows every redraw of the Passives row, so the list and the tree are one state
+extend("drawChips", (original, mode, key) => {
+  original(mode, key);
+  if (key === "passives") requestTree?.refresh();
 });
 
 extend("writeForm", (original, request) => {
@@ -290,6 +413,13 @@ function liveEdited() {
 async function applyLive() {
   const run = liveRun;
   if (!run || !run.linked || run.busy) return;
+  // (UI8; UIBREAK1 F10) a number box holding unreadable text would send nothing for it: the run keeps its request
+  const unreadable = globalThis.unreadableNumbers?.() ?? [];
+  if (unreadable.length) {
+    run.showingError = true;
+    showIssues(unreadable.map((issue) => ({ ...issue, field: "not applied to the running search" })));
+    return;
+  }
   const now = snapshot();
   if (now === run.applied) { // back to what the run has: an earlier error no longer applies
     if (run.showingError) { showIssues(null); run.showingError = false; }
@@ -390,8 +520,10 @@ function renderSynopsis(s, run) {
   const n = (value) => (typeof value === "number" ? formatNumber(value) : "–");
   const stats = s.stats || {};
   const rows = [];
-  const row = (label, value, cls = "") => value ? rows.push(el("dt", {}, label), el("dd", { class: cls }, value)) : null;
-  const build = [s.mainSkill || s.skeleton, s.ascendClassName || s.className, s.level ? `level ${s.level}` : null].filter(Boolean).join(" · ");
+  const row = (label, value, cls = "") => (value && (!Array.isArray(value) || value.length) ? rows.push(el("dt", {}, label), el("dd", { class: cls }, value)) : null);
+  // (UI1) the main skill and supports open their hover cards, with the game's icons
+  const build = [s.mainSkill ? tipThing("skills", s.mainSkill) : s.skeleton, s.ascendClassName || s.className, s.level ? `level ${s.level}` : null]
+    .filter(Boolean).flatMap((part, i) => (i ? [" · ", part] : [part]));
   row("Build", build, "big");
   const clear = run.request?.objective !== "boss" && typeof s.clear === "number" ? ` · clear ~${formatNumber(s.clear)} (approximate)` : "";
   row("DPS", `${n(s.dps)}${clear}`, "big");
@@ -399,7 +531,7 @@ function renderSynopsis(s, run) {
     row("Defences", [`Life ${n(stats.Life)}`, `Energy shield ${n(stats.EnergyShield)}`, `Mana ${n(stats.Mana)}`,
       stats.Ward ? `Ward ${n(stats.Ward)}` : null, `Spare spirit ${n(stats.SpiritUnreserved)}`].filter(Boolean).join(" · "));
     row("Resistances", `Fire ${n(stats.FireResist)} · Cold ${n(stats.ColdResist)} · Lightning ${n(stats.LightningResist)} · Chaos ${n(stats.ChaosResist)}`);
-    row("Supports", s.supports?.length ? s.supports.join(", ") : "none");
+    row("Supports", s.supports?.length ? s.supports.flatMap((name, i) => [i ? ", " : null, tipThing("supports", name)]) : "none");
     row("Key items", keyItems(s.items));
     row("Passives", `${s.allocated} + ${s.ascendancyAllocated} ascendancy`);
   } else if (s.error) {
@@ -439,10 +571,12 @@ extend("renderResult", (original, result) => {
 async function addResultTree(result) {
   const summary = result.summary;
   const root = el("div", { class: "result-tree" });
-  const section = el("details", { class: "result-section result-tree-section", open: true },
-    el("summary", {}, `Passive tree · ${summary.allocated} passives + ${summary.ascendancyAllocated} ascendancy`), root);
-  const anchor = $("run-result").querySelector(".code-row")?.closest(".result-section");
-  if (anchor) anchor.after(section); else $("run-result").append(section);
+  const section = el("div", { class: "result-section result-tree-section" });
+  section.append(el("div", { class: "tree-panel-head" }, el("h3", {}, `${summary.allocated} passives + ${summary.ascendancyAllocated} ascendancy`),
+    treeExpandButton(section)), root);
+  // (UI1) the result page's Tree tab holds it
+  const slot = $("run-result").querySelector(".result-tree-slot");
+  if (slot) slot.replaceChildren(section); else $("run-result").append(section);
   const request = result.request || {};
   const tree = new PassiveTree(root, {
     interactive: false,
@@ -468,6 +602,7 @@ async function addResultTree(result) {
 
 // Start -----------------------------------------------------------------------------------------------
 
+$("tree-panel").querySelector(".tree-panel-head").append(treeExpandButton($("tree-panel")));
 requestTree = new PassiveTree($("request-tree"), {
   interactive: true, ascendancySelect: true, marks: passiveMarks, onMark: markPassive, help: treeHelp(),
 });

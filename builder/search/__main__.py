@@ -48,6 +48,11 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     request = BuildRequest.model_validate_json(args.request.read_text(encoding="utf-8"))
+    from builder.data import search_tree_refusal  # (GGG2; AUDIT75 A67-121: say it plainly, before prices load)
+
+    if (why := search_tree_refusal()) is not None:
+        print(f"REFUSED: {why}", file=sys.stderr)
+        raise SystemExit(2)
     try:
         prices = PriceFeed().table(request.league, refresh=False)
     except Exception as error:  # no cache yet: uniques can't be priced, so only bases are used

@@ -24,14 +24,15 @@ SOURCE_10 = "1.0.0-preview-73854d1"  # GGG commit 73854d1d34 "1.0.0 preview", 20
 SOURCE_05 = "0.5.5h-3817b72"  # GGG commit 3817b72f52 "0.5.5h", 2026-12-10
 OUT_DIR = ROOT / "data" / "pob-tree-1_0"
 DIR_VARIABLE = "POE2_TREE10_DIR"
-TREE_VARIABLE = "POE2_TREE"  # "1.0": new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
+TREE_VARIABLE = "POE2_TREE"  # 1.0 ("1.0" / "1_0" / "1": builder.data.tree_switch): new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
 
 
 def wanted() -> bool:
     """New builds on tree 1_0: POE2_TREE=1.0 and the 1.0 rules on (builder.rules10)."""
     from builder import rules10
+    from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
 
-    return os.environ.get(TREE_VARIABLE, "").strip() == "1.0" and rules10.on()
+    return tree_switch() is not None and rules10.on()
 
 
 def ensure(pob_dir: Path = POB_DIR) -> Path | None:
@@ -95,6 +96,18 @@ def active() -> bool:
     then). The search's tree data (builder/data GameData.tree), builder/preview's virtual classes and the 0.5-tree
     shims follow this."""
     return wanted() and ensure() is not None
+
+
+def preview_note() -> str | None:
+    """(GGG1; GGG2) On tree 1_0 (active()) every result says, in its notes and in its PoB code's Notes tab, that it's
+    planned on GGG's 1.0 PREVIEW tree; None otherwise. (When GGG's launch export replaces the preview, SOURCE_10's
+    label changes and so does this note's wording: say "preview" only while the source is one.)"""
+    if not active():
+        return None
+    if "preview" not in SOURCE_10:
+        return f"Passive tree: GGG's 1.0 tree (their export {SOURCE_10}), converted for PoB before PoB's own 1.0 release."
+    return (f"Passive tree: GGG's 1.0 PREVIEW tree (their export {SOURCE_10}), subject to change before and at "
+            "launch; node names, values and paths may differ in the released game.")
 
 
 def stamp() -> str:

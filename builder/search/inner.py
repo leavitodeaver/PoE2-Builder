@@ -795,6 +795,9 @@ class Search:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
         self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
+        from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.place(self.gems)
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
                                          + ([sk.requires_unique] if sk.requires_unique else []))
         self.require_ring_passive()
@@ -814,21 +817,35 @@ class Search:
         rounds (jewels.py) have no lock, so this runs after setup and after every search (Search.run, beside
         Tree.ensure_required). True if one had to go back."""
         ctx, build = self.ctx, self.build
-        owned = set(getattr(ctx.request, "owned_uniques", None) or [])
-        worn = {o.name for o in build.equipped.values() if o is not None}
+        from builder.search.gear import OWNED, owned_counts, required_copies
+        owned = owned_counts(ctx)
+        worn: dict[str, int] = {}
+        worn_owned: dict[str, int] = {}
+        for o in build.equipped.values():
+            if o is not None:
+                worn[o.name] = worn.get(o.name, 0) + 1
+                if o.confidence == OWNED:
+                    worn_owned[o.name] = worn_owned.get(o.name, 0) + 1
         names = list(ctx.compiled.request.require.uniques) + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
         names += [self.skeleton.requires_unique] if self.skeleton.requires_unique else []  # (A42-7: the pair's unique)
+        copies = required_copies(ctx, [self.skeleton.requires_unique] if self.skeleton.requires_unique else [])
         back = False
         put = []  # (what went back, for the problem line)
         route = self.skeleton.requires_unique
+        todo = []  # (UI5) one entry per missing copy: a unique listed twice is worn twice
         for name in dict.fromkeys(names):
-            option = ctx.unique_option(name)
-            # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
             wrong = next((s for s, o in build.equipped.items() if o is not None and o.name == name
                           and not required_items.wears_route(ctx, name, o)), None) if name == route else None
-            if (name in worn and wrong is None) or option is None or name in ctx.compiled.filters.forbidden_uniques:
+            missing = max(copies.get(name, 1) - worn.get(name, 0), 0)
+            todo += [(name, wrong)] * (missing or (1 if wrong is not None else 0))
+        for name, wrong in todo:
+            option = ctx.unique_option(name)
+            # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
+            if option is None or name in ctx.compiled.filters.forbidden_uniques:
                 continue
-            option = owned_option(option) if name in owned else option
+            if owned.get(name, 0) > worn_owned.get(name, 0):  # (UI5: each owned entry frees one copy)
+                worn_owned[name] = worn_owned.get(name, 0) + 1
+                option = owned_option(option)
             if option.type == "Jewel":
                 placed = self.place_required_jewel(name, option)
             elif wrong is not None:  # (its slot is locked: the plain unique goes in that slot itself)
@@ -879,7 +896,8 @@ class Search:
                 continue
             free = [r for r in option.runes if r not in keep]
             runes = keep + [name] + free[:count - len(keep) - 1]
-            price = None if option.price is None or gear.runes.price(name) is None else option.price + gear.runes.price(name)
+            rune_price = gear.runes.price(name, slot)  # (UI5: an owned copy free only while one is left)
+            price = None if option.price is None or rune_price is None else option.price + rune_price
             cases.append((slot, replace(option, raw=with_runes(option.raw, runes), runes=tuple(runes),
                                                     filler_runes=tuple(f for f in option.filler_runes if f[0] in runes),
                                                     price=price)))
@@ -1097,8 +1115,14 @@ class Search:
         # (SEARCH36; the manager's 08:05 22 Nov) the user's own items in a seed run too, as Gear.setup does for a new
         # build (SEARCHB3's owned-gear feature): a unique the code holds that the user owns (owned_uniques) at price 0,
         # then each pasted item (owned_items) in its slot, locked, before the budget trim below
-        owned = set(getattr(ctx.request, "owned_uniques", None) or [])
-        kept = {slot: owned_option(o) if o.unique and o.name in owned else o for slot, o in kept.items()}
+        # (UI5) each owned entry frees ONE copy: a seed's second copy of an owned unique keeps its price
+        owned = dict(ctx.owned_counts["uniques"]) if hasattr(ctx, "owned_counts") else {
+            n: 1 for n in getattr(ctx.request, "owned_uniques", None) or []}
+        for slot in sorted(kept):
+            option = kept[slot]
+            if option.unique and owned.get(option.name, 0) > 0:
+                owned[option.name] -= 1
+                kept[slot] = owned_option(option)
         build.equipped = kept
         self.problems += self.gear.setup_owned()
         # (dearest first; equal prices by slot name, not PoB's per-process slot order: PERF12)
@@ -1148,6 +1172,9 @@ class Search:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
         self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
+        from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.place(self.gems)
 
         # Passives: banned ones out, required ones in, then within the request level's points
         allocated = {n["id"] for n in build.call("allocatedNodes")["nodes"]}
@@ -6108,6 +6135,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
+    from builder.pob import tree10  # (GGG2, the manager 11 Dec 01:56: the 1.0-preview note in the PoB code too)
+
+    if note := tree10.preview_note():
+        xml = codes.with_note(xml, note)
     code = codes.encode(xml)
     groups = build.groups()
     conditions = search.conditions.describe()
@@ -6157,6 +6188,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)
     from builder.search.items10 import result_rows_10  # (R10 ITEMS1: 1.0's provisional / assumed item rows)
+    from builder.search.ascendancy_nodes import names as ascendancy_node_names  # (UI7; BUILDTEST4)
 
     assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
@@ -6164,6 +6196,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     why_items, why_items_error = why_items_safe(search.gear)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
+        # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
+        "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
         "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,

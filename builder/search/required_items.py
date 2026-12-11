@@ -366,7 +366,9 @@ def choose(ctx, skeletons: list) -> tuple[list, list[str]]:
 def carries(gem: dict | None, mechanic: str) -> bool:
     """Whether a gem carries a mechanic: one of its tags or PoB skill types, case-insensitive (the same reading as the
     request's banned mechanics, constraints.compile_request)."""
-    return bool(gem) and mechanic.lower() in {t.lower() for t in (gem.get("tags") or []) + (gem.get("skillTypes") or [])}
+    from builder.request.mechanics_catalog import carries as catalog_carries  # (UI6: a curated entry = any of its raw names)
+
+    return bool(gem) and catalog_carries({t.lower() for t in (gem.get("tags") or []) + (gem.get("skillTypes") or [])}, mechanic)
 
 
 def mechanics_missing(ctx, groups: list[dict]) -> list[str]:

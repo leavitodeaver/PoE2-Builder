@@ -1,0 +1,428 @@
+"""(UI3) Requests no build can meet: ONE rule table, shared by the form (/api/validate, /api/rules) and the search
+(compile_request adds its issues, so an "error" stops Optimize on the server too).
+
+THE USER, 10 Dec 2026: "I can currently select any number of requirements that could never exist together in one build
+... This game has a ton of exceptions for every rule, so making blanket rules needs to be done VERY carefully, but some
+of the obvious stuff can be disallowed." So every rule names its evidence and the exceptions searched for by meaning;
+a rule whose reading isn't certain is a "warning" (shown, never blocking). A rule found wrong is fixed HERE only.
+
+The exception searches (10 Dec, UI3; scripts scratch/ui3/probe2.py, probe4.py) read every unique's text (PoB's data),
+every passive tree node's stats and every mod for: "maximum life is", "life is 1", "you have no mana", "blood magic",
+"chaos inoculation", "slot(s)", "additional ring / amulet / belt / helmet / weapon", "can wield", "in one hand",
+"can equip", "level requirement", "requirements of / on"; and 1.0.0.md for the same names (lines cited per rule).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from builder import rules10
+
+ERROR = "error"
+WARNING = "warning"
+
+# Armour and jewellery slots per item class (PoB's slots, the game's equipment screen)
+ONE_SLOT = ("Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt")
+RING_SLOTS = 2
+EXTRA_RING_STAT = "+1 Ring Slot"  # Ritualist's Unfurled Finger (the only source found: see RULES["slots"])
+OFF_HANDS = ("Shield", "Focus", "Quiver")
+TWO_HANDED = ("Bow", "Crossbow", "Staff", "Talisman", "Two Hand Axe", "Two Hand Mace", "Two Hand Sword")
+ONE_HAND_FOR_GIANTS = ("Two Hand Axe", "Two Hand Mace", "Two Hand Sword")  # Giant's Blood / The Bringer of Rain
+OWNED_SLOT_CLASS = {"Ring 1": "Ring", "Ring 2": "Ring", "Ring 3": "Ring"}
+# (UI5; THE USER spotted it, 10 Dec) Master at Arms' Manifold Master: "Gain an additional Weapon Set" (a THIRD set;
+# scratch/manager/research/master-at-arms-nodes-1-0.md line 192, GGG's 1.0 screenshots, MEDIUM-HIGH). A Duelist
+# ascendancy of 1.0, not in PoB 0.5's data: read from the request when the data doesn't have it
+MASTER_AT_ARMS, DUELIST = "Master at Arms", "Duelist"
+THIRD_SET_NOTE = ("a third weapon set needs Master at Arms' Manifold Master; the tool can't fill a third set yet (PoB 0.5 "
+                  "has two), so weapons beyond two sets won't be used until 1.0's PoB")
+MAX_RESIST_CAP = 90  # PoB's MaxResistCap (Modules/Data.lua 249): see RULES["resist_cap"]
+LIMIT_LINE = re.compile(r"^Limited to: (\d+)(?: (\w+))?$")
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    level: str  # ERROR blocks Optimize; WARNING is shown only
+    title: str
+    evidence: str
+    exceptions: str
+
+
+RULES = {r.id: r for r in (
+    Rule("slots", ERROR, "More required uniques (and your own items) than the slots they go in",
+         "One Helmet, Body Armour, Gloves, Boots, Amulet and Belt slot, two Ring slots (PoB's slot list; the game's "
+         "equipment screen). Your own pasted items take their slot too.",
+         "Searched every unique, tree node and mod for slot lines: the only one adding a gear slot is '+1 Ring Slot' "
+         "(Ritualist's Unfurled Finger), so a THIRD ring is a warning naming it while Ritualist is allowed and Unfurled "
+         "Finger isn't banned, an error otherwise. Charm and skill slots aren't counted here. Two copies of one unique "
+         "CAN be asked for (UI5; THE USER: 'if I own two of something and want them both used in a build, then I'll add "
+         "another'): each copy counts here."),
+    Rule("hands", ERROR, "More required weapons and off-hands than the hands of every weapon set the build can have",
+         "(UI6; THE USER, 10 Dec: 'you could pick master at arms and giant's blood ... and have 6 two-handed weapons, two "
+         "per weapon set'.) Hands = 2 per weapon set x the sets the build can have: 1 when Weapon swap is 'never', 2 with "
+         "the swap, 3 while Master at Arms can be in the build (Manifold Master: 'Gain an additional Weapon Set', 1.0; "
+         "GGG's screenshots, research master-at-arms-nodes-1-0.md line 192; a Duelist or no class, no other ascendancy "
+         "chosen, Master at Arms not banned). A two-handed weapon takes 2 hands, or 1 while an exception can be in the "
+         "build (below); the exceptions COMBINE with the third set. Blocked only when even every exception the request "
+         "leaves possible can't fit; a fit that needs an exception or the third set is a WARNING naming what it needs.",
+         "Searched by meaning (10 Dec, UI6, scratch/ui6/probe_giants.py, probe_stat.py: every unique's text, tree node and "
+         "mod for 'in one hand', 'can wield', 'can equip', 'giant's blood', 'dual wield', 'weapon set', 'both hand'; every "
+         "stat description in the game's files for 'you can equip / wield', 'hand slot', 'while wielding'; the stats' "
+         "users in Mods / PassiveSkills / ModType): a two-handed AXE, MACE or SWORD in one hand: the Giant's Blood "
+         "keystone (stat keystone_giants_blood; also mod UniqueGiantsBlood1 = Treefingers, and a Flesh Crucible variant; "
+         "From Nothing only frees passives in its radius) and The Bringer of Rain (stat "
+         "can_wield_2h_axe_sword_mace_in_one_hand, its only user: mod UniqueUseTwoHandedWeaponOneHand1); a Focus beside "
+         "a Staff: Instruments of Power (can_equip_staff_with_focus); a NON-unique Sceptre beside a Talisman: Lord of the "
+         "Wilds; a Quiver beside a Bow (the game's normal pairing). Under Giant's Blood (the keystone, Treefingers, a "
+         "Flesh Crucible variant) or The Bringer of Rain a two-handed axe, mace or sword is held in ONE hand, so a "
+         "Shield, Focus, Sceptre or another weapon can sit beside it (THE USER, 10 Dec; game_rules.yaml's Giant's Blood "
+         "pair, Two Hand Mace + Sceptre, RESEARCH64 R64-7 seen in game; R57-16). None for a Bow, Crossbow, Staff or "
+         "Talisman held in one hand, so nothing but a Quiver (Bow) or a Focus (Staff, Instruments of Power) sits beside "
+         "those (a Shield beside a Staff is blocked). No source adds a hand ('as though ... both of your hand slots are "
+         "empty': Facebreaker, Hollow Palm Technique, frees hands). 1.0.0.md: Treefingers 'now grants Ignore Strength "
+         "requirements of main hand Weapon' (new copies; whether they keep Giant's Blood is UNVERIFIED: counted as a "
+         "source). A source counts as possible unless the request bans it (the keystone as a passive, a unique by name "
+         "or class)."),
+    Rule("two_handed", WARNING, "Two-handed weapons that fit only with an exception",
+         "A two-handed weapon fills both hands of its set (game rule; stat local_weapon_uses_both_hands).",
+         "See rule 'hands' for the exceptions searched: Giant's Blood (keystone, Treefingers, Flesh Crucible) and The "
+         "Bringer of Rain for two-handed axes / maces / swords; Instruments of Power (Focus with a Staff); Lord of the "
+         "Wilds (a NON-unique Sceptre with a Talisman). A fit that needs one is a warning naming it; the search must "
+         "take it."),
+    Rule("ci_life", ERROR, "Chaos Inoculation with a minimum Life above 1",
+         "Chaos Inoculation: 'Maximum Life is 1' (the passive tree's stats); PoB sets Life to 1 under it "
+         "(CalcDefence.lua: output.Life = 1), so the floor can never be met.",
+         "Nothing raises Life above 1 under it (checked: every unique, node and mod for 'maximum life is' / 'life is 1'; "
+         "1.0.0.md: no Chaos Inoculation line). Required as a passive only: Flesh Crucible's Chaos Inoculation is one "
+         "variant of a random jewel, so requiring that jewel doesn't make it certain. A Life + Energy Shield floor is "
+         "not affected."),
+    Rule("no_mana", ERROR, "Blood Magic with a minimum Mana",
+         "Blood Magic: 'You have no Mana' (tree stats; Mask of the Sanguimancer's own line); PoB: Mana OVERRIDE 0 "
+         "(ModParser 'you have no mana'), so the floor can never be met.",
+         "Sources searched by meaning: the keystone, Mask of the Sanguimancer (an unconditional line: certain), Flesh "
+         "Crucible (one random variant: not certain, not counted), Blood Price (1.0.0.md line 220: grants Blood Magic, "
+         "'existing versions ... unaffected': a WARNING). Eldritch Battery's mana doesn't survive the override in PoB."),
+    Rule("blood_price", WARNING, "Blood Price may grant Blood Magic (1.0), with a minimum Mana",
+         "1.0.0.md line 220: Blood Price 'now grants ... Blood Magic. Existing versions of this Unique are unaffected'.",
+         "A pre-1.0 copy has no Blood Magic, so this can't be blocked."),
+    Rule("iron_reflexes", WARNING, "Iron Reflexes with a minimum evade chance",
+         "Iron Reflexes: 'Converts all Evasion Rating to Armour' (tree stats).",
+         "Whether any evade chance remains (a flat chance from another source) is UNVERIFIED: a warning. 1.0.0.md line "
+         "480: The Knight-errant no longer grants Iron Reflexes (new copies)."),
+    Rule("two_ascendancies", ERROR, "Ascendancy passives from two different ascendancies",
+         "A character has one ascendancy (the game's Ascendancy table: one per class choice); PoB allows one.",
+         "Ascendancies sharing a start node count as one (Lich and Abyssal Lich: constraints.ascendancy_groups)."),
+    Rule("unique_level", ERROR, "A required unique needs a higher level than the request's",
+         "A unique's level requirement (PoB's 'LevelReq', the lowest over its base variants) above the character's "
+         "level can't be equipped.",
+         "No level-requirement reducer exists (checked: uniques, tree, mods for 'level requirement'; attribute "
+         "requirement lines only: Giant's Blood, Jarngreipr, Treefingers, Adaptive Capability). (UI7; AUDIT74 A67-102) "
+         "Under the 1.0 rules (the default) a WARNING only: the levels read are PoB 0.5's, and 1.0 lowers some "
+         "(1.0.0.md: Beetlebite 52 -> 16, several bases 65 -> 61), so a request 1.0 allows could be refused; an ERROR "
+         "again once the 1.0 item data is read (RE-CHECK at the 11 Dec export), and under POE2_RULES=0.5."),
+    Rule("banned_class", ERROR, "A required unique of a banned item class",
+         "A unique's item class is fixed by its base (PoB's unique data).",
+         "None: a unique can't change class."),
+    Rule("unique_limit", ERROR, "More copies of a unique than its 'Limited to' line allows",
+         "A unique's 'Limited to: N' line (N copies per character; 'Limited to: 1 Historic': one of the Historic jewels "
+         "at all). PoB reads it for Jewels (Classes/Item.lua 843: 'Limited to' when type is Jewel).",
+         "Searched every unique's text by meaning (10 Dec, UI5, scratch/ui5/probe_limit.py: 'limited to', 'only one', "
+         "'one per', 'can only equip / wear / use', 'you can only', 'limit'): the per-character limits are ALL on Jewels "
+         "(Against the Darkness, Controlled Metamorphosis, Flesh Crucible, From Nothing, Heart of the Well, Megalomaniac, "
+         "Prism of Belief, Split Personality, The Adorned, Voices: 1; Grand Spectrum: 3; Heroic Tragedy and Undying "
+         "Hate: 1 Historic between them). No gear unique carries one, so two copies of a ring or a one-handed weapon "
+         "are limited only by the slots and hands rules (checked: the same search; PoB's parser, Item.lua; poe2db not "
+         "read this turn: UNVERIFIED there)."),
+    Rule("buttons", WARNING, "More required skills you press than the button cap",
+         "Counted with the search's own button rule (constraints.presses).",
+         "A required skill may end up socketed in a meta or triggered (not pressed): a warning."),
+    # (UI8; UIBREAK1 F9) floors no build reaches were accepted with no word
+    Rule("resist_cap", WARNING, "A resistance floor above the highest maximum resistance",
+         f"PoB caps every maximum resistance at {MAX_RESIST_CAP} (Modules/Data.lua 249 MaxResistCap; CalcDefence.lua 954: "
+         "min(MaxResistCap, the build's maximum)) and the floor is read on the capped resistance (constraints.RESIST_STAT), "
+         "so a floor above it can't be met in PoB.",
+         "PoB lets an OVERRIDE bypass the cap ('Your Maximum Resistances are N%', ModParser 5219). The mods that carry "
+         "it, all BELOW 90: UniqueMaximumResistancesOverride1 (75-80%) and UniqueMaximumResistancesOverride1BigRange "
+         "(50-82%), the second rolled by Loreweave (Ornate Ringmail; PoB Data/Uniques/Special/Generated.lua 273-286, "
+         "ModCache 9982-9984) (checked: the game's Mods table, both exports 26476662 / 26650308, every Id with "
+         "'MaximumResistancesOverride': these two only; PoB ModItemExclusive.lua 1622-1623; AUDIT74 A67-114 found "
+         "Loreweave, which UI8's first search missed by reading only the plain unique lists). The 1.0 data isn't "
+         "exported yet (UNVERIFIED for 1.0): a warning, not a block."),
+    Rule("max_hit_negative", WARNING, "A negative max-hit floor",
+         "A max-hit floor is the smallest hit of that type the build must survive; a negative one is met by every build.",
+         "None: it changes nothing, so it's a warning only (the field may simply hold a typo)."),
+)}
+
+
+@dataclass
+class Found:
+    rule: str
+    message: str
+
+
+def unique_info(data) -> dict[str, dict]:
+    """name -> {type, level (lowest LevelReq over the text, 0 when none), lines}."""
+    info = {}
+    for u in data.uniques:
+        raw = u.get("raw") or ""
+        levels = [int(m) for m in re.findall(r"^LevelReq: (\d+)", raw, re.M)]
+        info.setdefault(u["name"], {"type": u.get("type"), "level": min(levels) if levels else 0,
+                                    "lines": [re.sub(r"^(\{[^}]*\})+", "", line).strip() for line in raw.splitlines()]})
+    return info
+
+
+def check(request, data, required: dict[str, list[str]], forbidden: dict[str, list[str]], allowed_ascendancies: list[str],
+          owned_reads: list | None = None) -> list[Found]:
+    """Every rule's findings for this request (names already resolved: `required` / `forbidden` per category)."""
+    from builder.request.constraints import ascendancy_groups, passive_rules, presses
+
+    uniques = unique_info(data)
+    out: list[Found] = []
+    add = lambda rule, message: out.append(Found(rule, message))
+    req_uniques = list(required.get("uniques") or [])  # (UI5: a name twice = two copies)
+    if request.weapon_unique and request.weapon_unique not in req_uniques:
+        req_uniques.append(request.weapon_unique)
+    req_uniques_all = list(req_uniques)
+    passives = set(required.get("passives") or [])
+    banned_passives = set(forbidden.get("passives") or [])
+
+    # slots: required uniques + owned items, per armour / jewellery class
+    by_class: dict[str, list[str]] = {}
+    for name in req_uniques:
+        kind = (uniques.get(name) or {}).get("type")
+        if kind:
+            by_class.setdefault(kind, []).append(name)
+    for read in owned_reads or []:
+        kind = OWNED_SLOT_CLASS.get(read.slot, read.slot if read.slot in ONE_SLOT else None)
+        if kind:
+            by_class.setdefault(kind, []).append(f"your {read.name}")
+    for kind in ONE_SLOT:
+        names = by_class.get(kind, [])
+        if len(names) > 1:
+            add("slots", f"{' and '.join(names)} are {'both' if len(names) == 2 else 'all'} {kind}s, and a build has one "
+                         f"{kind} slot. Keep one.")
+    rings = by_class.get("Ring", [])
+    if len(rings) > RING_SLOTS:
+        extra = [n["name"] for n in data.tree["nodes"] if EXTRA_RING_STAT in (n.get("stats") or [])]
+        rules = passive_rules(data)
+        homes = {a for name in extra for a in ((rules.get(name) or {}).get("ascendancies") or [])}
+        usable = [name for name in extra if name not in banned_passives] if homes & set(allowed_ascendancies) else []
+        if len(rings) > RING_SLOTS + 1 or not usable:
+            how = (f" ({' / '.join(extra)}, a {' / '.join(sorted(homes))} passive, gives a third: "
+                   f"{'banned or not allowed by this request' if extra else 'none found'})")
+            add("slots", f"{len(rings)} rings ({', '.join(rings)}), and a build has {RING_SLOTS} ring slots{how}.")
+        else:
+            out.append(Found("slots:warning", f"3 rings ({', '.join(rings)}): only with {usable[0]} ('+1 Ring Slot', "
+                                              f"{' / '.join(sorted(homes))}): the search must take it."))
+
+    # hands
+    hand_items = [(n, (uniques.get(n) or {}).get("type")) for n in req_uniques]
+    hand_items = [(n, t) for n, t in hand_items if t in data.weapon_types or t in OFF_HANDS]
+    hand_items += [(f"your {r.name}", r.type) for r in owned_reads or [] if r.slot in ("Weapon 1", "Weapon 2")]
+    held = [t for _, t in hand_items]  # a required item class of a hand kind needs a hand unless a unique of it is held
+    for kind in required.get("item_classes") or []:  # (as the search counts them: required_items.required_hand_items)
+        if kind in data.weapon_types or kind in OFF_HANDS:
+            if kind in held:
+                held.remove(kind)
+            else:
+                hand_items.append((f"a {kind}", kind))
+    out.extend(hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_ascendancies, uniques))
+
+    # (UI5) a unique's 'Limited to' line: copies per character (Jewels; Historic shares one)
+    counts: dict[str, int] = {}
+    for name in req_uniques_all:
+        counts[name] = counts.get(name, 0) + 1
+    groups_used: dict[str, list[str]] = {}
+    for name, n in counts.items():
+        for line in (uniques.get(name) or {}).get("lines", []):
+            m = LIMIT_LINE.match(line)
+            if not m:
+                continue
+            limit, group = int(m.group(1)), m.group(2)
+            if group:
+                groups_used.setdefault(group, []).extend([name] * n)
+                groups_used.setdefault(f"{group}#limit", [str(limit)])
+            elif n > limit:
+                add("unique_limit", f"{n} copies of {name}, and it is 'Limited to: {limit}'.")
+            break
+    for group, names in groups_used.items():
+        if group.endswith("#limit"):
+            continue
+        limit = int(groups_used[f"{group}#limit"][0])
+        if len(names) > limit:
+            add("unique_limit", f"{', '.join(names)}: {group} jewels are 'Limited to: {limit} {group}' together.")
+
+    # life and mana
+    floors = request.floors
+    if "Chaos Inoculation" in passives and floors.life is not None and floors.life > 1:
+        add("ci_life", f"Chaos Inoculation makes maximum Life 1, so a minimum Life of {floors.life:,} can't be met. "
+                       "Drop one (a Life + Energy Shield floor is fine).")
+    if floors.mana:
+        sources = (["Blood Magic"] if "Blood Magic" in passives else []) + [
+            n for n in req_uniques if n != "Blood Price" and "Blood Magic" in (uniques.get(n) or {}).get("lines", [])]
+        if sources:
+            add("no_mana", f"{' and '.join(sources)}: 'You have no Mana', so a minimum Mana of {floors.mana:,} can't be met.")
+        elif "Blood Price" in req_uniques:
+            out.append(Found("blood_price", f"Blood Price grants Blood Magic on copies made from 1.0 (no Mana): a "
+                                            f"minimum Mana of {floors.mana:,} holds only with an older copy."))
+    if "Iron Reflexes" in passives and floors.evade:
+        out.append(Found("iron_reflexes", f"Iron Reflexes converts all Evasion to Armour: a {floors.evade}% evade "
+                                          "chance needs evade from elsewhere (UNVERIFIED that any exists)."))
+
+    # ascendancy passives from two ascendancies
+    rules = passive_rules(data)
+    groups = ascendancy_groups(data)
+    homes = {}
+    for name in passives:
+        ascs = (rules.get(name) or {}).get("ascendancies")
+        if ascs:
+            homes[name] = set().union(*(groups.get(a, {a}) for a in ascs))
+    if len(homes) > 1 and not set.intersection(*homes.values()):
+        parts = [f"{name} ({' / '.join(sorted(rules[name]['ascendancies']))})" for name in sorted(homes)]
+        add("two_ascendancies", f"{', '.join(parts)} belong to different ascendancies, and a character has one.")
+
+    # unique level and banned class
+    for name in req_uniques:
+        u = uniques.get(name) or {}
+        if u.get("level", 0) > request.level:
+            # (UI7; AUDIT74 A67-102) a warning under the 1.0 rules: the levels are 0.5's until the 1.0 item data is in
+            add("unique_level" + (":warning" if rules10.on() else ""), f"{name} needs level {u['level']}; the request's "
+                f"level is {request.level}" + (" (in 0.5's data: 1.0 lowers some requirements, so this may fit)."
+                                               if rules10.on() else "."))
+        if u.get("type") and u["type"] in (forbidden.get("item_classes") or []):
+            add("banned_class", f"{name} is a {u['type']}, and {u['type']} is banned.")
+
+    # buttons
+    if request.max_buttons:
+        gems = {g["name"]: g for g in data.gems}
+        pressed = [n for n in dict.fromkeys(([request.main_skill] if request.main_skill else []) + list(required.get("skills") or []))
+                   if n in gems and presses(gems[n])]
+        if len(pressed) > request.max_buttons:
+            out.append(Found("buttons", f"{len(pressed)} required skills you press ({', '.join(pressed)}) and a cap of "
+                                        f"{request.max_buttons} buttons: some must be triggered or socketed in a meta."))
+    # (UI8; UIBREAK1 F9) floors past what PoB can compute
+    floors = request.floors
+    for damage, floor in floors.resists.items():
+        if floor is not None and floor > MAX_RESIST_CAP:
+            out.append(Found("resist_cap", f"{str(getattr(damage, 'value', damage)).capitalize()} resistance floor {floor}%: "
+                                           f"PoB caps maximum resistance at {MAX_RESIST_CAP}%, so no build it computes reaches it."))
+    for damage, floor in floors.max_hit.items():
+        if floor is not None and floor < 0:
+            out.append(Found("max_hit_negative", f"{str(getattr(damage, 'value', damage)).capitalize()} max-hit floor {floor}: "
+                                                 f"every build meets a negative floor, so it asks nothing. Did you mean {-floor}?"))
+    return out
+
+
+THIRD_SET_WITH = " (with Master at Arms' third set)"
+GIANTS_LINES = ("Giant's Blood", "You can wield Two-Handed Axes, Maces and Swords in one hand")
+
+
+def _source_possible(keystone, lines, req_uniques, forbidden, uniques) -> list[str]:
+    """(UI6) The sources of an exception the request leaves possible: the keystone (unless banned as a passive), every
+    REQUIRED unique carrying one of `lines`, and every other such unique not banned by name or class."""
+    banned_p = set(forbidden.get("passives") or [])
+    banned_u = set(forbidden.get("uniques") or [])
+    banned_c = set(forbidden.get("item_classes") or [])
+    found = [keystone] if keystone not in banned_p else []
+    for name, u in uniques.items():
+        if any(line in lines for line in u.get("lines", [])):  # ({variant:N} prefixes are already stripped)
+            if name in req_uniques or (name not in banned_u and u.get("type") not in banned_c):
+                found.append(name)
+    return found
+
+
+def hand_slots(types: list[str], giants=False, focus_staff=False, sceptre_talisman=False) -> int:
+    """(UI6) Hand slots the items fill with the given exceptions: a two-hander 2 (1 for an axe / mace / sword under
+    Giant's Blood); a Quiver beside a Bow, a Focus beside a Staff (Instruments of Power), a Sceptre beside a Talisman
+    (Lord of the Wilds) shares the two-hander's set (0)."""
+    slots = sum(1 if t not in TWO_HANDED or (giants and t in ONE_HAND_FOR_GIANTS) else 2 for t in types)
+    paired = min(types.count("Quiver"), types.count("Bow"))
+    if focus_staff:
+        paired += min(types.count("Focus"), types.count("Staff"))
+    if sceptre_talisman:
+        paired += min(types.count("Sceptre"), types.count("Talisman"))
+    return slots - paired
+
+
+def hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_ascendancies, uniques) -> list[Found]:
+    """(UI6) Rules 'hands' / 'two_handed', COMBINED: hands = 2 x the sets the build can have (1 / 2 / 3 with Master at
+    Arms); two-handers take 1 hand while Giant's Blood can be in the build; the pairings share a set. An ERROR only when
+    even every possible exception can't fit; a WARNING names what a fit needs."""
+    if not hand_items:
+        return []
+    names = ", ".join(n for n, _ in hand_items)
+    types = [t for _, t in hand_items]
+    base = 1 if request.weapon_swap == "never" else 2
+    third = base == 2 and master_at_arms_possible(request, data, allowed_ascendancies)
+    most = base + (1 if third else 0)
+    giants = _source_possible("Giant's Blood", GIANTS_LINES, req_uniques, forbidden, uniques) \
+        if any(t in ONE_HAND_FOR_GIANTS for t in types) else []
+    banned_p = set(forbidden.get("passives") or [])
+    iop = "Instruments of Power" not in banned_p and "Focus" in types and "Staff" in types
+    lotw = "Lord of the Wilds" not in banned_p and "Sceptre" in types and "Talisman" in types
+    strict = hand_slots(types)
+    loose = hand_slots(types, giants=bool(giants), focus_staff=iop, sceptre_talisman=lotw)
+    sets_word = lambda n: {1: "one weapon set holds", 2: "two weapon sets hold", 3: "three weapon sets hold"}[n]
+    if loose > 2 * most:
+        # (UI8; UIBREAK1 F24) the words follow the count: under Giant's Blood (`loose`) a two-handed axe, mace or sword
+        # was counted as one hand, so "each two-hander takes both hands" contradicted the number
+        extra = []
+        if giants:
+            extra.append("even with Giant's Blood, which holds a two-handed axe, mace or sword in one hand")
+            if any(t in TWO_HANDED and t not in ONE_HAND_FOR_GIANTS for t in types):
+                extra.append("a bow, crossbow, staff or talisman still takes both")
+        elif any(t in TWO_HANDED for t in types):
+            extra.append("each two-hander takes both hands" + ("; Giant's Blood isn't possible: banned" if
+                         any(t in ONE_HAND_FOR_GIANTS for t in types) else ""))
+        return [Found("hands", f"{len(hand_items)} weapons and off-hands ({names}) need {loose} hands"
+                               f"{' (' + '; '.join(extra) + ')' if extra else ''}, and {sets_word(most)} {2 * most}"
+                               f"{THIRD_SET_WITH if third else ''}.")]
+    needs = []
+    if strict > 2 * base or loose > 2 * base:
+        # what the fit leans on, cheapest first: the pairings, then Giant's Blood, then the third set
+        fit = lambda **kw: hand_slots(types, **kw)
+        if iop and fit(focus_staff=True) < strict:
+            needs.append("Instruments of Power (a Focus beside a Staff)")
+        if lotw and fit(sceptre_talisman=True) < strict:
+            needs.append("Lord of the Wilds (a non-unique Sceptre beside a Talisman)")
+        if giants and fit(giants=True, focus_staff=iop, sceptre_talisman=lotw) < fit(focus_staff=iop, sceptre_talisman=lotw) \
+                and fit(focus_staff=iop, sceptre_talisman=lotw) > 2 * base:
+            needs.append(f"Giant's Blood or The Bringer of Rain for the two-handed axes, maces and swords (possible "
+                         f"here: {', '.join(giants)})")
+    if loose > 2 * base:
+        what = " and ".join(needs + ["Master at Arms' third weapon set"])
+        return [Found("hands:warning", f"{len(hand_items)} weapons and off-hands ({names}): needs {what}; {THIRD_SET_NOTE}.")]
+    if strict > 2 * base:
+        return [Found("two_handed", f"{names}: {strict} hands, and {sets_word(base)} {2 * base}: fits only with "
+                                    f"{' and '.join(needs) or 'an exception'}; the search must take it.")]
+    return []
+
+
+def master_at_arms_possible(request, data, allowed_ascendancies) -> bool:
+    """(UI5) Whether Master at Arms (a third weapon set) can be in the build: allowed by the data's own ascendancy list
+    when the data has it; else (PoB 0.5) a Duelist or no class, no ascendancy chosen but it, and it not banned."""
+    if MASTER_AT_ARMS in (getattr(data, "ascendancies", None) or ()):
+        return MASTER_AT_ARMS in (allowed_ascendancies or ())
+    if MASTER_AT_ARMS in (request.banned_ascendancies or ()):
+        return False
+    if request.class_name not in (None, "", DUELIST):
+        return False
+    return not request.ascendancies or MASTER_AT_ARMS in request.ascendancies
+
+
+def issues(request, data, required, forbidden, allowed_ascendancies, owned_reads=None) -> list:
+    """The findings as compile_request Issues (field 'rules.<id>'; level from the rule, ':warning' findings warn)."""
+    from builder.request.constraints import Issue
+
+    found = []
+    for f in check(request, data, required, forbidden, allowed_ascendancies, owned_reads):
+        rule_id, _, forced = f.rule.partition(":")
+        level = WARNING if forced == "warning" else RULES[rule_id].level
+        found.append(Issue(level, f"rules.{rule_id}", f.message))
+    return found
+
+
+def table() -> list[dict]:
+    """The rule table for the page (/api/rules): id, level, title, evidence, exceptions."""
+    return [r.__dict__ for r in RULES.values()]

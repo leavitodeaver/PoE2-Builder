@@ -9,13 +9,15 @@ const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spar
 let options = null;
 let currentId = null;
 let choices = emptyChoices();
-// The user's own items (the user, 22 Nov): required uniques they own, and exact items pasted in
-let ownedUniques = new Set();
+// The user's own items (the user, 22 Nov): exact items pasted in (owned uniques, gems and augments: `owned`, below)
 let ownedItems = [];  // [{text, slot, read}]
 let ownedPending = null;
 const OWNED_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt", "Ring 1", "Ring 2", "Ring 3"];
 
 const $ = (id) => document.getElementById(id);
+// (UI1) which list holds which kind of game thing, for its hover card (tooltip.js)
+const TIP_KIND = { skills: "gem", supports: "gem", passives: "passive", uniques: "unique" };
+const tipThing = (key, name) => (TIP_KIND[key] && globalThis.Tips ? Tips.thing(TIP_KIND[key], name) : name);
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -55,8 +57,10 @@ async function api(path, init = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ") : detail || response.statusText;
-    throw new Error(message);
+    const message = Array.isArray(detail) ? detail.map((d) => `${d.field}: ${d.message}`).join("; ")
+      : detail?.message || detail || response.statusText;
+    // (UI8) the status and the detail ride along: a caller can tell a stale Save (409) from a refused request
+    throw Object.assign(new Error(message), { status: response.status, detail });
   }
   return body;
 }
@@ -66,7 +70,7 @@ async function api(path, init = {}) {
 function fillSelect(select, values, anyLabel) {
   select.replaceChildren();
   if (anyLabel) select.append(el("option", { value: "" }, anyLabel));
-  for (const value of values) select.append(el("option", { value }, pretty(value)));
+  for (const value of values) select.append(el("option", { value }, select.id === "class_name" ? previewMark(pretty(value), isPreviewClass(value)) : pretty(value)));
 }
 
 function buildDatalists() {
@@ -76,10 +80,37 @@ function buildDatalists() {
   const preview = options.preview_lists || {};
   for (const [key, list] of Object.entries(options.lists)) {
     const extra = (preview[key] || []).filter((name) => !list.includes(name));
+    BASE_LISTS[key] = new Set(list);
     holder.append(el("datalist", { id: `list-${key}` }, list.map((name) => el("option", { value: name })),
       extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` }))));
     options.lists[key] = list.concat(extra);
   }
+}
+
+// (UI7) The 1.0 classes and ascendancies the preview modules add (Duelist, Shadow, ...: /api/options preview_classes):
+// marked with the 1.0 asterisk wherever they're offered. Their passives aren't in the Passives list: the tool picks
+// a 1.0 ascendancy's nodes itself (builder/preview), so the pill says so.
+const PREVIEW_PASSIVES_NOTE = "the tool chooses this ascendancy's passives itself; requiring or banning one of them isn't possible yet";
+const isPreviewClass = (name) => Boolean(options?.preview_classes?.[name]) && !(options.preview_classes[name].length
+  && options.classes[name]?.some((a) => !options.preview_classes[name].includes(a)));
+const isPreviewAscendancy = globalThis.isPreviewAscendancy = (name) => Object.values(options?.preview_classes || {}).some((list) => list.includes(name));
+const previewMark = (label, on) => (on ? `${label}*` : label);
+const previewTitle = (label, on, extra = "") => (on ? `${label} (${options.preview_note || "*1.0 preview"})${extra}` : label);
+
+// (UI2) The class picker as cards with the game's art of each class; the <select> stays (its value is the class)
+function renderClassCards() {
+  const holder = $("class-cards");
+  const chosen = $("class_name").value;
+  const card = (value, label) => el("button", { type: "button", class: `class-card${value === chosen ? " chosen" : ""}`,
+    "aria-pressed": value === chosen ? "true" : "false",
+    title: value && value === chosen ? `${previewTitle(label, isPreviewClass(value))}: click again for any class`
+      : previewTitle(label, isPreviewClass(value)), onclick: () => {
+      // (UI3; THE USER 10 Dec: "click the class again to unselect it and display all ascendancies")
+      $("class_name").value = value === chosen ? "" : value;
+      $("class_name").dispatchEvent(new Event("change", { bubbles: true })); // (bubbles: the form's footer line follows)
+    } }, value && globalThis.Art ? Art.portrait(value, null, 72) : el("span", { class: "art-portrait art-none any", style: "--size: 72px" }, "?"),
+    el("span", { class: "class-card-name" }, previewMark(label, isPreviewClass(value))));
+  holder.replaceChildren(card("", "Any class"), ...Object.keys(options.classes).map((name) => card(name, name)));
 }
 
 function renderAscendancies(selected = []) {
@@ -91,49 +122,522 @@ function renderAscendancies(selected = []) {
     const group = el("div", { class: "class-group" });
     if (!className) group.append(el("span", { class: "class-name" }, name));
     for (const ascendancy of ascendancies) {
-      group.append(el("label", {}, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }), ascendancy));
+      // (UI2) each ascendancy with the game's illustration of it
+      group.append(el("label", { class: "asc-pill" }, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }),
+        globalThis.Art ? Art.portrait(name, ascendancy, 40) : null, ascendancy));
     }
     container.append(group);
   }
+}
+
+// (UI2) What a picker offers for one list: the API's own list, minus what a new character in the league can't get
+// (options.unobtainable), the 1.0 preview names marked as such
+function pickerItems(key) {
+  // (UI6) the Mechanics box: the curated catalog (/api/options mechanics_catalog), by group, the game's definition as
+  // each entry's hover text; an older request's raw tag shows as its entry (mechanicEntryName)
+  if (key === "mechanics" && options.mechanics_catalog) return mechanicItems();
+  const gone = options.unobtainable?.[key] || {};
+  const preview = new Set((options.preview_lists || {})[key] || []);
+  // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
+  // the allowed ascendancies, class versions of that class)
+  const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
+  return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
+    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
+      : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
+}
+// (UI9; THE USER 10 Dec: "apply the same rules for searching skills, supports, gear, whatever") what each entry can also
+// be found by: gems' descriptions and stat lines, uniques' and augments' lines (/api/search_text), loaded once after the
+// form is up; until it arrives the pickers search names only
+let searchText = {};
+function loadSearchText() {
+  return api("/api/search_text").then((got) => { searchText = got || {}; }).catch(() => { /* names only */ });
+}
+function mechanicItems() {
+  return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
+    tip: [e.term && e.term !== e.name ? `${e.term}: ` : "", e.tooltip || "", e.note ? ` (${e.note})` : ""].join("")
+      + `${e.tooltip || e.note ? "\n\n" : ""}Skills of this kind: ${e.gems}. Game names: ${e.raw.join(", ")}.`,
+    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}`,
+    search: [e.term, e.tooltip, e.note].filter(Boolean).join(" · ") }));
+}
+
+/** (UI6) A mechanic name as the catalog shows it: an entry's name stays; a raw tag / skill type of an older request
+ * becomes its entry's name; a raw name the catalog doesn't offer (a dropped flag) stays as it is (the server still
+ * reads it). Returns [name, note]. */
+function mechanicEntryName(name) {
+  const cat = options.mechanics_catalog;
+  if (!cat) return [name, ""];
+  const lower = name.toLowerCase();
+  if (cat.entries.some((e) => e.name.toLowerCase() === lower)) return [cat.entries.find((e) => e.name.toLowerCase() === lower).name, ""];
+  const rawKey = Object.keys(cat.raw_to_entry).find((raw) => raw.toLowerCase() === lower);
+  const entry = rawKey && cat.entries.find((e) => e.id === cat.raw_to_entry[rawKey]);
+  // (UI6; AUDIT74 A67-106) only where the entry means exactly that name: a wider entry would change what the saved
+  // request asks for, so the raw name stays, with a note
+  if (entry && new Set(entry.raw.map((r) => r.toLowerCase())).size === 1) return [entry.name, `from the game name ${name}`];
+  if (entry) return [name, `a game name, part of “${entry.name}” (kept as it was: the entry is wider)`];
+  const family = cat.dropped.find((d) => d.names.some((n) => n.toLowerCase() === lower));
+  return [name, family ? `a game flag no longer offered (${family.family}); kept as it was` : "a game name; kept as it was"];
+}
+
+function mechanicTip(name) {
+  const entry = options.mechanics_catalog?.entries.find((e) => e.name === name);
+  return entry ? mechanicItems().find((item) => item.name === entry.name)?.tip : mechanicEntryName(name)[1] || null;
+}
+
+// (UI3) A slot that one required unique fills offers no other unique of its kind (legal.py rule 'slots': one Helmet,
+// Body Armour, Gloves, Boots, Amulet, Belt; rings stop at three, the third only with Ritualist's '+1 Ring Slot')
+const ONE_SLOT = ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt"];
+function fullSlots() {
+  const count = {};
+  for (const name of choices.require.uniques) {
+    const kind = options.unique_types?.[name];
+    if (kind) count[kind] = (count[kind] || 0) + 1;
+  }
+  return new Set(Object.keys(count).filter((kind) => (ONE_SLOT.includes(kind) && count[kind] >= 1) || (kind === "Ring" && count[kind] >= 3)));
+}
+/** (UI8; UIBREAK1 F8) A name the row's list leaves out for now: why (full slots, the class, unobtainable), or null. */
+function whyNotListed(key, text) {
+  const wanted = text.trim().toLowerCase();
+  const name = (options.lists[key] || []).find((n) => n.toLowerCase() === wanted);
+  if (!name) return null;
+  if (options.unobtainable?.[key]?.[name]) return { name, reason: `no character can get it (${options.unobtainable[key][name]})` };
+  const kind = key === "uniques" ? options.unique_types?.[name] : null;
+  if (kind && fullSlots().has(kind)) {
+    return { name, reason: `the ${kind === "Ring" ? "ring slots are" : `${kind} slot is`} full (${choices.require.uniques
+      .filter((n) => options.unique_types?.[n] === kind).join(", ")}); remove one first` };
+  }
+  if (key === "passives") return { name, reason: "the chosen class or ascendancies can't take it" };
+  return null;
+}
+
+function uniqueFits() {
+  const full = fullSlots();
+  return full.size ? (name) => !full.has(options.unique_types?.[name]) : null;
+}
+let BASE_LISTS = {};
+const ONE = { skills: "skill", supports: "support", passives: "passive", uniques: "unique", item_classes: "item class", augments: "augment", mechanics: "mechanic" }; // each list before the preview names joined it (buildDatalists)
+
+// (UI3; THE USER 10 Dec: "you don't need a separate dropdown for bans; just add a little toggle button on everything you
+// select to switch it from required to banned ... skills, supports, ascendancies, gear, whatever", and "a little 'owned'
+// checkbox under the require/ban toggle") Each picked entry carries a Require / Ban switch; an entry the search prices
+// (every unique and augment, and the priced gems: lineage supports, options.priced_gems) carries an 'owned' box under
+// it while required: owned = the search doesn't price it (request.owned_uniques / owned_gems / owned_augments).
+// (UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something and want them
+// both used in a build, then I'll add another") each box is ONE entry's: `owned` holds the checked entries' keys
+// (ownKey), and the request lists a name once per checked entry (each frees one copy). An augment or a unique may be
+// added again (DUP_KEYS): a unique twice is two copies the search wears (two rings; the rule table stops what the slots
+// or a 'Limited to' line can't hold), an augment twice is a second owned copy (required once)
+const OWNED_KIND = { uniques: "uniques", augments: "augments", supports: "gems", skills: "gems" };
+const DUP_KEYS = ["augments", "uniques"];
+const COPIES_KEYS = ["uniques"]; // (UI5) sent once per entry: each entry is a copy the build wears
+let owned = new Set();
+/** The key of one entry's 'owned' box: a list entry by its place among the same name's entries, a pin by its skill. */
+function ownKey(key, name, at = 0) { return `${key}:${name}:${at}`; }
+/** An entry left `list` at `at` (its index there): the same name's later entries' boxes move up one. */
+function dropOwned(key, name, list, at) {
+  const index = list.slice(0, at).filter((n) => n === name).length;
+  const count = list.filter((n) => n === name).length;
+  owned.delete(ownKey(key, name, index));
+  for (let k = index + 1; k < count; k++) {
+    if (owned.delete(ownKey(key, name, k))) owned.add(ownKey(key, name, k - 1));
+  }
+}
+function dropAllOwned(key, name) { for (const k of [...owned]) if (k.startsWith(`${key}:${name}:`)) owned.delete(k); }
+let bannedAscendancies = new Set(); // (UI3) request.banned_ascendancies: the pills switched to Ban
+
+function isPriced(key, name) {
+  if (key === "uniques" || key === "augments") return true;
+  if (key === "supports" || key === "skills") return (options.priced_gems || []).includes(name);
+  return false;
+}
+
+function ownBox(key, name, entry) {
+  if (!isPriced(key, name) || !entry) return null;
+  const extra = DUP_KEYS.includes(key) ? `; own another copy? add ${name} again` : "";
+  return el("label", { class: "own", title: `You have this copy: the search doesn't price it (one copy per box${extra})` },
+    el("input", { type: "checkbox", checked: owned.has(entry), "aria-label": `I own ${name}`,
+      onchange: (event) => { if (event.target.checked) owned.add(entry); else owned.delete(entry); formChanged(); } }),
+    "owned");
+}
+
+/** The little Require / Ban switch; onFlip moves the entry to the other side. */
+function modeToggle(mode, name, onFlip, note = "") {
+  const req = mode === "require";
+  return el("button", { type: "button", class: `rb-toggle ${mode}`, "aria-pressed": req ? "false" : "true",
+    title: (req ? `Required: click to ban ${name} instead` : `Banned: click to require ${name} instead`) + note,
+    "aria-label": `${name}: ${req ? "required" : "banned"} (switch to ${req ? "banned" : "required"})`,
+    onclick: (event) => { event.preventDefault(); event.stopPropagation(); onFlip(); } },
+  el("span", { class: "rb-req" }, "Require"), el("span", { class: "rb-ban" }, "Ban"));
+}
+
+/** The switch, with the 'owned' box under it while required (`entry`: the box's ownKey). */
+function chipControls(mode, key, name, onFlip, note = "", entry = null) {
+  return el("span", { class: "chip-ctl" }, onFlip ? modeToggle(mode, name, onFlip, note) : null,
+    mode === "require" ? ownBox(key, name, entry ?? ownKey(key, name)) : null);
+}
+
+/** Move an entry from Require to Ban or back (never on both sides); a skill banned takes its pinned supports with it. */
+// (UI8; UIBREAK1 F7) Ban means no copy at all, so a name's every copy moves to Ban; its copies and owned ticks are kept
+// here (`key|name` -> {count, owned: [copy index]}) and come back when it's switched back to Require
+let parkedCopies = {};
+function flipChoice(key, name, from) {
+  const to = from === "require" ? "forbid" : "require";
+  const park = `${key}|${name}`;
+  if (from === "require") {
+    const count = choices.require[key].filter((n) => n === name).length;
+    const ticks = [...Array(count).keys()].filter((k) => owned.has(ownKey(key, name, k)));
+    if (count > 1 || ticks.length) parkedCopies[park] = { count, owned: ticks };
+  }
+  choices[from][key] = choices[from][key].filter((n) => n !== name);
+  dropAllOwned(key, name);
+  const back = to === "require" ? parkedCopies[park] : null;
+  if (back) delete parkedCopies[park];
+  if (back) {
+    choices.require[key] = choices.require[key].filter((n) => n !== name).concat(Array(back.count).fill(name));
+    for (const k of back.owned) owned.add(ownKey(key, name, k));
+  } else if (!choices[to][key].includes(name)) choices[to][key].push(name);
+  if (key === "skills" && to === "forbid") { delete skillPins[name]; delete skillBans[name]; }
+  drawChips("require", key);
+  drawChips("forbid", key);
+  if (key === "supports") drawSkillCards();
+  formChanged();
+}
+
+/** The form changed outside an input's own events (a chip, a toggle): tell the listeners (live edits, the check). */
+function formChanged() {
+  $("request-form").dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function parkedHint(held) {
+  const owns = held.owned.length ? `, ${held.owned.length} owned` : "";
+  return held.count > 1 ? `(all ${held.count} copies${owns}: switch back for them)` : `(owned: switch back keeps it)`;
+}
+
+function choiceChip(mode, key, name, at = null) {
+  const list = choices[mode][key];
+  const index = at ?? list.indexOf(name);
+  const nth = list.slice(0, index).filter((n) => n === name).length; // (UI5: this entry's place among its name's)
+  return el("span", { class: `chip ${mode}` },
+    chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
+    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
+    mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
+      parkedHint(parkedCopies[`${key}|${name}`])) : null,
+    nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
+    el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
+      if (mode === "require") dropOwned(key, name, list, index);
+      else delete parkedCopies[`${key}|${name}`]; // (UI8; F7)
+      choices[mode][key] = list.filter((n, i) => i !== index);
+      drawChips(mode, key);
+      if (key === "supports") drawSkillCards();
+      formChanged();
+    } }, "×"));
+}
+
+// (UI2) Skills with support slots (THE USER, 10 Dec: "when you select a skill, add it in with 5 empty slots for
+// supports, and you can click on one of the empty slots to force it to use the support in that skill"). skillPins:
+// {skill: [supports]}, sent as request.skill_supports; the search keeps each in that skill's group (builder/search/pins)
+let skillPins = {};
+// (UI5) {skill: [supports banned from that skill only]}, sent as request.skill_banned_supports (builder/search/pins.py)
+let skillBans = {};
+const singlePickers = []; // the main skill's and the weapon unique's pickers (settled after a request loads)
+const supportFits = {}; // skill -> Promise of the supports PoB says fit it (/api/supports_for), or null (unknown)
+
+function fitsFor(skill) {
+  supportFits[skill] ??= api(`/api/supports_for/${encodeURIComponent(skill)}`).then((r) => r.supports).catch(() => null);
+  return supportFits[skill];
+}
+
+function pinnedSkills() {
+  const main = text("main_skill");
+  const required = choices.require.skills.filter((name) => name !== main);
+  return (main ? [main] : []).concat(required);
+}
+
+/** (UI2, UI3) A picker of the supports that fit `skill` (THE USER: "only offer legal supports as a prerequisite or a
+ * ban"), put in place of `slot`; onPick gets the name. */
+async function openSupportPicker(skill, slot, { ban, onPick }) {
+  slot.disabled = true;
+  slot.textContent = "loading…";
+  const fits = await fitsFor(skill);
+  const fitSet = fits ? new Set(fits) : null;
+  const items = () => pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name));
+  const note = el("p", { class: "slot-note" }, fits
+    ? `${items().length} supports can go in ${skill} (Path of Building's support rules)${ban ? `; banned from ${skill} only (other skills may use it)` : ""}`
+    : "Couldn't ask Path of Building which supports fit: showing them all (the search says if one can't)");
+  const picker = Picker.attach(null, {
+    items, kind: "gem", placeholder: ban ? "Search supports to ban…" : "Search supports…",
+    ariaLabel: ban ? `Support to ban (${skill}'s list)` : `Support to pin into ${skill}`,
+    exclude: () => new Set([...(skillPins[skill] || []), ...(skillBans[skill] || []), ...choices.forbid.supports]),
+    whyExcluded: (name) => (skillPins[skill] || []).includes(name) ? `is already pinned in ${skill}`
+      : (skillBans[skill] || []).includes(name) ? `is banned from ${skill}` : "is banned for the whole build",
+    onPick,
+    // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
+    onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
+  });
+  slot.replaceWith(el("div", { class: "slot picking" }, picker.wrap, note));
+  picker.input.focus();
+  picker.open();
+}
+
+/** (UI3) A pinned support switched to Ban: out of the skill's slot, onto the build's banned supports. */
+function banPinned(skill, name) {
+  skillPins[skill] = (skillPins[skill] || []).filter((n) => n !== name);
+  owned.delete(ownKey("pin", `${skill}|${name}`));
+  // (UI5; THE USER 10 Dec: "That skill only") out of THIS skill's group; another skill may still use it
+  if (!(skillBans[skill] || []).includes(name)) skillBans[skill] = [...(skillBans[skill] || []), name];
+  drawSkillCards();
+  formChanged();
+}
+
+/** (UI5) A support banned from `skill` switched to Require: pinned into the skill's slot, if one is free. */
+function pinBanned(skill, name) {
+  skillBans[skill] = (skillBans[skill] || []).filter((n) => n !== name);
+  if ((skillPins[skill] || []).length < (options.support_slots || 5)) skillPins[skill] = [...(skillPins[skill] || []), name];
+  drawSkillCards();
+  formChanged();
+}
+
+function supportSlot(skill, index) {
+  const pins = skillPins[skill] || [];
+  const name = pins[index];
+  if (name) {
+    return el("span", { class: "slot filled", title: `Forced into ${skill}'s group` },
+      // (UI5; THE USER 10 Dec: "That skill only") a slot's ban keeps the support out of this skill alone
+      chipControls("require", "supports", name, () => banPinned(skill, name),
+        ` (banned from ${skill} only: another skill may still use it)`, ownKey("pin", `${skill}|${name}`)),
+      tipThing("supports", name),
+      el("button", { type: "button", class: "chip-x", "aria-label": `Unpin ${name} from ${skill}`, onclick: () => {
+        skillPins[skill] = pins.filter((n) => n !== name);
+        owned.delete(ownKey("pin", `${skill}|${name}`));
+        drawSkillCards();
+        formChanged();
+      } }, "×"));
+  }
+  const slot = el("button", { type: "button", class: "slot empty", "aria-label": `Pin a support into ${skill}`,
+    title: "Click to choose a support this skill must use; empty slots are the optimizer's to fill" }, "+ support");
+  slot.addEventListener("click", () => openSupportPicker(skill, slot, {
+    onPick: (picked) => {
+      if ((skillPins[skill] || []).includes(picked)) return; // (UI8; F2: never pinned twice)
+      skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged();
+    } }));
+  return slot;
+}
+
+/** (UI5; THE USER 10 Dec, of a ban in a skill's slot: "That skill only") The supports banned from this skill, on its
+ * card (request.skill_banned_supports; another skill may still use them), with a picker to ban more. A build-wide ban
+ * is the Supports row's. */
+function cardBans(skill) {
+  const line = el("div", { class: "card-bans" });
+  const button = el("button", { type: "button", class: "slot empty ban", "aria-label": `Ban a support (${skill}'s list)`,
+    title: `Ban a support from ${skill} only (other skills may still use it; ban it for the whole build in the Supports row)` },
+    "⊘ ban a support");
+  button.addEventListener("click", () => openSupportPicker(skill, button, { ban: true, onPick: (picked) => {
+    if (!(skillBans[skill] || []).includes(picked)) skillBans[skill] = [...(skillBans[skill] || []), picked];
+    formChanged();
+  } }));
+  const bans = skillBans[skill] || [];
+  if (bans.length) {
+    line.append(el("span", { class: "hint", title: "Kept out of this skill's group; other skills may still use them" },
+      `Banned from ${skill}:`), ...bans.map((name) => el("span", { class: "chip forbid" },
+      el("span", { class: "chip-ctl" }, modeToggle("forbid", name, () => pinBanned(skill, name), ` (pins it into ${skill})`)),
+      tipThing("supports", name),
+      el("button", { type: "button", class: "chip-x", "aria-label": `Unban ${name} from ${skill}`, onclick: () => {
+        skillBans[skill] = bans.filter((n) => n !== name);
+        drawSkillCards();
+        formChanged();
+      } }, "×"))));
+  }
+  line.append(button);
+  return line;
+}
+
+function skillCard(skill, isMain) {
+  const card = el("div", { class: `skill-pin-card${isMain ? " main" : ""}` });
+  const name = tipThing("skills", skill);
+  if (globalThis.Art && name.querySelector) name.querySelector(".art-icon")?.remove(); // (the big skill icon stands for it)
+  // (UI3) a required skill's card switches to Ban like any entry; the main skill is the build's skill, so it has none
+  const head = el("div", { class: "skill-pin-head" },
+    chipControls("require", "skills", skill, isMain ? null : () => flipChoice("skills", skill, "require"), "", ownKey("skills", skill)),
+    globalThis.Art ? Art.icon("skill", skill, 32) : null, name, isMain ? el("span", { class: "badge" }, "main skill") : null);
+  if (!isMain) {
+    head.append(el("button", { type: "button", class: "remove", "aria-label": `Remove ${skill}`, onclick: () => {
+      choices.require.skills = choices.require.skills.filter((n) => n !== skill);
+      dropAllOwned("skills", skill);
+      delete skillPins[skill];
+      delete skillBans[skill];
+      drawSkillCards();
+      formChanged();
+    } }, "×"));
+  }
+  const slots = el("div", { class: "slots", role: "group", "aria-label": `${skill}'s support slots` });
+  const count = options.support_slots || 5;
+  for (let i = 0; i < count; i++) slots.append(supportSlot(skill, i));
+  card.append(head, slots, cardBans(skill));
+  return card;
+}
+
+function drawSkillCards() {
+  const holder = document.getElementById("chips-require-skills");
+  if (!holder) return;
+  const skills = pinnedSkills();
+  // (UI8; UIBREAK1 F18) a skill that leaves the list only because the main skill changed keeps its pins, per-skill
+  // bans and their owned ticks while the form is open, so switching back restores them; the request sends pins only
+  // for the skills listed (readPins, ownedLists). Removing a skill (its x) or banning it still clears them.
+  holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
+}
+
+function readPins(from = skillPins) {
+  return pinnedSkills().filter((skill) => from[skill]?.length).map((skill) => ({ skill, supports: [...from[skill]] }));
+}
+
+/** (UI5) The request's owned lists: a name once per ticked entry (each frees one copy). */
+function ownedLists() {
+  const listed = (key) => choices.require[key].flatMap((name, i) =>
+    owned.has(ownKey(key, name, choices.require[key].slice(0, i).filter((n) => n === name).length)) ? [name] : []);
+  const gems = [...listed("supports")];
+  for (const skill of pinnedSkills()) {
+    if (owned.has(ownKey("skills", skill))) gems.push(skill);
+    for (const name of skillPins[skill] || []) if (owned.has(ownKey("pin", `${skill}|${name}`))) gems.push(name);
+  }
+  return { uniques: listed("uniques"), augments: listed("augments"), gems };
+}
+
+/** (UI5) A loaded request's owned lists onto the entries' boxes: the first entries of each name, in the form's order;
+ * an augment owned more times than it is listed gets its extra entries. */
+function writeOwnedBoxes(request) {
+  owned = new Set();
+  const tick = (key, names) => {
+    const count = {};
+    for (const name of names) count[name] = (count[name] || 0) + 1;
+    for (const [name, n] of Object.entries(count)) {
+      if (DUP_KEYS.includes(key) && !COPIES_KEYS.includes(key)) while (choices.require[key].filter((x) => x === name).length < n) choices.require[key].push(name);
+      const have = choices.require[key].filter((x) => x === name).length;
+      for (let k = 0; k < Math.min(n, have); k++) owned.add(ownKey(key, name, k));
+    }
+  };
+  tick("uniques", request.owned_uniques ?? []);
+  tick("augments", request.owned_augments ?? []);
+  const left = {};
+  for (const name of request.owned_gems ?? []) left[name] = (left[name] || 0) + 1;
+  const take = (name, entry) => { if (left[name] > 0) { left[name] -= 1; owned.add(entry); } };
+  const main = request.main_skill;
+  for (const skill of (main ? [main] : []).concat((request.require?.skills ?? []).filter((n) => n !== main))) take(skill, ownKey("skills", skill));
+  for (const name of request.require?.supports ?? []) take(name, ownKey("supports", name));
+  for (const pin of request.skill_supports ?? []) for (const name of pin.supports) take(name, ownKey("pin", `${pin.skill}|${name}`));
+}
+
+function drawChips(mode, key) {
+  if (mode === "require" && key === "skills") { drawSkillCards(); return; }
+  if (mode === "require" && key === "supports") { drawOldSupports(); return; }
+  const holder = document.getElementById(`chips-${mode}-${key}`);
+  if (holder) holder.replaceChildren(...choices[mode][key].map((name, i) => choiceChip(mode, key, name, i)));
+}
+
+// (UI2) No "required supports" field any more (a support is pinned into a skill's slot instead). A saved request that
+// still has some shows them here: the search puts them in the main skill's group, as it always did
+function drawOldSupports() {
+  const holder = document.getElementById("chips-require-supports");
+  if (!holder) return;
+  const old = choices.require.supports;
+  holder.replaceChildren(old.length
+    ? el("div", {}, el("p", { class: "hint" }, "Required in the main skill's group (from an older request, or switched from Ban). "
+      + "To choose the skill, remove one here and pin it into a skill's slot above."), ...old.map((name) => choiceChip("require", "supports", name)))
+    : el("p", { class: "hint" }, "To require a support, pin it into a skill: click an empty slot on the skill (Skills row above). Supports added here are banned."));
+}
+
+// (UI3) One picker per row: what it adds starts as required (supports: banned, since a required support goes in a
+// skill's slot); the entry's switch flips it
+const ADD_AS = { supports: "forbid" };
+
+/** A row's picker picked `name`. (UI5) An augment already required comes in again as a second entry, its 'owned' box
+ * ticked: a second copy the user owns (THE USER: "if I own two of something ... I'll add another"). */
+function addChoice(mode, key, name) {
+  if (mode === "require" && DUP_KEYS.includes(key) && choices.require[key].includes(name)) {
+    // (a second augment entry is for owning, so its box starts ticked; a second unique is a second copy worn)
+    if (!COPIES_KEYS.includes(key)) owned.add(ownKey(key, name, choices.require[key].filter((n) => n === name).length));
+    choices.require[key].push(name);
+  } else if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
+  drawChips(mode, key);
+  if (key === "supports") drawSkillCards();
+  formChanged();
 }
 
 function renderChoices() {
   const body = $("choices");
   body.replaceChildren();
   for (const [key, label] of CATEGORIES) {
-    const row = el("tr", {}, el("td", {}, label));
-    for (const mode of ["require", "forbid"]) {
-      const cell = el("div", { class: "chip-cell" });
-      for (const name of choices[mode][key]) {
-        const own = mode === "require" && key === "uniques"
-          ? el("label", { class: "own", title: "You already have it: not counted in the budget" },
-            el("input", { type: "checkbox", checked: ownedUniques.has(name), "aria-label": `I own ${name}`,
-              onchange: (event) => { if (event.target.checked) ownedUniques.add(name); else ownedUniques.delete(name); } }),
-            "I own it")
-          : null;
-        cell.append(el("span", { class: `chip ${mode}` }, name, own,
-          el("button", { type: "button", "aria-label": `Remove ${name}`, onclick: () => {
-            choices[mode][key] = choices[mode][key].filter((n) => n !== name);
-            renderChoices();
-          } }, "×")));
-      }
-      const input = el("input", { list: `list-${key}`, placeholder: mode === "require" ? "Add requirement" : "Add ban",
-        "aria-label": `${mode === "require" ? "Require" : "Ban"} ${label.toLowerCase()}` });
-      const add = () => {
-        const name = input.value.trim();
-        if (name && !choices[mode][key].includes(name)) {
-          choices[mode][key].push(name);
-          renderChoices();
-          body.querySelector(`input[aria-label="${input.getAttribute("aria-label")}"]`).focus();
-        }
-      };
-      input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } });
-      input.addEventListener("change", () => { if (options.lists[key].includes(input.value)) add(); });
-      cell.append(input);
-      row.append(el("td", {}, cell));
-    }
-    body.append(row);
+    const mode = ADD_AS[key] || "require";
+    const cell = el("div", { class: "chip-cell" },
+      el("div", { class: `chips${key === "skills" ? " skill-pins" : ""}`, id: `chips-require-${key}` }),
+      el("div", { class: "chips", id: `chips-forbid-${key}` }));
+    const picker = Picker.attach(null, {
+      items: () => pickerItems(key), kind: TIP_KIND[key] || null,
+      groups: key === "mechanics" ? options.mechanics_catalog?.groups : undefined,
+      // (UI5) an augment already required may be added again: a second owned copy (its box starts ticked)
+      exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key],
+        ...(key === "supports" ? pinnedSkills().flatMap((skill) => skillPins[skill] || []) : [])]), // (UI8; F4)
+      whyExcluded: (name) => choices.forbid[key].includes(name) ? "is already banned"
+        : key === "supports" && !choices.require[key].includes(name)
+          ? `is pinned in ${pinnedSkills().filter((s) => (skillPins[s] || []).includes(name)).join(", ")}: unpin it there first`
+          : "is already required",
+      placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
+      ariaLabel: `Add ${label.toLowerCase()}`,
+      whyNotListed: (text) => whyNotListed(key, text), // (UI8; F8)
+      onPick: (name) => addChoice(mode, key, name),
+    });
+    cell.append(picker.wrap);
+    body.append(el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, cell)));
+    drawChips("require", key);
+    drawChips("forbid", key);
   }
+  renderThemes();
+}
+
+// (UI6; THE USER 10 Dec: themes "Weighted, with a slider") THEME1's themes (/api/options themes, present when the
+// server has builder/search/themes.py): each picked theme gets a slider, the most boss DPS the user gives up for more
+// of it (0-90%), sent as request.themes [{theme, max_dps_cost}] (a fraction). {theme id: fraction}
+let themeCosts = {};
+const THEME_MAX = 0.9;
+
+function renderThemes() {
+  const themes = options.themes;
+  if (!themes?.length) return;
+  const byName = Object.fromEntries(themes.map((t) => [t.name, t]));
+  const groups = [...new Set(themes.map((t) => t.group))];
+  const chips = el("div", { class: "chips", id: "chips-themes" });
+  const picker = Picker.attach(null, {
+    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" "),
+      search: [t.measures, t.notes].filter(Boolean).join(" · ") })), // (UI9) found by what it measures too
+    groups,
+    exclude: () => new Set(themes.filter((t) => t.id in themeCosts).map((t) => t.name)),
+    placeholder: "Add a theme to favour (a slider: the DPS you'd give up for it)…",
+    ariaLabel: "Add a theme",
+    onPick: (name) => { themeCosts[byName[name].id] = 0.2; drawThemes(); formChanged(); },
+  });
+  $("choices").append(el("tr", { class: "themes-row" }, el("th", { scope: "row", title: "A theme is a goal beside DPS: the search may give up up to the slider's share of boss DPS for more of it" }, "Themes"),
+    el("td", {}, el("div", { class: "chip-cell" }, chips, picker.wrap))));
+  drawThemes();
+}
+
+function drawThemes() {
+  const holder = document.getElementById("chips-themes"); // (made by renderThemes, not in index.html)
+  if (!holder) return;
+  holder.replaceChildren(...Object.entries(themeCosts).map(([id, cost]) => {
+    const theme = options.themes.find((t) => t.id === id) || { id, name: id };
+    const value = el("span", { class: "theme-cost" }, `up to ${Math.round(cost * 100)}% DPS`);
+    const slider = el("input", { type: "range", min: 0, max: Math.round(THEME_MAX * 100), step: 5, value: Math.round(cost * 100),
+      "aria-label": `Most DPS to give up for ${theme.name}`, oninput: (event) => {
+        themeCosts[id] = Number(event.target.value) / 100;
+        value.textContent = `up to ${event.target.value}% DPS`;
+      }, onchange: () => formChanged() });
+    return el("span", { class: "chip theme", title: [theme.measures, theme.notes].filter(Boolean).join(" ") || null },
+      el("span", { class: "thing" }, theme.name), slider, value,
+      el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${theme.name}`, onclick: () => {
+        delete themeCosts[id];
+        drawThemes();
+        formChanged();
+      } }, "×"));
+  }));
 }
 
 function renderDamageInputs() {
@@ -161,23 +665,32 @@ function readForm() {
     league: text("league"),
     hardcore: $("hardcore").checked,
     level: num("level") ?? 95,
-    extra_passive_points: num("extra_passive_points") ?? 1,  // (the manager's ruling 28 Nov: the Martyr's point, default 1)
-    extra_weapon_set_points: num("extra_weapon_set_points") ?? 0,
+    // (UI3) the Martyr's point (main tree; default ticked: the manager's ruling 28 Nov) and Olroth's Boon (a weapon-set
+    // point); an older request's 2 stays 2 while its box stays ticked
+    extra_passive_points: $("martyr_point").checked ? Math.max(1, loadedPoints.main) : 0,
+    extra_weapon_set_points: $("olroth_boon").checked ? Math.max(1, loadedPoints.set) : 0,
     class_name: text("class_name"),
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
+    banned_ascendancies: [...bannedAscendancies],
     main_skill: text("main_skill"),
     max_buttons: num("max_buttons"),
-    require: choices.require,
+    // (UI5) a name listed twice (a second owned copy) is required once; its owned entries say how many copies are free
+    require: Object.fromEntries(Object.entries(choices.require).map(([key, names]) => [key, COPIES_KEYS.includes(key) ? [...names] : [...new Set(names)]])),
     forbid: choices.forbid,
-    weapon_type: text("weapon_type"),
-    weapon_unique: text("weapon_unique"),
-    owned_uniques: [
-      ...choices.require.uniques.filter((name) => ownedUniques.has(name)),
-      ...(text("weapon_unique") && $("weapon_unique_owned").checked && !choices.require.uniques.includes(text("weapon_unique"))
-        ? [text("weapon_unique")] : []),
-    ],
+    skill_supports: readPins(),
+    skill_banned_supports: readPins(skillBans),
+    // (UI3) no Weapons section: a unique weapon or off hand is a required unique, a weapon type a required item class
+    // (builder/search/required_items.required_hand_items holds both in the hands); only an older request's "no off
+    // hand" / "dual wield" has no row, and is kept as it was (the note above the table)
+    weapon_type: null,
+    weapon_unique: null,
+    // (UI3, UI5) owned: a name once per ticked entry (ownedLists): uniques, augments and gems (a required skill, the
+    // main skill, a pinned or required support)
+    owned_uniques: ownedLists().uniques,
+    owned_gems: ownedLists().gems,
+    owned_augments: ownedLists().augments,
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
-    offhand: $("offhand").value,
+    offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
     floors,
@@ -188,36 +701,48 @@ function readForm() {
     preview_1_0: $("preview_1_0").checked,
     seed_code: text("seed_code"),
     effort_minutes: num("effort_minutes") ?? 10,
+    // (UI6; the manager's ruling 10 Dec 14:39) sent only when a theme is set, so a server without THEME1's field
+    // never sees it
+    ...(Object.keys(themeCosts).length ? { themes: Object.entries(themeCosts).map(([theme, cost]) => ({ theme, max_dps_cost: cost })) } : {}),
   };
 }
 
 function writeForm(request) {
   const set = (id, value) => { $(id).value = value ?? ""; };
-  set("name", request.name);
+  // (UI8; UIBREAK1 F20) the default name is the field's placeholder, not its text (typing went into the middle of it);
+  // readForm sends "Untitled request" for an empty field, as before
+  set("name", request.name === "Untitled request" ? "" : request.name);
   set("notes", request.notes);
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
   set("level", request.level);
-  set("extra_passive_points", request.extra_passive_points ?? 1);
-  set("extra_weapon_set_points", request.extra_weapon_set_points || "");
+  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? 0 };
+  $("martyr_point").checked = loadedPoints.main > 0;
+  $("olroth_boon").checked = loadedPoints.set > 0;
   set("class_name", request.class_name);
+  bannedAscendancies = new Set(request.banned_ascendancies || []);
+  renderClassCards();
   renderAscendancies(request.ascendancies);
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  parkedCopies = {}; // (UI8; F7)
+  themeCosts = Object.fromEntries((request.themes || []).map((t) => [t.theme, t.max_dps_cost]));
+  skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
+  skillBans = Object.fromEntries((request.skill_banned_supports || []).map((ban) => [ban.skill, [...ban.supports]]));
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
+    // (UI6) an older request's raw mechanic names show as their catalog entry (once each)
+    choices[mode].mechanics = [...new Set(choices[mode].mechanics.map((name) => mechanicEntryName(name)[0]))];
   }
-  renderChoices();
-  set("weapon_type", request.weapon_type);
-  set("weapon_unique", request.weapon_unique);
-  ownedUniques = new Set(request.owned_uniques ?? []);
-  $("weapon_unique_owned").checked = Boolean(request.weapon_unique && ownedUniques.has(request.weapon_unique));
+  legacyWeapons(request);
+  writeOwnedBoxes(request);
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
-  set("offhand", request.offhand);
+  // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
+  for (const picker of singlePickers) picker.settle();
   set("weapon_swap", request.weapon_swap);
   set("defence", request.defence);
   for (const key of FLOORS) set(`floor-${key}`, request.floors[key]);
@@ -235,12 +760,61 @@ function writeForm(request) {
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
   showIssues(null);
+  scheduleCheck(); // (UI3)
+  markFormSaved(); // (UI8; F12)
+}
+
+// (UI8; UIBREAK1 F12) a reload, closing the tab or typing a URL dropped the whole form silently: the browser now asks
+// first while the form differs from what was last loaded, started fresh or saved
+// (both must hold: the user edited something (an input or change event on the form) AND it differs, so nothing the page
+// settles by itself after a load can make it ask)
+let formBaseline = null;
+let formTouched = false;
+function markFormSaved(request = readForm()) { formBaseline = JSON.stringify(request); formTouched = false; }
+function hasUnsavedEdits() { return formTouched && formBaseline !== null && JSON.stringify(readForm()) !== formBaseline; }
+for (const type of ["input", "change"]) $("request-form").addEventListener(type, () => { formTouched = true; });
+window.addEventListener("beforeunload", (event) => {
+  if (!hasUnsavedEdits()) return;
+  event.preventDefault();
+  event.returnValue = ""; // (older browsers need it set to ask)
+});
+
+// (UI3) An older request's Weapons fields, in today's rows: the weapon unique a required unique (owned stays owned),
+// the weapon type and a Shield / Focus / Quiver off hand a required item class; "no off hand" / "dual wield" have no
+// row and are kept as they were, named in the note above the table with a button to drop them
+let loadedPoints = { main: 1, set: 0 };
+let legacyOffhand = null;
+const OFFHAND_CLASS = { shield: "Shield", focus: "Focus", quiver: "Quiver" };
+
+function legacyWeapons(request) {
+  const moved = [];
+  const add = (key, name) => { if (name && !choices.require[key].includes(name)) { choices.require[key].push(name); moved.push(name); } };
+  add("uniques", request.weapon_unique);
+  add("item_classes", request.weapon_type);
+  add("item_classes", OFFHAND_CLASS[request.offhand]);
+  legacyOffhand = request.offhand && request.offhand !== "any" && !OFFHAND_CLASS[request.offhand] ? request.offhand : null;
+  drawLegacyNote(moved);
+}
+
+function drawLegacyNote(moved = []) {
+  const note = $("legacy-note");
+  const parts = [];
+  if (moved.length) parts.push(`From this request's old Weapons fields, now required below: ${moved.join(", ")}.`);
+  if (legacyOffhand) parts.push(`Kept from it: off hand "${pretty(legacyOffhand)}" (no row for it here). `);
+  note.replaceChildren(parts.join(" "), legacyOffhand ? el("button", { type: "button", class: "link", onclick: () => {
+    legacyOffhand = null;
+    drawLegacyNote();
+    formChanged();
+  } }, "Drop the off-hand rule") : "");
+  note.hidden = !parts.length;
 }
 
 // Your own items -------------------------------------------------------------------------------
 
 function readOwned(text, slot) {
-  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null } });
+  // (UI8; UIBREAK1 F21) the slots the other items hold, so 'Auto' can put a ring in the free ring slot
+  const taken = ownedItems.map((item) => item.slot).filter(Boolean);
+  return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken } });
 }
 
 function describeOwned(read) {
@@ -253,20 +827,37 @@ function renderOwned() {
   const list = $("owned-list");
   list.replaceChildren();
   ownedItems.forEach((item, index) => {
-    list.append(el("li", { class: item.read?.error ? "error" : "" }, describeOwned(item.read), " ",
-      el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
-        ownedItems.splice(index, 1);
-        renderOwned();
-      } }, "×")));
+    const remove = el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
+      ownedItems.splice(index, 1);
+      renderOwned();
+      formChanged(); // (UI8; UIBREAK1 F11: the check re-runs, a running search hears it)
+    } }, "×");
+    // (UI4) a read item shows as its in-game card (itemcard.js), with its slot beside it
+    if (item.read?.card && !item.read.error && globalThis.ItemCard) {
+      remove.className = "";
+      remove.textContent = "Remove";
+      list.append(el("li", { class: "owned-card" }, ItemCard.render(item.read.card, { compact: true }),
+        el("div", { class: "owned-side" }, `In ${item.read.slot}`, remove)));
+      return;
+    }
+    list.append(el("li", { class: item.read?.error ? "error" : "" }, describeOwned(item.read), " ", remove));
   });
 }
 
 function setupOwned() {
   fillSelect($("owned-slot"), OWNED_SLOTS, "Auto (from the item)");
-  const preview = (message, ok) => {
+  // (UI4) the read item's card under the preview line, before it is added
+  const cardHolder = el("div", { class: "owned-preview-card", hidden: true });
+  $("owned-preview").after(cardHolder);
+  const showCard = (read) => {
+    cardHolder.replaceChildren(...(read?.card && !read.error && globalThis.ItemCard ? [ItemCard.render(read.card)] : []));
+    cardHolder.hidden = !cardHolder.childElementCount;
+  };
+  const preview = (message, ok, read) => {
     $("owned-preview").textContent = message;
     $("owned-preview").hidden = false;
     $("owned-add").disabled = !ok;
+    showCard(ok ? read : null);
   };
   const reset = () => { ownedPending = null; $("owned-add").disabled = true; };
   $("owned-text").addEventListener("input", reset);
@@ -277,7 +868,18 @@ function setupOwned() {
     try {
       const read = await readOwned(text, $("owned-slot").value);
       ownedPending = read.error ? null : { text, slot: read.slot, read };
-      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.`, !read.error);
+      // (UI4) what the reader worked out itself (a missing Rarity line, a unique's version) is said beside it
+      const worked = (read.card?.notes ?? []).filter((note) => !/^Properties marked/.test(note)).join(" ");
+      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error, read);
+      // (UI7; A67-99) no Rarity line and the text doesn't settle rare vs unique (a unique PoB doesn't list yet, e.g. a new
+      // 1.0 one): one click reads it as the other rarity (a Rarity line put in front of the paste)
+      for (const rarity of (read.card?.rarity_choices ?? []).filter((r) => r !== read.rarity)) {
+        $("owned-preview").append(" ", el("button", { type: "button", class: "owned-rarity", onclick: () => {
+          $("owned-text").value = `Rarity: ${rarity[0]}${rarity.slice(1).toLowerCase()}
+${text}`;
+          $("owned-read").click();
+        } }, `Read it as ${rarity.toLowerCase()}`));
+      }
     } catch (error) {
       preview(`Couldn't read it: ${error.message}`, false);
     }
@@ -289,7 +891,9 @@ function setupOwned() {
     $("owned-text").value = "";
     $("owned-add").disabled = true;
     $("owned-preview").hidden = true;
+    showCard(null);
     renderOwned();
+    formChanged(); // (UI8; UIBREAK1 F11)
   });
 }
 
@@ -315,11 +919,14 @@ async function refreshSaved() {
       el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
+  globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
 }
 
 async function openRequest(id) {
-  writeForm(await api(`/api/requests/${id}`));
+  const { saved_version: version, ...request } = await api(`/api/requests/${id}`);
+  writeForm(request);
   currentId = id;
+  currentVersion = version ?? null; // (UI8)
   refreshSaved();
 }
 
@@ -332,19 +939,53 @@ async function deleteRequest(entry) {
 
 function newRequest() {
   currentId = null;
+  currentVersion = null; // (UI8)
   writeForm(structuredClone(options.defaults));
   refreshSaved();
 }
 
-async function save() {
+// (UI8; the manager's ruling 10 Dec: two tabs with one request) the version this tab opened; a Save from a stale copy
+// asks: Overwrite / Save as new / Cancel. choice: null (a plain Save), "overwrite" or "new"
+let currentVersion = null;
+
+/** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
+async function copyName(name) {
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
+  for (let n = 1; ; n += 1) {
+    const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+async function save(choice = null) {
   try {
-    const result = await api("/api/requests", { method: "POST", body: { id: currentId, request: readForm() } });
+    const request = readForm();
+    if (choice === "new") {
+      request.name = await copyName(request.name);
+      $("name").value = request.name;
+    }
+    const result = await api("/api/requests", { method: "POST", body: {
+      id: choice === "new" ? null : currentId, request, version: currentVersion, overwrite: choice === "overwrite" } });
     currentId = result.id;
-    showIssues(result.issues, "Saved.");
+    currentVersion = result.version ?? null;
+    markFormSaved(request); // (UI8; F12: as sent: an edit made while it saved still counts as unsaved)
+    showIssues(result.issues, result.note ? `Saved. ${result.note}` : "Saved."); // (UI8; F13)
     refreshSaved();
   } catch (error) {
+    if (error.status === 409 && error.detail?.stale) { askStale(error.message); return; }
     showIssues([{ level: "error", field: "request", message: error.message }]);
   }
+}
+
+/** (UI8) A stale Save: the choice, in the page (no browser dialog). */
+function askStale(message) {
+  const list = $("issues");
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  list.replaceChildren(el("li", { class: "error stale-save" }, `${message} `,
+    button("Overwrite", () => save("overwrite")), " ", button("Save as new", () => save("new")), " ",
+    button("Cancel", () => showIssues(null))));
+  list.hidden = false;
 }
 
 async function validate() {
@@ -404,10 +1045,32 @@ function simpleTable(headers, rows) {
     el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, i) => el("td", { class: isNum(headers[i]) ? "num" : "" }, cell)))))));
 }
 
+// (UI9; UIBREAK2 F31: the same code read 869,788 DPS here and 219,497 on its Result page) which figure each page shows:
+// here PoB's own number for the code as it is; a result's headline counts the search's assumptions, which a code can't
+// hold (the search's verify step puts them back before it reloads: inner.reload_code). A saved result's code names
+// that result's figures beside
+const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top of PoB (how often each skill is used, time "
+  + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
+  + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
+  + "them, and the number can differ a lot.";
+function checkDpsNote(match) {
+  return el("p", { class: "hint dps-basis" },
+    "DPS (PoB) here is Path of Building's number for this code as it is: the boss and conditions in its own "
+    + "Configuration, nothing else. " + RESULT_DPS_NOTE,
+    match ? [" This code is the saved result ", el("a", { href: `#/result/${encodeURIComponent(match.name)}` }, match.label || match.name),
+      `: the search counted ${formatNumber(match.dps)} DPS`
+      + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
+}
+
 async function inspect() {
   const output = $("inspect-result");
+  const button = $("inspect");
   const code = $("inspect-code").value.trim();
-  if (!code) return;
+  // (UI8; UIBREAK1 F22) an empty box says so (it left the last error up); one check at a time (each is a PoB
+  // calculation): the button is off until it ends
+  if (!code) { output.replaceChildren(el("p", { class: "error-text" }, "Paste a build code (PoB's Export) first.")); return; }
+  if (button.disabled) return;
+  button.disabled = true;
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
@@ -415,6 +1078,8 @@ async function inspect() {
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
+  } finally {
+    button.disabled = false;
   }
   const s = result.summary;
   const stats = result.stats;
@@ -425,6 +1090,7 @@ async function inspect() {
       ` · main skill ${result.mainSkill || "none"} · ${result.buttons.length} button${result.buttons.length === 1 ? "" : "s"}`
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
+    checkDpsNote(result.result_match),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
   if (result.issues?.some((issue) => issue.level === "error")) {
@@ -488,13 +1154,21 @@ async function pollRun(runId, since = 0) {
   showRun(run, run.events);
   if (run.status === "running") {
     $("run-cancel").hidden = false;
+    // (UI8; UIBREAK1 F25) Stop pressed here, in another tab or before a reload: said the same on every tab
+    $("run-cancel").disabled = !!run.stopping;
+    $("run-cancel").textContent = run.stopping ? "Stopping…" : "Stop and keep the best so far";
+    if (run.stopping) $("run-status").textContent = "Stopping: finishing the best build found so far…";
     $("optimize").disabled = true;
     runPoll = setTimeout(() => pollRun(runId, run.next), 1000);
     return;
   }
   $("run-cancel").hidden = true;
+  $("run-cancel").disabled = false;
+  $("run-cancel").textContent = "Stop and keep the best so far";
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
+  // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {
@@ -502,18 +1176,112 @@ async function pollRun(runId, since = 0) {
   }
 }
 
+// (UI3; THE USER 10 Dec: "if I do select an illegal combination and click optimize, nothing happens to let me know it's
+// a problem ... you need some kind of obvious notification ... or preferably, don't allow illegal combinations at all")
+// The request is checked a moment after each change (/api/validate: names, the schema and builder/request/legal.py's
+// rule table); its errors show in a red box beside the Optimize button, which stays off until they are fixed. Rule
+// warnings (a reading that isn't certain) show in amber and block nothing.
+let checkTimer = null;
+let checkSeq = 0;
+let requestErrors = [];
+
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(checkRequest, 500);
+}
+
+async function checkRequest(request = readForm()) {
+  const seq = ++checkSeq;
+  const unreadable = unreadableNumbers();
+  let issues;
+  try {
+    issues = (await api("/api/validate", { method: "POST", body: request })).issues;
+  } catch (error) {
+    issues = [{ level: "error", field: "request", message: error.message }];
+  }
+  const all = [...unreadable, ...issues];
+  if (seq === checkSeq) showProblems(all);
+  return all; // (UI8; F16: Optimize decides on this request's own check)
+}
+
+const FIELD_WORDS = { request: "", "require.passives": "Passives", main_skill: "Main skill", ascendancies: "Ascendancies" };
+
+// (UI8; UIBREAK1 F10) a number field holding text the browser can't read as a number ("1e", "--5", "5-") shows the
+// text but its value is "", so readForm sent nothing for it (Level 95, a dropped floor) with no word: each such field
+// is an error at the button (Optimize doesn't start) until it is fixed or emptied
+function unreadableNumbers() {
+  const prefix = { resist: "Min resistance", maxhit: "Max hit taken" };
+  return [...$("request-form").querySelectorAll("input")]
+    .filter((input) => input.type === "number" && input.validity?.badInput)
+    .map((input) => {
+      const own = (input.closest("label")?.textContent ?? "").trim() || input.id;
+      const group = prefix[input.id.split("-")[0]];
+      return { level: "error", field: input.id, message: `${group ? `${group}, ${own}` : own}: what's typed there isn't a number (fix it or empty the box)` };
+    });
+}
+
+function showProblems(issues, flash = false) {
+  const box = $("request-problems");
+  requestErrors = issues.filter((i) => i.level === "error");
+  const warnings = issues.filter((i) => i.level === "warning" && String(i.field).startsWith("rules."));
+  const line = (i) => el("li", {}, i.message);
+  box.replaceChildren(...[
+    requestErrors.length ? el("div", { class: "problems-errors" },
+      el("strong", {}, `Can't optimize yet: ${requestErrors.length === 1 ? "this can't" : "these can't"} be met`),
+      el("ul", {}, requestErrors.map(line))) : null,
+    warnings.length ? el("div", { class: "problems-warnings" }, el("strong", {}, "Check"), el("ul", {}, warnings.map(line))) : null,
+  ].filter(Boolean));
+  box.hidden = !requestErrors.length && !warnings.length;
+  // (blocked, not disabled: a click on it still flashes the problems, so a click never goes unanswered)
+  $("optimize").classList.toggle("blocked", requestErrors.length > 0);
+  $("optimize").setAttribute("aria-disabled", requestErrors.length ? "true" : "false");
+  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : (options?.tree_preview?.refusal ?? "");
+  if (flash && requestErrors.length) {
+    box.classList.remove("flash");
+    void box.offsetWidth; // (restart the animation)
+    box.classList.add("flash");
+  }
+}
+
 async function optimize() {
+  // (UI8; UIBREAK1 F16) decide on a check of exactly the request it would send, not the last one (up to half a second
+  // old: a fix refused, an illegal edit posted, a failed start keeping it blocked); the check also covers F10's boxes
+  // (TREE10UI) a server showing GGG's 1.0 preview tree is look-only: say why at the button (the server refuses too)
+  // (GGG2) only while the server says the search can't run on it (refusal); with PoB on tree 1_0 Optimize starts
+  if (options?.tree_preview?.refusal) {
+    showIssues([{ level: "error", field: "optimize", message: options.tree_preview.refusal }]);
+    showStartFailure(options.tree_preview.refusal);
+    globalThis.Sounds?.play("ban");
+    return;
+  }
   const request = readForm();
+  clearTimeout(checkTimer);
+  const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
+  if (errors.length) { showProblems(errors, true); globalThis.Sounds?.play("ban"); return; }
+  globalThis.Sounds?.play("select"); // (UI8; F17: the one tap of a click that starts)
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
     $("run-log").replaceChildren();
     $("run-status").textContent = "Starting…";
-    $("run-result").replaceChildren();
     pollRun(run.id);
+    globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
     showIssues([{ level: "error", field: "optimize", message: error.message }]);
+    showStartFailure(error.message); // (UI3: at the button too)
   }
+}
+
+/** (UI8; UIBREAK1 F15) The server wouldn't start the search (a run already going, ...): said as that at the button, not
+ * as "can't be met", and Optimize isn't marked blocked (the next click checks again). */
+function showStartFailure(message) {
+  const box = $("request-problems");
+  box.replaceChildren(el("div", { class: "problems-errors" }, el("strong", {}, "Couldn't start the search"),
+    el("ul", {}, el("li", {}, message))));
+  box.hidden = false;
+  box.classList.remove("flash");
+  void box.offsetWidth; // (restart the animation)
+  box.classList.add("flash");
 }
 
 async function cancelRun() {
@@ -527,46 +1295,173 @@ function formatPrice(price) {
   return price < 1 ? price.toFixed(3) : price.toFixed(1);
 }
 
-function renderResult(result) {
-  const parts = [];
-  if (result.feasible) {
-    parts.push(el("div", { class: "verdict ok" }, "Every requirement is met."));
-  } else {
-    const heading = result.status === "invalid" ? "The request has errors:" : "Infeasible: no build met every requirement.";
-    parts.push(el("div", { class: "verdict bad" }, heading, el("ul", {},
-      (result.reasons || []).map((r) => el("li", {}, r)),
-      (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`)))));
+// (UI1 slice 3) the result page: a header (verdict, DPS headline, PoB code) and tabs, each a part of the result -------
+
+const RESULT_TABS = [
+  ["summary", "Summary", "DPS, defences and every requirement: requested vs delivered."],
+  ["skills", "Skills", "Each skill with its supports, as you socket them."],
+  ["gear", "Gear", "What to buy or craft for each slot, at today's prices, and why each item."],
+  ["tree", "Passive tree", "The passives this build allocates."],
+  ["play", "Play guide", "How to play it: the conditions the DPS counts on, and the campaign choices."],
+  ["labels", "Labels & assumptions", "Every number assumed, labelled or left out by PoB, and how to test it in game."],
+  ["search", "Search", "Keep working on this build, the skeletons searched and the search's own notes."],
+];
+let resultTab = sessionStorage.getItem("resultTab") || "summary";
+
+/** A tablist (arrow keys move between tabs, as WAI-ARIA tabs do) over the given panels: [[key, label, purpose, nodes, count]] */
+function tabbed(panels) {
+  const list = el("div", { class: "tabs", role: "tablist", "aria-label": "Parts of the result" });
+  const body = el("div", { class: "tab-panels" });
+  const buttons = [];
+  if (!panels.some(([key]) => key === resultTab)) resultTab = panels[0][0];
+  const select = (key, focus = false) => {
+    resultTab = key;
+    sessionStorage.setItem("resultTab", key);
+    for (const button of buttons) {
+      const on = button.dataset.tab === key;
+      button.setAttribute("aria-selected", String(on));
+      button.tabIndex = on ? 0 : -1;
+      if (on && focus) button.focus();
+    }
+    for (const panel of body.children) panel.hidden = panel.dataset.tab !== key;
+    if (typeof resultTree !== "undefined") resultTree?.redraw?.();
+  };
+  for (const [key, label, purpose, nodes, count] of panels) {
+    const button = el("button", { type: "button", role: "tab", class: "tab", id: `tab-${key}`, "aria-controls": `panel-${key}`,
+      "data-tab": key, onclick: () => select(key) }, label, count ? el("span", { class: "tab-count" }, String(count)) : null);
+    buttons.push(button);
+    list.append(button);
+    body.append(el("section", { class: "tab-panel", role: "tabpanel", id: `panel-${key}`, "aria-labelledby": `tab-${key}`, "data-tab": key },
+      el("p", { class: "tab-purpose" }, purpose), nodes));
   }
-  if (result.unfinished?.length) parts.push(unfinishedSection(result));
+  list.addEventListener("keydown", (event) => {
+    const at = buttons.findIndex((b) => b.dataset.tab === resultTab);
+    const move = { ArrowRight: 1, ArrowLeft: -1, Home: -at, End: buttons.length - 1 - at }[event.key];
+    if (move === undefined) return;
+    event.preventDefault();
+    select(buttons[(at + move + buttons.length) % buttons.length].dataset.tab, true);
+  });
+  select(resultTab);
+  return [list, body];
+}
+
+// The labels every result's numbers carry, as badges wherever they appear (the user's rule: assumptions stay visible)
+const LABEL_WORDS = /\b(UNVERIFIED|RE-CHECK|LOW|MEDIUM-LOW|MEDIUM|HIGH|ASSUMED|1\.0 preview\*?)\b/g;
+
+function markLabels(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.parentElement.closest(".label, textarea, button, .tipcard") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.nodeValue;
+    LABEL_WORDS.lastIndex = 0;
+    if (!LABEL_WORDS.test(text)) continue;
+    const out = document.createDocumentFragment();
+    let at = 0;
+    LABEL_WORDS.lastIndex = 0; // test() above moved it past the first label; matchAll starts from it
+    for (const match of text.matchAll(LABEL_WORDS)) {
+      out.append(text.slice(at, match.index),
+        el("span", { class: `label label-${match[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}` }, match[1]));
+      at = match.index + match[0].length;
+    }
+    out.append(text.slice(at));
+    node.replaceWith(out);
+  }
+}
+
+function skillCards(result) {
+  const groups = result.groups.filter((g) => g.enabled && g.gems?.length);
+  if (!groups.length) return [el("p", { class: "hint" }, "No skills in this build.")];
+  const gemRow = (gem, support) => el("li", { class: `gem-row${support ? " support" : ""}` },
+    globalThis.Art ? Art.icon(support ? "gem" : "skill", gem.name, support ? 26 : 40) : null,
+    tipThing("skills", gem.name),
+    gem.level ? el("span", { class: "gem-level hint" }, `level ${gem.level}${gem.quality ? `, ${gem.quality}% quality` : ""}`) : null);
+  return [el("div", { class: "skill-cards" }, groups.map((g) => {
+    const [first, ...rest] = g.gems;
+    const flags = [g.main ? "main skill" : null, g.fromItem ? grantedFrom(g).trim().replace(/[()]/g, "") : null,
+      g.fullDPS && !g.main ? "counted in Full DPS" : null, g.set1 === false ? "weapon set 2" : null].filter(Boolean);
+    return el("article", { class: `skill-card${g.main ? " main" : ""}` },
+      el("ul", { class: "gem-list" }, gemRow(first, false), rest.map((gem) => gemRow(gem, true))),
+      flags.length ? el("div", { class: "skill-flags" }, flags.map((f) => el("span", { class: "kind" }, f))) : null);
+  }))];
+}
+
+/** "Druid · Oracle": the class, then the ascendancy when there is one (never the ascendancy twice). */
+function classLine(s) {
+  return [...new Set([s.className, s.ascendClassName].filter(Boolean))].join(" · ");
+}
+
+function resultHeader(result) {
+  const s = result.summary;
+  const verdict = result.feasible
+    ? el("div", { class: "verdict ok" }, "Every requirement is met.")
+    : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:" : "Infeasible: no build met every requirement.",
+      el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
+        (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
+  if (!s) return [verdict];
+  const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
+  const copy = el("button", { type: "button", class: "primary", onclick: async (event) => {
+    await navigator.clipboard.writeText(result.code);
+    event.target.textContent = "Copied";
+  } }, "Copy PoB code");
+  const badge = result.verified
+    ? el("span", { class: "badge" }, "verified: reloads to the same numbers")
+    : el("span", { class: "badge bad" }, "did not reload identically");
+  return [el("div", { class: "result-hero" },
+    globalThis.Art ? Art.portrait(s.className, s.ascendClassName, 96, "hero-portrait") : null,  // (UI2)
+    main && globalThis.Art ? Art.icon("skill", main, 64, "hero-icon") : null,
+    el("div", { class: "hero-text" },
+      el("div", { class: "hero-build" }, `${classLine(s)}, level ${s.level}`,
+        main ? [" · ", tipThing("skills", main)] : null),
+      el("div", { class: "hero-dps" }, formatNumber(result.dps.full), el("span", { class: "hero-unit" }, " DPS"),
+        el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
+          + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
+          + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
+      // (UI9; F31) what the headline counts, and why PoB / Check a build read the code differently
+      el("div", { class: "hint dps-basis" }, "The search's DPS: PoB with the search's assumptions"
+        + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
+        + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
+      el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
+      ascendancyNodesLine(result)),
+    el("div", { class: "hero-actions" }, copy, badge)),
+  verdict,
+  el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
+    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
+}
+
+// (UI7; BUILDTEST4) the ascendancy passives the build took (result.ascendancy_nodes): notables and keystones by name
+// (PoB's own open their hover card), the small ones counted; a 1.0 ascendancy's (virtual) marked with the asterisk
+function ascendancyNodesLine(result) {
+  const nodes = result.ascendancy_nodes || [];
+  if (!nodes.length) return null;
+  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone");
+  const small = nodes.length - named.length;
+  const parts = [];
+  named.forEach((n, i) => {
+    if (i) parts.push(" · ");
+    parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
+      : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
+  });
+  if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
+  return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);
+}
+
+function renderResult(result) {
+  const section = (title, ...children) => el("div", { class: "result-section" }, el("h3", {}, title), ...children);
+  const tab = Object.fromEntries(RESULT_TABS.map(([key]) => [key, []]));
+  const counts = {};
+  if (result.unfinished?.length) tab.summary.push(unfinishedSection(result));
   if (result.summary) {
-    const s = result.summary;
-    parts.push(el("p", { class: "result-summary" }, el("strong", {}, `${s.ascendClassName}, level ${s.level}`),
-      ` · ${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`
-      + ` · Full DPS ${formatNumber(result.dps.full)} (main skill ${formatNumber(result.dps.main)})`
-      + (result.clear ? ` · clear score ~${formatNumber(result.clear.score)} (approximate: `
-        + `${formatNumber(result.clear.targets)} targets per use)` : "")
-      + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : "")));
-    parts.push(statTiles(result.stats, result.dps.full, result.clear?.score));
-    parts.push(...checksTable(result.checks));
-    const copy = el("button", {
-      type: "button",
-      onclick: async (event) => {
-        await navigator.clipboard.writeText(result.code);
-        event.target.textContent = "Copied";
-      },
-    }, "Copy");
-    const badge = result.verified
-      ? el("span", { class: "badge" }, "verified: reloads to the same numbers")
-      : el("span", { class: "badge bad" }, "did not reload identically");
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "PoB code", badge),
-      el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true }, result.code), copy)));
-    if (result.focus) parts.push(focusSection(result));
-    if (result.code && result.saved_as) parts.push(keepWorkingSection(result));
+    tab.summary.push(statTiles(result.stats, result.dps.full, result.clear?.score), ...checksTable(result.checks));
+    if (result.focus) tab.summary.push(focusSection(result));
+    if (result.code && result.saved_as) tab.search.push(keepWorkingSection(result));
     if (result.shopping) {
-      parts.push(shoppingSection(result.shopping));
+      tab.gear.push(shoppingSection(result.shopping));
     } else {
       const gear = Object.entries(result.gear).sort();
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, `Gear · ${result.spent.toFixed(2)} divine`),
+      tab.gear.push(section(`Gear · ${result.spent.toFixed(2)} divine`,
         simpleTable(["Slot", "Item", "Base", { label: "Price (div)", num: true }, "Confidence"],
           gear.map(([slot, g]) => [slot,
             el("div", {}, g.unique || g.rare ? g.name : `${g.name} (normal)`,
@@ -575,30 +1470,27 @@ function renderResult(result) {
               g.anoints?.length ? el("div", { class: "note" }, `Anointed: ${g.anoints.join(", ")}`) : null),
             g.base, formatPrice(g.price), g.confidence]))));
     }
+    counts.gear = Object.keys(result.gear || {}).length;
     if (result.why_items && Object.keys(result.why_items).length) {
       // (SEARCHC1) what each item does for the build: DPS and floors with it vs a plain base, and the runner-up
       const pct = (v) => (v == null ? "–" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Why each item"),
+      tab.gear.push(section("Why each item",
         simpleTable(["Slot", "Item", "Why", { label: "DPS vs plain base", num: true }, "Best other candidate"],
           Object.entries(result.why_items).sort().map(([slot, w]) => [slot, w.item, w.reason, pct(w.dps_change),
             w.runner_up ? `${w.runner_up.name} (score ${w.runner_up.score_vs_chosen >= 0 ? "+" : ""}${w.runner_up.score_vs_chosen})` : "–"]))));
     }
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "Skills"),
-      el("ul", { class: "gem-groups" }, result.groups.filter((g) => g.enabled).map((g) => {
-        const names = g.gems.map((x) => x.name).join(" + ");
-        return el("li", {}, g.main ? el("strong", {}, names) : names,
-          g.fromItem ? grantedFrom(g) : "", g.fullDPS && !g.main ? " (counted in Full DPS)" : "",
-          g.set1 === false ? " (weapon set 2)" : "");
-      }))));
-    if (result.checklist) parts.push(checklistSection(result));
+    tab.skills.push(...skillCards(result));
+    counts.skills = result.groups.filter((g) => g.enabled && g.gems?.length).length;
+    tab.tree.push(el("div", { class: "result-tree-slot" }));
+    counts.tree = result.summary.allocated + result.summary.ascendancyAllocated;
+    if (result.checklist) tab.labels.push(checklistSection(result));
     if (result.assumptions?.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Assumptions * (PoB doesn't model these)"),
+      tab.labels.push(section("Assumptions * (PoB doesn't model these)",
         simpleTable(["Assumption", { label: "Value", num: true }, "Basis", "Confidence"],
           result.assumptions.map((a) => [`${a.label} *`, formatNumber(a.value), a.basis, a.confidence]))));
     }
     if (result.blind_spots?.length) {
-      parts.push(el("div", { class: "result-section" },
-        el("h3", {}, `PoB ignores ${result.blind_spots.length} line${result.blind_spots.length === 1 ? "" : "s"} or gem stat${result.blind_spots.length === 1 ? "" : "s"} on this build`),
+      tab.labels.push(section(`PoB ignores ${result.blind_spots.length} line${result.blind_spots.length === 1 ? "" : "s"} or gem stat${result.blind_spots.length === 1 ? "" : "s"} on this build`,
         el("p", { class: "hint" }, "Path of Building can't calculate these, so the numbers above leave them out "
           + "(they may help or hurt more than shown). Besides the lines PoB's parser ignores, this lists lines it "
           + "parses into something no calculation reads (no-op) and gem stats it never reads (gem stat)."),
@@ -607,13 +1499,9 @@ function renderResult(result) {
             : b.as.length ? `* counted as: ${b.as.join("; ")} (${b.confidence})`
             : "no effect on the DPS or defences calculated here"]))));
     }
-    if (result.conditions.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Conditions turned on (the build sustains them)"),
-        simpleTable(["Condition", "Evidence"], result.conditions.map((c) => [
-          c.label + (c.value === true ? "" : ` = ${formatNumber(c.value)}`), c.evidence]))));
-    }
+    counts.labels = (result.assumptions?.length || 0) + (result.blind_spots?.length || 0) + (result.checklist?.length || 0);
     if (result.play_guide?.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "How to play it *"),
+      tab.play.push(section("How to play it *",
         el("p", { class: "hint" }, "Conditions the player or the fight decides, each switched for one recalculation of "
           + "the finished build. Rows the headline DPS counts give the DPS without them; the others give the DPS if "
           + "they hold. Player-controlled ones are assumed played as shown."),
@@ -621,23 +1509,37 @@ function renderResult(result) {
           "In the headline", "What you do", "Confidence"], result.play_guide.map((r) => [
           r.label + " *", r.kind, formatNumber(r.dps_with), formatNumber(r.dps_without), r.counted ? "yes" : "no",
           r.play, r.confidence]))));
+      counts.play = result.play_guide.length;
+    }
+    if (result.conditions.length) {
+      tab.play.push(section("Conditions turned on (the build sustains them)",
+        simpleTable(["Condition", "Evidence"], result.conditions.map((c) => [
+          c.label + (c.value === true ? "" : ` = ${formatNumber(c.value)}`), c.evidence]))));
     }
     const quests = Object.entries(result.quests || {}).filter(([, v]) => v !== "None");
     if (quests.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Campaign reward choices"),
+      tab.play.push(section("Campaign reward choices",
         simpleTable(["Quest", "Choice"], quests.map(([q, v]) => [q, v.replaceAll("\n\t", "; ")]))));
     }
   }
+  if (result.notes?.length) {
+    tab.labels.push(section("Notes from the search", ...result.notes.map((note) => el("p", { class: "note-line" }, note))));
+    counts.labels = (counts.labels || 0) + result.notes.length;
+  }
   if (result.probes?.length) {
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "Skeletons searched"),
+    tab.search.push(section("Skeletons searched",
       simpleTable(["Skeleton", { label: "DPS", num: true }, { label: "Clear (approx.)", num: true }, "Short of"],
         result.probes.map((p) => [p.skeleton, formatNumber(p.dps), formatNumber(p.clear), p.deficits.join(", ") || "–"]))));
   }
-  for (const note of result.notes || []) parts.push(el("p", { class: "hint" }, note));
-  parts.push(el("p", { class: "hint" }, `${formatNumber(result.evaluations)} PoB evaluations in ${result.seconds}s `
+  tab.search.push(el("p", { class: "hint" }, `${formatNumber(result.evaluations)} PoB evaluations in ${result.seconds}s `
     + `(${formatNumber(result.evals_per_second)}/s on ${result.workers} workers)`
     + (result.saved_as ? ` · saved as ${result.saved_as}` : "")));
-  $("run-result").replaceChildren(...parts);
+  for (const key of Object.keys(tab)) if (!tab[key].length) tab[key].push(el("p", { class: "hint" }, "Nothing here for this result."));
+  const panels = RESULT_TABS.filter(([key]) => key !== "tree" || result.summary)
+    .map(([key, label, purpose]) => [key, label, purpose, tab[key], counts[key]]);
+  $("run-result").replaceChildren(...resultHeader(result), ...tabbed(panels));
+  markLabels($("run-result"));
+  globalThis.Tips?.keywordize($("run-result"));  // (UI1) the game's keywords in notes and rows open their card
 }
 
 // (SEARCHD1, the user 24 Nov: partial beats empty, and say what wasn't finished) what the time budget cut off ------------
@@ -701,8 +1603,8 @@ function keepWorkingSection(result) {
         : "Continuing from this exact build. The result is never worse than it.";
       $("run-log").replaceChildren();
       $("run-status").textContent = "Starting…";
-      $("run-result").replaceChildren();
       pollRun(run.id);
+      globalThis.go?.("run");  // (UI1) the Run page shows the progress; this result stays on the Result page until the new one ends
     } catch (error) {
       status.textContent = error.message;
     }
@@ -774,7 +1676,9 @@ function itemCell(item, shopping) {
   const title = item.kind === "owned" ? `${item.name} · ${item.base} (yours)` : item.kind === "rare" || item.kind === "magic" ? `${pretty(item.kind)} ${item.type} · ${item.base}`
     : item.kind === "unique" ? `${item.name} · ${item.base}${item.variant ? ` (${item.variant})` : ""}`
       : item.kind === "gem" ? item.name : `${item.base} (${kind})`;
-  return el("div", {}, el("strong", {}, title),
+  const titleNode = item.kind === "unique" && globalThis.Tips
+    ? [Tips.thing("unique", item.name, item.name), ` · ${item.base}${item.variant ? ` (${item.variant})` : ""}`] : title;
+  return el("div", {}, el("strong", {}, titleNode),
     item.kind === "unique" ? el("span", { class: "hint" }, " unique") : null,
     item.affixes?.length ? el("ul", { class: "affixes" }, item.affixes.map((a) => el("li", {},
       el("span", { class: "tier" }, a.tier ? `T${a.tier}` : a.crafted ? "craft" : "?"), a.text,
@@ -1083,10 +1987,13 @@ async function priceVersions() {
 // CPU workers --------------------------------------------------------------------------------
 
 function describeWorkers(s) {
-  const busy = s.workers >= s.max_workers ? "nearly all" : `${s.workers} of`;
-  $("workers-hint").textContent = `Each worker keeps one CPU thread busy: ${busy} your ${s.cpu_threads} threads. `
-    + "Fewer workers keep the computer cooler and quieter but search less in the same time. "
-    + "Workers run at low priority, so other programs come first. Changes apply to the next run.";
+  // (the manager, 9 Dec 21:31: THE USER's full-power rule) full power is the fastest choice; fewer is the option
+  const full = s.workers >= s.max_workers;
+  $("workers-hint").textContent = (full
+    ? `Full power: ${s.workers} workers keep all but one of your ${s.cpu_threads} threads busy while a search runs (the fastest). `
+    : `${s.workers} of the ${s.max_workers} workers your ${s.cpu_threads} threads allow: the search finds less in the same time. `)
+    + "Use fewer workers to keep the PC responsive for other things. Workers run at low priority, so other programs "
+    + "come first. Changes apply to the next run.";
 }
 
 async function loadSettings() {
@@ -1094,7 +2001,7 @@ async function loadSettings() {
   const select = $("workers");
   select.replaceChildren();
   for (let count = 1; count <= s.max_workers; count++) {
-    const note = count === s.recommended_workers ? " (recommended)" : count === s.max_workers ? " (fastest)" : "";
+    const note = count === s.max_workers ? " (full power, fastest)" : count === s.recommended_workers ? " (half: a quieter PC)" : "";
     select.append(el("option", { value: count }, `${count}${note}`));
   }
   select.value = s.workers;
@@ -1108,28 +2015,56 @@ async function loadSettings() {
 
 async function start() {
   options = await api("/api/options");
+  loadSearchText(); // (UI9) not awaited: the form doesn't wait for it
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
+  if (options.tree_preview) {  // (TREE10UI) GGG's 1.0 preview tree: look-only while the server refuses (GGG2: else searchable)
+    const preview = options.tree_preview;
+    $("data-version").textContent += ` · tree: ${preview.label}` + (preview.refusal ? " (look only)" : " (PREVIEW: subject to change)");
+    $("data-version").title = preview.refusal || preview.note || "";
+    $("optimize").title = preview.refusal ?? "";
+  }
   buildDatalists();
+  // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
+  singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
+    placeholder: "Any", ariaLabel: "Main skill (empty: any)",
+    // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
+    exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
+  $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
+  // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
+  // would say it excludes something it doesn't: it shows only on a server running the 0.5 rules (POE2_RULES=0.5)
+  $("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];
-  fillSelect($("league"), options.leagues, `Default (${options.default_league ?? "unknown"})${leagueWarnings.length ? " ⚠" : ""}`);
+  // (the manager's review 22:22) say plainly when the default league has ended, not just a ⚠ with a hover
+  const ended = leagueWarnings.some((w) => w.includes("isn't in poe.ninja's league list"));
+  const next = options.release_league && options.release_league !== options.default_league ? options.release_league : null;
+  fillSelect($("league"), options.leagues, ended
+    ? `${options.default_league} (ended): prices stale${next ? ` until ${next} opens` : ""}`
+    : `Default (${options.default_league ?? "unknown"})${leagueWarnings.length ? " ⚠" : ""}`);
   $("league").title = leagueWarnings.join("\n");
-  fillSelect($("weapon_type"), options.weapon_types, "Any");
-  for (const [id, values] of [["offhand", options.enums.offhand], ["weapon_swap", options.enums.weapon_swap],
+  $("league-note").textContent = ended
+    ? `The default price league, ${options.default_league}, has ended: poe.ninja no longer lists it, so its prices are `
+      + `stale.${next ? ` The tool switches to ${next} when that league opens.` : ""} Pick a current league here to price with it.`
+    : "";
+  $("league-note").hidden = !ended;
+  for (const [id, values] of [["weapon_swap", options.enums.weapon_swap],
     ["defence", options.enums.defence], ["gear_tier", options.enums.gear_tier], ["objective", options.enums.objective]]) {
     fillSelect($(id), values);
   }
   renderDamageInputs();
   setupOwned();
-  $("class_name").addEventListener("change", () => renderAscendancies(readForm().ascendancies));
+  $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
+  renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
   $("new-request").addEventListener("click", newRequest);
-  $("save").addEventListener("click", save);
+  $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
   $("inspect").addEventListener("click", inspect);
   $("optimize").addEventListener("click", optimize);
+  $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);
   $("refresh-prices").addEventListener("click", () => loadPrices(true));
   $("calibrate-prices").addEventListener("click", calibrate);

@@ -648,9 +648,11 @@ class Gems:
         if not blocked:
             return {}
         offered = set(self.build.call("supportCandidates", group=index)["names"])
+        from builder.search import pins  # (UI2: a support pinned to its skill never moves)
+
         return {g["name"]: group for group in groups if group["index"] != index
                 for g in group["gems"] if g["support"] and g["name"] in blocked and g["name"] in offered
-                and self.ctx.allowed_gem(g["name"])}
+                and self.ctx.allowed_gem(g["name"]) and g["name"] not in pins.pinned_in(self.ctx, group)}
 
     def release(self, group: dict, name: str) -> None:
         """Take support `name` out of `group`, its other gems as they were (the actives at their levels)."""
@@ -710,6 +712,9 @@ class Gems:
     def candidates(self, group_index: int, groups: list[dict]) -> list[str]:
         names = self.build.call("supportCandidates", group=group_index)["names"]
         used = self.used_supports(groups, group_index)
+        from builder.search import pins  # (UI5: a support banned from a skill in this group is no candidate for it)
+        group = next((g for g in groups if g["index"] == group_index), None)
+        used = used | (pins.banned_in(self.ctx, group) if group is not None else set())
         return [n for n in names if self.ctx.allowed_gem(n) and n not in used and self.ctx.gem_price(n) is not None]
 
     def add_required_supports(self) -> list[str]:
@@ -785,6 +790,9 @@ class Gems:
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))  # the actives come first
         supports = names[first:]
         required = set() if meta else self.required_supports
+        from builder.search import pins  # (UI2: a support pinned to this group's skill keeps its slot)
+
+        required = required | pins.pinned_in(self.ctx, group)
         shortlist = self._shortlist(meta, granted)
         stats = self.usage_stats()
         offered = self.candidates(index, groups)
@@ -2466,7 +2474,9 @@ class Gems:
 
         request = self.ctx.request
         kept = set(request.require.skills) | set(request.require.supports) | ({request.main_skill} - {None})
-        mechanics = {m.lower() for m in request.require.mechanics}
+        from builder.request.mechanics_catalog import tags_for  # (UI6: a curated entry = any of its raw names)
+
+        mechanics = set().union(*(tags_for(m) for m in request.require.mechanics))
         out = []
         for g in player_groups:
             names = [x["name"] for x in g["gems"]]

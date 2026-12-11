@@ -89,7 +89,9 @@ def rules_tag() -> str:
     rebuilt."""
     if not rules10.on():
         return "r05"
-    if os.environ.get("POE2_TREE", "").strip() != "1.0":
+    from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
+
+    if tree_switch() is None:
         return "r10"
     from builder.pob import tree10
 

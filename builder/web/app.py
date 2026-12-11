@@ -15,28 +15,31 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from builder import settings
-from builder.data import GameData, unique_versions
-from builder.data.prices import PriceFeed
+from builder.data import GameData, search_tree_refusal, tree_file_override, unique_versions
+from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
 from builder.request import schema
 from builder import preview
+from builder import rules10
 from builder.request.constraints import FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
-from builder.search.context import make_payload
+from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
-from builder.web.store import RequestStore
-from builder.web import treeart
+from builder.web.store import RequestStore, StaleVersion
+from builder.web import gameart, treeart
+from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
 STATIC = Path(__file__).parent / "static"
@@ -53,6 +56,7 @@ class Engine:
     def __init__(self) -> None:
         self._pool = None
         self._lock = threading.Lock()
+        self._fits: dict[str, list[str]] = {}  # (UI2) supports_for's answers
 
     def call(self, method: str, **kwargs):
         from builder.pob.pool import EnginePool
@@ -72,6 +76,23 @@ class Engine:
             self._pool.broadcast("loadXml", xml=xml)
             return self._pool.broadcast("facts", fields=fields)[0]
 
+    def supports_for(self, skill: str) -> list[str]:
+        """(UI2) The supports PoB says can support `skill` (the bridge's supportCandidates, the search's own test), on an
+        empty build holding that skill alone. Remembered per skill."""
+        from builder.pob.pool import EnginePool
+
+        with self._lock:
+            known = self._fits.get(skill)
+            if known is not None:
+                return known
+            if self._pool is None:
+                self._pool = EnginePool(1)
+            self._pool.broadcast("newBuild")
+            self._pool.broadcast("setGroup", gems=[{"name": skill, "level": 20, "quality": 20}], main=True, fields=[])
+            names = self._pool.broadcast("supportCandidates", group=1)[0]["names"]
+            self._fits[skill] = names
+            return names
+
     def close(self) -> None:
         if self._pool is not None:
             self._pool.close()
@@ -85,6 +106,7 @@ runs = RunManager(prices, summarize=lambda xml: synopsis_of(engine.facts_of(xml)
 trade = TradeClient()
 calibration = Calibration(trade, prices, data)
 version_pricing = VersionPricing(trade, prices, data)
+lore = Lore(data)
 
 
 @asynccontextmanager
@@ -99,22 +121,66 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.middleware("http")
 async def always_revalidate_page(request, call_next):
-    # Browsers otherwise keep showing an old page after an update; revalidating is free locally
+    # Browsers otherwise keep showing an old page after an update; revalidating is free locally. (UI9; the manager
+    # 23:00: a restarted server's new page wasn't shown) every HTML response, whatever its path, and every static file
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if (request.url.path.startswith("/static/") or request.url.path == "/"
+            or response.headers.get("content-type", "").startswith("text/html")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
 
+# (UI9; the manager 23:00, a launch-critical bug: after a server update the browser kept the old page and scripts)
+# A page shell is sent with each /static/ script and stylesheet URL versioned by that file's content
+# (/static/tree.js?v=<hash>): a new build's page always names new URLs, so no cached copy of an old file can be used;
+# the shell itself carries an ETag (its own hash) and Last-Modified, and is revalidated on every load (no-cache).
+_STATIC_REF = re.compile(r'((?:src|href)="/static/)([^"?#]+)"')
+_versions: dict[str, tuple[float, int, str]] = {}
+
+
+def static_version(name: str) -> str:
+    """A short hash of a static file's content (re-read when its size or time changes)."""
+    import hashlib
+
+    path = STATIC / name
+    try:
+        stat = path.stat()
+    except OSError:
+        return "0"
+    known = _versions.get(name)
+    if known and known[:2] == (stat.st_mtime, stat.st_size):
+        return known[2]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    _versions[name] = (stat.st_mtime, stat.st_size, digest)
+    return digest
+
+
+def page_shell(request: Request, name: str) -> Response:
+    """A page's HTML with versioned static URLs, an ETag and Last-Modified; 304 when the browser's copy is current."""
+    import hashlib
+    from email.utils import formatdate
+
+    path = STATIC / name
+    raw = path.read_text(encoding="utf-8")
+    html = _STATIC_REF.sub(lambda m: f'{m.group(1)}{m.group(2)}?v={static_version(m.group(2))}"', raw)
+    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:16] + '"'
+    files = [path] + [STATIC / ref for _, ref in _STATIC_REF.findall(raw) if (STATIC / ref).exists()]
+    newest = max(f.stat().st_mtime for f in files)  # the page changes when any file it names does
+    headers = {"Cache-Control": "no-cache", "ETag": etag, "Last-Modified": formatdate(newest, usegmt=True)}
+    if etag in [tag.strip() for tag in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return HTMLResponse(html, headers=headers)
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index(request: Request) -> Response:
+    return page_shell(request, "index.html")
 
 
 @app.get("/mechanics")
-def mechanics_page() -> FileResponse:
+def mechanics_page(request: Request) -> Response:
     """The mechanics catalog (builder/ledger/mechanics.py): every mechanic PoB doesn't simulate, with its plan."""
-    return FileResponse(STATIC / "mechanics.html")
+    return page_shell(request, "mechanics.html")
 
 
 @app.get("/api/mechanics")
@@ -141,7 +207,11 @@ def options() -> dict:
     league_warnings = prices.league_warnings(default_league, (prices.cache_dir / default_league / "exchange").exists())
     return {
         "data": data.manifest,
-        "classes": data.classes,
+        # (UI7) the classes as the search has them: the 1.0 classes the preview modules add (Duelist, Shadow, ...:
+        # builder/preview add_class, the same data compile_request checks against), each new one listed in
+        # preview_classes for the 1.0 asterisk
+        "classes": (shown := form_data()).classes,
+        "preview_classes": preview_classes(shown),
         "lists": {
             "skills": data.active_skills, "supports": data.supports, "passives": passives,
             "uniques": data.unique_names, "item_classes": data.item_classes, "augments": data.augments,
@@ -160,14 +230,107 @@ def options() -> dict:
         "leagues": leagues,
         "default_league": default_league,
         "default_league_warnings": league_warnings,
+        # (UI1) the league the tool moves to on release day (builder/data/prices.py RELEASE_LEAGUE), for the form's note
+        "release_league": RELEASE_LEAGUE,
+        # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
+        # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
+        "unobtainable": unobtainable_names(),
+        # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
+        "support_slots": SUPPORT_SLOTS,
+        # (UI2, additive) each unique's item class, so the weapon field lists weapons only
+        "unique_types": {u["name"]: u.get("type") for u in data.uniques},
+        # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
+        # (uniques and augments are all priced)
+        "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),
+        # (UI6, additive) the curated Mechanics box: groups, entries with the game's definitions, the raw names each
+        # stands for (a saved request's raw tag shows as its entry), the dropped flag families with their evidence
+        "mechanics_catalog": mechanics_catalog_cached(),
+        # (UI6, additive) THEME1's themes (builder/search/themes.py, branch theme-1) when that module is present: the
+        # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
+        **({"themes": themes_list} if (themes_list := theme_options()) else {}),
+        # (UI8; UIBREAK1 F19, additive) which rules the server runs: under 1.0 (the default) the 1.0 content is always on
+        # (preview.on), so the page hides the 'Include 1.0 preview content' box, which only a 0.5 server reads
+        "rules_1_0": rules10.on(),
+        # (TREE10UI, additive) the page shows GGG's 1.0 preview tree: its label, and (GGG2) the note every result on it
+        # carries; "refusal" only while the search can't run on it here (search_tree_refusal: Optimize refuses), else None
+        **({"tree_preview": tree_preview()} if tree_file_override() else {}),
     }
+
+
+def form_data():
+    """(UI7) The game data the form offers: the data a default request is checked against (preview.data_for: with the
+    1.0 classes, ascendancies, gems and uniques the preview modules add while the 1.0 rules are on)."""
+    return preview.data_for(BuildRequest(), data)
+
+
+def preview_classes(shown) -> dict[str, list[str]]:
+    """(UI7) The classes and ascendancies the preview modules added (marked 'preview' in the tree's classes): class ->
+    its added ascendancies (every one, for an added class)."""
+    out: dict[str, list[str]] = {}
+    for c in shown.tree["classes"]:
+        added = [a["name"] for a in c["ascendancies"] if c.get("preview") or a.get("preview")]
+        if added:
+            out[c["name"]] = added
+    return out
+
+
+def mechanics_catalog_cached() -> dict:
+    from builder.request import mechanics_catalog
+
+    cached = getattr(mechanics_catalog_cached, "value", None)
+    if cached is None:
+        cached = mechanics_catalog_cached.value = mechanics_catalog.catalog(data, mechanics_catalog.game_dir(data))
+    return cached
+
+
+def theme_options() -> list[dict]:
+    try:
+        from builder.search import themes
+    except ImportError:
+        return []
+    return themes.catalog()
+
+
+def unobtainable_names() -> dict[str, dict[str, str]]:
+    """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
+    LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
+
+    gone = gone_gems()
+    out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
+    offered: set[str] = set()
+    for gem in data.gems:
+        name = gem["name"]
+        if name in gone:
+            why = gone[name]
+        elif gem.get("legacy") and name not in LIVE_LEGACY:
+            why = "a legacy gem (Path of Building's data; not in the current game)"
+        else:  # (an item- or passive-granted skill stays: a request may require it, the search brings its source)
+            offered.add(name)
+            continue
+        out["supports" if gem["support"] else "skills"][name] = why
+    for key in ("skills", "supports"):  # a name one gem offers stays (four names are shared by two gems: COV30)
+        out[key] = {name: why for name, why in out[key].items() if name not in offered}
+    kept = {u["name"] for u in data.uniques if not gone_unique(u["name"], u.get("raw"))}
+    out["uniques"] = {u["name"]: "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
+                      for u in data.uniques if u["name"] not in kept}
+    return out
 
 
 def parse_request(body: dict) -> BuildRequest:
     try:
         return BuildRequest.model_validate(body)
     except ValidationError as error:
-        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": e["msg"]} for e in error.errors()])
+        raise HTTPException(422, detail=[{"field": ".".join(map(str, e["loc"])), "message": plain_message(e["msg"])}
+                                         for e in error.errors()])
+
+
+def plain_message(text: str) -> str:
+    """(UI8; UIBREAK1 F6) pydantic's 'Value error, ' / 'Assertion failed, ' prefix off a request error the page shows."""
+    for prefix in ("Value error, ", "Assertion failed, "):
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
 
 
 def issues_of(request: BuildRequest) -> list[dict]:
@@ -183,7 +346,7 @@ _allocation_cache: dict[str, dict] = {}
 @app.get("/api/tree")
 def passive_tree() -> dict:
     if "tree" not in _tree_cache:
-        _tree_cache["tree"] = tree_payload(data.tree, passive_rules(data))
+        _tree_cache["tree"] = tree_payload(data.page_tree, passive_rules(data))  # (GGG2: the page's tree, PoB's names)
     return _tree_cache["tree"]
 
 
@@ -238,6 +401,72 @@ def allocated_passives(body: AllocatedBody) -> dict:
     return _allocation_cache[code]
 
 
+# The game's own art and font, extracted from the user's own game into data/ (UI1; builder/web/gameart.py) ----------
+
+@app.get("/api/art")
+def art_index() -> dict:
+    """Which image each gem, skill, unique and base uses, the tooltip pieces and the fonts; {"available": false} until
+    the art is extracted (the page then shows placeholders)."""
+    index = gameart.load_index()
+    return {"available": True, **index, "job": gameart.status} if index else {"available": False, "job": gameart.status}
+
+
+@app.post("/api/art/extract")
+def art_extract() -> dict:
+    return gameart.start()
+
+
+@app.get("/api/art/{group}/{name}")
+def art_file(group: str, name: str) -> FileResponse:
+    folder = gameart.current()
+    if folder is None or group not in ("img", "fonts") or "/" in name or "\\" in name or name.startswith("."):
+        raise HTTPException(404, "no such file")
+    path = folder / group / name
+    if not path.is_file():
+        raise HTTPException(404, "no such file")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
+
+
+# The game's own words for hover cards (UI1) ------------------------------------------------------
+
+@app.get("/api/supports_for/{skill:path}")
+def supports_for(skill: str) -> dict:
+    """(UI2) The supports that can go in `skill`'s group (PoB's support rules, as the search reads them), for a skill
+    card's support slots. 404 for a name that isn't an active skill."""
+    if skill not in set(data.active_skills):
+        raise HTTPException(404, f"unknown skill {skill!r}")
+    try:
+        names = engine.supports_for(skill)
+    except Exception as error:  # noqa: BLE001 (PoB failed: the page offers every support, and says so)
+        return {"skill": skill, "supports": None, "error": str(error)}
+    return {"skill": skill, "supports": names}
+
+
+@app.get("/api/search_text")
+def search_text() -> dict:
+    """(UI9, additive) What each picker entry can also be found by: {skills | supports | uniques | augments: {name:
+    text}}, the gems' descriptions and stat lines, the uniques' and augments' mod lines (builder/web/search_text.py)."""
+    from builder.web import search_text as st
+    from builder.web.lore import tables_dir
+
+    return st.cached(data, lore.index(), tables_dir(lore.root))
+
+
+@app.get("/api/lore/keywords")
+def lore_keywords() -> dict:
+    """Every game keyword's id and term (KeywordPopups), so the page can mark keywords in any text."""
+    return lore.keywords()
+
+
+@app.get("/api/lore/{kind}/{name:path}")
+def lore_entry(kind: str, name: str) -> dict:
+    """A gem, keyword, passive, unique or base, in the game's words (builder/web/lore.py)."""
+    entry = lore.get(kind, name)
+    if entry is None:
+        raise HTTPException(404, f"no {kind} called {name}")
+    return entry
+
+
 @app.get("/api/requests")
 def list_requests() -> list[dict]:
     return store.list()
@@ -248,25 +477,47 @@ def get_request(request_id: int) -> dict:
     request = store.get(request_id)
     if request is None:
         raise HTTPException(404, "no such request")
-    return request.model_dump()
+    # (UI8, additive) the row's version: the page sends it back with Save, so a stale copy isn't silently overwritten
+    return {**request.model_dump(), "saved_version": store.version(request_id)}
 
 
 class SaveBody(BaseModel):
     id: int | None = None
     request: dict
+    # (UI8) the version the page opened (GET's saved_version): a row saved since then is a 409 'stale' unless
+    # overwrite is set (the user chose Overwrite); absent: no check (older pages)
+    version: int | None = None
+    overwrite: bool = False
 
 
 @app.post("/api/requests")
 def save_request(body: SaveBody) -> dict:
     request = parse_request(body.request)
-    request_id = store.save(request, body.id)
-    return {"id": request_id, "issues": issues_of(request)}
+    try:
+        request_id, recreated, version = store.save_checked(request, body.id, None if body.overwrite else body.version)
+    except StaleVersion as stale:
+        raise HTTPException(409, detail={"stale": True, "current": stale.current, "message":
+                                         "This request changed in another tab since you opened it."})
+    reply = {"id": request_id, "issues": issues_of(request), "version": version}
+    if recreated:
+        # (UI8; UIBREAK1 F13) its saved copy was deleted elsewhere: it was saved again as a new entry
+        reply["note"] = "Its saved copy had been deleted (in another tab or the Library), so it was saved again as a new entry."
+    return reply
 
 
 @app.delete("/api/requests/{request_id}")
 def delete_request(request_id: int) -> dict:
     store.delete(request_id)
     return {"ok": True}
+
+
+@app.get("/api/rules")
+def request_rules() -> list[dict]:
+    """(UI3, additive) the rule table behind the form's 'can't be met' notices: each rule's evidence and the exceptions
+    searched (builder/request/legal.py)."""
+    from builder.request import legal
+
+    return legal.table()
 
 
 @app.post("/api/validate")
@@ -277,6 +528,7 @@ def validate(body: dict) -> dict:
 class OwnedBody(BaseModel):
     text: str
     slot: str | None = None
+    taken: list[str] = []  # (UI8, additive) the slots the user's other items hold: 'Auto' puts a ring in a free one
 
 
 @app.post("/api/owned/read")
@@ -285,7 +537,7 @@ def read_owned(body: OwnedBody) -> dict:
     "Your own items" box (builder/request/owned.py)."""
     from builder.request.owned import read_item
 
-    return read_item(body.text, data, body.slot or None).describe()
+    return read_item(body.text, data, body.slot or None, body.taken).describe()
 
 
 class InspectBody(BaseModel):
@@ -308,7 +560,8 @@ def resolve_code(text: str) -> str:
 @app.post("/api/inspect")
 def inspect(body: InspectBody) -> dict:
     try:
-        xml = codes.decode(resolve_code(body.code))
+        code = resolve_code(body.code)
+        xml = codes.decode(code)
     except Exception as error:  # bad base64/zlib, or the link didn't resolve
         raise HTTPException(400, f"That doesn't look like a PoB code or share link ({error}).")
     facts = engine.facts_of(xml)
@@ -320,6 +573,8 @@ def inspect(body: InspectBody) -> dict:
         "warnings": facts["warnings"],
         "items": facts["items"],
         "checks": None,
+        # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
+        "result_match": result_with_code(code),
     }
     if body.request is not None:
         compiled = compile_request(parse_request(body.request), preview.data_for(parse_request(body.request), data))
@@ -344,6 +599,22 @@ def update_settings(body: SettingsBody) -> dict:
     return get_settings()
 
 
+# (TREE10UI; the manager 10 Dec 21:56) A server showing GGG's 1.0 preview tree (POE2_TREE=1.0) was look-only while the
+# search ran on PoB 0.5's tree. (GGG2) PoB now builds and calculates on tree 1_0 (builder/pob/tree10, GGG1), and the search
+# plans on PoB's own 1_0 dump (GameData.tree), so a search starts on it; every way to start or steer a search still
+# refuses while search_tree_refusal() says why not (the 1.0 rules off, no 1_0 tree for PoB, or a POE2_TREE_FILE tree)
+def refuse_on_preview_tree() -> None:
+    if (why := search_tree_refusal()) is not None:
+        raise HTTPException(409, why)
+
+
+def tree_preview() -> dict:
+    """(TREE10UI; GGG2) What the page says about the preview tree it shows: label, the result note, refusal (or None)."""
+    from builder.search.run import preview_tree_note
+
+    return {"label": data.page_tree.get("label"), "refusal": search_tree_refusal(), "note": preview_tree_note()}
+
+
 class RunBody(BaseModel):
     request: dict
     id: int | None = None  # the saved request this run belongs to, if any
@@ -351,6 +622,7 @@ class RunBody(BaseModel):
 
 @app.post("/api/runs")
 def start_run(body: RunBody) -> dict:
+    refuse_on_preview_tree()
     request = parse_request(body.request)
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
@@ -390,6 +662,7 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
 
 @app.post("/api/runs/continue")
 def continue_run(body: ContinueBody) -> dict:
+    refuse_on_preview_tree()
     path = RESULTS_DIR / body.result
     if path.parent != RESULTS_DIR or path.suffix != ".json" or not path.exists():
         raise HTTPException(404, "no such result")
@@ -424,6 +697,7 @@ def get_run(run_id: int, since: int = 0) -> dict:
 @app.post("/api/runs/{run_id}/request")
 def update_run_request(run_id: int, body: dict) -> dict:
     """An edit to the request of a run in progress: the search continues from its best build with it."""
+    refuse_on_preview_tree()
     request = parse_request(body)
     errors = [i for i in compile_request(request, preview.data_for(request, data)).issues if i.level == "error"]
     if errors:
@@ -445,11 +719,56 @@ def cancel_run(run_id: int) -> dict:
     return {"ok": True}
 
 
+_result_cards: dict[str, tuple[float, dict]] = {}
+
+
+def code_hash(code: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()[:16] if code.strip() else ""
+
+
+def result_with_code(code: str) -> dict | None:
+    """(UI9; F31) The newest saved result whose PoB code is this one: its name and DPS figures, else None."""
+    wanted = code_hash(code)
+    if not wanted or not RESULTS_DIR.exists():
+        return None
+    for path in sorted(RESULTS_DIR.glob("*.json"), reverse=True):
+        card = result_card(path)
+        if card.get("code_hash") == wanted:
+            return {"name": path.name, "dps": card.get("dps"), "pob_dps": card.get("pob_dps"), "label": card.get("label")}
+    return None
+
+
+def result_card(path) -> dict:
+    """(UI1) What the Library shows of a saved result: its class, main skill, DPS and verdict (cached by file time)."""
+    stamp = path.stat().st_mtime
+    known = _result_cards.get(path.name)
+    if known and known[0] == stamp:
+        return known[1]
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    summary = result.get("summary") or {}
+    main = next((g["gems"][0]["name"] for g in result.get("groups") or [] if g.get("main") and g.get("gems")), None)
+    card = {"label": result.get("label"), "class": summary.get("ascendClassName") or summary.get("className"),
+            # (UI2, additive) both names, for the row's class / ascendancy art
+            "base_class": summary.get("className"), "ascendancy": summary.get("ascendClassName"),
+            "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
+            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name"),
+            # (UI9; UIBREAK2 F31, additive) PoB's own DPS with the search's assumptions, and the code's fingerprint, so
+            # Check a build can name a saved result's numbers beside its own
+            "pob_dps": (result.get("dps") or {}).get("pob_full"), "code_hash": code_hash(result.get("code") or "")}
+    _result_cards[path.name] = (stamp, card)
+    return card
+
+
 @app.get("/api/results")
-def list_results() -> list[dict]:
-    """Saved optimizer results, newest first."""
+def list_results(detail: bool = False) -> list[dict]:
+    """Saved optimizer results, newest first; with ?detail=1 each also says its class, main skill, DPS and verdict."""
     paths = sorted(RESULTS_DIR.glob("*.json"), reverse=True) if RESULTS_DIR.exists() else []
-    return [{"name": p.name, "saved_at": p.stat().st_mtime} for p in paths]
+    return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
 
 
 @app.get("/api/results/{name}")

@@ -14,6 +14,7 @@ const NODE_KIND = ["Small passive", "Notable", "Keystone", "Jewel socket", "Clas
 const NODE_SIZE = [[55, 1], [105, 2], [160, 3.5], [100, 2.5], [170, 4.5], [140, 3.5]];
 const ART_MIN_PX = 6; // frames smaller than this on screen are drawn as dots
 const MAIN_LAYER = "";
+const OFF_TREE_LAYER = "(off the tree)"; // (TREE10UI) nodes the search finds but no view draws
 let treeDataPromise = null;
 let treeArtPromise = null;
 
@@ -49,19 +50,28 @@ function loadTreeArt() {
 
 function prepareTree(raw) {
   const allClasses = raw.classes.map((c) => c.name);
-  const look = (name, stats, icon, classes) => ({ name, stats, icon, classes, key: name.toLowerCase(), text: `${name} ${stats.join(" ")}`.toLowerCase() });
+  const isClass = new Set(allClasses);
+  const ascClass = new Map(raw.ascendancies.map((a) => [a.name, a.class]));
+  const look = (name, stats, icon, classes, markup = null) => ({ name, stats, icon, classes, markup, key: name.toLowerCase(), text: `${name} ${stats.join(" ")}`.toLowerCase() });
   const switchable = [];
-  const nodes = raw.nodes.map(([id, x, y, type, name, stats, asc, icon, frame, iconW, frameW, variants]) => {
+  const nodes = raw.nodes.map(([id, x, y, type, name, stats, asc, icon, frame, iconW, frameW, variants, flags]) => {
     const node = { id, x, y, type, asc, links: [], iconW, frameW, frame, views: null };
+    // (TREE10UI) not on the tree (1.0's Delirium anoints, jewel-granted sockets): kept in a layer no view shows, so the
+    // search finds it but nothing draws it
+    if (flags?.offTree) { node.offTree = flags.offTree; node.asc = OFF_TREE_LAYER; }
     // A node near a class start can be another passive for a class: `views` maps "" (every other class) and
     // each such class to the look it has for that class
     if (variants) {
       const own = variants.map((v) => v[0]);
-      node.base = look(name, stats, icon, allClasses.filter((c) => !own.includes(c)));
-      node.views = new Map([["", node.base], ...variants.map(([cls, vname, vstats, vicon]) => [cls, look(vname, vstats, vicon, [cls])])]);
+      node.base = look(name, stats, icon, allClasses.filter((c) => !own.includes(c)), flags?.markup);
+      // (TREE10UI; UIBREAK2 T1) a version keyed by an ASCENDANCY (Abyssal Lich's on Lich's nodes) isn't a class's: it
+      // belongs to that ascendancy's class and carries `ascendancy` (shown while that ascendancy is; requiring it ticks it)
+      node.views = new Map([["", node.base], ...variants.map(([cls, vname, vstats, vicon, vmarkup]) => [cls, isClass.has(cls)
+        ? look(vname, vstats, vicon, [cls], vmarkup)
+        : { ...look(vname, vstats, vicon, [ascClass.get(cls)].filter(Boolean), vmarkup), ascendancy: cls }])]);
       switchable.push(node);
     } else {
-      node.base = look(name, stats, icon, null);
+      node.base = look(name, stats, icon, null, flags?.markup);
     }
     return node;
   });
@@ -72,13 +82,13 @@ function prepareTree(raw) {
     return layers.get(name);
   };
   for (const node of nodes) layerFor(node.asc).nodes.push(node);
-  for (const [a, b] of raw.edges) {
+  for (const [a, b, cx, cy] of raw.edges) {
     const from = byId.get(a);
     const to = byId.get(b);
     if (!from || !to) continue;
     from.links.push(to);
     to.links.push(from);
-    layerFor(from.asc).edges.push([from, to]);
+    layerFor(from.asc).edges.push(cx === undefined ? [from, to] : [from, to, { x: cx, y: cy }]);
   }
   for (const layer of layers.values()) layer.bounds = boundsOf(layer.nodes);
   const nameCount = new Map();
@@ -99,10 +109,10 @@ function prepareTree(raw) {
     layerNames.set(a.name, layers.has(a.name) ? a.name : twin ? twin.name : "");
   }
   const rules = new Map(Object.entries(raw.rules || {}).map(([name, rule]) => [name.toLowerCase(), rule]));
-  const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter(Boolean)))].sort();
+  const variantClasses = [...new Set(switchable.flatMap((n) => [...n.views.keys()].filter((k) => isClass.has(k))))].sort();
   return {
     nodes, byId, layers, nameCount, classes, allClasses, ascendancies: raw.ascendancies, layerNames, rules, switchable,
-    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames,
+    variantNodes, variantClasses, icons: raw.icons, frames: raw.frames, label: raw.label || null, notes: raw.notes || [],
   };
 }
 
@@ -118,6 +128,36 @@ function boundsOf(nodes) {
 }
 
 const targetable = (node) => node.type === NODE.NOTABLE || node.type === NODE.KEYSTONE;
+
+/** (TREE10UI; THE USER 10 Dec: skill names "don't underline properly") GGG's 1.0 text markup as page text:
+ * <underline>{X} underlined, <bold>{X} / <b>{X} bold, <italic>{X} / <i>{X} italic, any other <tag>{X} plain X (never the raw
+ * tag); [Key|Shown] -> Shown and [Word] -> Word, each a span keeping its key in data-key (for a later keyword feature).
+ * Returns a list of nodes and strings for h(). */
+const MARKUP = /<([A-Za-z]+)>\{([^{}]*)\}|\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]/g;
+const MARKUP_TAGS = { underline: "u", u: "u", bold: "b", b: "b", italic: "i", i: "i" };
+function renderMarkup(text) {
+  const out = [];
+  let at = 0;
+  for (const m of String(text).matchAll(MARKUP)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m[1] !== undefined) {
+      const tag = MARKUP_TAGS[m[1].toLowerCase()];
+      out.push(tag ? h(tag, { "data-markup": m[1] }, renderMarkup(m[2])) : h("span", { "data-markup": m[1] }, renderMarkup(m[2])));
+    } else {
+      const key = m[3] !== undefined ? m[3] : m[5];
+      const shown = m[3] !== undefined ? m[4] : m[5];
+      out.push(h("span", { class: "kw", "data-key": key }, renderMarkup(shown)));
+    }
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+/** A look's stat lines for display: rendered markup where the data has it, else the plain lines. */
+function statLines(look) {
+  return look.markup && look.markup.length === look.stats.length ? look.markup.map(renderMarkup) : look.stats;
+}
 
 function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -322,12 +362,22 @@ class TreeView {
     // Edges: plain ones, then (in a result) those between allocated nodes
     const plain = new Path2D();
     const lit = new Path2D();
-    for (const [a, b] of this.layer.edges) {
+    for (const [a, b, centre] of this.layer.edges) {
       const ax = a.x * scale + tx, ay = a.y * scale + ty, bx = b.x * scale + tx, by = b.y * scale + ty;
-      if ((ax < -10 && bx < -10) || (ax > w + 10 && bx > w + 10) || (ay < -10 && by < -10) || (ay > hgt + 10 && by > hgt + 10)) continue;
+      if (!centre && ((ax < -10 && bx < -10) || (ax > w + 10 && bx > w + 10) || (ay < -10 && by < -10) || (ay > hgt + 10 && by > hgt + 10))) continue;
       const path = alloc && alloc.has(a.id) && alloc.has(b.id) ? lit : plain;
       path.moveTo(ax, ay);
-      path.lineTo(bx, by);
+      if (centre) {
+        // (TREE10UI) an arc round its orbit's centre, the short way (the 1.0 tree's links along an orbit)
+        const cx = centre.x * scale + tx, cy = centre.y * scale + ty;
+        const from = Math.atan2(ay - cy, ax - cx), to = Math.atan2(by - cy, bx - cx);
+        let turn = to - from;
+        if (turn > Math.PI) turn -= 2 * Math.PI;
+        if (turn < -Math.PI) turn += 2 * Math.PI;
+        path.arc(cx, cy, Math.hypot(ax - cx, ay - cy), from, from + turn, turn < 0);
+      } else {
+        path.lineTo(bx, by);
+      }
     }
     ctx.lineCap = "round";
     ctx.lineWidth = Math.max(1, Math.min(2.4, 8 * scale));
@@ -709,7 +759,7 @@ class PassiveTree {
 
   build() {
     const o = this.options;
-    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect", "aria-label": "Find a passive on the tree",
+    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect (e.g. crit chance)", "aria-label": "Find a passive on the tree", title: globalThis.Match ? Match.HELP : "", "data-match": "1",
       oninput: () => this.setQuery(this.search.value), onkeydown: (event) => { if (event.key === "Enter") { event.preventDefault(); this.nextMatch(); } } });
     this.count = h("span", { class: "tree-count hint", "aria-live": "polite" });
     const button = (label, title, fn) => h("button", { type: "button", title, "aria-label": title, onclick: fn }, label);
@@ -745,6 +795,11 @@ class PassiveTree {
 
   attach(data) {
     this.data = data;
+    // (TREE10UI) which tree this is when the server names one (POE2_TREE=1.0: GGG's 1.0 preview tree)
+    if (data.label && !this.root.querySelector(".tree-version")) {
+      this.root.prepend(h("p", { class: "tree-version hint", role: "note" }, `Showing the ${data.label}.`,
+        ...data.notes.map((note) => [h("br"), note]).flat()));
+    }
     this.main.setEmpty("");
     this.main.setLayer(data.layers.get(MAIN_LAYER));
     if (this.ascSelect) this.fillAscendancies();
@@ -770,7 +825,9 @@ class PassiveTree {
 
   /** What a node looks like and is called for the class being shown (a node near a class start can differ by class). */
   shown(node) {
-    return node.views ? node.views.get(this.variantClass) || node.base : node.base;
+    if (!node.views) return node.base;
+    // (TREE10UI; UIBREAK2 T1) an ascendancy's version while that ascendancy is the one shown (Abyssal Lich on Lich's layer)
+    return (this.asc && node.views.get(this.asc)?.ascendancy && node.views.get(this.asc)) || node.views.get(this.variantClass) || node.base;
   }
 
   // State the page sets ---------------------------------------------------------------------------
@@ -785,6 +842,10 @@ class PassiveTree {
   applyAscendancy() {
     if (!this.data) return;
     this.ascLayerName = this.asc ? this.data.layerNames.get(this.asc) || "" : "";
+    if (this.data.switchable.some((n) => n.views.get(this.asc)?.ascendancy || n.views.get(this.shownAscVersions || "")?.ascendancy)) {
+      this.shownAscVersions = this.asc;
+      this.applyVariants(); // (TREE10UI) the names an ascendancy's versions show follow the ascendancy shown
+    }
     const layer = this.ascLayerName ? this.data.layers.get(this.ascLayerName) : null;
     this.ascTitle.textContent = this.asc ? `Ascendancy: ${this.asc}` : "Ascendancy";
     this.ascStage.classList.toggle("idle", !layer);
@@ -793,7 +854,10 @@ class PassiveTree {
       this.ascView.setLayer(layer);
     } else {
       this.ascView.layer = null;
-      this.ascView.setEmpty(this.options.interactive ? "Pick an ascendancy above to see its passives." : "No ascendancy.");
+      // (UI7) a 1.0 ascendancy the preview modules add has no nodes in PoB 0.5's tree: say so, not "pick one"
+      const added = this.asc && globalThis.isPreviewAscendancy?.(this.asc);
+      this.ascView.setEmpty(added ? `${this.asc} is a 1.0 ascendancy: PoB's tree doesn't have its passives yet, so the tool chooses them itself.`
+        : this.options.interactive ? "Pick an ascendancy above to see its passives." : "No ascendancy.");
       const ctx = this.ascView.ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.ascView.canvas.width, this.ascView.canvas.height);
@@ -950,15 +1014,40 @@ class PassiveTree {
   updateMatches() {
     if (!this.data) return;
     const q = this.query;
-    this.matches = q.length >= 2 ? this.data.nodes.filter((n) => this.shown(n).text.includes(q)) : [];
-    this.matches.sort((a, b) => (targetable(b) - targetable(a)) || ((this.shown(b).key.includes(q)) - (this.shown(a).key.includes(q))));
+    // (UI9; THE USER 10 Dec: "crit chance" finds "Critical Hit Chance") the shared matcher (match.js): every word of
+    // the query, in any order, as the start of a word in the name or the stats; abbreviations ("res", "es", "ms"...)
+    // too. Every match is ringed; notables and keystones first, then the best matches.
+    const compiled = q.length >= 2 ? Match.compile(q) : null;
+    // (TREE10UI; UIBREAK2 T3) a ⇄ node also matches by a version not shown now ("Natural Essence", Druid's version of
+    // Deadly Swarm, while Witch is shown): it counts, and Enter says whose version it is
+    this.otherVersion = new Map();
+    const scored = compiled ? this.data.nodes.map((n) => {
+      const look = this.shown(n);
+      const score = Match.score(compiled, look.name, look.stats);
+      if (score > 0 || !n.views) return [score, n];
+      let best = [0, null, null];
+      for (const [key, view] of n.views) {
+        if (view === look) continue;
+        const s = Match.score(compiled, view.name, view.stats);
+        if (s > best[0]) best = [s, key, view];
+      }
+      if (best[0] > 0) this.otherVersion.set(n, { key: best[1], view: best[2] });
+      return [best[0], n];
+    }).filter(([score]) => score > 0) : [];
+    scored.sort((a, b) => (targetable(b[1]) - targetable(a[1])) || (b[0] - a[0]));
+    this.matches = scored.map(([, n]) => n);
     if (!q) this.count.textContent = "";
     else if (q.length < 2) this.count.textContent = "type two letters";
     else if (!this.matches.length) this.count.textContent = "no match";
     else {
-      const elsewhere = new Set(this.matches.filter((n) => n.asc && n.asc !== this.ascLayerName).map((n) => n.asc));
+      const elsewhere = new Set(this.matches.filter((n) => n.asc && n.asc !== this.ascLayerName && !n.offTree).map((n) => n.asc));
+      const off = this.matches.filter((n) => n.offTree);
+      const versions = this.matches.filter((n) => this.otherVersion.has(n));
       this.count.textContent = `${this.matches.length} match${this.matches.length === 1 ? "" : "es"}`
-        + (elsewhere.size ? `, some in ${[...elsewhere].slice(0, 3).join(", ")}${elsewhere.size > 3 ? "…" : ""}` : "") + " · Enter: next";
+        + (elsewhere.size ? `, some in ${[...elsewhere].slice(0, 3).join(", ")}${elsewhere.size > 3 ? "…" : ""}` : "")
+        + (off.length ? `, ${off.length} not on the tree (${[...new Set(off.map((n) => n.offTree))].join(", ")}: ${off.slice(0, 3).map((n) => this.shown(n).name).join(", ")}${off.length > 3 ? "…" : ""})` : "")
+        + (versions.length ? `, ${versions.length} by a version not shown (⇄: ${[...new Set(versions.map((n) => this.otherVersion.get(n).view.name))].slice(0, 3).join(", ")}${versions.length > 3 ? "…" : ""})` : "")
+        + " · Enter: next";
     }
     this.redraw();
   }
@@ -967,11 +1056,21 @@ class PassiveTree {
     if (!this.matches.length) return;
     this.cursor = (this.cursor + 1) % this.matches.length;
     const node = this.matches[this.cursor];
+    if (node.offTree) {  // (TREE10UI) nothing to centre on: say what it is
+      const look = this.shown(node);
+      this.flash(`${look.name} (${node.offTree}, not on the tree): ${look.stats.join(" · ")}`, this.main);
+      return;
+    }
     if (node.asc !== MAIN_LAYER && node.asc !== this.ascLayerName) {
       if (this.ascSelect) { this.asc = node.asc; this.fillAscendancies(); this.ascSelect.value = node.asc; this.applyAscendancy(); }
       else return;
     }
     (node.asc === MAIN_LAYER ? this.main : this.ascView).centreOn(node, node.asc === MAIN_LAYER ? 0.12 : 0);
+    const other = this.otherVersion?.get(node);
+    if (other) {
+      const whose = other.key ? `${other.key}'s version` : "the other classes' version";
+      this.flash(`${other.view.name}: ${whose} of ${this.shown(node).name} (⇄ above shows it)`, node.asc === MAIN_LAYER ? this.main : this.ascView);
+    }
   }
 
   // Clicks and tooltips ----------------------------------------------------------------------------
@@ -995,7 +1094,7 @@ class PassiveTree {
     }
     // A mouse's left click requires; a tap does what the Tap switch says (a touch screen has no right click)
     const mode = button === "secondary" ? "forbid" : touch ? this.tapMode : "require";
-    this.options.onMark(look.name, mode, { classes: look.classes, node });
+    this.options.onMark(look.name, mode, { classes: look.classes, ascendancy: look.ascendancy || null, node });
   }
 
   /** A note that stays until replaced (flash fades by itself). */
@@ -1018,12 +1117,12 @@ class PassiveTree {
     const state = marks.require.has(look.key) && targetable(node) ? "Required" : marks.forbid.has(look.key) && targetable(node) ? "Banned"
       : this.allocated?.has(node.id) ? "Allocated" : this.allocated ? "Not allocated" : "";
     const lines = [h("strong", {}, look.name || NODE_KIND[node.type]), h("div", { class: "tip-kind" }, NODE_KIND[node.type] + (node.asc ? ` · ${node.asc}` : "") + (state ? ` · ${state}` : ""))];
-    if (look.stats.length) lines.push(h("ul", {}, look.stats.map((s) => h("li", {}, s))));
+    if (look.stats.length) lines.push(h("ul", {}, statLines(look).map((s) => h("li", {}, s))));
     for (const text of this.radiusNotes.get(node.id) || []) lines.push(h("div", { class: "tip-sub" }, text));
     if (node.views) {
       // The same spot is another passive for some classes
       const versions = [...node.views].map(([cls, v]) => h("li", { class: v === look ? "on" : "" },
-        h("strong", {}, cls ? `${cls}: ` : "Every other class: "), v.name, v.stats.length ? h("span", { class: "tip-stats" }, ` · ${v.stats.join("; ")}`) : null));
+        h("strong", {}, cls ? `${cls}: ` : "Every other class: "), v.name, v.stats.length ? h("span", { class: "tip-stats" }, " · ", statLines(v).map((s, i) => [i ? "; " : null, s])) : null));
       lines.push(h("div", { class: "tip-sub" }, "Differs by class"), h("ul", { class: "tip-versions" }, versions));
     }
     if (this.options.interactive) {
@@ -1032,4 +1131,28 @@ class PassiveTree {
     }
     tip.replaceChildren(...lines);
   }
+}
+
+
+/** (UI1 slice 6) A button that shows a tree panel over the whole window, and back (Escape too). */
+function treeExpandButton(panel) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tree-expand";
+  button.setAttribute("aria-pressed", "false");
+  button.textContent = "Bigger view";
+  const set = (on) => {
+    panel.classList.toggle("tree-expanded", on);
+    document.body.classList.toggle("tree-expanded-open", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Back to the page" : "Bigger view";
+  };
+  button.addEventListener("click", () => set(!panel.classList.contains("tree-expanded")));
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panel.classList.contains("tree-expanded")) {
+      set(false);
+      button.focus();
+    }
+  });
+  return button;
 }

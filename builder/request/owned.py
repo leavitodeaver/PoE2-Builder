@@ -2,9 +2,11 @@
 for the build, there needs to be an option to not include it in the budget, if you already have an expensive weapon or
 something and want to build around it").
 
-An owned item is pasted as the game copies it (Ctrl+C on the item) or as PoB exports it. It is read here against PoB's
-item data (its rarity, name and base, and from the base its class and the slots it can go in); the search equips the
-text as it is, locks the slot and counts no price for it (gear.Gear.setup). PoB parses the rest of the text when it is
+An owned item is pasted as the game copies it (Ctrl+C on the item), as the trade site copies it, or as PoB exports it
+(its item list, or its unique list, which leaves the Rarity line out). It is read (builder/request/itemtext.py) against
+PoB's item data (its rarity, name and base, and from the base its class and the slots it can go in); the search equips
+the text (with a Rarity line put in when the paste had none), locks the slot and counts no price for it
+(gear.Gear.setup). PoB parses the rest of the text when it is
 equipped: a line it can't read is reported by the search, not here.
 """
 from __future__ import annotations
@@ -18,7 +20,6 @@ ONE_SLOT = {"Helmet": "Helmet", "Body Armour": "Body Armour", "Gloves": "Gloves"
 OFF_HAND_ONLY = {"Shield", "Focus", "Quiver"}
 RING_SLOTS = ["Ring 1", "Ring 2", "Ring 3"]
 SLOTS = ["Weapon 1", "Weapon 2", *ONE_SLOT, *RING_SLOTS]
-COPY_HINT = "paste the item as the game copies it (Ctrl+C over the item) or as PoB exports it"
 
 
 @dataclass
@@ -34,6 +35,7 @@ class OwnedRead:
     slots: list[str] = field(default_factory=list)  # where it can go
     slot: str | None = None  # where it goes (the request's choice, or the only one)
     error: str | None = None
+    card: dict | None = None  # (UI4) the item card's parts (itemtext.ItemText.card)
 
     @property
     def unique(self) -> bool:
@@ -41,56 +43,35 @@ class OwnedRead:
 
     def describe(self) -> dict:
         return {"rarity": self.rarity, "name": self.name, "base": self.base, "type": self.type, "slots": self.slots,
-                "slot": self.slot, "error": self.error}
+                "slot": self.slot, "error": self.error, "card": self.card, "pob_text": self.text}
 
 
-def _lines(text: str) -> list[str]:
-    return [line.strip() for line in text.replace("\r", "").split("\n") if line.strip()]
+def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[str, ...] | list[str] = ()) -> OwnedRead:
+    """(UI4) Any paste is read by builder/request/itemtext.py: the game's copy, PoB's export, PoB's unique-list copy
+    (no Rarity line: the rarity is worked out). read.text is what PoB is given (with a Rarity line put in when the paste
+    had none); read.card is what the page's item card draws."""
+    from builder.request.itemtext import parse
 
-
-def _base_in(line: str, bases: dict[str, dict]) -> dict | None:
-    """The base a name line holds: the whole line, else the longest base name inside it (a magic item's
-    "Prefix Base of Suffix", or "Superior Base")."""
-    if line in bases:
-        return bases[line]
-    found = [name for name in bases if name in line]
-    return bases[max(found, key=len)] if found else None
-
-
-def read_item(text: str, data: GameData, slot: str | None = None) -> OwnedRead:
-    read = OwnedRead(text=text.strip())
-    lines = _lines(text)
-    at = next((i for i, line in enumerate(lines) if line.lower().startswith("rarity:")), None)
-    if at is None:
-        read.error = f"no 'Rarity:' line: {COPY_HINT}"
+    parsed = parse(text, data)
+    read = OwnedRead(text=parsed.pob_text())
+    read.card = parsed.card()
+    if parsed.error:
+        read.error = parsed.error
         return read
-    read.rarity = lines[at].split(":", 1)[1].strip().upper()
-    header = []
-    for line in lines[at + 1:]:
-        if line.startswith("---") or (":" in line and header):
-            break
-        header.append(line)
-    if not header:
-        read.error = f"no name line after 'Rarity:': {COPY_HINT}"
-        return read
+    read.rarity, read.name = parsed.rarity, parsed.name
     bases = {b["name"]: b for b in data.bases}
-    base = None
-    if read.unique:
-        read.name = header[0]
-        unique = next((u for u in data.uniques if u["name"] == read.name), None)
-        if unique is None:
-            read.error = f"PoB knows no unique named '{read.name}'"
-            return read
-        base = (_base_in(header[1], bases) if len(header) > 1 else None) or bases.get(unique["base"])
-    elif read.rarity in ("RARE", "MAGIC", "NORMAL"):
-        name_line = header[1] if read.rarity == "RARE" and len(header) > 1 else header[0]
-        base = _base_in(name_line, bases)
-        read.name = header[0]
-    else:
-        read.error = f"unknown rarity '{read.rarity}'"
-        return read
+    if read.unique and "unidentified" not in parsed.flags and not any(u["name"] == read.name for u in data.uniques):
+        # (UI7; A67-99; the manager 10 Dec 15:57) a unique PoB doesn't list (tomorrow: every new 1.0 unique) is still
+        # usable: the search equips the pasted text (gear.setup_owned: nothing looks the name up), and PoB reads its
+        # lines; a line it can't read is reported by the search
+        note = (f"Path of Building doesn't list a unique named '{read.name}' yet (new in 1.0?): the build uses the "
+                f"lines you pasted.")
+        if read.card is not None:
+            read.card["notes"] = [*read.card.get("notes", []), note]
+    base = bases.get(parsed.base)
     if base is None:
-        read.error = f"PoB knows no item base in '{' / '.join(header[:2])}'"
+        read.error = (f"PoB knows no item base in '{' / '.join(parsed.header[:2])}': the line after the name should be "
+                      f"the item's base type")
         return read
     read.base, read.type, read.sub_type = base["name"], base["type"], base.get("subType")
     read.level = (base.get("req") or {}).get("level") or 0
@@ -113,6 +94,11 @@ def read_item(text: str, data: GameData, slot: str | None = None) -> OwnedRead:
         read.slot = slot
     elif len(read.slots) == 1:
         read.slot = read.slots[0]
+    elif read.type == "Ring" and (free := [s for s in read.slots[:2] if s not in taken]):
+        # (UI8; UIBREAK1 F21) 'Auto' for a ring: the first ring slot none of the user's other items holds (`taken`: the
+        # slots they're in); Ring 3 only by choice (it needs Ritualist's '+1 Ring Slot')
+        read.slot = free[0]
     else:
-        read.error = f"choose its slot: {' or '.join(read.slots[:2] if read.type == 'Ring' else read.slots)}"
+        held = " (your other items hold both)" if read.type == "Ring" else ""
+        read.error = f"choose its slot: {' or '.join(read.slots[:2] if read.type == 'Ring' else read.slots)}{held}"
     return read

@@ -75,15 +75,23 @@ def test_a_game_copied_two_handed_rare_reads_its_name_base_and_only_slot(data):
 
 
 def test_a_ring_must_say_its_slot(data):
-    assert "choose its slot: Ring 1 or Ring 2" in read_item(RING, data).error
+    # (UI8; UIBREAK1 F21) 'Auto' takes the first ring slot the user's other items don't hold; with both held it asks
+    auto = read_item(RING, data)
+    assert auto.error is None and auto.slot == "Ring 1"
+    assert read_item(RING, data, None, ["Ring 1", "Helmet"]).slot == "Ring 2"
+    assert "choose its slot: Ring 1 or Ring 2 (your other items hold both)" in read_item(RING, data, None, ["Ring 1", "Ring 2"]).error
     assert read_item(RING, data, "Ring 2").slot == "Ring 2"
     assert "can't go in Helmet" in read_item(RING, data, "Helmet").error
 
 
 def test_an_item_pob_cant_read_is_an_error_naming_why(data):
-    assert "no 'Rarity:' line" in read_item("Doom Crusher\nBlacksmith Maul", data).error
+    # (UI4) a paste without its Rarity line is read (tests/test_itemtext.py); one naming nothing known says why
+    assert read_item("Doom Crusher\nBlacksmith Maul", data).error is None
+    assert "couldn't work it out" in read_item("Doom Crusher\nNot A Real Maul", data).error
     assert "no item base" in read_item("Rarity: Rare\nDoom Crusher\nNot A Real Maul", data).error
-    assert "no unique named" in read_item("Rarity: Unique\nNobody's Hammer\nBlacksmith Maul", data).error
+    # (UI7; A67-99) a unique PoB doesn't list (a new 1.0 one) is used from its pasted lines, with a note
+    unknown = read_item("Rarity: Unique\nNobody's Hammer\nBlacksmith Maul", data)
+    assert unknown.error is None and unknown.unique and any("doesn't list a unique named" in n for n in unknown.card["notes"])
     assert read_item("Rarity: Unique\nBrain Rattler\nStudded Greatclub", data).error is None
 
 
@@ -135,6 +143,23 @@ def test_a_pasted_rare_weapon_is_kept_in_its_slot_at_no_cost(engine):
     assert build.spent() >= spent - 1e-9 and all(o.price == 0.0 for s, o in build.equipped.items() if s == "Weapon 1")
 
 
+def test_a_pasted_rare_without_its_rarity_line_reaches_pob_as_a_rare(engine):
+    # (UI4) PoB reads a paste with no Rarity line as a unique; the reader puts the worked-out line in
+    no_rarity = MAUL.replace("Item Class: Two Hand Maces\nRarity: Rare\n", "")
+    search, _ = _search(engine, owned_items=[{"text": no_rarity}])
+    items = {i["slot"]: i for i in search.build.call("facts", fields=[])["items"]}
+    assert items["Weapon 1"]["name"] == "Doom Crusher" and items["Weapon 1"]["rarity"] == "RARE"
+
+
+def test_a_unique_pob_doesnt_list_reaches_pob_as_a_unique_from_its_lines(engine):
+    # (UI7; A67-99) tomorrow's new 1.0 uniques: PoB's unique-list shape, a name PoB doesn't know -> equipped as pasted
+    from tests.test_itemtext import NEW_UNIQUE_POB_UNIQUE_LIST
+
+    search, _ = _search(engine, owned_items=[{"text": NEW_UNIQUE_POB_UNIQUE_LIST}])
+    items = {i["slot"]: i for i in search.build.call("facts", fields=[])["items"]}
+    assert items["Amulet"]["name"] == "Tomorrow's Promise" and items["Amulet"]["rarity"] == "UNIQUE"
+
+
 def test_an_owned_required_unique_costs_nothing_in_the_budget(engine):
     from builder.search.gear import OWNED
 
@@ -167,15 +192,22 @@ def test_the_page_reads_a_pasted_item_and_has_every_element_its_script_asks_for(
 
     from builder.web.app import OwnedBody, read_owned
 
-    assert read_owned(OwnedBody(text=MAUL)) == {"rarity": "RARE", "name": "Doom Crusher", "base": "Blacksmith Maul",
-                                                "type": "Two Hand Mace", "slots": ["Weapon 1"], "slot": "Weapon 1",
-                                                "error": None}
-    assert "choose its slot" in read_owned(OwnedBody(text=RING, slot="")).get("error")
+    # (UI7; AUDIT74 A67-98) the old keys compared; UI4's later 'card' / 'pob_text' (the item card) checked present
+    read = read_owned(OwnedBody(text=MAUL))
+    old = {"rarity": "RARE", "name": "Doom Crusher", "base": "Blacksmith Maul", "type": "Two Hand Mace",
+           "slots": ["Weapon 1"], "slot": "Weapon 1", "error": None}
+    assert {key: read.get(key) for key in old} == old
+    assert set(read) - set(old) <= {"card", "pob_text", "notes"} and read.get("card") and read.get("pob_text")
+    # (UI8; UIBREAK1 F21) 'Auto' puts a ring in a ring slot the other items don't hold; with both held it asks
+    assert read_owned(OwnedBody(text=RING, slot="")).get("slot") == "Ring 1"
+    assert read_owned(OwnedBody(text=RING, slot="", taken=["Ring 1"])).get("slot") == "Ring 2"
+    assert "choose its slot" in read_owned(OwnedBody(text=RING, slot="", taken=["Ring 1", "Ring 2"])).get("error")
     static = pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static"  # (other tests move the cwd)
     html = (static / "index.html").read_text(encoding="utf-8")
     script = (static / "app.js").read_text(encoding="utf-8")
     asked = set(re.findall(r'\$\("([\w-]+)"\)', script))
-    assert {"owned-text", "owned-slot", "owned-read", "owned-add", "owned-preview", "owned-list",
-            "weapon_unique_owned"} <= asked
+    # (UI3: no Weapons section; a unique weapon's 'owned' box is the one under its Require / Ban switch)
+    assert {"owned-text", "owned-slot", "owned-read", "owned-add", "owned-preview", "owned-list"} <= asked
+    assert "weapon_unique_owned" not in asked and 'id="weapon_unique_owned"' not in html
     missing = sorted(i for i in asked if f'id="{i}"' not in html)
     assert not missing, missing

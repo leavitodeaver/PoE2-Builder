@@ -113,6 +113,18 @@ class Floors(Model):
     survive_boss_hits: bool = True
 
 
+PIN_SLOTS = 5  # support sockets on a fully socketed skill gem (= builder/search/context.SUPPORT_SLOTS; not imported here)
+
+
+class SkillSupports(Model):
+    """(UI2; THE USER 10 Dec: "click on one of the empty slots to force it to use the support in that skill") supports
+    pinned to one skill: the search keeps each in that skill's group (never moves it, never drops it); the group's other
+    support sockets stay the search's to fill. `skill` is the main skill or a required skill."""
+
+    skill: str
+    supports: list[str] = []
+
+
 class Budget(Model):
     # (THE USER, 22 Nov ~23:50: "don't put any caps on budget ... if I don't put a number in for the budget, it should
     # make me the best possible build without looking at costs") the whole build's spend, any one item may take all of
@@ -189,11 +201,21 @@ class BuildRequest(Model):
 
     class_name: str | None = None
     ascendancies: list[str] = []  # empty: any (within class_name, if set)
+    # (UI3, additive; THE USER 10 Dec: a Require / Ban toggle "on everything you select ... ascendancies") ascendancies
+    # the build may NOT use: taken out of what `ascendancies` / class_name allow
+    banned_ascendancies: list[str] = []
     main_skill: str | None = None  # the skill whose DPS is maximized
     max_buttons: int | None = Field(None, ge=1, le=12)  # player-pressed skills only
 
     require: Choices = Choices()
     forbid: Choices = Choices()
+    # (UI2, additive: empty = today's behaviour) supports forced into a given skill's group (SkillSupports). The older
+    # require.supports still means "in the main skill's group" (Gems.add_required_supports)
+    skill_supports: list[SkillSupports] = []
+    # (UI5, additive; THE USER 10 Dec, of a ban switched on in a skill's support slot: "That skill only") supports kept
+    # out of ONE skill's group (builder/search/pins.py); they may still go in any other group. forbid.supports stays
+    # the build-wide ban. Same shape as skill_supports: `supports` are the banned names
+    skill_banned_supports: list[SkillSupports] = []
 
     weapon_type: str | None = None  # an item class, e.g. "Bow"
     weapon_unique: str | None = None
@@ -201,6 +223,13 @@ class BuildRequest(Model):
     # weapon unique) the user has; owned_items: exact items pasted in, locked in their slot and built around
     owned_uniques: list[str] = []
     owned_items: list[OwnedItem] = []
+    # (UI3, additive; THE USER 10 Dec: "if I have an expensive augment or lineage support or something, there's no way to
+    # tell it not to price those") gems (lineage supports; any priced gem) and augments (runes, Soul Cores, Idols) the
+    # user owns. (UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something
+    # and want them both used in a build, then I'll add another") each listed name frees ONE copy: a name listed twice
+    # frees two; copies the build uses beyond them are priced (State.spent, shopping.shopping_list). owned_uniques too
+    owned_gems: list[str] = []
+    owned_augments: list[str] = []
     offhand: Offhand = Offhand.ANY
     weapon_swap: WeaponSwap = WeaponSwap.MAY
 
@@ -235,11 +264,44 @@ class BuildRequest(Model):
                 problems.append(f"{name} is both required and forbidden ({category})")
         if self.main_skill and ("skills", self.main_skill) in set(self.forbid.items()):
             problems.append(f"main skill {self.main_skill} is forbidden")
+        for pin in self.skill_supports:
+            if pin.skill != self.main_skill and pin.skill not in self.require.skills:
+                problems.append(f"supports are pinned to {pin.skill}, which is neither the main skill nor a required skill")
+            if len(pin.supports) > PIN_SLOTS:
+                problems.append(f"{pin.skill} has {len(pin.supports)} pinned supports; a skill gem holds {PIN_SLOTS}")
+            if len(set(pin.supports)) != len(pin.supports):
+                problems.append(f"{pin.skill} names a pinned support twice")
+            for name in pin.supports:
+                if ("supports", name) in set(self.forbid.items()):
+                    problems.append(f"{name} is pinned to {pin.skill} and forbidden")
+        if len({pin.skill for pin in self.skill_supports}) != len(self.skill_supports):
+            problems.append("a skill's pinned supports are listed twice")
+        pinned_to = {pin.skill: set(pin.supports) for pin in self.skill_supports}
+        for ban in self.skill_banned_supports:  # (UI5) a support kept out of one skill
+            if ban.skill != self.main_skill and ban.skill not in self.require.skills:
+                problems.append(f"supports are banned from {ban.skill}, which is neither the main skill nor a required skill")
+            for name in ban.supports:
+                if name in pinned_to.get(ban.skill, ()):
+                    problems.append(f"{name} is both pinned to {ban.skill} and banned from it")
+                if ban.skill == self.main_skill and name in self.require.supports:
+                    problems.append(f"{name} is required in the main skill's group and banned from {ban.skill}")
+        if len({ban.skill for ban in self.skill_banned_supports}) != len(self.skill_banned_supports):
+            problems.append("a skill's banned supports are listed twice")
         if self.weapon_unique and ("uniques", self.weapon_unique) in set(self.forbid.items()):
             problems.append(f"weapon {self.weapon_unique} is forbidden")
         for name in self.owned_uniques:
             if name not in self.require.uniques and name != self.weapon_unique:
                 problems.append(f"{name} is marked owned but isn't a required unique or the weapon unique")
+        pinned = {name for pin in self.skill_supports for name in pin.supports}
+        for name in self.owned_gems:
+            if name not in self.require.supports and name not in self.require.skills and name not in pinned                     and name != self.main_skill:
+                problems.append(f"{name} is marked owned but isn't a required skill or support")
+        for name in self.owned_augments:
+            if name not in self.require.augments:
+                problems.append(f"{name} is marked owned but isn't a required augment")
+        for name in self.banned_ascendancies:
+            if name in self.ascendancies:
+                problems.append(f"{name} is both required and banned (ascendancies)")
         for item in self.owned_items:
             if item.slot is not None and item.slot not in OWNED_SLOTS:
                 problems.append(f"an owned item's slot {item.slot!r} isn't one of: {', '.join(OWNED_SLOTS)}")

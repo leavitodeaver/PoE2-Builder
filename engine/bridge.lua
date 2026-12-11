@@ -12998,7 +12998,7 @@ end
 -- name the same sprites; new ascendancies draw with a sibling's frames). The version is registered (treeVersionList /
 -- treeVersions) whenever the file is there, so a build saved on 1_0 loads. NEW builds (PoB's newBuild / a new spec use
 -- latestTreeVersion) are made on 1_0 only while the 1.0 rules are on (rules10_on, read at every bridge call) AND
--- POE2_TREE is "1.0" (read once at start, as TREE10UI's page switch): otherwise PoB's own latest (0_5) as before.
+-- POE2_TREE asks for 1.0 (read once at start, as TREE10UI's page switch: builder.data.tree_switch): otherwise PoB's own latest (0_5) as before.
 BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
 ;(function()
 	local dir = rawget(_G, "BRIDGE_TREE10_DIR")
@@ -13046,7 +13046,14 @@ BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
 	end
 	BRIDGE_TREE10.loaded = true
 	BRIDGE_TREE10.dir = dir
-	BRIDGE_TREE10.env = (bridge_env("POE2_TREE") or ""):match("^%s*(.-)%s*$") == "1.0"
+	-- (GGG2; AUDIT76 A67-124) builder/pob/engine.py sets BRIDGE_TREE10_WANTED from builder.data.tree_switch (the ONE
+	-- reader of POE2_TREE: "1.0" / "1_0" / "1"); the env read is kept only for a state booted without it
+	local wanted = rawget(_G, "BRIDGE_TREE10_WANTED")
+	if wanted == nil then
+		local raw = (bridge_env("POE2_TREE") or ""):match("^%s*(.-)%s*$")
+		wanted = raw == "1.0" or raw == "1_0" or raw == "1"
+	end
+	BRIDGE_TREE10.env = wanted and true or false
 	local function current()
 		return (BRIDGE_TREE10.env and rules10_on()) and VERSION or BRIDGE_TREE10.base
 	end
