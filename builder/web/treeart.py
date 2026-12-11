@@ -37,6 +37,12 @@ class ArtUnavailable(RuntimeError):
 
 
 def art_dir() -> Path:
+    # (TREE10UI) a tree from a file (POE2_TREE=1.0: GGG's 1.0 tree) keeps its art beside it
+    from builder.data import tree_file_override
+
+    alt = tree_file_override()
+    if alt is not None:
+        return alt.parent / "art"
     return DATA_ROOT / f"tree-art-{pin()['commit'][:10]}"
 
 
@@ -159,6 +165,8 @@ def build(data: GameData) -> dict:
     from PIL import Image
 
     tree = data.tree
+    if tree.get("assets"):
+        return build_ggg(data)
     sprites = tree.get("sprites")
     if not sprites:
         raise ArtUnavailable("the tree dump has no sprite coordinates; run `uv run python -m builder.data dump`")
@@ -225,6 +233,66 @@ def build(data: GameData) -> dict:
         "signature": signature(data), "files": list(FILES), "frames": frame_rects, "icons": icon_rects,
         "missing": sorted(set(frames) - set(frame_rects)) + sorted(set(icons) - set(icon_rects)),
         "notice": "Art © Grinding Gear Games, for local use only.",
+    }
+    (target / "atlas.json").write_text(json.dumps(description), encoding="utf-8")
+    return description
+
+
+# (TREE10UI) GGG's own tree export (builder/data/tree10.py): its sprite sheets are plain images (skills.webp: the lit
+# icons, "<kind>Active:<icon path>"; frame.webp: "frame:<name>"), each with a .json of where every sprite sits
+GGG_FRAME_ALIASES = {"AscendancyMiddle": "AscendancyStartNode"}  # treedata draws every ascendancy start with this name
+
+
+def build_ggg(data: GameData) -> dict:
+    from PIL import Image
+
+    from builder.data import tree_file_override
+
+    source = (tree_file_override() or Path(".")).parent / data.tree["assets"]
+
+    def sheet(stem: str):
+        meta = json.loads((source / f"{stem}.json").read_text(encoding="utf-8"))
+        image = Image.open(source / meta["meta"]["image"]).convert("RGBA")
+        return image, {key: entry["frame"] for key, entry in meta["frames"].items()}
+
+    try:
+        skills, skill_rects = sheet("skills")
+        frame_sheet, frame_sheet_rects = sheet("frame")
+    except (OSError, KeyError, ValueError) as error:
+        raise ArtUnavailable(f"GGG's tree art isn't readable at {source}: {error}")
+    crop = lambda image, r: image.crop((r["x"], r["y"], r["x"] + r["w"], r["y"] + r["h"]))
+    frames, icons = wanted(data)
+    frame_images = {}
+    for name in frames:
+        rect = frame_sheet_rects.get(f"frame:{GGG_FRAME_ALIASES.get(name, name)}")
+        if rect:
+            frame_images[name] = crop(frame_sheet, rect)
+    frame_rects, frame_height = pack({name: im.size for name, im in frame_images.items()})
+    frame_atlas = Image.new("RGBA", (ATLAS_WIDTH, max(1, frame_height)))
+    for name, image in frame_images.items():
+        frame_atlas.paste(image, tuple(frame_rects[name][:2]))
+    # An icon can sit on the sheet more than once (as a small, notable or keystone icon): the biggest copy
+    by_path: dict[str, dict] = {}
+    for key, rect in skill_rects.items():
+        path = key.split(":", 1)[1]
+        if path not in by_path or rect["w"] > by_path[path]["w"]:
+            by_path[path] = rect
+    icon_images = {path: crop(skills, by_path[path]) for path in icons if path in by_path}
+    icon_rects, icon_height = pack({path: im.size for path, im in icon_images.items()})
+    lit = Image.new("RGBA", (ATLAS_WIDTH, max(1, icon_height)))
+    for path, image in icon_images.items():
+        lit.paste(image, tuple(icon_rects[path][:2]))
+    red, green, blue, alpha = lit.split()
+    dim = Image.merge("RGBA", (*(band.point(lambda v: round(v * DIM)) for band in (red, green, blue)), alpha))
+    target = art_dir()
+    target.mkdir(parents=True, exist_ok=True)
+    frame_atlas.save(target / "frames.png", optimize=True)
+    lit.save(target / "icons.webp", "WEBP", quality=88, method=4)
+    dim.save(target / "icons-disabled.webp", "WEBP", quality=88, method=4)
+    description = {
+        "signature": signature(data), "files": list(FILES), "frames": frame_rects, "icons": icon_rects,
+        "missing": sorted(set(frames) - set(frame_rects)) + sorted(set(icons) - set(icon_rects)),
+        "notice": "Art © Grinding Gear Games (their 1.0 tree export), for local use only.",
     }
     (target / "atlas.json").write_text(json.dumps(description), encoding="utf-8")
     return description

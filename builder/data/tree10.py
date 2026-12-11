@@ -30,6 +30,7 @@ from pathlib import Path
 
 SOURCE_COMMIT = "73854d1d34"
 SOURCE = f"github.com/grindinggear/poe2-skilltree-export {SOURCE_COMMIT} (1.0.0 preview, 11 Dec 2026)"
+ART_FILES = tuple(f"{stem}.{ext}" for stem in ("skills", "frame") for ext in ("json", "webp"))
 LABEL = "1.0.0 preview tree (GGG 11 Dec), subject to change"
 
 _MARKUP = re.compile(r"\[([^\[\]|]*)\|([^\[\]]*)\]|\[([^\[\]|]*)\]")
@@ -121,8 +122,15 @@ def convert(ggg: dict, source: str = SOURCE) -> dict:
             out["frame"] = {"alloc": alloc, "path": path, "unalloc": unalloc}
         if asc:
             out["ascendancy"] = asc
+            # GGG's frame sheet names (frame.json): ascendancy nodes have their own frames
+            style = "Multichoice" if n.get("isMultipleChoice") else "Notable" if kind == "Notable" else "Normal"
+            out["frame"] = {"alloc": f"AscendancyFrame{style}Allocated", "path": f"AscendancyFrame{style}CanAllocate",
+                            "unalloc": f"AscendancyFrame{style}Unallocated"}
             if kind == "AscendClassStart":
                 out["frame"] = {"alloc": "AscendancyMiddle", "path": "AscendancyMiddle", "unalloc": "AscendancyMiddle"}
+        elif n.get("isBlighted") and kind == "Notable":
+            out["frame"] = {"alloc": "BlightedNotableFrameAllocated", "path": "BlightedNotableFrameCanAllocate",
+                            "unalloc": "BlightedNotableFrameUnallocated"}
         if n.get("isGenericAttribute"):
             out["isAttribute"] = True
         if n.get("isMultipleChoice"):
@@ -206,6 +214,17 @@ def main(argv: list[str]) -> int:
     out = Path(args[1]) if len(args) > 1 else DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json"
     tree = convert(json.loads(src.read_text(encoding="utf-8")), source)
     out.parent.mkdir(parents=True, exist_ok=True)
+    # The art the page draws (builder/web/treeart.py): GGG's sprite sheets, copied next to the tree (local only, never
+    # committed: data/ is ignored)
+    assets = src.parent / "assets"
+    if assets.is_dir():
+        import shutil
+
+        (out.parent / "assets").mkdir(parents=True, exist_ok=True)
+        for name in ART_FILES:
+            if (assets / name).exists():
+                shutil.copyfile(assets / name, out.parent / "assets" / name)
+        tree["assets"] = "assets"
     out.write_text(json.dumps(tree, ensure_ascii=False), encoding="utf-8")
     kinds: dict[str, int] = {}
     for n in tree["nodes"]:

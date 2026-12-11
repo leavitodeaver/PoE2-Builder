@@ -1203,7 +1203,7 @@ function showProblems(issues, flash = false) {
   // (blocked, not disabled: a click on it still flashes the problems, so a click never goes unanswered)
   $("optimize").classList.toggle("blocked", requestErrors.length > 0);
   $("optimize").setAttribute("aria-disabled", requestErrors.length ? "true" : "false");
-  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : "";
+  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : (options?.tree_preview?.refusal ?? "");
   if (flash && requestErrors.length) {
     box.classList.remove("flash");
     void box.offsetWidth; // (restart the animation)
@@ -1214,6 +1214,13 @@ function showProblems(issues, flash = false) {
 async function optimize() {
   // (UI8; UIBREAK1 F16) decide on a check of exactly the request it would send, not the last one (up to half a second
   // old: a fix refused, an illegal edit posted, a failed start keeping it blocked); the check also covers F10's boxes
+  // (TREE10UI) a server showing GGG's 1.0 preview tree is look-only: say why at the button (the server refuses too)
+  if (options?.tree_preview) {
+    showIssues([{ level: "error", field: "optimize", message: options.tree_preview.refusal }]);
+    showStartFailure(options.tree_preview.refusal);
+    globalThis.Sounds?.play("ban");
+    return;
+  }
   const request = readForm();
   clearTimeout(checkTimer);
   const errors = (await checkRequest(request)).filter((issue) => issue.level === "error");
@@ -1973,6 +1980,10 @@ async function start() {
   options = await api("/api/options");
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
+  if (options.tree_preview) {  // (TREE10UI) look-only server: GGG's 1.0 preview tree, Optimize refuses
+    $("data-version").textContent += ` · tree: ${options.tree_preview.label} (look only)`;
+    $("optimize").title = options.tree_preview.refusal;
+  }
   buildDatalists();
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
   singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
