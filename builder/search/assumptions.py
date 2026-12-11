@@ -4134,9 +4134,13 @@ def decompose(build: Build, explode) -> list[dict]:
 def living_lightning(build: Build) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Living Lightning (models.living_lightning_model, MECHB42): each enabled group holding the
     triggered skill; its supported skill's row (speed, hit chance, Lightning hit), the trigger's row (cooldown), its level
-    stats, and the Zap's damage (bridge minionSkillHit)."""
+    stats, and the Zap's damage (bridge minionSkillHit). (MODEL15, GAP3) Under the 1.0 rules: the reworked skill, its
+    Matching Living Bolt scored as the player's own hit (bridge grantedAttackHit: a weapon Attack or a Spell Hit at the
+    supported skill's gem level; models.LL_BOLT_*_1_0), PoB's 0.5 minion entry out."""
     parts = []
     entries = None
+    ten = rules10.on()
+    actives = None
     for group in build.groups():
         if group.get("enabled") is False:
             continue
@@ -4153,10 +4157,29 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
         if len(rows) < 2:
             continue
         own, trigger = rows
-        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[models.LIVING_LIGHTNING])[
-            "skills"] if x["name"] == models.LIVING_LIGHTNING and x.get("group") == group["index"]), {})
-        zap = build.call("minionSkillHit", index=group["index"], active=n, skill=models.LIVING_LIGHTNING_ZAP)
-        zap = zap if isinstance(zap, dict) else {}  # (an empty Lua table reaches Python as a list)
+        if actives is None:
+            actives = build.call("activeSkills", levelStats=[models.LIVING_LIGHTNING])["skills"]
+        level = next((x.get("levelStats") or {} for x in actives
+                      if x["name"] == models.LIVING_LIGHTNING and x.get("group") == group["index"]), {})
+        bolt = bolt_level = None
+        if ten:
+            name = own.get("name") or skills[src - 1]["name"]
+            srow = next((x for x in actives if x["name"] == name and x.get("group") == group["index"]), {})
+            bolt_level = models.living_bolt_level(srow.get("gemLevel"))
+            zap = build.call("grantedAttackHit", id="LivingBoltAttack", name="Living Bolt (Attack)", weapon=True,
+                             melee=True, mult=models.LL_BOLT_ATTACK_DAMAGE_1_0[bolt_level - 1],
+                             types=["Melee", "Chains", "Lightning", "Hit"], constants=[list(models.LL_BOLT_CONVERT_1_0)])
+            zap = zap if isinstance(zap, dict) else {}
+            bolt = models.living_bolt_kind(bool(srow.get("attack")), bool(srow.get("spell")), zap.get("mainHand"))
+            if bolt[0] == "spell":
+                low, high = models.LL_BOLT_SPELL_DAMAGE_1_0[bolt_level - 1]
+                zap = build.call("grantedAttackHit", id="LivingBoltSpell", name="Living Bolt (Spell)", spell=True,
+                                 crit=models.LL_BOLT_SPELL_CRIT_1_0, damage={"Lightning": [low, high]},
+                                 types=["Chains", "Lightning"])
+                zap = zap if isinstance(zap, dict) else {}
+        else:
+            zap = build.call("minionSkillHit", index=group["index"], active=n, skill=models.LIVING_LIGHTNING_ZAP)
+            zap = zap if isinstance(zap, dict) else {}  # (an empty Lua table reaches Python as a list)
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
@@ -4168,8 +4191,8 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
                                        for hand in ("", "MainHand.") for part in ("Hit", "Crit")),
                       "cooldown": number(trigger.get("cooldown")),
                       "level": level, "zap": number(zap.get("AverageDamage")) or number(zap.get("AverageHit")),
-                      "pob": pob or None})
-    return models.living_lightning_model(parts)
+                      "pob": pob or None, "bolt": bolt, "bolt_level": bolt_level})
+    return models.living_lightning_model(parts, ten=ten)
 
 
 def main_row(rows: list[dict], name: str | None, group) -> dict | None:

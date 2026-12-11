@@ -36323,20 +36323,62 @@ def ll_hits_a_use(row: dict) -> float:
     return max(1.0, dps / (hit * chance * speed))
 
 
-def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
+# (MODEL15, GAP3; the manager 11 Dec 14:04) Living Lightning REWORKED in 1.0 (game 27312575; PBEXPORT2 left PoB's 1.0
+# skills as stubs with no levels). The 0.5 minion (TriggeredLivingLightningPlayer, its LivingLightningZap) is gone: the
+# support grants TriggeredLivingLightning<Attack|Spell>Player(Two) (GemEffects LivingLightningSupport: "When those skills
+# deal [Lightning] damage with [Hit|Hits] they will [Trigger] Living Lightning to summon bolts of living electricity that
+# use the [Matching] Living Bolt skill several times"), its text no longer [Minion] ("[Limit] 5 Living Lightning",
+# "Living Lightnings disperse after 3 Bolts": triggered_living_lightning.csd), its trigger a 0.2 s Cooldown with 5 stored
+# uses (II: 8) at EVERY level (GrantedEffectsPerLevel; 0.5's level-1-only II row is gone). Each Bolt is the PLAYER's own
+# hit (1.0.0 line 1158: Living Lightning I / II "are now able to be socketed into Spells and Attacks to deal Spell or Attack
+# Damage, matching the skill it is supporting"; KeywordPopups Matching: an Attack triggers the Attack version, a Spell the
+# Spell version, a skill that is neither the Attack version with a Martial Weapon equipped, else the Spell version):
+# LivingLightningZapAttack (Attack, Melee, Chains; 100% Physical converted to Lightning; Attack Damage = 1 + BaseMultiplier
+# per level, 26% at 20; no crit of its own: the weapon's) or LivingLightningZapSpell (Spell; base Lightning damage per
+# level, 3-58 at 20; 9% base crit), each with a 0.25 s Cooldown, 1 use (GrantedEffectsPerLevel; a Bolt every 0.25 s, not
+# the beam's 0.14 s, MEDIUM: the lower reading). Its level: the supported skill's gem level (UNVERIFIED: 0.5's "Level of
+# Minions is based on Level of Triggering Skill" line is gone, and 1.0's skill_triggered_by_support_which_grants_it names
+# no level). Not minions, so nothing minion-related reads them (Minion Pact's temporary minions 0 under 1.0).
+LL_BOLT_ATTACK_DAMAGE_1_0 = (0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.18, 0.19, 0.2, 0.21, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34, 0.35, 0.37, 0.38, 0.39, 0.4, 0.42, 0.43, 0.44, 0.46, 0.47, 0.49, 0.51)  # (levels 1-40: 1 + BaseMultiplier / 10000)
+LL_BOLT_SPELL_DAMAGE_1_0 = ((1, 2), (1, 3), (1, 4), (1, 5), (1, 7), (1, 8), (1, 10), (1, 11), (1, 14), (1, 16), (1, 18), (1, 21), (1, 24), (1, 28), (2, 32), (2, 36), (2, 41), (2, 46), (3, 52), (3, 58), (3, 66), (4, 74), (4, 83), (5, 94), (6, 105), (6, 118), (7, 133), (8, 149), (9, 167), (10, 188), (11, 211), (12, 237), (14, 267), (16, 300), (18, 337), (20, 379), (22, 427), (25, 481), (29, 543), (32, 612))  # (levels 1-40: BaseResolvedValues)
+LL_BOLT_SPELL_CRIT_1_0 = 9.0
+LL_BOLT_EVERY_1_0 = 0.25
+LL_BOLT_CONVERT_1_0 = ("active_skill_base_physical_damage_%_to_convert_to_lightning", 100)
+NON_MARTIAL = ("None", "Wand", "Staff", "Sceptre")  # (KeywordPopups MartialWeapon lists the martial ones; these aren't)
+
+
+def living_bolt_level(level: float) -> int:
+    """The 1.0 Living Bolt's table row for a gem level (1-40)."""
+    return max(1, min(len(LL_BOLT_ATTACK_DAMAGE_1_0), int(number(level) or 1)))
+
+
+def living_bolt_kind(attack: bool, spell: bool, main_hand: str | None) -> tuple[str, str]:
+    """("attack" | "spell", how) under 1.0's Matching rule (KeywordPopups Matching)."""
+    if attack:
+        return "attack", "the supported skill is an Attack"
+    if spell:
+        return "spell", "the supported skill is a Spell"
+    if (main_hand or "None") not in NON_MARTIAL:
+        return "attack", f"the supported skill is neither: a Martial Weapon ({main_hand}) is equipped"
+    return "spell", "the supported skill is neither and no Martial Weapon is equipped"
+
+
+def living_lightning_model(parts: list[dict], ten: bool = False) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Living Lightning groups. Each part: source (the supported skill), hits (its
     hits on the boss a second), uses (its uses that hit, a second; default hits), lightning (whether it deals Lightning hit damage), cooldown (the trigger's, s), level (its level
-    stats), zap (PoB's AverageDamage of one Zap) and pob (PoB's own Full DPS entry, or None)."""
-    total, row, dispersed, parts_how = 0.0, 0.0, 0.0, []
+    stats), zap (PoB's AverageDamage of one Zap) and pob (PoB's own Full DPS entry, or None). `ten` (MODEL15): the 1.0
+    rework, `zap` one Living Bolt's AverageDamage (the player's own hit) and `bolt` ("attack" | "spell", how) its kind."""
+    total, row, dispersed, parts_how, shared = 0.0, 0.0, 0.0, [], 0.0
     for p in parts:
         level = p.get("level") or {}
         attacks = number(level.get(LL_ATTACKS[0])) or LL_ATTACKS[1]
-        every = (number(level.get(LL_ATTACK_MS[0])) or LL_ATTACK_MS[1]) / 1000
+        every = LL_BOLT_EVERY_1_0 if ten else (number(level.get(LL_ATTACK_MS[0])) or LL_ATTACK_MS[1]) / 1000
         limit = number(level.get(LL_LIMIT[0])) or LL_LIMIT[1]
         hits, cooldown, zap = number(p.get("hits")), number(p.get("cooldown")), number(p.get("zap"))
         caps = [(hits, f"{p.get('source')}'s {hits:.2f} hits/s")]
         if cooldown <= 0:
-            cooldown, cd_how = LL_COOLDOWN, "its level-1 0.2 s cooldown (PoB reads none at this level)"
+            cooldown, cd_how = LL_COOLDOWN, ("its 0.2 s cooldown (1.0: every level)" if ten else
+                                             "its level-1 0.2 s cooldown (PoB reads none at this level)")
         else:
             cd_how = f"its {cooldown:.3g} s cooldown"
         caps.append((1 / cooldown, cd_how))
@@ -36349,11 +36391,36 @@ def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
         per_use = min([uses] + [c[0] for c in caps[1:]]) if p.get("lightning") else 0.0
         row += per_use * attacks * zap
         pob = p.get("pob")
+        if ten:
+            shared += min(made * attacks, 1 / LL_BOLT_EVERY_1_0) * zap  # (one Bolt cooldown for them all: the row)
+            kind, kind_how = p.get("bolt") or ("attack", "")
+            parts_how.append(f"{made:.2f} Living Lightnings/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss "
+                             f"a use) x {attacks:g} Bolts x {zap:,.1f} a {kind.title()} Bolt ({kind_how}; your own hit, at "
+                             f"level {p.get('bolt_level') or '?'}) = {dps:,.1f} DPS"
+                             + (f" (PoB's own entry, the 0.5 minion: {number(pob):,.1f}, out)" if pob else ""))
+            continue
         parts_how.append(f"{made:.2f} minions/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss a use) x "
                          f"{attacks:g} Zaps x {zap:,.1f} a Zap = {dps:,.1f} DPS"
                          + (f" (PoB's own entry: {number(pob):,.1f}, as one minion attacking all fight)" if pob else ""))
     if not parts:
         return 0.0, []
+    if ten:
+        return total, [{"label": "Living Lightning (1.0): 3 Living Bolts each, your own Attack or Spell hits*",
+                        "value": f"{total:,.1f} DPS", "minions_per_second": 0.0,
+                        "basis": ("1.0 reworked it (game 27312575; 1.0.0 line 1158): Triggered on dealing Lightning hit "
+                                  "damage with the supported skill, each Living Lightning (no longer a minion) fires 3 "
+                                  "Living Bolts, the Matching one (an Attack's Attack Bolt, a Spell's Spell Bolt), a Bolt "
+                                  "every 0.25 s (its cooldown): " + "; ".join(parts_how) + ". One per Lightning hit on the "
+                                  "boss (RESEARCH34 R34-5's reading, MEDIUM-HIGH), up to the trigger's cooldown and the "
+                                  f"limit; one per use instead: {row:,.1f} DPS (a row). The Bolt's 0.25 s cooldown read per Living "
+                                  "Lightning (MEDIUM: each fires its own 3; UNVERIFIED); if one cooldown served them all (a "
+                                  f"player skill used by proxy): {shared:,.1f} DPS (a row, 4 Bolts/s at most). Each Bolt scored by PoB as your "
+                                  "own hit with your modifiers (bridge grantedAttackHit; the Bolt's level = the supported "
+                                  "skill's gem level, UNVERIFIED). Chains don't hit a lone boss again. Not minions: no "
+                                  "minion modifier, Minion Pact or minion-death effect reads them"),
+                        "play": ("Living Lightning needs the supported skill to deal Lightning hit damage; each fires 3 "
+                                 "Living Bolts that use your own Attack or Spell modifiers"),
+                        "confidence": "MEDIUM", "full_dps": {LIVING_LIGHTNING: 0.0}}]
     note = {"label": "Living Lightning: 3 Zaps a minion, one minion per Lightning hit*", "value": f"{total:,.1f} DPS",
             "minions_per_second": dispersed,  # (MECH149: Minion Pact's temporary-minion supply, minion_pact_model)
             "basis": ("Triggered on dealing Lightning damage with the supported skill, its minions Attack every 0.14 s "
