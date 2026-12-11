@@ -10516,6 +10516,19 @@ BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of y
 # attack time 1000 -> ~714 ms, x1.4 the rate, which works as a MORE with increased attack speed; 3 swarms stay out once
 # spawned; RE-CHECK at 1.0). 1.0 data (no duration): PoB's.
 SWARM_ATTACK_MORE_1_0 = 40.0
+# (RECHECK3C, 11 Dec; RECHECK3's MECHBB3 line-46 verdict) THE 1.0 EXPORT (data/snapshot-27312575): MonsterVarieties
+# RavenousSwarmPlayerSummoned AttackSpeed 1000 -> 700 ms: x1000/700 = +42.9% (the note's "40% faster" rounds it), and
+# RavenousSwarmPlayer ravenous_swarm_maximum_swarm_count 3 + (level - 1) // 8: 3 (1-8), 4 (9-16), 5 (17-24), 6 (25-32),
+# 7 (33-40), where 0.5 had a constant 3 (PoB's 0.5 data still reads 3: an UNDERCOUNT of x5/3 at gem level 20). While
+# PoB's data is 0.5's (the swarms still carry a duration: the same tell as above) the cap is the export's at the gem's
+# level (unread: 20). Not modelled: RavenousSwarmAttack's new Armour Break on hit (a GAP, named in the row).
+SWARM_ATTACK_MORE_1_0 = 100 * (1000 / 700 - 1)
+
+
+def swarm_cap_1_0(level: float | None) -> float:
+    """Ravenous Swarm's 1.0 swarms at once at gem `level` (None: 20), from the export (above)."""
+    at = int(min(max(number(level) or 20.0, 1.0), 40.0))
+    return 3.0 + (at - 1) // 8
 
 
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
@@ -10548,6 +10561,8 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
             reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10
             alive = min(cap, duration / interval) if duration > 0 else 1.0
             if rules10.on():  # (R10 MECHBB1, line 982: no expiry, so the cap; 0.5 data: the 40% faster attacks)
+                if duration > 0:  # (RECHECK3C: 0.5 data's constant 3: the export's cap by level)
+                    cap = swarm_cap_1_0(skill.gem_level)
                 alive = cap
                 if duration > 0 and (reach <= 0 or metres <= reach + radius):
                     mods.append(raw_mod("Speed", "MORE", SWARM_ATTACK_MORE_1_0, skill.name, minion=True,
@@ -10562,8 +10577,10 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
                           f"{duration:.2f} s, at most {cap:g}: min({cap:g}, {duration:.2f} / {interval:.2f}) = {alive:.2f} "
                           f"alive (R39-13; PoB scores one)"
                           + (f"; 1.0 (1.0.0 line 982): swarms no longer expire, so all {cap:g} are alive"
-                             + (f", and attack {SWARM_ATTACK_MORE_1_0:g}% faster (PoB's data still 0.5's)" if duration > 0
-                                else "") if rules10.on() else "")
+                             + (f", and attack {SWARM_ATTACK_MORE_1_0:.1f}% faster (the 1.0 export: up to {cap:g} "
+                                f"swarms at gem level {skill.gem_level or 20:g}, attacks every 700 ms, was 1000; PoB's "
+                                "data still 0.5's). Not modelled: their new Armour Break on hit (a GAP)"
+                                if duration > 0 else "") if rules10.on() else "")
                           + ("" if near else
                           f"; but they attack only within {reach:g} m of you and the boss is {metres:g} m away ({where}, "
                           f"its radius {radius:g} m): none hits it") + ". The ramp-up at the fight's start not counted"),

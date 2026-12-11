@@ -524,10 +524,22 @@ def test_982_all_swarms_alive_and_faster_on_05_data(rules10):
 
     melee = Skill(name="Boneshatter", melee=True, attack=True)
     mods, notes = models.repeat_interval_model([_swarm(9.8)], melee, {}, {})
-    assert mods[0]["name"] == "Speed" and mods[0]["value"] == 40.0 and mods[0].get("minion")
-    assert notes[0]["value"] == "x3.00" and "982" in notes[0]["basis"]
+    # (RECHECK3C: the 1.0 export: 700 ms attacks, was 1000, x1.429; the cap 5 at gem level 20, unread level: 20)
+    assert mods[0]["name"] == "Speed" and mods[0]["value"] == pytest.approx(100 * (1000 / 700 - 1), abs=1e-3) and mods[0].get("minion")
+    assert notes[0]["value"] == "x5.00" and "982" in notes[0]["basis"] and "Armour Break" in notes[0]["basis"]
     mods, notes = models.repeat_interval_model([_swarm(0.0)], melee, {}, {})  # (1.0 data: no duration, PoB's speed)
     assert len(mods) == 1 and notes[0]["value"] == "x3.00"
+
+
+def test_982_swarm_cap_by_gem_level_from_the_export(rules10):
+    """(RECHECK3C) RavenousSwarmPlayer ravenous_swarm_maximum_swarm_count 3 + (level - 1) // 8 (0.5: 3 at every level)."""
+    from builder.search.models import Skill
+
+    assert [models.swarm_cap_1_0(lv) for lv in (1, 8, 9, 16, 17, 20, 33, 40)] == [3, 3, 4, 4, 5, 5, 7, 7]
+    low = _swarm(9.8)
+    low.gem_level = 5
+    notes = models.repeat_interval_model([low], Skill(name="Boneshatter", melee=True, attack=True), {}, {})[1]
+    assert notes[0]["value"] == "x3.00"
 
 
 def test_982_the_05_path(rules05):
