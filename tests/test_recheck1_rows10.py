@@ -90,3 +90,12 @@ def test_jewel_corruption_desecrated_rows_take_the_1_0_spawn_weights(all_pools, 
     assert _w(corr["CorruptionJewelStrength1"]) == {"jewel": 1}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.pool_groups_10(all_pools["Jewel"]) is all_pools["Jewel"]
+
+
+def test_tier_rescale_families_are_the_export_rows(item_pool, monkeypatch):
+    """1.0.0 lines 1535-1547: the notes' top tiers match the export; the lower tiers are the export's, not x top/old."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    item = _by_id(items10.mods_10(item_pool))
+    assert item["SpellDamage6"]["1"] == "(39-45)% increased Spell Damage"
+    assert item["SpellDamage5"]["1"] == "(33-38)% increased Spell Damage"
+    assert item["DamageWithBows6"]["1"] == "(41-45)% increased Damage with Bow Skills"

@@ -6,6 +6,7 @@
 "1503 martial crit (new local increased)": "^LocalIncreasedCriticalStrikeChance\\d+_*$",
 "1503 martial crit (old +% rows, weight 0 in 1.0)": "^LocalCriticalStrikeChance\\d+_*$",
 "1532 belt flask charges": "^BeltFlaskChargeGeneration\\d+_*$",
+"1535-1547 tier rescales": "^(SpellDamage|FireDamagePercent|ColdDamagePercent|LightningDamagePercent|ChaosDamagePercent|CastSpeedJewellery|IncreasedCastSpeed|IncreasedCastSpeedTwoHand|ProjectileSpeed|DamageWithBows)\\d+_*$",
 "1387 caster more (new)": "^MoreSpellDamage(AndMana)?On(TwoHandWeapon|Weapon|Focus)\\d+_*$",
 "1387 caster increased (old, weight 0 in 1.0)": "^(SpellDamage(AndMana)?On(TwoHand)?Weapon|(Fire|Cold|Lightning|Chaos|Physical)DamagePrefixOn(TwoHand)?Weapon)\\d+_*$"
 },
@@ -6954,6 +6955,452 @@
 "family_1_0": "WeaponCasterDamagePrefix"
 },
 {
+"id": "IncreasedCastSpeed1",
+"affix": "of Talent",
+"group": "IncreasedCastSpeed",
+"level": 1,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(9-12)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(9-12)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed2",
+"affix": "of Nimbleness",
+"group": "IncreasedCastSpeed",
+"level": 15,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(13-16)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-15)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed3",
+"affix": "of Expertise",
+"group": "IncreasedCastSpeed",
+"level": 30,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(17-20)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(16-18)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed4",
+"affix": "of Sortilege",
+"group": "IncreasedCastSpeed",
+"level": 45,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(21-24)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(19-21)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed5",
+"affix": "of Legerdemain",
+"group": "IncreasedCastSpeed",
+"level": 60,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(25-28)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(22-24)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed6",
+"affix": "of Prestidigitation",
+"group": "IncreasedCastSpeed",
+"level": 70,
+"type": "Suffix",
+"weightKey": [
+"focus",
+"wand",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(29-32)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(25-27)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeed7",
+"affix": "of Finesse",
+"group": "IncreasedCastSpeed",
+"level": 80,
+"type": "Suffix",
+"weightKey": [
+"wand",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(33-35)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(28-30)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand1_",
+"affix": "of Talent",
+"group": "IncreasedCastSpeed",
+"level": 1,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(14-19)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(14-18)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand2",
+"affix": "of Nimbleness",
+"group": "IncreasedCastSpeed",
+"level": 15,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(20-25)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(19-23)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand3",
+"affix": "of Expertise",
+"group": "IncreasedCastSpeed",
+"level": 30,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(26-31)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(24-28)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand4",
+"affix": "of Sortilege",
+"group": "IncreasedCastSpeed",
+"level": 45,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(32-37)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(29-33)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand5",
+"affix": "of Legerdemain",
+"group": "IncreasedCastSpeed",
+"level": 60,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(38-43)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(34-37)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand6",
+"affix": "of Prestidigitation",
+"group": "IncreasedCastSpeed",
+"level": 70,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(44-49)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(38-42)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "IncreasedCastSpeedTwoHand7",
+"affix": "of Finesse",
+"group": "IncreasedCastSpeed",
+"level": 80,
+"type": "Suffix",
+"weightKey": [
+"staff",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(50-52)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(43-48)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
 "id": "LocalCriticalStrikeChance1",
 "affix": "of Menace",
 "group": "LocalBaseCriticalStrikeChance",
@@ -7381,6 +7828,1469 @@
 "family10": "1532 belt flask charges",
 "1": "Flasks gain (0.57-0.62) charges per Second",
 "family_1_0": "FlaskChargeGeneration"
+},
+{
+"id": "ProjectileSpeed1",
+"affix": "Darting",
+"group": "ProjectileSpeed",
+"level": 14,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"speed"
+],
+"statOrder": [
+897
+],
+"tradeHashes": {
+"3759663284": [
+"(10-17)% increased Projectile Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(10-17)% increased Projectile Speed",
+"family_1_0": "ProjectileSpeed"
+},
+{
+"id": "ProjectileSpeed2",
+"affix": "Brisk",
+"group": "ProjectileSpeed",
+"level": 27,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"speed"
+],
+"statOrder": [
+897
+],
+"tradeHashes": {
+"3759663284": [
+"(18-25)% increased Projectile Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(18-25)% increased Projectile Speed",
+"family_1_0": "ProjectileSpeed"
+},
+{
+"id": "ProjectileSpeed3",
+"affix": "Quick",
+"group": "ProjectileSpeed",
+"level": 41,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"speed"
+],
+"statOrder": [
+897
+],
+"tradeHashes": {
+"3759663284": [
+"(26-33)% increased Projectile Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(26-30)% increased Projectile Speed",
+"family_1_0": "ProjectileSpeed"
+},
+{
+"id": "ProjectileSpeed4",
+"affix": "Rapid",
+"group": "ProjectileSpeed",
+"level": 55,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"speed"
+],
+"statOrder": [
+897
+],
+"tradeHashes": {
+"3759663284": [
+"(34-41)% increased Projectile Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(31-35)% increased Projectile Speed",
+"family_1_0": "ProjectileSpeed"
+},
+{
+"id": "ProjectileSpeed5",
+"affix": "Nimble",
+"group": "ProjectileSpeed",
+"level": 82,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"speed"
+],
+"statOrder": [
+897
+],
+"tradeHashes": {
+"3759663284": [
+"(42-46)% increased Projectile Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(36-40)% increased Projectile Speed",
+"family_1_0": "ProjectileSpeed"
+},
+{
+"id": "SpellDamage1",
+"affix": "Apprentice's",
+"group": "SpellDamage",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(3-7)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(9-14)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "SpellDamage2",
+"affix": "Adept's",
+"group": "SpellDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(8-12)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(15-20)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "SpellDamage3",
+"affix": "Scholar's",
+"group": "SpellDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(13-17)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(21-26)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "SpellDamage4",
+"affix": "Professor's",
+"group": "SpellDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(18-22)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(27-32)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "SpellDamage5",
+"affix": "Occultist's",
+"group": "SpellDamage",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(23-26)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(33-38)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "SpellDamage6",
+"affix": "Incanter's",
+"group": "SpellDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_damage",
+"damage",
+"caster"
+],
+"statOrder": [
+871
+],
+"tradeHashes": {
+"2974417149": [
+"(27-30)% increased Spell Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(39-45)% increased Spell Damage",
+"family_1_0": "SpellDamage"
+},
+{
+"id": "FireDamagePercent1",
+"affix": "Searing",
+"group": "FireDamagePercentage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(3-7)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(8-12)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "FireDamagePercent2",
+"affix": "Sizzling",
+"group": "FireDamagePercentage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(8-12)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-17)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "FireDamagePercent3",
+"affix": "Blistering",
+"group": "FireDamagePercentage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(13-17)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(18-22)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "FireDamagePercent4",
+"affix": "Cauterising",
+"group": "FireDamagePercentage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(18-22)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(23-28)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "FireDamagePercent5",
+"affix": "Volcanic",
+"group": "FireDamagePercentage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(23-26)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(29-34)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "FireDamagePercent6",
+"affix": "Magmatic",
+"group": "FireDamagePercentage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"fire"
+],
+"statOrder": [
+873
+],
+"tradeHashes": {
+"3962278098": [
+"(27-30)% increased Fire Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(35-40)% increased Fire Damage",
+"family_1_0": "FireDamagePercentage"
+},
+{
+"id": "ColdDamagePercent1",
+"affix": "Bitter",
+"group": "ColdDamagePercentage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(3-7)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(8-12)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "ColdDamagePercent2",
+"affix": "Biting",
+"group": "ColdDamagePercentage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(8-12)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-17)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "ColdDamagePercent3",
+"affix": "Alpine",
+"group": "ColdDamagePercentage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(13-17)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(18-22)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "ColdDamagePercent4",
+"affix": "Snowy",
+"group": "ColdDamagePercentage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(18-22)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(23-28)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "ColdDamagePercent5",
+"affix": "Hailing",
+"group": "ColdDamagePercentage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(23-26)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(29-34)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "ColdDamagePercent6",
+"affix": "Crystalline",
+"group": "ColdDamagePercentage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"cold"
+],
+"statOrder": [
+874
+],
+"tradeHashes": {
+"3291658075": [
+"(27-30)% increased Cold Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(35-40)% increased Cold Damage",
+"family_1_0": "ColdDamagePercentage"
+},
+{
+"id": "LightningDamagePercent1",
+"affix": "Charged",
+"group": "LightningDamagePercentage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(3-7)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(8-12)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "LightningDamagePercent2",
+"affix": "Hissing",
+"group": "LightningDamagePercentage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(8-12)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-17)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "LightningDamagePercent3",
+"affix": "Bolting",
+"group": "LightningDamagePercentage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(13-17)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(18-22)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "LightningDamagePercent4",
+"affix": "Coursing",
+"group": "LightningDamagePercentage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(18-22)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(23-28)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "LightningDamagePercent5",
+"affix": "Striking",
+"group": "LightningDamagePercentage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(23-26)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(29-34)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "LightningDamagePercent6",
+"affix": "Smiting",
+"group": "LightningDamagePercentage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"elemental_damage",
+"damage",
+"elemental",
+"lightning"
+],
+"statOrder": [
+875
+],
+"tradeHashes": {
+"2231156303": [
+"(27-30)% increased Lightning Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(35-40)% increased Lightning Damage",
+"family_1_0": "LightningDamagePercentage"
+},
+{
+"id": "ChaosDamagePercent1",
+"affix": "Impure",
+"group": "IncreasedChaosDamage",
+"level": 8,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(3-7)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(8-12)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "ChaosDamagePercent2",
+"affix": "Tainted",
+"group": "IncreasedChaosDamage",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(8-12)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-17)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "ChaosDamagePercent3",
+"affix": "Clouded",
+"group": "IncreasedChaosDamage",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(13-17)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(18-22)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "ChaosDamagePercent4",
+"affix": "Darkened",
+"group": "IncreasedChaosDamage",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(18-22)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(23-28)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "ChaosDamagePercent5",
+"affix": "Malignant",
+"group": "IncreasedChaosDamage",
+"level": 65,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(23-26)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(29-34)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "ChaosDamagePercent6",
+"affix": "Vile",
+"group": "IncreasedChaosDamage",
+"level": 75,
+"type": "Prefix",
+"weightKey": [
+"ring",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"chaos_damage",
+"damage",
+"chaos"
+],
+"statOrder": [
+876
+],
+"tradeHashes": {
+"736967255": [
+"(27-30)% increased Chaos Damage"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(35-40)% increased Chaos Damage",
+"family_1_0": "IncreasedChaosDamage"
+},
+{
+"id": "DamageWithBows1",
+"affix": "Acute",
+"group": "DamageWithBowSkills",
+"level": 1,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(11-20)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(11-20)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "DamageWithBows2",
+"affix": "Trenchant",
+"group": "DamageWithBowSkills",
+"level": 16,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(21-30)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(21-25)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "DamageWithBows3",
+"affix": "Perforating",
+"group": "DamageWithBowSkills",
+"level": 33,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(31-36)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(26-30)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "DamageWithBows4",
+"affix": "Incisive",
+"group": "DamageWithBowSkills",
+"level": 46,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(37-42)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(31-35)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "DamageWithBows5",
+"affix": "Lacerating",
+"group": "DamageWithBowSkills",
+"level": 60,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(43-50)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(36-40)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "DamageWithBows6",
+"affix": "Impaling",
+"group": "DamageWithBowSkills",
+"level": 81,
+"type": "Prefix",
+"weightKey": [
+"quiver",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"damage"
+],
+"statOrder": [
+879
+],
+"tradeHashes": {
+"1241625305": [
+"(51-59)% increased Damage with Bow Skills"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(41-45)% increased Damage with Bow Skills",
+"family_1_0": "DamageWithWeaponTypeSkill"
+},
+{
+"id": "CastSpeedJewellery1",
+"affix": "of Talent",
+"group": "IncreasedCastSpeed",
+"level": 1,
+"type": "Suffix",
+"weightKey": [
+"ring",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(9-12)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(9-12)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "CastSpeedJewellery2",
+"affix": "of Nimbleness",
+"group": "IncreasedCastSpeed",
+"level": 18,
+"type": "Suffix",
+"weightKey": [
+"ring",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(13-15)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(13-14)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "CastSpeedJewellery3",
+"affix": "of Expertise",
+"group": "IncreasedCastSpeed",
+"level": 35,
+"type": "Suffix",
+"weightKey": [
+"ring",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(16-18)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(15-16)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "CastSpeedJewellery4",
+"affix": "of Sortilege",
+"group": "IncreasedCastSpeed",
+"level": 51,
+"type": "Suffix",
+"weightKey": [
+"ring",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(19-21)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(17-18)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "CastSpeedJewellery5",
+"affix": "of Legerdemain",
+"group": "IncreasedCastSpeed",
+"level": 60,
+"type": "Suffix",
+"weightKey": [
+"ring",
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(22-24)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(19-20)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
+},
+{
+"id": "CastSpeedJewellery6",
+"affix": "of Prestidigitation",
+"group": "IncreasedCastSpeed",
+"level": 66,
+"type": "Suffix",
+"weightKey": [
+"amulet",
+"default"
+],
+"weightVal": [
+1,
+0
+],
+"modTags": [
+"caster_speed",
+"caster",
+"speed"
+],
+"statOrder": [
+987
+],
+"tradeHashes": {
+"2891184298": [
+"(25-28)% increased Cast Speed"
+]
+},
+"family10": "1535-1547 tier rescales",
+"1": "(21-24)% increased Cast Speed",
+"family_1_0": "IncreasedCastSpeed"
 }
 ],
 "pool_weights": {

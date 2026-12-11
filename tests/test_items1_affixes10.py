@@ -44,7 +44,7 @@ def test_10_rows(pools, monkeypatch):
     mods, _ = pools
     item = _by_id(items10.mods_10(mods["Item"]))
     assert item["SpellDamage6"]["1"] == "(39-45)% increased Spell Damage"
-    assert item["SpellDamage5"]["1"] == "(34-39)% increased Spell Damage"  # (23-26) x 45/30, round half to even
+    assert item["SpellDamage5"]["1"] == "(33-38)% increased Spell Damage"  # (RECHECK1: the 1.0 export row; the x 45/30 guess gave (34-39))
     assert item["FireDamagePercent6"]["1"] == "(35-40)% increased Fire Damage"
     assert item["CastSpeedJewellery6"]["1"] == "(21-24)% increased Cast Speed"
     assert item["IncreasedCastSpeedTwoHand7"]["1"] == "(43-48)% increased Cast Speed"
