@@ -16135,7 +16135,11 @@ ARCING_SOURCES_05_DATA = {"Shockburst Rounds"}  # (its 0.5 name in PoB's data, w
 ARC_BOLTS_A_HIT = 2.0
 STORMBLAST_BOLTS_A_SHOT = 3.0
 STORMBLAST_DETONATOR_MORE_1_0 = 30.0
-STORMBLAST_EXPLOSION_1_0 = ((9, 267 / 222), (20, 632 / 470))
+# (RECHECK3, 11 Dec: the 1.0 export, DIFFERENT from the note) StormblastBoltsExplosionPlayer BaseMultiplier: 164% at
+# level 9, 212% at 13, 347% at 20 (85% at 1), against 0.5's 222% / 286% / 470% (115%): x0.739 at every level, LOWER, not
+# the note's 267-632% (x1.20 .. x1.345: an OVERCOUNT of up to x1.82). data/snapshot-27312575 vs data/game-26650308. Its
+# 30% more when a Detonator sets it off: active_skill_damage_+%_final_if_detonated_by_detonator 30, CONFIRMED.
+STORMBLAST_EXPLOSION_1_0 = ((9, 164 / 222), (20, 347 / 470))
 
 
 def arcing_sources() -> set[str]:
@@ -46309,20 +46313,30 @@ VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 # the same even split, 6 + floor(3 (L - 7) / 13): 6 at 7-11, 7 at 12-15, 8 at 16-19, 9 at 20: as coded; its rows, an
 # Arc-like step (6 at 7-10, 7 at 11-14, 8 at 15-19) and rounded to nearest (6 at 7-9, 7 at 10-13, 8 at 14-17, 9 at 18-20),
 # are in scratch/manager/r10/recheck/MECHBB4.md.)
-EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars)
+EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars: the note's ends, kept for reference)
+# (RECHECK3, 11 Dec: the 1.0 export settles it, DIFFERENT from both readings above) EarthshatterPlayer's per-level
+# spike_slam_max_spikes (data/snapshot-27312575; 0.5's was a constant 6): 5 at levels 1-4, 6 at 5-8, 7 at 9-12, 8 at
+# 13-16, 9 at 17-20, 10 at 21-28, 11 at 29-36, 12 at 37-40. The even split undercounted 9-11 / 13-15 / 17-19 by one.
+# Its base_skill_effect_duration 8000 (0.5: 6000): CONFIRMED.
+EARTHSHATTER_PILLARS_BY_LEVEL_1_0 = ((1, 5), (5, 6), (9, 7), (13, 8), (17, 9), (21, 10), (29, 11), (37, 12))
 EARTHSHATTER_SECONDS_1_0, EARTHSHATTER_SECONDS_05 = 8.0, 6.0
+
+
+def earthshatter_pillars_1_0(level: float | None) -> float:
+    """Earthshatter's 1.0 base pillar Limit at gem `level` (None: 20) from the export's table (the comment above)."""
+    at = number(level) or 20
+    return float(max(p for lv, p in EARTHSHATTER_PILLARS_BY_LEVEL_1_0 if lv <= max(at, 1)))
 
 
 def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[float, float, str]:
     """(base Limit, duration, how) of Earthshatter's pillars under 1.0 (the comment above); as given otherwise."""
     if not rules10.on() or not POB_DATA_05 or base != 6:
         return base, seconds, ""
-    lo, few, hi, many = EARTHSHATTER_PILLARS_1_0
-    at = number(level) or hi
-    limit = float(few if at <= lo else many if at >= hi else few + math.floor((many - few) * (at - lo) / (hi - lo)))
+    at = number(level) or 20
+    limit = earthshatter_pillars_1_0(at)
     longer = seconds * EARTHSHATTER_SECONDS_1_0 / EARTHSHATTER_SECONDS_05
-    return limit, longer, (f"1.0.0 line 955: {limit:g} Earthen Pillars at gem level {at:g} (6-9 at 7-20; 0.5's data 6) "
-                           f"and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
+    return limit, longer, (f"1.0 export: {limit:g} Earthen Pillars at gem level {at:g} (5 at 1-4 .. 9 at 17-20; 0.5's "
+                           f"data 6) and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
 
 
 def volcano_limit(main: Skill | None) -> float:
@@ -46868,7 +46882,11 @@ GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 77
 # swap with the mechanics): x0 when the Pulse set is the one scored (a group Damage MORE -100 then; the Projectile set,
 # scored, takes its own ratio). Row (the note's): 'beams + the old pulse' (63-109%, 1.8 m), an OVERCOUNT reading.
 # Its Shock and beams: galvanic_rounds_1_0.
-GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 190 / 36)), "Pulse": ((20, 0.0),)}
+# (RECHECK3, 11 Dec: the 1.0 export settles it, DIFFERENT from the note) GalvanicRoundsPlayer BaseMultiplier -7000 at
+# level 1 (30%) .. 900 at 20 (109%, not the note's 190%) .. 29500 at 40, against 0.5's ShockburstRoundsPlayer 10% .. 36%:
+# x3.0 at every level 1-40 (2.94-3.08; data/snapshot-27312575 vs data/game-26650308). The note's x5.278 at 20 was an
+# OVERCOUNT of x1.74. Its Pulse: GONE (the 1.0 sets are GalvanicRoundsPlayer + GalvanicRoundsBeamPlayer only): CONFIRMED.
+GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 109 / 36)), "Pulse": ((20, 0.0),)}
 GEM_DAMAGE_LINE_1_0["Shockburst Rounds"] = 925
 
 

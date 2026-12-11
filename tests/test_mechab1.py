@@ -20,8 +20,8 @@ def test_cold_exposure_fires_on_the_main_skills_freezes_under_1_0(monkeypatch):
     # the other groups' buildup on the one bar is theirs: the main skill's share of the fill only
     shared = {**stats, "_buildup_others": {"Freeze": models.hits_per_second(stats) * 0.10}}
     assert conditions.own_freeze_rate(shared)[0] == pytest.approx(models.buildup_rate(shared, "Freeze") / 2)
-    # the guessed 1.0 stat id reads the same way
-    new = {**stats, "_exposure_supports": {"inflict_exposure_for_x_ms_on_freeze": 8000}}
+    # the 1.0 export's stat id (RECHECK3: SupportColdExposurePlayer) reads the same way
+    new = {**stats, "_exposure_supports": {"support_apply_exposure_for_X_ms_on_freeze": 8000}}
     assert conditions._exposure_support_sources(new)[0][0] == pytest.approx(min(1.0, rate * 8))
     # on a side skill: 0, labelled
     side = {"_side_rows": [{"index": 3, "name": "Frost Bomb", "hits": 1.0, "crits": 0.5, "types": ["Cold"], "how": "x"}],
@@ -69,8 +69,11 @@ def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkey
     from builder.search import assumptions, mecha2
 
     monkeypatch.setenv("POE2_RULES", "1.0")
-    assert mecha2.battershout_flat(20)[0] == pytest.approx((215 + 322) / 2)
-    assert mecha2.battershout_flat(21)[0] == pytest.approx((215 + 322) / 2 * 1.055)
+    # (RECHECK3: the 1.0 export's TriggeredBattershoutExplosionPlayer table: level 20 214.9-322.4, 21 247.6-371.4, 10
+    # 46.4-69.6; the old 5.5%-a-level reading gave level 10 x2.7 too much)
+    assert mecha2.battershout_flat(20)[0] == pytest.approx((214.9 + 322.4) / 2)
+    assert mecha2.battershout_flat(21)[0] == pytest.approx((247.6 + 371.4) / 2)
+    assert mecha2.battershout_flat(10)[0] == pytest.approx((46.4 + 69.6) / 2)
     asked = {}
 
     class Build:
@@ -87,7 +90,7 @@ def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkey
             return {"groups": [{"index": 2, "warcry": "Infernal Cry", "AverageDamage": 3000.0}], "found": 1}
 
     dps, notes = assumptions.battershout(Build())
-    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0 + 268.5)  # (Fireball's level 25 not read)
+    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0 + 268.65)  # (Fireball's level 25 not read)
     assert "215-322" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.battershout_flat(20) == (0.0, "")
@@ -218,8 +221,9 @@ def test_thunderous_impact_hit_hands_the_bridge_the_level_20_roll():
     fake = Fake()
     assert mecha2.thunderous_impact_hit(fake) == {"AverageDamage": 1}
     assert fake.seen[0] == "grantedAttackHit"
-    assert fake.seen[1]["mult"] == pytest.approx(4.43 * 4.08 / 3.79) and fake.seen[1]["crit"] == 9  # (the level-20 roll)
-    assert fake.seen[1]["damage"] == {"Physical": [150, 224], "Lightning": [38, 710]}  # (level 19 x Blood Explosion's curve)
+    # (RECHECK3: the 1.0 export's level-20 row of TriggeredThunderousImpactPlayer: 487%, 149-224 / 37-709, 9%)
+    assert fake.seen[1]["mult"] == pytest.approx(4.87) and fake.seen[1]["crit"] == 9  # (the level-20 roll)
+    assert fake.seen[1]["damage"] == {"Physical": [149, 224], "Lightning": [37, 709]}
 
 
 def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_own(monkeypatch):

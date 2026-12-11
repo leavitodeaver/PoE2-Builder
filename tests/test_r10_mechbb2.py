@@ -210,11 +210,12 @@ def test_926_arcs_add_set_offs_and_the_detonated_part_is_30_more(monkeypatch):
 
 
 def test_926_the_explosions_base_damage_by_level():
-    assert models.stormblast_explosion_ratio(20) == pytest.approx(632 / 470)
-    assert models.stormblast_explosion_ratio(9) == pytest.approx(267 / 222)
-    assert models.stormblast_explosion_ratio(3) == pytest.approx(267 / 222)
-    mid = models.stormblast_explosion_ratio(15)
-    assert 267 / 222 < mid < 632 / 470
+    # (RECHECK3: the 1.0 export, StormblastBoltsExplosionPlayer 164% at 9 / 347% at 20 against 0.5's 222% / 470%: x0.739,
+    # lower; the note's 267-632% isn't the game's)
+    assert models.stormblast_explosion_ratio(20) == pytest.approx(347 / 470)
+    assert models.stormblast_explosion_ratio(9) == pytest.approx(164 / 222)
+    assert models.stormblast_explosion_ratio(3) == pytest.approx(164 / 222)
+    assert models.stormblast_explosion_ratio(15) == pytest.approx(0.7385, abs=0.002)
 
 
 def test_926_galvanic_rounds_by_both_names(monkeypatch):

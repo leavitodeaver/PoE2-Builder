@@ -9024,8 +9024,11 @@ EXPOSURE_SUPPORT_STATS = {
     "inflict_exposure_for_x_ms_on_shock": "shock",
     "inflict_exposure_for_x_ms_on_cold_crit": "cold crit",
     "all_exposure_on_hit_for_duration_ms": "hit",
-    # (R10 MECHAB1, 1.0.0 line 1208) the 1.0 id is a guess (UNVERIFIED until the 11 Dec export): exposure_support_kind
-    "inflict_exposure_for_x_ms_on_freeze": "freeze",
+    # (R10 MECHAB1, 1.0.0 line 1208; RECHECK3, 11 Dec: the 1.0 export settles the id, DIFFERENT from MECHAB1's guess
+    # inflict_exposure_for_x_ms_on_freeze, which no 1.0 table holds) SupportColdExposurePlayer's
+    # support_apply_exposure_for_X_ms_on_freeze 8000: "Supported Skills inflict Exposure for 8 seconds on inflicting
+    # Freeze" (gem_stat_descriptions.csd). Fire / Lightning Exposure keep their 0.5 ids (_on_ignite / _on_shock).
+    "support_apply_exposure_for_X_ms_on_freeze": "freeze",
 }
 # (R10 MECHAB1, 1.0.0 line 1208; an UNDERCOUNT for Freeze builds without Cold crits, an OVERCOUNT for Cold crit builds that
 # don't Freeze) "Cold Exposure: Now grants Supported Skills inflict Exposure for 8 seconds on inflicting Freeze (previously on

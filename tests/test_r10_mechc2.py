@@ -379,22 +379,21 @@ def test_garukhans_resolve_05_no_combo(rules05):
 
 
 def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
-    """1.0.0 line 749 + poe2db 1.0 (AUDIT66 A66-4): 300% of Life leeched stored up to 15257, pressed full: 15257 a
-    second for 8 s; a cycle the fill time, at least 8 s: min(24 L, cap)."""
-    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 600 a second: 25.4 s)
-    assert dps == pytest.approx(24 * 200.0) and notes[0]["confidence"].startswith("LOW")
-    assert "cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
-    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10  # (a fast fill: the 10 s best-judgment cooldown binds, rows 0 / 20 s)
+    """1.0.0 line 749; RECHECK3 (the 1.0 export): 100% of Life leeched stored (constant at every level), no cooldown;
+    the cap still poe2db's 15257. Pressed full: cap a second for 8 s; a cycle the fill time, at least 8 s: min(8 L, cap)."""
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 200 a second: 76.3 s)
+    assert dps == pytest.approx(8 * 200.0) and notes[0]["confidence"].startswith("LOW")
+    assert "no cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
+    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10  # (a fast fill: the 8 s expulsion binds; the old 10 / 20 s cooldowns are rows)
     dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0)
-    assert dps == pytest.approx(cap * 8 / 10) and "no cooldown: 15,257" in notes[0]["basis"]
+    assert dps == pytest.approx(cap) and "10 s cooldown: 12,206" in notes[0]["basis"]
     assert "20 s cooldown: 6,103" in notes[0]["basis"]
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
-    # (R10 NEWD4; GGG's 1.0 preview tree 73854d1 node 52703) Life Remnants' Life stored at 200%: 200 leeched + 100 from
-    # Remnants fills 3 x 200 + 2 x 100 = 800 a second: 8 s x 800 = 6400 a cycle over the fill (19.1 s) = 24 x 200 + 16 x 100
+    # Life Remnants' Life stored at 200%: 200 leeched + 100 from Remnants fills 200 + 200 = 400 a second: 8 x 400
     dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0, 100.0)
-    assert dps == pytest.approx(24 * 200.0 + 16 * 100.0) and "unscalable" in notes[0]["basis"]
-    assert "52703" in notes[0]["basis"] and "without the Remnants: 4,800" in notes[0]["basis"]
+    assert dps == pytest.approx(8 * 200.0 + 16 * 100.0) and "unscalable" in notes[0]["basis"]
+    assert "52703" in notes[0]["basis"] and "without the Remnants: 1,600" in notes[0]["basis"]
     only, _ = r10_mechc2.blood_reservoir_model(True, 0.0, 100.0)  # (no Leech, Remnants alone)
     assert only == pytest.approx(16 * 100.0)
 
@@ -417,17 +416,18 @@ class _ReservoirBuild:
 
 def test_blood_reservoir_10_reads_this_pass_kept_leech_and_remnants(rules10):
     """(R10 MECHCB2) the build's own sources, this pass's: PoB's Leech less what the boss resists (recovery's
-    LifeLeechResisted, negative), and the Life Remnants' Life (Sanguimancy's, every Blood Mage's): 3 x 150 + 2 x 99.6."""
+    LifeLeechResisted, negative), and the Life Remnants' Life (Sanguimancy's, every Blood Mage's): 1 x 150 + 2 x 99.6
+    (RECHECK3: the 1.0 export stores 100% of Leech)."""
     build = _ReservoirBuild(200.0, {"LifeLeechResisted": -50.0, "LifeRemnantRecovery": 99.6})
     dps, notes = r10_mechc2.blood_reservoir_10(build)
-    assert dps == pytest.approx(8 * (3 * 150.0 + 2 * 99.6))
+    assert dps == pytest.approx(8 * (150.0 + 2 * 99.6))
     assert "PoB's 200 less 50" in notes[0]["basis"] and "Sanguimancy" in notes[0]["basis"]
     # (a bare Blood Mage: no Leech, Sanguimancy's Remnants alone, NEWD4's POE2T15085 reading)
     assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(0.0, {"LifeRemnantRecovery": 99.6}))[0] == pytest.approx(
         8 * 2 * 99.6)
     # (PoB undercounting the Leech lines: the recovery step's positive correction is added)
     assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(100.0, {"LifeLeechResisted": 20.0}))[0] == pytest.approx(
-        8 * 3 * 120.0)
+        8 * 120.0)
     assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {"LifeRemnantRecovery": 99.6}, node=False)) == (0.0, [])
 
 
