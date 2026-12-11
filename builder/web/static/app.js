@@ -142,7 +142,8 @@ function pickerItems(key) {
   // the allowed ascendancies, class versions of that class)
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
-    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
+    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) } : item));
 }
 function mechanicItems() {
   return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
@@ -1137,6 +1138,8 @@ async function pollRun(runId, since = 0) {
   $("run-cancel").textContent = "Stop and keep the best so far";
   $("optimize").disabled = false;
   $("run-bar").style.width = "100%";
+  // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
+  if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {

@@ -120,7 +120,7 @@ const context = {
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'picker.js', 'app.js']) {
+for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'match.js', 'picker.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);
@@ -779,7 +779,13 @@ const stopping = await (async () => {
   await context.pollRun(3);
   vm.runInContext('runStrip', context)(run);
   const out = { button: doc.getElementById('run-cancel').textContent, disabled: doc.getElementById('run-cancel').disabled,
-    status: doc.getElementById('run-status').textContent, strip: doc.getElementById('run-strip-text').textContent };
+    status: doc.getElementById('run-status').textContent, strip: doc.getElementById('run-strip-text').textContent,
+    phase: doc.getElementById('run-phase').textContent };
+  // the run ended by the Stop: a fresh read of the server's state (another tab, a reload) says Stopped
+  Object.assign(run, { status: 'cancelled', stopping: false, result: null });
+  await context.pollRun(3);
+  out.ended = { status: doc.getElementById('run-status').textContent, phase: doc.getElementById('run-phase').textContent,
+    buttonHidden: doc.getElementById('run-cancel').hidden, stripHidden: doc.getElementById('run-strip').hidden };
   context.fetch = oldFetch; context.setTimeout = oldTimeout;
   return out;
 })();

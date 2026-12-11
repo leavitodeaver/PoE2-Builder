@@ -121,7 +121,7 @@ function showSteps(run, events) {
   }));
   $("run-phase").textContent = finished
     ? { done: "Finished.", cancelled: "Stopped: the best build so far is kept.", error: "The run failed." }[run.status] || ""
-    : runSteps.phase;
+    : run.stopping ? "Stopping: finishing the best build found so far…" : runSteps.phase; // (UI8; F25: the server's state)
   const spent = Math.max(0, Date.now() / 1000 - run.started);
   const left = Math.max(0, run.seconds - spent);
   const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;

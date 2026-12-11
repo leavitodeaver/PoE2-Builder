@@ -723,7 +723,7 @@ class PassiveTree {
 
   build() {
     const o = this.options;
-    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect", "aria-label": "Find a passive on the tree",
+    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect (e.g. crit chance)", "aria-label": "Find a passive on the tree", title: globalThis.Match ? Match.HELP : "",
       oninput: () => this.setQuery(this.search.value), onkeydown: (event) => { if (event.key === "Enter") { event.preventDefault(); this.nextMatch(); } } });
     this.count = h("span", { class: "tree-count hint", "aria-live": "polite" });
     const button = (label, title, fn) => h("button", { type: "button", title, "aria-label": title, onclick: fn }, label);
@@ -972,8 +972,14 @@ class PassiveTree {
   updateMatches() {
     if (!this.data) return;
     const q = this.query;
-    this.matches = q.length >= 2 ? this.data.nodes.filter((n) => this.shown(n).text.includes(q)) : [];
-    this.matches.sort((a, b) => (targetable(b) - targetable(a)) || ((this.shown(b).key.includes(q)) - (this.shown(a).key.includes(q))));
+    // (UI9; THE USER 10 Dec: "crit chance" finds "Critical Hit Chance") the shared matcher (match.js): every word of
+    // the query, in any order, as the start of a word in the name or the stats; abbreviations ("res", "es", "ms"...)
+    // too. Every match is ringed; notables and keystones first, then the best matches.
+    const compiled = q.length >= 2 ? Match.compile(q) : null;
+    const scored = compiled ? this.data.nodes.map((n) => { const look = this.shown(n); return [Match.score(compiled, look.name, look.stats), n]; })
+      .filter(([score]) => score > 0) : [];
+    scored.sort((a, b) => (targetable(b[1]) - targetable(a[1])) || (b[0] - a[0]));
+    this.matches = scored.map(([, n]) => n);
     if (!q) this.count.textContent = "";
     else if (q.length < 2) this.count.textContent = "type two letters";
     else if (!this.matches.length) this.count.textContent = "no match";

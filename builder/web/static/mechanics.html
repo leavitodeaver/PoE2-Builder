@@ -50,7 +50,7 @@
   <section class="card">
     <p id="summary">Loading…</p>
     <div class="filters">
-      <input type="search" id="q" placeholder="Search mechanics, lines, gems…">
+      <input type="search" id="q" placeholder="Search mechanics, lines, gems… (e.g. crit chance)">
       <label>PoB <select id="pob"><option value="">any</option><option>none</option><option>wrong</option><option>config-only</option><option>partial</option><option>full</option></select></label>
       <label>Category <select id="cat"><option value="">any</option></select></label>
       <label>Priority at least <input type="number" id="prio" value="0" min="0" style="width:6em"></label>
@@ -61,6 +61,7 @@
   <section id="list"></section>
 </main>
 </div>
+<script src="/static/match.js"></script>
 <script src="/static/mechanics.js"></script>
 </body>
 </html>
