@@ -79,7 +79,12 @@ TABLE = [
     ("row 069", _items("UIBREAK2 row 001", "UIBREAK2 row 069", "UIBREAK2 row 070"), ["UIBREAK2 row 069"]),
     ("uibreak3", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup"]),
     ("uibreak", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup", "UIBREAK2 row 001"]),
-    ("life 5", _items(("A", "+50 to maximum Life"), ("B", "+5 to maximum Life"), ("C", "+10 to maximum Life")), ["B", "A"]),
+    # (the manager's ruling 11 Dec 09:15) a number in a query matches a WHOLE number: not 50, not 5.5
+    ("life 5", _items(("A", "+50 to maximum Life"), ("B", "+5 to maximum Life"), ("C", "+10 to maximum Life"),
+                      ("D", "+5.5 to maximum Life")), ["B"]),
+    ("+5", _items(("A", "+50 to Spirit"), ("B", "+5% to Critical Hit Chance"), ("C", "+(5-10) to Life"), ("D", "+5.5% x"),
+                  ("E", "Gain +5 to Strength")), ["B", "E"]),
+    ("30%", _items(("A", "130% more"), ("B", "30% more"), ("C", "1.30% x")), ["B"]),
     # every word must match
     ("crit fire", _items("Critical Hit Chance", ("Searing Crits", "Critical Hits with Fire Damage")), ["Searing Crits"]),
 ]

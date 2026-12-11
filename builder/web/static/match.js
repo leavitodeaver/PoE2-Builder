@@ -24,10 +24,12 @@
 // - Rank (Match.score; higher is better): the exact phrase in the name > every word as a word-start in the name >
 //   in the other text (stats, notes) > inside-word matches; in order beats any order; an abbreviation's own expansion
 //   beats a word that merely starts the same; then shorter names.
-// - A query with no letters at all ("+5", "30%") falls back to plain text containment.
+// - A query with no letters at all ("+5", "30%") is found as typed, but (UI10; the manager's ruling 11 Dec 09:15: "a
+//   NUMBER in a query matches a WHOLE number") never inside a longer number: '+5' finds '+5%', not '+50' or '+5.5';
+//   '30%' not '130%'.
 // - (UI10; UIBREAK3 F34) In a query WITH letters, numbers count as words too (they were dropped: 'row 069' showed
-//   every row): a run of letters and digits is one word ('uibreak3', '069'), matched like any word (a word-start;
-//   an equal whole word ranks higher: '5' finds '5' before '50').
+//   every row): a run of letters and digits is one word ('uibreak3', '069'); a word of digits alone matches only the
+//   same whole number ('5' finds '5', not '50'; the ruling above).
 
 const Match = (() => {
   // Each entry: what's typed -> the word(s) it stands for (every word of a phrase must start consecutive words)
@@ -51,7 +53,8 @@ const Match = (() => {
       .toLowerCase()
       .replace(/['’]/g, "");
   }
-  const tokens = (text) => normalise(text).match(/[a-z0-9]+/g) || [];
+  // (UI10; the 09:15 ruling) a decimal number is one word ('5.5' is not '5')
+  const tokens = (text) => normalise(text).match(/\d+(?:\.\d+)+|[a-z0-9]+/g) || [];
 
   const cache = new Map(); // text -> its words (the tree and pickers ask for the same texts on every keystroke)
   function words(text) {
@@ -81,12 +84,29 @@ const Match = (() => {
     return got;
   }
 
+  /** (UI10; the 09:15 ruling) Where `plain` (a query with no letters) sits in `text` with no digit glued to either end
+   * of a number it starts or ends with ('+5' not in '+50' / '+5.5'; '30%' not in '130%'); -1 if nowhere. */
+  function plainAt(plain, text) {
+    const low = String(text ?? "").toLowerCase();
+    const digit = (c) => c !== undefined && /[0-9]/.test(c);
+    const decimal = (a, b) => a === "." && digit(b); // '5' then '.5'
+    for (let at = low.indexOf(plain); at >= 0; at = low.indexOf(plain, at + 1)) {
+      const end = at + plain.length;
+      const startsDigit = digit(plain[0]);
+      const endsDigit = digit(plain[plain.length - 1]);
+      if (startsDigit && (digit(low[at - 1]) || (low[at - 1] === "." && digit(low[at - 2])))) continue;
+      if (endsDigit && (digit(low[end]) || decimal(low[end], low[end + 1]))) continue;
+      return at;
+    }
+    return -1;
+  }
+
   /** The query, ready to match: {raw, words: [{word, alts: [[w, ...], ...], literal, exactOnly}], plain} or null. */
   function compile(query) {
     const raw = String(query ?? "").trim();
     if (!raw) return null;
     const list = tokens(raw);
-    if (!/[a-z]/.test(normalise(raw))) return { raw, words: [], plain: raw.toLowerCase() }; // (no letters: plain)
+    if (!/[a-z]/.test(normalise(raw))) return { raw, words: [], plain: raw.toLowerCase() }; // (no letters: plain, whole numbers)
     const alone = list.length === 1;
     return {
       raw,
@@ -98,7 +118,8 @@ const Match = (() => {
           word,
           alts: exp.map((phrase) => phrase.split(" ")),
           literal: !(short && alone), // a 2-letter abbreviation typed alone means only its expansion
-          exactOnly: short, // ... and inside a longer query it matches a whole word as typed, not a word-start
+          exactOnly: short || /^\d+$/.test(word), // ... and inside a longer query it matches a whole word as typed, not a
+          // word-start; (UI10; the 09:15 ruling) a number only the same whole number
         };
       }),
     };
@@ -155,8 +176,7 @@ const Match = (() => {
     const otherTexts = other.flat().filter((t) => t != null && t !== "").map(String);
     const otherText = otherTexts.join(" \u0001 ");
     if (q.plain != null) {
-      const inName = String(name ?? "").toLowerCase().includes(q.plain);
-      return inName ? 2 : otherText.toLowerCase().includes(q.plain) ? 1 : 0;
+      return plainAt(q.plain, name) >= 0 ? 2 : plainAt(q.plain, otherText) >= 0 ? 1 : 0;
     }
     const nameWords = words(String(name ?? ""));
     const { list: otherWords, lines: otherLines } = otherTexts.length ? lineWords(otherTexts) : { list: [], lines: [] };
@@ -210,12 +230,12 @@ const Match = (() => {
     const shown = String(text ?? "");
     if (!q || !shown) return [];
     if (q.plain != null) {
-      const at = shown.toLowerCase().indexOf(q.plain);
+      const at = plainAt(q.plain, shown);
       return at < 0 ? [] : [[at, at + q.plain.length]];
     }
     // the shown text's words with their places (no markup here: shown text is already plain)
     const found = [];
-    const re = /[A-Za-z0-9À-ɏ'’]+/g; // (UI10; F34: digits too, as tokens() reads them)
+    const re = /\d+(?:\.\d+)+|[A-Za-z0-9À-ɏ'’]+/g; // (UI10; F34: digits too, decimals whole, as tokens() reads them)
     let m;
     while ((m = re.exec(shown))) found.push({ word: normalise(m[0]), start: m.index, end: m.index + m[0].length });
     const list = found.map((f) => f.word);
