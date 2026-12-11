@@ -167,7 +167,9 @@ class SlotPick(Model):
     base: str | None = None
     mods: list[PickMod] = []
     text: str | None = None
-    owned: bool = False  # a unique or pasted item the user has: not priced
+    # The user has it: not priced. None = the default: a pasted item (`text`) is OWNED (THE USER 11 Dec 15:16: the box
+    # ticked by default; unticked, the item is priced from the market), any other pick isn't
+    owned: bool | None = None
 
 
 class FocusKind(StrEnum):
@@ -258,8 +260,9 @@ class BuildRequest(Model):
     weapon_swap: WeaponSwap = WeaponSwap.MAY
     # (SLOTS1; THE USER 11 Dec: a required Benevolence went to weapon swap "instead of the primary") a required hand item
     # (a name from require.uniques, or an item class from require.item_classes) goes in WEAPON SET 1. Listing it here is
-    # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2, where it does
-    # nothing for the main skill (the result's first line says so). Default empty: set 1 only
+    # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2 (or Master at Arms'
+    # set 3: THE USER 11 Dec 15:16, any set but set 1 needs it), where it does nothing for the main skill (the result's
+    # first line says so). Default empty (off): set 1 only
     weapon_swap_items: list[str] = []
     # (SLOTS1) per-slot picks from the inventory screen (SlotPick); a slot not listed: the optimizer decides
     slot_picks: list[SlotPick] = []

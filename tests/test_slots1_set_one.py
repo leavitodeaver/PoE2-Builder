@@ -68,11 +68,11 @@ def test_the_tick_must_name_a_required_item_and_needs_swap_allowed():
     BuildRequest(**{**THEIRS, "require": {"item_classes": ["Shield"]}, "weapon_swap_items": ["Shield"]})
 
 
-def test_check_request_warns_when_set_1_cant_hold_the_unticked_items():
+def test_check_request_blocks_when_set_1_cant_hold_the_unticked_items():  # (THE USER 11 Dec 15:16: BLOCK)
     three = {"uniques": ["Liminal Coil", "Cursecarver", "Rathpith Globe"]}  # (two Wands and a Focus: 3 hands)
     found, _ = _rules(require=three, level=100)
-    assert ("hands_set1", "warning") in found and not any(level == "error" for _, level in found)
+    assert ("hands_set1", "error") in found
     found, _ = _rules(require=three, level=100, weapon_swap_items=["Rathpith Globe"])
-    assert ("hands_set1", "warning") not in found
+    assert not any(rule == "hands_set1" for rule, _ in found)
     found, _ = _rules(require={"uniques": ["Liminal Coil", "Rathpith Globe"]}, level=100)
-    assert ("hands_set1", "warning") not in found
+    assert not any(rule == "hands_set1" for rule, _ in found)

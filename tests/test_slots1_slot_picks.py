@@ -138,7 +138,7 @@ def test_the_third_weapon_set_is_shown_but_refused_until_pob_has_it(data):
     assert third["state"] == "if" and not third["calculated"] and "Manifold Master" in third["why"]
     found = " | ".join(problems(data, {"slot": "Weapon 1 Set 3", "unique": "Benevolence"}, class_name=None,
                                 ascendancies=[]))
-    assert "PoB has two weapon sets" in found and "pick it in weapon set 1 or 2" in found
+    assert "PoB can't score a third weapon set yet" in found and "pick it in weapon set 1 or 2" in found
     assert layout(data)["Weapon 1 Set 3"]["state"] == "no"  # (a Monk: no Master at Arms)
     assert layout(data, class_name=None, ascendancies=[], weapon_swap="never")["Weapon 2 Set 3"]["state"] == "no"
 
@@ -173,3 +173,38 @@ def test_a_ring_3_pick_needs_three_ring_slots():
                   slot_picks=[{"slot": "Ring 3", "base": "Gold Ring"}])
     assert not ctx.compiled.errors, ctx.compiled.errors
     assert rings_needed(ctx) == 3
+
+
+RING_PASTE = """Rarity: RARE
+Woe Loop
+Amethyst Ring
+Item Level: 80
++30% to Cold Resistance"""
+
+
+def test_a_pasted_pick_is_owned_by_default_and_unticked_is_priced(data):
+    """(THE USER 11 Dec 15:16) the 'owned' box is ticked by default for a pasted item (free); unticked, the item is
+    priced from the market. A unique / base pick isn't owned unless ticked."""
+    from builder.request.constraints import compile_request
+
+    def owned(*picks):
+        compiled = compile_request(BuildRequest(**BASE, slot_picks=list(picks)), data)
+        assert not compiled.errors, compiled.errors
+        return compiled.picks["owned"]
+
+    assert owned({"slot": "Ring 1", "text": RING_PASTE}) == {"Ring 1": True}
+    assert owned({"slot": "Ring 1", "text": RING_PASTE, "owned": False}) == {"Ring 1": False}
+    assert owned({"slot": "Weapon 1", "unique": "Benevolence"}) == {"Weapon 1": False}
+
+
+def test_a_pasted_rare_reads_its_affixes_for_the_price_model():
+    from builder.search.rares import AffixPools, mod_lines, rare_price
+
+    ctx = ctx_for()
+    pool = AffixPools(ctx).pool("Amethyst Ring")
+    affixes = slot_picks.paste_affixes(pool, RING_PASTE, slot_picks.mods_by_id(ctx.data))
+    assert len(affixes) == 1 and "Cold" in " ".join(affixes[0].lines)
+    # (its tier: the one whose range holds the rolled 30)
+    ranges = mod_lines(slot_picks.mods_by_id(ctx.data)[affixes[0].id])
+    assert any(slot_picks._within(line, "+30% to Cold Resistance") for line in ranges), ranges
+    assert rare_price("Ring 1", affixes) > 0

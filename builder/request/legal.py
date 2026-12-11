@@ -84,12 +84,13 @@ RULES = {r.id: r for r in (
          "requirements of main hand Weapon' (new copies; whether they keep Giant's Blood is UNVERIFIED: counted as a "
          "source). A source counts as possible unless the request bans it (the keystone as a passive, a unique by name "
          "or class)."),
-    Rule("hands_set1", WARNING, "More required weapons and off-hands than weapon set 1 holds, none ticked for weapon swap",
+    Rule("hands_set1", ERROR, "More required weapons and off-hands than weapon set 1 holds, none ticked for weapon swap",
          "(SLOTS1; THE USER, 11 Dec: a required Benevolence was put in weapon swap 'instead of the primary'; 27 Nov: 'the "
          "very first rule is use what I tell you I want in the build'.) A required hand item goes in weapon set 1, where "
          "the main skill uses it; weapon set 2 (and Master at Arms' third set) only for an item ticked 'may go in weapon "
          "swap' (request.weapon_swap_items). Set 1 has 2 hands; a two-hander takes both unless an exception of rule "
-         "'hands' can be in the build.",
+         "'hands' can be in the build. BLOCKS Optimize (THE USER, 11 Dec 15:16, a card: 'more required weapons than "
+         "set 1 holds with none ticked: Check request BLOCKS with the reason').",
          "The exceptions are rule 'hands'' (same search). An item from a required skill's source unique is used from "
          "the set that holds it, so the search lets it sit in set 2 (required_items.swap_ok); this check counts only "
          "required uniques, item classes and owned weapons."),
@@ -413,9 +414,9 @@ def set_one_findings(request, hand_items, req_uniques, forbidden, uniques) -> li
     """(SLOTS1; THE USER 11 Dec 2026: a required Benevolence went to weapon swap "instead of the primary") A required hand
     item goes in weapon set 1, where the main skill uses it; only one the user ticked 'may go in weapon swap'
     (request.weapon_swap_items) may go to another set (the search's rule: required_items.swap_ok). So the unticked ones
-    must fit one set's two hands: a WARNING when even every exception (Giant's Blood, Instruments of Power, Lord of the
-    Wilds) can't make them fit (a fit with an exception: rule 'two_handed' warns). A warning, not a block: the search
-    then delivers the closest build and says why, and a Master at Arms request with many required weapons still runs.
+    must fit one set's two hands: an ERROR (THE USER, 11 Dec 15:16: Check request BLOCKS) when even every exception
+    (Giant's Blood, Instruments of Power, Lord of the Wilds) can't make them fit (a fit with an exception: rule
+    'two_handed' warns). The tick covers ANY set but set 1 (THE USER: set 2 or Master at Arms' set 3, default off).
     Rule 'hands' counts every set; with weapon swap 'never' it alone judges (one set)."""
     if request.weapon_swap == "never":
         return []

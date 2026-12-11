@@ -141,8 +141,8 @@ def slot_layout(request, data) -> dict:
         if request.weapon_swap == "never":
             add(slot, "no", "weapon set 3: the request sets Weapon swap to 'never'", False)
         elif third_ok:
-            add(slot, "if", f"weapon set 3, only with {' or '.join(third_ok)} ('{THIRD_SET_LINE}'); PoB has two weapon "
-                            "sets, so the tool can't fill or calculate this one yet", False)
+            add(slot, "if", f"weapon set 3, only with {' or '.join(third_ok)} ('{THIRD_SET_LINE}'); PoB can't score a "
+                            "third weapon set yet (it has two)", False)
         else:
             who = ", ".join(f"{n} ({h})" if h else n for n, h in third) or f"Manifold Master ({MASTER_AT_ARMS})"
             add(slot, "no", f"weapon set 3 needs {who}, which this request rules out (ascendancy or ban)", False)
@@ -396,6 +396,78 @@ def check(request, data) -> list[str]:
     return problems
 
 
+RANGE = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)")
+
+
+def _within(pattern: str, line: str) -> bool:
+    """Whether a pasted line's numbers fall in a mod line's ranges ("+(80-89) to maximum Life" holds "+85 to ...")."""
+    wants = RANGE.findall(pattern)
+    got = re.findall(r"-?\d+(?:\.\d+)?", line)
+    if len(wants) != len(got):
+        return False
+    for (low, high, exact), value in zip(wants, got):
+        v = float(value)
+        if exact and float(exact) != v:
+            return False
+        if low and not min(float(low), float(high)) <= v <= max(float(low), float(high)):
+            return False
+    return True
+
+
+def paste_affixes(pool, text: str, mods: dict | None = None) -> list:
+    """(SLOTS1; THE USER 11 Dec 15:16: a pasted item not marked owned is priced from the market) The affixes of a pasted
+    rare or magic item, read from its lines against its base's affix pool (`pool`: AffixPools.pool(base), which keeps
+    each group's top two tiers; `mods`: mod id -> the game mod: mods_by_id): every tier of each pool group (the group's
+    mods ranked by level, as AffixPools ranks them; tier 1 the best), each line matched to the tier whose ranges hold the
+    rolled numbers, else the group's LOWEST tier (the cheaper reading). An implicit line worded like an affix is read as
+    one (an overcount, rare)."""
+    import dataclasses
+
+    from builder.search.rares import mod_lines
+
+    mods = mods or {}
+    groups: dict[tuple, list[dict]] = {}
+    for mod in mods.values():
+        groups.setdefault((mod.get("group"), mod.get("type")), []).append(mod)
+    by_template: dict[str, list] = {}
+    for top in pool:
+        own = mods.get(top.id)
+        ranked = sorted(groups.get((own.get("group"), own.get("type")), []) if own else [],
+                        key=lambda m: -m.get("level", 0)) or [None]
+        for tier, mod in enumerate(ranked, start=1):
+            affix = top if mod is None else dataclasses.replace(top, id=mod["id"], tier=tier, tiers=len(ranked),
+                                                               lines=tuple(mod_lines(mod)), lower=None)
+            for line in (mod_lines(mod) if mod else top.lines):
+                by_template.setdefault(template(line), []).append((line, affix))
+    found, seen = [], set()
+    for line in (line.strip() for line in text.splitlines()):
+        options = by_template.get(template(line)) if line else None
+        if not options:
+            continue
+        hit = next((a for pattern, a in options if _within(pattern, line)), None)
+        if hit is None:
+            hit = max((a for _, a in options), key=lambda a: a.tier)
+        if hit.group in seen:  # (a hybrid's second line, or a group read twice)
+            continue
+        seen.add(hit.group)
+        found.append(hit)
+    return found
+
+
+def mods_by_id(data) -> dict[str, dict]:
+    """Every item mod by id (the cache for paste_affixes)."""
+    cache = data.__dict__.setdefault("_slots1_mods_by_id", {})
+    if not cache:
+        cache.update({m["id"]: m for m in data.mods.get("Item", []) if m.get("id")})
+    return cache
+
+
+def owned_pick(pick) -> bool:
+    """Whether the user has this pick (not priced): as ticked; unset, a pasted item is owned (THE USER 11 Dec 15:16: the
+    'owned' box ticked by default), any other pick isn't."""
+    return pick.owned if pick.owned is not None else kind(pick) == "exact"
+
+
 def read_slot(slot: str) -> str | None:
     """The slot owned.read_item checks a paste against (it knows set 1's weapon slots only; a swap slot reads as its set 1
     twin; a flask or charm is read without a slot)."""
@@ -428,7 +500,7 @@ def compile_picks(request, data, issues: list, owned: list) -> dict:
             issues.append(Issue("error", "slot_picks", f"{pick.slot}: one of your own items already takes it."))
             continue
         what = kind(pick)
-        picks["owned"][pick.slot] = pick.owned
+        picks["owned"][pick.slot] = owned_pick(pick)
         if what == "unique":
             picks["uniques"][pick.slot] = pick.unique
         elif what in ("base", "rare"):

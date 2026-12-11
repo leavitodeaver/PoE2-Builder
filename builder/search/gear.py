@@ -866,11 +866,35 @@ class Gear:
                 problems.append(f"your {read.name} ({read.type}) doesn't fit this skeleton's {read.slot} "
                                 f"({' / '.join(spec.types)})")
                 continue
-            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, 0.0, OWNED,
+            price, confidence = 0.0, OWNED
+            picks = getattr(self.ctx.compiled, "picks", None) or {}
+            if getattr(read, "picked", False) and not (picks.get("owned") or {}).get(read.slot, True):
+                price, confidence = self.paste_price(read)  # (SLOTS1: the 'owned' box unticked: priced from the market)
+                if confidence.startswith("unpriced"):
+                    problems.append(f"your pasted {read.name or read.base} ({read.slot}) has no market price: counted free")
+            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
                                 read.level, rare=read.rarity in ("RARE", "MAGIC"))
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems
+
+    def paste_price(self, read) -> tuple[float, str]:
+        """(SLOTS1; THE USER 11 Dec 15:16) A pasted item the user doesn't own, priced from the market: a unique at its
+        market price; a rare by the rare price model (a magic item by the magic one) from its affixes as read against its
+        base's pool (slot_picks.paste_affixes); a Normal item 0. (price, confidence)."""
+        from builder.request.slot_picks import mods_by_id, paste_affixes
+
+        if read.unique:
+            found = self.ctx.unique_price(read.name) or (None, "no market entry")
+            return (found[0], f"market ({found[1]})") if found[0] is not None else (0.0, f"unpriced: {found[1]}")
+        rarity = str(read.rarity or "").upper()
+        if rarity not in ("RARE", "MAGIC") or read.base not in self.ctx.bases_by_name:
+            return 0.0, "a Normal item (priced 0)" if rarity not in ("RARE", "MAGIC") else "unpriced: base unknown"
+        # (a pasted flask / charm is refused: check())
+        affixes = paste_affixes(self.pools.pool(read.base), read.text, mods_by_id(self.ctx.data))
+        if rarity == "MAGIC":
+            return magic_price(read.slot, affixes), f"the magic price model ({len(affixes)} affixes read)"
+        return rare_price(read.slot, affixes), f"the rare price model ({len(affixes)} affixes read)"
 
     def slot_for(self, option: ItemOption) -> str | None:
         for slot, spec in self.slots.items():
