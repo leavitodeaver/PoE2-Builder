@@ -1045,3 +1045,111 @@ def boosted_debuff_text(text: str, stats: dict) -> str:
         return text
     b = min(max(_num((stats.get(BOOSTED_KEY) or (0.0, ""))[0]), 0.0), 1.0)
     return f"{_num(m.group(1)) * b:.4g}% chance to Intimidate on hit"
+
+
+# --- Readied / Ready Stance (R10 MODEL13, 1.0: 18 nodes) --------------------------------------------------------------------
+# 1.0 KeywordPopups "ReadyStance" (data/snapshot-27312575): "Some Sword Skills can be held down to enter a Channelled Ready
+# Stance after the Skill ends. Many Sword Skills have more powerful effects if used while in Ready Stance ... Blood Stance
+# or Sand Stance ... count as Ready Stance. Using a Skill normally breaks you out of Ready Stance, but Warcries and Marks
+# maintain Ready Stance when used. Ready Stance can be Channelled indefinitely, but you move more slowly." "Readied" in the
+# line texts is Ready Stance (the stat ids say _if_used_from_readied; there is no separate Readied popup). The skills that
+# enter it are the ActiveSkills typed EntersReadiedStance (checked: ActiveSkillType on the 1.0 snapshot: Bloodied Blade,
+# Sand Scour, Gladiator's Prowess; ReadiedStance types only the Ready Stance skill itself, RequiresReadiedStance none).
+# Each entry serves ONE following non-Warcry, non-Mark use (that use breaks it). So, from the build's own skills:
+#   e = the build's Ready Stance entries a second = the entering skills' uses a second (buried._uses: the main's own
+#       share or the group's rate; the player holds after each, a play strategy); r = the share of the MAIN skill's uses
+#       made from Ready Stance = 1 if the main is itself an entering skill (each use ends in the stance, the next use comes
+#       from it; the hold's time isn't charged, said), else min(1, e / the main's uses a second);
+#   "Skills used while Readied have N% increased Critical Damage Bonus / Bleeding Magnitude / Area of Effect", "... Gain N%
+#       of Damage as Extra Physical Damage": the plain PoB line on the main skill at r (models.line scaled by r: an
+#       average over its uses, linear in each line);
+#   "N% increased Damage if you have used a skill from Ready Stance Recently": every skill at the share of the fight with a
+#       Ready-Stance use in the past 4 s, min(1, 4 x e') (evenly spaced; e' = the uses made from it a second: min(e, the
+#       main's uses), or the main's uses when it enters the stance itself; random spacing 1 - exp(-4 e') a row);
+#   "Sword Skills used from Ready Stance have N% chance to be Echoed": the Echo popup: "The Echo deals 50% less damage ...
+#       part of the same Skill use": a Sword main (PoB's gem tag "sword") x(1 + 0.5 x N% x r) more damage (MEDIUM);
+#   "Skills used while Readied have N% increased amount Leeched" and the Movement Speed Penalty lines: not read here (no
+#       DPS; Leech recovery while Readied an UNDERCOUNT of recovery, said).
+READY_ENTERS = ("Bloodied Blade", "Sand Scour", "Gladiator's Prowess")
+READY_RECENT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Damage if you have used a skill from Ready Stance "
+                          r"Recently$", re.I)
+READIED_PLAIN = {  # (pattern, the PoB line it becomes at magnitude 1)
+    "crit": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Critical Damage Bonus$",
+                        re.I), "1% increased Critical Damage Bonus"),
+    "bleed": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Bleeding Magnitude$", re.I),
+              "1% increased Magnitude of Bleeding you inflict"),
+    "area": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I),
+             "1% increased Area of Effect"),
+}
+READIED_PHYS = re.compile(r"^Skills used while Readied Gain (\d+(?:\.\d+)?)% of Damage as Extra Physical Damage$", re.I)
+READIED_ECHO = re.compile(r"^Sword Skills used from Ready Stance have (\d+(?:\.\d+)?)% chance to be Echoed$", re.I)
+READIED_UNREAD = re.compile(r"^(Skills used while Readied have \d+(?:\.\d+)?% (increased|reduced) amount Leeched|"
+                            r"\d+(?:\.\d+)?% (increased|reduced) Movement Speed Penalty while Readied)$", re.I)
+ECHO_LESS = 0.5  # (KeywordPopups Echo: "The Echo deals 50% less damage")
+RECENT_READY_S = 4.0
+
+
+def readied_lines(lines: Iterable[str]) -> bool:
+    pats = [READY_RECENT, READIED_PHYS, READIED_ECHO, READIED_UNREAD] + [p for p, _ in READIED_PLAIN.values()]
+    return any(p.match((t or "").strip()) for t in lines for p in pats)
+
+
+def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]]
+                  ) -> tuple[float, float, str]:
+    """(r, e', how): r the share of the main skill's uses made from Ready Stance, e' the uses made from it a second;
+    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills."""
+    u = max(_num(main_uses), 0.0)
+    if main_name in READY_ENTERS:
+        return (1.0 if u > 0 else 0.0), u, (f"{main_name} enters Ready Stance itself: each use ends in it and the next "
+                                            f"use comes from it ({u:.2f}/s; the hold's time not charged)")
+    have = {n: (max(_num(v), 0.0), h) for n, (v, h) in (entering or {}).items() if _num(v) > 0}
+    e = sum(v for v, _ in have.values())
+    if e <= 0 or u <= 0:
+        return 0.0, 0.0, ("no skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's Prowess) in the "
+                          "build: 0" if e <= 0 else f"the main skill's uses not read: 0")
+    r = min(1.0, e / u)
+    used = min(e, u)
+    return r, used, (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in have.items())
+                     + f": {e:.2f} Ready Stance entries/s for {main_name}'s {u:.2f} uses/s -> {r:.0%} of them Readied")
+
+
+def readied_mods(lines: Iterable[str], main_name: str | None, r: float, used: float, how: str,
+                 sword: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Readied lines (comment above)."""
+    from builder.search.models import line, raw_mod
+
+    lines = [(t or "").strip() for t in lines if t]
+    if not readied_lines(lines) or not main_name:
+        return [], []
+    mods: list[dict] = []
+    parts = []
+    recent = _signed(READY_RECENT, lines)
+    up = min(1.0, RECENT_READY_S * used)
+    if recent and up > 0:
+        mods.append(line("1% increased Damage", recent * up))
+    if recent:
+        parts.append(f"{recent * up:+.1f}% Damage ({recent:+g}% x a Ready-Stance use in the past 4 s {up:.0%} of the "
+                     f"fight; random spacing {1 - math.exp(-RECENT_READY_S * used):.0%})")
+    for key, (pat, text) in READIED_PLAIN.items():
+        if (v := _signed(pat, lines)) and r > 0:
+            mods.append(line(text, v * r, skill=main_name))
+        if v:
+            parts.append(f"{text.replace('1%', f'{v * r:+.1f}%')} ({v:+g}% x {r:.0%} Readied)")
+    if (v := _sum(READIED_PHYS, lines)):
+        if r > 0:
+            mods.append(line("Gain 1% of Damage as Extra Physical Damage", v * r, skill=main_name))
+        parts.append(f"{v * r:.1f}% of Damage as Extra Physical ({v:g}% x {r:.0%})")
+    if (c := min(100.0, _sum(READIED_ECHO, lines))):
+        factor = 1 + ECHO_LESS * c / 100 * r if sword else 1.0
+        if factor > 1:
+            mods.append(raw_mod("Damage", "MORE", 100 * (factor - 1), skill=main_name))
+        parts.append(f"Echo x{factor:.3f}" + ("" if sword else " (the main skill isn't a Sword skill)"))
+    unread = [t for t in lines if READIED_UNREAD.match(t)]
+    note = {"label": "Readied / Ready Stance (1.0 tree lines)*", "value": "; ".join(parts) or "no effect",
+            "confidence": "MEDIUM",
+            "basis": (how + (f"; not read (no DPS): {'; '.join(unread)}" if unread else "")
+                      + ". 1.0 data 27312575 (KeywordPopups ReadyStance / Echo, ActiveSkillType EntersReadiedStance)"),
+            "play": ("Readied lines need a skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's "
+                     "Prowess): hold it after it ends, then use the main skill from the stance. Without one: x1.000; "
+                     f"here {r:.0%} of the main skill's uses are Readied.")}
+    return mods, [note]

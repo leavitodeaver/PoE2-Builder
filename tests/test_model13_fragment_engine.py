@@ -91,3 +91,25 @@ def test_boosted_share_on_a_real_strike_main_and_its_damage_lands_on_it(engine):
     assert float(after["TotalDPS"]) > float(seen["TotalDPS"])
     # (the INC is +30% x b; a bigger hit loses a smaller share to the boss's Armour, so a little over 1 + 0.3 b)
     assert float(after["TotalDPS"]) / float(seen["TotalDPS"]) < 1 + 0.30 * b * 1.15
+
+
+def test_the_readied_lines_pob_lines_parse_and_move_a_real_main(engine):
+    from builder.search import r10_models10
+
+    build = _build(engine, "Boneshatter")
+    texts = [t for _, t in r10_models10.READIED_PLAIN.values()] + ["Gain 1% of Damage as Extra Physical Damage",
+                                                                    "1% increased Damage"]
+    parsed = build.call("parseLines", lines=texts)["results"]
+    print("PROBE MODEL13 readied parse", parsed, flush=True)
+    build.call("setAssumptions", mods=[], fields=[])
+    before = build.call("stats", fields=["TotalDPS", "CritMultiplier", "AreaOfEffectMod"])
+    mods, notes = r10_models10.readied_mods(
+        ["Skills used while Readied have 50% increased Critical Damage Bonus",
+         "Skills used while Readied Gain 5% of Damage as Extra Physical Damage",
+         "Skills used while Readied have 10% increased Area of Effect"], "Boneshatter", 1.0, 1.0, "test")
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=["TotalDPS", "CritMultiplier", "AreaOfEffectMod"])
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE MODEL13 readied", before, after, notes[0]["value"], flush=True)
+    assert float(after["TotalDPS"]) > float(before["TotalDPS"])
+    assert float(after["CritMultiplier"]) > float(before["CritMultiplier"])
