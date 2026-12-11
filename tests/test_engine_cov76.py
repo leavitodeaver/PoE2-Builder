@@ -127,7 +127,8 @@ def test_a_dot_mains_own_uptime_follows_each_what_ifs_rate(engine):
 
     def own(out):
         dot, duration, speed = (number_or_zero(out.get(k)) for k in ("TotalDot", "Duration", "Speed"))
-        return dot * (min(1.0, duration * speed) - 1.0)
+        k = models.own_dot_use_share(out.get("DpsMultiplier"))  # (BUILDTEST5 bt29)
+        return dot * (min(1.0, duration * speed * k) - 1.0)
 
     others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
     base = read([])
@@ -138,3 +139,67 @@ def test_a_dot_mains_own_uptime_follows_each_what_ifs_rate(engine):
     assert own(slow) < 0  # (a cast every ~8+ s against a ~5 s drain)
     for out in (base, slow):
         assert number_or_zero(out.get("LedgerAddedDPS")) == pytest.approx(others + own(out), abs=1.0)
+
+
+def test_a_dot_mains_cost_cap_reaches_its_own_dot(engine):
+    """BUILDTEST5 bt29 (real PoB, an OVERCOUNT): the cost cap's line (Assumptions.mana_cap: raw_mod("DPS", "MORE",
+    100 x (scale - 1), main, tag=MANA_CAP_TAG)) sets PoB's DpsMultiplier, which PoB never applies to Essence Drain's one
+    DoT instance: TotalDot stays whole. DERIVED.owndot now reads it as fewer uses: x0 takes the whole DoT out of
+    LedgerAddedDPS; x0.05 leaves Duration x Speed x 0.05 of it."""
+    from builder.search import assumptions as assumptions_mod
+    from builder.search import models
+
+    search = _settled(engine, "Essence Drain")
+    build = search.assumptions.build
+    mods = [m for m in search.assumptions.mods if m.get("tag") != assumptions_mod.MANA_CAP_TAG]
+    assert any(m.get("fn") == models.OWN_DOT_FN for m in mods)
+    others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
+
+    def read(scale):
+        extra = [] if scale is None else [models.raw_mod("DPS", "MORE", 100 * (scale - 1), "Essence Drain",
+                                                         tag=assumptions_mod.MANA_CAP_TAG)]
+        build.call("setAssumptions", mods=mods + extra, fields=[])
+        return build.call("stats", fields=["TotalDot", "Duration", "Speed", "DpsMultiplier", "LedgerAddedDPS",
+                                           "CombinedDPS"])
+
+    whole, unpaid, part = read(None), read(0.0), read(0.05)
+    build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
+    print("PROBE", whole, unpaid, part, others)
+    dot = number_or_zero(whole.get("TotalDot"))
+    assert dot > 0
+    # PoB itself: the cap's line moves DpsMultiplier but not the DoT (the overcount)
+    assert number_or_zero(unpaid.get("DpsMultiplier")) == pytest.approx(0.0, abs=1e-9)
+    assert number_or_zero(unpaid.get("TotalDot")) == pytest.approx(dot, rel=1e-6)
+    # the bridge: x0 takes the whole DoT out; x0.05 keeps min(1, Duration x Speed x 0.05)
+    assert number_or_zero(unpaid.get("LedgerAddedDPS")) == pytest.approx(others - dot, abs=1.0)
+    duration, speed = number_or_zero(part.get("Duration")), number_or_zero(part.get("Speed"))
+    assert duration * speed * 0.05 < 1
+    assert number_or_zero(part.get("LedgerAddedDPS")) == pytest.approx(
+        others + dot * (duration * speed * 0.05 - 1), abs=1.0)
+
+
+@pytest.mark.parametrize("main", ["Profane Ritual", "Detonate Dead"])
+def test_a_dot_main_used_zero_times_loses_its_own_dot(engine, main):
+    """BUILDTEST5 (real PoB; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144: Profane Ritual and
+    Detonate Dead read Speed 0, 'nothing to target', on the boss and kept ~1,700 DPS of DoT and ailments). MECH148's
+    setNoUseAilments takes the ailments; under the same conditions it now marks LedgerNoUse and DERIVED.owndot takes the
+    skill's own DoT whole. A probe: where PoB gives the main a rate or no DoT, it prints and checks only the mark."""
+    from builder.search import models
+
+    search = _settled(engine, main)
+    build = search.assumptions.build
+    mods = search.assumptions.mods
+    out = build.call("stats", fields=["TotalDot", "Duration", "Speed", "HitSpeed", "Cooldown", "LedgerNoUse",
+                                      "LedgerAddedDPS", "CombinedDPS", "DpsMultiplier"])
+    others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
+    has_source = any(m.get("fn") == models.OWN_DOT_FN for m in mods)
+    print("PROBE", main, out, others, has_source)
+    speed = number_or_zero(out.get("HitSpeed")) or number_or_zero(out.get("Speed"))
+    if speed > 0 or out.get("Cooldown"):
+        assert not out.get("LedgerNoUse")
+        return
+    assert number_or_zero(out.get("LedgerNoUse")) == 1
+    dot = number_or_zero(out.get("TotalDot"))
+    if dot > 0 and number_or_zero(out.get("Duration")) > 0:
+        assert has_source
+        assert number_or_zero(out.get("LedgerAddedDPS")) == pytest.approx(others - dot, abs=1.0)

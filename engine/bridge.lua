@@ -2310,7 +2310,8 @@ local ADDED_DPS = { maelstrom = true, added = true, impale = true, owndot = true
 -- skill DoT as one instance up all fight (CalcOffence 6174-6180: TotalDot = TotalDotInstance; nothing in PoB PoE2 sets
 -- DotCanStack), whatever its uses a second, so a DoT on a cooldown (Hourglass: 10 s) counted in full while it is up
 -- Duration x uses a second of the fight. From the what-if's own output: TotalDot x (min(1, Duration x rate) - 1), the
--- rate PoB's Speed (a.via "trap" / "mine": its throwing / laying speed). No duration or no rate: 0 (no cut, no source).
+-- rate PoB's Speed (a.via "trap" / "mine": its throwing / laying speed). No duration: 0; no rate: the whole DoT when
+-- the main is never used (LedgerNoUse), else 0 (no cut, no source).
 function DERIVED.owndot(out, a)
 	local dot, duration = num(out.TotalDot), num(out.Duration)
 	local rate = num(out.Speed)
@@ -2319,10 +2320,24 @@ function DERIVED.owndot(out, a)
 	elseif a.via == "mine" and num(out.MineLayingSpeed) > 0 then
 		rate = num(out.MineLayingSpeed)
 	end
-	if dot <= 0 or duration <= 0 or rate <= 0 then
+	if dot <= 0 or duration <= 0 then
 		return 0
 	end
-	return math.floor(dot * (math.min(1, duration * rate) - 1) * 100 + 0.5)
+	if rate <= 0 then
+		-- (BUILDTEST5; the manager's 9 Dec 07:30 order) a main used 0 times a second under MECH148's conditions (no use
+		-- rate, no Cooldown, not triggered on death: bridge.setNoUseAilments' LedgerNoUse) never applies its DoT: all of
+		-- it goes (SEARCHD12's POE2T17144: Profane Ritual / Detonate Dead at Speed 0 on a lone boss kept theirs);
+		-- otherwise no rate read: no cut, as before
+		return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0
+	end
+	-- (BUILDTEST5 bt29, an OVERCOUNT: a Lich Essence Drain paying x0.000 of its Energy Shield cost kept its whole 5,351
+	-- DoT DPS) the search's cuts on the main's uses (the cost cap, Assumptions.mana_cap; the Combo / walking share,
+	-- Assumptions.main_cap) are "DPS" MORE lines, PoB's DpsMultiplier, which PoB applies to hits and to a STACKING DoT
+	-- only (CalcOffence 6138), never to a skill's one DoT instance: here they are fewer uses. Only a multiplier under 1
+	-- (over 1 is repeats or stages, CalcOffence 1118-1311 / Bonestorm: no longer uptime); none read: 1, as before.
+	local k = out.DpsMultiplier
+	k = (type(k) == "number" and k == k) and math.max(0, math.min(1, k)) or 1
+	return math.floor(dot * (math.min(1, duration * rate * k) - 1) * 100 + 0.5)
 end
 
 -- (SEARCH29, MECHC40's item (a): the manager's 18 Nov 17:55 ruling, "commits and what-ifs must compute the same way")
@@ -3885,6 +3900,9 @@ function bridge.setNoUseAilments(env)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
+	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
+	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
+	output.LedgerNoUse = 1
 	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
 	local cut, damage = 0, 0
 	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
