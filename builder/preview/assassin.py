@@ -35,8 +35,10 @@ BLOODSTALKER_CAST = 0.60  # (the card's Cast Time; PoB's when it gives one)
 VEIL_OF_NIGHT, ELUSIVE_SHADE, INTO_THE_SHADOWS = "Veil of Night", "Elusive Shade", "Into The Shadows"
 INTO_THE_SHADOWS_COOLDOWN = 8.0  # (the Into The Shadows card, level 18: Triggered when you are Hit)
 LETHAL_VENOM = "Lethal Venom"
-NECROTIC_CHANCE = 0.20  # ("20% chance to be re-inflicted as Necrotic Poison after expiring")
-NECROTIC_SECONDS = 20.0  # ("with an unscalable duration of 20 seconds")
+# (R10 NEWD4: GGG's tree export 73854d1 node 22050, '1.0.0 preview', 1.0 PREVIEW: subject to change) "50% chance to be
+# re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 16 seconds" (the screenshots' 20% / 20 s)
+NECROTIC_CHANCE = 0.50
+NECROTIC_SECONDS = 16.0
 SOUL_COLLECTOR = "Soul Collector"
 MARKED_FOR_DEATH = "Marked for Death"
 PROSPEROS_BLADE = "Prospero's Blade"
@@ -135,10 +137,11 @@ def lethal_venom_factor(poison_dps: float, potential: float, limit: float, secon
     """(the main's Poison DPS with Lethal Venom over PoB's, Necrotic Poisons on the boss). PoB's Poison DPS is one Poison's
     x min(stacks, limit), stacks = PoisonStackPotential x limit (models' reading, MECH116 / R60-12); Lethal Venom keeps
     min(stacks, 1) regular Poison, and each that expires (min(stacks, 1) / its duration a second) comes back Necrotic at
-    20% for 20 s, any number at once: Necrotic Poisons on the boss = 0.2 x 20 x min(stacks, 1) / duration, each taken
+    50% for 16 s (the tree export 73854d1), any number at once: Necrotic Poisons on the boss = 0.5 x 16 x min(stacks,
+    1) / duration, each taken
     as one regular Poison's DPS (its magnitude unchanged: MEDIUM-LOW). (AUDIT68 A67-57 (b): models.necrotic_poison_dps
     is the home for a Necrotic Poison from an UNSCALABLE hit (base magnitude and base duration); here the Necrotic is a
-    scaled Poison re-inflicted with a fixed 20 s, so its DPS is PoB's own per-Poison DPS: a different input, the same
+    scaled Poison re-inflicted with a fixed 16 s, so its DPS is PoB's own per-Poison DPS: a different input, the same
     'outside the limit' rule.)"""
     limit = max(limit, 1.0)
     stacks = max(potential, 0.0) * limit
@@ -171,8 +174,9 @@ def lethal_venom_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "MEDIUM",
               "basis": (f"PoB's Poison {poison:.0f} DPS ({models.number(read.get('PoisonStackPotential')) * limit:.2f} "
                         f"Poisons' worth, limit {limit:g}): Lethal Venom holds ONE regular Poison on the boss (a new one "
-                        f"can't be inflicted while it lasts), and 20% of those expiring (every {seconds:.2f} s) come back "
-                        f"Necrotic for 20 s with no limit: {necrotic:.2f} Necrotic Poisons alongside: x{factor:.2f} of the "
+                        f"can't be inflicted while it lasts), and {NECROTIC_CHANCE:.0%} of those expiring (every "
+                        f"{seconds:.2f} s) come back Necrotic for {NECROTIC_SECONDS:g} s with no limit (GGG's tree "
+                        f"export 73854d1; the screenshots said 20% / 20 s): {necrotic:.2f} Necrotic Poisons alongside: x{factor:.2f} of the "
                         f"Poison, x{1 + k:.2f} of the skill. The first Poison stays even if a stronger one comes (not "
                         f"modelled, small); the 30% faster line PoB's (RE-CHECK at 1.0){ASTERISK}")}])
 

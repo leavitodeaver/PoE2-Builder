@@ -646,16 +646,18 @@ def test_the_assassins_nodes_carry_ggg_official_text():
 def test_lethal_venom_holds_one_poison_and_brings_some_back_necrotic():
     from builder.preview import assassin
 
-    # a limit of 4 and 3 Poisons' worth: one held, 20% of those expiring every 2 s back for 20 s: 2 Necrotic: x1.0
+    # (R10 NEWD4: GGG's tree export 73854d1 node 22050: 50% for 16 s, was the screenshots' 20% / 20 s)
+    assert (assassin.NECROTIC_CHANCE, assassin.NECROTIC_SECONDS) == (0.5, 16.0)
+    # a limit of 4 and 3 Poisons' worth: one held, 50% of those expiring every 2 s back for 16 s: 4 Necrotic: x5/3
     factor, necrotic = assassin.lethal_venom_factor(300.0, 0.75, 4.0, 2.0)
-    assert necrotic == pytest.approx(2.0) and factor == pytest.approx(3 / 3)
-    # the default limit of 1, a 4 s Poison 30% faster: 0.2 x 20 / (4 / 1.3) Necrotic beside the one
+    assert necrotic == pytest.approx(4.0) and factor == pytest.approx(5 / 3)
+    # the default limit of 1, a 4 s Poison 30% faster: 0.5 x 16 / (4 / 1.3) Necrotic beside the one
     factor, necrotic = assassin.lethal_venom_factor(100.0, 1.0, 1.0, 4 / 1.3)
-    assert necrotic == pytest.approx(1.3) and factor == pytest.approx(2.3)
+    assert necrotic == pytest.approx(2.6) and factor == pytest.approx(3.6)
     assert assassin.lethal_venom_factor(0.0, 1.0, 1.0, 4.0) == (1.0, 0.0)  # (no Poison: nothing)
     # a stacking build (limit 10, 10 Poisons' worth) loses its stacks: the OVERCOUNT trap
     factor, _ = assassin.lethal_venom_factor(1000.0, 1.0, 10.0, 4.0)
-    assert factor == pytest.approx((1 + 1.0) / 10)
+    assert factor == pytest.approx((1 + 2.0) / 10)
 
 
 def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(monkeypatch):

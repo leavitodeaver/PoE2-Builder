@@ -34,12 +34,12 @@
    "lines": [
     "Poisons you inflict deal Damage 30% faster",
     "Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison",
-    "Non-Necrotic Poison you inflict has 20% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 20 seconds"
+    "Non-Necrotic Poison you inflict has 50% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 16 seconds (GGG tree export 73854d1 node 22050, 1.0 PREVIEW: subject to change; the screenshots said 20% / 20 seconds)"
    ],
    "pob_text": [
     "Poisons you inflict deal Damage 30% faster"
    ],
-   "dps": "regular Poison held to ONE on the boss (an OVERCOUNT trap for a build raising its Poison limit), plus 20% of expired Poisons coming back as 20 s Necrotic Poisons beside it (no limit)",
+   "dps": "regular Poison held to ONE on the boss (an OVERCOUNT trap for a build raising its Poison limit), plus 50% of expired Poisons coming back as 16 s Necrotic Poisons beside it (no limit; tree export 73854d1)",
    "model": "assassin.lethal_venom_model: PoB's Poison DPS (its per-Poison part, PoisonDPS / min(stacks, the build's limit)) x min(stacks, 1) x (1 + 0.2 x 20 / the Poison's duration); the 30% faster line PoB's; a new Poison can't replace a weaker one (the first stays: not modelled, small)",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
