@@ -188,6 +188,17 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
     # (UI8; UIBREAK1 F25) a run Stop was pressed on: 'Stopping…' (off) and the stopping line, the strip too
     # (UI9; UIBREAK2 F29) a new request saved under a taken name asks (nothing sent), then '(copy)' or replaces row 7
+    # (UI10; UIBREAK3 F36) unsaved edits: 'New request' / opening a row asks (Discard them / Keep editing), keeps the
+    # edits until told, then shows the form; nothing unsaved: no question
+    d = page["discard"]
+    assert d["asked"]["asked"] and d["asked"]["name"] == "Unsaved work" and d["asked"]["hash"] == "#/library", d
+    assert "unsaved" not in d["asked"]["text"] and "haven't saved" in d["asked"]["text"] and '"Unsaved work"' in d["asked"]["text"], d
+    assert d["asked"]["buttons"] == ["Discard them", "Keep editing"], d
+    assert d["kept"] == {"asked": False, "name": "Unsaved work", "hash": "#/build"}, d
+    assert d["discarded"] == {"asked": False, "name": "", "hash": "#/build"}, d
+    assert d["clean"] == {"asked": False, "name": "", "hash": "#/build"}, d
+    assert d["openAsked"]["asked"] and d["openAsked"]["name"] == "Unsaved again" and 'Opening "Other"' in d["openAsked"]["text"], d
+    assert d["opened"] == {"asked": False, "name": "Other", "hash": "#/build"}, d
     clash = page["nameClash"]
     assert clash["asked"]["posts"] == 0 and 'already called "My build"' in clash["asked"]["text"], clash
     assert clash["asked"]["buttons"] == ["Replace it", "Save as new", "Cancel"], clash

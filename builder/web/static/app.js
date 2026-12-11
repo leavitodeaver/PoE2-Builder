@@ -916,7 +916,7 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name,
+      el("button", { type: "button", class: "open", onclick: () => askBeforeDiscard(`Opening "${entry.name}"`, () => openRequest(entry.id)) }, entry.name,
         // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
         entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
@@ -935,8 +935,32 @@ async function openRequest(id) {
 async function deleteRequest(entry) {
   if (!confirm(`Delete "${entry.name}"?`)) return;
   await api(`/api/requests/${entry.id}`, { method: "DELETE" });
-  if (entry.id === currentId) newRequest();
+  // (UI10; UIBREAK3 F36) deleting the saved row the form has open: unsaved edits stay in the form, as a new request
+  if (entry.id === currentId) {
+    if (hasUnsavedEdits()) { currentId = null; currentVersion = null; } else newRequest();
+  }
   refreshSaved();
+}
+
+/** (UI10; UIBREAK3 F36) Library > 'New request' (and opening another row) wiped the Build form's unsaved edits with no
+ * word, and the page stayed on the Library, so nothing visible happened. With unsaved edits it now asks in the page
+ * (Discard them / Keep editing); then it goes to the form. */
+function askBeforeDiscard(what, proceed) {
+  const box = $("library-ask");
+  const done = async () => { box.hidden = true; await proceed(); };
+  if (!hasUnsavedEdits()) return done();
+  const name = $("name").value.trim();
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  box.replaceChildren(`The Build form has changes you haven't saved${name ? ` ("${name}")` : ""}. ${what} discards them. `,
+    button("Discard them", done), " ",
+    button("Keep editing", () => { box.hidden = true; globalThis.go?.("build"); }));
+  box.hidden = false;
+  box.querySelector("button")?.focus();
+}
+
+/** (UI10; F36) the Library's 'New request': asks first if the form has unsaved edits, then shows the fresh form. */
+function startNewRequest() {
+  return askBeforeDiscard("Starting a new request", () => { newRequest(); globalThis.go?.("build"); });
 }
 
 function newRequest() {
@@ -2100,7 +2124,7 @@ async function start() {
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
-  $("new-request").addEventListener("click", newRequest);
+  $("new-request").addEventListener("click", () => startNewRequest()); // (UI10; F36)
   $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
   $("inspect").addEventListener("click", inspect);

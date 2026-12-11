@@ -587,6 +587,9 @@ button.primary.blocked { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.
 /* (UI9) the Library's Find box */
 .library-find { display: flex; align-items: center; gap: 8px; }
 .library-find input { width: min(320px, 70vw); }
+/* (UI10; UIBREAK3 F36) the Library asks before it discards the Build form's unsaved edits */
+.library-ask { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--pending); font-size: 0.92rem; }
+.library-ask button { margin-top: 6px; }
 /* (UI9; UIBREAK2 F28) nothing pushes the page sideways on a phone (320 px, or ~200% zoom): a select is never wider than
    its box (the 'Optimize this part only' list's longest option made it 645 px), long unbroken words (stat ids like
    tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback) wrap, and the Settings columns shrink below 340 px */

@@ -819,6 +819,47 @@ const nameClash = await (async () => {
   context.fetch = oldFetch;
   return { asked, posts };
 })();
+// (UI10; UIBREAK3 F36) the Library's 'New request' and a row's open ask before discarding unsaved edits, then show
+// the form; with nothing unsaved they don't ask
+const discard = await (async () => {
+  const oldFetch = context.fetch;
+  context.fetch = (url) => {
+    const u = String(url);
+    const body = u === '/api/requests' ? [{ id: 7, name: 'Other', updated_at: 1795808574 }]
+      : u === '/api/requests/7' ? { name: 'Other', require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {}, saved_version: 2 } : {};
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const ask = doc.getElementById('library-ask');
+  const buttons = () => ask.querySelectorAll('button');
+  const name = doc.getElementById('name');
+  vm.runInContext('options.defaults = { name: "", require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} }', context);
+  const edit = (text) => { name.value = text; doc.getElementById('request-form').fire('input'); };
+  const state = () => ({ asked: !ask.hidden, name: name.value, hash: context.location.hash });
+  vm.runInContext('newRequest()', context); await settle();
+  context.location.hash = '#/library';
+  edit('Unsaved work');
+  await vm.runInContext('startNewRequest()', context); await settle();
+  const asked = { ...state(), text: ask.textContent, buttons: buttons().map((b) => b.textContent) };
+  buttons().find((b) => b.textContent === 'Keep editing').fire('click'); await settle();
+  const kept = state();
+  context.location.hash = '#/library';
+  await vm.runInContext('startNewRequest()', context); await settle();
+  buttons().find((b) => b.textContent === 'Discard them').fire('click'); await settle();
+  const discarded = state();
+  context.location.hash = '#/library';
+  await vm.runInContext('startNewRequest()', context); await settle();
+  const clean = state();
+  context.location.hash = '#/library';
+  edit('Unsaved again');
+  await vm.runInContext('refreshSaved()', context); await settle();
+  doc.getElementById('saved-list').querySelectorAll('button').find((b) => b.textContent.startsWith('Other')).fire('click'); await settle();
+  const openAsked = { ...state(), text: ask.textContent };
+  buttons().find((b) => b.textContent === 'Discard them').fire('click'); await settle();
+  const opened = state();
+  context.fetch = oldFetch;
+  return { asked, kept, discarded, clean, openAsked, opened };
+})();
 // (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
 const workersFail = await (async () => {
   const oldFetch = context.fetch;
@@ -840,6 +881,7 @@ const workersFail = await (async () => {
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  discard,
   nameClash,
   workersFail,
   minutes,
