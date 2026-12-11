@@ -183,6 +183,18 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert done.returncode == 0, done.stderr
     page = json.loads(done.stdout.strip().splitlines()[-1])
     assert page["onGlobal"] == {"Art": "object", "Tips": "object"}
+    # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
+    # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
+    # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    sync = page["treeSync"]
+    steps = {"treeRequire": (["Heartstopper"], []), "treeBan": (["Heartstopper"], ["Eldritch Battery"]),
+             "listToBan": ([], ["Eldritch Battery", "Heartstopper"]), "listToRequire": (["Eldritch Battery"], ["Heartstopper"]),
+             "listRemoved": (["Eldritch Battery"], []), "pickerAdded": (["Eldritch Battery", "Heartstopper"], []),
+             "treeCleared": (["Heartstopper"], []), "loaded": (["Eldritch Battery"], ["Heartstopper"])}
+    for step, (req, ban) in steps.items():
+        state = sync[step]
+        assert sorted(state["list"]["require"]) == req and sorted(state["list"]["forbid"]) == ban, (step, state)
+        assert state["tree"] == {"require": [n.lower() for n in req], "forbid": [n.lower() for n in ban]}, (step, state)
     # hover-card targets: both gems, the unique on the shopping list, and a keyword in the notes
     assert {"gem:Tempest Bell", "gem:Scouring Flame", "unique:Ring Of Tests"} <= set(page["tips"]), page["tips"]
     assert "keyword:Shock" in page["tips"]  # the game's keyword in the search's notes
