@@ -664,6 +664,9 @@ HIS_GRAVE_COMMAND = "His Grave Command"  # (MECH105: the Unborn Lich's; unbuilt_
 STONEFIST_RECOUP_SPLIT = re.compile(r"^(\d+(?:\.\d+)?)% of damage taken from (?:enemies|targets) with an Open Weakness Recouped as "
                                     r"Life and Energy Shield$")
 SECOND_WIND, SECOND_WIND_PCT = "Second Wind III", 1.0  # (MECHC29, G4-6: restore_%_life_on_skill_use_per_1000_ms_cooldown)
+# (BUILDTEST5, AUDIT78 A67-141) main_cap's Combo / walking share line: with MANA_CAP_TAG, the only "DPS" MORE lines the
+# bridge reads as fewer USES of the main (bridge.USE_CUT_SOURCES, setUseShare: its own DoT's uptime, DERIVED.owndot)
+PRESS_CAP_TAG = "PressCap"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
@@ -11990,7 +11993,7 @@ class Assumptions:
             hand_notes += hoa_notes
         if main is not None:  # (COV76 bt1: the main skill's own DoT at its uptime; models.OWN_DOT_ENTRY's note)
             own_dot_out = build.call("stats", fields=["TotalDot", "Duration", "Speed", "TrapThrowingSpeed",
-                                                      "MineLayingSpeed", "DpsMultiplier", "LedgerNoUse"])
+                                                      "MineLayingSpeed", "LedgerUseShare", "LedgerNoUse"])
             own_dot_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(main.name) or {}).get("skillTypes")
                                 or ())
             own_dot_mods, own_dot_notes = models.own_dot_uptime_mods(
@@ -12000,7 +12003,7 @@ class Assumptions:
                 else number(own_dot_out.get("Speed")),
                 via="trap" if "Trap" in own_dot_types else "mine" if "Mine" in own_dot_types else None,
                 forbidden=forbidden,
-                multiplier=own_dot_out.get("DpsMultiplier"),  # (BUILDTEST5 bt29: the cost / press cuts as uses)
+                multiplier=own_dot_out.get("LedgerUseShare"),  # (BUILDTEST5 bt29 / A67-141: the use cuts alone)
                 unused=number(own_dot_out.get("LedgerNoUse")) > 0)  # (BUILDTEST5: used 0 times, MECH148's conditions)
             hand_mods, hand_notes = hand_mods + own_dot_mods, hand_notes + own_dot_notes
         if any(s.name == models.FULMINATION and s.group is not None for s in found) and main is not None:
@@ -13982,7 +13985,7 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share)
-        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main)], [{
+        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)], [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
             "basis": f"PoB counts it used at will ({speed:.2f}/s); {cap.how} hold it to {cap.uses:.3g} uses/s "
                      "(the time between uses included)",

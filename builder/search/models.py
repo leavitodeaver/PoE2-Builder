@@ -29164,9 +29164,9 @@ def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via
                         forbidden: set[str] = frozenset(), multiplier: float = 1.0,
                         unused: bool = False) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate` x
-    `multiplier`) of the fight (the note above). (BUILDTEST5 bt29) `multiplier`: PoB's DpsMultiplier, where the
-    search's cuts on the main's uses sit (the cost cap, the Combo / walking share), read as fewer uses when under 1
-    (own_dot_use_share's note). The bridge works it out again from each what-if's output, so the source is kept for
+    `multiplier`) of the fight (the note above). (BUILDTEST5 bt29; AUDIT78 A67-141) `multiplier`: the bridge's
+    LedgerUseShare, the product of the search's own cuts on the main's USES alone (the cost cap, the Combo / walking
+    share: their tagged "DPS" MORE lines), read as fewer uses (own_dot_use_share's note). The bridge works it out again from each what-if's output, so the source is kept for
     every DoT main (0 while the DoT is always up); a note only when it cuts. `unused`: PoB reads no use rate and the
     bridge's MECH148 conditions hold (bridge.setNoUseAilments' LedgerNoUse: no Cooldown, not triggered on death): never
     used, the whole DoT goes (the manager's 9 Dec 07:30 order)."""
@@ -29201,15 +29201,16 @@ def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via
 
 
 # (BUILDTEST5 bt29, 11 Dec: an OVERCOUNT) The search cuts a main skill's USES with "DPS" MORE lines (the cost cap:
-# Assumptions.mana_cap, MECHD24's headline; the Combo / walking share: Assumptions.main_cap), PoB's DpsMultiplier. PoB
-# applies DpsMultiplier to hits and to a stacking DoT only (CalcOffence 6138, inside `if DotCanStack`), never to a
-# skill's one DoT instance, so a DoT main paying x0.000 of its cost (bt29: a Lich Essence Drain, Derange's Energy Shield
-# cost, no Energy Shield income) kept its whole DoT. The own-DoT uptime reads them as fewer uses: Speed x the multiplier
-# when under 1. Over 1 (Barrage / repeats / Bonestorm's stages, CalcOffence 1118-1311, act_int.lua 1866) is not a longer
-# uptime: 1. A cut that isn't fewer uses (a damage share) is read the same way, which never cuts more than the
-# multiplier itself (the lower bound of the DoT it should keep; before: no cut at all). MEDIUM.
+# Assumptions.mana_cap, MECHD24's headline, tag MANA_CAP_TAG; the Combo / walking share: Assumptions.main_cap, tag
+# PRESS_CAP_TAG). PoB applies "DPS" MORE (its DpsMultiplier) to hits and to a stacking DoT only (CalcOffence 6138, inside
+# `if DotCanStack`), never to a skill's one DoT instance, so a DoT main paying x0.000 of its cost (bt29: a Lich Essence
+# Drain, Derange's Energy Shield cost, no Energy Shield income) kept its whole DoT. The own-DoT uptime reads those two
+# lines alone as fewer uses (bridge.setUseShare: the product of the main's "DPS" MORE rows from those two sources, at its
+# own config; LedgerUseShare): Speed x the share. (AUDIT78 A67-141: not PoB's whole DpsMultiplier: ~140 other "DPS" MORE
+# lines are damage shares, repeats or PoB's own, not uses.) Other models that cut the main's uses with an untagged "DPS"
+# MORE (UNVERIFIED which: not surveyed) still don't reach its DoT. MEDIUM.
 def own_dot_use_share(multiplier) -> float:
-    """(the note above) PoB's DpsMultiplier as the main's share of its uses: in [0, 1]; none read: 1."""
+    """(the note above) the bridge's LedgerUseShare as the main's share of its uses: in [0, 1]; none read: 1."""
     if not isinstance(multiplier, (int, float)) or multiplier != multiplier:
         return 1.0
     return max(0.0, min(1.0, float(multiplier)))

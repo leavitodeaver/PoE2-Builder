@@ -204,7 +204,15 @@ def test_bridge_owndot_matches_the_model():
     assert "function DERIVED.owndot(out, a)" in lua
     assert "dot * (math.min(1, duration * rate * k) - 1) * 100" in lua
     assert "k = (type(k) == \"number\" and k == k) and math.max(0, math.min(1, k)) or 1" in lua
-    assert "local k = out.DpsMultiplier" in lua
+    # (AUDIT78 A67-141) only the search's two use-cut lines, not PoB's whole DpsMultiplier
+    assert "local k = out.LedgerUseShare" in lua and "out.DpsMultiplier" not in lua
+    assert 'bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }' in lua
+    assert "bridge.setUseShare(env)  --" in lua
+    from builder.search import assumptions
+
+    assert (assumptions.MANA_CAP_TAG, assumptions.PRESS_CAP_TAG) == ("ManaCap", "PressCap")
+    src = Path(assumptions.__file__).read_text(encoding="utf-8")
+    assert 'models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)' in src
 
 
 def test_own_dot_reads_the_searchs_use_cuts_as_fewer_uses():

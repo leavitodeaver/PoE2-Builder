@@ -123,11 +123,13 @@ def test_a_dot_mains_own_uptime_follows_each_what_ifs_rate(engine):
 
     def read(extra):
         build.call("setAssumptions", mods=mods + extra, fields=[])
-        return build.call("stats", fields=["TotalDot", "Duration", "Speed", "LedgerAddedDPS"])
+        return build.call("stats", fields=["TotalDot", "Duration", "Speed", "LedgerAddedDPS", "LedgerUseShare"])
 
     def own(out):
         dot, duration, speed = (number_or_zero(out.get(k)) for k in ("TotalDot", "Duration", "Speed"))
-        k = models.own_dot_use_share(out.get("DpsMultiplier"))  # (BUILDTEST5 bt29)
+        # (BUILDTEST5 bt29 / A67-141: the search's own use cuts installed at the settle, e.g. its cost cap: POE2T16270
+        # read x0.408 on this build)
+        k = models.own_dot_use_share(out.get("LedgerUseShare"))
         return dot * (min(1.0, duration * speed * k) - 1.0)
 
     others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
@@ -155,16 +157,24 @@ def test_a_dot_mains_cost_cap_reaches_its_own_dot(engine):
     assert any(m.get("fn") == models.OWN_DOT_FN for m in mods)
     others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
 
-    def read(scale):
-        extra = [] if scale is None else [models.raw_mod("DPS", "MORE", 100 * (scale - 1), "Essence Drain",
-                                                         tag=assumptions_mod.MANA_CAP_TAG)]
+    def read(scale, tag=assumptions_mod.MANA_CAP_TAG):
+        extra = [] if scale is None else [models.raw_mod("DPS", "MORE", 100 * (scale - 1), "Essence Drain", tag=tag)]
         build.call("setAssumptions", mods=mods + extra, fields=[])
         return build.call("stats", fields=["TotalDot", "Duration", "Speed", "DpsMultiplier", "LedgerAddedDPS",
-                                           "CombinedDPS"])
+                                           "CombinedDPS", "LedgerUseShare"])
 
     whole, unpaid, part = read(None), read(0.0), read(0.05)
+    pressed = read(0.05, assumptions_mod.PRESS_CAP_TAG)  # (main_cap's Combo / walking share: a use cut too)
+    other = read(0.05, None)  # (AUDIT78 A67-141: an untagged "DPS" MORE is no use cut: the DoT stays whole)
     build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
-    print("PROBE", whole, unpaid, part, others)
+    print("PROBE", whole, unpaid, part, pressed, other, others)
+    assert number_or_zero(part.get("LedgerUseShare")) == pytest.approx(0.05, rel=1e-6)
+    assert other.get("LedgerUseShare") is None
+    assert number_or_zero(other.get("DpsMultiplier")) == pytest.approx(0.05, rel=1e-6)
+    assert number_or_zero(other.get("LedgerAddedDPS")) == pytest.approx(number_or_zero(whole.get("LedgerAddedDPS")),
+                                                                         abs=1.0)
+    assert number_or_zero(pressed.get("LedgerAddedDPS")) == pytest.approx(number_or_zero(part.get("LedgerAddedDPS")),
+                                                                           abs=1.0)
     dot = number_or_zero(whole.get("TotalDot"))
     assert dot > 0
     # PoB itself: the cap's line moves DpsMultiplier but not the DoT (the overcount)

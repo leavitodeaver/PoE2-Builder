@@ -2331,11 +2331,12 @@ function DERIVED.owndot(out, a)
 		return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0
 	end
 	-- (BUILDTEST5 bt29, an OVERCOUNT: a Lich Essence Drain paying x0.000 of its Energy Shield cost kept its whole 5,351
-	-- DoT DPS) the search's cuts on the main's uses (the cost cap, Assumptions.mana_cap; the Combo / walking share,
-	-- Assumptions.main_cap) are "DPS" MORE lines, PoB's DpsMultiplier, which PoB applies to hits and to a STACKING DoT
-	-- only (CalcOffence 6138), never to a skill's one DoT instance: here they are fewer uses. Only a multiplier under 1
-	-- (over 1 is repeats or stages, CalcOffence 1118-1311 / Bonestorm: no longer uptime); none read: 1, as before.
-	local k = out.DpsMultiplier
+	-- DoT DPS) the search's cuts on the main's USES (the cost cap, Assumptions.mana_cap; the Combo / walking share,
+	-- Assumptions.main_cap) are "DPS" MORE lines, which PoB applies to hits and to a STACKING DoT only (CalcOffence
+	-- 6138), never to a skill's one DoT instance: here they are fewer uses. ONLY those two lines (AUDIT78 A67-141: the
+	-- other ~140 "DPS" MORE lines, damage shares, repeats, PoB's own, are not uses): bridge.setUseShare's LedgerUseShare,
+	-- in [0, 1]; none read: 1, as before.
+	local k = out.LedgerUseShare
 	k = (type(k) == "number" and k == k) and math.max(0, math.min(1, k)) or 1
 	return math.floor(dot * (math.min(1, duration * rate * k) - 1) * 100 + 0.5)
 end
@@ -3893,6 +3894,27 @@ end
 -- / CombinedAvg / CombinedDPS sums (at PoB's cull and reservation multipliers). GEM22's strongest_ailment_model reads no
 -- uses as nothing to mix (it returns no line at 0 uses): no double cut. LedgerNoUseAilments: the DPS taken out.
 bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
+
+-- (BUILDTEST5 bt29; AUDIT78 A67-141) The main skill's share of its uses the search's own use cuts leave: the product of
+-- its "DPS" MORE lines from these sources alone (assumptions.MANA_CAP_TAG, the cost cap; assumptions.PRESS_CAP_TAG,
+-- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
+bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }
+function bridge.setUseShare(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	if not skill or not output or not skill.skillModList then
+		return
+	end
+	local share, found = 1, false
+	for _, row in ipairs(skill.skillModList:Tabulate("MORE", skill.skillCfg, "DPS")) do
+		if bridge.USE_CUT_SOURCES[tostring(row.mod and row.mod.source or "")] and type(row.value) == "number" then
+			share, found = share * math.max(0, 1 + row.value / 100), true
+		end
+	end
+	if found then
+		output.LedgerUseShare = math.min(1, share)
+	end
+end
 function bridge.setNoUseAilments(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -5325,6 +5347,7 @@ local function installDerived()
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
+			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)
