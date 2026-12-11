@@ -120,7 +120,7 @@ const context = {
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'picker.js', 'app.js']) {
+for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'match.js', 'picker.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);

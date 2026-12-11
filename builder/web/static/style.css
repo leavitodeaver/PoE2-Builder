@@ -486,6 +486,9 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .picker-row.active { outline: 1px solid var(--accent); outline-offset: -1px; }
 .picker-row .thing { display: inline-flex; align-items: center; gap: 6px; }
 .picker-note { font-size: 0.72rem; color: var(--pending); white-space: nowrap; }
+/* (UI9) the parts of a listed name or line the search matched (match.js) */
+mark.match-hit { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 2px; }
+.picker-why { font-size: 0.72rem; color: var(--muted); margin-left: 0.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32em; }
 .picker-empty { padding: 8px 10px; color: var(--muted); font-style: italic; }
 table.choices th[scope="row"] { text-align: left; font-weight: normal; color: var(--heading); vertical-align: top; padding-top: 10px; }
 

@@ -103,6 +103,25 @@ function markClassGroup() {
   }
 }
 
+/** (UI9) For the Passives picker's search: a passive's stat lines (every version of the name), so "crit chance" finds
+ * the notables that grant Critical Hit Chance, not only those named so. "" until the tree has loaded. */
+let passiveStatText = null;
+globalThis.passiveSearchText = (name) => {
+  if (!treeInfo) return "";
+  if (!passiveStatText) {
+    passiveStatText = new Map();
+    for (const node of treeInfo.nodes) {
+      for (const look of node.views ? node.views.values() : [node.base]) {
+        if (!look?.name) continue;
+        if (!passiveStatText.has(look.key)) passiveStatText.set(look.key, new Set());
+        for (const line of look.stats || []) passiveStatText.get(look.key).add(line);
+      }
+    }
+    for (const [key, lines] of passiveStatText) passiveStatText.set(key, [...lines].join(" · "));
+  }
+  return passiveStatText.get(String(name).toLowerCase()) || "";
+};
+
 /** (UI3) For the Passives picker: does this passive fit the class and ascendancies the form allows now? */
 globalThis.passiveFilter = () => {
   if (!treeInfo || !options) return null;
