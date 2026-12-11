@@ -59,3 +59,17 @@ def test_light_radius_area_at_38_on_a_real_build(engine):
     # AreaOfEffectMod = (1 + INC / 100) x more: ours adds 0.38 x inc to INC (Sunder's own more, if any, within 2x)
     a, b = float(plain["AreaOfEffectMod"]), float(lined["AreaOfEffectMod"])
     assert 0.5 * 0.38 * inc / 100 <= b - a <= 2 * 0.38 * inc / 100
+
+
+def test_decimal_thorns_from_body_armour_parses(engine):
+    """ENGINE2B: the corruption upgrade's "... equal to 0.08% of Item Armour on Equipped Body Armour" (permyriad 5-10)
+    left text over in PoB (ModParser 1615 takes whole numbers); the bridge now parses it as the whole-number line's
+    PercentStat ArmourOnBody Armour, PhysicalMin / PhysicalMax under the Thorns flag."""
+    lines = ["Gain Physical Thorns damage equal to 0.08% of Item Armour on Equipped Body Armour",
+             "Gain Physical Thorns damage equal to 5% of Item Armour on Equipped Body Armour"]
+    got = engine.call("parseLines", lines=lines)["results"]
+    print("THORNS", got)
+    assert got[0]["supported"] and not got[0].get("extra")
+    assert [(m["name"], m["tags"], m["flags"]) for m in got[0]["parsed"]] == [
+        (m["name"], m["tags"], m["flags"]) for m in got[1]["parsed"]]
+    assert {m["name"] for m in got[0]["parsed"]} == {"PhysicalMin", "PhysicalMax"}
