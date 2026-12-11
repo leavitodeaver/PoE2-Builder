@@ -50463,12 +50463,31 @@ ARCTIC_COOLDOWN = 0.25  # s, its level rows' cooldown (when the useRates row giv
 # the "x the stages held" row goes (the note settles it). The larger Chill / Freeze stay unfed (x2 / x1.5 of a size
 # already far too small to count: the note below).
 ARCTIC_BURST_1_0 = (164 + 246) / (101 + 152)
+# RECHECK3B (11 Dec; RECHECK3's MECHBB3 1052 verdict): level 20's ratio at every level OVERCOUNTED below 20 (x1.19 at
+# 10) and undercounted above it. The 1.0 export (data/snapshot-27312575, GrantedEffectStatSets ArcticArmourPlayer:
+# IncrementalEffectiveness 0.13 -> 0.17, DamageIncrementalEffectiveness 0.0082 -> 0.0106; the per-Stage floats
+# arctic_armour_*_added_cold_damage_per_stack 0.8 / 1.2 became spell_*_base_cold_damage 0.8 / 1.2 at all 40 levels)
+# through PoB's spell-damage formula (CalcTools.lua 189-192) at each level's ActorLevel, 1.0 / 0.5 by gem level 1-40
+# (level 20: 1.617, the note's 410 / 253 = 1.621).
+ARCTIC_BURST_BY_LEVEL_1_0 = (
+    1.0000, 1.0807, 1.1475, 1.1946, 1.2314, 1.2623, 1.2897, 1.3149, 1.3389, 1.3623,
+    1.3855, 1.4087, 1.4322, 1.4562, 1.4808, 1.5062, 1.5324, 1.5596, 1.5878, 1.6172,
+    1.6478, 1.6796, 1.7128, 1.7474, 1.7836, 1.8214, 1.8608, 1.9021, 1.9452, 1.9902,
+    2.0374, 2.0866, 2.1382, 2.1921, 2.2486, 2.3077, 2.3696, 2.4344, 2.5022, 2.5734)
 
 
-def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidden: set[str] = frozenset()
-                        ) -> tuple[list[dict], list[dict]]:
+def arctic_burst_1_0(gem_level: int | None) -> float:
+    """Arctic Armour's 1.0 / 0.5 burst damage at a gem level (ARCTIC_BURST_BY_LEVEL_1_0; level 20 when unknown,
+    clamped to 1-40)."""
+    level = int(gem_level) if gem_level else 20
+    return ARCTIC_BURST_BY_LEVEL_1_0[min(max(level, 1), len(ARCTIC_BURST_BY_LEVEL_1_0)) - 1]
+
+
+def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidden: set[str] = frozenset(),
+                        gem_level: int | None = None) -> tuple[list[dict], list[dict]]:
     """Arctic Armour's bursts a second (see above) as its trigger rate. `stats`: _boss and THORNS_FIELDS; `cooldown`
-    its useRates row's (s); `level_stats` its gem level's stats (the stage maximum and gain interval)."""
+    its useRates row's (s); `level_stats` its gem level's stats (the stage maximum and gain interval); `gem_level`
+    the gem's level (1.0's burst ratio)."""
     if ARCTIC_ENTRY in forbidden:
         return [], []
     boss = boss_hits.boss_name(stats)
@@ -50487,13 +50506,15 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
     held = min(stages, max(1.0, 1.0 / (head * gain))) if head > 0 else stages
     label = f"{ARCTIC_ARMOUR}: its ice bursts on the boss*"
     ten = rules10.on()
+    burst10 = arctic_burst_1_0(gem_level)
     rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM)"
             + (f"; 1.0 (line 1052): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
-               f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
+               f"x{burst10:.3f} on PoB's one-Stage hit at gem level {int(gem_level) if gem_level else 20} (the 1.0 "
+               "export's per-level damage, RECHECK3B)" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
                f"; \"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling "
                f"one every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the "
                "headline"))
-    more = ([raw_mod("Damage", "MORE", 100 * (ARCTIC_BURST_1_0 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
+    more = ([raw_mod("Damage", "MORE", 100 * (burst10 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
             if ten and POB_DATA_05 else [])
     base = (f"{boss}'s hits reaching you {landed + blocked:.3g} a second (landed {landed:.3g}, Deflected ones in it, "
             f"+ Blocked {blocked:.3g}: R48-2; evaded ones not; one a damaging use, LOW), {share:.0%} melee "

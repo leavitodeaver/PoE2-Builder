@@ -20348,7 +20348,8 @@ class Assumptions:
         boss = getattr(getattr(build.ctx, "request", None), "boss", None)
         seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": boss} if boss else {})}
         mods, notes = models.arctic_armour_model(seen, number(row.get("cooldown")), level,
-                                                 set(build.ctx.request.forbid_ledger_entries))
+                                                 set(build.ctx.request.forbid_ledger_entries),
+                                                 gem_level=armour.gem_level)
         live = any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods)
         return mods, notes, ({armour.group} if live else set())
 

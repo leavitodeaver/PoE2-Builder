@@ -342,3 +342,32 @@ def test_970_essence_drain_dot(rules10, level, ratio):
 
 def test_970_essence_drain_projectile_unchanged(rules10):
     assert models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Projectile", gem_level=20)) == ([], [])
+
+
+# ---- RECHECK3B: Arctic Armour's 1.0 burst ratio by gem level (the 1.0 export, not level 20's at every level) ----
+def _arctic_bursting(monkeypatch, gem_level):
+    from builder.search import boss_hits, bosses
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.0)
+    monkeypatch.setattr(models, "boss_melee_share", lambda boss, gain=True: (1.0, "a test share"))
+    return models.arctic_armour_model({"_boss": "x"}, 0.25, {}, gem_level=gem_level)
+
+
+@pytest.mark.parametrize("gem_level, ratio", [(1, 1.0), (5, 1.2314), (10, 1.3623), (13, 1.4322), (20, 1.6172),
+                                              (None, 1.6172), (40, 2.5734), (45, 2.5734)])
+def test_1052_arctic_armour_burst_by_gem_level(rules10, monkeypatch, gem_level, ratio):
+    mods, notes = _arctic_bursting(monkeypatch, gem_level)
+    more = [m for m in mods if m.get("name") == "Damage"]
+    assert len(more) == 1 and more[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+    assert f"x{ratio:.3f}" in notes[0]["basis"]
+
+
+def test_1052_arctic_armour_level_20_matches_the_note():
+    # the export's level-20 ratio against the patch note's 164-246 vs 101-152 (within 0.3%)
+    assert models.arctic_burst_1_0(20) == pytest.approx(410 / 253, rel=3e-3)
+
+
+def test_1052_arctic_armour_by_level_under_0_5(rules05, monkeypatch):
+    mods, notes = _arctic_bursting(monkeypatch, 5)
+    assert not [m for m in mods if m.get("name") == "Damage"] and "1052" not in notes[0]["basis"]
