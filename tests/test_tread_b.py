@@ -105,9 +105,12 @@ def test_model_regexes_take_the_1_0_wording():
     assert old and old.group("window") is None and float(old.group(3)) == 50
     assert m.hazard_lines(["Hazards have 10% Surpassing Chance to Rearm"]) == (0.0, 10.0)
     assert m.hazard_lines(["Hazards have 25% chance to rearm after they are triggered"]) == (0.0, 25.0)
-    for text, value in (("15% Surpassing Chance to create an additional Fissure", 15.0),
-                        ("Skills which create Fissures have a 20% chance to create an additional Fissure", 20.0)):
-        assert m.FISSURE_CHANCE_VALUE(m.FISSURE_CHANCE.match(text)) == value
+    # (TREADM1 merge: the 1.0 Surpassing Fissure line has ONE reader, TREAD4's FISSURE_SURPASSING / fissure_extra_chance;
+    # TREAD2's widened FISSURE_CHANCE would have summed it a second time, A67-128)
+    for text, value in (("15% Surpassing Chance to create an additional Fissure", 0.15),
+                        ("Skills which create Fissures have a 20% chance to create an additional Fissure", 0.20)):
+        assert m.fissure_extra_chance([text], 0.0) == value
+    assert not m.FISSURE_CHANCE.match("15% Surpassing Chance to create an additional Fissure")
     assert m.AFTERSHOCK_LINES[0][0].match("10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock")
     assert m.AFTERSHOCK_LINES[0][0].match("25% chance for Slam Skills you use yourself to cause an additional Aftershock")
     cs = m.COUNTERSTANCING.match("Successfully Parrying a Melee Hit grants 40% increased damage to your next Projectile Attack")

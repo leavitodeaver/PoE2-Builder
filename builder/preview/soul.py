@@ -23,6 +23,7 @@ at 1); and the per-hit sources the 1.0 nodes set this pass (build.decay_sources:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from builder.preview import ASTERISK
@@ -74,7 +75,29 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
                 out.append((name, per, up))
             how.append(f"{name} level {level:g}: {per:,.1f} Decay/s x {up:.0%} on the boss ({uses:.3f} uses/s: {why}; "
                        f"{seconds:g} s each)")
+    inc, inc_how = decay_inflicted(build)  # (TREAD4: the 1.0 tree's "N% increased Decay inflicted")
+    if inc and out:
+        out = [(n, r * max(0.0, 1 + inc / 100), s) for n, r, s in out]
+        how.append(inc_how)
     return out, how
+
+
+# (R10 TREAD4, 1.0 PREVIEW tree GGG 73854d1; CLAIMS part D) The 1.0 tree's Decay smalls "N% increased Decay inflicted" (nine
+# "Decay" nodes at 17%; 1.0.0 line 824 "12 new Decay Passive Skills"): more Decay a second from each of the build's sources
+# above, so the boss holds Decay a larger share against the Decay a channel removes (models.decay_on_target). Read from
+# the build's own passive and item lines (bridge.sourceLines); "per 100 maximum Life" forms are not this line.
+DECAY_INFLICTED = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Decay inflicted$", re.I)
+
+
+def decay_inflicted(build: Any) -> tuple[float, str]:
+    """(summed % increased Decay inflicted, how) from the build's lines (the note above); 0 when they can't be read."""
+    try:
+        texts = [str(e["text"]) for e in build.call("sourceLines")["lines"]]
+    except Exception as error:  # (said in the row, not silent)
+        return 0.0, f"increased Decay inflicted not read ({type(error).__name__})"
+    total = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                for t in texts if (m := DECAY_INFLICTED.match(t.strip())))
+    return total, f"x{max(0.0, 1 + total / 100):.2f} on each: {total:+g}% increased Decay inflicted (the build's lines)"
 
 
 def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -104,7 +127,7 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
                   + f". {share_how}. So x{1 + more:.2f} on its damage over time (both parts the same skill's Chaos DoT). "
                   f"Rows: Decay held all channel x{1 + bonus / base:.2f}; no Decay source x1.00; the removal at its "
                   f"level-9 {DECAY_REMOVED_PER_S:g} a second x{1 + bonus * fixed / base:.2f}. Not counted: Profane Decay "
-                  f"(Decaying Hex), the Decay support and the Decay passives (no numbers / MECH's rate: an UNDERCOUNT)"
+                  f"(Decaying Hex) and the Decay support (no numbers / MECH's rate: an UNDERCOUNT)"
                   f"{ASTERISK}"),
         "play": (f"Keep Decay on the boss (Contagion, Profane Ritual, Herald of Chayula's hits) while you channel Soul "
                  f"Extraction: without Decay x1.00; with your sources x{1 + more:.2f}{ASTERISK}")}]

@@ -21270,8 +21270,7 @@ def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, tex
     supports' + the chance lines; Fury of the Mountain's arc share; Molten Crash's Rage Fissure not added)."""
     base = number(level_stats.get(FISSURE_BASE_STAT)) or 1.0
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [FISSURE_CHANCE_VALUE(m) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
-    chance = min(1.0, (sum(lines) + number(level_stats.get(FISSURE_CHANCE_STAT))) / 100.0)
+    chance = fissure_extra_chance(texts, number(level_stats.get(FISSURE_CHANCE_STAT)))  # (TREAD4: + 1.0's Surpassing)
     count = base + extra + chance
     if FISSURE_SETS.get(name, ((), ""))[1] == "arc":
         count *= fissure_arc_share(boss_radius, FISSURE_MELEE_METRES)
@@ -39407,7 +39406,7 @@ AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the c
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
                 r"Aftershock$", re.I), "self", "Mace"),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an "
-                r"additional Aftershock$", re.I), "self", "Shapeshift"),
+                r"(?:additional )?Aftershock$", re.I), "self", "Shapeshift"),  # (TREAD4: 1.0's words drop "additional")
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an additional Aftershock$", re.I),
      "any", ""),
 )
@@ -44349,9 +44348,23 @@ def star_fall_hits(level_stats: dict, star_radius: float, boss_radius: float,
 FISSURE_BASE_ROWS = {"Molten Crash": (2.0, 8.0)}
 FISSURE_BASE_STAT, FISSURE_EXTRA_STAT = "base_number_of_fissures", "base_number_of_additional_fissures"
 FISSURE_CHANCE_STAT = "skill_additional_fissure_chance_%"
-FISSURE_CHANCE = re.compile(r"^(?:skills which create fissures have a (\d+(?:\.\d+)?)% chance|(\d+(?:\.\d+)?)% Surpassing "
-                            r"Chance) to create an additional fissure$", re.I)  # (R10 TREAD2: 1.0 preview's Clawed Hammer)
-FISSURE_CHANCE_VALUE = lambda m: float(m.group(1) or m.group(2))  # noqa: E731 (either wording's number)
+FISSURE_CHANCE = re.compile(r"^skills which create fissures have a (\d+(?:\.\d+)?)% chance to create an additional "
+                            r"fissure$", re.I)
+# (TREAD4, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "N% Surpassing Chance to create an additional Fissure" (Chance for
+# Additional Fissures x6, Clawed Hammer, Splitting Ground): a Surpassing Chance (KeywordPopups SurpassChance: one extra
+# Fissure for each 100%, then the rest as a chance), so not capped at 100%: the extra Fissures a use are the summed
+# chance / 100. Whether 1.0's gem stat and 0.5-worded lines become Surpassing too is UNVERIFIED (1.0 PREVIEW): with a
+# Surpassing line present they're summed with it uncapped; without one, 0.5's cap at 100% stands (fissure_extra_chance).
+FISSURE_SURPASSING = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure$", re.I)
+
+
+def fissure_extra_chance(texts: list[str], own: float) -> float:
+    """(TREAD4) The extra Fissures a use from the chance lines and the skill's own chance stat `own` (the note above)."""
+    plain = sum(float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(str(t).strip())))
+    surpassing = sum(float(m.group(1)) for t in texts if (m := FISSURE_SURPASSING.match(str(t).strip())))
+    if surpassing <= 0:
+        return min(1.0, (plain + own) / 100.0)
+    return max(0.0, (plain + own + surpassing) / 100.0)
 FISSURE_MAX_A_USE = {"Forge Hammer": 10.0, "Molten Crash": 8.0}  # (forge_hammer_base_maximum_number_of_fissures; its Limit 8)
 # (GEM41, the manager's 21:27 item 1) the stat and base of each cap above, read with the build's Limit sources
 # (Assumptions.stat_limit: Overabundance I-III, the "+N to Limit" lines by skill type). Forge Hammer has the Limit type
@@ -44814,9 +44827,10 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     cap = cap if cap is not None and cap > 0 else FISSURE_MAX_A_USE.get(main.name, math.inf)
     base = min(cap, number(level_stats.get(FISSURE_BASE_STAT)) or 1.0)
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [FISSURE_CHANCE_VALUE(m) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    lines = [float(m.group(1)) for t in texts
+             if (m := FISSURE_CHANCE.match(t.strip()) or FISSURE_SURPASSING.match(t.strip()))]  # (TREAD4: + Surpassing)
     own = number(level_stats.get(FISSURE_CHANCE_STAT))
-    chance = min(1.0, (sum(lines) + own) / 100.0)
+    chance = fissure_extra_chance(texts, own)  # (TREAD4: + 1.0's Surpassing lines, uncapped)
     rage, rage_how = (0.0, "")
     if main.name in FISSURE_RAGE:
         paid, rage_how = fissure_rage_paid(main.name, rage_paid)
@@ -44917,7 +44931,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     parts = [f"{base:g} base"] + ([f"+{extra:g} from supports (Upheaval / Kaom's Madness)"] if extra else []) + (
         [f"+{rage:.2f} from its 10 Rage a use ({rage_how})"] if main.name in FISSURE_RAGE else []) + (
         [f"+{chance:.0%} chance of one more ({' + '.join(f'{x:g}%' for x in lines + ([own] if own else []))}"
-         f"{', held to 100%' if sum(lines) + own > 100 else ''})"] if chance else [])
+         f"{', held to 100%' if sum(lines) + own > 100 and chance <= 1 else ''})"] if chance else [])
     how = {"line": "a fan in melee: every one passes within the boss's reach (R37-16, the fan LOW, the melee count "
                    "MEDIUM-LOW)",
            "slam": "from the slam's landing at the boss: all hit in melee (R37-16, MEDIUM-LOW)",
@@ -55661,8 +55675,8 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
 #   as leaving its area is UNVERIFIED (no game text either way): if it doesn't, the line adds only when you step out
 #   (repositions, not modelled), and the share is the duration alone (the row in the note).
 BANNER_LINGER = re.compile(r"^Banner Buffs linger on you for (\d+(?:\.\d+)?) seconds? after you leave the Area$", re.I)
-BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to)? affected targets$",
-                        re.I)
+BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to| for)? affected "
+                        r"targets$", re.I)  # (TREAD4: 1.0's "for affected targets", tree node Inspiring Leader)
 BANNER_RES_ENTRY = "model-covp2-banner-lines"
 
 

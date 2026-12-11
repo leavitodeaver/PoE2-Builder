@@ -451,6 +451,43 @@ do
 	end
 end
 
+-- Tagged ledger lines (TREAD4, the 1.0 tree's lines PoB can't read; probe POE2T19952): "<Kind>:<Name> <line>" is <line>
+-- as PoB parses it, each of its modifiers given one more tag, for a 1.0 condition PoB has but no text of its own reaches:
+--   LedgerCond:<Var>        Condition <Var>                ("while wielding a Martial Weapon": UsingMartialWeapon,
+--                                                            which CalcPerform 313-316 sets for a weapon-base item held)
+--   LedgerEnemyCond:<Var>   ActorCondition enemy <Var>     ("of Pinned Enemy Monsters": Pinned)
+--   LedgerSkillType:<Name>  SkillType SkillType[<Name>]    ("with Shield Skills": RequiresShield)
+--   LedgerSlot:<Slot>       SlotName <Slot> (_ for space)  ("from Equipped Boots": Boots)
+-- The prefix is the ledger's, never the game's, so a tree or item line is never read this way by PoB's own parse (no
+-- double count when PoB re-parses a node). A line whose rest doesn't parse whole stays unparsed (the audit shows it).
+do
+	local parseBefore = modLib.parseMod
+	local kinds = {
+		LedgerCond = function(v) return { type = "Condition", var = v } end,
+		LedgerEnemyCond = function(v) return { type = "ActorCondition", actor = "enemy", var = v } end,
+		LedgerSkillType = function(v) return SkillType and SkillType[v] and { type = "SkillType", skillType = SkillType[v] } end,
+		LedgerSlot = function(v) return { type = "SlotName", slotName = (v:gsub("_", " ")) } end,
+	}
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" then
+			local kind, name, rest = line:match("^(Ledger%a+):([%w_]+)%s+(.+)$")
+			local make = kind and kinds[kind]
+			if make then
+				local tag = make(name)
+				local list, extra = modLib.parseMod(rest, ...)
+				if tag and type(list) == "table" and #list > 0 and not extra then
+					for _, mod in ipairs(list) do
+						mod[#mod + 1] = copyTable(tag)
+					end
+					return list, nil
+				end
+				return nil, line
+			end
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- (POBA3B, probes POE2T18206 / 18207; an UNDERCOUNT) "Empowered Attacks deal N% increased Damage" is PoB's EmpoweredIncrease INC
 -- tagged Condition:Empowered (ModParser 2705). CalcOffence 3747-3757 already applies it only at the Empowered uptime
 -- (ExertedAttackUptimeRatio: Infernal Cry and the Ancestral sources), but sums it under the condition, which nothing in

@@ -1,0 +1,432 @@
+# TREAD4 (part D of scratch/manager/r10/tree10read/CLAIMS.tsv): 1.0 tree lines PoB's ModParser can't read on tree "1_0"
+# (GGG's 1.0.0 preview export, poe2-skilltree-export 73854d1; GGG1). Each entry rewrites a line to the form PoB reads, or
+# routes it to a model / closes it with evidence. Every line here is 1.0 text, so on the 0.5 tree nothing matches.
+# Labels: "1.0 PREVIEW (GGG 73854d1)" where the 1.0 meaning is read from the preview text alone; recheck list:
+# scratch/manager/r10/recheck/TREAD4.md. Proof on real PoB (tree 1_0): scratch/tread_d/work/apply_probe.py.
+
+# Rewordings: "in the past 8 seconds" for a consumed charge -----------------------------------------------------------
+# PoB reads the 0.5 form "if you've consumed a <X> Charge Recently" (ModParser 1462) as Multiplier:Removable<X>Charge with
+# limit 1: on while the build holds a charge of that kind it can spend (PoB's own reading of "consumed", which it uses for
+# every "consumed ... Recently" line). The 1.0 window is 8 s rather than Recently's 4 s; PoB's reading doesn't depend on the
+# window, so the same tag stands. 1.0 PREVIEW (GGG 73854d1).
+
+- id: tree10-d-frenzy-consumed-damage
+  title: '"N% increased Damage if you''ve consumed a Frenzy Charge in the past 8 seconds" (1.0) as the Recently form PoB reads'
+  kind: pob_gap
+  match: '^(\d+)% increased Damage if you''ve consumed a Frenzy Charge in the past 8 seconds$'
+  replace: ["{1}% increased Damage if you've consumed a Frenzy Charge Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 5 nodes on the 1_0 tree. PoB's Damage INC N on Multiplier:RemovableFrenzyCharge (limit 1),
+    probe POE2T19950.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950 (bridge.parseLines, real PoB, tree 1_0 engine)"]
+  status: proposed
+
+- id: tree10-d-endurance-consumed-fire-damage
+  title: '"N% increased Fire Damage if you''ve consumed an Endurance Charge in the past 8 seconds" (1.0) as the Recently form'
+  kind: pob_gap
+  match: '^(\d+)% increased Fire Damage if you''ve consumed an Endurance Charge in the past 8 seconds$'
+  replace: ["{1}% increased Fire Damage if you've consumed an Endurance Charge Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: FireDamage INC N on Multiplier:RemovableEnduranceCharge (limit 1), probe POE2T19950.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-endurance-consumed-extra-fire
+  title: '"Gain N% of Damage as Extra Fire Damage if you''ve consumed an Endurance Charge in the past 8 seconds" (1.0)'
+  kind: pob_gap
+  match: '^Gain (\d+)% of Damage as Extra Fire Damage if you''ve consumed an Endurance Charge in the past 8 seconds$'
+  replace: ["Gain {1}% of Damage as Extra Fire Damage if you've consumed an Endurance Charge Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: DamageGainAsFire BASE N on Multiplier:RemovableEnduranceCharge (limit 1), probe POE2T19950.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950"]
+  status: proposed
+
+# "Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra <Element> Damage" (1.0; Fire is part D's row, the
+# Cold and Lightning siblings carry the same words and are read by the same entry). The game's condition is per skill (the
+# skill itself consumed the charge); PoB has no per-skill "consumed" tag, so it is read as PoB's build-wide one: on while
+# the build holds Frenzy Charges it can spend. An OVERCOUNT where the build has Frenzy Charges but its main skill never
+# spends one; MEDIUM. 1.0 PREVIEW (GGG 73854d1).
+- id: tree10-d-skills-consumed-frenzy-extra-fire
+  title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Fire Damage" (1.0) as PoB''s consumed-Frenzy form'
+  kind: pob_gap
+  match: '^Skills that have consumed a Frenzy Charge Gain (\d+)% of Damage as Extra Fire Damage$'
+  replace: ["Gain {1}% of Damage as Extra Fire Damage if you've consumed a Frenzy Charge Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Per-skill in game, build-wide in PoB's reading (an OVERCOUNT where the main skill never
+    spends a Frenzy Charge, MEDIUM; see the note above). PoB: DamageGainAsFire BASE N on Multiplier:RemovableFrenzyCharge.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-skills-consumed-frenzy-extra-cold
+  title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Cold Damage" (1.0, a sibling of part D''s row)'
+  kind: pob_gap
+  match: '^Skills that have consumed a Frenzy Charge Gain (\d+)% of Damage as Extra Cold Damage$'
+  replace: ["Gain {1}% of Damage as Extra Cold Damage if you've consumed a Frenzy Charge Recently"]
+  confidence: theory
+  notes: 1.0 PREVIEW (GGG 73854d1). As the Fire entry.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462"]
+  status: proposed
+
+- id: tree10-d-skills-consumed-frenzy-extra-lightning
+  title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Lightning Damage" (1.0, a sibling)'
+  kind: pob_gap
+  match: '^Skills that have consumed a Frenzy Charge Gain (\d+)% of Damage as Extra Lightning Damage$'
+  replace: ["Gain {1}% of Damage as Extra Lightning Damage if you've consumed a Frenzy Charge Recently"]
+  confidence: theory
+  notes: 1.0 PREVIEW (GGG 73854d1). As the Fire entry.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462"]
+  status: proposed
+
+# Other rewordings ---------------------------------------------------------------------------------------------------
+
+- id: tree10-d-es-to-stun-threshold
+  title: '"Add N% of maximum Energy Shield to your Stun Threshold" (1.0) as PoB''s "N% of your Energy Shield is added to your Stun Threshold"'
+  kind: pob_gap
+  match: '^Add (\d+)% of maximum Energy Shield to your Stun Threshold$'
+  replace: ["{1}% of your Energy Shield is added to your Stun Threshold"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 5 nodes at 12%, and the 8 / 15 / 20 / 30% siblings (other parts' rows) read the same way.
+    PoB ModParser 5431: flag AddESToStunThreshold + ESToStunThresholdPercent BASE N, which CalcDefence 2763-2766 adds to
+    the Stun Threshold (Life + N% of ES). The tool reads PoB's StunThreshold (recovery.py: Light Stuns and the Heavy Stun
+    bar the boss's hits fill), so the line moves the stun rows.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 5431-5434, CalcDefence.lua 2763-2766", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-ballista-limit
+  title: '"+N to Ballista Totem Limit" (1.0) as PoB''s "+N to maximum number of Summoned Ballista Totems"'
+  kind: pob_gap
+  match: '^\+(\d+) to Ballista Totem Limit$'
+  replace: ["+{1} to maximum number of Summoned Ballista Totems"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: ActiveBallistaLimit BASE N on SkillType TotemsAreBallistae (ModParser 617).
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 617", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-attack-area-quarterstaff
+  title: '"N% increased Attack Area of Effect while wielding a Quarterstaff" (1.0) as PoB''s "Area of Effect for Attacks" form'
+  kind: pob_gap
+  match: '^(\d+)% increased Attack Area of Effect while wielding a Quarterstaff$'
+  replace: ["{1}% increased Area of Effect for Attacks while wielding a Quarterstaff"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: AreaOfEffect INC N, Attack flag, on Condition:UsingStaff (PoB's quarterstaff
+    condition, ModParser 1748), probe POE2T19950 / POE2T19951.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1748", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-sword-speed-per-kill
+  title: '"N% increased Attack Speed with Swords per (?:Enemy|Target) killed Recently, up to a maximum of M%" (1.0) as PoB''s "up to M%" form'
+  kind: pob_gap
+  match: '^(\d+)% increased Attack Speed with Swords per (?:Enemy|Target) killed Recently, up to a maximum of (\d+)%$'
+  replace: ["{1}% increased Attack Speed with Swords per Enemy killed Recently, up to {2}%"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB ModParser 1551: Speed INC N per Multiplier:EnemyKilledRecently, limit M total; the
+    kills are the tool's own count (the boss preset's adds), not a flat rate.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1551", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-block-if-blocked-with-blocking-skill
+  title: '"N% increased Chance to Block if you''ve Blocked a Hit with a Blocking Skill Recently" (1.0) as PoB''s Active Block form'
+  kind: pob_gap
+  match: '^(\d+)% increased Chance to Block if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["{1}% increased Chance to Block if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). A Blocking Skill is an active block (Raise Shield and its kin, PoB's ActiveBlockedRecently,
+    ModParser 1988). PoB: BlockChance INC N on Condition:ActiveBlockedRecently. That condition is a PoB Configuration box
+    the tool's conditions.py doesn't fill today (conditionBlockedRecently is filled; conditionActiveBlockedRecently is
+    not), so the line counts 0 until it is: an UNDERCOUNT, named in TREAD4's report (FOR the conditions owner).
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1988, ConfigOptions.lua 1349", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-channelling-mana-cost-efficiency
+  title: '"N% increased Mana Cost Efficiency of Channelling Skills" (1.0) as PoB''s "Channelling Skills have N% increased Mana Cost Efficiency"'
+  kind: pob_gap
+  match: '^(\d+)% increased Mana Cost Efficiency of Channelling Skills$'
+  replace: ["Channelling Skills have {1}% increased Mana Cost Efficiency"]
+  confidence: theory
+  notes: 1.0 PREVIEW (GGG 73854d1). PoB ManaCostEfficiency INC N on SkillType Channel (ModParser 1323), probe POE2T19950.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1323", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-ignite-duration-on-you-totem
+  title: '"N% reduced duration of Ignites inflicted on you while you have a Totem" (1.0) as PoB''s "Ignite Duration on you" form'
+  kind: pob_gap
+  match: '^(\d+)% reduced duration of Ignites inflicted on you while you have a Totem$'
+  replace: ["{1}% reduced Ignite Duration on you while you have a Totem"]
+  confidence: theory
+  notes: 1.0 PREVIEW (GGG 73854d1). PoB SelfIgniteDuration INC -N on Condition:HaveTotem (ModParser 836, 1837), probe POE2T19950.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 836, 1837", "probe POE2T19950"]
+  status: proposed
+
+# "per Enemy you've Pinned / Frozen in the past 8 seconds": against one boss the count is the boss (1) while it has been
+# Pinned / Frozen in the window. PoB's PinnedEnemyRecently / FrozenEnemyRecently conditions are what conditions.py fills
+# at the boss's own Pin / Freeze uptime (a 4 s window: a little short of 8 s, so an UNDERCOUNT at most). Adds Pinned /
+# Frozen besides the boss aren't counted (an UNDERCOUNT in fights with adds). 1.0 PREVIEW (GGG 73854d1).
+- id: tree10-d-crit-bonus-per-pinned
+  title: '"N% increased Critical Damage Bonus for each (?:Enemy|Target) you''ve Pinned in the past 8 seconds" (1.0): the boss, as PinnedEnemyRecently'
+  kind: pob_gap
+  match: '^(\d+)% increased Critical Damage Bonus for each (?:Enemy|Target) you''ve Pinned in the past 8 seconds$'
+  replace: ["{1}% increased Critical Damage Bonus if you've Pinned an Enemy Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: CritMultiplier INC N on Condition:PinnedEnemyRecently (ModParser 1971), which
+    conditions.py's conditionPinnedEnemyRecently sets from the build's own Pin share (COV82). One enemy: the boss.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1971", "builder/search/conditions.py conditionPinnedEnemyRecently", "probe POE2T19950"]
+  status: proposed
+
+- id: tree10-d-duration-per-frozen
+  title: '"N% increased Skill Effect Duration per (?:Enemy|Target) you''ve Frozen in the past 8 seconds, up to M%" (1.0): the boss, as FrozenEnemyRecently'
+  kind: pob_gap
+  match: '^(\d+)% increased Skill Effect Duration per (?:Enemy|Target) you''ve Frozen in the past 8 seconds, up to (\d+)%$'
+  replace: ["{1}% increased Skill Effect Duration if you've Frozen an Enemy Recently"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: Duration INC N on Condition:FrozenEnemyRecently (ModParser 1966), set by
+    conditions.applied_recently from the build's own Freeze uptime. One enemy (the boss), so the cap M isn't reached.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1966", "builder/search/conditions.py APPLIED_RECENTLY"]
+  status: proposed
+
+- id: tree10-d-pain-attunement-model-read
+  title: 'Pain Attunement (1.0): "Deal N% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life" (recovery.pain_attunement_10)'
+  kind: pob_gap
+  model: recovery
+  match: '^Deal \d+(?:\.\d+)?% more Damage for \d+(?:\.\d+)? seconds when you are Hit by an (?:Enemy|Target) when on Low Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by MECHC103's recovery.pain_attunement_10 (PAIN_10_LINE; assumptions.py ~9440 passes it every passive text):
+    Damage MORE N x the uptime of an 8 s buff at the boss's landed hits while on Low Life (lowlife.all_fight), 0 off Low
+    Life. A ledger line of its own would count it twice, so none (TREAD4 first wrote "N% more Damage while on Low Life"
+    and took it back before commit).
+  sources: ["builder/search/recovery.py (PAIN_10_LINE, pain_attunement_10)", "1.0.0 line 833", "data/pob-tree-1_0/tree.lua node 55048"]
+  status: proposed
+
+# Tagged rewrites: a 1.0 condition PoB has but can't reach from text, through the bridge's tagged ledger lines (engine/
+# bridge.lua "Tagged ledger lines", TREAD4: LedgerCond / LedgerEnemyCond / LedgerSkillType / LedgerSlot) --------------
+
+- id: tree10-d-spell-damage-martial-weapon
+  title: '"N% increased Spell Damage while wielding a Martial Weapon" (1.0) on PoB''s UsingMartialWeapon condition'
+  kind: pob_gap
+  match: '^(\d+)% increased Spell Damage while wielding a Martial Weapon$'
+  replace: ["LedgerCond:UsingMartialWeapon {1}% increased Spell Damage"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 4 nodes ("Spell Damage with Martial Weapons"). PoB's CalcPerform 313-316 sets
+    Condition:UsingMartialWeapon when a weapon slot holds a base with weapon data: wands, sceptres and caster staves have
+    none in PoB's bases (checked: Data/Bases wand.lua and sceptre.lua carry no `weapon =`, staff.lua's caster Staffs
+    none; its Quarterstaffs do), which matches the game's Martial Weapon (every weapon but Wands, Staves and Sceptres).
+    Probe POE2T19952: Damage INC N, Spell flag, on Condition:UsingMartialWeapon.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB CalcPerform.lua 313-316", "probe POE2T19952"]
+  status: proposed
+
+- id: tree10-d-shield-skill-damage-per-block
+  title: '"N% increased Damage with Shield Skills per M% Chance to Block Attack Damage" (1.0) on SkillType RequiresShield'
+  kind: pob_gap
+  match: '^(\d+)% increased Damage with Shield Skills per (\d+)% Chance to Block Attack Damage$'
+  replace: ["LedgerSkillType:RequiresShield {1}% increased Damage per {2}% Chance to Block Attack Damage"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Shield Skills are the skills that need a Shield (PoB's SkillType RequiresShield, the
+    type its "cannot use shield skills" line disables, ModParser 5804). PoB: Damage INC N per M% BlockChance (ModParser
+    1624) on that skill type, probe POE2T19952.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1624, 5804", "probe POE2T19952"]
+  status: proposed
+
+- id: tree10-d-boots-armour-with-totem
+  title: '"N% more Armour from Equipped Boots while you have a Totem" (1.0) on SlotName Boots'
+  kind: pob_gap
+  match: '^(\d+)% more Armour from Equipped Boots while you have a Totem$'
+  replace: ["LedgerSlot:Boots {1}% more Armour while you have a Totem"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: Armour MORE N on Condition:HaveTotem and SlotName Boots, which CalcDefence's
+    per-slot armour (slotCfg.slotName, 1213-1217) applies to the boots' Armour only, as its "from equipped helmet / gloves
+    and boots" lines (ModParser 1191-1197). Probe POE2T19952.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB CalcDefence.lua 1213-1217, ModParser.lua 1191-1197", "probe POE2T19952"]
+  status: proposed
+
+- id: tree10-d-ignore-pdr-pinned
+  title: '"Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (1.0) on the enemy''s Pinned condition'
+  kind: pob_gap
+  match: '^Hits ignore Physical Damage Reduction of Pinned (?:Enemy|Target) Monsters$'
+  replace: ["LedgerEnemyCond:Pinned Hits have 100% chance to ignore Enemy Monster Physical Damage Reduction"]
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). PoB: PartialIgnoreEnemyPhysicalDamageReduction BASE 100 (ModParser 6183, its "chance to
+    ignore enemy monster" form at 100%) on ActorCondition enemy Pinned, which conditions.py's conditionEnemyPinned sets
+    at the build's own Pin share. Probe POE2T19952.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 6183", "builder/search/conditions.py conditionEnemyPinned", "probe POE2T19952"]
+  status: proposed
+
+- id: tree10-d-plant-skill-duration
+  title: '"N% increased Skill Effect Duration for Plant Skills" (1.0) as PoB''s "with Plant Skills" form'
+  kind: pob_gap
+  match: '^(\d+)% increased Skill Effect Duration for Plant Skills$'
+  replace: ["{1}% increased Skill Effect Duration with Plant Skills"]
+  confidence: theory
+  notes: 1.0 PREVIEW (GGG 73854d1). PoB Duration INC N on SkillType Plant (ModParser 1165), probe POE2T19952.
+  sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1165", "probe POE2T19952"]
+  status: proposed
+
+# Lines an existing model already reads (the model's regex matches the 1.0 text as written) ----------------------------
+
+- id: tree10-d-surging-beast-head-model-read
+  title: 'Surging Beast''s first half "Gain Arcane Surge when you Shapeshift to Human form after" (conditions SHIFT_BACK)'
+  kind: pob_gap
+  model: charges
+  match: '^Gain Arcane Surge when you Shapeshift to Human form after$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by conditions.py's Surging Beast reading (SHIFT_BACK / SHIFT_AT_LEAST, _shift_back_surge, MECHC73) together with
+    its second half, which model-read-cov66-surging-beast closes. The same two lines on 0.5 and 1.0 (CLAIMS new_in_1_0
+    "no"); the audit lists this half alone, so this names its reader.
+  sources: ["builder/search/conditions.py 6236-6250", "ledger/entries/models-cov66.yaml model-read-cov66-surging-beast"]
+  status: proposed
+
+- id: tree10-d-maim-poisoned-model-read
+  title: '"N% chance for Attacks to Maim on Hit against Poisoned Enemies" (conditions: a Maim source at the boss''s Poison share)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^\d+% chance for Attacks to Maim on Hit against Poisoned (?:Enemies|Targets)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by conditions.py (MECH90, DEBUFF_NOT_SOURCE lets "against Poisoned Enemies" through): a Maim source counted at
+    the boss's share of that ailment (TARGET_AILMENT). The same line on 0.5 (new_in_1_0 "no").
+  sources: ["builder/search/conditions.py 6509-6515 (MECH90)"]
+  status: proposed
+
+- id: tree10-d-trarthan-cost-model-read
+  title: 'Trarthan Ingenuity (1.0 keystone): "Grenade Skills require consuming N Mana Flask charges" (flasks.TRARTHAN)'
+  kind: pob_gap
+  model: flasks
+  match: '^Grenade Skills require consuming \d+ Mana Flask charges$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by MECHC103's flasks.trarthan_ingenuity / trarthan_draw (TRARTHAN, matched anywhere in the line): a Grenade main
+    skill's uses capped at the Mana flask's charges / N, and those charges drawn off the flask. Its first line ("You can
+    use Grenade Skills with any Main Hand Martial Weapon") is a permission the search's weapon rule must learn (model-needed, TREAD4's report).
+  sources: ["builder/search/flasks.py 3014-3035 (TRARTHAN)", "1.0.0 line 828"]
+  status: proposed
+
+- id: tree10-d-flask-used-past-8s-model-read
+  title: '"... if you''ve used a [Life / Mana] Flask in the past 8 seconds" (part D''s lines; passive_models.flask_used_model)'
+  kind: pob_gap
+  model: flask_used
+  match: >-
+    ^(?:[\d.]+% increased (?:Damage|amount of Life Leeched) if you've used a Life Flask in the past 8 seconds|[\d.]+% of
+    Skill Mana costs Converted to Life Costs if you've used a Life Flask in the past 8 seconds|Recover [\d.]+% of maximum
+    Life on Kill if you(?:'ve| have) used a Life Flask in the past 8 seconds|[\d.]+% of Damage is taken from Mana before
+    Life if you've(?: used a Mana Flask in the past 8 seconds)?|[\d.]+% increased Attack Speed if you've used a Flask in
+    the past 8 seconds|used a Mana Flask in the past 8 seconds)$
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). READ by FLASK_USED_LINES (TREAD4's block in passive_models.py, beside TREAD2's): each line's
+    value x min(1, the build's uses of that flask a second x 8 s) (flasks.uses_per_second; 0 with no such flask, under
+    Reverie, or for a Concoction's flask); "a Flask" is either flask (the union of the two windows). PoB splits the Mana
+    before Life line after "if you've": the first half carries the number and is read; the bare second half adds nothing
+    (TREAD2's tread-b-flask-used-past-8s says the same for its line). Each PoB text the model writes parses whole (probe
+    POE2T19953).
+  sources: ["builder/search/passive_models.py FLASK_USED_LINES / flask_used_model / flask_uses", "builder/search/flasks.py uses_per_second", "probe POE2T19953"]
+  status: proposed
+
+- id: tree10-d-banner-res-for-model-read
+  title: '"Banners also grant +N% to all Elemental Resistances for affected targets" (1.0 words; models.banner_res_model)'
+  kind: pob_gap
+  model: banner
+  match: '^Banners also grant \+?\d+(?:\.\d+)?% to all Elemental Resistances for affected targets$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 0.5's "to affected targets" became "for affected targets". models.BANNER_RES takes both
+    since TREAD4 (the same reading: "+1% to all Elemental Resistances" x N under BannerPlanted, at the banner's share).
+  sources: ["builder/search/models.py BANNER_RES", "ledger/entries/passives-covp2.yaml model-covp2-banner-lines"]
+  status: proposed
+
+- id: tree10-d-shapeshift-aftershock-model-read
+  title: '"N% Surpassing chance for Shapeshift Slam Skills you use yourself to cause an Aftershock" (1.0 words; models.AFTERSHOCK_LINES)'
+  kind: pob_gap
+  model: aftershock
+  match: '^\d+(?:\.\d+)?% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an Aftershock$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 0.5's "an additional Aftershock" lost "additional" (a slam makes no Aftershock of its own,
+    so the same meaning). models.AFTERSHOCK_LINES' Shapeshift form takes both since TREAD4 (aftershock_chance: the chance
+    on a Shapeshifted slam you use yourself, the Aftershock repeating the slam). Surpassing (1.0 keyword: a chance over
+    100% gives a second roll) adds nothing here below 100%.
+  sources: ["builder/search/models.py AFTERSHOCK_LINES / aftershock_chance", "ledger/entries/coverage-batch1.yaml aftershock-chance-shapeshift"]
+  status: proposed
+
+- id: tree10-d-fissure-surpassing-model-read
+  title: '"N% Surpassing Chance to create an additional Fissure" (1.0; models.fissure_extra_chance in the Fissure count models)'
+  kind: pob_gap
+  model: fissure
+  match: '^\d+(?:\.\d+)?% Surpassing Chance to create an additional Fissure$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): Chance for Additional Fissures x6 (10%), Clawed Hammer (15%), Splitting Ground (20%).
+    READ by models.fissure_count_model and molten_fissures_a_use through fissure_extra_chance (TREAD4): the extra
+    Fissures a use are the summed Surpassing chance / 100, uncapped (KeywordPopups SurpassChance: one for each 100%, then
+    the rest as a chance); 0.5's "Skills which create Fissures have a N% chance ..." lines stay capped at 100% without a
+    Surpassing line. Only a Fissure main skill (FISSURE_SETS) reads it.
+  sources: ["builder/search/models.py FISSURE_SURPASSING / fissure_extra_chance", "KeywordPopups SurpassChance (models.py 2321's note)"]
+  status: proposed
+
+- id: tree10-d-decay-inflicted-model-read
+  title: '"N% increased Decay inflicted" (1.0 Decay smalls; builder/preview/soul.py decay_inflicted into models.decay_on_target)'
+  kind: pob_gap
+  model: decay
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) Decay inflicted$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): nine "Decay" smalls at 17% (1.0.0 line 824). READ by soul.decay_sources (TREAD4): each of
+    the build's own Decay sources (Contagion, Profane Ritual at their uptime, Herald of Chayula's hits) a second x (1 +
+    N%), so the boss holds Decay a larger share against what Soul Extraction removes (decay_on_target). Its only reader
+    is Soul Extraction's Decay bonus today; Decay has no other payoff modelled (Soul Rend, the Decay support, Profane
+    Decay: NEWD / MECH's, named in soul.py's rows as not counted).
+  sources: ["builder/preview/soul.py decay_sources / decay_inflicted", "builder/search/models.py decay_on_target", "1.0.0 lines 545, 824"]
+  status: proposed
+
+- id: tree10-d-shapeshift-heavy-stun-intimidate-model-read
+  title: '"Enemies you Heavy Stun while Shapeshifted are Intimidated for N seconds" (conditions: the main skill''s Heavy Stuns of the boss)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^(?:Enemies|Targets) you Heavy Stun while Shapeshifted are Intimidated for \d+(?:\.\d+)? seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    READ by conditions.py's debuff uptimes (MECH85, "heavy stun" in the trigger): Intimidate up min(1, the main skill's
+    Heavy Stuns of the boss a second x N s), only when the main skill is a Shapeshift form's skill. The same line on 0.5
+    (Bashing Beast; new_in_1_0 "no").
+  sources: ["builder/search/conditions.py ~6810 (MECH85)", "builder/search/models.py heavy_stun_rate"]
+  status: proposed
+
+- id: tree10-d-undead-minion-crit-regen-no-effect
+  title: '"Enemies your Undead Minions Critically Hit have N% reduced Life Regeneration Rate for M seconds" (no effect: the tool''s bosses don''t regenerate)'
+  kind: pob_gap
+  match: '^(?:Enemies|Targets) your Undead Minions Critically Hit have \d+% reduced Life Regeneration Rate for \d+ seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). It lowers the boss's Life regeneration only, and no score reads a boss's regeneration: the
+    tool's fight takes bosses not to regenerate (models.py ~9401, Corrupted Blood's note: "bosses don't regenerate (no
+    Life Recovery removes it)"; checked: builder/search grep for a boss / enemy Life regeneration reader
+    (regenerat, LifeRegen with boss / enemy): none; bosses.py ~1585: "no preset has an ES recharge / regeneration mod or skill"). Second
+    source: PoB's boss config has no boss regeneration either (ConfigOptions: no enemy life regen option used by
+    CalcOffence's DPS). If a boss model with regeneration lands, this becomes its input (direction: UNDERCOUNT).
+  sources: ["builder/search/models.py ~9401", "builder/search/bosses.py (preset fields)"]
+  status: proposed

@@ -467,6 +467,36 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
     return mods, notes
 
 
+
+# (R10 TREAD4, 1.0 PREVIEW tree GGG 73854d1) More of the 1.0 tree's "if you've used a [Life / Mana] Flask in the past 8
+# seconds" lines PoB reads not at all (GGG1's tree10_unparsed.tsv; CLAIMS part D), read as TREAD2's block reads its own:
+# the line's value x the share of the fight the flask was used within 8 s (flask_used_share at flasks.uses_per_second; 0
+# with no such flask). "Any:" is "a Flask", either one (flask_used_model's "Any" share: the two windows' union). (TREADM1 merge: TREAD4's
+# own "Any:Attack Speed" row and its with_either() are dropped: TREAD3's identical row above and the model's one "Any"
+# share read that line once; the numbers are the same, 1 - (1 - Life's) x (1 - Mana's).) Only the 1.0 tree
+# carries these texts. Nodes (1_0 tree): Hale Heart / Lifelong Leech (Life Leeched), Liquid Courage (6% Attack Speed with
+# any Flask, 25% Damage with a Life Flask), the 20% Damage notable, Blood Price (Mana costs as Life), the Recover on Kill
+# notable, and the three "2% / 20% of Damage is taken from Mana before Life if you've" nodes (PoB splits the line after
+# "if you've": the first half carries the number and is matched alone, as TREAD2's Mana Cost Efficiency line). A cost
+# conversion and Life on Kill scaled by the share are averages over the fight (MEDIUM). Probe POE2T19953: each PoB text
+# below parses whole.
+FLASK_USED_LINES.update({
+    "Life:Damage": (re.compile(r"^([\d.]+)% increased Damage if you've used a Life Flask in the past 8 seconds$", re.I),
+                    "1% increased Damage", 8.0, "% increased Damage"),
+    "Life:Leech": (re.compile(r"^([\d.]+)% increased amount of Life Leeched if you've used a Life Flask in the past 8 "
+                              r"seconds$", re.I), "1% increased amount of Life Leeched", 8.0,
+                   "% increased amount of Life Leeched"),
+    "Life:Cost": (re.compile(r"^([\d.]+)% of Skill Mana costs Converted to Life Costs if you've used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "1% of Skill Mana Costs Converted to Life Costs", 8.0,
+                  "% of Skill Mana costs Converted to Life Costs"),
+    "Life:Kill": (re.compile(r"^Recover ([\d.]+)% of maximum Life on Kill if you(?:'ve| have) used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "Recover 1% of maximum Life on Kill", 8.0,
+                  "% of maximum Life recovered on Kill"),
+    "Mana:Before Life": (re.compile(r"^([\d.]+)% of Damage is taken from Mana before Life if you've(?: used a Mana Flask "
+                                    r"in the past 8 seconds)?$", re.I), "1% of Damage is taken from Mana before Life", 8.0,
+                         "% of Damage taken from Mana before Life"),
+})
+
 # "against Demons / Humanoids / ..." tree lines against the boss's one Monster Category (COVB7) -------------------------
 # KeywordPopups MonsterCategory: "Every Monster has exactly one Monster Category. These are Humanoid, Beast, Undead,
 # Construct, Demon and Eldritch." PoB parses each line only in part (ModCache leftover " against Demons " and so on), so
