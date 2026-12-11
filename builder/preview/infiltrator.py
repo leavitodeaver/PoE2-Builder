@@ -52,7 +52,11 @@ MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfe
                                                               "Cadigan's Masterwork")
 PERFECT_CRIME = "Perfect Crime"
 SCAPEGOAT_COOLDOWN = 3.0  # (the Scapegoat card, level 18: "being Hit Triggers the creation of a Shade near you")
-IZARO_PULSE = 2.0  # (Izaro's Prototype: "Pulses every 2 seconds"; Cooldown Recovery applies to it)
+# (R10 NEWD4: GGG's tree export 73854d1 node 42151 option 42117, '1.0.0 preview', 1.0 PREVIEW: subject to change)
+# "Pulses every 2.5 seconds" (the screenshots read 2 s); Cooldown Recovery applies to it
+IZARO_PULSE = 2.5
+# the same card: "Detonated Hazards deal 30% less Damage" (new in the export: the screenshot reading OVERCOUNTED)
+IZARO_DETONATED_LESS = 0.30
 IZARO_TOTEM_SECONDS = 10.0  # ("Totem duration is 10 seconds": one cast per duration to keep it up)
 IZARO_CAST_FALLBACK = 0.5  # (s; the card shows no cast time: LOW, a flat fallback only when PoB gives none; RE-CHECK)
 NOT_SCORED = ("Cadigan's Forge", "Stolen Sight")
@@ -333,7 +337,10 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         texts = []
     rearm = next((rearm_chance(g, main.name, texts) for g in groups if g.get("index") == main.group), 0.0)
     factor = izaro_factor(pulses, rate * per, seconds, limit)
-    more = max(factor, 1 + rearm) / (1 + rearm) - 1
+    # (NEWD4) the totem holds the Hazards in stasis (enemies can't trigger them), so every detonation is a pulse's, at
+    # 30% less: best judgment that "Detonated" means the pulse's detonations (RE-CHECK at 1.0)
+    dealt = factor * (1 - IZARO_DETONATED_LESS)
+    more = max(dealt, 1 + rearm) / (1 + rearm) - 1
     basis = (f"the totem pulses every {IZARO_PULSE / max(recovery, 1e-9):.2f} s ({IZARO_PULSE:g} s / {recovery:.2f} "
              f"recovery: {rec_how}), detonating and rearming every Hazard within 4 m (the totem taken as kept up at the "
              f"boss: LOW){charged}; ")
@@ -344,12 +351,14 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                        f"{pulses:.2f} x d times; RE-CHECK at 1.0){ASTERISK}")}]
     if more <= 0:
         return time_mods, [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": basis + f"{main.name}'s Rearm already gives as much{ASTERISK}"}]
+                     "basis": basis + f"{main.name}'s Rearm already gives as much (the pulses' x{factor:.2f} detonations at "
+                                       f"{IZARO_DETONATED_LESS:.0%} less damage: x{dealt:.2f}){ASTERISK}"}]
     return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)] + time_mods,
             [{"label": label, "value": f"x{(1 + more) * (1 - share):.2f}", "confidence": "LOW",
               "basis": basis + (f"{main.name}'s {rate * per:.2f} Hazards a second on the boss, each lasting "
                                 f"{seconds:.2f} s" + (f" (Limit {limit:g})" if limit else "") +
-                                f": x{factor:.2f} detonations, over its Rearm's x{1 + rearm:.2f}; net of its casts "
+                                f": x{factor:.2f} detonations at {IZARO_DETONATED_LESS:.0%} less damage each (x{dealt:.2f}), "
+                                f"over its Rearm's x{1 + rearm:.2f}; net of its casts "
                                 f"x{(1 + more) * (1 - share):.2f}. Row: without it x1. Best judgment, "
                                 f"RE-CHECK at 1.0{ASTERISK}"),
               "play": (f"Raise Izaro's Prototype at the boss and keep {main.name}'s Hazards inside its 4 m: each "

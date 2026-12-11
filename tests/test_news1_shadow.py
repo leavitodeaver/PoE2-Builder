@@ -357,7 +357,7 @@ def test_the_infiltrators_nodes_carry_ggg_official_text():
     assert all(n["confidence"].startswith("MEDIUM-HIGH") for k, n in nodes.items() if k not in small)
     assert nodes["Leave No Trace"]["lines"] == ["Non-Persistent Area Fire Skills are Detonators",
                                                 "Skills detonated by Detonators deal 20% more Damage"]
-    assert any("Pulses every 2 seconds" in x for x in nodes["The Grand Heist"]["lines"])
+    assert any("Pulses every 2.5 seconds" in x and "Detonated Hazards deal 30% less Damage" in x for x in nodes["The Grand Heist"]["lines"])
     assert any("cooldown 3.00 s" in x for x in nodes["Perfect Crime"]["lines"])
     assert any("60% of the stored damage" in x for x in nodes["Maligaro's Workshop"]["lines"])
     assert set(infiltrator.NOT_SCORED) <= set(nodes)
@@ -485,11 +485,14 @@ def test_the_cooldown_recovery_is_the_builds_global_one_not_a_skills_local_one()
 
 
 def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(monkeypatch):
-    # R103-2: a pulse every 2 s / Cooldown Recovery sets off every Hazard lying within 4 m and rearms it
+    # R103-2: a pulse every 2.5 s / Cooldown Recovery (GGG's tree export 73854d1, NEWD4; the screenshots read 2 s) sets
+    # off every Hazard lying within 4 m and rearms it, each detonation at 30% less damage
     from types import SimpleNamespace
 
     from builder.preview import infiltrator
     from builder.search import conditions, models
+
+    assert (infiltrator.IZARO_PULSE, infiltrator.IZARO_DETONATED_LESS) == (2.5, 0.30)
 
     assert infiltrator.izaro_factor(0.5, 1.0, 6.0) == pytest.approx(3.0)  # (6 lying, 0.5 pulses / s, over 1 a second)
     assert infiltrator.izaro_factor(0.5, 1.0, 6.0, limit=2) == pytest.approx(1.0)  # (the Limit holds 2: as without)
@@ -501,7 +504,8 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
         {"name": "Maligaro's Perfection"}])) == infiltrator.MALIGAROS_PERFECTION
     assert infiltrator.heist_option(_heist_build(["Leave No Trace"], [{"index": 1, "gems": [
         {"name": "Izaro's Prototype"}]}], {})) is None
-    # Dart Traps' count: a side Caltrops lasting 8 s, placed 0.2 a second, pulsed every 2 s: x4 its detonations
+    # Dart Traps' count: a side Caltrops lasting 8 s, placed 0.2 a second, pulsed every 2.5 s: x3.2 its detonations
+    # (the count: the 30% less is on their damage, not their number)
     groups = [{"index": 1, "gems": [{"name": "Shadow Extraction"}]}, {"index": 2, "gems": [{"name": "Caltrops"}]},
               {"index": 3, "gems": [{"name": "Izaro's Prototype"}]}]
     rates = {1: [{"name": "Shadow Extraction"}], 2: [{"name": "Caltrops", "duration": 8.0}],
@@ -512,13 +516,15 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
     monkeypatch.setattr(models, "press_choices", lambda build: None)
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
     total, parts, _ = infiltrator.detonations(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
-    assert total == pytest.approx(0.2 * 4) and "Izaro's pulses" in parts[0]
+    assert total == pytest.approx(0.2 * 3.2) and "Izaro's pulses" in parts[0]
     # on a main Hazard skill's own hits: over its Rearm (PoB's)
     groups[1]["gems"].append({"name": "Rearm I"})
     build = _heist_build(["The Grand Heist"], groups, rates, stats={"Duration": 8.0})
     build.ctx.gems.update({"Caltrops": {"tags": ["hazard"], "skillTypes": ["Attack"]}})
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Caltrops", group=2), {"Speed": 0.2})
-    assert mods[0]["value"] == pytest.approx(100 * (4 / 1.25 - 1), abs=1e-3) and "Izaro's Prototype" in notes[0]["play"]
+    # x3.2 detonations at 30% less (x2.24), over Rearm I's x1.25
+    assert mods[0]["value"] == pytest.approx(100 * (3.2 * 0.7 / 1.25 - 1), abs=1e-3)
+    assert "Izaro's Prototype" in notes[0]["play"] and "30% less" in notes[0]["basis"]
     # (A67-55) its casts are charged to your time: 0.2 a second (the stub's rate) x its 0.5 s fallback cast
     assert mods[-1][models.PLAYER_TIME_KEY] == "Izaro's Prototype's casts" and mods[-1]["value"] == pytest.approx(-10)
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {"Speed": 1.0})
