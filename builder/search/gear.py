@@ -3365,6 +3365,7 @@ class Gear:
         slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
         # (off: no extra clock read, so the search's own timing calls are exactly as before)
         log_start, log_rows, log_trials = (clock.now() if slot_log else 0.0), [], 0.0
+        log_quick = log_trials_gain = 0.0
         log_given = round(deadline - log_start, 2) if slot_log and deadline is not None else None
         slots = list(self.slots)
         ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
@@ -3382,9 +3383,11 @@ class Gear:
                 if os.environ.get(SWITCH_QUICK_FILL, "0") == "1":
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
+                if slot_log:
+                    log_quick, trials_from = now - log_start, build.score
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
                 if slot_log:
-                    log_trials = clock.now() - now
+                    log_trials, log_trials_gain = clock.now() - now, build.score - trials_from
             if not ordered:
                 start = slots.index(self.resume) if self.resume in slots else 0
                 slots = slots[start:] + slots[:start]
@@ -3572,7 +3575,8 @@ class Gear:
             loop_span = round(loop_deadline - round_start, 2) if loop_deadline is not None else None
             round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "phase": getattr(build, "phase", None),
                                  "full": full, "only": only, "whole": whole, "given": log_given,
-                                 "trials": round(log_trials, 2), "loop": loop_span,
+                                 "trials": round(log_trials, 2), "trials_gain": round(log_trials_gain, 4),
+                                 "quick_fill": round(log_quick, 2), "loop": loop_span,
                                  "took": round(clock.now() - log_start, 2), "resume_next": self.resume, "slots": log_rows})
         return improved
 
