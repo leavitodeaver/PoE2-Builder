@@ -612,6 +612,12 @@ def test_an_infused_stat_set_counts_at_the_share_of_casts_its_source_covers(engi
     skeleton = enumerate_skeletons(ctx, ["Spark"])[0][0].as_dict()
     search = Search(engine, None, make_payload(ctx.request), skeleton, 0)
     search.setup(quests=False)
+    # (TESTFIX1) Mana paid, as MECHD24 did for the other engine tests on bare builds (69a2d6a8d): this bare Spark sustains
+    # x0.178 of its casts on Mana (the Mana-cap model, MECHD30's 26a5c8887 on), and the cut differs between the blended
+    # state and the every-cast-Infused one, so blended / raw read 0.628 against factor x (1 - busy) 0.564 (POE2T19509;
+    # TRAIN172's NEW, every train since). Paid: 0.5614 vs 0.5638 and share 0.2784 vs 0.2778 (POE2T19509). This tests the
+    # Infused share, not Mana
+    pay_mana(search)
     build, assumptions = search.build, search.assumptions
     build.set_group(gems=[{"name": "Frost Bomb", "level": 20, "quality": 0}])
     search.gems.choose_active_skill()
