@@ -7038,7 +7038,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             roll_seconds = (stats.get("_dodge_roll") or {}).get("seconds", DODGE_ROLL_SECONDS)
             busy = min(roll_seconds / DODGE_EVERY, 0.95)
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
-                           PLAYER_TIME_KEY: "Dodge rolls for the dodge-roll meta",
+                           PLAYER_TIME_KEY: DODGE_META_TIME,
                          **({"group": main.group} if shared_names(skills, main.group, {main.name}) else {})})
             notes.append({
                 "label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
@@ -34026,6 +34026,22 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 # the ledger (a side press held to its cooldown or a chosen rate isn't slowed by them: consumers.md pair 5, a gap kept).
 # POE2_PLAYER_TIME=0: off (press_model as before).
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
+def red_flash_left(moves: float, flash_rate: float, roll_rate: float) -> tuple[float, str]:
+    """(MODEL15; BUILDTEST6 bt1 (a)) (the share of the fight still lost moving out of the boss's forced moves, how) when
+    the build already rolls `roll_rate` times a second for its dodge-roll meta (that time charged there): those rolls
+    carry it out of up to that many forced moves a second (each forced move is one dodge roll; their timing is the
+    player's: MEDIUM), so only the forced moves beyond them cost time, as Vivid Stampede's model reads them (MECHB55)."""
+    if moves <= 0 or flash_rate <= 0 or roll_rate <= 0:
+        return moves, ""
+    covered = min(flash_rate, roll_rate)
+    left = moves * (flash_rate - covered) / flash_rate
+    return left, (f"the build already rolls {roll_rate:.2f} times a second for its dodge-roll meta (that time taken off "
+                  f"its main skill), and those rolls carry it out of {covered / flash_rate:.0%} of the {flash_rate:.2f} "
+                  f"forced moves a second (MODEL15, BUILDTEST6: no second cut for the same rolls; timing them is yours, "
+                  f"MEDIUM): {left:.1%} lost here, not {moves:.1%}")
+
+
+DODGE_META_TIME = "Dodge rolls for the dodge-roll meta"  # (MODEL15: Assumptions' red-flash cut reads it)
 PLAYER_TIME_KEY = "playerTime"  # (a mod's key: a consumer's name on a time charge whose line doesn't show it (a "DPS"
 # MORE), or False on a "less Attack and Cast Speed" line that is a rate HOLD, not the player's time)
 MAIN_TIME = "_main_time"  # (press_scales' key, no SkillDPS name: the ledger's main-skill factor for main-skill scoring)

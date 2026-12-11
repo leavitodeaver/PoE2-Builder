@@ -9352,6 +9352,17 @@ class Assumptions:
         # land in full: R41-2's Titan) and the old skill-count rate. The defence floors keep red-flash hits landing (their
         # own reading, unchanged). CAUTION (the manager 07:25): the rate is MECH-D's to re-check.
         moves, moves_how = boss_hits.red_flash_time_share({**chill_seen, "_texts": texts})  # (MECHD10: the roll's time)
+        # (MODEL15; BUILDTEST6 bt1 (a), the manager 11 Dec 11:13: an UNDERCOUNT, two time cuts for the same rolls) a build
+        # rolling at will for its dodge-roll meta (Cast on Dodge: energy_model's time line on the main skill, one roll
+        # every models.DODGE_EVERY s) rolls out of the boss's forced moves with those same rolls (each forced move is one
+        # dodge roll: boss_hits.RED_FLASH_AVOID_HOW; the rolls' timing is the player's: MEDIUM): only the forced moves
+        # beyond its roll rate cost time here, as Vivid Stampede's model reads them (MECHB55). Its side skills, which the
+        # meta's line doesn't cut, lose those shared rolls' time no longer (a small overcount there, said)
+        meta_rolls = [m for m in energy_mods if m.get(models.PLAYER_TIME_KEY) == models.DODGE_META_TIME]
+        if moves > 0 and meta_rolls:
+            moves, rolled_how = models.red_flash_left(
+                moves, boss_hits.red_flash_rate({**chill_seen, "_texts": texts})[0], 1.0 / models.DODGE_EVERY)
+            moves_how = f"{moves_how}; {rolled_how}"
         if moves > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
@@ -17949,6 +17960,11 @@ class Assumptions:
         scores it through the djinn: with its row present, that row says what it counts (0 included, with the reason)
         and this note would contradict it. A Command with no row (no live djinn) keeps this note."""
         built = {s["name"] for s in skills}
+        # (MODEL15; BUILDTEST6 bt2 (b), the manager 11:13: a false "not counted / PoB has no data" note) a granted skill
+        # in a group the search switched off: activeSkills lists nothing for a disabled group, so it read as one PoB has
+        # no data for; its group's gem names say PoB built it (the play guide's row gives its with / without)
+        off = ({x.get("name") for g in self.build.groups() if g.get("enabled") is False for x in g.get("gems") or []}
+               if callable(getattr(self.build, "groups", None)) else set())
         notes, seen = [], set()
         scored = {str(row.get("label")) for row in rows}
         lines = self.build.call("sourceLines")["lines"]
@@ -17958,6 +17974,12 @@ class Assumptions:
                 continue
             seen.add(m.group(1))
             if f"{m.group(1)} (a djinn Command, added to the boss DPS)*" in scored:  # (djinn_commands_model's label)
+                continue
+            if m.group(1) in off:  # (MODEL15: switched off, not missing)
+                notes.append({"label": f"{m.group(1)}: switched off*", "value": 0,
+                              "basis": f"granted by {line['source']}; its group is switched off (the build scores higher "
+                                       "without it: the play guide's row gives both), so it counts 0 by choice",
+                              "confidence": "MEDIUM"})
                 continue
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps
@@ -21096,7 +21118,10 @@ class Assumptions:
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
         last = max(cut_held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
         fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
-                                                                      else "")) if seconds > 0 else None)
+                                                                      else "")
+                  # (MODEL15, SEARCHB28's question: the flasks are off for the fight's LENGTH only; a flask's Mana
+                  # recovery at the rate its charges pay is in the income above, FlaskManaRecoveryRate)
+                  + " (flasks off for the fight's length only: their recovery is in the income)") if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
         # 55% gate with no transition: MECHB74, A42-1) is fought PER PHASE (models.phase_pace): its gates' transitions are its off-field time (its ABSENT
         # events, where it has them, are the same transitions: not counted twice). What refills a pool while the boss is
