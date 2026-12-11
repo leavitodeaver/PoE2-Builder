@@ -110,3 +110,36 @@ def test_chetza_gains_its_more_physical_under_1_0(build):
     # (POE2T20800: 345.1 -> 498.6, 1.44x: PoB's more Physical also reaches the damage Chetza gains from its Physical,
     # so no 1.3x ceiling holds)
     assert new["Minion.TotalDPS"] >= 1.2 * zero["Minion.TotalDPS"]
+
+
+def _overlay(build, monster: str, line: str | None) -> None:
+    """Put (line) or take back (None) a 1.0-overlay mod in the monster's own modList, as PoB's 1.0 Spectres.lua carries it."""
+    code = "\n".join([
+        f'local m = data.minions["{monster}"]',
+        'local keep = { }',
+        'for _, mod in ipairs(m.modList) do if mod.source ~= "RECHECK2B overlay" then table.insert(keep, mod) end end',
+        'm.modList = keep',
+        f'table.insert(m.modList, modLib.createMod({line}, "RECHECK2B overlay"))' if line else '',
+        'return #m.modList'])
+    build.engine.lua.run(code, "recheck2b_overlay")
+
+
+@pytest.mark.parametrize("monster, line, swap", [
+    (ASHAR, '"DamageGainAsChaos", "BASE", 50', {"chaos": 50}),
+    (CHETZA, '"PhysicalDamage", "MORE", 30', {"physical": 30}),
+])
+def test_a_tamed_mod_the_1_0_data_carries_is_not_added_twice(build, monster, line, swap):
+    """(RECHECK2B, AUDIT80 A80-9) with the 1.0 overlay's TamedMonster mod already in the monster's data, the bridge
+    adds nothing: the same DPS as the bridge's own mod alone (not 100% Chaos / x1.69 Physical)."""
+    zero = {key: 0 for key in swap}
+    bare = reading(build, monster, "1.0", **zero)
+    alone = reading(build, monster, "1.0", **swap)
+    try:
+        _overlay(build, monster, line)
+        data_only = reading(build, monster, "1.0", **zero)  # (control: PoB reads the injected mod itself)
+        overlaid = reading(build, monster, "1.0", **swap)
+    finally:
+        _overlay(build, monster, None)
+    assert alone["Minion.TotalDPS"] > bare["Minion.TotalDPS"] > 0
+    assert data_only["Minion.TotalDPS"] == pytest.approx(alone["Minion.TotalDPS"], rel=1e-6)
+    assert overlaid["Minion.TotalDPS"] == pytest.approx(alone["Minion.TotalDPS"], rel=1e-6)

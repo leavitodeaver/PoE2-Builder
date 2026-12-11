@@ -62,8 +62,11 @@ HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Comm
 # (RECHECK2, 11 Dec) the installed 1.0's KeywordPopups [Reviving]: "Each Minion that dies adds up to 8 seconds to the
 # Reviving Minion timer": the 1st death starts it at 8 s, the 2nd adds 4 (8/2), the 3rd 2.67 ...; [Companion]: Companions
 # are Reviving Minions. So a lone death revives after 8 s, the hound's (was 7.5, 1.0.0 line 589: a small OVERCOUNT) and
-# the Keeper's (was the 15 s Companion timer: an UNDERCOUNT). Several deaths at once share the timer (not modelled: the
-# presses read one hound at a time, staggered, LOW).
+# the Keeper's (was the 15 s Companion timer: an UNDERCOUNT). (RECHECK2B, AUDIT80 A80-15) Several deaths share ONE timer:
+# k deaths since it started revive together after revive_timer(k) = 8 x (1 + 1/2 + ... + 1/k) s, so 3 hounds pressed
+# together come back after 14.67 s, not 8 s each (was 3 / 8 = 0.375 presses a second: an OVERCOUNT x1.83 at 3 hounds;
+# checked: data/snapshot-27312575 KeywordPopups 'Reviving' text). Not modelled: the build's OTHER minions' deaths, which
+# join the same timer and would lengthen it (LOW, an OVERCOUNT where the boss kills them).
 HOUND_REVIVE = 8.0
 COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
 DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
@@ -123,37 +126,47 @@ def _config(build: Any, key: str) -> float:
         return 0.0
 
 
+def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
+    """(RECHECK2B, A80-15) the 1.0 Reviving timer after `deaths` minion deaths since it started: the 1st starts it at
+    `revive` (8 s), the k-th adds revive / k (KeywordPopups 'Reviving'); every minion dead in that window revives when it ends."""
+    return revive * sum(1.0 / k for k in range(1, max(0, int(deaths)) + 1))
+
+
 def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = COMMAND_CAST,
                   revive: float = HOUND_REVIVE) -> tuple[float, float]:
-    """(presses a second, the gain a press): each hound explodes once a revival (hounds / revive at most); pressed only
-    when its explosion (after resistance) beats the main skill's damage in the press's time."""
+    """(presses a second, the gain a press): each hound explodes once a timer cycle, every hound pressed in the cycle
+    sharing the one Reviving timer (hounds / revive_timer(hounds) at most); pressed only when its explosion (after
+    resistance) beats the main skill's damage in the press's time."""
     if hounds <= 0 or explosion <= 0 or revive <= 0:
         return 0.0, 0.0
     gain = explosion - max(0.0, main_dps) * cast
-    return (hounds / revive if gain > 0 else 0.0), gain
+    return (hounds / revive_timer(hounds, revive) if gain > 0 else 0.0), gain
 
 
-def hound_burn_off(hounds: int, presses: float, revive: float = HOUND_REVIVE) -> float:
-    """(AUDIT69 A67-71 (c)'s OVERCOUNT) the share of the fight NO hound is alive to burn the boss, the presses staggered
-    (each explosion leaves its hound dead `revive` s; on average presses x revive hounds are dead): max(0, that - the
-    other hounds), at most 1 (LOW: staggered presses, the burn off only while every hound is dead)."""
-    if hounds <= 0 or presses <= 0:
+def hound_burn_off(hounds: int, pressed: int, revive: float = HOUND_REVIVE) -> float:
+    """(AUDIT69 A67-71 (c)'s OVERCOUNT; RECHECK2B A80-15's shared timer) the share of the fight NO hound is alive to burn
+    the boss when `pressed` of the `hounds` explode each timer cycle: 0 while one is kept alive; with all pressed, the
+    last one is held until the timer (8 x (1 + ... + 1/(k-1)) s) is about to end, so none is alive only for its own
+    addition, revive / k of the cycle's revive_timer(k) (LOW: the player times the last press; 1 for a lone hound)."""
+    if hounds <= 0 or pressed <= 0:
         return 0.0
-    return min(1.0, max(0.0, presses * revive - (hounds - 1)))
+    if pressed < hounds:
+        return 0.0
+    cycle = revive_timer(pressed, revive)
+    return min(1.0, (revive / pressed) / cycle) if cycle > 0 else 0.0
 
 
 def hound_choice(hounds: int, explosion: float, main_dps: float, burn: float, cast: float = COMMAND_CAST,
                  revive: float = HOUND_REVIVE) -> tuple[float, float, float]:
-    """(presses a second, burn-off share, net DPS) of the best of three plays: never press; press so one hound is always
-    alive ((hounds - 1) / revive); press each hound as it revives (hounds / revive). Net = the explosions - the main
-    skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive. Never press: 0."""
+    """(presses a second, burn-off share, net DPS) of the best play: never press, or press k of the hounds each shared
+    Reviving cycle (k / revive_timer(k) a second; k = hounds - 1 keeps one alive, k = hounds presses them all). Net = the
+    explosions - the main skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive."""
     best = (0.0, 0.0, 0.0)
     if hound_presses(hounds, explosion, main_dps, cast, revive)[0] <= 0:
         return best
-    for rate in sorted({max(0, hounds - 1) / revive, hounds / revive}):
-        if rate <= 0:
-            continue
-        off = hound_burn_off(hounds, rate, revive)
+    for pressed in range(1, hounds + 1):
+        rate = pressed / revive_timer(pressed, revive)
+        off = hound_burn_off(hounds, pressed, revive)
         net = rate * (explosion - max(0.0, main_dps) * cast) - max(0.0, burn) * off
         if net > best[2]:
             best = (rate, off, net)
@@ -312,8 +325,10 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                f"{ASTERISK}",
                       "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{hounds} hound{'s' if hounds > 1 else ''}, each exploding once a revival "
-                                f"({HOUND_REVIVE:g} s, the 1.0 Reviving keyword for a lone death; revival-speed modifiers not read): "
-                                f"{hounds / HOUND_REVIVE:.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
+                                f"(the 1.0 Reviving keyword's ONE shared timer: {HOUND_REVIVE:g} s for a lone death, "
+                                f"+{HOUND_REVIVE:g}/k for the k-th; {revive_timer(hounds):.2f} s for {hounds}; "
+                                f"revival-speed modifiers and the build's other minion deaths not read): "
+                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
                                 f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
                                 f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
@@ -321,12 +336,12 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
                                 f"(master_at_arms.granted_buttons). The burn lost while no hound is alive (AUDIT69's "
                                 f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
-                                f"{presses:.3f} presses a second (staggered presses, LOW), -{burn * off:,.1f} DPS; the "
-                                f"press rate the best of never / one hound kept alive / every revival. Not counted: the "
+                                f"{presses:.3f} presses a second (the last hound held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
+                                f"press rate the best of never / k hounds each timer cycle (one kept alive or all pressed). Not counted: the "
                                 f"minion damage modifiers on the explosion (base only, an UNDERCOUNT); Loyal Pack's 2 "
                                 f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),
-                      "play": (f"Command your Infernal Hounds to explode on the boss as each revives (about "
-                               f"{hounds / HOUND_REVIVE * 60:.0f} a minute){ASTERISK}" if presses > 0 else "")})
+                      "play": (f"Command your Infernal Hounds to explode on the boss each time they revive (about "
+                               f"{presses * 60:.0f} a minute; they share one revival timer){ASTERISK}" if presses > 0 else "")})  # (A80-15)
     if "Shared Teachings" in have:
         label = f"Shared Teachings: Dreamer's Path{ASTERISK}"
         if "Order of the Keepers" in have:
@@ -348,12 +363,19 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     if "Herald of the Dreamer" in have:
         attack = bool(getattr(main, "attack", False)) and "herald" not in str(getattr(main, "name", "")).lower()
         hits = models.hits_per_second(models.at_main_share(stats)) if attack else 0.0
-        decay = models.decay_from_hits("Herald of Chayula", hits)
+        # (RECHECK2B A80-14) the granted Herald's level by the character's (PoB's tree-granted rule; unknown: 20)
+        char_level = int(models.number(getattr(getattr(build, "ctx", None), "level", 0)) or 0)
+        herald_level = models.granted_level_10(char_level)
+        per_hit = models.decay_from_hits("Herald of Chayula", 1.0, herald_level)
+        decay = models.decay_from_hits("Herald of Chayula", hits, herald_level)
         if decay > 0:
             build.decay_sources.append(("Herald of Chayula", decay, 1.0))
         notes.append({"label": f"Herald of Chayula: Decay on the boss{ASTERISK}", "value": f"{decay:,.1f} Decay a second",
                       "confidence": "MEDIUM",
-                      "basis": (f"10 Decay per non-Herald Attack Hit (1.0.0 line 786; poe2db L20, R103-4): {main.name} "
+                      "basis": (f"{per_hit:g} Decay per non-Herald Attack Hit (the granted Herald of Chayula at level "
+                                f"{herald_level} (character level {char_level or 'unknown: 20 taken'}, PoB's granted-skill "
+                                f"rule); the 1.0 files' resolved amount, 4 at L1 to 108 at L20; poe2db's '10' is a "
+                                f"display stat: AUDIT80 A80-14): {main.name} "
                                 + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
                                    "isn't a non-Herald Attack: 0")
                                 + ". Only the main skill's hits are counted: the build's other attacks' hits on the "

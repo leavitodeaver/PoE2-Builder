@@ -59723,13 +59723,37 @@ DECAY_ENTRY = "model-mech147-decay"
 # HeraldOfChayulaPlayer's skill_grants_apply_X_decay_on_hit_with_non_herald_attacks is a LEVEL-SCALED float (1 x PoB's
 # effectiveness: L20 / L1 = x26.4, as Contagion's base_decay_to_inflict_per_minute, x48), so the amount grows with the
 # gem level; the files don't settle poe2db's absolute "10 at L20" (UNVERIFIED, kept).
-DECAY_PER_HIT_10 = {"Herald of Chayula": 10.0}
+# (RECHECK2B, AUDIT80 A80-14: they do; an UNDERCOUNT x10.8 at L20 fixed) the stat's BaseResolvedValues (the amount the
+# game uses) are 4 at L1, 58 at L15, 108 at L20 (checked: data/snapshot-27312575 GrantedEffectStatSetsPerLevel,
+# HeraldOfChayulaPlayer, every level 1-20; scratch/recheck2b/tools/setlv.py). poe2db's "10" is the raw float of the set's
+# OTHER stat, skill_show_decay_indicator_when_enemies_have_X_decay (10 raw, 41 / 580 / 1076 resolved): a display
+# threshold, not the Decay a hit. The node grants the skill, so its level is PoB's tree-granted rule (CalcSetup.lua
+# getGrantedSkillLevel: the highest level up to 20 whose levelRequirement the character meets; the requirements are PoB's
+# 1.0 export, data/pob-data-1_0/game-27312575/Data/Skills/other.lua HeraldOfChayulaPlayer): level 20 from character
+# level 90. Increased Decay inflicted: soul.decay_inflicted (TREAD4), not here.
+HERALD_CHAYULA_DECAY_10 = (4, 5, 7, 10, 12, 15, 18, 21, 25, 29, 34, 39, 45, 51, 58, 66, 75, 85, 95, 108)
+HERALD_CHAYULA_LEVEL_REQ = (0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90)
+DECAY_PER_HIT_LEVELS_10 = {"Herald of Chayula": HERALD_CHAYULA_DECAY_10}
+DECAY_PER_HIT_10 = {"Herald of Chayula": float(HERALD_CHAYULA_DECAY_10[-1])}  # (level 20's: the default)
 
 
-def decay_from_hits(name: str, hits: float) -> float:
+def granted_level_10(char_level: float, requirements: tuple = HERALD_CHAYULA_LEVEL_REQ) -> int:
+    """(RECHECK2B A80-14) a tree-granted skill's level at `char_level` (PoB's getGrantedSkillLevel: the highest level
+    whose requirement is met); an unknown level (0) reads as the highest (the request's default level is 95)."""
+    if number(char_level) <= 0:
+        return len(requirements)
+    return max([i + 1 for i, req in enumerate(requirements) if req <= number(char_level)] or [1])
+
+
+def decay_from_hits(name: str, hits: float, level: int | None = None) -> float:
     """(R10 NEWD3) Decay a second source `name` (DECAY_PER_HIT_10) inflicts at `hits` qualifying hits a second (0 if
-    unknown)."""
-    return DECAY_PER_HIT_10.get(name, 0.0) * max(number(hits), 0.0)
+    unknown); (RECHECK2B A80-14) at gem `level` where the files give the amount by level (DECAY_PER_HIT_LEVELS_10)."""
+    table = DECAY_PER_HIT_LEVELS_10.get(name)
+    if table and level:
+        per = float(table[min(max(int(level), 1), len(table)) - 1])
+    else:
+        per = DECAY_PER_HIT_10.get(name, 0.0)
+    return per * max(number(hits), 0.0)
 
 
 def decay_per_second_10(name: str, level: float) -> float:

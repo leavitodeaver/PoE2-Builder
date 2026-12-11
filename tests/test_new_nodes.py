@@ -35,7 +35,7 @@ def test_points_and_gating(monkeypatch):
 
 def test_the_hound_command_is_pressed_only_when_it_beats_the_main():
     presses, gain = nn.hound_presses(3, 2000.0, 1000.0)
-    assert presses == pytest.approx(3 / nn.HOUND_REVIVE) and gain == pytest.approx(1000.0)
+    assert presses == pytest.approx(3 / (8 + 4 + 8 / 3)) and gain == pytest.approx(1000.0)  # (A80-15: one shared timer)
     assert nn.hound_presses(3, 2000.0, 3000.0)[0] == 0  # (the main deals more in the press's second)
     assert nn.hound_presses(0, 2000.0, 0.0) == (0.0, 0.0)
 
@@ -49,7 +49,7 @@ def test_the_model_reads_the_builds_hounds_and_keeper(monkeypatch):
     assert any(m.get("playerTime") for m in mods)
     assert any("Loyal Pack" in n["basis"] for n in notes if "not taken" == n["value"])
     _, _, added3 = nn.new_nodes_model(_Build(fire=50, taken=("Loyal Pack",)), main, stats)
-    assert added3 == pytest.approx(3 * boom / nn.HOUND_REVIVE)
+    assert added3 == pytest.approx(3 * boom / (8 + 4 + 8 / 3))  # (RECHECK2B A80-15: the three share one 14.67 s timer)
     assert nn.new_nodes_model(_Build(passives=()), main, stats)[2] == 0  # (no Loyal Hellhound: no hound)
     witch = _Build(ascendancy="Blood Mage", passives=())
     assert nn.new_nodes_model(_Build(ascendancy="Titan"), main, stats) == ([], [], 0.0)
@@ -105,20 +105,27 @@ def test_an_infernalist_takes_loyal_pack_for_a_point_on_real_pob(engine, monkeyp
 
 
 def test_herald_of_chayula_is_a_decay_source(monkeypatch):
-    """NEWD3 job (4): Herald of Chayula's 10 Decay per non-Herald Attack Hit, at the main skill's hits a second, a
+    """NEWD3 job (4): Herald of Chayula's Decay per non-Herald Attack Hit (108 at L20: RECHECK2B A80-14), at the main skill's hits a second, a
     source for models.decay_on_target (build.decay_sources); a spell main or no node: none."""
     from builder.search import models
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert models.decay_from_hits("Herald of Chayula", 3.0) == pytest.approx(30.0)
+    # (RECHECK2B A80-14) the 1.0 files' resolved Decay a hit by level: 4 at L1, 58 at L15, 108 at L20 (the default)
+    assert models.decay_from_hits("Herald of Chayula", 3.0) == pytest.approx(324.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 1) == pytest.approx(4.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 15) == pytest.approx(58.0)
+    assert models.decay_from_hits("Herald of Chayula", 1.0, 20) == pytest.approx(108.0)
+    # PoB's tree-granted level: the highest whose requirement the character meets (L20 from 90; 64 -> L15; unknown -> 20)
+    assert models.granted_level_10(95) == 20 and models.granted_level_10(90) == 20 and models.granted_level_10(89) == 19
+    assert models.granted_level_10(64) == 15 and models.granted_level_10(1) == 1 and models.granted_level_10(0) == 20
     assert models.decay_from_hits("Contagion", 3.0) == 0.0  # (a per-second source, not a per-hit one)
     stats = {"TotalDPS": 500.0, "Speed": 2.0, "HitChance": 90.0}
     build = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(build, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
-    assert build.decay_sources == [("Herald of Chayula", pytest.approx(10 * 2.0 * 0.9), 1.0)]
+    assert build.decay_sources == [("Herald of Chayula", pytest.approx(108 * 2.0 * 0.9), 1.0)]
     # (R10 NEWD4, GGG tree 73854d1 node 34817: Dreamer's Wrath explodes on the Decayed boss, each Decay consumed once
     # at the 1.0 data's 1 Chaos (RECHECK2; poe2db L20: 13, a row); the fake has no groups: the Herald's own Decay only, 0% Chaos resistance)
-    assert added == pytest.approx(nn.WRATH_PER_DECAY * 10 * 2.0 * 0.9)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * 108 * 2.0 * 0.9)
     assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
     decay_row = next(n for n in notes if n["label"].startswith("Herald of Chayula: Decay"))
     assert "UNDERCOUNT" in decay_row["basis"] and "other attacks" in decay_row["basis"]  # (AUDIT70: side attacks)
@@ -126,7 +133,12 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     assert "poe2db's L20 13 a Decay" in wrath["basis"] and "without Herald 0" in wrath["play"]
     resisted = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",), chaos=50.0)
     assert nn.new_nodes_model(resisted, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)[2] == \
-        pytest.approx(nn.WRATH_PER_DECAY * 18 * 0.5)
+        pytest.approx(nn.WRATH_PER_DECAY * 108 * 1.8 * 0.5)
+    # a level-64 character's granted Herald is level 15: 58 a hit
+    low = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    low.ctx = SimpleNamespace(level=64)
+    nn.new_nodes_model(low, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
+    assert low.decay_sources == [("Herald of Chayula", pytest.approx(58 * 1.8), 1.0)]
     share, _ = models.decay_on_target(build.decay_sources, 0.0)
     assert share == 1.0  # (the existing reader takes it: held all fight with no remover)
     nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)
@@ -137,17 +149,32 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
 def test_the_hounds_burn_is_lost_while_no_hound_is_alive():
     """AUDIT69's OVERCOUNT (A67-71 (c)): the burn is off while every hound is dead (staggered presses); the press rate is
     the best of never / one hound kept alive / every revival."""
-    assert nn.hound_burn_off(1, 1 / nn.HOUND_REVIVE) == pytest.approx(1.0)  # (one hound pressed each revival: never alive)
-    assert nn.hound_burn_off(3, 2 / nn.HOUND_REVIVE) == 0.0  # (two of three dead on average: one alive)
-    assert nn.hound_burn_off(3, 3 / nn.HOUND_REVIVE) == pytest.approx(1.0)
+    assert nn.hound_burn_off(1, 1) == pytest.approx(1.0)  # (one hound pressed each revival: never alive)
+    assert nn.hound_burn_off(3, 2) == 0.0  # (two of three pressed each cycle: one alive)
+    # (RECHECK2B A80-15) all three: the last held until the 12 s timer is about to end, none alive for its 8/3 s of 14.67 s
+    assert nn.hound_burn_off(3, 3) == pytest.approx((8 / 3) / (8 + 4 + 8 / 3))
     # one hound, a 1,000 explosion, the main 0: pressing each revival loses a 200 DPS burn: 133 - 200 < 0: never press
     assert nn.hound_choice(1, 1000.0, 0.0, 200.0) == (0.0, 0.0, 0.0)
     # a weak burn (50): pressing wins (133 - 50)
     rate, off, net = nn.hound_choice(1, 1000.0, 0.0, 50.0)
     assert rate == pytest.approx(1 / nn.HOUND_REVIVE) and off == pytest.approx(1.0) and net == pytest.approx(1000 / nn.HOUND_REVIVE - 50)
-    # three hounds, a strong burn: keep one alive (2 / nn.HOUND_REVIVE a second, no burn lost)
+    # three hounds, a strong burn: keep one alive (2 deaths a 8 + 4 = 12 s cycle, no burn lost)
     rate, off, net = nn.hound_choice(3, 1000.0, 0.0, 500.0)
-    assert rate == pytest.approx(2 / nn.HOUND_REVIVE) and off == 0.0
+    assert rate == pytest.approx(2 / 12) and off == 0.0
+    # a weak burn: all three each 14.67 s cycle (204.5 - 50 x 0.18 beats 166.7)
+    rate, off, net = nn.hound_choice(3, 1000.0, 0.0, 50.0)
+    assert rate == pytest.approx(3 / (8 + 4 + 8 / 3)) and off == pytest.approx((8 / 3) / (8 + 4 + 8 / 3))
+
+
+def test_reviving_minions_share_one_timer():
+    """RECHECK2B (AUDIT80 A80-15): the 1.0 KeywordPopups 'Reviving': the 1st death starts the timer at 8 s, the 2nd adds
+    4 s, the 3rd 2.67 s; every minion dead in it revives when it ends."""
+    assert nn.revive_timer(0) == 0.0
+    assert nn.revive_timer(1) == pytest.approx(8.0)
+    assert nn.revive_timer(2) == pytest.approx(12.0)
+    assert nn.revive_timer(3) == pytest.approx(8 + 4 + 8 / 3)
+    # the old per-hound 8 s gave 3 / 8 = 0.375 presses a second: x1.83 the shared timer's 0.205
+    assert (3 / 8) / nn.hound_presses(3, 2000.0, 0.0)[0] == pytest.approx(1.8333, abs=1e-3)
 
 
 def test_pressed_buttons_reads_the_build_now(monkeypatch):
@@ -193,7 +220,7 @@ def test_dreamers_wrath_needs_attack_hits_on_the_boss(monkeypatch):
     assert soul_added == 0.0
     attack = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(attack, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
-    assert added == pytest.approx(nn.WRATH_PER_DECAY * (10 * 2.0 * 0.9 + 47.0 * 0.5))
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * (108 * 2.0 * 0.9 + 47.0 * 0.5))
     wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
     assert "Contagion 23.5/s" in wrath["basis"] and "A67-120" in wrath["basis"]
 

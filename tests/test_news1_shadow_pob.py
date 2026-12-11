@@ -110,8 +110,13 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     plan = next(r for r in engine.call("useRates", indices=[group["index"]])["rates"]
                 if r.get("name") == "Contingency Plan")
     assert plan["cooldown"] == pytest.approx(50, rel=0.01)
+    # (RECHECK2B A80-16) every 1.0 trap base now carries its WeaponTypes row: a plain Clay Trap (8-14) scores, below
+    # a plain Arsonist's Trap (59-98, 35% Fire)
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
-    assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
+    arsonist = trap("Rarity: Normal\nArsonist's Trap\n", "Fire Trap 13/0 1")
+    assert 0 < plain["MainHand.AverageHit"] < arsonist["MainHand.AverageHit"]
+    gone = trap("Rarity: Normal\nIncense Trap\n", "Fire Trap 13/0 1")
+    assert (gone.get("TotalDPS") or 0) == 0  # (a 0.5 base not in 1.0: no weapon numbers, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")
     assert (dagger.get("TotalDPS") or 0) == 0  # (a trap skill needs a trap)
 
@@ -177,6 +182,16 @@ def test_pob_scores_blade_vortexs_25_percent_hit_with_a_dagger(engine):
     engine.call("addSkillGroup", text="Blade Vortex 13/0 1", main=True)
     stats = engine.call("stats", fields=["TotalDPS", "Speed"])
     assert stats["TotalDPS"] > 0 and stats["Speed"] > 0  # (the blades' scaling is vortex.py's, from the build's Impales)
+    # (RECHECK2B A80-17) PoB takes the files' damage by level: L20's 21% / L13's 16%, same dagger and speed
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=DAGGER)
+    engine.call("addSkillGroup", text="Blade Vortex 20/0 1", main=True)
+    at20 = engine.call("stats", fields=["TotalDPS", "Speed"])
+    assert at20["Speed"] == pytest.approx(stats["Speed"])
+    # (RECHECK2B, the manager's ruling: the files' AttackSpeedMultiplier 100 = 200% of base) Cinquedea 1.55 x 2
+    assert stats["Speed"] == pytest.approx(1.55 * 2.0, rel=0.01)
+    assert at20["TotalDPS"] / stats["TotalDPS"] == pytest.approx(21 / 16, rel=0.02)
 
 
 def test_pob_reads_the_infiltrator_lines_written_for_its_parser(engine):
@@ -242,3 +257,71 @@ def test_pob_reads_the_assassin_lines_written_for_its_parser(engine):
     assert len(texts) == 2
     parsed = engine.call("parseLines", lines=texts)["results"]
     assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
+
+
+def test_pob_reads_the_1_0_trap_base_implicits(engine):
+    """(RECHECK2B, the manager's 11:17 NEXT) the 1.0 trap bases' implicit lines (traps.TRAP_IMPLICITS_10), through the
+    trap installer's parse hook: every line parses; Lead Trap's 100% Surpassing Rearm doubles a trap skill's DPS (PoB's
+    HazardRearmChance); Clockwork Trap's +1 Cooldown Use adds a stored use; Refined Trap's +1 Trap Limit adds one. The
+    granted skills (Conduit, Release Toxins) parse only with PoB's 1.0 data (PoB 0.5 lacks both gems)."""
+    from builder.pob import data10
+    from builder.preview import traps
+
+    traps.install(engine)
+    lines = sorted({line for group in traps.TRAP_IMPLICITS_10.values() for line in group})
+    if not data10.active():
+        lines = [line for line in lines if not line.startswith("Grants Skill:")]
+    parsed = engine.call("parseLines", lines=lines)["results"]
+    assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
+
+    def trap(base: str, implicits: list[str]) -> dict:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        raw = "\n".join(["Rarity: Normal", base, f"Implicits: {len(implicits)}", *implicits, ""])
+        engine.call("addItem", raw=raw)
+        engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+        return engine.call("stats", fields=["TotalDPS", "StoredUses", "ActiveTrapLimit"])
+
+    lead = trap("Lead Trap", traps.TRAP_IMPLICITS_10["Lead Trap"])
+    bare = trap("Lead Trap", [])
+    assert bare["TotalDPS"] > 0 and lead["TotalDPS"] / bare["TotalDPS"] == pytest.approx(2.0, rel=0.01)
+    clock = trap("Clockwork Trap", traps.TRAP_IMPLICITS_10["Clockwork Trap"])
+    plain = trap("Clockwork Trap", [])
+    assert clock["StoredUses"] == plain["StoredUses"] + 1
+    assert clock["TotalDPS"] == pytest.approx(plain["TotalDPS"], rel=1e-6)  # (PoB: uses recharge one at a time)
+    assert trap("Refined Trap", ["+1 to Trap Limit"])["ActiveTrapLimit"] == trap("Refined Trap", [])["ActiveTrapLimit"] + 1
+
+
+def test_pob_fires_conduit_trap_s_conduit_at_the_trap_skill_s_triggers(engine):
+    """(RECHECK2B) a Conduit Trap grants Conduit (the 1.0 files' ItemInherentSkills): PoB makes the item's group and
+    calculates it; traps.granted_model adds it at Fire Trap's own throws (one trigger a throw, at most one a 1 s
+    cooldown), not PoB's nonstop rate. PoB 0.5 lacks the gem: only with the 1.0 data."""
+    from builder.pob import data10
+    from builder.preview import traps
+
+    if not data10.active():
+        pytest.skip("PoB 0.5 has no Conduit gem (the line is dropped)")
+    traps.install(engine)
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    lines = traps.TRAP_IMPLICITS_10["Conduit Trap"]
+    engine.call("addItem", raw="\n".join(["Rarity: Normal", "Conduit Trap", f"Implicits: {len(lines)}", *lines, ""]))
+    engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+    groups = engine.call("groups")["groups"]
+    item = [g for g in groups if g.get("fromItem") and any(s["name"] == "Conduit" for s in g.get("skills") or [])]
+    assert item, [(g.get("label"), [s["name"] for s in g.get("skills") or []]) for g in groups]
+    row = next(r for r in engine.call("useRates", indices=[item[0]["index"]])["rates"] if r["name"] == "Conduit")
+    assert row["speed"] > 0 and (row.get("combinedDPS") or row.get("totalDPS") or 0) > 0, row
+
+    class Build:
+        ctx = None
+        call = staticmethod(engine.call)
+
+    class Main:
+        name = "Fire Trap"
+
+    stats = engine.call("stats", fields=["Speed", "HazardRearmChance"])
+    mods, notes, added = traps.granted_model(Build(), Main(), stats)
+    per_use = (row.get("combinedDPS") or row["totalDPS"]) / row["speed"]
+    assert added == pytest.approx(per_use * min(stats["Speed"], 1 / (row.get("cooldown") or 1.0)), rel=1e-6), notes
+    assert added > 0 and mods

@@ -60,6 +60,14 @@ def test_the_trap_weapons_numbers_are_the_1_0_weapon_rows():
     assert "FireMin" not in traps.TRAP_BASES["Spike Trap"]  # (Rune Gear's card shows no Fire)
     assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
     assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
+    # (RECHECK2B A80-16) all 22 1.0 trap bases (WeaponTypes 434-455), offered as plain bases
+    assert len(traps.TRAP_BASES) == 22 and traps.TRAP_BASES["Arsonist's Trap"]["FireMax"] == pytest.approx(98 * 0.35)
+    assert traps.TRAP_BASES["Voltaic Trap"]["LightningMin"] == pytest.approx(34 * 0.25)
+    assert traps.TRAP_BASES["Heavy Trap"]["PhysicalMin"] == 59 and traps.TRAP_BASES["Lethal Trap"]["CritChanceBase"] == 14
+    assert traps._reqs()["Masterwork Trap"] == {"str": 0, "level": 78, "dex": 86, "int": 100}
+    assert "Clay Trap" not in traps.NEW_BASES and traps.NEW_BASES["Heavy Trap"] == "Spike Trap"
+    assert traps.TRAP_BASES["Brazier Trap"] == {**traps.TRAP_BASES["Brazier Trap"], "PhysicalMin": traps.BRAZIER_TRAP_PHYS[0],
+                                                 "FireMin": traps.BRAZIER_TRAP_FIRE[0]}
 
 
 def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
@@ -215,8 +223,21 @@ def test_trap_skills_throw_at_the_bases_throw_time_not_the_cards_attack_rate():
     assert all(b["AttackRateBase"] == pytest.approx(1.25) for b in traps.TRAP_BASES.values())
     assert traps.SPIKE_TRAP_SPEED == 1.70  # (kept as the card shows, not used as the throw rate)
     text = traps.note()  # (the wording added after POE2T15116: the base Fire, the throw time, the evidence tag)
-    assert "Spike Trap (21-43 Physical" in text and "22-37 with 35% of it as Fire" in text  # (RECHECK2 P3)
-    assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 440 / 438, build 27312575" in text
+    assert "Spike Trap 21-43" in text and "59-98 with 35% as Fire" in text  # (RECHECK2 P3; RECHECK2B A80-16: all 22)
+    assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 434-455, build 27312575" in text
+    # (RECHECK2B) the implicits are modelled, the granted skills too (the 1.0 files' ItemInherentSkills)
+    assert "Surpassing Rearm" in text and "Urn / Amphora Trap grant Release Toxins" in text
+    assert "Not counted yet" not in text and "ItemInherentSkills" in text
+    assert traps.TRAP_IMPLICITS_10["Heavy Trap"][1] == traps.REARM_LINE and len(traps.TRAP_IMPLICITS_10) == 17
+    assert traps.TRAP_IMPLICITS_10["Voltaic Trap"] == ["Grants Skill: Level (1-20) Conduit"]
+    assert traps.TRAP_IMPLICITS_10["Amphora Trap"] == ["Grants Skill: Level (1-20) Release Toxins"]
+    # scoped by the held trap weapon and the skill's type, not ModFlag.Trap (skillCfg carries no weapon flags)
+    assert 'var = "UsingTrap"' in traps.installer() and "SkillType.ThrowsTrap" in traps.installer()
+    assert '"Trap base: Rearm", ModFlag.Trap' not in traps.installer()
+    data = traps.add_bases(type("D", (), {"bases": []})())
+    lead = next(b for b in data.bases if b["name"] == "Lead Trap")
+    assert lead["implicit"].splitlines() == traps.TRAP_IMPLICITS_10["Lead Trap"] and not lead["hidden"]
+    assert "Surpassing Chance to Rearm" in traps.installer() and "LedgerImpaleExtraCount" in traps.installer()
     rows = [r for r in preview.gem_rows() if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"]
     assert len(rows) == 7 and all("R101-31" in json.dumps(r) for r in rows)
 
@@ -303,7 +324,13 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
     from builder.search import models
 
     row = _row("Blade Vortex")
-    assert row["model"]["damage_pct"] == 25 and row["model"]["attack_speed_pct"] == 160
+    # (RECHECK2B A80-17) the 1.0 files' damage by level (was the card's 25%): 8 / 16 / 21 / 41 at L1 / 13 / 20 / 40
+    # (RECHECK2B, the manager's ruling: the files win) 200% of base (AttackSpeedMultiplier 100, a delta), 30% dual wield
+    assert row["model"]["damage_pct"] == 16 and row["model"]["attack_speed_pct"] == 200
+    assert row["model"]["constantStats"] == [["active_skill_attack_speed_+%_final_while_dual_wielding", 30]]
+    table = row["model"]["damage_by_level"]
+    assert len(table) == 40 and (table[0], table[12], table[19], table[24], table[39]) == (8, 16, 21, 25, 41)
+    assert vortex.damage_pct(13) == 16 and vortex.damage_pct(20) == 21 and vortex.damage_pct(None) == 16
     assert row["model"]["cost_per_second"] is True and row["weaponTypes"] == ["Dagger"]
     assert vortex.blade_hits_per_use(0.5, 1.0) == pytest.approx(2.5) and vortex.blade_hits_per_use(0.0, 1.0) == 0
     assert vortex.blade_hits_per_use(3.0, 1.0) == pytest.approx(5)  # (one Extraction a use: no more than one blade)
@@ -882,3 +909,71 @@ def test_the_shade_limit_is_read_from_passives_and_items():
     assert limit == 3 and "not read" in how
     assert stealth.shades_alive(0.5, limit=7) == 7 and stealth.shades_alive(0.5) == 3
     assert shade_dashes(3.0, 7) == (1.0, 6) and shade_dashes(3.0) == (1.0, 3)  # (a Final Strike a second, 6 s)
+
+
+def test_a_trap_weapons_granted_skill_fires_at_the_builds_own_trap_triggers():
+    # (RECHECK2B, the manager's 12:50 NEXT; THE USER's no-flat-rates rule) Conduit / Release Toxins fire when a trap
+    # triggers: the main trap skill's throws x the re-arm, at most one a cooldown; no trap skill: 0, never a flat rate
+    from builder.preview import traps
+
+    assert traps.granted_rate(0.5, 0, 1.0) == (0.5, 0.5)
+    assert traps.granted_rate(0.5, 100, 1.0) == (1.0, 1.0)  # (Lead Trap's re-arm: two triggers a throw)
+    assert traps.granted_rate(0.5, 100, 4.0) == (0.25, 1.0)  # (Release Toxins' 4 s cooldown binds)
+    assert traps.granted_rate(0.0, 100, 1.0) == (0.0, 0.0)
+    assert traps.TRAP_GRANTED_10 == {"Conduit": 1.0, "Release Toxins": 4.0}
+
+    class Main:
+        name = "Fire Trap"
+
+    def build(full: bool = False):
+        groups = [{"index": 1, "main": True, "fromItem": False, "gems": [{"name": "Fire Trap"}], "skills": []},
+                  {"index": 2, "main": False, "fromItem": True, "fullDPS": full, "gems": [{"name": "Conduit", "level": 11}],
+                   "skills": [{"name": "Conduit"}]}]
+
+        class B:
+            ctx = None
+
+            @staticmethod
+            def call(name, **_):
+                if name == "groups":
+                    return {"groups": groups}
+                return {"rates": [{"name": "Conduit", "speed": 2.0, "cooldown": 1.0, "totalDPS": 400.0}]}
+        return B()
+
+    stats = {"Speed": 0.4, "HazardRearmChance": 100}
+    mods, notes, added = traps.granted_model(build(), Main(), stats)
+    assert added == pytest.approx(200 * 0.8) and mods and "0.800 uses a second" in notes[0]["basis"]
+    assert "middle roll, LOW" in notes[0]["basis"] and "boss that moves off" in notes[0]["basis"]
+    _, notes, added = traps.granted_model(build(full=True), Main(), stats)
+    assert added == 0 and notes[0]["value"] == "in Full DPS"  # (PoB counts it already: not twice)
+
+    class Strike:
+        name = "Ice Strike"
+
+    _, notes, added = traps.granted_model(build(), Strike(), stats)
+    assert added == 0 and "no source: 0" in notes[0]["basis"]
+
+
+def test_a_held_lead_or_clockwork_trap_labels_its_re_arm_and_stored_use_in_the_notes():
+    # (RECHECK2B, the manager's 12:50) the re-arm's "boss stays 4 s" (LOW) and the stored-use recharge (UNVERIFIED)
+    # sit in the result's notes, with what changes them
+    from builder.preview import traps
+
+    class Main:
+        name = "Fire Trap"
+
+    def build(base: str):
+        class Held:
+            pass
+        held = Held()
+        held.base = base
+
+        class B:
+            equipped = {"Weapon 1": held}
+        return B()
+
+    lead = traps.held_base_notes(build("Lead Trap"), Main())
+    assert len(lead) == 1 and lead[0]["confidence"] == "LOW" and "moves off the trap within 4 s x1" in lead[0]["basis"]
+    clock = traps.held_base_notes(build("Mechanised Trap"), Main())
+    assert len(clock) == 1 and clock[0]["confidence"] == "UNVERIFIED" and "one at a time" in clock[0]["basis"]
+    assert traps.held_base_notes(build("Spike Trap"), Main()) == []

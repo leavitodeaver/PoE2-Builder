@@ -3831,7 +3831,10 @@ local function setImpale(env)
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
+	-- (RECHECK2B) + "Impaling Hits with this Weapon Impale +N times" (the 1.0 Spike Trap base / Rune Gear: traps.py's
+	-- parse hook, LedgerImpaleExtraCount BASE on the trap weapon's skills)
 	output.LedgerImpaleCount = 1 + num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
 end
 
 local function markShowAverage(env)
@@ -5279,6 +5282,23 @@ function bridge.installBeastDamage10()
 				end
 			end
 			local value = swap and bridge.BEAST_SWAP_10_VALUE[swap]
+			-- (RECHECK2B, AUDIT80 A80-9) PoB's 1.0 data (data/pob-data-1_0/game-27312575/Data/Spectres.lua) already carries
+			-- TamedMonsterDamageAsChaos (DamageGainAsChaos BASE 50) / TamedMonsterMorePhysicalDamage (PhysicalDamage MORE 30) on
+			-- these monsters: once that overlay is current the minion's own modList holds the mod, so it is NOT added again
+			-- (100% as Chaos / x1.69 Physical otherwise). One source: the data's when it has it, this patch's when not.
+			local function carries(name, kind)
+				for _, mod in ipairs(copy.modList) do
+					if mod.name == name and mod.type == kind then
+						return true
+					end
+				end
+				return false
+			end
+			if swap == "chaos" and carries("DamageGainAsChaos", "BASE") then
+				value = nil
+			elseif swap == "physical" and carries("PhysicalDamage", "MORE") then
+				value = nil
+			end
 			if swap == "chaos" and value and value ~= 0 then
 				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, TamedMonsterDamageAsChaos)"))
 			elseif swap == "physical" and value and value ~= 0 then
