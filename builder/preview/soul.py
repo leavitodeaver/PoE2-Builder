@@ -37,25 +37,6 @@ CONTAGION_CURVE = (117, 169, 245, 332, 431, 544, 674, 822, 991, 1184, 1405, 1658
                    45961, 53760, 62964, 73844, 86728, 102007, 120158)
 
 
-# (RECHECK2, 11 Dec: the INSTALLED 1.0, snapshot-27312575) GrantedEffectStatSetsPerLevel of SoulExtractionPlayer: the
-# float base_chaos_damage_to_deal_per_minute_if_target_has_decay is 10x base_chaos_damage_to_deal_per_minute at EVERY level
-# (the bonus = 10x the base: poe2db's preview card 334.5 / 18.1 = 18.5x was an OVERCOUNT of the Decay bonus x1.85), and
-# base_decay_to_consume_per_minute is DECAY_REMOVED_RATIO[level - 1] x the base (10 at level 1, +0.4 a level to 17.6 at 20,
-# +0.2 a level to 19.6 at 30, then flat): 13.2x at level 9 = 239 a second against the card's 18.1 (the card's 334.5: more
-# Decay removed than the files say, an UNDERCOUNT of the boss's Decay share). The ratios are exact (the floats share one
-# effectiveness); the absolute base stays the card's 18.1 at level 9 on Contagion's curve, as the gem row installs it in
-# PoB (lua.py): the stat set's own effectiveness (BaseEffectiveness 2.4, DIE 0.0126; Contagion 1.8 / 0.0106) grows it x6.48
-# from 9 to 20, not x5.69 (an UNDERCOUNT at level 20 of ~14%, NOT changed here: the gem row's curve, gems.json / lua.py).
-DECAY_BONUS_RATIO = 10.0
-DECAY_REMOVED_RATIO = tuple(round(10 + 0.4 * (lv - 1), 1) if lv <= 20 else round(min(19.6, 17.6 + 0.2 * (lv - 20)), 1)
-                            for lv in range(1, 41))
-
-
-def removed_ratio(level: float) -> float:
-    """The Decay removed a second over the base Chaos damage a second at `level` (the 1.0 files)."""
-    return DECAY_REMOVED_RATIO[min(max(int(round(level or 20)), 1), len(DECAY_REMOVED_RATIO)) - 1]
-
-
 def level_ratio(level: float) -> float:
     """Contagion's curve at `level` over its level 9 (the card's level)."""
     at = min(max(int(round(level or 20)), 1), len(CONTAGION_CURVE))
@@ -128,8 +109,7 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
         return [], [], 0.0
     level = _gem_level(build.main_group(), SOUL_EXTRACTION)
     ratio = level_ratio(level)
-    base = BASE_PER_S * ratio
-    bonus, removed = DECAY_BONUS_RATIO * base, removed_ratio(level) * base
+    base, bonus, removed = BASE_PER_S * ratio, DECAY_BONUS_PER_S * ratio, DECAY_REMOVED_PER_S * ratio
     try:
         sources, how = decay_sources(build)
     except Exception as error:  # (said in the row, not silent)
@@ -137,19 +117,16 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
     share, share_how = models.decay_on_target(sources, removed)
     more = bonus * share / base if base > 0 else 0.0
     mods = [models.raw_mod("Damage", "MORE", round(100 * more, 3), main.name, tag="SoulExtraction")] if more > 0 else []
-    fixed, _ = models.decay_on_target(sources, DECAY_REMOVED_PER_S * ratio)  # (the card's removal, a row)
+    fixed, _ = models.decay_on_target(sources, DECAY_REMOVED_PER_S)
     notes = [{
         "label": f"Soul Extraction: Decay removed for more damage{ASTERISK}", "value": f"x{1 + more:.2f}",
         "confidence": "LOW",
         "basis": (f"level {level:g} (Contagion's curve x{ratio:.2f} over the card's level 9): {base:,.1f} Chaos a second, "
-                  f"the 1.0 files' {DECAY_BONUS_RATIO:g}x and {removed_ratio(level):g}x of it: "
                   f"+{bonus:,.1f} while the boss has Decay, {removed:,.1f} Decay removed a second. Sources: "
                   + ("; ".join(how) if how else "none")
                   + f". {share_how}. So x{1 + more:.2f} on its damage over time (both parts the same skill's Chaos DoT). "
                   f"Rows: Decay held all channel x{1 + bonus / base:.2f}; no Decay source x1.00; the removal at its "
-                  f"card's {DECAY_REMOVED_PER_S:g} a second at level 9 x{1 + bonus * fixed / base:.2f}; the card's bonus "
-                  f"({DECAY_BONUS_PER_S:g} at level 9, 18.5x the base; the 1.0 files say 10x) "
-                  f"x{1 + DECAY_BONUS_PER_S / BASE_PER_S * share:.2f}. Not counted: Profane Decay "
+                  f"level-9 {DECAY_REMOVED_PER_S:g} a second x{1 + bonus * fixed / base:.2f}. Not counted: Profane Decay "
                   f"(Decaying Hex) and the Decay support (no numbers / MECH's rate: an UNDERCOUNT)"
                   f"{ASTERISK}"),
         "play": (f"Keep Decay on the boss (Contagion, Profane Ritual, Herald of Chayula's hits) while you channel Soul "
