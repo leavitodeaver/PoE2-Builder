@@ -238,6 +238,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += new_mods
     added += new_added
     notes += new_notes
+    from builder.preview.covenant import covenant_model  # (TREAD1: the Infernalist's Infernal Covenant, 1.0 preview)
+
+    cov_mods, cov_notes = covenant_model(build, main, stats)
+    mods += cov_mods
+    notes += cov_notes
     from builder.preview.soul import soul_model  # (R10 NEWD3: Soul Extraction's Decay, after new_nodes' Decay sources)
 
     soul_mods, soul_notes, _soul_added = soul_model(build, main, stats)

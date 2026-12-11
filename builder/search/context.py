@@ -696,7 +696,7 @@ class Context:
         the line whose parsed modifiers the bridge removes): [{id, entry, lines[, drop]}] for the bridge."""
         found = []
         for gap in self.gaps.get("passives", []):
-            if translated := translate(gap["line"]):
+            if translated := translate(gap["line"], tree=True):  # (TREAD4: items_only entries skipped)
                 found.append({"id": gap["id"], "entry": translated[0].id, "lines": translated[1]})
         from builder.search.passive_models import wrong_tree_lines  # (COV-B: tree lines PoB parses wrongly)
         return found + wrong_tree_lines(self.data.tree["nodes"])

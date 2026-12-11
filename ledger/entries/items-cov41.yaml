@@ -28,11 +28,16 @@
   kind: pob_gap
   match: '^Leech Mana (\(\d+-\d+\)|\d+)% faster$'
   replace: ['{1}% increased Mana leeched per second']
+  items_only: true
   confidence: datamined
   notes: >-
     As items-mana-leech-slower, for the unique mod IncreasedManaLeechRateUnique__1 (game 26650308 Mods, the same stat
     base_mana_leech_rate_+%, positive): INC ManaLeechRate +N. No PoB-PoE2 unique carries it today (the audit's
-    "Exclusive" row), so it moves nothing until one does.
+    "Exclusive" row), so it moves nothing until one does. (TREADM1, items_only: the 1.0 preview tree has "Leech Mana
+    8% / 10% faster" nodes (GGG 73854d1; the 0.5.5h export has none). On a tree line this entry sorted before
+    passives-mechc83-leech-speed, so PoB got INC ManaLeechRate AND recovery.leech_line_fix added the same N again (it
+    takes PoB to parse no "Leech Mana N% faster": recovery.py LEECH_CAP_BASE's note), an overcount; the tree line is
+    now the model's alone.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2418 (leech life faster)",
             "game files 26650308 Mods IncreasedManaLeechRateUnique__1"]
   status: proposed

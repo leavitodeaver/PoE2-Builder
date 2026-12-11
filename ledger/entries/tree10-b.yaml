@@ -1,0 +1,331 @@
+# TREAD2 (R10, 10-11 Dec 2026): part B of the 1.0 tree lines PoB's parser can't read
+# (scratch/manager/r10/tree10read/CLAIMS.tsv; GGG1's scratch/ggg1/work/tree10_unparsed.tsv, tree "1_0" from GGG's
+# 1.0.0 preview export, grindinggear/poe2-skilltree-export 73854d1). Every line here is labelled
+# '1.0 PREVIEW (GGG 73854d1)': the 11 Dec game files may reword or renumber it (scratch/manager/r10/recheck/TREAD2.md).
+# Each rewrite's PoB reading was checked on real PoB (probe server, POE2T19850 / 19851: bridge.parseLines; and the 1_0
+# tree's own nodes, POE2T1985x: scratch/tread2/prove_nodes.py), see scratch/manager/workers/TREAD2.report.md.
+
+# --- Rewordings of lines PoB already reads -------------------------------------------------------------------------
+
+- id: tread-b-totem-mana-cost-efficiency
+  title: '"N% increased Mana Cost Efficiency of Skills used by Totems" (1.0 wording) as PoB''s "Skills used by Totems have ..."'
+  kind: pob_gap
+  match: '^(\d+)% increased Mana Cost Efficiency of Skills used by Totems$'
+  replace: ['Skills used by Totems have {1}% increased Mana Cost Efficiency']
+  confidence: datamined
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Totem Mana Cost Efficiency smalls (31964, 50522), Ikiaho's Teachings (51105), Ancestral
+    Boon (27049), Totem Life and Mana Cost Efficiency (48979, 35974: their Life half is its own line). PoB reads the
+    rewrite as ManaCostEfficiency INC with KeywordFlag Totem (16384), the same as "for Skills used by Totems" (probe
+    POE2T19850).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 205, 1283", "GGG poe2-skilltree-export 73854d1"]
+  status: proposed
+
+- id: tread-b-opening-blows-damage
+  title: '"Opening Blows deal N% increased Damage" as Hits against Enemies on Full Life (the Opening Blow window is conditions.opening_blow_share)'
+  kind: pob_gap
+  match: '^Opening Blows deal (\d+)% increased Damage$'
+  replace: ['{1}% increased Damage with Hits against Enemies on Full Life']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). First Approach (29527), Opening Strike Damage (60560, 28371). 1.0.0 line 546: "A Hit is
+    considered an Opening Blow if the enemy hit is above a certain life threshold (before the damage of the Hit is
+    applied)" (Unique: 95%). PoB 1.0's own condition for it is unknown, so the line becomes PoB's Full Life hit line
+    (Damage INC, ActorCondition FullLife, KeywordFlag Hit; probe POE2T19851), and the share of the fight it holds is
+    R10 MECH146's: conditions.py's Full Life box is probed for its DPS and weighted by opening_blow_share (the boss's
+    shield plus its top 5% of Life) when the build's texts hold "Opening Blow" (OPENING_BLOW_TEXT), else by the Full
+    Life window (the lower). Hits only: the Opening Blow is a Hit (the notes' words), so no DoT gains it.
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md line 546", "builder/search/conditions.py OPENING_BLOW_TEXT / opening_blow_share",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (against enemies on full life)"]
+  status: proposed
+
+- id: tread-b-ailment-threshold-from-es
+  title: '"Add N% of maximum Energy Shield to your Ailment Threshold" as +N Ailment Threshold per 100 maximum Energy Shield'
+  kind: pob_gap
+  match: '^Add (\d+)% of maximum Energy Shield to your Ailment Threshold$'
+  replace: ['+{1} to Ailment Threshold per 100 Maximum Energy Shield']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Shimmering Mirage (5335), Ailment Threshold from Energy Shield (59798). PoB has no
+    "% of maximum Energy Shield" form for the threshold; its "per 100 Maximum Energy Shield" PerStat form (ModParser
+    1601) gives AilmentThreshold BASE N per whole 100 ES (probe POE2T19851): the same N% of ES, floored to the 100 (an
+    undercount of under N). The threshold is read by boss_hits (the boss's Ignite / Freeze / Chill buildup on you).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 452, 1601", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1999",
+            "builder/search/boss_hits.py (AilmentThreshold)"]
+  status: retired  # TREADM1 (A67-125): tree10-c tread3-es-to-ailment-threshold owns the line; PoB HAS a % of ES form (ModParser 5333, any threshold), so this floored per-100 reading was an undercount and its 'no form' note wrong
+
+- id: tread-b-chaos-dot-per-capped-chaos-res
+  title: '"1% increased Chaos Damage over Time per 1% Capped Chaos Resistance" as PoB''s per-Chaos-Resistance line (PoB''s ChaosResist is the capped one)'
+  kind: pob_gap
+  match: '^(\d+)% increased Chaos Damage over Time per 1% Capped Chaos Resistance$'
+  replace: ['{1}% increased Chaos Damage over Time per 1% Chaos Resistance']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Growing Peril (13844). PoB reads the rewrite as ChaosDamage INC with the DoT keyword and
+    PerStat ChaosResist (ModParser 1653; probe POE2T19851); PoB's ChaosResist is the resistance after its cap (the
+    uncapped one is ChaosResistTotal), as the line says. A negative resistance gives a negative bonus in PoB; whether
+    the game does the same is UNVERIFIED (re-check at 1.0).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1653"]
+  status: proposed
+
+- id: tread-b-unaffected-by-bleeding
+  title: '"Unaffected by Bleeding" as PoB''s "Immune to Bleeding" (nothing of a Bleed on you counts either way)'
+  kind: pob_gap
+  match: '^Unaffected by Bleeding$'
+  replace: ['Immune to Bleeding']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 10169. Unaffected: a Bleed may still be inflicted on you but does nothing; Immune:
+    it isn't inflicted. For every number the tool reads (Bleed damage taken; the conditions "while Bleeding") the two
+    differ only for lines that need you to BE Bleeding (UNVERIFIED that no such reader exists on this build path; PoB
+    reads BleedImmune, probe POE2T19851).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (immune to bleeding)"]
+  status: proposed
+
+# "if you've consumed an X Charge in the past 8 seconds": 1.0 PREVIEW wording (0.5 said "Recently", the past 4 s).
+# INTERIM reading: PoB's "Recently" line, which it turns on while you hold a spendable charge of that kind
+# (Multiplier:Removable<Kind>Charge, limit 1; ModParser 1462; probe POE2T19850). That reads the build's own charges, not a
+# flat rate, but it is not the consumption window: an OVERCOUNT where the build holds charges it never consumes, an
+# UNDERCOUNT where its consumers keep the count under 1. MODELLED since TREAD2 pass 2 (the manager's ruling 10 Dec 23:16
+# (1): keep the stopgap AND model the window): builder/search/r10_tread_b.py charge_8s_model adds the difference between
+# the 8 s window share from the build's own charge spending (build.charge_flow) and PoB's on / off reading, so the
+# stopgap is what PoB alone shows and the model's correction makes the headline.
+- id: tread-b-armour-if-consumed-endurance-8s
+  title: '"N% increased Armour if you''ve consumed an Endurance Charge in the past 8 seconds" (INTERIM: PoB''s Recently reading)'
+  kind: pob_gap
+  match: '^(\d+)% increased Armour if you''ve consumed an Endurance Charge in the past 8 seconds$'
+  replace: ['{1}% increased Armour if you''ve consumed an Endurance Charge Recently']
+  confidence: theory
+  notes: '1.0 PREVIEW (GGG 73854d1). Armour if Consumed Endurance Charge (23062, 19122, 28432), Endurance Charge Duration and Armour (11027, 41701). See the block note above.'
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462", "builder/search/models.py endurance_recent_model"]
+  status: proposed
+
+- id: tread-b-crit-bonus-if-consumed-power-8s
+  title: '"N% increased Critical Damage Bonus if you''ve consumed a Power Charge in the past 8 seconds" (INTERIM: PoB''s Recently reading)'
+  kind: pob_gap
+  match: '^(\d+)% increased Critical Damage Bonus if you''ve consumed a Power Charge in the past 8 seconds$'
+  replace: ['{1}% increased Critical Damage Bonus if you''ve consumed a Power Charge Recently']
+  confidence: theory
+  notes: '1.0 PREVIEW (GGG 73854d1). Critical Damage when consuming a Power Charge (3336, 30615, 36231), Well of Power (58198, whose Mana line MECH-C reads). See the block note above.'
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: proposed
+
+- id: tread-b-skill-speed-if-consumed-frenzy-8s
+  title: '"N% increased Skill Speed if you''ve consumed a Frenzy Charge in the past 8 seconds" (INTERIM: PoB''s Recently reading)'
+  kind: pob_gap
+  match: '^(\d+)% increased Skill Speed if you''ve consumed a Frenzy Charge in the past 8 seconds$'
+  replace: ['{1}% increased Skill Speed if you''ve consumed a Frenzy Charge Recently']
+  confidence: theory
+  notes: '1.0 PREVIEW (GGG 73854d1). Combat Prowess (24753). PoB reads Skill Speed as Speed, WarcrySpeed and TotemPlacementSpeed (probe POE2T19850). See the block note above.'
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: proposed
+
+# --- Lines a model reads -------------------------------------------------------------------------------------------
+
+- id: tread-b-flask-used-past-8s
+  title: '"... if you''ve used a Life / Mana Flask in the past 8 seconds" (passive_models.flask_used_model, an 8 s window)'
+  kind: pob_gap
+  model: flask_used
+  match: '^(?:[\d.]+% increased (?:Spell Damage|Mana Recovery Rate) if you''ve used a Mana Flask in the past 8 seconds|[\d.]+% increased (?:Deflection Rating|Evasion Rating|Life Regeneration rate) if you''ve used a Life Flask in the past 8 seconds|[\d.]+% increased Mana Cost Efficiency of Attacks if you''ve(?: used a Mana Flask in the past 8 seconds)?|used a Mana Flask in the past 8 seconds)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Potent Port (28195), Spell Damage and Mana Flask Recovery (9426, 57397), Distilled Power
+    (4544), Lavianga's Brew (8607), Weary Traveller (26363), Hale Traveller (52803), Succour (30392), Altered Brain
+    Chemistry (48974). FLASK_USED_LINES (TREAD2's 1.0 block) counts each for min(1, the build's uses of that flask a
+    second x 8 s) of the fight, the uses MECH-C's flasks.uses_per_second (0 with no such flask, under Reverie, or for a
+    flask a Concoction throws). PoB splits the Mana Cost Efficiency line after "if you've": the first half carries the
+    number and the model reads it; the second half ("used a Mana Flask in the past 8 seconds") is part of it and adds
+    nothing. Each replacement line PoB reads ("1% increased Deflection Rating", ...: probe POE2T1985x).
+  sources: ["builder/search/passive_models.py FLASK_USED_LINES / flask_used_model", "builder/search/flasks.py uses_per_second"]
+  status: proposed
+
+# --- Lines that hold for the build's main skill ----------------------------------------------------------------------
+
+- id: TreadBFissureMain
+  title: The main skill creates Fissures (the game's skill type CreatesFissure)
+  kind: condition
+  skill_types: [CreatesFissure]
+  confidence: datamined
+  notes: >-
+    PoB's gem data types Earthshatter, Entangle, Forge Hammer, Fury of the Mountain, Glacial Cascade, Molten Crash,
+    Starborn Onslaught, Storm Wave, Sunder and Volcanic Fissure CreatesFissure (data/pob-bb52d6b368 gems.json, 0.5 data;
+    1.0's new Fissure skills such as Blade Plunge get the type with the 11 Dec data: WAITS-1.0-DATA).
+  sources: ["data/pob-bb52d6b368/gems.json skillTypes", "vendor/PathOfBuilding-PoE2/src/Data/Global.lua 499"]
+  status: proposed
+
+- id: tread-b-fissure-skill-damage
+  title: '"Skills which create Fissures deal N% increased Damage" while the main skill creates Fissures'
+  kind: pob_gap
+  match: '^Skills which create Fissures deal (\d+)% increased Damage$'
+  replace: ['if:TreadBFissureMain {1}% increased Damage']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Fissure Damage (14790, 35289, 901, 33438, 18394). PoB has no damage line for its skill
+    type CreatesFissure (ModParser maps "fissure" to it only in "skills have +N to limit"), and a raw ledger modifier
+    carries no skill-type tag, so the line counts as plain increased Damage while the MAIN skill creates Fissures
+    (TreadBFissureMain). It also reaches side groups in Full DPS while the main is a Fissure skill (a small OVERCOUNT
+    there, named), and misses a Fissure side skill beside a non-Fissure main (an UNDERCOUNT there, named).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 6157-6168"]
+  status: proposed
+
+# --- Pass 2 (11 Dec 2026, TREAD2) ------------------------------------------------------------------------------------
+
+- id: tread-b-electrocution-duration
+  title: '"N% increased Electrocution Duration" as a raw EnemyElectrocuteDuration modifier, which the bridge''s Electrocute length reads'
+  kind: pob_gap
+  match: '^(\d+)% increased Electrocution Duration$'
+  replace: ['mod:EnemyElectrocuteDuration INC {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Electrotherapy (43090). PoB computes no Electrocute duration; the bridge's
+    ElectrocuteDurationMod (POBAFIX2) sums the main skill's Ailment / Elemental Ailment / Sap (Lightning Ailment) duration
+    INCs, and since TREAD2 also EnemyElectrocuteDuration, a name only this entry sets, so the line lengthens Electrocute
+    alone (models.immobilise_duration reads it). Rewriting it as "Duration of Lightning Ailments" would lengthen Shock too
+    (an OVERCOUNT). 0.5 had no Electrocute-only duration line (POBAFIX2's check, game 26650308).
+  sources: ["engine/bridge.lua ElectrocuteDurationMod", "builder/search/models.py immobilise_duration / electrocute_duration_mod"]
+  status: proposed
+
+- id: tread-b-intimidate-effect
+  title: '"N% increased effect of Intimidate" as the extra damage Intimidated enemies take (N% of Intimidate''s 10%)'
+  kind: pob_gap
+  match: '^(\d+)% increased effect of Intimidate$'
+  replace: ['Enemies Intimidated by you take {g1/10}% increased Damage']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Grandstanding (14865), Crushing Fear (7668). Intimidate (KeywordPopups, 0.5): "10%
+    increased damage taken and 10% reduced damage dealt"; PoB: DamageTaken INC 10 under the enemy's Intimidated
+    (CalcSetup 75). N% more effect adds N% of the 10 (20% -> 2%) under the same condition: PoB reads the rewrite as an
+    EnemyModifier DamageTaken under Condition Intimidated (probe POE2T19853), so it counts for the share of the fight the
+    condition resolver gives the boss Intimidated (conditionEnemyIntimidated; 0 with no Intimidate source). The
+    damage-dealt half (the boss deals N% of 10% less more) is not counted: PoB has no line for it (probe POE2T19853:
+    "Enemies Intimidated by you deal ...% reduced Damage" unread), a small UNDERCOUNT of defence, named. 1.0's Intimidate
+    values: UNVERIFIED (re-check at 1.0).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 75-77", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1369"]
+  status: proposed
+
+- id: tread-b-physical-per-blinded-enemy
+  title: '"N% increased Physical Damage per Blinded Enemy in your Presence" against the one boss: Physical Damage against Blinded Enemies'
+  kind: pob_gap
+  match: '^(\d+)% increased Physical Damage per Blinded Enemy in your Presence$'
+  replace: ['{1}% increased Physical Damage against Blinded Enemies']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Blistering Sandstorm (52684). The tool scores one boss in your Presence, so the count is 1
+    while it is Blinded and 0 otherwise: PoB's ActorCondition Blinded line (probe POE2T19853), on for the share the
+    condition resolver gives the boss Blinded. Adds also Blinded would raise it (not counted, an UNDERCOUNT in add phases).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (against blinded enemies)"]
+  status: proposed
+
+- id: tread-b-shock-on-you-with-totem
+  title: '"N% reduced duration of Shock inflicted on you while you have a Totem" as PoB''s Shock Duration on you while you have a Totem'
+  kind: pob_gap
+  match: '^(\d+)% reduced duration of Shock inflicted on you while you have a Totem$'
+  replace: ['{1}% reduced Shock Duration on you while you have a Totem']
+  confidence: datamined
+  notes: '1.0 PREVIEW (GGG 73854d1). Valako''s Tempest (19249). PoB: SelfShockDuration INC -N under Condition HaveTotem (probe POE2T19853).'
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (shock duration on you)"]
+  status: proposed
+
+- id: tread-b-no-damage-over-time
+  title: '"You deal no Damage over Time" as 100% less Damage over Time (an OVERCOUNT while unread)'
+  kind: pob_gap
+  match: '^You deal no Damage over Time$'
+  replace: ['100% less Damage over Time']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 59451 (with "Withered you inflict also increases Chaos Hit Damage Taken", which
+    conditions' WITHERING_DISINTEGRATION_HIT reads). Unread, the node's downside counted nothing: every DoT and ailment of
+    the build was still scored (an OVERCOUNT). PoB reads the rewrite as Damage MORE -100 with ModFlag Dot (probe
+    POE2T19853), which its ailment and skill DoT calculations carry.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (less damage over time)"]
+  status: proposed
+
+- id: tread-b-extra-lightning-if-consumed-frenzy
+  title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Lightning Damage" (INTERIM: PoB''s consumed-Recently reading)'
+  kind: pob_gap
+  match: '^Skills that have consumed a Frenzy Charge Gain (\d+)% of Damage as Extra Lightning Damage$'
+  replace: ['Gain {1}% of Damage as Extra Lightning Damage if you''ve consumed a Frenzy Charge Recently']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Node 24344. The game: the skill use that consumed the charge gains it. INTERIM as the 8 s
+    consumed-charge entries above: PoB's Multiplier:RemovableFrenzyCharge limit 1 (probe POE2T19853), on while a
+    spendable Frenzy Charge is held (the manager's ruling 10 Dec 23:16: keep the labelled stopgap). MODEL-NEEDED: the
+    share of the main skill's uses that consume a Frenzy Charge (build.charge_flow / consumers).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
+  status: retired  # TREADM1: tree10-c tread3-frenzy-consumed-lines owns every 'Skills that have consumed a Frenzy Charge Gain' line (models.frenzy_consumed_10_mods at the main skill's consuming share); this INTERIM stopgap sorted first and the model ALSO read the line (counted twice)
+
+- id: tread-b-archon-effect-less
+  title: '"N% less effect of Archon Buffs on you" (1.0 Dominion; 0.5 said "50% reduced") to the Archon model''s effect input'
+  kind: pob_gap
+  model: archon
+  match: '^(\d+)% less effect of Archon Buffs on you$'
+  replace: ['mult:ArchonEffect {g1*-1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Dominion (26214; 0.5: "50% reduced", archon-effect-reduced). Unread, Dominion's "no
+    recovery period" (archon-no-recovery, read) counted with no downside: an OVERCOUNT. The model's ArchonEffect input is
+    additive (1 + sum / 100), so "less" goes in as -N there: exact with no other Archon effect line, an OVERCOUNT beside
+    increases (+15% beside it: x0.49 instead of 1.15 x 0.34 = x0.39), named. MODEL-NEEDED (FOR MECH, Archon owner): a
+    multiplicative ArchonEffectLess input.
+  sources: ["ledger/entries/custom-models.yaml archon-effect / archon-effect-reduced", "scratch/ggg1/TREE_DIFF_1_0.tsv (Dominion)"]
+  status: proposed
+
+# Lines the models read once their regexes take the 1.0 wording (TREAD2's shared commit on builder/search/models.py)
+- id: tread-b-model-escalating-mayhem-8s
+  title: '"N% increased Damage for each Hazard triggered in the last 8 seconds, up to M%" (models.escalating_mayhem_model, 8 s window)'
+  kind: pob_gap
+  model: hazards
+  match: '^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered in the last (\d+) seconds, up to (\d+(?:\.\d+)?)%$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Escalating Mayhem (42032; 0.5: "Recently"). The build''s Hazards set off a second (hazard_rate_on_boss) x the line''s window.'
+  sources: ["builder/search/models.py ESCALATING_MAYHEM / escalating_mayhem_model"]
+  status: proposed
+
+- id: tread-b-model-hazard-surpassing-rearm
+  title: '"Hazards have N% Surpassing Chance to Rearm" (models.hazard_lines'' rearm chance)'
+  kind: pob_gap
+  model: hazards
+  match: '^Hazards have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Node 55114. Read as 0.5''s rearm chance (capped at 100 there: Surpassing above 100 not counted, UNVERIFIED that a preview tree reaches it). Its two "can be Consumed an additional time" lines: model-needed.'
+  sources: ["builder/search/models.py HAZARD_REARM_LINE / hazard_lines"]
+  status: retired  # TREADM1 (A67-127): tree10-c tread3-hazard-rearm-surpassing owns the line (PoB's HazardRearmChance, CalcOffence's rearm MORE); this replace-[] entry sorted first and hid it
+
+- id: tread-b-model-fissure-and-aftershock-surpassing
+  title: '"N% Surpassing Chance to create an additional Fissure" and "N% Surpassing chance for Slam Skills you use yourself to cause an Aftershock" (the Fissure and Aftershock models)'
+  kind: pob_gap
+  model: aftershock
+  match: '^(?:(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure|(\d+(?:\.\d+)?)% Surpassing chance for Slam Skills you use yourself to cause an Aftershock)$'
+  replace: []
+  confidence: MEDIUM (the models' notes)
+  notes: '1.0 PREVIEW (GGG 73854d1). Clawed Hammer (1466), Giants Bellow (26278: other part). FISSURE_CHANCE and AFTERSHOCK_LINES now take the 1.0 wording (the "additional" dropped, "Surpassing Chance").'
+  sources: ["builder/search/models.py FISSURE_CHANCE / AFTERSHOCK_LINES"]
+  status: retired  # TREADM1 (A67-127 / A67-128): the Aftershock line is tree10-a tree10a-aftershock-surpassing's, the Fissure line tree10-d tree10-d-fissure-surpassing-model-read's (models.fissure_extra_chance: Surpassing, uncapped)
+
+- id: tread-b-model-counterstancing-projectile
+  title: '"Successfully Parrying a Melee Hit grants N% increased damage to your next Projectile Attack" (models.parry_line_mods, Counterstancing)'
+  kind: pob_gap
+  model: parry
+  match: '^Successfully Parrying a Melee Hit grants (\d+)% increased damage to your next Projectile Attack$'
+  replace: []
+  confidence: MEDIUM (the model's note)
+  notes: '1.0 PREVIEW (GGG 73854d1). Node 27761 (0.5: "next Ranged Attack"). COUNTERSTANCING takes "Projectile"; it fits a main Attack typed RangedAttack or Projectile.'
+  sources: ["builder/search/models.py COUNTERSTANCING / parry_line_mods"]
+  status: proposed
+
+- id: tread-b-model-capped-attack-speed-per-dex
+  title: '"N% increased Attack Speed per M Dexterity, up to a maximum of C%" (r10_tread_b.capped_dex_attack_speed, from PoB''s Dexterity)'
+  kind: pob_gap
+  model: attributes
+  match: '^(\d+(?:\.\d+)?)% increased Attack Speed per (\d+) Dexterity, up to a maximum of (\d+(?:\.\d+)?)%$'
+  replace: []
+  confidence: HIGH (the line's own numbers)
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). Falcon Technique (31172). PoB has no capped per-Dexterity form (probe POE2T19851: both
+    capped wordings unread; ModParser's capped PerStat is Mana's alone, 1611-1612); uncapped it would OVERCOUNT past 240
+    Dexterity. The model counts min(C, N x floor(Dex / M))% from PoB's Dex each calculation of the build.
+  sources: ["builder/search/r10_tread_b.py DEX_ATTACK_SPEED / capped_dex_attack_speed", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1590, 1611-1612"]
+  status: proposed

@@ -17824,6 +17824,12 @@ class Conditions:
                 and "Damage" in main_types and not main_types & STEWARD_EXCLUDED and self.main_skill
                 and self.main_skill not in (consumers.get("Power") or {})):  # (MECHC49: STEWARD_OF_KULEMAK's note)
             consumers.setdefault("Power", {})[self.main_skill] = number(stats.get("Speed")) * _main_share(stats)
+        from builder.search.tread_a import PRICE_OF_POWER  # (TREAD1: the Lich's 1.0 Price of Power, as Steward's above)
+
+        if (any(PRICE_OF_POWER.match(line["text"].strip()) for line in lines) and "Spell" in main_types
+                and "SkillConsumesPowerChargesOnUse" not in main_types and self.main_skill
+                and self.main_skill not in (consumers.get("Power") or {})):
+            consumers.setdefault("Power", {})[self.main_skill] = number(stats.get("Speed")) * _main_share(stats)
         if consumers and (blocked := inhibited_skills(self.build.call("groups")["groups"])):  # (MECHC49 / MECHC67:
             # CHARGE_BLOCKERS: Inhibitor, and the Mirage's / illusions' copies)
             for each in consumers.values():

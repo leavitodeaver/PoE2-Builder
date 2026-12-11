@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
@@ -8352,6 +8353,21 @@ class Assumptions:
                 consume_all=(getattr(build, "consume_all", None) or {}).get("Endurance"), wanted=wanted,
                 forbidden=set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + recent_mods, hand_notes + recent_notes
+        if any(r10_tread_b.CHARGE_8S.match(t.strip()) for t in texts):
+            # (R10 TREAD2: the 1.0 preview tree's "consumed a Charge in the past 8 seconds" lines, r10_tread_b's note)
+            t8_kinds = {k for *_, k in r10_tread_b.charge_8s_lines(texts)}
+            t8_held = build.call("stats", fields=[r10_tread_b.REMOVABLE_FIELDS[k] for k in sorted(t8_kinds)])
+            t8_mods, t8_notes = r10_tread_b.charge_8s_model(
+                texts, getattr(build, "charge_flow", None) or {},
+                {k: t8_held.get(r10_tread_b.REMOVABLE_FIELDS[k]) for k in t8_kinds},
+                {k: sum(models.number(u) for u in ((getattr(build, "charge_wanted", None) or {}).get(k) or {}).values())
+                 for k in t8_kinds},
+                forbidden=set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + t8_mods, hand_notes + t8_notes
+        if any(r10_tread_b.DEX_ATTACK_SPEED.match(t.strip()) for t in texts):  # (R10 TREAD2: capped per-Dex Attack Speed)
+            t8_dex_mods, t8_dex_notes = r10_tread_b.capped_dex_attack_speed(
+                texts, build.call("stats", fields=["Dex"]).get("Dex"), set(build.ctx.request.forbid_ledger_entries))
+            hand_mods, hand_notes = hand_mods + t8_dex_mods, hand_notes + t8_dex_notes
         # (MECHC103, R10, 1.0.0 line 279: The Biting Gale's Deflect all Hits; recovery.BITING_GALE_DEFLECT's note) own names
         gale_mods, gale_notes = recovery_mod.biting_gale_deflect(
             texts, (getattr(build, "charge_flow", None) or {}).get("Endurance"),
@@ -9908,6 +9924,9 @@ class Assumptions:
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
             gun_mods, gun_notes = models.run_and_gun_model(texts, stats, main, main_types, standing)
             hand_mods, hand_notes = hand_mods + gun_mods, hand_notes + gun_notes
+        from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
+
+        app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
         if any(models.APPARITION_LINE.match(t.strip()) for t in texts):  # (GEM29: Steward of Kulemak's Apparition)
             app_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types)
             app_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
@@ -9919,13 +9938,35 @@ class Assumptions:
                     app_found.append(f"{t[:50]} ({r[0]:.2g}/s)")
             if main is not None and main.name in self.inhibited():  # (GEM31: "consume a Power Charge if able")
                 app_gains, app_found = 0.0, ["Inhibitor supports the main Spell: it can't consume a Power Charge (R40-2)"]
+            if app_gains > 0 and tread_a.price_of_power_applies(texts, main, app_types, forbidden):
+                app_gains = tread_a.shared_gains(app_gains, 2)
+                app_found.insert(0, "half the build's Power Charges: Price of Power spends the same ones (one shared "
+                                    "supply, AUDIT77 A67-132)")
             app_mods, app_notes = models.abyssal_apparition_model(
                 texts, main, app_types, app_stats, app_gains, "; ".join(app_found[:3]), forbidden,
                 int(build.ctx.level or 0))  # (GEM30, R40-7: the grant levels with the character)
             hand_mods, hand_notes = hand_mods + app_mods, hand_notes + app_notes
+            app_fired = bool(app_mods)
             # (MECHC52, the manager 18:15: MIXED: its "hit_cut" key, 1 + the share of casts copied, a RAISE multiplied
             # into the other cuts; the readers clamp the product at 1, so alone it keeps PoB's rate, the lower reading)
             hit_cut(build, app_mods, main.name if main else None)
+        if tread_a.price_of_power_more(texts) > 0:
+            pop_types = set(skill_types_of(build.ctx, name))
+            pop_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
+            pop_gains, pop_found = 0.0, []
+            for t in texts:
+                if not tread_a.PRICE_OF_POWER.match(t.strip()) and not models.APPARITION_LINE.match(t.strip()) and (
+                        r := conditions_mod._charge_rate(t, "Power", pop_stats)) is not None:
+                    pop_gains += r[0]
+                    pop_found.append(f"{t[:50]} ({r[0]:.2g}/s)")
+            if main is not None and main.name in self.inhibited():  # (as the Apparition's: Inhibitor blocks it)
+                pop_gains, pop_found = 0.0, ["Inhibitor supports the main Spell: it can't consume a Power Charge"]
+            if app_fired:  # (AUDIT77 A67-132: the Apparition takes the other half)
+                pop_gains = tread_a.shared_gains(pop_gains, 2)
+            pop_mods, pop_notes = tread_a.price_of_power_model(
+                texts, main, pop_types, pop_stats, pop_gains, "; ".join(pop_found[:3]), forbidden,
+                steward=app_fired)
+            hand_mods, hand_notes = hand_mods + pop_mods, hand_notes + pop_notes
         # (MECHB89) a main Grim Pillars scored on its Explosion: grim_pillars_model takes the early share itself
         own_early = {models.GRIM_PILLARS} if (main is not None and main.name == models.GRIM_PILLARS
                                              and main.stat_set == "Explosion"
@@ -10704,7 +10745,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + heat_mods, hand_notes + heat_notes
         if main is not None and main.name in models.HEAT_BONUS:  # (MECHB35: the main spender's Heat from a pressed Rapid Shot)
             heat, heat_how = self.heat_made(found, main)
-            spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how)
+            spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how,
+                                                                 [e["text"] for e in source_lines])  # (TREAD3)
             hand_mods, hand_notes = hand_mods + spend_mods, hand_notes + spend_notes
         um_mods, um_notes = models.unholy_might_magnitude_model(texts)  # (COVU1: The Unborn Lich's magnitude line)
         hand_mods, hand_notes = hand_mods + um_mods, hand_notes + um_notes
@@ -12086,6 +12128,10 @@ class Assumptions:
         frenzy_mods, frenzy_notes = models.frenzy_poison_duration_mods(  # (MECH91: PoB parses it only in part)
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
         hand_mods, hand_notes = hand_mods + frenzy_mods, hand_notes + frenzy_notes
+        f10_mods, f10_notes = models.frenzy_consumed_10_mods(  # (TREAD3: the 1.0 tree's Frenzy lines)
+            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
+            models.number(models.at_main_share(stats).get("Speed")))
+        hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)

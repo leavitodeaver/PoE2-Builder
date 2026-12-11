@@ -247,10 +247,10 @@ def build_models(build, inputs: Inputs, texts: list[str], skills: list[Skill], m
                  supports: dict[int, list[str]]) -> tuple[list[dict], list[dict]]:
     """The lane's models for the current build: their lines (with derived inputs) and notes."""
     different = different_skills_model(inputs, texts)
-    if any(pattern.match(t.strip()) for t in texts for pattern, *_ in FLASK_USED_LINES.values()):
+    if any(pattern.match(t.strip()) for t in texts for pattern in flask_used_patterns()):
         tree = [e["text"] for e in build.call("sourceLines")["lines"]]  # (tree and items: COV11)
         flask = flask_used_model(tree, flask_uses(build) if any(
-            pattern.match(t.strip()) for t in tree for pattern, *_ in FLASK_USED_LINES.values()) else {})
+            pattern.match(t.strip()) for t in tree for pattern in flask_used_patterns()) else {})
         different = (different[0] + flask[0], different[1] + flask[1])
     if inputs.has(CATEGORY):
         from builder.search.boss_hits import boss_name
@@ -361,6 +361,58 @@ FLASK_USED_LINES = {
     "Mana": (re.compile(r"^([\d.]+)% increased Cast Speed if you've used a Mana Flask Recently$", re.I),
              "1% increased Cast Speed", RECENTLY, "% increased Cast Speed"),
 }
+# (R10 TREAD2, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "if you've used a Life / Mana Flask in the past 8 seconds"
+# lines, which PoB's parser reads not at all (GGG1's tree10_unparsed.tsv): the same reading, an 8 s window. A key's pool
+# is its part before ":" (the flask whose uses count). Only the 1.0 tree carries these texts, so no rules10 switch is
+# needed (0.5's tree has none of them: checked, GGG1's 0_5 unparsed rows and the 0.5.5h export hold no "in the past 8
+# seconds" flask line). Potent Port / Spell Damage and Mana Flask Recovery (Spell Damage), Distilled Power / Lavianga's
+# Brew (Mana Cost Efficiency of Attacks: one game line PoB splits after "if you've", so the first half is matched alone
+# too), Weary Traveller (Deflection), Hale Traveller (Evasion), Succour (Life Regeneration rate), Altered Brain
+# Chemistry (Mana Recovery rate).
+FLASK_PAST_8 = r" in the past 8 seconds"
+FLASK_USED_LINES.update({
+    "Mana:Spell Damage": (re.compile(r"^([\d.]+)% increased Spell Damage if you've used a Mana Flask" + FLASK_PAST_8 + "$", re.I),
+                          "1% increased Spell Damage", 8.0, "% increased Spell Damage"),
+    "Mana:Attack cost": (re.compile(r"^([\d.]+)% increased Mana Cost Efficiency of Attacks if you've(?: used a Mana Flask"
+                                    + FLASK_PAST_8 + ")?$", re.I),
+                         "1% increased Mana Cost Efficiency of Attacks", 8.0, "% increased Mana Cost Efficiency of Attacks"),
+    "Mana:Recovery": (re.compile(r"^([\d.]+)% increased Mana Recovery Rate if you've used a Mana Flask" + FLASK_PAST_8 + "$", re.I),
+                      "1% increased Mana Recovery rate", 8.0, "% increased Mana Recovery rate"),
+    "Life:Deflection": (re.compile(r"^([\d.]+)% increased Deflection Rating if you've used a Life Flask" + FLASK_PAST_8 + "$", re.I),
+                        "1% increased Deflection Rating", 8.0, "% increased Deflection Rating"),
+    "Life:Evasion": (re.compile(r"^([\d.]+)% increased Evasion Rating if you've used a Life Flask" + FLASK_PAST_8 + "$", re.I),
+                     "1% increased Evasion Rating", 8.0, "% increased Evasion Rating"),
+    "Life:Regeneration": (re.compile(r"^([\d.]+)% increased Life Regeneration rate if you've used a Life Flask" + FLASK_PAST_8
+                                     + "$", re.I), "1% increased Life Regeneration rate", 8.0,
+                          "% increased Life Regeneration rate"),
+})
+
+
+# (TREAD3, 1.0 PREVIEW (GGG 73854d1) tree lines PoB can't read) the 1.0 tree's "if you've used a (Life / Mana) Flask in the
+# past 8 seconds" lines (GGG1: "in the past 8 seconds" is 60 lines on 1.0's tree, 5 on 0.5's), each at the share of the
+# fight the build's own flask uses keep it on, as FLASK_USED_LINES. "a Flask" (no kind): a Life or a Mana Flask (Charms
+# aren't Flasks: KeywordPopups); its share is 1 - (1 - Life's) x (1 - Mana's) (the two kinds' windows taken as
+# independent: between their sum, if they never overlap, and the larger one, MEDIUM).
+# (TREADM1 merge: ONE table. TREAD3's rows join FLASK_USED_LINES under "<pool>:<what>" keys, pool "Any" = either flask;
+# a line two lanes read (TREAD3's and TREAD4's "Attack Speed if you've used a Flask") is one key, so read once. The guard
+# test tests/test_treadm1_overlap.py fails if any 1.0 tree line is matched by two of these patterns.)
+FLASK_USED_LINES.update({
+    "Life:Accuracy": (re.compile(r"^(\d+(?:\.\d+)?)% increased Accuracy Rating if you've used a Life Flask in the past 8 "
+                                 r"seconds$", re.I), "1% increased Accuracy Rating", 8.0, "% increased Accuracy Rating"),
+    "Mana:Cast Speed": (re.compile(r"^(\d+(?:\.\d+)?)% increased Cast Speed if you've used a Mana Flask in the past 8 "
+                                   r"seconds$", re.I), "1% increased Cast Speed", 8.0, "% increased Cast Speed"),
+    "Any:Attack Speed": (re.compile(r"^(\d+(?:\.\d+)?)% increased Attack Speed if you've used a Flask in the past 8 "
+                                    r"seconds$", re.I), "1% increased Attack Speed", 8.0, "% increased Attack Speed"),
+    "Any:Elemental Attack Damage": (re.compile(r"^(\d+(?:\.\d+)?)% increased Elemental Damage with Attack Skills if "
+                                               r"you've used a Flask in the past 8 seconds$", re.I),
+                                    "1% increased Elemental Damage with Attack Skills", 8.0,
+                                    "% increased Elemental Damage with Attack Skills"),
+})
+
+
+def flask_used_patterns() -> list:
+    """Every "if you've used a Flask" line pattern the flask-used model reads (0.5's and the 1.0 tree's)."""
+    return [pattern for pattern, *_ in FLASK_USED_LINES.values()]
 
 
 def flask_uses(build) -> dict[str, tuple[float, str]]:
@@ -388,24 +440,62 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
     """The tree's "if you've used a Life / Mana Flask" lines at the share of the fight the build's flask uses keep them
     on (PoB's parse of them is dropped by the pob_wrong entry)."""
     mods, notes = [], []
-    for pool, (pattern, text, window, what) in FLASK_USED_LINES.items():
+    for key, (pattern, text, window, what) in FLASK_USED_LINES.items():
+        pool = key.split(":")[0]  # (TREAD2: "Life:Evasion" is a Life Flask line; "Any:..." either flask)
         value = sum(float(m.group(1)) for t in tree_texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
-        rate, how = uses.get(pool, (0.0, f"no {pool} Flask equipped"))
-        share = flask_used_share(rate, window)
+        if pool == "Any":  # (TREAD3) a Life or a Mana Flask: either kind's uses (the note above TREAD3's rows)
+            life, life_how = uses.get("Life", (0.0, "no Life Flask equipped"))
+            mana, mana_how = uses.get("Mana", (0.0, "no Mana Flask equipped"))
+            rate, how = life + mana, f"Life {life:.3f}/s ({life_how}) + Mana {mana:.3f}/s ({mana_how})"
+            share = 1 - (1 - flask_used_share(life, window)) * (1 - flask_used_share(mana, window))
+        else:
+            rate, how = uses.get(pool, (0.0, f"no {pool} Flask equipped"))
+            share = flask_used_share(rate, window)
+        kind = "Life or Mana" if pool == "Any" else pool
         if share > 0:
             mods.append(line(text, value * share))
         notes.append({
-            "label": f"{value:g}{what} if you've used a {pool} Flask in the past {window:g} s",
+            "label": f"{value:g}{what} if you've used a {'' if pool == 'Any' else pool + ' '}Flask in the past {window:g} s",
             "value": f"{value * share:.2f}% on average ({share:.0%} of the fight)",
-            "basis": f"{pool} Flask uses {rate:.3f}/s ({how}) x {window:g} s, up to 1: on {share:.0%} of the fight "
-                     f"(PoB: on whenever the {pool} Flask's effect is counted, used or not)",
-            "play": f"Use your {pool} Flask at least once every {window:g} s (it needs charges for that) to keep it on: "
+            "basis": f"{kind} Flask uses {rate:.3f}/s ({how}) x {window:g} s, up to 1: on {share:.0%} of the fight "
+                     f"(PoB: on whenever the {kind} Flask's effect is counted, used or not)",
+            "play": f"Use your {kind} Flask at least once every {window:g} s (it needs charges for that) to keep it on: "
                     f"without it 0, with it {value:g}{what}.",
             "confidence": "theory"})
     return mods, notes
 
+
+
+# (R10 TREAD4, 1.0 PREVIEW tree GGG 73854d1) More of the 1.0 tree's "if you've used a [Life / Mana] Flask in the past 8
+# seconds" lines PoB reads not at all (GGG1's tree10_unparsed.tsv; CLAIMS part D), read as TREAD2's block reads its own:
+# the line's value x the share of the fight the flask was used within 8 s (flask_used_share at flasks.uses_per_second; 0
+# with no such flask). "Any:" is "a Flask", either one (flask_used_model's "Any" share: the two windows' union). (TREADM1 merge: TREAD4's
+# own "Any:Attack Speed" row and its with_either() are dropped: TREAD3's identical row above and the model's one "Any"
+# share read that line once; the numbers are the same, 1 - (1 - Life's) x (1 - Mana's).) Only the 1.0 tree
+# carries these texts. Nodes (1_0 tree): Hale Heart / Lifelong Leech (Life Leeched), Liquid Courage (6% Attack Speed with
+# any Flask, 25% Damage with a Life Flask), the 20% Damage notable, Blood Price (Mana costs as Life), the Recover on Kill
+# notable, and the three "2% / 20% of Damage is taken from Mana before Life if you've" nodes (PoB splits the line after
+# "if you've": the first half carries the number and is matched alone, as TREAD2's Mana Cost Efficiency line). A cost
+# conversion and Life on Kill scaled by the share are averages over the fight (MEDIUM). Probe POE2T19953: each PoB text
+# below parses whole.
+FLASK_USED_LINES.update({
+    "Life:Damage": (re.compile(r"^([\d.]+)% increased Damage if you've used a Life Flask in the past 8 seconds$", re.I),
+                    "1% increased Damage", 8.0, "% increased Damage"),
+    "Life:Leech": (re.compile(r"^([\d.]+)% increased amount of Life Leeched if you've used a Life Flask in the past 8 "
+                              r"seconds$", re.I), "1% increased amount of Life Leeched", 8.0,
+                   "% increased amount of Life Leeched"),
+    "Life:Cost": (re.compile(r"^([\d.]+)% of Skill Mana costs Converted to Life Costs if you've used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "1% of Skill Mana Costs Converted to Life Costs", 8.0,
+                  "% of Skill Mana costs Converted to Life Costs"),
+    "Life:Kill": (re.compile(r"^Recover ([\d.]+)% of maximum Life on Kill if you(?:'ve| have) used a Life Flask in the "
+                             r"past 8 seconds$", re.I), "Recover 1% of maximum Life on Kill", 8.0,
+                  "% of maximum Life recovered on Kill"),
+    "Mana:Before Life": (re.compile(r"^([\d.]+)% of Damage is taken from Mana before Life if you've(?: used a Mana Flask "
+                                    r"in the past 8 seconds)?$", re.I), "1% of Damage is taken from Mana before Life", 8.0,
+                         "% of Damage taken from Mana before Life"),
+})
 
 # "against Demons / Humanoids / ..." tree lines against the boss's one Monster Category (COVB7) -------------------------
 # KeywordPopups MonsterCategory: "Every Monster has exactly one Monster Category. These are Humanoid, Beast, Undead,

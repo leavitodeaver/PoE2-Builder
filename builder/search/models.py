@@ -3889,7 +3889,8 @@ def corpse_supply(present: set[str], stats: dict | None = None) -> float:
 # corpse_supply for every corpse user; the support's chance only for the skills it supports (corpse_model's rates,
 # corpse_share), on top. MEDIUM (the text is plain; that the corpse stays usable by the SAME skill is the reading).
 CORPSE_KEEP_STAT = "_corpse_keep"  # stats key: the build's lines' chance (%), set by Assumptions.models
-CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$", re.I)
+# (TREAD3) 1.0 PREVIEW (GGG 73854d1): the 1.0 tree says "when Consuming them" (3 nodes); both read.
+CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming (?:Corpses|them)$", re.I)
 CORPSE_KEEP_ALL = re.compile(r"^Don't destroy Corpses when Consuming Corpses$", re.I)
 CORPSE_KEEP_SUPPORT = "base_chance_to_not_consume_corpse_%"
 # (the same stat as a QUALITY stat, 0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146, game 26650308; PoB
@@ -4394,9 +4395,10 @@ def roar_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[li
 # term (a Repeat's own Echo) is lost. MEDIUM: game text plus two guides, nothing official on which part may Echo. A
 # spell both Repeatable and Cascadable gets the difference as a correction line. Each copy hits the boss as the use does (Repeat: KeywordPopups, aimed where the use was), so PoB's
 # own hit share on the boss carries through the "more" lines.
-REPEAT_LINE = re.compile(r"^Repeatable Spells have (\d+(?:\.\d+)?)% chance to Repeat$", re.I)
+# (TREAD1: 1.0's Now and Again says "... chance to Repeat an additional time", ledger tree10a-repeat-additional-spells)
+REPEAT_LINE = re.compile(r"^Repeatable Spells have (\d+(?:\.\d+)?)% chance to Repeat(?: an additional time)?$", re.I)
 ECHO_LINE = re.compile(r"^Cascadable Spells have (\d+(?:\.\d+)?)% chance to Echo$", re.I)
-REPEAT_ECHO_ENTRIES = ("now-and-again-repeat", "now-and-again-echo")
+REPEAT_ECHO_ENTRIES = ("now-and-again-repeat", "now-and-again-echo", "tree10a-repeat-additional-spells")
 
 
 # MECHB2: KeywordPopups Repeat (game files 26476662): "Triggered skills, Instant skills, and Channelling skills cannot
@@ -21312,8 +21314,7 @@ def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, tex
     supports' + the chance lines; Fury of the Mountain's arc share; Molten Crash's Rage Fissure not added)."""
     base = number(level_stats.get(FISSURE_BASE_STAT)) or 1.0
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
-    chance = min(1.0, (sum(lines) + number(level_stats.get(FISSURE_CHANCE_STAT))) / 100.0)
+    chance = fissure_extra_chance(texts, number(level_stats.get(FISSURE_CHANCE_STAT)))  # (TREAD4: + 1.0's Surpassing)
     count = base + extra + chance
     if FISSURE_SETS.get(name, ((), ""))[1] == "arc":
         count *= fissure_arc_share(boss_radius, FISSURE_MELEE_METRES)
@@ -22658,8 +22659,10 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
                  "Doedre's Dark Design")
-ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to "
-                               r"(\d+(?:\.\d+)?)%$", re.I)
+# (R10 TREAD2, 1.0 PREVIEW tree GGG 73854d1) 1.0's Escalating Mayhem (42032) says "for each Hazard triggered in the last 8
+# seconds, up to 50%": the same reading over its own window (the named group; Recently: the past 4 s).
+ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the last "
+                               r"(?P<window>\d+(?:\.\d+)?) seconds), up to (\d+(?:\.\d+)?)%$", re.I)
 MODEL_FIELDS.extend(f for f in ("HazardRearmChance",) if f not in MODEL_FIELDS)
 
 
@@ -22667,14 +22670,16 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
                             rates: dict[str, float], sources: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above). `sources`: the shared
     Hazard reader's rows (models.hazard_sources; MECHD32, AUDIT68's move: hazard_rate_on_boss)."""
-    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
+    found = [(float(m.group(1)), float(m.group(3)), float(m.group("window") or RECENTLY))
+             for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
     if not found:
         return [], []
     rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
-    count = rate * RECENTLY
-    value = sum(min(cap, per * count) for per, cap in found)
+    window = max(w for _, _, w in found)  # (TREAD2: 1.0's 8 s window; the note's count is the longest window's)
+    count = rate * window
+    value = sum(min(cap, per * rate * w) for per, cap, w in found)
     basis = (f"hazards set off {rate:.2f}/s ({'; '.join(parts) or 'no hazard skill in the build'}): {count:.2g} in the "
-             f"past {RECENTLY:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
+             f"past {window:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
              "them, hazards_on_boss: LOW where above one; evenly spaced, MEDIUM; PoB's count box is never set: 0 before)")
     return ([line("1% increased Damage", value)] if value > 0 else []), [{
         "label": "Escalating Mayhem: hazards set off recently", "value": round(count, 2), "basis": basis,
@@ -25145,6 +25150,61 @@ def frenzy_poison_duration_mods(texts: list[str], flow: tuple | None) -> tuple[l
                  "Duration")}]
 
 
+# (TREAD3, 1.0 PREVIEW (GGG 73854d1) tree lines PoB can't read) the 1.0 tree's Frenzy-consumption lines, from the same
+# flow as frenzy_poison_duration_mods (Frenzy Charges consumed a second, Conditions' build.charge_flow): "if you've
+# consumed a Frenzy Charge in the past 8 seconds" at min(1, 8 x rate) of the fight (evenly spaced, as MECH91's 4 s); "Skills
+# that have consumed a Frenzy Charge Gain N% ..." on the share of the main skill's uses that consume one, min(1, rate /
+# its uses a second) (the consumer taken to be the main skill: LOW; another skill's consumption isn't the main's).
+# (TREADM1 merge: Damage only. "N% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds" is
+# r10_tread_b.charge_8s_model's (TREAD2, the manager's ruling 10 Dec 23:16 (1): its window share corrects ledger
+# tread-b-skill-speed-if-consumed-frenzy-8s's stopgap); read here too it counted twice.)
+FRENZY_PAST_8S = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage) if you've consumed a Frenzy Charge in the "
+                            r"past 8 seconds$", re.I)
+FRENZY_SKILL_GAIN = re.compile(r"^Skills that have consumed a Frenzy Charge Gain (\d+(?:\.\d+)?)% of Damage as Extra "
+                               r"(Fire|Cold|Lightning|Chaos|Physical) Damage$", re.I)
+
+
+def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for FRENZY_PAST_8S / FRENZY_SKILL_GAIN; flow = (Frenzy Charges consumed a second, how) or None;
+    `uses`: the main skill's uses a second."""
+    rate = max(number(flow[0]), 0.0) if flow else 0.0
+    how = flow[1] if flow else "no Frenzy Charge consumer or source"
+    mods, notes = [], []
+    found: dict[str, float] = {}
+    for t in texts:
+        if m := FRENZY_PAST_8S.match(t.strip()):
+            key = f"1% increased {m.group(2).title() if m.group(2).lower() == 'damage' else 'Skill Speed'}"
+            found[key] = found.get(key, 0.0) + float(m.group(1))
+    window = min(1.0, 8.0 * rate)
+    for text, value in found.items():
+        if window > 0:
+            mods.append(line(text, value * window))
+        notes.append({"label": f"{text.replace('1%', f'{value:g}%')} after consuming a Frenzy Charge (8 s)*",
+                      "value": f"+{value * window:.1f}% on average", "confidence": "MEDIUM",
+                      "basis": f"{rate:.2f} Frenzy Charges consumed a second ({how}): one in the past 8 s {window:.0%} of "
+                               "the fight (evenly spaced). PoB reads none of the line (1.0 PREVIEW)",
+                      "play": f"Consume a Frenzy Charge at least every 8 s: without it +0, with it +{value:g}%"})
+    gains: dict[str, float] = {}
+    for t in texts:
+        if m := FRENZY_SKILL_GAIN.match(t.strip()):
+            kind = m.group(2).title()
+            gains[kind] = gains.get(kind, 0.0) + float(m.group(1))
+    share = min(1.0, rate / uses) if uses > 0 and rate > 0 else 0.0
+    for kind, value in gains.items():
+        text = f"Gain 1% of Damage as Extra {kind} Damage"
+        if share > 0:
+            mods.append(line(text, value * share))
+        notes.append({"label": f"Skills that consumed a Frenzy Charge: {value:g}% as Extra {kind}*",
+                      "value": f"{share:.0%} of the main skill's uses", "confidence": "LOW",
+                      "basis": f"{rate:.2f} Frenzy Charges consumed a second ({how}) over {uses:.2f} main-skill uses a "
+                               "second, the consumer taken to be the main skill (1.0 PREVIEW)",
+                      "play": "Have the main skill consume a Frenzy Charge on each use: without it +0"})
+    return mods, notes
+
+
+# (TREAD3) "Skills consuming Heat Gain N% of Damage as Extra Fire damage" (1.0 tree): heat_consumed_model's share.
+HEAT_CONSUMING_GAIN = re.compile(r"^Skills consuming Heat Gain (\d+(?:\.\d+)?)% of Damage as Extra Fire damage$", re.I)
+
 # (MECH93; the catalog's damaging-ailments / kw-ailments rows, an UNDERCOUNT: PoB parses "N% increased Magnitude of
 # Elemental Ailments you inflict with Spells" only in part, ModCache 3955, so never applies it) The Genesis Tree's belt
 # craft GenesisTreeBeltSpellElementalAilmentMagnitude(Crafted) (spell_elemental_ailment_magnitude_+% 30-40; 0.5.0 notes:
@@ -26618,7 +26678,8 @@ GRANTS_SKILL = re.compile(r"^Grants Skill: (.+)$", re.I)
 # (R10 MECHBC1, 1.0.0 line 781) "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to
 # "Ruzhan's Gambit"": a 1.0 grant line names the Command by its new name; the model keeps the 0.5 name (its key in
 # DJINN_COMMANDS, the press tables and inner.py), so both read as one.
-COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap"}
+# (TREAD1) GGG's 1.0.0 preview tree (GGG 73854d1) spells node 25653 "Kelari's Judgement" (0.5: "Kelari's Judgment").
+COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap", "Kelari's Judgement": "Kelari's Judgment"}
 
 
 def djinn_commands_available(djinns: set[str], texts: list[str]) -> list[DjinnCommand]:
@@ -30912,7 +30973,7 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
 
 ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
 COUNTERSTANCING = re.compile(r"^Successfully Parrying a (Melee|Projectile) Hit grants (\d+)% increased Damage to your next "
-                             r"(Ranged|Melee) Attack$", re.I)
+                             r"(Ranged|Projectile|Melee) Attack$", re.I)  # (R10 TREAD2: 1.0 preview's "Projectile Attack")
 
 
 def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[list[dict], list[dict]]:
@@ -30940,7 +31001,8 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
             melee_how = (f"{melee:.0%} of the boss's damaging skills are Melee (the cautious case for a bonus: {where}'s): "
                          "a share of skills, not weighted by use (LOW)")
         for parried, inc, boosted in found:
-            fits = main.attack and ("RangedAttack" in types if boosted == "Ranged" else main.melee)
+            fits = main.attack and (("RangedAttack" in types or (boosted == "Projectile" and "Projectile" in types))
+                                    if boosted in ("Ranged", "Projectile") else main.melee)
             if not fits:
                 continue
             if parried == "Projectile":
@@ -37053,9 +37115,11 @@ HEAT_BONUS = {"Explosive Grenade": ("Gain 1% of Damage as Extra Fire Damage", 50
               "Incendiary Shot": ("1% more Ignite Magnitude", 100.0)}
 
 
-def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: str) -> tuple[list[dict], list[dict]]:
+def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: str,
+                        texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """The main Heat spender's "if Heat is consumed" bonus at the share of its uses that find its Heat (heat_cost: 15, 1.0 5; see above).
-    `heat`: Heat made a second (the build's pressed Rapid Shot's attacks), `heat_how` how."""
+    `heat`: Heat made a second (the build's pressed Rapid Shot's attacks), `heat_how` how. (TREAD3) `texts`: the build's
+    lines; "Skills consuming Heat Gain N% of Damage as Extra Fire damage" counts at the same share."""
     if main is None or main.name not in HEAT_BONUS:
         return [], []
     text, value = HEAT_BONUS[main.name]
@@ -37070,7 +37134,12 @@ def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: 
             "play": (f"Press Rapid Shot to build Heat, then use {main.name}: without it +0; with it {share:.0%} of uses "
                      f"get {bonus}" if share > 0 else f"Press Rapid Shot beside {main.name} to give it Heat"),
             "confidence": "MEDIUM"}
-    return ([line(text, value * share, skill=main.name)] if share > 0 else []), [note]
+    extra = sum(float(m.group(1)) for x in (texts or []) if (m := HEAT_CONSUMING_GAIN.match(x.strip())))
+    mods = [line(text, value * share, skill=main.name)] if share > 0 else []
+    if extra > 0 and share > 0:  # (TREAD3: the 1.0 tree's line, on the uses that consume Heat)
+        mods.append(line("Gain 1% of Damage as Extra Fire Damage", extra * share, skill=main.name))
+        note = {**note, "basis": note["basis"] + f"; the tree's +{extra:g}% of Damage as Extra Fire on those uses too"}
+    return mods, [note]
 
 
 def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: list[tuple[str, float, str]]
@@ -39564,13 +39633,16 @@ AFTERSHOCK_PER_QUARTER = {"Aftershock III": 15.0, "Reverberate": 15.0}  # chance
 # with the 1.0 tree / gem data (11 Dec export: WAITS-1.0-DATA); AFTERSHOCK_SUPPORTS keeps 0.5's 25 / 35 / 15 until then
 # (a labelled undercount under 1.0).
 AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the condition it needs)
-    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an additional "
+    # (TREAD1: 1.0's tree drops "additional": "N% Surpassing chance for Slam Skills you use yourself to cause an
+    # Aftershock", ledger tree10a-aftershock-surpassing; 1.0 PREVIEW, GGG 73854d1. TREAD2 widened it the same way:
+    # one pattern, TREADM1 merge)
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an (?:additional )?"
                 r"Aftershock$", re.I), "self", ""),
     (re.compile(r"^Slam Skills you use yourself cause an additional Aftershock$", re.I), "self", ""),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
                 r"Aftershock$", re.I), "self", "Mace"),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an "
-                r"additional Aftershock$", re.I), "self", "Shapeshift"),
+                r"(?:additional )?Aftershock$", re.I), "self", "Shapeshift"),  # (TREAD4: 1.0's words drop "additional")
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an additional Aftershock$", re.I),
      "any", ""),
 )
@@ -44514,6 +44586,21 @@ FISSURE_BASE_STAT, FISSURE_EXTRA_STAT = "base_number_of_fissures", "base_number_
 FISSURE_CHANCE_STAT = "skill_additional_fissure_chance_%"
 FISSURE_CHANCE = re.compile(r"^skills which create fissures have a (\d+(?:\.\d+)?)% chance to create an additional "
                             r"fissure$", re.I)
+# (TREAD4, 1.0 PREVIEW tree GGG 73854d1) The 1.0 tree's "N% Surpassing Chance to create an additional Fissure" (Chance for
+# Additional Fissures x6, Clawed Hammer, Splitting Ground): a Surpassing Chance (KeywordPopups SurpassChance: one extra
+# Fissure for each 100%, then the rest as a chance), so not capped at 100%: the extra Fissures a use are the summed
+# chance / 100. Whether 1.0's gem stat and 0.5-worded lines become Surpassing too is UNVERIFIED (1.0 PREVIEW): with a
+# Surpassing line present they're summed with it uncapped; without one, 0.5's cap at 100% stands (fissure_extra_chance).
+FISSURE_SURPASSING = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing Chance to create an additional Fissure$", re.I)
+
+
+def fissure_extra_chance(texts: list[str], own: float) -> float:
+    """(TREAD4) The extra Fissures a use from the chance lines and the skill's own chance stat `own` (the note above)."""
+    plain = sum(float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(str(t).strip())))
+    surpassing = sum(float(m.group(1)) for t in texts if (m := FISSURE_SURPASSING.match(str(t).strip())))
+    if surpassing <= 0:
+        return min(1.0, (plain + own) / 100.0)
+    return max(0.0, (plain + own + surpassing) / 100.0)
 FISSURE_MAX_A_USE = {"Forge Hammer": 10.0, "Molten Crash": 8.0}  # (forge_hammer_base_maximum_number_of_fissures; its Limit 8)
 # (GEM41, the manager's 21:27 item 1) the stat and base of each cap above, read with the build's Limit sources
 # (Assumptions.stat_limit: Overabundance I-III, the "+N to Limit" lines by skill type). Forge Hammer has the Limit type
@@ -44976,9 +45063,10 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     cap = cap if cap is not None and cap > 0 else FISSURE_MAX_A_USE.get(main.name, math.inf)
     base = min(cap, number(level_stats.get(FISSURE_BASE_STAT)) or 1.0)
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    lines = [float(m.group(1)) for t in texts
+             if (m := FISSURE_CHANCE.match(t.strip()) or FISSURE_SURPASSING.match(t.strip()))]  # (TREAD4: + Surpassing)
     own = number(level_stats.get(FISSURE_CHANCE_STAT))
-    chance = min(1.0, (sum(lines) + own) / 100.0)
+    chance = fissure_extra_chance(texts, own)  # (TREAD4: + 1.0's Surpassing lines, uncapped)
     rage, rage_how = (0.0, "")
     if main.name in FISSURE_RAGE:
         paid, rage_how = fissure_rage_paid(main.name, rage_paid)
@@ -45079,7 +45167,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     parts = [f"{base:g} base"] + ([f"+{extra:g} from supports (Upheaval / Kaom's Madness)"] if extra else []) + (
         [f"+{rage:.2f} from its 10 Rage a use ({rage_how})"] if main.name in FISSURE_RAGE else []) + (
         [f"+{chance:.0%} chance of one more ({' + '.join(f'{x:g}%' for x in lines + ([own] if own else []))}"
-         f"{', held to 100%' if sum(lines) + own > 100 else ''})"] if chance else [])
+         f"{', held to 100%' if sum(lines) + own > 100 and chance <= 1 else ''})"] if chance else [])
     how = {"line": "a fan in melee: every one passes within the boss's reach (R37-16, the fan LOW, the melee count "
                    "MEDIUM-LOW)",
            "slam": "from the slam's landing at the boss: all hit in melee (R37-16, MEDIUM-LOW)",
@@ -55840,8 +55928,8 @@ def echoed_area_model(texts: Iterable[str], main: "Skill | None", forbidden: set
 #   as leaving its area is UNVERIFIED (no game text either way): if it doesn't, the line adds only when you step out
 #   (repositions, not modelled), and the share is the duration alone (the row in the note).
 BANNER_LINGER = re.compile(r"^Banner Buffs linger on you for (\d+(?:\.\d+)?) seconds? after you leave the Area$", re.I)
-BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to)? affected targets$",
-                        re.I)
+BANNER_RES = re.compile(r"^Banners also grant \+?(\d+(?:\.\d+)?)% to all Elemental Resistances(?: to| for)? affected "
+                        r"targets$", re.I)  # (TREAD4: 1.0's "for affected targets", tree node Inspiring Leader)
 BANNER_RES_ENTRY = "model-covp2-banner-lines"
 
 
@@ -56807,7 +56895,8 @@ def cone_set_model(main: Skill | None, radius: float, radius_how: str = "",
 # x(1 + rearm) COVU6 had put on the cone (an OVERCOUNT on builds with rearm lines: x1.20 at 20%); the rearm shows as a
 # 0 row.
 HAZARD_DAMAGE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Hazard Damage$", re.I)
-HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% chance to rearm after they are triggered$", re.I)
+HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% (?:chance to rearm after they are triggered|Surpassing "
+                               r"Chance to Rearm)$", re.I)  # (R10 TREAD2: the 1.0 preview tree's wording, node 55114)
 CONE_HAZARD_SKILLS = {"Permafrost Bolts": "cold"}  # name: bridge.mainDamageInc's sum for its main damage type
 
 
