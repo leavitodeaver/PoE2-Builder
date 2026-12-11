@@ -394,6 +394,82 @@ def ascendancy_groups(data: GameData) -> dict[str, set[str]]:
     return {name: group for group in by_start.values() for name in group}
 
 
+@lru_cache(maxsize=4)
+def choice_groups(data: GameData) -> dict[str, dict]:
+    """(GGG3, UIBREAK3 G1-G3) The tree's choose-one nodes by name: {parent name: {"options": [option names], "parents":
+    {node ids}}}. Kept general for a name that is a parent in more than one place. The parents an option sits under
+    are in option_parents()."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    groups: dict[str, dict] = {}
+    for node in nodes.values():
+        if not node.get("isMultipleChoice") or not node.get("name"):
+            continue
+        options = [nodes[j]["name"] for j in node.get("linked") or []
+                   if nodes.get(j, {}).get("isMultipleChoiceOption") and nodes[j].get("name")]
+        entry = groups.setdefault(node["name"], {"options": [], "parents": set()})
+        entry["options"] += [o for o in options if o not in entry["options"]]
+        entry["parents"].add(node["id"])
+    return groups
+
+
+@lru_cache(maxsize=4)
+def option_parents(data: GameData) -> dict[str, frozenset[str]]:
+    """(GGG3) Option name -> the names of the choose-one nodes it is an option of, for names that exist ONLY as
+    options (a name that is also an ordinary node somewhere is left out: requiring it needn't take the option)."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    parents: dict[str, set[str]] = {}
+    plain: set[str] = set()
+    for node in nodes.values():
+        name = node.get("name")
+        if not name:
+            continue
+        if not node.get("isMultipleChoiceOption"):
+            plain.add(name)
+            continue
+        parents.setdefault(name, set()).update(
+            nodes[j]["name"] for j in node.get("linked") or [] if nodes.get(j, {}).get("isMultipleChoice"))
+    return {name: frozenset(p) for name, p in parents.items() if name not in plain and p}
+
+
+def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> list[Issue]:
+    """(GGG3, UIBREAK3 G1 / G2 / G3) Choose-one requests the game can't give:
+    G1 two options of ONE choose-one node both required (only one can be taken: PoB's PassiveSpec AllocNode
+       deallocates the other options when one is allocated, and the game offers one choice);
+    G2 an option required while its choose-one node is banned (the option sits under the node: PoB asserts an
+       allocated parent);
+    G3 a choose-one node required with EVERY one of its options banned. Whether the game lets you take the node
+       with no option is UNVERIFIED (checked: PoB 0.23.1 PassiveSpec, which costs the node 1 point and an option 0
+       but never requires an option; GGG's 1.0.0-preview data.json and PassiveSkills carry no such rule; the fan
+       wiki / guides say you pick one when you take it; not tested in game): refused, with that reason, until
+       someone checks in game."""
+    issues: list[Issue] = []
+    under = option_parents(data)
+    groups = choice_groups(data)
+    banned = set(forbidden)
+    by_parent: dict[str, list[str]] = {}
+    for name in dict.fromkeys(required):
+        parents = under.get(name)
+        if not parents:
+            continue
+        if len(parents) == 1:
+            by_parent.setdefault(next(iter(parents)), []).append(name)
+        if parents <= banned:
+            issues.append(Issue("error", "require.passives", f"{name} is an option of {listing(parents)}, which this "
+                                f"request bans: the option can't be taken without it. Drop the ban, or drop {name}."))
+    for parent, names in by_parent.items():
+        if len(names) > 1:
+            count = len(groups.get(parent, {}).get("options") or [])
+            issues.append(Issue("error", "require.passives", f"Only one of {parent}'s {count} options can be taken, but "
+                                f"this request requires {listing(names)}. Keep one."))
+    for name in dict.fromkeys(required):
+        group = groups.get(name)
+        if group and group["options"] and set(group["options"]) <= banned:
+            issues.append(Issue("error", "require.passives", f"{name} is a choose-one passive and this request bans all "
+                                f"of its options ({listing(group['options'])}). Taking it with no option chosen isn't "
+                                "known to be possible in the game (UNVERIFIED): allow at least one option."))
+    return issues
+
+
 # Compiler --------------------------------------------------------------------------------------
 
 
@@ -517,6 +593,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                     f"{', '.join(rule['classes'])} only ({rule['note']})."))
             elif not request.class_name and not request.ascendancies:
                 narrowed &= usable  # no class asked for: only those that have it can be proposed
+    issues += choice_issues(data, required["passives"], forbidden["passives"])
     if narrowed != allowed_classes and not request.ascendancies:
         allowed_ascendancies = [a for a in allowed_ascendancies if any(a in classes[c] for c in narrowed)]
 
@@ -596,7 +673,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(run)
 
     gems_present = lambda f: {g["name"] for g in enabled_gems(f)}
-    passives_present = lambda f: {p["name"] for p in f["passives"]}
+    # (GGG3) a same-named choose-one option is known by its own name (builder.data.name_same_named_options): read it by id
+    renamed = {n["id"]: n["name"] for n in data.tree["nodes"] if n.get("pobName")}
+    passives_present = lambda f: {renamed.get(p.get("id"), p["name"]) for p in f["passives"]}
     uniques_present = lambda f: {i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"}
     augments_present = lambda f: {r for i in f["items"] for r in i["runes"] if isinstance(r, str)}
     classes_present = lambda f: {i["type"] for i in f["items"]}
