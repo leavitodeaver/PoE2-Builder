@@ -203,3 +203,19 @@
     PoB counts whole (flasks.pob_counts_whole) doesn't see it: an UNDERCOUNT there, said.
   sources: ["builder/search/r10_models10.py (mana_regen_flask_inc)", "builder/search/flasks.py (Charges.of)"]
   status: proposed
+
+- id: tree10-models-rage-while-buried-blade
+  title: '"Gain N Rage on Melee Hit while a Buried Blade is in your Presence" (1.0) at the share of the fight with a Blade in your Presence'
+  kind: pob_gap
+  model: conditions
+  match: '^Gain \d+ Rage on .+? while a Buried Blade is in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 3 nodes, in no CLAIMS.tsv row (a TREAD gap, told to TREADM1). conditions._rage_gain read
+    it as the plain "Gain 1 Rage on Melee Hit" (the clause taken as part of the event): an OVERCOUNT for every melee build
+    with the nodes and no Blades. Now the plain line's gain x the share of the fight with at least one of the build's
+    Buried Blades in its Presence (r10_models10.rage_while_blade / blade_presence_share, set by the resolver as
+    stats["_blade_presence"]). No Blade maker: 0.
+  sources: ["builder/search/r10_models10.py (RAGE_WHILE_BLADE)", "builder/search/conditions.py (_rage_gain)"]
+  status: proposed

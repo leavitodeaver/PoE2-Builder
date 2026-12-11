@@ -268,3 +268,24 @@ def test_mana_regen_line_raises_the_mana_flasks_recovery(monkeypatch):
     from dataclasses import replace
 
     assert flasks.use_amount(info, replace(gain, mana_recovery_inc=20.0 + 85.0), "Mana") == pytest.approx(205.0)
+
+
+def test_rage_on_melee_hit_while_a_buried_blade_counts_only_with_blades():
+    from builder.search import conditions, r10_models10
+
+    line = "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence"
+    stats = {"Speed": 2.0, "HitChance": 100.0, "_main_types": {"Melee", "Attack"}}
+    plain = conditions._rage_gain("Gain 1 Rage on Melee Hit", dict(stats), True)
+    # (no Blade read: 0, never the plain line's full gain: the OVERCOUNT before)
+    none = conditions._rage_gain(line, dict(stats), True)
+    assert plain[0] > 0 and none[0] == 0.0 and none[1] == 0.0
+    half = conditions._rage_gain(line, {**stats, r10_models10.BLADE_PRESENCE_KEY: (0.5, "test")}, True)
+    assert half[0] == pytest.approx(plain[0] * 0.5) and half[1] == pytest.approx(plain[1] * 0.5) and "50%" in half[2]
+    assert r10_models10.rage_while_blade("Gain 1 Rage on Melee Hit", stats, lambda t: (1, 1, "")) is None
+
+
+def test_the_rage_while_blade_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence"
+    assert model_entry(line).id == "tree10-models-rage-while-buried-blade" and translate(line)[1] == []

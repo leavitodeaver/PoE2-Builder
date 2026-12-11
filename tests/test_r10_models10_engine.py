@@ -118,3 +118,19 @@ def test_mana_regen_flask_line_reads_pobs_mana_regen_increase(engine):
     inc, how = r10_models10.mana_regen_flask_inc(build, halves)
     print("PROBE MODEL11 mana regen", stats, inc, how, flush=True)
     assert stats.get("ManaRegenInc") is not None and inc == pytest.approx(float(stats["ManaRegenInc"]))
+
+
+def test_rage_while_a_buried_blade_reads_the_real_builds_blades(engine):
+    from types import SimpleNamespace
+
+    from builder.preview import skills as preview_skills
+    from builder.search import models, r10_models10
+
+    build = _build(engine, "Earthrend")
+    stats = build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS, "PresenceRadius"])))
+    share, how = r10_models10.blade_presence_share(build, SimpleNamespace(name="Earthrend"), stats)
+    plain = _build(engine, "Boneshatter")
+    stats2 = plain.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, "PresenceRadius"])))
+    none, none_how = r10_models10.blade_presence_share(plain, SimpleNamespace(name="Boneshatter"), stats2)
+    print("PROBE MODEL11 rage blades", share, how, none, none_how, flush=True)
+    assert share > 0.5 and none == 0.0

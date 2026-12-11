@@ -409,3 +409,49 @@ def mana_regen_flask_inc(build: Any, lines: Iterable[str]) -> tuple[float, str]:
     except Exception:
         inc = 0.0
     return inc, f"{inc:+g}% from the build's Mana Regeneration Rate increases ({PREVIEW})"
+
+
+# "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes, GGG's export 73854d1; in no CLAIMS.tsv
+# row, a TREAD gap told to TREADM1). conditions._rage_gain read it as the plain "Gain 1 Rage on Melee Hit" (RAGE_SOURCE
+# took the "while ..." clause as part of the event): every melee build with the nodes gained the Rage with no Blade at
+# all, an OVERCOUNT (checked on model10 86081dea7: 2.00 gains a second for 2 hits a second, with or without Blades). Now
+# the plain line's gain x the share of the fight with at least one Blade in the build's Presence (blade_presence_share,
+# the same reading as blade_presence_model; stats["_blade_presence"], set by the resolver; unset: 0, said).
+RAGE_WHILE_BLADE = re.compile(r"^(Gain \d+ Rage on .+?) while a Buried Blade is in your Presence$", re.I)
+BLADE_PRESENCE_KEY = "_blade_presence"
+
+
+def presence_reach(build: Any, stats: dict) -> tuple[float, bool]:
+    """(the Presence radius in metres, whether PoB gave it); buried.NEAR_YOU (2 m) without it."""
+    from builder.preview import buried
+
+    presence = _num(stats.get("PresenceRadius"))
+    if presence <= 0 and build is not None:
+        try:
+            presence = _num(build.call("stats", fields=["PresenceRadius"]).get("PresenceRadius"))
+        except Exception:
+            presence = 0.0
+    return (presence / 10, True) if presence > 0 else (buried.NEAR_YOU, False)
+
+
+def blade_presence_share(build: Any, main: Any, stats: dict) -> tuple[float, str]:
+    """(the share of the fight with at least one of the build's Buried Blades in its Presence, how)."""
+    from builder.preview import buried
+
+    reach, _ = presence_reach(build, stats)
+    supply = buried.blade_supply(build, main, stats, reach=reach)
+    share = at_least_share(supply.alive, 1, supply.limit)
+    return share, (f"{supply.alive:.2f} Buried Blades alive on average within your {reach:g} m Presence ({supply.how()}): "
+                   f"one or more on {share:.0%} of the fight (Poisson, MEDIUM-LOW; you at the boss, LOW; {PREVIEW})")
+
+
+def rage_while_blade(text: str, stats: dict, plain_gain) -> tuple[float, float, str] | None:
+    """For a RAGE_WHILE_BLADE line: `plain_gain(the plain line)` x the Blade presence share; None for any other line."""
+    m = RAGE_WHILE_BLADE.match((text or "").strip())
+    if not m:
+        return None
+    got = plain_gain(m.group(1))
+    if got is None:
+        return 0.0, 0.0, "not a Rage gain this reader reads: 0"
+    share, how = stats.get(BLADE_PRESENCE_KEY) or (0.0, "the build's Buried Blades weren't read: 0")
+    return got[0] * share, got[1] * share, f"{got[2]}, x {share:.0%} with a Buried Blade in your Presence ({how})"
