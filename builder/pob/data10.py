@@ -46,9 +46,25 @@ def manifest(folder: Path | None = None) -> dict:
 
 def checks_passed(folder: Path | None = None) -> bool:
     """The overlay's export ran clean (checks.export == "ok": every script ok, 0 files missing) and the readiness
-    sweep was recorded on it (checks.sweep)."""
-    checks = manifest(folder).get("checks") or {}
-    return checks.get("export") == "ok" and bool(checks.get("sweep"))
+    sweep was recorded on it (checks.sweep). (PBEXPORT2, AUDIT78) An overlay with stubs also needs its stub
+    classification to have run ("stub_mappings" "ok", A67-136: else the borrowed statMaps are missing) and liveness data
+    for its game build (live_json_path, A67-137: else every stub-added gem stays out of the search), both read here too,
+    so a manifest written before those checks existed can't pass on its "export" alone."""
+    info = manifest(folder)
+    checks = info.get("checks") or {}
+    if checks.get("export") != "ok" or not checks.get("sweep"):
+        return False
+    if info.get("stubs"):
+        if info.get("stub_mappings") != "ok":
+            return False
+        if not live_json_path(info.get("game_build") or "?").is_file():
+            return False
+    return True
+
+
+def live_json_path(build: str) -> Path:
+    """data/game-<build>/live.json (builder.data.gamefiles / liveness): the liveness verdicts the overlay's stub gems need."""
+    return ROOT / "data" / f"game-{build}" / "live.json"
 
 
 def wanted() -> bool:
@@ -144,7 +160,7 @@ def live_status(name: str, folder: Path | None = None) -> str:
     .liveness) "gems"[name]["status"] ("live", "live (inferred)", "deprecated", "dead in files", "unresolved"), or a
     note when there is no verdict (no live.json for that build, or the gem isn't in it)."""
     build = manifest(folder).get("game_build") or "?"
-    path = ROOT / "data" / f"game-{build}" / "live.json"
+    path = live_json_path(build)
     if not path.is_file():
         return f"no live.json for game build {build}"
     gems = json.loads(path.read_text(encoding="utf-8")).get("gems") or {}

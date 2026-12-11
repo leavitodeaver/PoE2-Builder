@@ -205,8 +205,13 @@ def main() -> int:
     # a script given as a .lua path (e.g. tools/stub_new_skills.lua) runs from there; names run Export/Scripts/<name>.lua
     scripts = [Path(s).resolve().as_posix() if s.endswith(".lua") else s for s in a.scripts]
     os.chdir(export)
+    NOT_IN_ALL = {"passivetree", "assets"}
     if "all" in scripts:
-        names = sorted(p.stem for p in (export / "Scripts").glob("*.lua"))  # NewFileSearch order is the OS's (NTFS: sorted)
+        # NewFileSearch order is the OS's (NTFS: sorted). (PBEXPORT2) Not in "all": passivetree and assets, which shell out
+        # to bun_extract_file.exe for tree art / asset sheets (the headless boot refuses os.execute) and write nothing the
+        # engine reads (tree 1_0 comes from GGG's JSON via passivetree_ggg); name them to run them anyway. Before this
+        # the release-day "all" always ended "error" twice, exit 3: the overlay could never pass checks.export.
+        names = sorted(p.stem for p in (export / "Scripts").glob("*.lua") if p.stem not in NOT_IN_ALL)
         rest = [s for s in names if s != "statdesc"]
         at = scripts.index("all")  # main:OnFrame pops remainingScripts from the end
         scripts = scripts[:at] + ["statdesc"] + list(reversed(rest)) + scripts[at + 1:]
