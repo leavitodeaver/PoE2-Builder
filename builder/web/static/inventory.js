@@ -36,9 +36,12 @@ const Inventory = (() => {
 
   const $ = (id) => document.getElementById(id);
   const fit = (slot) => layout?.slots.find((s) => s.slot === slot);
-  const keyOf = (pick) => JSON.stringify([pick.unique, pick.base, (pick.mods || []).map((m) => m.group), pick.text]);
+  const keyOf = (pick) => JSON.stringify([pick.unique, pick.base, (pick.mods || []).map((m) => [m.group, m.min ?? null]), pick.text]);
   const kindOf = (pick) => (pick.unique ? "unique" : pick.text ? "text" : pick.mods?.length ? "rare" : pick.base ? "base" : null);
   const uniqueType = (name) => options?.unique_types?.[name];
+  // (UI12) a must-have mod's minimum (schema.PickMod.min: at least this on the line's first number); a box left empty or
+  // not a number: none
+  const minOf = (m) => (m.min === "" || m.min == null || !Number.isFinite(Number(m.min)) ? null : Number(m.min));
   const required = () => choices?.require?.uniques ?? [];
 
   /** Who an "if" slot needs, short: "Unfurled Finger (Ritualist)"; the full reason is the slot's hover text. */
@@ -54,7 +57,7 @@ const Inventory = (() => {
     return [...picks.values()].map((p) => {
       const out = { slot: p.slot };
       for (const k of ["unique", "base", "text"]) if (p[k]) out[k] = p[k];
-      if (p.mods?.length) out.mods = p.mods.map((m) => ({ group: m.group, line: m.line || "" }));
+      if (p.mods?.length) out.mods = p.mods.map((m) => ({ group: m.group, line: m.line || "", ...(minOf(m) != null ? { min: minOf(m) } : {}) }));
       // a unique's owned box is its Requirements entry's (one item, one box); a paste's is its own (default: owned)
       if (p.unique) out.owned = uniqueOwned(p.unique, p.slot);
       else if (p.text) out.owned = p.owned !== false;
@@ -344,13 +347,24 @@ const Inventory = (() => {
   function fillRare(slot, body, opts) {
     const baseInput = el("input", { class: "inv-rare-base", value: draft.base, placeholder: "Any base (optional)", "aria-label": `${slot}: rare's base` });
     const modInput = el("input", { class: "inv-mod", placeholder: "Find a mod (e.g. maximum life)", "aria-label": `${slot}: must-have mod` });
+    // (UI12; the manager 11 Dec 22:14, item 2) each chosen mod's MINIMUM-VALUE box: at least this on the line's first
+    // number (its first '#'). Sent as PickMod.min. The search accepts it but doesn't hold the item to it yet (SLOTS1's
+    // schema.PickMod: "not enforced yet"; checked: no builder/search or builder/request code reads a pick mod's min,
+    // grep 11 Dec), so the box says so
     const chosen = el("ul", { class: "inv-mods" }, draft.mods.map((m, i) => el("li", {}, m.line || m.group, " ",
+      el("label", { class: "inv-mod-min", title: "At least this value on the mod's first number (#). Noted with the pick; "
+        + "the search doesn't hold the item to it yet" }, "at least ",
+      el("input", { type: "number", step: "any", class: "inv-min", value: m.min ?? "", placeholder: "#",
+        "aria-label": `${m.line || m.group}: at least`, oninput: (event) => { m.min = event.target.value; } })),
+      " ",
       el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${m.line || m.group}`, onclick: () => { draft.mods.splice(i, 1); draw(); } }, "×"))));
     const lineOf = new Map(opts.mods.map((m) => [`${m.line} (${m.type.toLowerCase()})`, m]));
     const use = el("button", { type: "button", class: "primary inv-use", disabled: !draft.mods.length,
-      onclick: () => setPick(slot, { ...(draft.base ? { base: draft.base } : {}), mods: draft.mods.map((m) => ({ group: m.group, line: m.line })) }) },
+      onclick: () => setPick(slot, { ...(draft.base ? { base: draft.base } : {}),
+        mods: draft.mods.map((m) => ({ group: m.group, line: m.line, ...(minOf(m) != null ? { min: minOf(m) } : {}) })) }) },
     "Use this rare");
-    body.append(el("p", { class: "hint" }, "A rare with these mods; the optimizer picks their tiers and fills the rest."),
+    body.append(el("p", { class: "hint" }, "A rare with these mods; the optimizer picks their tiers and fills the rest. "
+      + "'At least' is noted with the pick; the search doesn't hold the item to it yet."),
       el("label", {}, "Base ", baseInput), chosen, el("label", {}, "Must-have mod ", modInput), el("p", {}, use));
     Picker.attach(baseInput, { items: () => opts.bases?.map((b) => ({ name: b.name, note: b.type })) ?? [], kind: null, single: true,
       ariaLabel: `${slot}: rare's base`, onPick: (name) => { draft.base = name; draft.mods = []; draw(); } });

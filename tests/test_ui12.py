@@ -97,3 +97,64 @@ def test_the_tick_with_real_input(tmp_path):
     assert after["items"] == ["Rathpith Globe"] and [label, True, False] in after["inv"], after
     never = json.loads(said["NEVER"])
     assert never["items"] == [] and all(b[2] for b in never["inv"]), never
+
+
+def test_a_must_have_mods_minimum_with_real_input(tmp_path):
+    # (the manager 11 Dec 22:14, item 2) Boots, 'Rare with mods', movement speed, 'at least' 20 typed in its box, Use:
+    # slot_picks carries min 20; a save-and-load round trip keeps it; the editor reopened shows it in the box
+    import threading
+    import time
+
+    import uvicorn
+
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    row = ".picker-panel .picker-row"
+    picks = "JSON.stringify(readForm().slot_picks.map(p => [p.slot, (p.mods || []).map(m => m.min ?? null)]))"
+    plan = {"url": f"http://127.0.0.1:{port}/#/build", "width": 1400, "height": 1100, "settle": 15000, "steps": [
+        {"click": "#inventory [data-slot='Boots']"}, {"wait": 1000},
+        {"click": "#inventory .inv-kinds button", "text": "Rare with mods"}, {"wait": 2500},
+        {"click": "#inventory .inv-mod"}, {"type": "movement speed"}, {"wait": 1200},
+        {"click": row}, {"wait": 1000},
+        {"click": "#inventory .inv-min"}, {"type": "20"}, {"wait": 300},
+        {"click": "#inventory .inv-use"}, {"wait": 1500},
+        {"eval": f"'PICKED ' + {picks}"},
+        {"eval": "(() => { writeForm(JSON.parse(JSON.stringify(readForm()))); return 'RELOADED'; })()"}, {"wait": 2500},
+        {"eval": f"'AFTERLOAD ' + {picks}"},
+        {"click": "#inventory [data-slot='Boots']"}, {"wait": 1500},
+        {"eval": "'BOX ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-min')].map(b => b.value))"},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    said = {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in out if isinstance(line, str) and " " in line}
+    assert not [line for line in out if isinstance(line, str) and line.startswith("no ")], out
+    assert json.loads(said["PICKED"]) == [["Boots", [20]]], said
+    assert json.loads(said["AFTERLOAD"]) == [["Boots", [20]]], said
+    assert json.loads(said["BOX"]) == ["20"], said
+
+
+def test_the_request_takes_a_mods_minimum():
+    from builder.request.schema import BuildRequest
+
+    got = BuildRequest(slot_picks=[{"slot": "Boots", "mods": [{"group": "MovementVelocity", "line": "#% increased Movement Speed", "min": 20}]}])
+    assert got.slot_picks[0].mods[0].min == 20
