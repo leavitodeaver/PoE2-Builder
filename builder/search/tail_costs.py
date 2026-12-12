@@ -59,7 +59,16 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             "re-settle": 2.0,
             # (FINALIZE9, LOW: the finish's confirm pass, its median reading (confirm_cost); with none, one finish pass)
             "confirm pass": 34.0}
-EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
+EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh",  # (recorded and read, not part of the required tail's sum)
+         "flask fill")
+# (FINALIZE10; POE2T24157, bt14 950 s / 3 workers on t179e: finalize ended 72 s past its hard end) the fillers' light form
+# was read as the bare fill alone (43.1 s), but on t179 the fillers also run SEARCHB30's flask / charm fill (Gear.flask_fill,
+# A67-195: bounded past the trials' window to ONE try a slot, never skipped), which took 112.5 s there (3 slots, each a
+# what-if batch and a put / settle / uptime weigh), so the finish pass started with 42 s left and the export after it ran
+# past. Its part of the fillers row ("flask fill X s") is now recorded and added to the fillers' light form, its SLOWEST
+# recent reading (WORST: it scales with the empty flask / charm slots). LOW, a time budget. POE2_SEARCH_FLASK_RESERVE=0:
+# the bare fill alone (before)
+FLASK_RESERVE = os.environ.get("POE2_SEARCH_FLASK_RESERVE", "1") != "0"
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
 # STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
@@ -70,7 +79,7 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
-WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh")
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill")
 RECENT = 5
 # (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
 # it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
@@ -127,6 +136,8 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     for step in STEPS:
         light, as_run = _median(runs, step + LIGHT), _median(runs, step)
         bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
+        if step == "fillers" and FLASK_RESERVE and (flask := _median(runs, "flask fill")) is not None:
+            bare = (bare or 0.0) + flask  # (FINALIZE10: the flask / charm fill runs in the light form too)
         if light is not None:
             out[step] = light
         elif bare is not None:
