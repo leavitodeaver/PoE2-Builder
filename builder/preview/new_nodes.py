@@ -544,7 +544,7 @@ def choose(tree: Any) -> bool:
             if node.requires and node.requires not in names:
                 continue
             removed = None
-            if len(current) + len(have) >= ASCENDANCY_POINTS:
+            if tree.ascendancy_spent(current) + len(have) >= ASCENDANCY_POINTS:  # (A80-29: options cost no point)
                 leaves = _leaves(tree, start, adjacency, current, keep | ({names[node.requires]} if node.requires else set()))
                 if not leaves:
                     continue

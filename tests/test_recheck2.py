@@ -89,3 +89,31 @@ def test_freeze_surpassing_consume_line_counts_once(monkeypatch):
                 except re.error:
                     pass
     assert owners == ["tree10-models-freeze-extra-consume"], owners
+
+
+def test_ascendancy_budget_leaves_choose_one_options_out(monkeypatch):
+    """(AUDIT83 A80-29, the manager's 21:17) the ascendancy round's over-budget check (21d415923) and new_nodes.choose
+    count the points an allocation costs: a choose-one OPTION node (isMultipleChoiceOption) is its parent's choice,
+    no point of its own, so an in-budget Acolyte of Chayula holding an option isn't over budget."""
+    import pytest
+
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.tree import Tree
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx = Context(make_payload(BuildRequest(main_skill="Ice Shot")))
+    tree = Tree.__new__(Tree)
+    tree.ctx = ctx
+    start, adjacency = ctx.ascendancy_graph("Acolyte of Chayula")
+    nodes = ctx.nodes
+    parent = next(i for i in adjacency if nodes[i].get("isMultipleChoice"))
+    option = next(j for j in adjacency[parent] if nodes[j].get("isMultipleChoiceOption"))
+    plain = [i for i in adjacency if i not in (start, parent) and not nodes[i].get("isMultipleChoiceOption")
+             and not nodes[i].get("isMultipleChoice")][:3]
+    assert tree.ascendancy_spent([parent, option, *plain]) == 1 + len(plain)
+    assert tree.ascendancy_spent([]) == 0
