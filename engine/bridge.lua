@@ -4847,6 +4847,9 @@ end
 -- skill's mod list, and 1.0's two lines put in, as the overlay's own entries (tools/pbexport/stat_maps_10.txt, REWORK1:
 -- DamageGainAsPhysical BASE, ElementalDamage MORE). Over the overlay the 1.0 gem carries them: untouched. Pure Brutality
 -- (III) is assumptions.brutality_10's. A DealNo* flag from any other source stays.
+-- THE ORDER (MEDIUM; the manager's ruling 12 Dec 02:46): PoB gains the Physical from the Lightning AFTER the 50% less
+-- (Spark x0.625 of plain, not x0.75), as the conversion rule says gained damage keeps its source type's modifiers;
+-- the overlay's two entries do the same. RE-CHECK at 1.0 in game: Spark with Brutality I vs without, a bare character.
 BRIDGE_R10.BRUTALITY_10 = { SupportBrutalityPlayer = 25, SupportBrutalityPlayerTwo = 30 }
 BRIDGE_R10.BRUTALITY_05_FLAGS = { DealNoFire = true, DealNoCold = true, DealNoLightning = true, DealNoChaos = true }
 

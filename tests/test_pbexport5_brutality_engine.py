@@ -1,8 +1,8 @@
 """(PBEXPORT5; REWORK1's Brutality note via the manager 12 Dec 02:08) Brutality I's 1.0 lines over PoB's 0.5 data (bridge
 BRIDGE_R10.installBrutality10): under the 1.0 rules a Lightning skill wearing it deals 50% less Elemental Damage and gains
 25% of its Damage as extra Physical: x0.625 for an unscaled character (PoB takes the gain from the hit after the 50% less,
-0.5 x 1.25, as it does over the overlay with the same two mods; whether the game gains before the less (x0.75) is
-UNVERIFIED), where PoB's 0.5 "Deal no Elemental Damage"
+0.5 x 1.25, as it does over the overlay with the same two mods; MEDIUM, the manager's ruling 12 Dec 02:46: gained
+damage keeps its source type's modifiers; RE-CHECK at 1.0 in game: x0.75 if the gain came first), where PoB's 0.5 "Deal no Elemental Damage"
 left it 0. Under the 0.5 rules: 0, as before. Real PoB, PoB's own 0.5 data."""
 from __future__ import annotations
 
