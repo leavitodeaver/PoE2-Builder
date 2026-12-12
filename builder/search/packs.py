@@ -223,7 +223,9 @@ def map_enemy_config(level: float, juice_value: object = None) -> dict:
     res = map_resists(lv, juice_value)
     out.update({"enemyIsBoss": "None", "enemyLevel": lv, "enemyFireResist": res["Fire"],
                 "enemyColdResist": res["Cold"], "enemyLightningResist": res["Lightning"],
-                "enemyChaosResist": res["Chaos"], "cullingStrikeNormalThreshold": map_cull(juice_value)})
+                "enemyChaosResist": res["Chaos"], "cullingStrikeNormalThreshold": map_cull(juice_value),
+                # (rare_credit's box read: the same threshold, so ticking "Is the enemy Rare?" moves only Rare lines)
+                "cullingStrikeRareThreshold": map_cull(juice_value)})
     if len(armour) >= lv and len(evasion) >= lv:
         out["enemyArmour"] = round(armour[lv - 1] * (1 + MAP_ARMOUR_PCT / 100))
         out["enemyEvasion"] = round(evasion[lv - 1] * (1 + MAP_EVASION_PCT / 100))
@@ -308,6 +310,58 @@ def enemy_note(build) -> dict | None:
                       f"{worst['enemyColdResist']}% / Lightning {worst['enemyLightningResist']}% / Chaos "
                       f"{worst['enemyChaosResist']}%, Armour {worst['enemyArmour']:,}, Culling "
                       f"{worst['cullingStrikeUniqueThreshold']:.1f}%. {SOURCE}."),
+            "confidence": "MEDIUM-LOW"}
+
+
+RARE_CREDIT_KEY = "Map Rares: 'against Rare or Unique' lines"  # (objective.whole_scales key, R10 MAP2)
+RARE_BOX = "conditionEnemyRareOrUnique"  # (PoB's "Is the enemy Rare?" box: Condition:RareOrUnique on the enemy)
+
+
+def rare_life_share(juice_value: object = None) -> float:
+    """The Rares' share of the juiced pack's Life (RARITY_SHARES x RARITY_LIFE)."""
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
+    return life["Rare"] / sum(life.values())
+
+
+def rare_credit(build) -> dict | None:
+    """(R10 MAP2; the manager 17:12 (1)) PoB scores a mapping request against ONE Normal monster, so "against Rare or
+    Unique enemies" lines (and anything else reading the enemy's Condition:RareOrUnique) got no credit for the map's
+    Rares, about half a juiced pack's Life. Read the main DPS once with PoB's "Is the enemy Rare?" box on and once off
+    (bridge.setConfig, the box put back off), and blend by the time to deal the pack's Life: Normal / Magic Life at the
+    plain DPS, the Rares' (rare_life_share) at the box-on DPS: factor = 1 / ((1 - w) + w x plain / rare), put in
+    objective.whole_scales[RARE_CREDIT_KEY] (1.0 when not mapping or nothing moves). The map enemy's Rare Culling
+    threshold equals its Normal one (map_enemy_config), so the box moves only the Rare lines (MEDIUM: Magic monsters
+    have no PoB condition; the Rares' Life share LOW as RARITY_SHARES). Returns the play-guide row, or None."""
+    from builder.search import objective
+
+    scales = getattr(getattr(build, "objective", None), "whole_scales", None)
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        if isinstance(scales, dict):
+            scales.pop(RARE_CREDIT_KEY, None)
+        return None
+    fields = [p + f for p in ("", "Minion.") for f in KILL_FIELDS]
+    try:
+        on = build.call("setConfig", vars={RARE_BOX: True}, fields=fields)["stats"]
+        off = build.call("setConfig", vars={RARE_BOX: False}, fields=fields)["stats"]
+    except Exception:  # (a test double without a bridge)
+        return None
+    plain, rare = objective.main_dps(off), objective.main_dps(on)
+    w = rare_life_share(build.boss_stats.get(JUICE_KEY))
+    factor = 1.0 / ((1 - w) + w * plain / rare) if plain > 0 and rare > 0 else 1.0
+    if isinstance(scales, dict):
+        if abs(factor - 1.0) > 1e-9:
+            scales[RARE_CREDIT_KEY] = factor
+        else:
+            scales.pop(RARE_CREDIT_KEY, None)
+    if abs(factor - 1.0) <= 1e-9:
+        return None
+    return {"label": "Map Rares: 'against Rare or Unique enemies' lines",
+            "value": f"x{factor:.3f} damage",
+            "basis": (f"PoB scores one Normal map monster; the Rares hold {w:.0%} of a pack's Life ({juice(build.boss_stats.get(JUICE_KEY))[0]} "
+                      f"juice, LOW shares). Your damage against a Rare (PoB's 'Is the enemy Rare?' box on): "
+                      f"{rare:,.0f} vs {plain:,.0f}; blended by the time to kill the pack's Life: x{factor:.3f}. "
+                      f"Without it: x1.000. Magic monsters read as Normal (PoB has no Magic condition)"),
             "confidence": "MEDIUM-LOW"}
 
 

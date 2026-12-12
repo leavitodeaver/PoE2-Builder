@@ -150,3 +150,36 @@ def test_when_hit_benefits_read_the_packs_pace():
     rewritten = packs.with_map_packs({**SEEN, recovery.MAPPING_KEY: 80.0})
     assert bosses.benefit_skill_time(rewritten) == rewritten["enemySkillTime"]
     assert bosses.benefit_skill_time(dict(SEEN)) >= SEEN["enemySkillTime"]  # (PoB's own stats: the pinnacle's, as before)
+
+
+# --- (the manager 17:12 (1)) "against Rare or Unique enemies" lines credited by the map Rares' Life share
+class BoxBuild:
+    def __init__(self, stats, plain, rare):
+        self.boss_stats, self.plain, self.rare, self.box = stats, plain, rare, None
+        self.objective = SimpleNamespace(whole_scales={})
+
+    def call(self, name, **kw):
+        assert name == "setConfig"
+        self.box = kw["vars"][packs.RARE_BOX]
+        return {"stats": {"CombinedDPS": self.rare if self.box else self.plain}}
+
+
+def test_rare_lines_are_credited_by_the_rares_life_share():
+    mapping = {recovery.MAPPING_KEY: 80.0, packs.JUICE_KEY: "t15_3_tablets"}
+    build = BoxBuild(mapping, 1000.0, 1500.0)
+    row = packs.rare_credit(build)
+    w = packs.rare_life_share("t15_3_tablets")
+    assert 0.4 < w < 0.6  # (about half a juiced pack's Life)
+    want = 1 / ((1 - w) + w * 1000 / 1500)
+    assert build.objective.whole_scales[packs.RARE_CREDIT_KEY] == pytest.approx(want) and row["value"].startswith("x")
+    assert build.box is False  # (the box put back off)
+    same = BoxBuild(mapping, 1000.0, 1000.0)
+    same.objective.whole_scales[packs.RARE_CREDIT_KEY] = 1.3  # (a stale one from an earlier pass)
+    assert packs.rare_credit(same) is None and packs.RARE_CREDIT_KEY not in same.objective.whole_scales
+    boss = BoxBuild({"_boss": bosses.DEFAULT}, 1000.0, 1500.0)
+    assert packs.rare_credit(boss) is None and boss.box is None and not boss.objective.whole_scales
+
+
+def test_the_rare_cull_threshold_matches_so_the_box_moves_only_rare_lines():
+    cfg = packs.map_enemy_config(80, None)
+    assert cfg["cullingStrikeRareThreshold"] == cfg["cullingStrikeNormalThreshold"]

@@ -15429,6 +15429,8 @@ class Assumptions:
         mods = mods + self.grant_mods
         map_note = packs_mod.note(self.build)  # (R10 MAP1: a mapping request's map packs, first)
         enemy_note = packs_mod.enemy_note(self.build)  # (R10 MAP2: a mapping request's map monsters, not the boss)
+        rare_note = packs_mod.rare_credit(self.build)  # (R10 MAP2, the manager 17:12 (1): map Rares' lines)
+        notes = notes + ([rare_note] if rare_note else [])
         return mods, [*([map_note] if map_note else []), enemy_note or bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
 
     def poison_other_groups(self, stats: dict, forbidden: set[str],
