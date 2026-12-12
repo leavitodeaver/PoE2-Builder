@@ -12,7 +12,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from functools import cached_property
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +115,13 @@ def _base_names_10(row: dict) -> dict:
     key = row.get("key") or ""
     return {**row, "base": new, "raw": "\n".join(lines),
             "key": key[: -len(old)] + new if key.endswith(old) else key}
+
+
+@cache
+def new_1_0_uniques() -> frozenset[str]:
+    """(ITEMS2) The names of tool_uniques.json's NEW 1.0 uniques ("only_1_0"): no market yet, so priced as the preview's
+    new uniques are (builder/preview unique_price: unpriced, offered only with no divine cap or in SSF)."""
+    return frozenset(row["name"] for row in tool_uniques() if row.get("only_1_0"))
 
 
 def tool_gems() -> list[dict]:

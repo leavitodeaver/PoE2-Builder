@@ -323,7 +323,9 @@ def test_new_1_0_uniques_are_offered_under_1_0_only(monkeypatch):
     assert NEW_WITH_TEXT <= set(rows)
     for name in NEW_WITH_TEXT:
         assert rows[name]["only_1_0"] and rows[name]["raw"].startswith(f"{name}\n{rows[name]['base']}\n")
-        assert "poe2db" in rows[name]["sources"][0] and "PROVISIONAL" in rows[name]["sources"][1]
+        # (ITEMS3, 11 Dec: refreshed from THE USER's uniques page data, live listings / the 1.0 card, first; the old
+        # provisional poe2db source line dropped)
+        assert "uniques-1-0.json" in rows[name]["sources"][0] and "ITEMS3" in rows[name]["sources"][1]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not NEW_WITH_TEXT & {r["name"] for r in tool_uniques_for_rules()}
 
