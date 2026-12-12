@@ -76,29 +76,7 @@ def test_0_5_rules_unchanged(rules05):
     assert [m["scale"] for m in mods if m["line"] == "1% more Damage"] == [pytest.approx(37.0)]
 
 
-# ---- Ravenous Swarm (GGG's 10 Dec note edit: up to (3-5) Swarms at gem levels 4-20) ----
-def _swarm(duration, gem_level, cap=3):
-    return models.Skill(name="Ravenous Swarm", cooldown_recovery=1.0, summon={"duration": duration}, gem_level=gem_level,
-                        level_stats={models.REPEAT_STAT: 6000, models.SWARM_MAX_STAT: cap, models.SWARM_RADIUS_STAT: 40})
-
-
-def test_swarm_cap_follows_the_1_0_rows():
-    # RavenousSwarmPlayer 27312575: 3 at 1-8, 4 at 9-16, 5 at 17-24, 6 at 25-32, 7 at 33-40
-    assert [models.swarm_cap_10(n) for n in (1, 8, 9, 16, 17, 20, 24, 25, 33, 40)] == [3, 3, 4, 4, 5, 5, 5, 6, 7, 7]
-    assert models.swarm_cap_10(None) == 3
-
-
-def test_swarm_on_05_data_counts_1_0s_cap_by_gem_level(rules10):
-    melee = models.Skill(name="Boneshatter", melee=True, attack=True)
-    assert models.repeat_interval_model([_swarm(9.8, 20)], melee, {}, {})[1][0]["value"] == "x5.00"
-    assert models.repeat_interval_model([_swarm(9.8, 5)], melee, {}, {})[1][0]["value"] == "x3.00"
-    # 1.0 data (no duration): PoB's own level row (here 4) stands
-    assert models.repeat_interval_model([_swarm(0.0, 20, cap=4)], melee, {}, {})[1][0]["value"] == "x4.00"
-
-
-def test_swarm_05_rules_unchanged(rules05):
-    melee = models.Skill(name="Boneshatter", melee=True, attack=True)
-    assert models.repeat_interval_model([_swarm(9.8, 20)], melee, {}, {})[1][0]["value"] == "x1.63"
+# (Ravenous Swarm's 1.0 cap: recheck-2's RECHECK3C owns it, swarm_cap_1_0; RECHECK6's duplicate dropped)
 
 
 # ---- Impale extraction on a Poisoned target (GGG's 11 Dec note edit; 1.0 KeywordPopups Impale / FesteringWounds) ----

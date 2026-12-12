@@ -10570,19 +10570,6 @@ BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of y
 # attack time 1000 -> ~714 ms, x1.4 the rate, which works as a MORE with increased attack speed; 3 swarms stay out once
 # spawned; RE-CHECK at 1.0). 1.0 data (no duration): PoB's.
 SWARM_ATTACK_MORE_1_0 = 40.0
-# (RECHECK6, 11 Dec; GGG's 10 Dec note edit "Ravenous Swarm no longer has a duration, and now summons up to (3-5) Swarms
-# at gem levels 4-20") The 1.0 export (RavenousSwarmPlayer 27312575) moves ravenous_swarm_maximum_swarm_count to the
-# per-level rows: 3 at levels 1-8, 4 at 9-16, 5 at 17-24, 6 at 25-32, 7 at 33-40 (3 + (level - 1) // 8, every row
-# checked); 0.5's data holds a constant 3. So on PoB's 0.5 data (the swarms still carry a duration) the cap is read
-# from this rule at the gem's level (an UNDERCOUNT up to x5/3 before); on 1.0 data PoB's level row gives it. The 1.0
-# minion's attackTime 0.7 (was 1: PoB's 1.0 overlay Minions.lua) is x1.43 the rate, read above as 40% (the notes'
-# "40% faster": kept, 2% low). The swarm attack's Armour Break (apply_X_armour_break_on_hit 1-127) is NOT modelled
-# (a gap row in RECHECK6's report: an UNDERCOUNT for Physical damage against the boss's Armour).
-
-
-def swarm_cap_10(gem_level: int | None) -> float:
-    """1.0's swarms at once at `gem_level` (the export's per-level rows; see above); 3 without a level."""
-    return 3.0 + (max(1, int(gem_level)) - 1) // 8 if gem_level else 3.0
 
 
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
@@ -10615,8 +10602,6 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
             reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10
             alive = min(cap, duration / interval) if duration > 0 else 1.0
             if rules10.on():  # (R10 MECHBB1, line 982: no expiry, so the cap; 0.5 data: the 40% faster attacks)
-                if duration > 0:  # (RECHECK6: 0.5 data's constant 3; 1.0's count by gem level)
-                    cap = max(cap, swarm_cap_10(skill.gem_level))
                 alive = cap
                 if duration > 0 and (reach <= 0 or metres <= reach + radius):
                     mods.append(raw_mod("Speed", "MORE", SWARM_ATTACK_MORE_1_0, skill.name, minion=True,
