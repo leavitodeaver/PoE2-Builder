@@ -948,6 +948,13 @@ UNIQUE_TEXT_10 = {
     # PoB parses no form of the new line (checked: vendor ModParser "in your presence"): FOR the ledger lane, a gap row
     # (an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance)
     "Original Sin": ("11 Dec edit", [("Chaos Resistance is zero", "Chaos Resistance of Enemies in your Presence is 0")], []),
+    # Redblade Banner (the notes' 10 Dec rework; 1.0.0.md 1906-1907): "(20-30)% increased Block chance (previously
+    # 10-15%)", and the 1.0 PoB overlay's text (made from the 1.0 export's mod rows: Uniques/shield.lua) reads (80-120)%
+    # increased Armour where 0.5 has (60-100)% (one source for the Armour: the overlay; the notes give none). Its new Redblade
+    # Ferocity (UniqueShieldRedbladeFerocity1: Shield attacks always Crit for 8 s once a Warcry counts 20 Power, not
+    # refreshed while active) has no line PoB reads: NOT MODELLED (an UNDERCOUNT for shield-attack builds), RECHECK6's route.
+    "Redblade Banner": ("10 Dec edit", [("(10-15)% increased Block chance", "(20-30)% increased Block chance"),
+                                        ("(60-100)% increased Armour", "(80-120)% increased Armour")], []),
     "Idle Hands": ("264-265", [
         ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
     "Nightscale": ("290-292", [

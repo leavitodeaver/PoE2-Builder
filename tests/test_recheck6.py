@@ -152,6 +152,9 @@ def test_sunsplinter_fairgraves_original_sin_1_0_text(monkeypatch):
     assert "(200-300)% increased Flammability Magnitude" in fair and "(75-100)% increased Ignite Magnitude" in fair
     sin = _unique("Original Sin")["raw"]
     assert "Chaos Resistance of Enemies in your Presence is 0" in sin and "Chaos Resistance is zero" not in sin
+    red = _unique("Redblade Banner")["raw"]  # (the 10 Dec rework's block; the overlay's Armour)
+    assert "(10-15)% increased Block chance" not in red and "(80-120)% increased Armour" in red
+    assert "double Power" in red  # (kept: the 1.0 export keeps a doubled-Power row, UniqueEnemiesInPresenceMonsterPowerDoubled1)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "+3 to Level of all" in _unique("Sunsplinter")["raw"]
 
