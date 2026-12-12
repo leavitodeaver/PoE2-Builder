@@ -42233,6 +42233,117 @@ def tawhoa_model(skills: list[Skill], rows: dict[str, dict], deaths: dict[str, f
     return mods, [note], {vengeance.group}
 
 
+# Torchoak Step (ITEMS8; BUILDTEST9 bt43 F19, the manager 12 Dec 11:01: an UNDERCOUNT, PoB reads neither line: both sat
+# in blind_spots, 0 before). The 1.0 boots (Reefsteel Greaves) carry two mods, each the only carrier of its stat (checked:
+# every Stats id holding "torchoak" / "fire_thorns" and every Mods / PassiveSkills / GrantedEffectStatSets / BuffDefinitions
+# row naming them, game 27335028 tables, scratch/items8/carriers.py; poe2db's Torchoak Step page, 12 Dec, the same two
+# lines and ranges):
+#   UniqueTotemsInfernoAura1, unique_torchoak_step_totems_ignite_for_%_max_life (160-200): "Your Totems Ignite Enemies
+#     within a radius of 2 metres as though dealing Base Fire Damage equal to {0}% of their maximum Life";
+#   UniqueTotemReflectFireDamage1, totems_gain_fire_thorns_damage_equal_to_x%_of_maximum_life (80-100): "Totems gain
+#     Fire Thorns damage equal to {0}% of their maximum Life".
+# THE IGNITE: as Infernal Legion's (infernal_legion_model): 20% (KeywordPopups Ignite, IGNITE_BASE) x the share x the
+# totem's maximum Life (PoB's TotemLife with the build's modifiers: the bridge's useRates totemLife) a second, through the
+# boss's Fire resistance; only the strongest Ignite counts on one target, so it adds only what it beats the build's
+# strongest Ignite so far by (PoB's IgniteDPS plus the other no-Hit Ignites already added); it doesn't Hit, so the 50%
+# Flammability gate holds it (RESEARCH61 R61-2: conditions.no_hit_ignite, each totem up applying its own every
+# NO_HIT_TICK). The boss within 2 m: the totems placed at it (a play strategy: the player wearing the boots drops them on
+# the boss, MEDIUM) and re-placed each Duration, the boss staying within 2 m + its hit radius for bosses.stay_share of
+# that Duration; the time a totem stands: min(1, totems up) (the Mana cap's / Spell Totem's count, totem_reach's).
+# Not counted (labelled): the build's Ignite Magnitude modifiers on that base (whether a totem's aura Ignite takes them
+# is UNVERIFIED: an undercount if it does).
+# THE THORNS: each Melee Attack Hit the boss lands on a totem Retaliates (KeywordPopups Thorns; Blocked hits too, but
+# totems block nothing read here) for that share of the totem's maximum Life as Fire, through the boss's Fire resistance:
+# the boss's landed uses on one totem a second (minion_boss_kills' own placement and landing, the totem_boss_kills
+# reading: boss_hits_landed) x the totems up x the boss's melee share (boss_melee_share's LOWER bound, the conservative
+# reading, as the player's Thorns: thorns_model). No boss hit data / no melee share read: 0 with a note, no flat rate.
+# Not counted: the build's Thorns modifiers (UNVERIFIED for a totem's Thorns: an undercount if they apply).
+TORCHOAK_IGNITE = re.compile(r"^your totems ignite (?:enemies|targets) within a radius of (\d+(?:\.\d+)?) metres as though dealing "
+                             r"base fire damage equal to (\d+(?:\.\d+)?)% of their maximum life$", re.I)
+TORCHOAK_THORNS = re.compile(r"^totems gain fire thorns damage equal to (\d+(?:\.\d+)?)% of their maximum life$", re.I)
+
+
+def torchoak_lines(texts: Iterable[str]) -> tuple[tuple[float, float] | None, float]:
+    """((radius m, Ignite share of Life) or None, Thorns share of Life, 0 when absent) from the build's lines; the
+    largest of each where several are given (one pair of boots)."""
+    ignite, thorns = None, 0.0
+    for t in texts:
+        t = str(t).strip()
+        if (m := TORCHOAK_IGNITE.match(t)) and (ignite is None or float(m.group(2)) / 100 > ignite[1]):
+            ignite = (float(m.group(1)), float(m.group(2)) / 100)
+        elif m := TORCHOAK_THORNS.match(t):
+            thorns = max(thorns, float(m.group(1)) / 100)
+    return ignite, thorns
+
+
+def torchoak_model(texts: Iterable[str], totems: list[dict], fire_resist: float, strongest: float,
+                   gate=None, melee: tuple[float, str] = (0.0, "")) -> tuple[float, float, list[dict]]:
+    """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (see above). `totems`: one dict a totem skill,
+    {"name", "life" (useRates totemLife), "up" (its totems up), "near" (share of a totem's time the boss is in the
+    radius), "near_how", "hits" (the boss's landed uses on ONE of its totems a second, None unread), "hits_how"};
+    `strongest`: the build's strongest Ignite DPS already counted; `gate([(damage, sources)]) -> (share, how)` the 50%
+    Flammability gate (infernal_legion's), None ungated; `melee`: (boss_melee_share's lower bound, how)."""
+    ignite_line, thorns_share = torchoak_lines(texts)
+    if ignite_line is None and thorns_share <= 0:
+        return 0.0, 0.0, []
+    live = [t for t in totems if number(t.get("life")) > 0]
+    resist = 1 - number(fire_resist) / 100
+    notes: list[dict] = []
+    ignite_add = thorns_add = 0.0
+    if ignite_line is not None:
+        radius, share = ignite_line
+        label = f"Torchoak Step: your totems Ignite the boss within {radius:g} m*"
+        if not live:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": "no totem skill with a totem Life PoB reports: 0"})
+        else:
+            best = max(live, key=lambda t: number(t["life"]) * min(number(t.get("up")), 1.0) * number(t.get("near")))
+            life, up, near = number(best["life"]), max(number(best.get("up")), 0.0), number(best.get("near"))
+            ignite = IGNITE_BASE * share * life * resist
+            ungated = max(0.0, ignite - number(strongest))
+            standing = min(up, 1.0) * min(max(near, 0.0), 1.0)
+            reach, reach_how = gate([(share * life, up * near)]) if gate is not None else (1.0, "ungated")
+            reach = min(max(number(reach), 0.0), 1.0)
+            ignite_add = ungated * standing * reach
+            notes.append({
+                "label": label, "value": round(ignite_add, 1), "confidence": "MEDIUM",
+                "basis": (f"{best['name']}'s totems ({life:,.0f} Life, PoB's with the build's modifiers) Ignite as "
+                          f"though dealing {share:.0%} of it ({share * life:,.0f} base Fire): 20% a second through the "
+                          f"boss's {number(fire_resist):g}% Fire resistance = {ignite:,.1f} DPS; only the strongest "
+                          f"Ignite counts, so +{ungated:,.1f} over the {number(strongest):,.1f} already counted; a totem "
+                          f"up {min(up, 1.0):.0%} of the fight ({up:.2f} up), the boss within {radius:g} m "
+                          f"{near:.0%} of its time ({best.get('near_how') or 'not read'}); the 50% Flammability gate "
+                          f"(an effect that doesn't Hit, RESEARCH61 R61-2): {reach_how}: x{reach:.2f}. Not counted: "
+                          "the build's Ignite Magnitude modifiers on it (UNVERIFIED whether they apply: an undercount "
+                          "if they do). PoB reads none of it (0 before)"),
+                "play": (f"Drop the totems on the boss: without it 0; with it +{ignite_add:,.1f} DPS of Ignite "
+                         f"(ungated, always in reach: +{ungated * min(up, 1.0):,.1f})")})
+    if thorns_share > 0:
+        label = "Torchoak Step: your totems' Fire Thorns*"
+        m_share, m_how = melee
+        rows, why = [], []
+        for t in live:
+            hits = t.get("hits")
+            if hits is None:
+                why.append(f"{t['name']}: the boss's hits on its totems not read (0)")
+                continue
+            each = thorns_share * number(t["life"]) * resist
+            dps = number(hits) * max(number(t.get("up")), 0.0) * number(m_share) * each
+            rows.append(dps)
+            why.append(f"{t['name']}: {number(hits):.3f} boss uses land on one totem a second ({t.get('hits_how') or ''})"
+                       f" x {number(t.get('up')):.2f} up x {number(m_share):.0%} melee x {each:,.0f} Fire "
+                       f"({thorns_share:.0%} of {number(t['life']):,.0f} Life, through {number(fire_resist):g}%) = "
+                       f"{dps:,.1f}")
+        thorns_add = sum(rows)
+        notes.append({"label": label, "value": round(thorns_add, 1), "confidence": "LOW",
+                      "basis": ("each Melee Attack Hit the boss lands on a totem Retaliates (KeywordPopups Thorns): "
+                                + ("; ".join(why) if why else "no totem skill with a totem Life PoB reports: 0")
+                                + f"; the melee share: {m_how or 'not read: 0'}. Not counted: the build's Thorns "
+                                  "modifiers (UNVERIFIED for a totem's Thorns: an undercount if they apply). PoB reads "
+                                  "none of it (0 before)")})
+    return ignite_add, thorns_add, notes
+
+
 # Fiery Death (MECHB65; COV58 rows 23 / 38, an UNDERCOUNT where adds die). The support (SupportFieryDeathPlayer:
 # chance_to_trigger_fiery_death_on_ignited_enemy_death_% 60) makes "enemies it Ignites ... have a chance to explode on
 # death": its triggered skill (TriggeredFieryDeathPlayer: triggered_by_fiery_death_support_% 100,
@@ -54142,6 +54253,26 @@ def boss_damage_taken(defence: dict, life: float, place: dict | None, name: str,
     rate = sum(got.values()) / len(got)
     return rate, (f"{name}: {rate:,.1f} damage a second from " + (f"{next(iter(got))}'s hits" if len(got) == 1 else
                   f"the mean of {len(got)} presets' hits") + f" (each hit capped at its {pool:,.0f} Life + Energy Shield)")
+
+
+def boss_hits_landed(defence: dict, life: float, place: dict | None, name: str, boss: str | None, slow: float = 1.0,
+                     **kwargs) -> tuple[float, str]:
+    """(ITEMS8, torchoak_model's Thorns) (the boss's uses that land on one totem / minion a second, how): the same
+    placement and landing as boss_damage_taken (minion_boss_kills' on_rows), each landed use's chance over the seconds
+    between the boss's uses, whatever its damage. Several presets: their mean."""
+    got: dict[str, float] = {}
+
+    def on_rows(preset: str, every: float, landed: list[tuple[float, float]]) -> None:
+        if every > 0:
+            got[preset] = sum(c for c, _h in landed if c > 0) / every
+    if number(life) + number((defence or {}).get("EnergyShield")) <= 0:
+        return 0.0, f"{name}: no Life read (0)"
+    minion_boss_kills(defence, life, 0.0, place, name, boss, slow, on_rows=on_rows, **kwargs)
+    if not got:
+        return 0.0, f"{name}: no boss hit data (0)"
+    rate = sum(got.values()) / len(got)
+    return rate, (f"{rate:.3f} a second from " + (f"{next(iter(got))}'s uses" if len(got) == 1 else
+                  f"the mean of {len(got)} presets' uses"))
 
 
 # Grim Pillars' spears: how many of a cast's eruptions and explosions reach the boss (MECHB89; GEM58's question, the
