@@ -6185,6 +6185,33 @@ def _put_virtual_state(build: Any, saved: dict | None) -> None:
         master_at_arms.put_virtual_state(build, saved)
 
 
+# (FINALIZE9; BUILDTEST9's bt44 F22 via the manager 12 Dec 11:06) the reload check compared every stat with EXACT
+# equality, so a met build (bt44, Lich, 10,330: its code re-scored from scratch gave exactly the delivered 10,329.5) was
+# INFEASIBLE on "FullDPS, Minion.CombinedDPS" alone, and the result kept neither value. Now a number counts as the same
+# within SETTLE_NOTE_SHARE (0.5%, the re-settle note's tolerance, as the manager asked) of the larger of the two, and the
+# result keeps both values of every field that differs at all (verify_values). Anything not a number stays exact.
+# POE2_SEARCH_RELOAD_TOLERANCE=0: exact equality (before).
+RELOAD_TOLERANCE = os.environ.get("POE2_SEARCH_RELOAD_TOLERANCE", "1") != "0"
+
+
+def reload_same(a: Any, b: Any) -> bool:
+    """(FINALIZE9) The reload check's comparison of one stat: equal, or two numbers within SETTLE_NOTE_SHARE of the
+    larger (RELOAD_TOLERANCE on)."""
+    if a == b:
+        return True
+    if not RELOAD_TOLERANCE or isinstance(a, bool) or isinstance(b, bool):
+        return False
+    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return False
+    return abs(a - b) <= SETTLE_NOTE_SHARE * max(abs(a), abs(b))
+
+
+def reload_values(facts: dict, reloaded: dict) -> dict:
+    """(FINALIZE9) Every RESULT_FIELDS stat whose delivered and reloaded values differ at all: [delivered, reloaded]."""
+    return {k: [facts["stats"].get(k), reloaded["stats"].get(k)] for k in RESULT_FIELDS
+            if facts["stats"].get(k) != reloaded["stats"].get(k)}
+
+
 def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
     and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
@@ -6199,7 +6226,7 @@ def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, l
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
-    mismatched = [k for k in RESULT_FIELDS if facts["stats"].get(k) != reloaded["stats"].get(k)]
+    mismatched = [k for k in RESULT_FIELDS if not reload_same(facts["stats"].get(k), reloaded["stats"].get(k))]
     joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
     joined.pop("replaced_warnings", None)
     joined = replaced_cost_warnings(joined, getattr(build, "cost_pools_replaced", None))
@@ -7529,6 +7556,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,
+        "verify_values": reload_values(facts, reloaded),  # (FINALIZE9: both values of each field that differs)
         "tree_check": tree_check, "radius_jewels": reloaded["radiusJewels"], "left_out": {**search.jewels.left_out, **search.gems.left_out},
         "open_sockets": open_sockets, "final_regrow": regrow_rows,
         "free_supports": search.gems.free_notes(),  # (SEARCH36: a Purity / Impurity group's free supports, a plain note)

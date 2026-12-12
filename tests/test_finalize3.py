@@ -284,5 +284,10 @@ def test_late_fill_skips_its_opening_weigh_past_its_deadline():
 
     from builder.search import gear
 
+    import re
+
     source = inspect.getsource(gear.Gear._late_fill)  # (FINALIZE5: late_fill is its hard-stopped wrapper)
-    assert "in_time = clock.now() < deadline or" in source and "self.late_order(slots) if in_time else slots" in source
+    # (FINALIZE9, SEARCHB30's find on t179: SEARCHB28 gave late_order an `until=` window, so the call spans two lines
+    # there; the pin is the rule, not one spelling: the order screen runs only in time)
+    assert "in_time = clock.now() < deadline or" in source
+    assert re.search(r"self\.late_order\(slots[^\n]*(?:\n[^\n]*)?\bif in_time else slots", source), source

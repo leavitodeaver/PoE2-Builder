@@ -1568,7 +1568,10 @@ class Run:
             reasons.append(f"PoB calculates no damage for {facts.get('mainSkill') or 'the main skill'} with any setup "
                            "tried, so its damage isn't modeled yet; it needs a ledger entry (Phase 4)")
         if not final["verified"]:
-            reasons.append("the exported PoB code didn't reload to the same numbers: " + ", ".join(final["verify_mismatch"]))
+            values = final.get("verify_values") or {}  # (FINALIZE9: both numbers, bt44 F22)
+            reasons.append("the exported PoB code didn't reload to the same numbers: " + ", ".join(
+                f"{k} ({values[k][0]} delivered, {values[k][1]} reloaded)" if k in values else k
+                for k in final["verify_mismatch"]))
         broken = (final.get("tree_check") or {}).get("broken") or []
         if broken:
             # Never expected: the search only allocates what PoB can path to; said loudly if it happens
