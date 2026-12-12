@@ -95,3 +95,57 @@ def test_main_first_orders_the_main_group_first(monkeypatch):
     seen.clear()
     g.relevel_added(every=True)
     assert seen == [1, 2]
+
+
+class StaleBuild:
+    """(BUILDTEST6 bt9 (c)) A build whose stats as handed over read 5,603 and whose every re-score (set_config) reads
+    5,644, whatever the condition: no condition moves it."""
+
+    def __init__(self):
+        self.config, self.fresh = {}, False
+        self.objective = SimpleNamespace(dps=lambda stats: stats["dps"])
+
+    @property
+    def stats(self):
+        return {"dps": 5644.0 if self.fresh else 5603.0}
+
+    def set_config(self, values):
+        self.config.update(values)
+        self.fresh = True
+
+    def call(self, method, **kwargs):
+        assert method == "getConfig"
+        return {"input": dict(self.config)}
+
+
+def _guide_rows(monkeypatch, fresh):
+    from builder.search import play_guide
+
+    monkeypatch.setenv(play_guide.FRESH_BASE_SWITCH, "1" if fresh else "0")
+    from builder.search import fight_ramp
+
+    none = lambda *a, **k: None  # noqa: E731
+    empty = lambda *a, **k: []  # noqa: E731
+    for name in ("seething_pause", "alignment_row", "sigil_row", "raised_row", "orb_near_row", "curse_lapse_row",
+                 "last_stand_row", "boss_moving_row", "heavy_stunned_row", "consecrated_row"):
+        monkeypatch.setattr(play_guide, name, none)  # (rows reading models this fake doesn't have)
+    for name in ("bank_rows", "time_rows", "kept_flask_rows", "curse_zone_rows"):
+        monkeypatch.setattr(play_guide, name, empty)
+    monkeypatch.setattr(fight_ramp, "steady_rows", empty)
+    monkeypatch.setattr(play_guide, "_own_low_readers", lambda build: set())
+    active = {"conditionBeenHitRecently": {"label": "Been hit", "value": True},
+              "conditionAtCloseRange": {"label": "Close range", "value": True}}
+    search = SimpleNamespace(build=StaleBuild(), conditions=SimpleNamespace(active=active),
+                             assumptions=SimpleNamespace(apply=lambda: False))
+    return play_guide.guide(search)
+
+
+def test_the_play_guide_reads_its_headline_as_the_trials_do(monkeypatch):
+    rows = _guide_rows(monkeypatch, fresh=True)
+    assert rows == []  # (nothing moves the build: no condition row, no restore-check row)
+
+
+def test_the_play_guide_fresh_base_off_gives_the_old_drift_rows(monkeypatch):
+    rows = _guide_rows(monkeypatch, fresh=False)
+    labels = {r["label"] for r in rows}
+    assert "(restore check)" in labels and any(r["var"] == "conditionBeenHitRecently" for r in rows)

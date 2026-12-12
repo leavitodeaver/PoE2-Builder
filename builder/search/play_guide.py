@@ -36,6 +36,25 @@ TRIAL_ROWS = ("seething_pause", "alignment_row", "sigil_row", "raised_row", "orb
               "last_stand_row", "bank_rows", "steady_rows")
 
 
+# (FINALIZE4; BUILDTEST6's bt9 (c), POE2T20611: Smith of Kitava, Rolling Slam) THE GUIDE'S HEADLINE ON THE TRIALS' OWN
+# BASIS. Each trial reads the build after a recalculation (setConfig: the mod list rebuilt, PoB recalculated) and an
+# assumptions pass, but the headline was the stats as finalize handed them over, which that same re-score moved: 5,603
+# against 5,644 (the "(restore check)" row said so), so ~8 conditions that move nothing (Been hit, Melee hit, Hit
+# recently, close range, Standing still, Low / Full Life) each read +0.7% and passed MIN_CHANGE, and the drift passed
+# seething_pause's gate too ("Seething Body: pause" on a build with no Seething Body). Now, before any trial, the build
+# is re-scored once the way a trial is (set_config({}) + assumptions.apply()) and the headline read from there: a
+# condition that moves nothing reads the headline exactly, and the delivered number (read after the guide) is on the
+# same basis. POE2_PLAY_GUIDE_FRESH_BASE=0: as before. Only with the what-ifs on (they are what re-score).
+FRESH_BASE_SWITCH = "POE2_PLAY_GUIDE_FRESH_BASE"
+
+
+def fresh_base_on() -> bool:
+    """FRESH_BASE_SWITCH (ON unless set to 0; read at call time)."""
+    import os
+
+    return os.environ.get(FRESH_BASE_SWITCH, "1").strip() not in ("0", "false", "off")
+
+
 def whatifs_on() -> bool:
     """Whether the guide runs its re-scoring what-ifs (WHATIFS_SWITCH; on unless set to 0)."""
     import os
@@ -121,6 +140,9 @@ def guide(search: Any) -> list[dict]:
     row gives the range (above 35% of the boss's life, and below it)."""
     build, active = search.build, search.conditions.active
     labels = {c.var: c.label for c in CONDITIONS}
+    if whatifs_on() and fresh_base_on():  # (FINALIZE4: the headline re-scored as each trial is, FRESH_BASE_SWITCH)
+        build.set_config({})
+        search.assumptions.apply()
     headline = build.objective.dps(build.stats)
     factor = getattr(build.objective, "life_factor", 1.0)
     build.objective.life_factor = 1.0
