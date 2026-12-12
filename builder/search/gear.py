@@ -4397,7 +4397,7 @@ class Gear:
             filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
             self.fill_seconds["bare fill"] = clock.now() - mark
         if FLASK_FILL:
-            filled += self.flask_fill(reweigh)
+            filled += self.flask_fill(reweigh, stop)
         self.fillers = filled
         return filled
 
@@ -4489,11 +4489,12 @@ class Gear:
                 self.fill_seconds["bare reweigh"] = clock.now() - mark
         return out
 
-    def flask_fill(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
+    def flask_fill(self, reweigh: Callable[[], None] | None = None, stop: float | None = None) -> list[dict]:
         """(SEARCHB29, FLASK_FILL's note) Each empty flask slot and each empty charm slot the belt allows gets the
         best-scoring flask / charm it can afford, kept on the fillers' checks (the score not lower, no game limit added, no
         floor further, the budget held); filler rows with "flask": True. self.flask_left {slot: reason} for a slot left
-        empty."""
+        empty. Past `stop` (fill_empty's trial window; SEARCHB30, AUDIT89 A67-195) each slot gets ONE try, not
+        FLASK_FILL_TRIES: bounded, never skipped (a skipped slot is BUILDTEST6's empty flasks again)."""
         build, objective = self.build, self.build.objective
         self.flask_left: dict[str, str] = {}
         allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]
@@ -4519,7 +4520,8 @@ class Gear:
                              for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
                              if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
             kept = None
-            for *_, option in ranked[:FLASK_FILL_TRIES]:
+            tries = 1 if stop is not None and clock.now() > stop else FLASK_FILL_TRIES
+            for *_, option in ranked[:tries]:
                 self.put(slot, option)
                 self.settle()
                 if reweigh is not None:
@@ -4534,7 +4536,7 @@ class Gear:
                 if reweigh is not None:
                     reweigh()
             if kept is None:
-                self.flask_left[slot] = (f"none of the {min(len(ranked), FLASK_FILL_TRIES)} best of its {len(options)} "
+                self.flask_left[slot] = (f"none of the {min(len(ranked), tries)} best of its {len(options)} "
                                          "flasks / charms kept the score, the floors and the budget" if ranked else
                                          f"every one of its {len(options)} flasks / charms adds a game-limit shortfall")
                 continue

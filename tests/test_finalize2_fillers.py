@@ -53,7 +53,7 @@ def make(clock, put_seconds=15.0):
                         deltas=lambda slot, raws: [(o.score, o.stats) for o in options],
                         adjusted=lambda score, o: score, put=put, settle=lambda: None)
     g.bare_fill = lambda reweigh=None, short=False: Gear.bare_fill(g, reweigh, short)  # (FINALIZE3: its short list)
-    g.flask_fill = lambda reweigh=None: []  # (SEARCHB29: gear.FLASK_FILL, its own tests in test_searchb29_flask_fill)
+    g.flask_fill = lambda reweigh=None, stop=None: []  # (SEARCHB29: gear.FLASK_FILL, its own tests in test_searchb29_flask_fill)
     return g, puts
 
 
