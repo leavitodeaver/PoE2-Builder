@@ -2303,6 +2303,47 @@
     "ITEMS6 (12 Dec 2026): a 1.0 unique the tool lacked (the manager 12 Dec 06:14); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
     "Ancestral Bond: the keystone (KeywordPopups AncestralBond, game-27335028: 'Your Totem Limit is doubled / No cost or Charges requirement for placing Totems / Totems reserve 75 Spirit each'); PoB adds it as a Keystone LIST mod, and bridge.sourceLines gives the keystone's tree lines to the models (MECHB34's doubling)"
    ]
+  },
+  {
+   "name": "Viper's Pledge",
+   "base": "Bloodletting Dagger",
+   "type": "Dagger",
+   "key": "Viper's Pledge, Bloodletting Dagger",
+   "only_1_0": true,
+   "raw": "Viper's Pledge\nBloodletting Dagger\nLevelReq: 39\nImplicits: 2\nGrants Skill: Level (1-20) Blood Sacrifice\nAmbushing Hits with this Weapon inflict Corrupted Blood on Hit equal to (21-37)% of Damage dealt\n(120-140)% increased Physical Damage\n(30-60)% increased Presence Area of Effect\n+(3-6)% to Critical Hit Chance\nRegenerate 0.33 Life per second per 10 Corrupted Blood removed by your Hits Recently\n50% chance to inflict Bleeding on Hit\nProjectiles from Dagger Skills can Chain from any number of Bleeding targets\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them; no live listing): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
+    "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 10 (the card's implicit)",
+    "the Ambushing line is Bloodletting Dagger's own implicit (0.5's base and the 1.0 export write it as two lines, one mod; written here as one line, as the card's one mod)"
+   ]
+  },
+  {
+   "name": "Stalwart Ode",
+   "base": "Laminate Buckler",
+   "type": "Shield",
+   "key": "Stalwart Ode, Laminate Buckler",
+   "only_1_0": true,
+   "raw": "Stalwart Ode\nLaminate Buckler\nLevelReq: 45\nImplicits: 1\nGrants Skill: Parry\n+(80-120) to maximum Energy Shield\n(80-120)% increased Evasion Rating\n+(10-15)% to all Elemental Resistances\nPrevent +(5-10)% of Damage from Deflected Hits while you have a Magic Barrier\nGain 1 Magic Barrier when you inflict Parried\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them; no live listing): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
+    "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Parry: Laminate Buckler's own skill (the base's implicit in 0.5 and the 1.0 export)"
+   ]
+  },
+  {
+   "name": "Daresso's Defiance",
+   "base": "Gladiator Armour",
+   "type": "Body Armour",
+   "key": "Daresso's Defiance, Gladiator Armour",
+   "only_1_0": true,
+   "raw": "Daresso's Defiance\nGladiator Armour\nLevelReq: 58\nImplicits: 1\nGenerate 1 Glory when Hit by an Enemy\n(120-160)% increased Armour and Evasion\n+(10-20) to Strength and Dexterity\nGain 1 Daresso's Dance whenever you Consume a Frenzy Charge\nLose 1 Daresso's Dance when you take damage from a Hit\n+5% of Armour also applies to Elemental Damage per 5% Chance to Deflect that Hit\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them; no live listing): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
+    "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the Glory line is Gladiator Armour's own implicit (the 1.0 export)",
+    "Daresso's Dance: the card names the buff but not what it grants (no KeywordPopups text read): UNVERIFIED, no reader"
+   ]
   }
  ]
 }

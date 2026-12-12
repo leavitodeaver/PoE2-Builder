@@ -1,0 +1,32 @@
+# ITEMS7 (12 Dec 2026): stand-ins for the new 1.0 uniques' lines PoB can't read (probe POE2T15240,
+# scratch/items7/probe7b.py: PoB's parse leaves the "per 10 Unreserved / Reserved Spirit" words over, so it drops the
+# line; with vs without the line moved nothing).
+
+- id: items-spell-damage-per-unreserved-spirit
+  title: '"N% increased Spell Damage per 10 Unreserved Spirit" (The Sands of Time) as Spell Damage per 10 of PoB''s SpiritUnreserved'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?|\(\d+-\d+\))% increased Spell Damage per 10 Unreserved Spirit$'
+  replace: ['LedgerPerStat:SpiritUnreserved_10 {1}% increased Spell Damage']
+  confidence: datamined
+  notes: >-
+    The Sands of Time (live listing 12 Dec, RESEARCH111). PoB's ModParser has "per N Spirit" (PerStat Spirit, 1616) and
+    "per N unreserved maximum mana" (PerStat ManaUnreserved, 1596) but no unreserved-Spirit form, so it parses the line
+    with "per 10 Unreserved Spirit" left over and drops it (POE2T15240). The stand-in is PoB's own "N% increased Spell
+    Damage" (Damage INC, Spell flag) with the bridge's LedgerPerStat tag on SpiritUnreserved (the output PoB shows as
+    Unreserved Spirit, CalcSections 1694), per whole 10 (PerStat floors). It is an UNDERCOUNT for spell builds without
+    it. Its own "70% reduced Spirit" is read by PoB.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1596, 1616", "scratch/items7/probe7b.py (POE2T15240)"]
+  status: proposed
+
+- id: items-mana-regen-per-reserved-spirit
+  title: '"N% increased Mana Regeneration Rate per 10 Reserved Spirit" (The Sands of Time) as Mana Regeneration per 10 of PoB''s SpiritReserved'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?|\(\d+-\d+\))% increased Mana Regeneration Rate per 10 Reserved Spirit$'
+  replace: ['LedgerPerStat:SpiritReserved_10 {1}% increased Mana Regeneration Rate']
+  confidence: datamined
+  notes: >-
+    The Sands of Time. As items-spell-damage-per-unreserved-spirit: PoB leaves "per 10 Reserved Spirit" over and drops
+    the line (POE2T15240); the stand-in is PoB's own Mana Regeneration Rate line with PerStat on SpiritReserved (the
+    output beside SpiritUnreserved).
+  sources: ["scratch/items7/probe7b.py (POE2T15240)"]
+  status: proposed

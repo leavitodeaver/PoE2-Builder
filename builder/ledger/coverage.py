@@ -928,6 +928,10 @@ PROBED_PARSES = {
     # Raw, it moves nothing (POE2T15238 / 15239: no skill added); applied through the re-map: POE2T15232 / POE2T15236
     # (the corrected text adds UnleashPlayer)
     'Grants Skill: Level # Unleash': 'ExtraSkill LIST (re-mapped: granted-roaring-staff-unleash)',  # Screamcatcher
+    # (ITEMS7: the 5 new uniques of 12 Dec, probe POE2T15240, scratch/items7/probe7b.py, 1.0 overlay: the skill appears)
+    'Grants Skill: Level # Blood Sacrifice': 'ExtraSkill LIST',  # Viper's Pledge: +Blood Sacrifice
+    'Grants Skill: Level # Suspend in Time': 'ExtraSkill LIST',  # The Sands of Time: +Suspend in Time
+    'Grants Skill: Level # Transience': 'ExtraSkill LIST',  # The Sands of Time (Chronal Sceptre's own): +Transience
 }
 
 
