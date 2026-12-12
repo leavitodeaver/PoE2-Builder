@@ -146,11 +146,11 @@ def test_flesh_crucible_keystones_under_1_0_drop_dance_with_death(rules10):
     index = next(o for o in cultivated.outcomes("Flesh Crucible", offered=False) if o["mod"] in cultivated.KEYSTONE_OUTCOMES)
     keystones = cultivated._keystones(index)
     assert len(keystones) == 38 and all(o["share"] == pytest.approx(1 / 38) for o in keystones)
-    trarthan = next(o for o in keystones if o["lines"] == ["Trarthan Rebellion Technique"])
-    assert not trarthan["pob_reads"] and trarthan["pob_unread_lines"] == ["Trarthan Rebellion Technique"]
-    # offered: the 37 PoB reads (Trarthan's line waits for a stand-in, like every unread outcome)
+    # row 36 by its node's name (A80-39: the display text "Trarthan Rebellion Technique" is no node)
+    assert table[36] == "Trarthan Ingenuity" and "Trarthan Rebellion Technique" not in table
+    assert all(o["pob_reads"] for o in keystones)
     offered = [o for o in cultivated.outcomes("Flesh Crucible") if o["mod"].startswith(index["mod"] + ":")]
-    assert len(offered) == 37 and ["Withering Disintegration"] in [o["lines"] for o in offered]
+    assert len(offered) == 38 and ["Withering Disintegration"] in [o["lines"] for o in offered]
 
 
 def test_flesh_crucible_keystones_05_unchanged(rules05):
