@@ -915,13 +915,6 @@ UNIQUE_TEXT_10 = {
         "Gain Deflection Rating equal to 100% of Missing Armour",
         "(80-100)% increased Armour Break Duration",
         "Break your Armour equal to 1% of Physical Damage you deal with Hits"]),
-    # (RECHECK6, GGG's 11 Dec note edits; values checked against the 1.0 export 27312575's unique mods) Sunsplinter
-    # "+2/+1/+1 to Fire/Cold/Lightning skills at random (previously +3/+2/+1)": UniqueAdditionalElementalGemLevels1-6 are
-    # the six orders of (2, 1, 1); each 0.5 variant holds one each of 1 / 2 / 3, so 3 -> 2, 2 -> 1, 1 -> 1 gives its 1.0
-    # order (an OVERCOUNT of 2 levels before)
-    "Sunsplinter": ("11 Dec edit", [
-        (f"+{old} to Level of all {kind} Skills", f"+{new} to Level of all {kind} Skills")
-        for kind in ("Fire", "Cold", "Lightning") for old, new in ((3, 2), (2, 1))], []),
     # Fairgraves' Curse "200-300% increased Flammability Magnitude (previously 30-50%); 75-100% increased Ignite Magnitude
     # (previously 10-20%)": UniqueIgniteChanceIncrease4 (ignite_chance_+% 200-300) / UniqueIgniteEffect3 (75-100) (an
     # UNDERCOUNT before)
@@ -931,9 +924,11 @@ UNIQUE_TEXT_10 = {
     # Original Sin "Chaos Resistance of Enemies in your Presence is 0" (UniqueLoreweaveOriginalSin2,
     # enemies_in_presence_have_no_chaos_resistance; the export's other Original Sin row is the conversion): it replaces the
     # wearer's "Chaos Resistance is zero" (no such unique row in the export, checked: Mods with "OriginalSin" in the id).
+    # PoB's text holds "Chaos Resistance is zero" on the old Pre 0.1.1 variant only (variant 1), so the new line is ADDED
+    # untagged, as AUDIT85 asked, and variant 1's own line is left as it is (A80-38: the swap had put it on variant 1).
     # PoB parses no form of the new line (checked: vendor ModParser "in your presence"): FOR the ledger lane, a gap row
     # (an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance)
-    "Original Sin": ("11 Dec edit", [("Chaos Resistance is zero", "Chaos Resistance of Enemies in your Presence is 0")], []),
+    "Original Sin": ("11 Dec edit", [], ["{tags:chaos}Chaos Resistance of Enemies in your Presence is 0"]),
     # Redblade Banner (the notes' 10 Dec rework; 1.0.0.md 1906-1907): "(20-30)% increased Block chance (previously
     # 10-15%)", and the 1.0 PoB overlay's text (made from the 1.0 export's mod rows: Uniques/shield.lua) reads (80-120)%
     # increased Armour where 0.5 has (60-100)% (one source for the Armour: the overlay; the notes give none). Its new Redblade
@@ -990,9 +985,29 @@ BASE_MOVE_IMPLICITS_10 = {
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 
-# (RECHECK6) an entry whose swaps chain (Sunsplinter's 3 -> 2, 2 -> 1) applies only to text still holding this 0.5 line, so
-# a unique text that is already 1.0's (a tool_uniques "replaces" copy, a later data dump) isn't cut twice
-UNIQUE_TEXT_10_IF = {"Sunsplinter": "+3 to Level of all"}
+# (RECHECK6, GGG's 11 Dec note edit; AUDIT85's nit) Sunsplinter "+2/+1/+1 to Fire/Cold/Lightning skills at random
+# (previously +3/+2/+1)": the 1.0 export's UniqueAdditionalElementalGemLevels1-6 give (Fire, Cold, Lightning) per level
+# variant, in PoB's order (variants 7-12, as the 1.0 overlay's Uniques numbers them): each variant's three level lines and
+# its "Variant: Level: ..." label are SET from its row, so the text reads the export's row at each number and applying it
+# twice changes nothing (an OVERCOUNT of 2 levels before).
+SUNSPLINTER_LEVELS_10 = {7: (1, 1, 2), 8: (1, 2, 1), 9: (2, 1, 1), 10: (1, 2, 1), 11: (2, 1, 1), 12: (1, 1, 2)}
+_SUN_LINE = re.compile(r"^\{variant:(\d+)\}\+\d+ to Level of all (Fire|Cold|Lightning) Skills$")
+
+
+def sunsplinter_10(raw: str) -> str:
+    """Sunsplinter's text with each level variant's lines and label set from SUNSPLINTER_LEVELS_10 (1.0)."""
+    lines, labels = raw.split("\n"), 0
+    for k, line in enumerate(lines):
+        found = _SUN_LINE.match(line)
+        if found and int(found.group(1)) in SUNSPLINTER_LEVELS_10:
+            values = dict(zip(("Fire", "Cold", "Lightning"), SUNSPLINTER_LEVELS_10[int(found.group(1))]))
+            lines[k] = f"{{variant:{found.group(1)}}}+{values[found.group(2)]} to Level of all {found.group(2)} Skills"
+        elif line.startswith("Variant: Level: "):
+            labels += 1
+            fire, cold, light = SUNSPLINTER_LEVELS_10.get(6 + labels, (None,) * 3)
+            if fire is not None:
+                lines[k] = f"Variant: Level: {cold} Cold, {fire} Fire, {light} Lightning"
+    return "\n".join(lines)
 
 
 def unique_10(unique: dict) -> dict:
@@ -1002,9 +1017,9 @@ def unique_10(unique: dict) -> dict:
     name = unique.get("name")
     if not rules10.on() or not unique.get("raw"):
         return unique
+    if name == "Sunsplinter":  # (RECHECK6: set from the export's rows, above)
+        unique = {**unique, "raw": sunsplinter_10(unique["raw"])}
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
-    if name in UNIQUE_TEXT_10_IF and UNIQUE_TEXT_10_IF[name] not in unique["raw"]:  # (RECHECK6: already 1.0's text)
-        swaps, added = [], []
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the
