@@ -22861,6 +22861,22 @@ class Assumptions:
                     if str(r.get("name") or "").startswith(skill.name)), None)
         presses, why = (conditions_mod.skill_use_rate(row, models.press_choices(build))[:2] if row
                         else (0.0, "no use rate"))
+        # (R10 MODEL20; SYNERGY8 bt7, the manager 12 Dec 07:42 / 08:52: an UNDERCOUNT of every Raise Zombie main) the
+        # press model's once-a-duration refresh (0.05/s at 20 s) is a side skill's rate. As the MAIN skill the player
+        # raises whenever a corpse or a Power Charge is there (THE USER's play-to-feed-it rule): up to one cast's rate
+        # (PoB's castRate, before any cooldown) x the share of the fight the main gets (main_time_share, its cost cut
+        # in); zombie_alive_count then pays each raise from the supply (a Power Charge first, else a corpse), so the
+        # corpses and charges, not the casts, set how many zombies stand. Raises with nothing to pay make nothing (the
+        # cast's own time spent on them: not read, the time share is the main's whole share)
+        main_index = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
+        if row and skill.group is not None and skill.group == main_index:
+            cast = conditions_mod.one_use_rate(row)
+            share = main_time_share(build, skill) if getattr(build, "objective", None) is not None else 1.0
+            if cast * share > presses:
+                why = (f"the main skill, raised whenever a corpse or Power Charge is there: up to its {cast:.2f} casts/s x "
+                       f"{share:.0%} of the fight = {cast * share:.3f}/s (SYNERGY8; the press model's {presses:.3f}/s, "
+                       f"{why}, a row)")
+                presses = cast * share
         charges, charge_how = conditions_mod.charges_reaching(build, "Power", skill.name)
         stats = stats or {}
         present = {x.name for x in found}
