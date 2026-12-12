@@ -45,6 +45,37 @@ NEEDED_BY_STAT_SETS = {var for _, var in STAT_SET_NEEDS if var}
 # (SEARCHB30) Sources.worth values a charge kind the build holds none of yet (POE2_SEARCH_NEW_CHARGE_WORTH, ON; "0" off:
 # skipped as before)
 NEW_CHARGE_WORTH = os.environ.get("POE2_SEARCH_NEW_CHARGE_WORTH", "1") != "0"
+# (SEARCHB31; AUDIT89 A67-203) the what-if for a charge kind the build holds none of runs only where the build USES that
+# kind: a gem of the build (its description or skill types) or a line of its items / tree / jewels names it, or names
+# charges of no kind. Charges "do not grant any inherent benefits, but can be consumed to fuel many skills and other
+# effects" (checked: the game's KeywordPopups "Charges"; PoB adds no per-charge base mod, CalcSetup / Misc), so a build
+# naming none gains nothing from them and the what-if (2 recalcs a kind a round) is spent for nothing.
+# POE2_SEARCH_CHARGE_USE_GATE=0: every build, as before.
+CHARGE_USE_GATE = os.environ.get("POE2_SEARCH_CHARGE_USE_GATE", "1") != "0"
+_CHARGE_KINDS = ("Power", "Frenzy", "Endurance")
+
+
+def charge_kinds_used(texts, skill_types=()) -> set[str]:
+    """(SEARCHB31) The charge kinds (CHARGE_OVERRIDES' values) the build's texts / skill types use: a line naming
+    "<kind> Charge(s)" uses that kind; a line naming Charges with no kind ("consume all your Charges") uses every kind;
+    a skill type "...<kind>Charges..." or "ConsumesCharges" likewise."""
+    import re
+
+    used: set[str] = set()
+    for text in texts:
+        t = str(text or "")
+        if not re.search(r"\bcharges?\b", t, re.I):
+            continue
+        named = {k for k in _CHARGE_KINDS if re.search(rf"\b{k}\b[^.]*?\bcharges?\b|\b{k}\s+charges?\b", t, re.I)}
+        if named:
+            used |= named
+        elif not re.search(r"\b(Infusion|Flask|Charm|Spirit|Abyssal|Rage|Remnant|Glory|Volatility|Charged)\w*", t, re.I):
+            used |= set(_CHARGE_KINDS)  # (charges of no named kind)
+    for st in skill_types:
+        st = str(st or "")
+        named = {k for k in _CHARGE_KINDS if f"{k}Charge" in st}
+        used |= named or (set(_CHARGE_KINDS) if st == "ConsumesCharges" else set())
+    return used
 
 
 @dataclass
@@ -231,6 +262,7 @@ class Sources:
         build = self.build
         base = build.score
         found = []
+        used = None  # (SEARCHB31, A67-203: the charge kinds the build uses, read once a call when needed)
         for condition in CONDITIONS:
             charge = CHARGE_OVERRIDES.get(condition.var)
             held = self.conditions.active.get(condition.var)
@@ -244,6 +276,11 @@ class Sources:
                 # source of them is tried for real; the count is a Configuration value a plain what-if can't see)
                 most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
                 use = f"use{charge}Charges"
+                if held is None and NEW_CHARGE_WORTH and most > 0 and CHARGE_USE_GATE:
+                    if used is None:
+                        used = self.charges_used()
+                    if charge not in used:
+                        continue
                 if held is None and NEW_CHARGE_WORTH and most > 0 and self.possible(condition):
                     # (SEARCHB30; SYNERGY8's bt7 route, the manager 12 Dec 09:00) a charge kind the build holds NONE of
                     # yet: valued at its maximum with the "use" box on, so a source of it (gear / passive / persistent)
@@ -307,6 +344,21 @@ class Sources:
             build.charge_fed = fed
             build.restore(snap)
             self.tree.round += 1
+
+    def charges_used(self) -> set[str]:
+        """(SEARCHB31, A67-203) charge_kinds_used over the build: every gem's description and skill types (supports too)
+        and its source lines (items, tree, jewels). A failed read: every kind (the what-if runs, as before)."""
+        build = self.build
+        try:
+            gems = getattr(self.ctx, "all_gems", None) or self.ctx.gems
+            names = {g["name"] for group in build.groups() if group.get("enabled", True) is not False
+                     for g in group.get("gems") or [] if g.get("enabled", True) is not False}
+            texts = [(gems.get(n) or {}).get("description") or "" for n in names]
+            types = [t for n in names for t in (gems.get(n) or {}).get("skillTypes") or ()]
+            texts += [line["text"] for line in build.call("sourceLines")["lines"]]
+            return charge_kinds_used(texts, types)
+        except Exception:  # noqa: BLE001
+            return set(_CHARGE_KINDS)
 
     def find(self, condition: Condition, deadline: float) -> bool:
         """Try the cheapest source of each kind; keep the best one that switched the condition on

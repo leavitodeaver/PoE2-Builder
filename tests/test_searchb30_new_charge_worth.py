@@ -25,6 +25,7 @@ class FakeBuild:
 def _sources(build):
     return SimpleNamespace(build=build, conditions=SimpleNamespace(active={}),
                            possible=lambda c: c.var == "overridePowerCharges",
+                           charges_used=lambda: {"Power"},  # (SEARCHB31's A67-203 gate: a build that uses Power Charges)
                            # (TRAIN179d, with model10 8d28fb4ff: MODEL21's starved-charge what-if answers None = not
                            # starved, so SEARCHB30's no-source path is the one checked)
                            starved_charge_gain=lambda *a: None)
