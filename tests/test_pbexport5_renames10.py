@@ -32,6 +32,8 @@ READERS = [
     ("flasks.GORGE_STATS Mana", "SupportGorgePlayer", "support_grants_X_mana_flask_charges_on_using_corpse", 10),
     ("models.CRYSTAL_IMPALE_STAT", "SupportCrystallineShardsPlayer", "ice_crystal_explosion_impale_chance_%", 100),
     ("conditions.INCINERATE_SUSTAIN_STAT", "IncineratePlayer", "incinerate_sustains_every_%_of_cast_time", 500),
+    # (REWORK1 759ff0dce, AUDIT87 pass 32) models.emergency_reload_clip's level_stats read: 1.0 moved it to base_osm_duration
+    ("models.emergency_reload_clip", "EmergencyReloadPlayer", "base_skill_effect_duration", 6000),
 ]
 
 
@@ -82,7 +84,7 @@ def test_the_lookup_is_loaded_exactly_with_the_overlay(engine):
                          'return tostring(BRIDGE_STAT_RENAMES_10 ~= nil) .. "|" .. n', "pbexport5_count")
     if engine.kind == "overlay":
         assert (OVERLAY / "Data" / "BridgeStatRenames10.lua").is_file(), "an overlay made before PBEXPORT5's regen"
-        assert count == "true|18"
+        assert count == "true|19"  # (18 + REWORK1 759ff0dce's base_skill_effect_duration)
     else:
         assert count == "false|0"
 
