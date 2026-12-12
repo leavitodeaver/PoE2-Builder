@@ -130,3 +130,19 @@ def test_main_cost_cut_calls_model10s_one_reader_on_the_builds_main_when_merged(
     bare = SimpleNamespace(assumptions=SimpleNamespace(mods=[]), build=SimpleNamespace())
     assert inner.main_cost_cut(bare, "Arc") == 0.0 and seen[-1] == ([], "Arc")  # (unset: the facts' main)
     assert inner.main_cost_cut(bare, None) is None  # (no main at all)
+
+
+def test_the_guides_own_row_and_unchanged_choices_are_recorded():
+    # (POE2T20742: export read 0.5 / 0.7 s where the guide's own row took its 10-13 s; unchanged choices wrote no row,
+    # so their ~10 s went into the fillers' reading)
+    trace = [["uptimes", 0, 10.0, 10.0, 0], ["choices (unchanged)", 0, 20.0, 20.0, 0],
+             ["fillers [bare fill 5.0 s]", 0, 30.0, 30.0, 0], ["finish passes 1", 0, 60.0, 60.0, 0],
+             ["sync / meta notes", 0, 60.5, 60.5, 0],
+             ["play guide: its re-score moved the score -1.0 -> -1.1; the delivered state put back", 0, 72.5, 72.5, 0],
+             ["budget guard", 0, 73.0, 73.0, 0], ["play guide + export", 0, 74.0, 74.0, 0],
+             ["reload check", 0, 75.0, 75.0, 0]]
+    out = inner.tail_costs(trace, 1)
+    assert out["choices"] == 10.0 and out["fillers"] == 10.0
+    assert abs(out["export"] - 15.0) < 1e-9  # (0.5 + 12.0 + 0.5 + 1.0 + 1.0: the guide's row and the guard counted)
+    src = inspect.getsource(inner.finalize_task)
+    assert 'trace.append(["choices (unchanged)", round(build.score, 4)])' in src

@@ -6603,6 +6603,11 @@ TRIALS_BEFORE = TAIL_ORDER[:TAIL_ORDER.index("fillers")]
 
 
 EXPORT_ROWS = ("sync / meta notes", "play guide + export", "reload check", "recovery / checks' stats")
+# (FINALIZE8; AUDIT86 pass 382's NIT, measured in POE2T20742) the guide guard's own row ("play guide: its re-score moved
+# ...", guide_on_delivered: the guide and its put-back) and the budget guard's sit between those rows, so their time was
+# left out of "export": its readings were 0.5 / 0.7 s where the guide's row took the guide's 10-13 s, and 9.5-11.3 s
+# where the guide moved nothing, so the median reserved 0.6 s and POE2T20742's export (11.3 s) ended 10.7 s past it
+EXPORT_PREFIXES = ("play guide", "budget guard")
 
 
 def owed(light: dict, step: str) -> float:
@@ -6719,9 +6724,9 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["why items"] = took
         elif row[0] in ("play", "resolve") or row[0].startswith("weapon sets"):  # (FINALIZE6 (3): one form)
             out["play"] = out.get("play", 0.0) + took
-        elif row[0] == "choices":  # (FINALIZE6 (3): final_choices, one form)
+        elif row[0] == "choices" or row[0].startswith("choices ("):  # (FINALIZE6 (3): final_choices, one form)
             out["choices"] = took
-        elif row[0] in EXPORT_ROWS:  # (FINALIZE6: the steps after the finish, one form)
+        elif row[0] in EXPORT_ROWS or row[0].startswith(EXPORT_PREFIXES):  # (FINALIZE6: after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
         if step is None:
             continue
@@ -7319,8 +7324,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
     search.weigh_uptimes()  # exact for the finished build
     trace.append(["uptimes", round(build.score, 4)])
+    # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
+    # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if search.final_choices():  # (SEARCH39: the stat set and the distance chosen again in the finished state)
         trace.append(["choices", round(build.score, 4)])
+    else:
+        trace.append(["choices (unchanged)", round(build.score, 4)])
     # (the user, 14 Nov: an empty slot gets the cheapest item that adds defence or movement speed, score, floors and
     # budget no worse: Gear.fill_empty)
     # (SEARCH70 lands SEARCHB16's hook f7c7a166b, never landed since 1 Dec: COV76's bt3 (d) delivered seven slots with a
