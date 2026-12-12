@@ -146,7 +146,8 @@ def test_the_charm_path_reads_the_empowered_threshold_too(monkeypatch):
 
 def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     """(AUDIT66 A66-56; 1.0.0 lines 1191-1192) the reworked Bounty: no "more", 5 + 10 charges per add kill in each of the
-    Life Flask, Mana Flask and Charm pools; Bounty II nothing; under 0.5 the old more stands."""
+    Life Flask, Mana Flask and Charm pools, counted ONCE (GAP4: bounty_charges adds them, bounty_kill_more only takes the
+    more away); Bounty II not reworked (the 1.0 files keep its 100% more, GAP4); under 0.5 the old more stands."""
     from dataclasses import replace
 
     from builder.search import flasks
@@ -159,11 +160,20 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     base = replace(flasks.Charges.from_bridge({}), add_kills=0.2, kill_more_life=50.0, main_skill="Spark")
     got = flasks.bounty_kill_more(fake("Bounty I"), base)
-    assert got.kill_more_life == 0.0 and got.bounty_flat == pytest.approx(15.0)
+    assert got.kill_more_life == 0.0 and got.bounty_flat == 0.0  # (RECHECK4, A80-10: no flat here, one path)
     plain = flasks.kill_charges(replace(base, kill_more_life=0.0))
-    assert flasks.kill_charges(got, "Life") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.kill_charges(got, "Charm") == pytest.approx(plain + 0.2 * 15.0)
-    assert flasks.bounty_kill_more(fake("Bounty II"), base).bounty_flat == 0.0
+    assert flasks.kill_charges(got, "Life") == pytest.approx(plain)
+    # (AUDIT80 A80-10) both readers in the order Charges.from_bridge runs them: 15 a kill in each pool, ONCE, not 30
+    both = flasks.bounty_kill_more(fake("Bounty I"), flasks.bounty_charges(fake("Bounty I"), base))
+    none = flasks.bounty_charges(fake("Spark"), replace(base, kill_more_life=0.0))  # (no Bounty: no PoB more read)
+    for info, pool in (({"kind": "Flask"}, "Life"), ({"kind": "Flask"}, "Mana"), ({"kind": "Charm"}, "Charm")):
+        assert (flasks.charges_per_second(info, both, pool) - flasks.charges_per_second(info, none, pool)
+                == pytest.approx(0.2 * 15.0)), pool
+    # (RECHECK4: the 1.0 data keeps Bounty II's 100% more from killing blows, PoB's own path; no flat charges)
+    assert flasks.bounty_10(fake("Bounty II")) == (None, 0.0)
+    assert flasks.bounty_charges(fake("Bounty II"), base) is base  # (GAP4's: no flat charges for Bounty II)
+    assert flasks.charges_per_second({"kind": "Charm"}, both, None) == pytest.approx(  # (GAP4's: pool None too)
+        flasks.charges_per_second({"kind": "Charm"}, none, None) + 0.2 * 15.0)
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)
@@ -249,8 +259,8 @@ def test_your_reflected_poison_hands_its_uptime_to_heartstopper():
     dps, notes = recovery.reflected_poison(line, stats)
     kind, up, length = notes[0][boss_hits.DOT_UPTIME_KEY]
     n = recovery.poisons_on_you(stats)[1]
-    assert kind == "Poison" and up == pytest.approx(1 - math.exp(-n)) and length == pytest.approx(3.0)
-    assert boss_hits.pop_dot_uptimes(notes) == {"Poison": (pytest.approx(up), pytest.approx(3.0))}
+    assert kind == "Poison" and up == pytest.approx(1 - math.exp(-n)) and length == pytest.approx(boss_hits.poison_seconds() * 1.5)
+    assert boss_hits.pop_dot_uptimes(notes) == {"Poison": (pytest.approx(up), pytest.approx(length))}
     assert boss_hits.DOT_UPTIME_KEY not in recovery.reflected_poison(line, {"TotalPoisonDPS": 500.0})[1][0]
 
 

@@ -67,6 +67,9 @@ def baseline_task(engine: Any, report: Any, payload: dict, skeleton: dict) -> di
     search = Search(engine, report, payload, skeleton, 0)
     build, sk = search.build, search.skeleton
     build.call("newBuild")
+    # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
+    # load give every searched build: without them the baseline read none of the corrected tree lines the models count
+    search.correct_passives()
     build.call("resetConfig", **boss_config(search.ctx.request))  # the boss preset's resistances (SEARCH6)
     build.boss_stats = boss_stats(search.ctx.request)
     build.call("setClass", className=sk.class_name, ascendancy=sk.ascendancy)

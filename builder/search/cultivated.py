@@ -46,6 +46,26 @@ KEYSTONE_TABLE = (
     "Lord of the Wilds", "Wildsurge Incantation", "Zealot's Oath",
 )
 KEYSTONE_OUTCOMES = {"UniqueMutatedVaalRandomKeystoneFromTable"}
+# 1.0 (RECHECK6; the notes' 11 Dec edit "Dance with Death keystone REMOVED ... Existing items with it get Withering
+# Disintegration instead"): the 1.0 export's PassiveKeystoneList has 38 rows, Withering Disintegration at Dance with
+# Death's index 16 and five new rows at the end, and both index mods roll 1-38 (UniqueRandomKeystoneFromTable1 and
+# UniqueMutatedVaalRandomKeystoneFromTable Stat1Value [1, 38]) (checked: tables/PassiveKeystoneList.json and Mods.json of
+# game-27312575). Dance with Death is on neither the 1.0 tree nor the 1.0 list (checked: tree-1_0-73854d1/tree.json, 0
+# hits; the list above). Even odds over 1-38 stay UNVERIFIED, as for 0.5.
+KEYSTONE_TABLE_10 = KEYSTONE_TABLE[:16] + ("Withering Disintegration",) + KEYSTONE_TABLE[17:] + (
+    "Indomitable Will", "Arcane Archery", "Embrace the Night", "Trarthan Ingenuity", "Emergency Aid",
+)
+# Each row by its NODE's name (PassiveSkills Name of the row's Passive), which PoB grants by: they equal the display text
+# but for row 36, displayed "Trarthan Rebellion Technique" and named "Trarthan Ingenuity" (passive_keystone_trarthan_
+# rebellion_technique, PassiveSkillGraphId 33420: the 1.0 tree's keystone node 33420) (checked: all 38 rows compared;
+# AUDIT85 A80-39: RECHECK6 first read it as no node, unread: an UNDERCOUNT).
+
+
+def keystone_table() -> tuple[str, ...]:
+    """The random-keystone table the index mods name: 1.0's 38 rows when the 1.0 rules are on, else 0.5's 33."""
+    from builder import rules10
+
+    return KEYSTONE_TABLE_10 if rules10.on() else KEYSTONE_TABLE
 
 
 @lru_cache(maxsize=1)
@@ -171,12 +191,13 @@ def outcomes(name: str, offered: bool = True) -> list[dict]:
 
 def _keystones(o: dict) -> list[dict]:
     """A keystone-index outcome as one outcome per keystone of KEYSTONE_TABLE, each line the keystone's bare name (as
-    PoB's versions of the plain item write it) and its `share` of the outcome's chance 1/33."""
+    PoB's versions of the plain item write it) and its `share` of the outcome's chance (1/33; 1/38 under 1.0)."""
     out = []
-    for name in KEYSTONE_TABLE:
+    table = keystone_table()
+    for name in table:
         k = {key: v for key, v in o.items() if key != "not_offered"}
         k.update({"mod": f"{o['mod']}:{name}", "lines": [name], "pob_reads": True, "pob_unread_lines": [],
-                  "share": 1.0 / len(KEYSTONE_TABLE)})
+                  "share": 1.0 / len(table)})
         out.append(k)
     return out
 
@@ -340,7 +361,7 @@ def explicit_lines(name: str, raw: str, original: str | None = None,
     # game files list The Vertex's attribute-requirement lines there, and 0.4.0b fixed the orb not modifying them: A34-10)
     wanted = {_key(t) for t in replaceable_lines(name)} | {_key(t) for t in load()["_about"].get("original_lines", [])}
     if any(t.startswith("Random 1 Keystone") for t in replaceable_lines(name)):  # Flesh Crucible: its keystone line is
-        wanted |= {_key(k) for k in KEYSTONE_TABLE}  # the game's UniqueRandomKeystoneFromTable1, in OriginalMods (CULT5)
+        wanted |= {_key(k) for k in keystone_table()}  # the game's UniqueRandomKeystoneFromTable1, in OriginalMods (CULT5)
     own = Counter(text for _, text in _explicit(original if original is not None else raw))
     lines = []
     for i, text in _explicit(raw):  # each of the unique's own lines once, its first copy: a later copy is the ledger's

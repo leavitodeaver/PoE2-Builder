@@ -53,7 +53,7 @@
   title: 'Engineered Blaze, "N% increased Area of Effect for Attacks per Enemy you''ve Ignited in the last 8 seconds, up to N%" (models.engineered_blaze_mods, MECH90)'
   kind: pob_gap
   model: engineered_blaze
-  match: '^\d+(?:\.\d+)?% increased Area of Effect for Attacks per (?:Enemy|Target) you''ve Ignited in the last \d+ seconds, up to \d+(?:\.\d+)?%$'
+  match: '^\d+(?:\.\d+)?% increased Area of Effect for Attacks per (?:Enemy|Target) you''ve Ignited in the (?:last|past) \d+ seconds, up to \d+(?:\.\d+)?%$'
   replace: []
   confidence: theory
   notes: >-

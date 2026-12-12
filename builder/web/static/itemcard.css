@@ -1,0 +1,79 @@
+/* In-game item cards (UI4; itemcard.js). The game's item hover: a framed header in the rarity's colour, centred lines,
+   grey labels with white values, blue modifiers, separators between sections. With the game's art (has-art) the header
+   and separators are the game's own pieces; without it, a gradient band and thin lines in the same colours. */
+
+.itemcard {
+  --ic-colour: #c8c8c8;
+  --ic-mod: #8888ff;
+  display: inline-flex; align-items: flex-start; gap: 10px; max-width: 100%; vertical-align: top;
+}
+.ic-magic { --ic-colour: #8888ff; }
+.ic-rare { --ic-colour: #ffff77; }
+.ic-unique, .ic-relic { --ic-colour: #af6025; }
+
+.ic-art {
+  flex: none; display: grid; place-items: center; padding: 6px; min-width: 60px; min-height: 60px;
+  background: radial-gradient(circle at 50% 45%, rgba(40, 32, 22, 0.9), rgba(6, 5, 4, 0.95));
+  border: 1px solid #2c2318; border-radius: 3px;
+}
+.ic-art .art-icon.art-none { color: var(--ic-colour); border-color: color-mix(in srgb, var(--ic-colour) 50%, transparent); }
+
+.ic-tip {
+  width: 400px; max-width: calc(100vw - 40px); background: rgba(0, 0, 0, 0.92); color: #7f7f7f;
+  font-family: "Fontin", var(--font-game); font-size: 15px; line-height: 1.32; text-align: center;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+.ic-compact .ic-tip { width: 360px; font-size: 14px; }
+
+/* The header: the game's frame pieces (positioned), else a gradient band edged in the rarity's colour */
+.ic-head {
+  position: relative; display: grid; place-items: center; min-height: 32px; padding: 3px 28px;
+  color: var(--ic-colour); font-family: "Fontin SmallCaps", var(--font-game); font-size: 18px; line-height: 1.12;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ic-colour) 24%, #000), color-mix(in srgb, var(--ic-colour) 8%, #000));
+  border: 1px solid color-mix(in srgb, var(--ic-colour) 55%, transparent);
+}
+.ic-head.ic-double { min-height: 52px; }
+.ic-head.ic-framed { background: none; border: 0; height: var(--ic-h); min-height: 0; padding: 0 var(--ic-lw) 0 var(--ic-rw); }
+.ic-frame { position: absolute; top: 0; height: var(--ic-h); background-repeat: no-repeat; pointer-events: none; }
+.ic-fl { left: 0; }
+.ic-fr { right: 0; }
+.ic-fm { left: calc(var(--ic-lw) - 1px); right: calc(var(--ic-rw) - 1px); background-repeat: repeat-x; }
+.ic-names { position: relative; z-index: 1; text-shadow: 0 1px 2px #000; }
+.ic-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ic-body { padding: 6px 12px 9px; }
+.ic-block { padding: 1px 0; }
+.ic-prop { margin: 1px 0; }
+.ic-label { color: #7f7f7f; }
+.ic-value { color: #ffffff; }
+.ic-value.ic-augmented { color: #8888ff; }
+.ic-value.ic-from-base { color: #d8d8d8; border-bottom: 1px dotted #555; cursor: help; }
+.ic-fire { color: #c94a2a; }
+.ic-cold { color: #4f8ac9; }
+.ic-lightning { color: #ffd700; }
+.ic-chaos { color: #d02090; }
+
+.ic-mod { color: var(--ic-mod); margin: 1px 0; }
+.ic-enchant, .ic-rune { color: #b4b4ff; } /* (R105-11) poe2db's enchant / rune mod class, 10 Dec; MEDIUM: RE-CHECK at 1.0 (r10/recheck/UI7.md) */
+.ic-granted { color: #c8c8c8; }
+.ic-tag-crafted { color: #b4b4ff; } /* (R105-11) poe2db crafted mod class */
+.ic-tag-fractured { color: #a29162; } /* (R105-11) poe2db */
+.ic-tag-desecrated { color: #8888ff; } /* (R105-11) poe2db: the magic blue (it marks desecrated with a header symbol) */
+.ic-tag-mutated { color: #cd2285; } /* (R105-11) poe2db .poe2.mutatedMod (Foulborn) */
+.ic-range { color: #6a6a6a; font-size: 0.85em; }
+.ic-flavour { color: #af6025; font-style: italic; }
+.ic-usage { color: #7f7f7f; font-size: 0.92em; }
+.ic-flag { color: #c8c8c8; }
+.ic-corrupted { color: #d20000; } /* (R105-11) poe2db corrupted */
+.ic-unidentified { color: #d20000; }
+.ic-note { margin-top: 6px; color: #aa9e82; font-size: 0.85em; }
+
+/* Separators: the game's line when the art is there, else a thin line in the rarity's colour */
+.ic-sep { height: 1px; margin: 5px auto; width: 88%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ic-colour) 65%, transparent), transparent); }
+.ic-sep.ic-sep-art { height: auto; background: none; line-height: 0; }
+.ic-sep img { width: 100%; height: 3px; display: block; }
+
+/* The own-items box: a card per item, with its slot and the remove button */
+.owned-list li.owned-card { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+.owned-card .owned-side { display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; color: var(--muted); }
+.owned-preview-card { margin: 8px 0 4px; }

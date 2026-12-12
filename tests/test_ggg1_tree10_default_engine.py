@@ -16,11 +16,15 @@ def engine05():
 
     old = os.environ.pop("POE2_TREE", None)
     faulthandler.disable()
-    eng = PobEngine()
+    # (TRAIN176E) the engine boots INSIDE the try (as TRAIN176D's fix of engine10): a refused boot (no-PoB run) skipped
+    # before the try and left POE2_TREE unset for the rest of the process
+    eng = None
     try:
+        eng = PobEngine()
         yield eng
     finally:
-        eng.close()
+        if eng is not None:
+            eng.close()
         if old is not None:
             os.environ["POE2_TREE"] = old
 

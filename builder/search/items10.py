@@ -20,7 +20,10 @@ a web search 8 Dec for the new prefix values found none; poe2db carries 0.5's ro
 """
 from __future__ import annotations
 
+import functools
+import json
 import re
+from pathlib import Path
 
 from builder import rules10
 
@@ -86,14 +89,15 @@ _TWO_HAND_CUT = True  # (mods_10 sets it from the pool it reads: False once the 
 # Those that SCALE a 0.5 number (applied twice on 1.0 data) come first; the rest set absolute values or match 0.5 text,
 # so on 1.0 data they do nothing or name a row that's gone (their tests then say so)
 DROP_AT_EXPORT_10 = (
-    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)", "stonefist.HANDWRAPS_10_SCALE (scales the 0.5 tiers)",
+    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)",
     "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
     "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
     "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
     # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
-    "items10.TWO_HAND_DAMAGE_10 (scales the 0.5 base damage, in our data and PoB's)",
+    # (POBA3F) absolute text / flags from the notes; on 1.0 data they repeat the export or name a line it words differently
+    "items10.POOL_GROUPS_REMOVED_10", "items10.RUNE_TEXT_10 / RUNE_FLAGS_10 (and bridge setRuneOverrides)",
 )
 _TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
 
@@ -148,6 +152,10 @@ AFFIX_REMOVED_10 = {
     1544: ({"AddedColdDamage9"}, {"quiver"}),
     1545: ({"AddedLightningDamage9"}, {"quiver"}),
     1549: ({"AbyssModGlovesAmanamuSuffixDazeChance"}, None),
+    # (POBA3F sweep) 1422: "The Thrud's Might rune no longer allows items it is socketed into to roll increased speed or
+    # critical modifier magnitudes": the two Destruction rows (influence rows, tag "destruction"; the rune's other
+    # Destruction rows stay)
+    1422: ({"DestructionInfluenceSpeedModifierEffect", "DestructionInfluenceCriticalModifierEffect"}, None),
 }
 # A row's line replaced: line -> (id, the 1.0 line)
 AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% increased Damage over Time"),
@@ -155,7 +163,19 @@ AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% 
                      # (previously 35-38%)": the plain line's row (amulets). The sceptre's "Allies in your Presence" and
                      # the quiver's "for Attacks" Unmaking rows also read 35-38; the note names neither (UNVERIFIED:
                      # left at 0.5, the smaller reading)
-                     1504: ("CriticalStrikeChance6", "(35-40)% increased Critical Hit Chance")}
+                     1504: ("CriticalStrikeChance6", "(35-40)% increased Critical Hit Chance"),
+                     # (POBA3F sweep) 1554: "The Soul Modifiers available on Body Armours with Medved's Tending socketed
+                     # now grant 1-15% increased Life, Mana or Spirit (previously 1-20%)": the three Soul rows (one
+                     # tier each). The flat Life + Mana hybrid isn't named: kept
+                     "1554 life": ("SoulInfluenceIncreasedLifePercent", "(1-15)% increased maximum Life"),
+                     "1554 mana": ("SoulInfluenceIncreasedManaPercent", "(1-15)% increased maximum Mana"),
+                     "1554 spirit": ("SoulInfluenceIncreasedSpiritPercent", "(1-15)% increased Spirit"),
+                     # (POBA3F sweep) 1522 / 1523: "The Bolting / Perforating Timelost Jewel Modifier now grant 1-2%
+                     # increased damage with Crossbow / Bow attacks (previously 2-3%)": the radius rows reading (2-3)%
+                     # (the data's wording "Damage with Crossbows / Bows" kept)
+                     1522: ("JewelRadiusCrossbowDamage",
+                            "Small Passive Skills in Radius also grant (1-2)% increased Damage with Crossbows"),
+                     1523: ("JewelRadiusBowDamage", "Small Passive Skills in Radius also grant (1-2)% increased Damage with Bows")}
 # (AUDIT67 A67-29) 1503: "Critical Hit Chance Modifiers on Martial Weapons now provide Increased Local Critical Hit
 # Chance, with values of 57-66% at Tier 1 (previously ... +4.41-5% at Tier 1). Lower Tier Modifiers have been adjusted
 # accordingly": the family's rows (id prefix, spawning on the tag) become "(a-b)% increased Critical Hit Chance" (PoB
@@ -167,6 +187,318 @@ AFFIX_LOCAL_CRIT_10 = {1503: ("LocalCriticalStrikeChance", "weapon", (57, 66), 5
 # the amulet-only top row stays off gloves, as off helmets). 1505's other half (Critical Damage Bonus off gloves) is
 # AFFIX_REMOVED_10. line -> (id prefix, the tag whose weight is copied, the new tag)
 AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
+# (POBA3F, the manager's 10 Dec 11:38 brief; in no R10 queue) 1.0.0 lines 1525-1528, the jewel pool: families that "can
+# no longer roll" on jewels, by mod GROUP (the family, so a new tier id in the 1.0 export is caught too), their weight set
+# to 0 only on the jewel tags named (an item row of the same group keeps its weight). line -> (groups, tags, pools)
+#  1525 "Chance to inflict Bleeding on Hit Modifiers can no longer roll on Jewels, Radius Jewels, Mace Corruption Outcomes
+#       and Desecration Outcomes": BaseChanceToBleed on plain and radius jewels; LocalChanceToBleed on maces (the
+#       Corruption pool's Vaal Orb enchant, rares.corruption_enchants). Desecration: no offered Desecrated row grants
+#       "chance to inflict Bleeding on Hit" (checked: ctx.data.mods["Desecrated"] by text, the only two are the Heart of the
+#       Well's and Grip of Kulemak's unique-only rows, which desecrated.py never offers); "increased chance to inflict
+#       Bleeding" rows (AbyssModJewelPrefixBleedChanceAndMagnitude, the gloves' Ulaman suffix) scale a chance and aren't
+#       named: kept (UNVERIFIED that they stay).
+#  1526 "Chance to Blind on Hit, Daze on Hit, and inflict Incision on Hit Modifiers can no longer roll on Jewels"
+#  1527 "You can no longer roll Attack Speed with specific Weapon types on Jewels, instead you can only roll increased
+#       Attack Speed that applies to all Weapon types" (IncreasedAttackSpeed stays)
+#  1528 "Critical Hit Chance Modifiers can no longer roll on Jewels": the player's crit chance rows (all, for Attacks, for
+#       Spells, with a weapon). Minions' crit chance (MinionCriticalStrikeChanceIncrease) is the minions' modifier, not
+#       named: kept (UNVERIFIED).
+# 1526-1528 say "Jewels" where 1525 says "Jewels, Radius Jewels": the Time-Lost (radius) rows of 1526-1528 are kept
+# (UNVERIFIED either way; never dropped on an unverified reading, CLAUDE.md). Unarmed Attack Speed and the Axe / Dagger /
+# Sword / Flail rows already spawn on no jewel in PoB's data (weight 0). Imported items keep their lines (legacy items
+# exist; legality reads a 0.5-made jewel with one as ILLEGAL, the same caveat as the Contempt rows above). A BRIDGE: the
+# 11 Dec 1.0 export should carry these weights already (r10/recheck/POBA3F.md); setting 0 again is then a no-op.
+JEWEL_TAGS_10 = frozenset({"strjewel", "dexjewel", "intjewel"})
+RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_radius_jewel"})
+# (RECHECK1, 11 Dec: the 1.0 export, build 27312575, Mods SpawnWeight) every row named below reads weight 0 on these
+# tags in the 1.0 Mods table, so the gate now matches the data: the Time-Lost (radius) twins of 1509 / 1513 / 1526-1528
+# are off too (JewelRadiusCriticalChance / AttackCriticalChance / SpellCriticalChance, JewelRadius{Bow,Crossbow,
+# Quarterstaff}Speed, JewelRadius{BlindonHit,DazeBuildup,IncisionChance}, JewelRadiusSpearCriticalDamage /
+# AttackCriticalDamage, JewelRadiusPoisonChance: 0.5 weight 1, 1.0 weight 0); the plain jewels' Minion crit chance
+# (JewelMinionCriticalChance intjewel 0; its radius twin JewelRadiusMinionCriticalChance stays at 1); the Desecrated
+# hybrid AbyssModJewelPrefixBleedChanceAndMagnitude (str / int / dex jewel 0); and the Corruption Bleed outcome on every
+# class it had (CorruptionLocalChanceToBleed1 / CorruptionUpgradeLocalChanceToBleed1: mace, sword, axe, flail all 0,
+# not only mace). Still a BRIDGE over PoB's 0.5 tables until PoB's own 1.0 data lands (setting 0 again is a no-op).
+POOL_GROUPS_REMOVED_10 = {
+    1528: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
+                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1528 minions": (frozenset({"MinionCriticalStrikeChanceIncrease"}), JEWEL_TAGS_10),
+    1527: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
+                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    1525: (frozenset({"BaseChanceToBleed", "HybridAbyssModJewelBleedChanceAndMagnitude"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1525 corruption": (frozenset({"LocalChanceToBleed"}), frozenset({"mace", "sword", "axe", "flail"})),
+    # (POBA3F sweep) 1509: "Weapon- and skill-type-specific critical damage bonus modifiers are no longer obtainable on
+    # jewels": with Spears (weapon) and for Attack Damage (skill type: the line's pair 1518-1519 turns Liquid Fear's
+    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage); the Spell group too,
+    # should the data put one on jewels. The generic CriticalStrikeMultiplier stays (1510 widens it).
+    1509: (frozenset({"SpearCriticalDamage", "AttackCriticalStrikeMultiplier", "SpellCriticalStrikeMultiplier"}),
+           JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    # (POBA3F sweep) 1513: "Poison Chance is no longer obtainable from Corruption Implicit Modifiers or Jewels": the
+    # jewels' chance to Poison on Hit (plain and radius) and the weapons' Vaal outcome "chance to Poison on Hit with this
+    # weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
+    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1513 corruption": (frozenset({"LocalChanceToPoisonOnHit"}), None),
+}
+CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
+# (POBA3F sweep) 1510: "Increased Critical Damage Bonus and increased effect of Ailments from Critical hits can now roll on
+# all jewel types": the plain jewel rows get every plain jewel tag (strjewel / dexjewel / intjewel) they lack, at the
+# weight of the jewel tag they have (LOW: the notes give no weight). The Time-Lost twins are left as they are (UNVERIFIED
+# whether "all jewel types" reaches Time-Lost jewels; a row is never guessed in on the larger reading).
+# line -> (ids, tags)
+# (RECHECK1: the 1.0 export gives JewelRadiusCriticalDamage / JewelRadiusCriticalAilmentEffect weight 1 on all three
+# radius tags too, 0.5 int / dex+int only)
+JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10),
+                       "1510 radius": (frozenset({"JewelRadiusCriticalDamage", "JewelRadiusCriticalAilmentEffect"}),
+                                       RADIUS_JEWEL_TAGS_10)}
+
+
+# (POBA3F sweep) 1.0's augment rules the notes give, on the rune data's slot entries (GameData.runes; RuneCatalog reads
+# "limit" / "limitId" and "isSocketBound" there). name -> {field: value} set on every slot entry of that augment.
+# - 1426: "The Soul Core of Quipolatl is now Limited to 1" (0.5's data: no limit, so a weapon's sockets took several
+#   "5% increased Attack Speed" cores, and boots several "15% reduced Slowing Potency" cores).
+# - 1423: "The Astrid's Creativity Rune is now Socket-Bound" (0.5: replaceable, AUDIT38 F2; gear.astrid_trial then
+#   keeps it in the socket instead of swapping in the build's best rune).
+RUNE_FLAGS_10 = {
+    "Soul Core of Quipolatl": {"limit": 1, "limitId": "Soul Core of Quipolatl"},
+    "Astrid's Creativity": {"isSocketBound": True},
+}
+
+
+# (POBA3F sweep) 1.0's augment TEXT the notes give (1.0.0 lines 1399-1429), the one table: GameData.runes and the ledger's
+# rune_lines read it through rune_10, and PobEngine.sync_rules hands it to the bridge (BRIDGE_R10.setRuneOverrides), which
+# puts it in PoB's data.itemMods.Runes, so PoB parses the 1.0 line when it builds a socketed item's rune lines (Item.lua
+# UpdateRunes parses the entry's text each time). name -> {slot: {"lines": [the slot's whole 1.0 lines] (absent: kept),
+# "orders": {line number: statOrder} for a line of a new stat (absent: the old line's order at that place; past the old
+# count, 99000 + n), "bonded" / "bonded_orders": the same for the Bonded lines}}. Existing runes change too: a socketed
+# rune reads the game's current text (the notes say "existing items are unaffected" only of Kingsguard, line 1404).
+RUNE_TEXT_10: dict[str, dict[str, dict]] = {
+    # (RECHECK6; GGG's 11 Dec note edit) "Legacy of Lifesprig Rune: After spending 200 Mana your next plant skill will be
+    # Overgrown (previously +2 to Level of all Spell Skills)": the 1.0 export / PoB's 1.0 overlay ModRunes.lua wand slot,
+    # in its wording, statOrder 9887 (the overlay's); the Bonded line kept (the overlay's is unchanged). Before: 0.5's +2
+    # Spell levels under 1.0 while the overlay is off, an OVERCOUNT. models.OVERGROW_MANA reads the line
+    "Legacy of Lifesprig": {"wand": {"lines": ["After spending 200 mana your next Plant skill will be Overgrown"],
+                                     "orders": {1: 9887}}},
+    # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
+    "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1428: "The Idol of Thruldana now grants Targets can be affected by +1 of your Poisons at the same time, Poisons you inflict deal
+    # Damage 10% slower (previously 25% reduced Poison Duration) when socketed in a Martial Weapon". The sceptre slot is unchanged.
+    "Idol of Thruldana": {"weapon": {"lines": ["Targets can be affected by +1 of your Poisons at the same time", "Poisons you inflict deal Damage 10% slower"], "orders": {1: 9328, 2: 99002}}},
+    # 1408: "The Legacy of Elevore Rune now grants Use a Random Charm when you Deflect a Hit (previously Charms gain 1 charge per
+    # Second and +1 Charm Slot)". The Bonded line is not named in the note, so it is kept (UNVERIFIED).
+    "Legacy of Elevore": {"helmet": {"lines": ["Use a Random Charm when you Deflect a Hit"], "orders": {1: 99001}}},
+    # 1411: "The Rune of Acrobatics has been renamed to Rune of Liberation, and now grants +1 Charm Slot when socketed into a
+    # Weapon" (the name: renames_1_0.yaml; PoB's 0.5 data keeps "Rune of Acrobatics"). (RECHECK1B) The 1.0 export settles
+    # it: the Charm Slot REPLACES the flask-charge line (data/pob-data-1_0/game-27312575 ModRunes "Rune of Liberation"
+    # weapon: "+1 Charm Slot" alone; Bonded "Charms gain 0.25 charges per Second", as 0.5's, kept). Was: both lines, an
+    # OVERCOUNT of 0.2 flask charges a second. On the 1.0 PoB data this entry finds no rune of that name and does nothing
+    # (the export's Liberation entry stands). Order 9317, the Charm Slot line's (Idol of Maxarius)
+    "Rune of Acrobatics": {"weapon": {"lines": ["+1 Charm Slot"], "orders": {1: 9317}}},
+    # 1421: "Saqawal's Rune of the Sky now grants Gain 7% of Damage as Extra Damage of All Elements for Wand or Staff items (previously 5%)"
+    "Saqawal's Rune of the Sky": {"staff": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}, "wand": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}},
+    # 1419: "Stone Runes now grant +50/80/110/140 to Stun and Ailment Threshold when socketed in Armour items (previously
+    # +50/75/100/125 to Stun Threshold Only)" (as two lines PoB reads: it parses no "Stun and Ailment Threshold" line, POE2T18241; LOW, the export settles it)
+    "Lesser Stone Rune": {"armour": {"lines": ["+50 to Stun Threshold", "+50 to Ailment Threshold"], "orders": {2: 99002}}},
+    "Stone Rune": {"armour": {"lines": ["+80 to Stun Threshold", "+80 to Ailment Threshold"], "orders": {2: 99002}}},
+    "Greater Stone Rune": {"armour": {"lines": ["+110 to Stun Threshold", "+110 to Ailment Threshold"], "orders": {2: 99002}}},
+    "Perfect Stone Rune": {"armour": {"lines": ["+140 to Stun Threshold", "+140 to Ailment Threshold"], "orders": {2: 99002}}},
+    # 1418: "Mind Runes now grant Leeches 5/6/7/8% of Physical Damage as Mana when socketed in Martial Weapons (previously 2/3/4/5%)"
+    "Lesser Mind Rune": {"weapon": {"lines": ["Leeches 5% of Physical Damage as Mana"]}},
+    "Mind Rune": {"weapon": {"lines": ["Leeches 6% of Physical Damage as Mana"]}},
+    "Greater Mind Rune": {"weapon": {"lines": ["Leeches 7% of Physical Damage as Mana"]}},
+    "Perfect Mind Rune": {"weapon": {"lines": ["Leeches 8% of Physical Damage as Mana"]}},
+    # 1416: "Iron Runes now grant 25/40/50/60% Increased Spell Damage when socketed in Wand or Staff items (previously 20/25/30/35%)";
+    # 1417: "Iron Rune Bonded Modifiers on Wand or Staff now grant 15% increased Immobilisation Buildup (previously Break Armour on
+    # Critical Hit with Spells equal to 12% of Physical Damage dealt)" (one rune, two lines: one commit)
+    "Lesser Iron Rune": {"staff": {"lines": ["25% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["25% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Iron Rune": {"staff": {"lines": ["40% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["40% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Greater Iron Rune": {"staff": {"lines": ["50% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["50% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Perfect Iron Rune": {"staff": {"lines": ["60% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["60% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    # 1420: "Storm Runes now grant Gain 12/14/16/18% of Damage as Extra Lightning when socketed in Wand or Staff items (previously 6/8/10/12)"
+    "Lesser Storm Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}},
+    "Storm Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}},
+    "Greater Storm Rune": {"staff": {"lines": ["Gain 16% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 16% of Damage as Extra Lightning Damage"]}},
+    "Perfect Storm Rune": {"staff": {"lines": ["Gain 18% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 18% of Damage as Extra Lightning Damage"]}},
+    # 1415: "Glacial Runes now grant Gain 12/14/16/18% of Damage as Extra Cold Damage when socketed in Wand or Staff items (previously 6/8/10/12%)"
+    "Lesser Glacial Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Cold Damage"]}},
+    "Glacial Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Cold Damage"]}},
+    "Greater Glacial Rune": {"staff": {"lines": ["Gain 16% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 16% of Damage as Extra Cold Damage"]}},
+    "Perfect Glacial Rune": {"staff": {"lines": ["Gain 18% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 18% of Damage as Extra Cold Damage"]}},
+    # 1414: "Desert Runes now grant Gain 12/14/16/18% of Damage as Extra Fire Damage when socketed in Wand or Staff items (previously 6/8/10/12%)"
+    "Lesser Desert Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Fire Damage"]}},
+    "Desert Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Fire Damage"]}},
+    "Greater Desert Rune": {"staff": {"lines": ["Gain 16% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 16% of Damage as Extra Fire Damage"]}},
+    "Perfect Desert Rune": {"staff": {"lines": ["Gain 18% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 18% of Damage as Extra Fire Damage"]}},
+    # 1413: "Body Runes now grant Leeches 5/6/7/8% of Physical Damage as Life when socketed in Martial Weapons (previously
+    # 3/4/5/6%), +30/45/60/75 to Maximum Energy Shield when socketed in Wands or Staves (previously +30/40/50/60), and
+    # +30/60/75/90 to Maximum Life when socketed in Armour items (previously +30/45/60/75)" (Lesser / plain / Greater / Perfect)
+    "Lesser Body Rune": {"weapon": {"lines": ["Leeches 5% of Physical Damage as Life"]}, "staff": {"lines": ["+30 to maximum Energy Shield"]}, "wand": {"lines": ["+30 to maximum Energy Shield"]}, "armour": {"lines": ["+30 to maximum Life"]}},
+    "Body Rune": {"weapon": {"lines": ["Leeches 6% of Physical Damage as Life"]}, "staff": {"lines": ["+45 to maximum Energy Shield"]}, "wand": {"lines": ["+45 to maximum Energy Shield"]}, "armour": {"lines": ["+60 to maximum Life"]}},
+    "Greater Body Rune": {"weapon": {"lines": ["Leeches 7% of Physical Damage as Life"]}, "staff": {"lines": ["+60 to maximum Energy Shield"]}, "wand": {"lines": ["+60 to maximum Energy Shield"]}, "armour": {"lines": ["+75 to maximum Life"]}},
+    "Perfect Body Rune": {"weapon": {"lines": ["Leeches 8% of Physical Damage as Life"]}, "staff": {"lines": ["+75 to maximum Energy Shield"]}, "wand": {"lines": ["+75 to maximum Energy Shield"]}, "armour": {"lines": ["+90 to maximum Life"]}},
+    # 1429: "The Idol of Maxarius now grants +0.30 Flask Charges Per Second when Socketed into a Sceptre (previously +0.20)"
+    "Idol of Maxarius": {"sceptre": {"lines": ["Flasks gain 0.3 charges per Second"]}},
+    # 1400: "The Legacy of The Unleashed Rune now grants 20% of Damage Taken from hits bypasses Energy Shield if Energy Shield
+    # is below half (previously 25%)"
+    "Legacy of The Unleashed": {"body armour": {"lines": ["20% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half"]}},
+    # 1410: "The Bonded Modifier on Legacy of Spiteful Floret Rune now grants +10 to Strength (previously Attacks have 20%
+    # chance to cause Bleeding)" (a new stat, order 99001)
+    "Legacy of Spiteful Floret": {"talisman": {"lines": ["Every 5 Rage also grants 5% of Damage taken Recouped as Life"], "bonded": ["+10 to Strength"], "bonded_orders": {1: 99001}}},
+    # 1399: "The Legacy of Bristleboar Rune no longer grants Gain 10 Rage when Critically Hit. It now provides Every Rage also
+    # grants 1 Life Regeneration per second" (a new stat, order 99002; ModParser's "^every rage also grants " tag)
+    "Legacy of Bristleboar": {"body armour": {"lines": ["Gain 5 Rage when Hit by an Enemy", "Every Rage also grants 1 Life Regeneration per second"], "orders": {2: 99002}}},
+    # 1406: "The Legacy of Edyrn's Tusks Rune no longer grants 50% chance to inflict Bleeding on Hit, or 50% reduced Slow Potency
+    # on you. It instead now provides +120-160 Physical Thorns Damage": written in PoB's Thorns form "120 to 160 Physical
+    # Thorns damage" (ModParser DMGTHORNS; LOW: the notes' "+120-160" may be a rolled range, read as the range itself)
+    "Legacy of Edyrn's Tusks": {"body armour": {"lines": ["120 to 160 Physical Thorns damage"], "orders": {1: 99001}}},
+    # 1407: "The Legacy of The Blood Thorn Rune now Adds 10 to 17 Physical Damage (previously 4 to 8), and no longer causes
+    # Bleeding on Hit. The Bonded Modifier has also changed to provide +5% to Thorns Critical Hit Chance (previously 10%
+    # increased Magnitude of Bleeding you inflict)" (Bonded: a new stat, order 99001)
+    "Legacy of The Blood Thorn": {"quarterstaff": {"lines": ["Adds 10 to 17 Physical Damage"], "bonded": ["+5% to Thorns Critical Hit Chance"], "bonded_orders": {1: 99001}}},
+    # 1401: "The Legacy of Wanderlust Rune now grants 66% reduced Slowing Potency of Debuffs on You (previously Your Speed is
+    # Unaffected by Slows)" (order 4746, the Slowing Potency line's; recovery.SLOW_POTENCY reads it)
+    "Legacy of Wanderlust": {"boots": {"lines": ["66% reduced Slowing Potency of Debuffs on You"], "orders": {1: 4746}}},
+    # 1425: "Warding Rune of Equinox now grants 60% Less Mana Regeneration Rate (previously 40%)"
+    "Warding Rune of Equinox": {"caster": {"lines": ["60% less Mana Regeneration Rate", "Mana Recovery from Regeneration is also applied to Runic Ward"]}},
+    # 1405: "The Legacy of the Smiling Knight Rune now grants 50% chance to Aggravate Bleed on Critical Hit (previously 100%).
+    # The Bonded Modifier now grants 15% increased Critical Hit Chance (previously 20%)" (the 0.5 line's wording with the
+    # chance: models.AGGRAVATE_CRIT reads it)
+    "Legacy of The Smiling Knight": {"helmet": {"lines": ["50% chance to Aggravate Bleeding on targets you Critically Hit with Attacks"], "bonded": ["15% increased Critical Hit Chance"]}},
+    # 1403: "The Legacy of Runeseeker's Call Rune now grants 65% Increased Effect of Socketed Runes for Wands (previously 75%)"
+    "Legacy of Runeseeker's Call": {"wand": {"lines": ["65% increased effect of Socketed Runes"]}},
+}
+
+
+def _orders(old: list, count: int, fixed: dict) -> list:
+    return [fixed.get(n + 1, old[n] if n < len(old) else 99000 + n + 1) for n in range(count)]
+
+
+def _rune_text(entry: dict, over: dict) -> dict:
+    out = dict(entry)
+    if "lines" in over:
+        for key in [k for k in out if k.isdigit()]:
+            del out[key]
+        out.update({str(n + 1): line for n, line in enumerate(over["lines"])})
+        out["statOrder"] = _orders(entry.get("statOrder") or [], len(over["lines"]), over.get("orders") or {})
+    if "bonded" in over:
+        old = entry.get("bonded") or {}
+        out["bonded"] = {**{str(n + 1): line for n, line in enumerate(over["bonded"])},
+                         "statOrder": _orders(old.get("statOrder") or [], len(over["bonded"]), over.get("bonded_orders") or {})}
+    return out
+
+
+def rune_10(rune: dict) -> dict:
+    """An augment's data entry under 1.0 (RUNE_FLAGS_10 on each slot entry, RUNE_TEXT_10's lines on the slots named);
+    0.5, or an augment not listed: as it is."""
+    name = rune.get("name")
+    flags, text = RUNE_FLAGS_10.get(name), RUNE_TEXT_10.get(name)
+    if not (flags or text) or not rules10.on():
+        return rune
+    slots = {}
+    for key, entry in rune["slots"].items():
+        if isinstance(entry, dict):
+            entry = {**entry, **(flags or {})}
+            if text and key in text:
+                entry = _rune_text(entry, text[key])
+        slots[key] = entry
+    return {**rune, "slots": slots}
+
+
+def lua_rune_overrides(runes: list[dict]) -> str:
+    """RUNE_TEXT_10 as a Lua table literal for BRIDGE_R10.setRuneOverrides: {[name] = {[slot] = {lines = {...}, statOrder =
+    {...}, bonded = {[1] = ..., statOrder = {...}}}}}, the slot entries as rune_10 makes them from `runes` (the 0.5 data)."""
+    import json
+
+    def text(value: str) -> str:
+        assert value.isascii(), value  # (json.dumps escapes only what Lua 5.1 reads the same way)
+        return json.dumps(value)
+
+    def lines(entry: dict) -> str:
+        keys = sorted((k for k in entry if k.isdigit()), key=int)
+        orders = ", ".join(repr(o) for o in entry.get("statOrder") or [])
+        return ", ".join(text(entry[k]) for k in keys) + f", statOrder = {{{orders}}}"
+
+    by_name = {r["name"]: r for r in runes}
+    out = []
+    for name, slots in RUNE_TEXT_10.items():
+        if name not in by_name:
+            continue
+        made = _rune_slots_10(by_name[name])
+        parts = []
+        for slot, over in slots.items():
+            entry = made.get(slot)
+            if not isinstance(entry, dict):
+                continue
+            fields = []
+            if "lines" in over:
+                fields.append(f"lines = {{{lines(entry)}}}")
+            if "bonded" in over:
+                fields.append(f"bonded = {{{lines(entry['bonded'])}}}")
+            parts.append(f"[{text(slot)}] = {{{', '.join(fields)}}}")
+        out.append(f"[{text(name)}] = {{{', '.join(parts)}}}")
+    return "{" + ", ".join(out) + "}"
+
+
+def _rune_slots_10(rune: dict) -> dict:
+    text = RUNE_TEXT_10.get(rune.get("name")) or {}
+    return {k: (_rune_text(v, text[k]) if isinstance(v, dict) and k in text else v) for k, v in rune["slots"].items()}
+
+def pool_groups_10(mods: list[dict]) -> list[dict]:
+    """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 rules over PoB's 0.5 data only; 0.5,
+    or PoB's 1.0 data: as they are; mods_10's note)."""
+    from builder.search import models
+
+    if not rules10.on() or not models.pob_data_05():
+        return mods
+    out = []
+    for mod in mods:
+        named = [t for groups, t in POOL_GROUPS_REMOVED_10.values() if mod.get("group") in groups]
+        tags = frozenset().union(*(t for t in named if t is not CORRUPTED_ALL))
+        if CORRUPTED_ALL in named and mod.get("type") == "Corrupted":
+            tags = frozenset(mod.get("weightKey") or ())
+        if tags and tags & set(mod.get("weightKey") or ()):
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            mod = {**mod, "weightVal": [0 if k in tags else v for k, v in zip(keys, vals)]}
+        for ids, wanted in JEWEL_TAGS_ADDED_10.values():
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            have = [v for k, v in zip(keys, vals) if k in wanted and v > 0]
+            if mod.get("id") in ids and have:
+                extra = sorted(wanted - set(keys))
+                mod = {**mod, "weightKey": extra + keys, "weightVal": [max(have)] * len(extra) + vals}
+        out.append(export_weights_10(mod))
+    return out
+
+
+# (RECHECK1, AUDIT80 A80-7: "gate jewel rows by the 1.0 SpawnWeight itself") Every Jewel / Corruption / Desecrated pool
+# row PoB 0.5 has takes the 1.0 export's SpawnWeight (builder/data/mods_rows_10.json "pool_weights", from
+# data/snapshot-27312575 Mods; scratch/recheck1/gen_weights10.py), after the notes-based gates above (which it
+# supersedes: they stay as the documentation of each 1.0 line). Caught besides them: JewelSpellCriticalDamage /
+# JewelShapeshiftSpeed (+ radius twins) and AbyssModJewelPrefixPoisonChanceAndMagnitude at 0 (A80-7, OVERCOUNTS), the
+# Corruption Blind outcome 0, JewelDagger / Sword / TrapDamage (+ radius) now rolling (UNDERCOUNTS), JewelCriticalDamage
+# on every jewel, a dozen Abyss weapon / focus / gloves rows gone. The export's catch-all tag "default" is written as the
+# row's own PoB catch-all key (PoB's last key: "jewel" on jewels). NOT added (FOR REL): the 1.0 jewel rows PoB 0.5 has no
+# id for (~65: Ambush / Impale / Shade / Sand Disk / Fragment jewel rows and new Abyss jewel rows: an UNDERCOUNT).
+@functools.lru_cache(maxsize=1)
+def _pool_weights_10() -> dict[str, tuple[list, list]]:
+    return {k: (v[0], v[1]) for k, v in json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["pool_weights"].items()}
+
+
+def export_weights_10(mod: dict) -> dict:
+    """`mod` with the 1.0 export's SpawnWeight when the export has its id (see the note above), else as it is."""
+    found = _pool_weights_10().get(mod.get("id") or "")
+    if found is None:
+        return mod
+    keys, vals = list(found[0]), list(found[1])
+    own = list(mod.get("weightKey") or ())
+    if keys and keys[-1] == "default" and own and own[-1] != "default" and own[-1] not in keys:
+        keys[-1] = own[-1]
+    if keys == own and vals == list(mod.get("weightVal") or ()):
+        return mod
+    return {**mod, "weightKey": keys, "weightVal": vals}
+
+
 # Line 1532 ("a new set of Prefix Modifiers that can roll on Belts that grant your Flasks +0.56-0.62 Flask Charges per
 # second at the highest Tier"): not built: the notes give no tiers, levels or weights (WAITS-1.0-DATA, 11 Dec: the 1.0
 # Mods table's belt Flask-charge prefix rows). Until then belts lack it: an UNDERCOUNT for builds that use flasks / charms
@@ -250,14 +582,103 @@ def two_hand_rows_are_05(mods: list[dict]) -> bool:
     return row is None or row.get("1") == TWO_HAND_05[1]
 
 
+# (RECHECK1, 11 Dec) The REAL 1.0 rows of the families whose 1.0 values the notes only sketched, from the 1.0 export
+# (data/snapshot-27312575 tables/Mods.json, build 27312575; builder/data/mods_rows_10.json, made by
+# scratch/recheck1/gen_rows10.py, text rendered with the export's own stat_descriptions.csd):
+#  1435 two-hand added damage (LocalAdded*DamageTwoHand*: e.g. T9 Physical (34-51) to (58-86), 0.5 (37-55) to (63-94);
+#       the x0.91 cut was close but not the rows);
+#  1507 maximum Life (IncreasedLife1-13: the SHARED rows changed too, e.g. IncreasedLife9 (140-159), 0.5 (120-149));
+#  1503 martial crit (new LocalIncreasedCriticalStrikeChance1-6 (10-16) ... (57-66)% increased; the old "+% to Critical
+#       Hit Chance" rows weight 0);
+#  1532 the belt Flask-charge prefix (BeltFlaskChargeGeneration1-5, levels 1-75, (0.3-0.35) ... (0.57-0.62) a second;
+#       was not built: an UNDERCOUNT);
+#  1387 caster MORE prefixes (MoreSpellDamageOn{Weapon,TwoHandWeapon,Focus}*, MoreSpellDamageAndMana*: wand (20-23) ...
+#       (52-57)% more, staff (32-37) ... (88-99)%, focus (10-12) ... (20-21)%; every 0.5 "increased Spell / element
+#       Damage" weapon prefix weight 0, the elemental ones with no MORE twin in the export).
+# Under the 1.0 rules each row replaces the pool's row of its id (after the guesses above, so none of them stacks on a
+# real row) and a new id is added. PoB's own group names are kept (the 1.0 family in "family_1_0"). Idempotent on
+# 1.0 data. NOT done here (FOR REL: the full 1.0 pool): every other family's 1.0 rows (e.g. the caster "+N to Level of
+# all <element> Spell Skills" weapon prefixes, which 1.0 re-tiers: GlobalFireSpellGemsLevelWeaponPrefix1-4 ...).
+ROWS_10_FILE = Path(__file__).resolve().parents[1] / "data" / "mods_rows_10.json"
+
+
+@functools.lru_cache(maxsize=1)
+def export_rows_10() -> tuple[dict, ...]:
+    """The 1.0 export's rows (ROWS_10_FILE), in the pool's row format."""
+    return tuple(json.loads(ROWS_10_FILE.read_text(encoding="utf-8"))["rows"])
+
+
+# (RECHECK1; AUDIT81 A80-20, an OVERCOUNT up to +16.6% spell DPS) Two of the export's caster prefixes can roll on one
+# wand / staff / focus: MoreSpellDamageOn* (family WeaponCasterDamagePrefix) and the hybrid MoreSpellDamageAndMana*
+# (family SpellDamageAndMana), and both write the same stat. The game ADDS one stat's values on an item (and shows them as
+# one line); PoB parses each "N% more" line as its own MORE and MULTIPLIES them. So under the 1.0 rules a rare's explicit
+# "N% more <X> Damage" lines of one kind are summed into the first one before PoB sees the item (rares.rare_text).
+_MORE_LINE = re.compile(r"^(\{[^}]*\})?(\d+(?:\.\d+)?)% more (.+)$")
+
+
+def merge_more_lines_10(lines: list[str]) -> list[str]:
+    """`lines` (an item's explicit lines) with each repeated "N% more <X>" summed into its first line (1.0 rules only;
+    0.5 and items with one such line: as they are)."""
+    if not rules10.on():
+        return lines
+    found = [(i, m) for i, line in enumerate(lines) if (m := _MORE_LINE.match(line))]
+    by_kind: dict[str, list[tuple[int, re.Match]]] = {}
+    for i, m in found:
+        by_kind.setdefault(m.group(3).strip().lower(), []).append((i, m))
+    drop: set[int] = set()
+    out = list(lines)
+    for group in by_kind.values():
+        if len(group) < 2:
+            continue
+        total = sum(float(m.group(2)) for _, m in group)
+        first, m = group[0]
+        out[first] = f"{m.group(1) or ''}{total:g}% more {m.group(3)}"
+        drop.update(i for i, _ in group[1:])
+    return [line for i, line in enumerate(out) if i not in drop]
+
+
+def export_rows_overlay_10(mods: list[dict]) -> list[dict]:
+    """`mods` with each export_rows_10() row replacing the row of its id, new ids appended (only on a pool that has
+    any of the families: the item pool; other pools untouched)."""
+    rows = {r["id"]: {k: v for k, v in r.items() if k != "family10"} for r in export_rows_10()}
+    if not any(m.get("id") in rows for m in mods):
+        return mods
+    seen = set()
+    out = []
+    for m in mods:
+        mid = m.get("id")
+        if mid in rows:
+            seen.add(mid)
+            out.append(dict(rows[mid]))
+        else:
+            out.append(m)
+    return out + [dict(r) for i, r in rows.items() if i not in seen]
+
+
+# (GAP6, AUDIT83 A80-35 D2: a DOUBLE correction over PoB's 1.0 data) Every edit here re-makes 1.0's affix rows from the
+# notes over PoB's 0.5 ModItem rows. Over PoB's 1.0 data (the overlay: its mods are the 1.0 export's own rows) they
+# are 1.0's already, and the edits misapply: AFFIX_SCALE_10 scales the lower tiers again by new top / old top (amulet
+# SpellDamage5 (33-38) -> (50-57), above the top tier: OVER; bows / cast speed / projectile speed UNDER), the local
+# Critical Hit rows likewise, and the pool / caster-level edits redo what the data already says (the files win over
+# the notes). So all of them follow models.pob_data_05(): 1.0 rules over PoB's 0.5 data only. The two-hand cut keeps
+# its own fingerprint (TWO_HAND_05), which gives the same answer.
 def mods_10(mods: list[dict]) -> list[dict]:
-    """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
+    """The affix rows under the 1.0 rules over PoB's 0.5 data (the note above); 0.5, or PoB's 1.0 data: as they are."""
+    from builder.search import models
+
     global _TWO_HAND_CUT
     if not rules10.on():
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
-    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(mods) for row in caster_level_10(mod)]
+    if not models.pob_data_05():  # (GAP6 A80-35 D2; AUDIT85 A80-41: the gate first, then RECHECK1's rows)
+        return mods
+    out = [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
+           for row in caster_level_10(mod)]
+    overlaid = export_rows_overlay_10(out)
+    if overlaid is not out:
+        _TWO_HAND_CUT = False  # (RECHECK1: the two-hand rows are the export's now: the Aldur conversion must not cut again)
+    return overlaid
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest
@@ -266,8 +687,10 @@ def mods_10(mods: list[dict]) -> list[dict]:
 # categories, Alloy classes, Desecrated armour types, Emergent Vigour, skeleton off-hands, trade categories) stay right
 # whatever PoB's 1.0 data calls the classes: GameData.bases gives every shield class the type "Shield" and keeps the
 # class in "shieldClass" (shield_base_10). Singular and plural spellings both (the game's ItemClasses use the plural
-# "Tower Shields"; PoB's bases a singular type). Targes "grant Parry instead of Raise Shield" (line 1432): the base's own
-# implicit text carries it (data), nothing to change here.
+# "Tower Shields"; PoB's bases a singular type). Targes "grant Parry instead of Raise Shield" (line 1432): PoB's pinned 0.5
+# data still gives every Targe "Grants Skill: Raise Shield" (vendor Data/Bases/shield.lua: 41 Targe bases), so under the
+# 1.0 rules implicit_10 swaps it for Bucklers' own "Grants Skill: Parry" (GAP2 G2-04; was: "the base's own implicit text
+# carries it", true only once PoB's 1.0 data does: then the swap finds nothing to replace).
 SHIELD_CLASSES = frozenset({"Shield", "Shields", "Tower Shield", "Tower Shields", "Crest Shield", "Crest Shields", "Targe",
                             "Targes", "Buckler", "Bucklers"})
 
@@ -448,11 +871,11 @@ BASE_OVERRIDES_10 = {
     "Desolate Crossbow": (1472, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}),
     "Elegant Crossbow": (1473, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Engraved Crossbow": (1474, {"ReloadTimeBase": 0.6}),
-    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.1}),
+    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),  # (RECHECK1: the 1.0 export WeaponTypes 800 ms; the notes said 1.1)
     "Painted Crossbow": (1476, {"ReloadTimeBase": 0.6}),
     "Piercing Crossbow": (1477, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Robust Crossbow": (1478, {"AttackRateBase": 1.45}),
-    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.6, "ReloadTimeBase": 0.65}),
+    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.75}),  # (RECHECK1: export 645 ms, 750 ms)
     "Runeforged Dyad Crossbow": (1480, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
     "Runeforged Sturdy Crossbow": (1481, {"CritChanceBase": 5.0}),
     "Runemastered Dyad Crossbow": (1482, {"AttackRateBase": 1.55, "CritChanceBase": 10.0, "ReloadTimeBase": 0.5}),
@@ -464,12 +887,48 @@ BASE_OVERRIDES_10 = {
 }
 
 
+# (RECHECK1B, AUDIT81 A80-24) every 1.0 weapon base's whole weapon row (base damage by type, crit, APS, reload, range),
+# from PoB's own exporter run on the 1.0 files (data/pob-data-1_0/game-27312575/Data/Bases) and checked against the 1.0
+# export's WeaponTypes (data/snapshot-27312575): 361 of 371 bases match on DamageMin / DamageMax, APS, crit and reload; the
+# other 8 have added (not converted) elemental damage from a hidden implicit on top of WeaponTypes' exact physical (Cultist /
+# Adherent / Fanatic / Runeforged Zealot Bow chaos, Crackling / Arcing / Bolting Quarterstaff lightning), plus the two Energy
+# Blades (no WeaponTypes row). One fix to the export: Runeforged Sturdy Crossbow writes LightningMax twice (230 from its 85%
+# conversion, 67 from CrossbowImplicitLightningDamageUnique1); Lua keeps the last, the game has both: 297. Made by
+# scratch/recheck1b/gen_weapons10.py. This replaces the flat TWO_HAND_DAMAGE_10 x 1.3/1.4 guess: 1.0 gives each base its own
+# damage (Giant Maul 104-156, the guess 14% low; Engraved Crossbow 30-90, the guess 20% high).
+WEAPON_BASES_10_FILE = Path(__file__).resolve().parents[1] / "data" / "weapon_bases_10.json"
+_DAMAGE_KEY = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
+
+
+@functools.cache
+def weapon_bases_10() -> dict[str, dict[str, float]]:
+    return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8"))["bases"]
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
-    engine's base reads use."""
+    engine's base reads use. A base in the 1.0 export takes its whole 1.0 weapon row (weapon_bases_10), which carries
+    every damage type it deals: a damage type its 0.5 row had and its 1.0 row lacks is cleared by the readers (Moon
+    Dagger's 0.5 cold: DaggerImplicitColdDamage1 is replaced in 1.0 by DaggerImplicitLunarisBoosted1); BASE_OVERRIDES_10
+    (the notes' lines) fills the bases the export lacks."""
     from builder import rules10
 
-    return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
+    if not rules10.on():
+        return {}
+    table = {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()}
+    for name, row in weapon_bases_10().items():
+        table[name] = {**table.get(name, {}), **row}
+    return table
+
+
+def full_weapon_row_10(over: dict) -> bool:
+    """An override carrying base damage is a whole row: the base's other damage types are cleared."""
+    return any(_DAMAGE_KEY.match(k) for k in over)
+
+
+# (R10 UNIQ10) the ledger entry uniq10-rally's replacement for "Rallies for (10-12)% of Weapon Damage" (a test keeps
+# the two equal)
+RALLY_STANDIN_10 = "Allies in your Presence gain added Attack Damage equal to (10-12)% of your Main Hand Weapon's Damage"
 
 
 # (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
@@ -477,6 +936,13 @@ def base_overrides_10() -> dict[str, dict[str, float]]:
 # unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
 # PoB's engine has 3: FOR MECHC103 / the engine)
 BASE_IMPLICITS_10 = {
+    # (ITEMS4, the manager's 11 Dec 18:55 ruling, revised on live evidence: THE LIVE GAME OUTRANKS THE EXPORT here) the
+    # headline is note line 1534's (1-2): RESEARCH110 (18:44) fetched 340 live 1.0 belts, 0 show 3 Charm Slots (all fetched
+    # say "Has 2 Charm Slots"), and the trade site's own stat data gives the line's range as 1-2. The 1.0 export's
+    # "Has (1-3) Charm Slot" (data/pob-data-1_0/game-27327997 Bases/belt.lua, 17 belts; 4 new Genesis bases "Has 1 Charm
+    # Slot") is the other reading, a labelled row (CHARM_SLOTS_OTHER_10, _charm_slot_rows): possible on higher-level
+    # bases, UNVERIFIED (0 of 340 listings, item level <= 53, 5 of 17 belt types seen). (ITEMS3's d18b9e9c8 had made the
+    # export's (1-3) the headline at the 18:25 ruling.)
     ("*", "Belt"): [("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")],
     ("Fine Belt", "Belt"): [("Flasks gain 0.17 charges per Second", "Flasks gain (0.25-0.33) charges per Second")],
     ("Rawhide Belt", "Belt"): [("(20-30)% increased Life Recovery from Flasks", "(30-40)% increased Life Recovery from Flasks")],
@@ -489,12 +955,42 @@ BASE_IMPLICITS_10 = {
     # base that had none (added). Blackfire's new 6-36 Fire damage (line 1463) is a weapon-damage change: WAITS-1.0-DATA
     **{(n, "Crossbow"): [("Loads an additional bolt", "Rain Skills fire an additional Projectile")]
        for n in ("Dyad Crossbow", "Twin Crossbow", "Gemini Crossbow")},
+    # (RECHECK6, 11 Dec: GGG's 11 Dec note edit, checked against the 1.0 export 27312575 BaseItemTypes Implicit_Mods and
+    # PoB's 1.0 overlay Bases/crossbow.lua, whose wording is used) Construct / Desolate: Cooldown Recovery, NOT an extra
+    # bolt (an OVERCOUNT of a bolt a magazine before); Bleak: the export keeps "Loads an additional bolt"
+    # (CrossbowImplicitAdditionalAmmo1) though the notes list it with the Cooldown ones: the game data kept (UNVERIFIED
+    # against live listings); Varnished / Engraved: a bolt (new; an UNDERCOUNT before)
+    **{(n, "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate")]
+       for n in ("Construct Crossbow", "Desolate Crossbow")},
     **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
-       for n in ("Construct Crossbow", "Bleak Crossbow", "Desolate Crossbow")},
+       for n in ("Bleak Crossbow", "Varnished Crossbow", "Engraved Crossbow")},
+    ("Alloy Crossbow", "Crossbow"): [(None, "(10-15)% reduced Movement Speed Penalty from using Skills while moving")],
     **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce an additional Target")]
        for n in ("Piercing Crossbow", "Elegant Crossbow")},
-    ("Blackfire Crossbow", "Crossbow"): [(None, "(30-40)% increased Ignite Magnitude")],
-    ("Trarthan Cannon", "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6) Blackfire: "20% more Ignite duration" (the export's local_blackfire_implicit_ignite_duration_+%_final 20;
+    # its other stat, 35% of base damage as Fire, is the weapon's damage row), not 30-40% Ignite Magnitude (an OVERCOUNT
+    # before); Trarthan Cannon: 25-35% (was 15-25: an UNDERCOUNT)
+    ("Blackfire Crossbow", "Crossbow"): [(None, "20% more Ignite duration")],
+    ("Trarthan Cannon", "Crossbow"): [(None, "(25-35)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6; GGG's 11 Dec bow / quarterstaff / spear implicits, new items only: the export's rows in the overlay's
+    # wording; 0.5's lines replaced where there were any, PoB 0.5 Bases)
+    **{(n, "Bow"): [("50% reduced Projectile Range", "Bow Rain Skills fire 50% increased number of Projectiles")]
+       for n in ("Artillery Bow", "Obliterator Bow")},
+    ("Tribal Bow", "Bow"): [(None, "Targets can be affected by +1 of your Poisons at the same time")],
+    ("Double Limb Bow", "Bow"): [(None, "Repeatable Attacks have (20-25)% chance to Repeat an additional time")],
+    ("Heavy Bow", "Bow"): [(None, "Mark Skills have +1 to Limit")],
+    **{(n, "Staff"): [(None, "Freeze you inflict can be Consumed +1 times before being removed")]
+       for n in ("Crescent Quarterstaff", "Lunar Quarterstaff")},
+    **{(n, "Staff"): [(None, "Fissures Branch an additional time")] for n in ("Slicing Quarterstaff", "Razor Quarterstaff")},
+    **{(n, "Staff"): [(None, "50% increased Broken Stance Magnitude")]
+       for n in ("Smooth Quarterstaff", "Dreaming Quarterstaff")},
+    **{(n, "Spear"): [(None, "Final Strikes can be performed twice in succession")] for n in ("Forked Spear", "Pronged Spear")},
+    **{(n, "Spear"): [(None, "Strikes are Ancestrally Boosted, no more than once every 6 seconds")]
+       for n in ("Seaglass Spear", "Akoyan Spear")},
+    **{(n, "Spear"): [(None, "(15-20)% of Blood Loss on enemies Leeched as Life on Killing Blow")]
+       for n in ("Bladed Spear", "Sword Spear")},
+    ("Striking Spear", "Spear"): [(None, "+20 to Spirit")],
+    ("Helix Spear", "Spear"): [(None, "Physical Damage with Hits is Lucky")],
     # (lines 1496-1502, maces; 1497 is MECHB3's row, 1500-1501 MECH-A's: those lanes read the lines, the bases are here)
     **{(n, "One Hand Mace"): [(None, "25% increased Melee Strike Range with this weapon")]
        for n in ("Spiked Club", "Runeforged Spiked Club")},
@@ -507,37 +1003,64 @@ BASE_IMPLICITS_10 = {
        for n, t in (("Construct Hammer", "One Hand Mace"), ("Fortified Hammer", "One Hand Mace"))},
     **{(n, t): [("Always Hits", "Generate 1 Glory when you kill an enemy")]
        for n, t in (("Jade Club", "One Hand Mace"), ("Akoyan Club", "One Hand Mace"))},
+    # (R10 UNIQ10) the Commander Sword's 1.0 implicit (game 27312575 Mods 1829 / 1830 SwordImplictRallyAura1 / 2;
+    # data/pob-data-1_0 Bases/sword.lua 134; PoB 0.5's base has none). The Imperial Sword carries it too (sword.lua 231)
+    # but isn't in 0.5's base list. PoB reads no "Rallies" line and a rare's implicit gets no ledger pass (only uniques'
+    # lines do: Context.corrected_raw), so the ledger entry uniq10-rally's PoB form follows it as a stand-in line, as a
+    # unique's corrected text carries its stand-ins (allies in your Presence: minions; the wielder gains nothing)
+    ("Commander Sword", "One Hand Sword"): [(None, "Rallies for (10-12)% of Weapon Damage"),
+                                            (None, RALLY_STANDIN_10)],
 }
 
 
+# (GAP2 G2-04; 1.0.0 line 1432 "Targes now grant Parry instead of Raise Shield") the Targes: every base named "... Targe"
+# (PoB's 41, their Runeforged / Runemastered forms included), a base whose class is Targe(s) (shieldClass, from 1.0 data),
+# and the Venerable Defender family (Armour/Evasion, RESEARCH101 shield-class-split-1-0-r101.md: Targe by defence type,
+# MEDIUM, RE-CHECK at the 1.0 ItemClasses).
+TARGE_PARRY_10 = ("Grants Skill: Raise Shield", "Grants Skill: Parry")
+TARGE_NAMES_10 = frozenset({"Venerable Defender"})
+
+
+def is_targe_10(base: dict) -> bool:
+    name = str(base.get("name") or "")
+    for prefix in ("Runeforged ", "Runemastered "):
+        name = name[len(prefix):] if name.startswith(prefix) else name
+    return (base.get("shieldClass") in ("Targe", "Targes") or base.get("type") in ("Targe", "Targes")
+            or (is_shield(base.get("type")) and (name.endswith(" Targe") or name in TARGE_NAMES_10)))
+
+
 def implicit_10(base: dict) -> dict:
-    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10); 0.5 and others: as it is."""
+    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10; a Targe's Parry); 0.5 and others: as it is."""
     if not rules10.on():
         return base
     swaps = BASE_IMPLICITS_10.get(("*", base.get("type")), []) + BASE_IMPLICITS_10.get((base.get("name"), base.get("type")), [])
+    if is_targe_10(base):
+        swaps = swaps + [TARGE_PARRY_10]
     if not swaps:
         return base
     text = base.get("implicit") or ""
     for old, new in swaps:
         if old is None:
+            # (R10 UNIQ10, AUDIT82 R1) an added line the base already carries isn't added again: under the PoB 1.0
+            # overlay (data10) the Commander Sword's base implicit already IS "Rallies for (10-12)% of Weapon Damage"
+            # (pob-data-1_0 Bases/sword.lua 134), and a second Rally stand-in from the same item would be SUMMED by PoB
+            # (CalcOffence 825). The overlay brings data only (no ModCache), so PoB still can't read "Rallies": the
+            # stand-in is still added, once
+            if new in text.split("\n"):
+                continue
             text = (text + "\n" + new) if text else new
         else:
             text = text.replace(old, new)
     return base if text == (base.get("implicit") or "") else {**base, "implicit": text}  # (nothing changed: as it is)
 
 
-# (R10 ITEMS1; 1.0.0 line 1434, the manager 22:05: no owner, now mine) "Two-handed Martial Weapons now deal roughly 1.3
-# times the damage of a One-handed Martial Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and
-# Crossbows": best judgment (THE USER's rule, RE-CHECK at 1.0): those bases' base damage (every <type>Min / <type>Max
-# weapon field) x 1.3 / 1.4, one-handed unchanged; kept unrounded (the ratio, not a guessed integer). The other reading
-# (one-handed x 1.4 / 1.3, two-handed unchanged) is a labelled row (result_rows_10). The same constant scales PoB's own
-# base table (PobEngine.sync_rules -> BRIDGE_R10.setBaseOverrides). On the drop-at-export list: the 11 Dec bases bring
-# 1.0's damage (and "If a Weapon has had an Attack Speed adjustment made, its base Damage has also received changes":
-# not modelled, the notes give no numbers)
-TWO_HAND_DAMAGE_10 = 1.3 / 1.4
+# (R10 ITEMS1; 1.0.0 line 1434) "Two-handed Martial Weapons now deal roughly 1.3 times the damage of a One-handed Martial
+# Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and Crossbows". (RECHECK1B, AUDIT81 A80-24)
+# The flat x 1.3/1.4 that stood in for it is gone: each base's 1.0 damage comes from the export (weapon_bases_10 above),
+# set as absolute values, so it holds whether PoB's data is 0.5's or the 1.0 overlay (a factor was applied twice on the
+# overlay: once by the bridge, again here on a dump the bridge had already scaled). The type list stays for the
+# two-hand added-damage rows (line 1435).
 TWO_HAND_MARTIAL_10 = ("Two Hand Mace", "Crossbow")  # and Staff bases of subType Warstaff (the Quarterstaves)
-ONE_HAND_MARTIAL_10 = ("One Hand Mace", "Spear", "Claw", "Dagger", "One Hand Sword", "One Hand Axe", "Flail")
-_DAMAGE_FIELD = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
 
 
 def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
@@ -545,17 +1068,14 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
 
 
 def base_10(base: dict) -> dict:
-    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10, TWO_HAND_DAMAGE_10), implicits (BASE_IMPLICITS_10) and
-    shield class (shield_base_10); 0.5: as it is."""
-    from builder import rules10
-
+    """A base with its 1.0 weapon numbers (base_overrides_10: a whole 1.0 row clears the damage types it lacks),
+    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is."""
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
-        base = {**base, "weapon": {**base["weapon"], **over}}
-    if (rules10.on() and isinstance(base.get("weapon"), dict)
-            and two_hand_martial_10(base.get("type"), base.get("subType"))):
-        base = {**base, "weapon": {k: (v * TWO_HAND_DAMAGE_10 if _DAMAGE_FIELD.match(k) and isinstance(v, (int, float))
-                                       else v) for k, v in base["weapon"].items()}}
+        weapon = dict(base["weapon"])
+        if full_weapon_row_10(over):
+            weapon = {k: (0 if _DAMAGE_KEY.match(k) else v) for k, v in weapon.items()}
+        base = {**base, "weapon": {**weapon, **over}}
     return shield_base_10(implicit_10(base))
 
 
@@ -582,6 +1102,27 @@ UNIQUE_TEXT_10 = {
         "Gain Deflection Rating equal to 100% of Missing Armour",
         "(80-100)% increased Armour Break Duration",
         "Break your Armour equal to 1% of Physical Damage you deal with Hits"]),
+    # Fairgraves' Curse "200-300% increased Flammability Magnitude (previously 30-50%); 75-100% increased Ignite Magnitude
+    # (previously 10-20%)": UniqueIgniteChanceIncrease4 (ignite_chance_+% 200-300) / UniqueIgniteEffect3 (75-100) (an
+    # UNDERCOUNT before)
+    "Fairgraves' Curse": ("11 Dec edit", [
+        ("(30-50)% increased Flammability Magnitude", "(200-300)% increased Flammability Magnitude"),
+        ("(10-20)% increased Ignite Magnitude", "(75-100)% increased Ignite Magnitude")], []),
+    # Original Sin "Chaos Resistance of Enemies in your Presence is 0" (UniqueLoreweaveOriginalSin2,
+    # enemies_in_presence_have_no_chaos_resistance; the export's other Original Sin row is the conversion): it replaces the
+    # wearer's "Chaos Resistance is zero" (no such unique row in the export, checked: Mods with "OriginalSin" in the id).
+    # PoB's text holds "Chaos Resistance is zero" on the old Pre 0.1.1 variant only (variant 1), so the new line is ADDED
+    # untagged, as AUDIT85 asked, and variant 1's own line is left as it is (A80-38: the swap had put it on variant 1).
+    # PoB parses no form of the new line (checked: vendor ModParser "in your presence"): FOR the ledger lane, a gap row
+    # (an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance)
+    "Original Sin": ("11 Dec edit", [], ["{tags:chaos}Chaos Resistance of Enemies in your Presence is 0"]),
+    # Redblade Banner (the notes' 10 Dec rework; 1.0.0.md 1906-1907): "(20-30)% increased Block chance (previously
+    # 10-15%)", and the 1.0 PoB overlay's text (made from the 1.0 export's mod rows: Uniques/shield.lua) reads (80-120)%
+    # increased Armour where 0.5 has (60-100)% (one source for the Armour: the overlay; the notes give none). Its new Redblade
+    # Ferocity (UniqueShieldRedbladeFerocity1: Shield attacks always Crit for 8 s once a Warcry counts 20 Power, not
+    # refreshed while active) has no line PoB reads: NOT MODELLED (an UNDERCOUNT for shield-attack builds), RECHECK6's route.
+    "Redblade Banner": ("10 Dec edit", [("(10-15)% increased Block chance", "(20-30)% increased Block chance"),
+                                        ("(60-100)% increased Armour", "(80-120)% increased Armour")], []),
     "Idle Hands": ("264-265", [
         ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
     "Nightscale": ("290-292", [
@@ -598,7 +1139,20 @@ UNIQUE_TEXT_10 = {
     # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Lifesprig's 283
     # came back below (A67-32; Killjoy's 442 went to COV75's entry, the manager 23:24). Pragmatism 295 and Treefingers 527 are mine
     # (the manager 22:05: COV75's overlay carries neither))
-    "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
+    # (POBA3F sweep) 1515: "The Against the Darkness Unique Jewel Modifier now grants Notable Passive Skills in Radius also
+    # grant +6-8 to Spirit (previously +8-12)" (its Spirit variant; the other variants unchanged)
+    "Against the Darkness": ("1515", [("Notable Passive Skills in Radius also grant +(8-12) to Spirit",
+                                       "Notable Passive Skills in Radius also grant +(6-8) to Spirit")], []),
+    # (R10 UNIQ10, lines 296-298; game 27312575 Mods 18088-18090 UniqueCannotUseCharms1 / UniqueGlobalAdditionalCharm2 /
+    # UniqueWildwoodEmpowerment1) the rework's other lines. The game renders "Charms cannot be Used": written in the
+    # wording PoB parses (ModParser 5664 "cannot use charms": CharmLimit OVERRIDE 0), the same rule. Its Wildwood line is
+    # read by builder/search/wildwood10.py and the bridge (BRIDGE_R10.wildwood). The Maji Platemail base (294) is in no
+    # base list yet: Explorer Armour kept (WAITS-1.0-DATA, as before)
+    "Pragmatism": ("295-298", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion"),
+                               ("-17% to Chaos Resistance", "+17% to Chaos Resistance"),
+                               ("Charms use no Charges", None)],
+                   ["Cannot use Charms", "+(1-3) Charm Slots",
+                    "Grants Wildwood Empowerment Bonuses based on your Charms"]),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
     # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)
     # Lifesprig's line is read by models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
@@ -619,12 +1173,58 @@ BASE_MOVES_10 = {
     # (line 459; the manager 23:24: mine) "Is now found on the Linen Belt base item type" (its other lines are COV75's
     # text). Belts carry no level requirement in the data: None (no LevelReq line to change)
     "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
+    # (ITEMS2, line 356) "It is now found on the Rawhide Belt base item type" (its other lines: tool_uniques.json raw_1_0)
+    "Umbilicus Immortalis": ({"Linen Belt": "Rawhide Belt"}, None),
 }
 # A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
 BASE_MOVE_IMPLICITS_10 = {
     "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
+    "Umbilicus Immortalis": [("(20-30)% increased Mana Recovery from Flasks", "(20-30)% increased Life Recovery from Flasks")],
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
+
+# (GAP4) The 1.0 files rename the base Zerphi's Serape moves to (1.0.0 line 65 "Torment Jacket"): BaseItemTypes
+# FourBodyDexInt11 is "Torment Jacket" in 26744644 and "Reckoner Jacket" in 27312575 (its Runeforged copy likewise), and
+# 1.0 adds "Runemastered Torment Jacket" (FourBodyDexInt11VerisiumUnique1). Over PoB's 1.0 data (models.pob_data_05()
+# False) a move names the base as that data does, else PoB finds no such base; over 0.5 data the notes' names stay.
+# Not a general base alias: 1.0 also swaps names (Enlightened Robe <-> Arcane Raiment, FourBodyInt14 / 15) and gives two
+# bases one name (Montante, Studded Boots), so only the moves listed here are renamed.
+POB_BASE_NAMES_10 = {"Torment Jacket": "Reckoner Jacket", "Runeforged Torment Jacket": "Runeforged Reckoner Jacket"}
+POB_RUNEMASTERED_10 = {("Runemastered Scalper's Jacket", "Torment Jacket"): "Runemastered Torment Jacket"}
+
+
+def pob_base_names_10(moves: dict[str, str]) -> dict[str, str]:
+    """`moves` ({old base: new base}) with each new base named as PoB's data holds it (note above)."""
+    from builder.search import models
+
+    if not moves or models.pob_data_05():
+        return moves
+    return {old: POB_RUNEMASTERED_10.get((old, new), POB_BASE_NAMES_10.get(new, new)) for old, new in moves.items()}
+
+
+# (RECHECK6, GGG's 11 Dec note edit; AUDIT85's nit) Sunsplinter "+2/+1/+1 to Fire/Cold/Lightning skills at random
+# (previously +3/+2/+1)": the 1.0 export's UniqueAdditionalElementalGemLevels1-6 give (Fire, Cold, Lightning) per level
+# variant, in PoB's order (variants 7-12, as the 1.0 overlay's Uniques numbers them): each variant's three level lines and
+# its "Variant: Level: ..." label are SET from its row, so the text reads the export's row at each number and applying it
+# twice changes nothing (an OVERCOUNT of 2 levels before).
+SUNSPLINTER_LEVELS_10 = {7: (1, 1, 2), 8: (1, 2, 1), 9: (2, 1, 1), 10: (1, 2, 1), 11: (2, 1, 1), 12: (1, 1, 2)}
+_SUN_LINE = re.compile(r"^\{variant:(\d+)\}\+\d+ to Level of all (Fire|Cold|Lightning) Skills$")
+
+
+def sunsplinter_10(raw: str) -> str:
+    """Sunsplinter's text with each level variant's lines and label set from SUNSPLINTER_LEVELS_10 (1.0)."""
+    lines, labels = raw.split("\n"), 0
+    for k, line in enumerate(lines):
+        found = _SUN_LINE.match(line)
+        if found and int(found.group(1)) in SUNSPLINTER_LEVELS_10:
+            values = dict(zip(("Fire", "Cold", "Lightning"), SUNSPLINTER_LEVELS_10[int(found.group(1))]))
+            lines[k] = f"{{variant:{found.group(1)}}}+{values[found.group(2)]} to Level of all {found.group(2)} Skills"
+        elif line.startswith("Variant: Level: "):
+            labels += 1
+            fire, cold, light = SUNSPLINTER_LEVELS_10.get(6 + labels, (None,) * 3)
+            if fire is not None:
+                lines[k] = f"Variant: Level: {cold} Cold, {fire} Fire, {light} Lightning"
+    return "\n".join(lines)
 
 
 def unique_10(unique: dict) -> dict:
@@ -634,9 +1234,12 @@ def unique_10(unique: dict) -> dict:
     name = unique.get("name")
     if not rules10.on() or not unique.get("raw"):
         return unique
+    if name == "Sunsplinter":  # (RECHECK6: set from the export's rows, above)
+        unique = {**unique, "raw": sunsplinter_10(unique["raw"])}
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
+    moves = pob_base_names_10(moves)  # (GAP4: the base names PoB's data holds)
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the
     # moved base's own lines first (BASE_MOVE_IMPLICITS_10), then BASE_IMPLICITS_10's swaps for the (new) base and its
     # type, in order (belts' "+1-2 Charm Slots" on every unique belt: best judgment, the note says "Implicit Modifiers on
@@ -646,6 +1249,8 @@ def unique_10(unique: dict) -> dict:
     for (key, kind), pairs in BASE_IMPLICITS_10.items():
         if kind == unique.get("type") and key in ("*", base):
             implicit += [(old, new) for old, new in pairs if old is not None]
+    if is_targe_10({"name": base, "type": unique.get("type")}):  # (GAP2 G2-04) a unique Targe grants Parry too
+        implicit.append(TARGE_PARRY_10)
     if not table and not added and not moves and not implicit:
         return unique
     raw_lines = unique["raw"].split("\n")
@@ -679,24 +1284,36 @@ def unique_10(unique: dict) -> dict:
     return moved
 
 
+CHARM_SLOTS_OTHER_10 = ("possible on higher-level bases, UNVERIFIED: 0 of 340 listings, item level <= 53, 5 of 17 belt "
+                        "types seen")
+
+
+def _charm_slot_rows(equipped: dict) -> list[dict]:
+    """(ITEMS4, the manager's 11 Dec 18:55 ruling) The 1.0 export's belt Charm Slots "Has (1-3) Charm Slot" as a labelled
+    row beside the headline's (1-2) (BASE_IMPLICITS_10's belt swap: the live game's range). Not scored: the row says so."""
+    belt = equipped.get("Belt")
+    raw = getattr(belt, "raw", "") if belt is not None else ""
+    if not raw or "Has (1-2) Charm Slot" not in raw.split("\n"):
+        return []  # (a belt with a fixed Charm Slot line, e.g. "Has 1 Charm Slot", has no other reading)
+    return [{"label": "Belt Charm Slots (1.0): 3 under the game export's reading",
+             "value": "up to +1 Charm Slot under the other reading (not scored)",
+             "basis": ("Headline: 'Has (1-2) Charm Slot' (1.0.0 note line 1534; the live game: RESEARCH110, 11 Dec, 0 of "
+                       "340 live 1.0 belts show 3, the trade site's stat range is 1-2). Other reading: the 1.0 export's "
+                       "'Has (1-3) Charm Slot' (game-27327997 Bases/belt.lua), " + CHARM_SLOTS_OTHER_10 + "."),
+             "confidence": "LOW"}]
+
+
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
-    Fists of Stone's PROVISIONAL lines (stonefist.provisional_10), and for each staff / wand / focus holding an increased
+    for each staff / wand / focus holding an increased
     damage prefix the label plus the assumption row SCORED: the item re-scored with each such line as MORE at
     MORE_SPELL_SHARE_10 (an item what-if, build.item_deltas). 0.5: none."""
     from builder import rules10
 
     if not rules10.on():
         return []
-    rows = []
-    gloves = equipped.get("Gloves")
-    if gloves is not None and getattr(gloves, "raw", "") and build._has_stonefist():
-        from builder.search import stonefist
-
-        label = stonefist.provisional_10(stonefist.transform(gloves.raw, mods)[0])
-        if label:
-            rows.append({"label": "Fists of Stone (1.0)", "value": "provisional numbers", "basis": label,
-                         "confidence": "LOW"})
+    rows = _charm_slot_rows(equipped)  # (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's,
+    #   stonefist.lines_10; ITEMS4: the export's belt Charm Slots, a labelled row)
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""
         if not raw:
@@ -720,26 +1337,8 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
         rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
                      "confidence": "LOW"})
     rows += _cast_time_rows(build, equipped)
-    rows += _two_hand_rows(equipped)
+    # (RECHECK1B) no "other reading" row for line 1434 any more: each base's 1.0 damage is the export's (weapon_bases_10)
     return rows
-
-
-def _two_hand_rows(equipped: dict) -> list[dict]:
-    """(line 1434) The other reading of "1.3x instead of 1.4x", as a labelled row (not in the headline): one-handed
-    martial bases x 1.4 / 1.3 and two-handed unchanged, i.e. the build's weapon base damage x 1.4 / 1.3 either way."""
-    weapon = equipped.get("Weapon 1")
-    if weapon is None:
-        return []
-    two = two_hand_martial_10(getattr(weapon, "type", None), getattr(weapon, "sub_type", None))
-    if not two and getattr(weapon, "type", None) not in ONE_HAND_MARTIAL_10:
-        return []  # (bows, two-hand swords / axes, caster weapons: the line names neither side for them)
-    return [{"label": "Two-handed vs one-handed weapon damage (1.0, line 1434)",
-             "value": f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} weapon base damage under the other reading",
-             "basis": ("1.0 makes two-handed martial weapons ~1.3x a one-handed one (was ~1.4x). Headline: "
-                       + ("this two-handed weapon's base damage x 1.3/1.4" if two else "one-handed bases unchanged")
-                       + "; the other reading (one-handed raised x 1.4/1.3, two-handed unchanged) gives this weapon "
-                       f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} base damage. RE-CHECK at 1.0 (the 11 Dec bases)."),
-             "confidence": "LOW"}]
 
 
 # (AUDIT67 A67-25) Doedre's Tenure's 1.0 line "Spells have +0.1 second to Total Cast Time" (UNIQUE_TEXT_10): PoB parses no

@@ -48,13 +48,21 @@ def test_no_mark_no_guard(monkeypatch):
     slots.refuse_outside_queue()
 
 
-def test_a_pool_is_refused_before_any_worker_starts(outside):
+def test_a_pool_is_refused_before_any_worker_starts(outside, monkeypatch):
+    """(PERF31) 'no worker started' is checked directly: every way a pool starts a worker process is watched. The old
+    proxy (refused in under 5 s) failed at ~96 % CPU in TRAIN 169's 11961 (25 s): under xdist, conftest's pool turn makes
+    EnginePool wait for another worker's pool to close BEFORE it runs, so the clock measured that wait, not a spawn."""
+    import multiprocessing.context as mp_context
+
     from builder.pob.pool import EnginePool
 
-    started = time.monotonic()
+    spawned = []
+    monkeypatch.setattr(EnginePool, "_spawn", lambda self: spawned.append("pool") or (_ for _ in ()).throw(AssertionError("spawned")))
+    monkeypatch.setattr(mp_context.BaseContext, "Process", property(lambda self: spawned.append("mp") or (_ for _ in ()).throw(
+        AssertionError("a process was made"))), raising=False)
     with pytest.raises(slots.RealPobRefused):
         EnginePool(workers=2)
-    assert time.monotonic() - started < 5  # no worker process was spawned
+    assert spawned == []  # no worker process was spawned
 
 
 def test_a_child_process_inherits_the_guard(outside):
@@ -76,7 +84,7 @@ INNER = textwrap.dedent('''
 ''')
 
 
-def _inner_run(tmp_path, kind: str | None, test: str) -> subprocess.CompletedProcess:
+def _inner_run(tmp_path, kind: str | None, test: str, *extra: str) -> subprocess.CompletedProcess:
     """tests/conftest.py loaded as a plugin into a pytest run on a file outside tests/, from this folder."""
     (tmp_path / "test_inner.py").write_text(INNER, encoding="utf-8")
     env = {k: v for k, v in os.environ.items()
@@ -84,16 +92,19 @@ def _inner_run(tmp_path, kind: str | None, test: str) -> subprocess.CompletedPro
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "tests"), str(ROOT)])
     if kind:
         env["PC_QUEUE_KIND"] = kind
-    return subprocess.run([sys.executable, "-m", "pytest", "-s", "-p", "no:cacheprovider", "-p", "conftest",
+    return subprocess.run([sys.executable, "-m", "pytest", "-s", *extra, "-p", "no:cacheprovider", "-p", "conftest",
                            "--rootdir", str(tmp_path), str(tmp_path / "test_inner.py") + "::" + test],
                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
 
 
 def test_conftest_refuses_a_local_runs_engine_and_names_the_test(tmp_path):
-    out = _inner_run(tmp_path, None, "test_boots_pob")
-    assert out.returncode == 1, out.stdout[-3000:]
+    """(TESTFIX1, eadfb0554; AUDIT75 A67-116) The refusal is reported as a SKIP, not a failure, and its reason carries
+    the guard's refusal (RealPobRefused, its message naming the test): the engine is still never booted."""
+    out = _inner_run(tmp_path, None, "test_boots_pob", "-rs")
+    assert out.returncode == 0 and "1 skipped" in out.stdout, out.stdout[-3000:]
     assert "PoE2 guard: this run was not started by the PC queue or the probe server" in out.stdout  # the header
     assert "RealPobRefused" in out.stdout and "test_inner.py::test_boots_pob" in out.stdout
+    assert "refused to boot a real PoB engine" in out.stdout
 
 
 def test_conftest_leaves_a_queue_or_probe_server_run_unmarked(tmp_path):

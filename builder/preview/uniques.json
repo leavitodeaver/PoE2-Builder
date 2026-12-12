@@ -5,24 +5,133 @@
    "name": "Twilight Longsword",
    "like": "Ultra Greatsword",
    "type": "Two Hand Sword",
-   "weapon": {"PhysicalMin": 1, "PhysicalMax": 1, "CritChanceBase": 5, "AttackRateBase": 1.25},
-   "req": {"level": 54, "str": 62, "dex": 44},
+   "weapon": {
+    "PhysicalMin": 1,
+    "PhysicalMax": 1,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25
+   },
+   "req": {
+    "level": 54,
+    "str": 62,
+    "dex": 44
+   },
    "basis": "No base page (poe2db 404). From Oro's Sacrifice's card: 1.51 attacks a second with its 21% increased Attack Speed = 1.25 base (LOW, rounded); crit 5%; its physical is unused (the unique has No Physical Damage); range and sockets as Ultra Greatsword's (LOW)"
   },
   {
    "name": "Vampiric Longsword",
    "like": "Ultra Greatsword",
    "type": "Two Hand Sword",
-   "weapon": {"PhysicalMin": 15, "PhysicalMax": 25, "CritChanceBase": 5, "AttackRateBase": 1.25},
-   "req": {"level": 9, "str": 14, "dex": 11},
+   "weapon": {
+    "PhysicalMin": 15,
+    "PhysicalMax": 25,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25
+   },
+   "req": {
+    "level": 9,
+    "str": 14,
+    "dex": 11
+   },
    "basis": "No base page (poe2db 404). From Agnar's card: 15-25 Physical, 1.25 attacks a second, crit 10.01% with its +5.01% = 5% base; range and sockets as Ultra Greatsword's (LOW)"
   },
   {
    "name": "Searing Wand",
    "like": "Withered Wand",
    "type": "Wand",
-   "req": {"level": 45, "int": 80},
+   "req": {
+    "level": 45,
+    "int": 80
+   },
    "basis": "No base page (poe2db 404). Ashcaller's card shows only Wand and its requirement; socket limit as Withered Wand's, without its granted skill (LOW)"
+  },
+  {
+   "name": "Winged Dagger",
+   "like": "Parrying Dagger",
+   "type": "Dagger",
+   "weapon": {
+    "PhysicalMin": 23,
+    "PhysicalMax": 69,
+    "CritChanceBase": 15,
+    "AttackRateBase": 1.4
+   },
+   "req": {
+    "level": 61,
+    "dex": 69,
+    "int": 49
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Arced Blade",
+   "like": "Ultra Greatsword",
+   "type": "Two Hand Sword",
+   "weapon": {
+    "PhysicalMin": 30,
+    "PhysicalMax": 55,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.3
+   },
+   "req": {
+    "level": 27,
+    "str": 33,
+    "dex": 24
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Rotwood Oar",
+   "like": "Sanctified Staff",
+   "type": "Staff",
+   "req": {
+    "level": 65,
+    "int": 114
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Sanctuary Sword",
+   "like": "Shortsword",
+   "type": "One Hand Sword",
+   "weapon": {
+    "PhysicalMin": 10,
+    "PhysicalMax": 17,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.45
+   },
+   "req": {
+    "level": 10,
+    "str": 11,
+    "dex": 15
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Bastard Sword",
+   "like": "Ultra Greatsword",
+   "type": "Two Hand Sword",
+   "weapon": {
+    "PhysicalMin": 12,
+    "PhysicalMax": 22,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25
+   },
+   "req": {
+    "level": 5,
+    "str": 9,
+    "dex": 8
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Druidic Staff",
+   "like": "Sanctified Staff",
+   "type": "Staff",
+   "req": {
+    "level": 11,
+    "int": 23
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
   }
  ],
  "uniques": [
@@ -31,10 +140,17 @@
    "base": "Greatbow",
    "type": "Bow",
    "key": "Windripper, Greatbow",
-   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Perfect Squall\n100% increased Physical Damage\nGain 30% of Damage as Extra Lightning Damage\nGain 30% of Damage as Extra Cold Damage\n12% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n43% increased Magnitude of Non-Damaging Ailments you inflict\n",
-   "not_modelled": ["Perfect Squall (a granted skill with no data yet)", "the two 'Penetrate infinite ... Resistance of Shocked / Chilled monsters' lines count only if PoB parses them; otherwise they show as blind spots (the audit's list) until a model reads them"],
-   "sources": ["https://poe2db.tw/us/Windripper (read 23 Nov 2026; Release Version: Conquerors of Wraeclast; the '###' block is the plain Greatbow 40-82 / 1.15 / 6.5%, PoB's own base numbers)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM (one roll shown per line)"
+   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Perfect Squall\n100% increased Physical Damage\nGain 30% of Damage as Extra Lightning Damage\nGain 30% of Damage as Extra Cold Damage\n12% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n(30-50)% increased Magnitude of Non-Damaging Ailments you inflict\n",
+   "not_modelled": [
+    "Perfect Squall (a granted skill with no data yet)",
+    "the two 'Penetrate infinite ... Resistance of Shocked / Chilled monsters' lines count only if PoB parses them; otherwise they show as blind spots (the audit's list) until a model reads them"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "https://poe2db.tw/us/Windripper (read 23 Nov 2026; Release Version: Conquerors of Wraeclast; the '###' block is the plain Greatbow 40-82 / 1.15 / 6.5%, PoB's own base numbers)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Blueflame Bracers",
@@ -44,8 +160,14 @@
    "key": "Blueflame Bracers, Goldcast Cuffs",
    "raw": "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nQuality: 20\nLevelReq: 33\nImplicits: 0\nGrants Skill: Level (1-20) Frostflame\n134% increased Armour and Energy Shield\n100% of Fire Damage Converted to Cold Damage\n+23% to Fire Resistance\n+21% to Cold Resistance\nCold Damage from Hits also Contributes to Flammability and Ignite Magnitudes\n",
    "was": "0.5.5: +20 to maximum Energy Shield, +(10-20) to Intelligence, +(5-15)% to Fire and Cold Resistance, 100% of Fire Damage Converted to Cold Damage",
-   "not_modelled": ["Frostflame (a granted skill with no data yet)", "'Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes' counts only if PoB parses it (it has no such line today: a blind spot until a model reads it; the big DPS line for converted cold / ignite builds, RESEARCH53 R53-1 F)"],
-   "sources": ["https://poe2db.tw/us/Blueflame_Bracers (read 23 Nov 2026: the top card; the 'Version 0.5.5' card is today's)", "RESEARCH53 R53-1 F"],
+   "not_modelled": [
+    "Frostflame (a granted skill with no data yet)",
+    "'Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes' counts only if PoB parses it (it has no such line today: a blind spot until a model reads it; the big DPS line for converted cold / ignite builds, RESEARCH53 R53-1 F)"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/Blueflame_Bracers (read 23 Nov 2026: the top card; the 'Version 0.5.5' card is today's)",
+    "RESEARCH53 R53-1 F"
+   ],
    "confidence": "MEDIUM"
   },
   {
@@ -53,61 +175,105 @@
    "base": "Plate Belt",
    "type": "Belt",
    "key": "Molten Tenet, Plate Belt",
-   "raw": "Molten Tenet\nPlate Belt\nLevelReq: 31\nImplicits: 2\n+160 to Armour\nHas 2 Charm Slots\nGain 10% of Physical Damage as Extra Fire Damage\n+14 to Strength\n+42% to Fire Resistance\n+45% of Armour also applies to Fire Damage\nEnemies in your Presence Gain 10% of their Physical Damage as Extra Fire Damage\n10% of Fire Damage prevented Recouped as Life\n",
-   "assumptions": ["+(140-180) to Armour and Has (1-3) Charm Slots are the Plate Belt's own implicits (PoB bases.json), shown as ranges: the middle (+160, 2) taken, LOW", "level requirement 31 (the card's stat table: 'Req. level 31 (Effective: 24)')"],
-   "not_modelled": ["the Presence line (enemies gain Physical as extra Fire): a drawback for defence only, counted if PoB parses it"],
-   "sources": ["https://poe2db.tw/us/Molten_Tenet (read 23 Nov 2026; one card)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM"
+   "raw": "Molten Tenet\nPlate Belt\nLevelReq: 31\nImplicits: 2\n+(140-180) to Armour\nHas (1-3) Charm Slots\nGain 10% of Physical Damage as Extra Fire Damage\n+(10-20) to Strength\n+(25-50)% to Fire Resistance\n+(25-50)% of Armour also applies to Fire Damage\nEnemies in your Presence Gain 10% of their Physical Damage as Extra Fire Damage\n10% of Fire Damage prevented Recouped as Life\n",
+   "assumptions": [
+    "+(140-180) to Armour and Has (1-3) Charm Slots are the Plate Belt's own implicits (PoB bases.json), shown as ranges: the middle (+160, 2) taken, LOW",
+    "level requirement 31 (the card's stat table: 'Req. level 31 (Effective: 24)')"
+   ],
+   "not_modelled": [
+    "the Presence line (enemies gain Physical as extra Fire): a drawback for defence only, counted if PoB parses it"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "https://poe2db.tw/us/Molten_Tenet (read 23 Nov 2026; one card)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Riptide",
    "base": "Seaglass Spear",
    "type": "Spear",
    "key": "Riptide, Seaglass Spear",
-   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 1\nGrants Skill: Spear Throw\nGrants Skill: Level (1-20) Tasalio's Charge\nAdds 121 to 237 Cold Damage\nGain 25% of Damage as Extra Cold Damage against Frozen targets\n+5.88% to Critical Hit Chance\n+26 to Dexterity\n246% increased Freeze Buildup inflicted on Parried targets\n",
-   "not_modelled": ["Tasalio's Charge (a granted skill with no data yet)"],
-   "sources": ["https://poe2db.tw/us/Riptide (read 23 Nov 2026; the '###' card is the plain Seaglass Spear, PoB's base numbers)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM"
+   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 0\nGrants Skill: Level (1-20) Tasalio's Charge\nAdds 121 to 237 Cold Damage\nGain (15-25)% of Damage as Extra Cold Damage against Frozen targets\n+5.88% to Critical Hit Chance\n+26 to Dexterity\n(200-300)% increased Freeze Buildup inflicted on Parried targets\n",
+   "not_modelled": [
+    "Tasalio's Charge (a granted skill with no data yet)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "Spear Throw is the spear class's own skill (the base's), not written here",
+    "https://poe2db.tw/us/Riptide (read 23 Nov 2026; the '###' card is the plain Seaglass Spear, PoB's base numbers)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Abyssus",
    "base": "Goliath Greathelm",
    "type": "Helmet",
    "key": "Abyssus, Goliath Greathelm",
-   "raw": "Abyssus\nGoliath Greathelm\nLevelReq: 58\nImplicits: 0\n250% increased Armour\n50% increased Critical Hit Chance\n+15 to all Attributes\nEvery Rage also grants 2 to 3 Added Physical Damage to Melee Attacks\nEvery Rage also grants 1% increased Damage Taken\nEvery Rage also grants 1 Life gained per enemy killed\nExtra gore\n",
-   "not_modelled": ["the 'Every Rage also grants' lines count only if PoB parses them (Rage itself is MECH-C's model)"],
-   "sources": ["https://poe2db.tw/us/Abyssus (read 23 Nov 2026; the PoE1 name reused, 1.0 text)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM"
+   "raw": "Abyssus\nGoliath Greathelm\nLevelReq: 58\nImplicits: 0\n250% increased Armour\n50% increased Critical Hit Chance\n+15 to all Attributes\nEvery Rage also grants 1 to 3 Added Physical Damage to Melee Attacks\nEvery Rage also grants 1% increased physical Damage Taken\nEvery Rage also grants 1 Life gained per enemy killed\nExtra gore\n",
+   "not_modelled": [
+    "the 'Every Rage also grants' lines count only if PoB parses them (Rage itself is MECH-C's model)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "https://poe2db.tw/us/Abyssus (read 23 Nov 2026; the PoE1 name reused, 1.0 text)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Oro's Sacrifice",
    "base": "Twilight Longsword",
    "type": "Two Hand Sword",
    "key": "Oro's Sacrifice, Twilight Longsword",
-   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds 248 to 384 Fire Damage\n21% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
-   "not_modelled": ["Infernal Step (a granted skill with no data yet)", "Hits with this Weapon always Ignite targets on Full Life: PoB reads nothing from it (probe, 23 Nov), an UNDERCOUNT on the opening hit", "Sacrificial Flame: each Infernal Step use gains 1 (MEDIUM-HIGH as preview data), but its maximum, duration and removal are unpublished, so its extra Fire counts 0 Flames in the headline, with a per-Flame table at 12% and 4% (poe2db's two blocks; builder/preview/flames.py), and the Frenzy Charge at maximum counts 0 (an UNDERCOUNT; no flat stack guess)"],
-   "sources": ["https://poe2db.tw/us/Oros_Sacrifice (read 23 Nov 2026; top block; the '###' block shows Level 13, 250-343 and 4% per Flame)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM (one roll shown per line)"
+   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds (234-268) to (332-410) Fire Damage\n21% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
+   "not_modelled": [
+    "Infernal Step (a granted skill with no data yet)",
+    "Hits with this Weapon always Ignite targets on Full Life: PoB reads nothing from it (probe, 23 Nov), an UNDERCOUNT on the opening hit",
+    "Sacrificial Flame: each Infernal Step use gains 1 (MEDIUM-HIGH as preview data), but its maximum, duration and removal are unpublished, so its extra Fire counts 0 Flames in the headline, with a per-Flame table at 12% and 4% (poe2db's two blocks; builder/preview/flames.py), and the Frenzy Charge at maximum counts 0 (an UNDERCOUNT; no flat stack guess)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "https://poe2db.tw/us/Oros_Sacrifice (read 23 Nov 2026; top block; the '###' block shows Level 13, 250-343 and 4% per Flame)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Agnar",
    "base": "Vampiric Longsword",
    "type": "Two Hand Sword",
    "key": "Agnar, Vampiric Longsword",
-   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 0\nGrants Skill: Level (1-20) Fangs of Agnar\nLeeches 8.08% of Physical Damage as Life\nHits with this Weapon have 3 to 5 Added Cold Damage per Player Level\n+5.01% to Critical Hit Chance\n+10% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n62% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
-   "not_modelled": ["Fangs of Agnar (a granted skill with no data yet)"],
-   "sources": ["https://poe2db.tw/us/Agnar (read 23 Nov 2026; top block; the '###' block lacks the Leech line)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM (one roll shown per line)"
+   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 1\nLeeches (8-12)% of Physical Damage as Life\nGrants Skill: Level (1-20) Fangs of Agnar\nHits with this Weapon have (2-4) to (5-7) Added Cold Damage per Player Level\n+5.01% to Critical Hit Chance\n+10% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n(50-100)% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
+   "not_modelled": [
+    "Fangs of Agnar (a granted skill with no data yet)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "the Leech implicit as Vampiric Longsword's range (the card shows a rolled 8.08%)",
+    "https://poe2db.tw/us/Agnar (read 23 Nov 2026; top block; the '###' block lacks the Leech line)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Ashcaller",
    "base": "Searing Wand",
    "type": "Wand",
    "key": "Ashcaller, Searing Wand",
-   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 0\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n118% increased Fire Damage\nThe next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
-   "not_modelled": ["Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)", "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"],
-   "sources": ["https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)", "RESEARCH53 R53-1 E"],
-   "confidence": "MEDIUM (one roll shown per line)"
+   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 1\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n118% increased Fire Damage\nThe next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
+   "not_modelled": [
+    "Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)",
+    "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)",
+    "RESEARCH53 R53-1 E"
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
   {
    "name": "Rune Gear",
@@ -148,10 +314,148 @@
     "(COV75, the manager's 8 Dec 22:27 decision on A67-19) adopted from NEWS1's 9fb70bf28 into COV75's file (A67-15: builder/preview/uniques.json is COV75's); NEWS1 removes its copy on r10-news"
    ],
    "confidence": "LOW"
+  },
+  {
+   "name": "Benevolence",
+   "base": "Commander Sword",
+   "type": "One Hand Sword",
+   "key": "Benevolence, Commander Sword",
+   "raw": "Benevolence\nCommander Sword\nLevelReq: 54\nImplicits: 1\nRallies for (10-12)% of Weapon Damage\nGrants Skill: Level (1-20) Tear Through Reality\n+(10-15)% to Critical Hit Chance\nAdds (73-157) to (271-367) Chaos damage\n(200-300)% increased Magnitude of Ignite inflicted with this weapon\nChaos Incarnate\n",
+   "assumptions": [
+    "the lines and their roll ranges are the 1.0 game files' (build 27312575: Mods rows UniqueGrantsTearThroughReality1, UniqueKeeperOfTheFlame1 and the unique's local rows; checked line by line against the friend's card in scratch/manager/research/uniques-1-0-GAME.md 114-130), not one card's rolls",
+    "'Rallies for (10-12)% of Weapon Damage' is the Commander Sword's BASE implicit (SwordImplictRallyAura1 / 2; data/pob-data-1_0 Bases/sword.lua 134), so it is the item's implicit here",
+    "the base's weapon numbers are 1.0's Commander Sword under the 1.0 rules: 40-54 Physical at 1.45 attacks a second (items10.weapon_bases_10, RECHECK1B's whole 1.0 row: game WeaponTypes 18; pob-data-1_0 Bases/sword.lua 136; the card), not PoB 0.5's 36-60 at 1.5 (that was a ~5.6% OVERCOUNT of the base's Physical a second, AUDIT82 nit C3)",
+    "THE USER's rule (8 Dec): an item-granted skill level rolls up to 20: 'Level (1-20)'"
+   ],
+   "not_modelled": [
+    "Tear Through Reality (a granted 1.0 skill with no data in the tool yet: it grants nothing, an UNDERCOUNT)"
+   ],
+   "modelled": [
+    "Chaos Incarnate: the ledger entry uniq10-chaos-incarnate (ledger/entries/uniq10-1-0-uniques.yaml): attacks' Physical / Lightning / Cold / Fire converted to Chaos, Chaos from attacks ignites, attack Ignites deal Chaos (against Chaos resistance)",
+    "Rallies: the ledger entry uniq10-rally (allies in your Presence, i.e. minions: added attack damage of N% of the main-hand weapon's damage; the wielder gains nothing)",
+    "the (200-300)% Ignite magnitude with this weapon: the ledger entry uniq10-ignite-magnitude-this-weapon (PoB parses the line, ModParser 797 / 1724, but no Ignite reads it: probe POE2T21151; stood in as PoB's 'Attacks with this Weapon have ...', which reaches only the hand holding Benevolence: probe POE2T21162)"
+   ],
+   "sources": [
+    "game build 27312575 (data/game-27312575): KeywordPopups 593 KeystoneChaosIncarnate, 1096 RallyAura; Mods 5166 UniqueKeeperOfTheFlame1 (keystone_chaos_incarnate), 1829 / 1830 SwordImplictRallyAura1 / 2",
+    "scratch/manager/research/uniques-1-0-GAME.md (Benevolence, card-checked: Commander Sword, Requires Level 54, 44 Str, 62 Dex)",
+    "R10 UNIQ10 (11 Dec 2026): taken off left_out_for_now now that 1.0's keystone text is known"
+   ],
+   "confidence": "HIGH (the game files' lines and ranges); MEDIUM for the Rally reading (the ledger entry's note)"
+  },
+  {
+   "name": "Belmund's Bane",
+   "base": "Winged Dagger",
+   "type": "Dagger",
+   "key": "Belmund's Bane, Winged Dagger",
+   "raw": "Belmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 1\nProjectile Attacks Chain an additional time\nGrants Skill: Level (1-20) Batwing Brume\n260% increased Physical Damage\n+6.51% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
+   "not_modelled": [
+    "Batwing Brume (a granted skill with no data yet)",
+    "'Projectile Attacks Chain an additional time', 'Hits with this Weapon Impale 5 times' and the two Extract lines: PoB 0.5 reads none of them (the Impale count is the build-defining one: an UNDERCOUNT until a 1.0 Impale model reads it, line 565's rules)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "Chain is Winged Dagger's own implicit (the 1.0 base, PBEXPORT's export)",
+    "poe2db https://poe2db.tw/us/Belmunds_Bane (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
+    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
+    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules)."
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
+  },
+  {
+   "name": "Hiltless",
+   "base": "Arced Blade",
+   "type": "Two Hand Sword",
+   "key": "Hiltless, Arced Blade",
+   "raw": "Hiltless\nArced Blade\nLevelReq: 27\nImplicits: 0\n99% increased Physical Damage\n12% increased Attack Speed\nYou are Blood-Soaked\nAttacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you\nTake Physical Damage equal to 8% of your maximum Life when you use an Attack\nPhysical damage taken this way causes Blood Loss\n",
+   "not_modelled": [
+    "the four Blood-Soaked / Blood Loss lines: PoB 0.5 reads none (1.0 keywords): the added Physical per 10 Blood Loss is an UNDERCOUNT and the Life taken per Attack an OVERCOUNT of survival until a Blood Loss model exists (named)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "the Blood-Soaked line is the game files' text (the card's 'Skill that consume ... 4 to 8 ... you have' fits no 1.0 range)",
+    "poe2db https://poe2db.tw/us/Hiltless (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
+    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
+    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
+    "'Skill that consume' is the card's wording (sic)."
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
+  },
+  {
+   "name": "The Watcher in the Dark",
+   "base": "Rotwood Oar",
+   "type": "Staff",
+   "key": "The Watcher in the Dark, Rotwood Oar",
+   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n18% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
+   "not_modelled": [
+    "Abyssal Pact and Lightless Stalker (granted skills with no data yet)",
+    "the minion death explosion: PoB 0.5 doesn't read it (an UNDERCOUNT, named)"
+   ],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "Abyssal Pact is Rotwood Oar's own implicit (the 1.0 base, PBEXPORT's export)",
+    "poe2db https://poe2db.tw/us/The_Watcher_in_the_Dark (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
+    "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
+    "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules)."
+   ],
+   "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
+  },
+  {
+   "name": "Greentusk",
+   "base": "Sanctuary Sword",
+   "type": "One Hand Sword",
+   "key": "Greentusk, Sanctuary Sword",
+   "raw": "Greentusk\nSanctuary Sword\nLevelReq: 10\nImplicits: 1\nParried lasts for an additional +(1-2) seconds\nAdds (8-12) to (14-20) Physical Damage\n(10-15)% increased Attack Speed\n+(10-20) to Dexterity\nEngage applies Parried on Hit while in Off-hand\nHits do not remove the Parried Debuff while in your Main Hand\nAll Hits count as Consuming the Parried Debuff while in your Main Hand\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
+   ],
+   "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "Shiversting",
+   "base": "Bastard Sword",
+   "type": "Two Hand Sword",
+   "key": "Shiversting, Bastard Sword",
+   "raw": "Shiversting\nBastard Sword\nLevelReq: 5\nImplicits: 0\nGrants Skill: Level (1-20) Arctic Cyclone\n(60-90)% increased Physical Damage\nAdds (15-20) to (30-40) Cold Damage\nLeeches (8-10)% of Physical Damage as Mana\n50% increased Freeze Buildup\nCannot be Frozen\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
+   ],
+   "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "Ervig's Cane",
+   "base": "Druidic Staff",
+   "type": "Staff",
+   "key": "Ervig's Cane, Druidic Staff",
+   "raw": "Ervig's Cane\nDruidic Staff\nLevelReq: 11\nImplicits: 1\nGrants Skill: Level (1-20) Crushing Earth\nGrants Skill: Level (1-20) Fungal Terrain\n+20 Strength Requirement\n(49-61)% more Spell Physical Damage\n(5-10)% increased Cast Speed\n(70-100)% increased Stun Buildup\n(10-20)% increased Area of Effect\nCannot be Light Stunned while Channeling\nEnemies you Heavy Stun are permanently Crushed\nEnemies you Hinder are Dazed\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): live trade listing 11 Dec (4 listings; ranges from the listed item data); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Crushing Earth is Druidic Staff's own implicit (the 1.0 base)"
+   ],
+   "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "Edge of Confluence",
+   "base": "Arced Blade",
+   "type": "Two Hand Sword",
+   "key": "Edge of Confluence, Arced Blade",
+   "raw": "Edge of Confluence\nArced Blade\nLevelReq: 27\nImplicits: 0\n(80-120)% increased Physical Damage\n(10-20)% increased Attack Speed\nHits from your Sand Disks inflict 1 Wind Blade\nHits which inflict Wind Blades on Unique targets inflict +1 Wind Blade\nGain Sand-Ingrained after inflicting a total of 50 Wind Blades\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS3 (11 Dec 2026): live trade listing 11 Dec (2 listings; ranges from the listed item data); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
+   ],
+   "confidence": "HIGH (live listings: ranges)"
   }
  ],
  "left_out_for_now": {
-  "Benevolence": "its 'Keystone: Chaos Incarnate' has no published text (PoB knows no such keystone; checked: PoB ModCache.lua, poe2db's page shows only the name): a keystone's drawback unknown could make it an OVERCOUNT, so it waits for the keystone's text (UNVERIFIED either way)",
   "the other 10 new / 12 changed uniques": "not read yet (RESEARCH53 R53-1 E / F list them)"
  }
 }

@@ -13,6 +13,8 @@ much data it had. They always count against the budget.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import dataclasses
 import os
 import re
@@ -486,8 +488,9 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
     lines += socket_lines(runes)
     implicits = implicit_lines(base, item_level=item_level)
     lines += [f"Implicits: {len(implicits)}", *implicits]
-    for affix in affixes:
-        lines += affix.lines
+    from builder.search import items10  # (RECHECK1, A80-20: one stat's "more" lines summed under 1.0, as the game)
+
+    lines += items10.merge_more_lines_10([line for affix in affixes for line in affix.lines])
     return rune_quality(corrected_item("\n".join(lines)), runes)  # (SEARCHC9: a rune's quality cap)
 
 
@@ -543,9 +546,11 @@ CORRUPT_ENCHANT_TAG = "{enchant}"
 
 def corruption_enchants(ctx, base: dict) -> list[dict]:
     """The Corruption-pool rows a Vaal Orb can give this base as an enchant (weight above 0 by its tags)."""
+    from builder.search import items10  # (POBA3F, 1.0.0 line 1525: no Bleed chance among a Mace's corruption outcomes)
+
     tags = pool_tags(base)
     out = []
-    for mod in ctx.data.mods.get("Corruption", []):
+    for mod in items10.pool_groups_10(ctx.data.mods.get("Corruption", [])):
         if mod.get("type") != "Corrupted":
             continue
         weight = next((v for k, v in zip(mod.get("weightKey") or [], mod.get("weightVal") or []) if k in tags), 0)
@@ -907,9 +912,10 @@ def catalyst_quality(base: dict) -> int:
 def implicit_tags(base_name: str) -> tuple[tuple[str, ...], ...]:
     """(SEARCHC3) The modifier tags of a Ring / Amulet base's implicit, per line, from PoB's own base files (GameData's
     bases don't carry implicitModTypes). Empty for a base with none."""
-    root = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases"
+    from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+
     for name in ("ring.lua", "amulet.lua"):
-        path = root / name
+        path = data10.pob_data_file(f"Bases/{name}")
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         found = re.search(r'itemBases\["' + re.escape(base_name) + r'"\] = \{(.*?)\n\}', text, re.S)
         if found:
@@ -1261,6 +1267,11 @@ class RuneCatalog:
     def __init__(self, ctx: Context, prices: dict[str, float]) -> None:
         self.ctx = ctx
         self.prices = prices
+        # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) {augment: copies the user owns} and the build's
+        # equipped items (Gear sets both): price() is 0 for an owned augment only while fewer copies than owned are
+        # worn in the other slots, the market price after that
+        self.owned: dict[str, int] = {}
+        self.worn: Callable[[], dict] | None = None
 
     @cached_property
     def limits(self) -> dict[str, tuple[str, int]]:
@@ -1284,11 +1295,30 @@ class RuneCatalog:
         """(limit group, how many a character may use) for runes with a per-character limit."""
         return self.limits.get(name)
 
-    def price(self, name: str) -> float | None:
+    def price(self, name: str, slot: str | None = None, before=()) -> float | None:
+        """Divines for one copy in `slot` (None: a copy beside everything worn: an owned augment's free copies are
+        counted over every slot, the cautious side). (UI6; AUDIT74 A67-104) `before`: the copies already chosen in
+        THIS item's sockets, so one owned copy frees one socket, not every socket of the item."""
         if self.ctx.ssf:
             return 0.0
+        have = self.owned.get(name, 0)
+        if have and self.worn is not None:
+            elsewhere = sum(1 for at, o in (self.worn() or {}).items() if o is not None and at != slot
+                            for r in (getattr(o, "runes", None) or ()) if r == name)
+            elsewhere += sum(1 for r in before if r == name)
+            if elsewhere < have:
+                return 0.0
         price = self.market_or_upgrade(name)[0] if masterwork_enabled() else self.prices.get(name)
         return price if price is not None and price <= self.ctx.price_cap else None
+
+    def total(self, names, slot: str | None = None, before=()) -> float:
+        """(UI6; AUDIT74 A67-104) Divines for the copies `names` socketed in one item in `slot` after `before`: each
+        copy priced with the ones before it in the item counted (owned copies free while some are left)."""
+        done, cost = list(before), 0.0
+        for name in names:
+            cost += self.price(name, slot, done) or 0.0
+            done.append(name)
+        return cost
 
     def market_or_upgrade(self, name: str) -> tuple[float | None, int]:
         """(SEARCHB23, POE2_SEARCH_MASTERWORK=1) upgrade_price on this catalog's prices."""
@@ -1329,6 +1359,10 @@ class RuneCatalog:
                 # Shield") has no armour of its own to raise on jewellery, so in game it does nothing (RESEARCH104,
                 # rank 184), but PoB applies it as a GLOBAL line (raised by the item's socketed effect). Not offered.
                 # A rune already on an imported / given item still reads as PoB has it (not changed here).
+                # (AUDIT71 05:23 NIT) A rune whose usable entries MIX local and global lines would still be offered
+                # with its local line read globally: none exists (checked: runes.json, all 305 runes, "armour" +
+                # each jewellery override category body armour / boots / gloves / helmet / shield: 0 mixed;
+                # localMod is one flag per entry; tests/test_cov84.py re-checks it on each data build, 1.0 too).
                 continue
             if unique and not any(e.get("canSocketInUniqueItems") for e in entries):
                 continue

@@ -38,8 +38,13 @@ def test_the_catalog_builds_and_links_lines():
 def test_the_mechanics_page_serves():
     from builder.web import app as web
 
-    page = web.mechanics_page()
-    assert str(page.path).endswith("mechanics.html")
+    from starlette.requests import Request
+
+    # (UI9's 074b90783: the page shell is served from mechanics.html with versioned static URLs, so it takes the
+    # request, for the browser's If-None-Match; a bare request gets the whole page)
+    page = web.mechanics_page(Request({"type": "http", "method": "GET", "path": "/mechanics", "headers": []}))
+    assert page.status_code == 200
+    assert page.body.decode("utf-8").count("<html") == 1 and "mechanics.js?v=" in page.body.decode("utf-8")
     assert web.mechanics_catalog()["summary"]["mechanics"] > 25
     assert 'href="/mechanics"' in (web.STATIC / "index.html").read_text(encoding="utf-8")
 

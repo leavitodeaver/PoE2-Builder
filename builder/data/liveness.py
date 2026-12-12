@@ -319,11 +319,25 @@ def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
     }
 
 
-def write(out: Path) -> dict:
-    # (COV67) a PoB export folder is one holding gems.json: data\pob-recordings (PERF's replay answers) matched "pob-*"
-    # and, being the newest, crashed the crosscheck (as the tests' fixture picks: pob-*/gems.json)
-    pobs = sorted((p.parent for p in out.parent.glob("pob-*/gems.json")), key=lambda p: p.stat().st_mtime)
-    result = analyse(out, pobs[-1] if pobs else None)
+def engine_pob_dump() -> Path:
+    """The PoB dump the engine itself reads: builder.data.data_dir() (data/pob-<pin commit>, plus the 1.0 overlay's
+    dump suffix only while its APPROVED gate is on). (REL3, the manager's ruling 11 Dec 19:52) The gem statuses read
+    PoB's export ("unresolved" when PoB carries a gem the files mark dead), so they must read the SAME dump as the
+    engine: the newest data/pob-* folder by time was any lane's d10 dump (11 Dec 13:25: one switched 101 gems from
+    "dead in files" to "unresolved" and 1 to "live")."""
+    from builder.data import data_dir
+
+    return data_dir()
+
+
+def write(out: Path, pob: Path | None = None) -> dict:
+    """live.json for the export in `out`, cross-checked against `pob` (default: the engine's own dump; never the newest
+    data/pob-* folder). A missing dump is an error, not a silent switch of gem statuses."""
+    pob = pob if pob is not None else engine_pob_dump()
+    if not (pob / "gems.json").exists():
+        raise FileNotFoundError(f"no gems.json in {pob} (the engine's PoB dump): run `python -m builder.data` first, "
+                                f"or pass the dump to use")
+    result = analyse(out, pob)
     (out / "live.json").write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     gems = result["gems"]
     return {"passives_live": result["passives"]["live"], "passive_rows": result["passives"]["rows"],

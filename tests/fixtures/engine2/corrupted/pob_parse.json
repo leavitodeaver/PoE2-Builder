@@ -1,0 +1,4549 @@
+{
+"builder_file": "C:\\PROJECTS\\PoE2 Builder\\scratch\\engine2\\wt\\builder\\__init__.py",
+"changed_by": {},
+"full": {
+"+1 to Level of all Chaos Spell Skills": {
+"has_list": true,
+"line": "+1 to Level of all Chaos Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"chaos",
+"spell"
+],
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Cold Spell Skills": {
+"has_list": true,
+"line": "+1 to Level of all Cold Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"cold",
+"spell"
+],
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Fire Spell Skills": {
+"has_list": true,
+"line": "+1 to Level of all Fire Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"fire",
+"spell"
+],
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Lightning Spell Skills": {
+"has_list": true,
+"line": "+1 to Level of all Lightning Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"lightning",
+"spell"
+],
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Melee Skills": {
+"has_list": true,
+"line": "+1 to Level of all Melee Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "melee",
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Minion Skills": {
+"has_list": true,
+"line": "+1 to Level of all Minion Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "minion",
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Physical Spell Skills": {
+"has_list": true,
+"line": "+1 to Level of all Physical Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"physical",
+"spell"
+],
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Skills": {
+"has_list": true,
+"line": "+1 to Level of all Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "all",
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Level of all Trap Skill Gems": {
+"has_list": true,
+"line": "+1 to Level of all Trap Skill Gems",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "trap",
+"value": 1
+}
+}
+],
+"supported": true
+},
+"+1 to Maximum Endurance Charges": {
+"has_list": true,
+"line": "+1 to Maximum Endurance Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnduranceChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1 to Maximum Frenzy Charges": {
+"has_list": true,
+"line": "+1 to Maximum Frenzy Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FrenzyChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1 to Maximum Power Charges": {
+"has_list": true,
+"line": "+1 to Maximum Power Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PowerChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1% to Maximum Cold Resistance": {
+"has_list": true,
+"line": "+1% to Maximum Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResistMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1% to Maximum Fire Resistance": {
+"has_list": true,
+"line": "+1% to Maximum Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResistMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1% to Maximum Lightning Resistance": {
+"has_list": true,
+"line": "+1% to Maximum Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResistMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+1% to all Maximum Elemental Resistances": {
+"has_list": true,
+"line": "+1% to all Maximum Elemental Resistances",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ElementalResistMax",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"+10 to Dexterity": {
+"has_list": true,
+"line": "+10 to Dexterity",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Dex",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10 to Intelligence": {
+"has_list": true,
+"line": "+10 to Intelligence",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Int",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10 to Strength": {
+"has_list": true,
+"line": "+10 to Strength",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Str",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10% to Cold Resistance": {
+"has_list": true,
+"line": "+10% to Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResist",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10% to Critical Damage Bonus": {
+"has_list": true,
+"line": "+10% to Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10% to Fire Resistance": {
+"has_list": true,
+"line": "+10% to Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResist",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10% to Lightning Resistance": {
+"has_list": true,
+"line": "+10% to Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResist",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+10% to all Elemental Resistances": {
+"has_list": true,
+"line": "+10% to all Elemental Resistances",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ElementalResist",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"+100 to Accuracy Rating": {
+"has_list": true,
+"line": "+100 to Accuracy Rating",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Accuracy",
+"tags": [],
+"type": "BASE",
+"value": 100
+}
+],
+"supported": true
+},
+"+13% to Chaos Resistance": {
+"has_list": true,
+"line": "+13% to Chaos Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosResist",
+"tags": [],
+"type": "BASE",
+"value": 13
+}
+],
+"supported": true
+},
+"+15 to Dexterity": {
+"has_list": true,
+"line": "+15 to Dexterity",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Dex",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"+15 to Intelligence": {
+"has_list": true,
+"line": "+15 to Intelligence",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Int",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"+15 to Strength": {
+"has_list": true,
+"line": "+15 to Strength",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Str",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"+19% to Chaos Resistance": {
+"has_list": true,
+"line": "+19% to Chaos Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosResist",
+"tags": [],
+"type": "BASE",
+"value": 19
+}
+],
+"supported": true
+},
+"+2 to Level of all Chaos Spell Skills": {
+"has_list": true,
+"line": "+2 to Level of all Chaos Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"chaos",
+"spell"
+],
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Cold Spell Skills": {
+"has_list": true,
+"line": "+2 to Level of all Cold Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"cold",
+"spell"
+],
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Fire Spell Skills": {
+"has_list": true,
+"line": "+2 to Level of all Fire Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"fire",
+"spell"
+],
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Lightning Spell Skills": {
+"has_list": true,
+"line": "+2 to Level of all Lightning Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"lightning",
+"spell"
+],
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Melee Skills": {
+"has_list": true,
+"line": "+2 to Level of all Melee Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "melee",
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Minion Skills": {
+"has_list": true,
+"line": "+2 to Level of all Minion Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "minion",
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Physical Spell Skills": {
+"has_list": true,
+"line": "+2 to Level of all Physical Spell Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keywordList": [
+"physical",
+"spell"
+],
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Skills": {
+"has_list": true,
+"line": "+2 to Level of all Skills",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "all",
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Level of all Trap Skill Gems": {
+"has_list": true,
+"line": "+2 to Level of all Trap Skill Gems",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "GemProperty",
+"tags": [],
+"type": "LIST",
+"value": {
+"key": "level",
+"keyOfScaledMod": "value",
+"keyword": "trap",
+"value": 2
+}
+}
+],
+"supported": true
+},
+"+2 to Maximum Endurance Charges": {
+"has_list": true,
+"line": "+2 to Maximum Endurance Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnduranceChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"+2 to Maximum Frenzy Charges": {
+"has_list": true,
+"line": "+2 to Maximum Frenzy Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FrenzyChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"+2 to Maximum Power Charges": {
+"has_list": true,
+"line": "+2 to Maximum Power Charges",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PowerChargesMax",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"+2% to all Maximum Elemental Resistances": {
+"has_list": true,
+"line": "+2% to all Maximum Elemental Resistances",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ElementalResistMax",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"+20 to Spirit": {
+"has_list": true,
+"line": "+20 to Spirit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Spirit",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"+20 to maximum Mana": {
+"has_list": true,
+"line": "+20 to maximum Mana",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Mana",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"+20% to Cold Resistance": {
+"has_list": true,
+"line": "+20% to Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResist",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"+20% to Fire Resistance": {
+"has_list": true,
+"line": "+20% to Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResist",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"+20% to Lightning Resistance": {
+"has_list": true,
+"line": "+20% to Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResist",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"+25 to maximum Mana": {
+"has_list": true,
+"line": "+25 to maximum Mana",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Mana",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"+25% to Cold Resistance": {
+"has_list": true,
+"line": "+25% to Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResist",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"+25% to Fire Resistance": {
+"has_list": true,
+"line": "+25% to Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResist",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"+25% to Lightning Resistance": {
+"has_list": true,
+"line": "+25% to Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResist",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"+3% to Chaos Resistance": {
+"has_list": true,
+"line": "+3% to Chaos Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosResist",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"+3% to Maximum Cold Resistance": {
+"has_list": true,
+"line": "+3% to Maximum Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResistMax",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"+3% to Maximum Fire Resistance": {
+"has_list": true,
+"line": "+3% to Maximum Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResistMax",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"+3% to Maximum Lightning Resistance": {
+"has_list": true,
+"line": "+3% to Maximum Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResistMax",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"+3% to maximum Block chance": {
+"has_list": true,
+"line": "+3% to maximum Block chance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlockChanceMax",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"+30 to Spirit": {
+"has_list": true,
+"line": "+30 to Spirit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Spirit",
+"tags": [],
+"type": "BASE",
+"value": 30
+}
+],
+"supported": true
+},
+"+30 to maximum Life": {
+"has_list": true,
+"line": "+30 to maximum Life",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Life",
+"tags": [],
+"type": "BASE",
+"value": 30
+}
+],
+"supported": true
+},
+"+4 to Dexterity": {
+"has_list": true,
+"line": "+4 to Dexterity",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Dex",
+"tags": [],
+"type": "BASE",
+"value": 4
+}
+],
+"supported": true
+},
+"+4 to Intelligence": {
+"has_list": true,
+"line": "+4 to Intelligence",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Int",
+"tags": [],
+"type": "BASE",
+"value": 4
+}
+],
+"supported": true
+},
+"+4 to Strength": {
+"has_list": true,
+"line": "+4 to Strength",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Str",
+"tags": [],
+"type": "BASE",
+"value": 4
+}
+],
+"supported": true
+},
+"+40 to maximum Life": {
+"has_list": true,
+"line": "+40 to maximum Life",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Life",
+"tags": [],
+"type": "BASE",
+"value": 40
+}
+],
+"supported": true
+},
+"+5% to Cold Resistance": {
+"has_list": true,
+"line": "+5% to Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdResist",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"+5% to Critical Damage Bonus": {
+"has_list": true,
+"line": "+5% to Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"+5% to Fire Resistance": {
+"has_list": true,
+"line": "+5% to Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireResist",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"+5% to Lightning Resistance": {
+"has_list": true,
+"line": "+5% to Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningResist",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"+5% to all Elemental Resistances": {
+"has_list": true,
+"line": "+5% to all Elemental Resistances",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ElementalResist",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"+50 to Accuracy Rating": {
+"has_list": true,
+"line": "+50 to Accuracy Rating",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Accuracy",
+"tags": [],
+"type": "BASE",
+"value": 50
+}
+],
+"supported": true
+},
+"+6 to Dexterity": {
+"has_list": true,
+"line": "+6 to Dexterity",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Dex",
+"tags": [],
+"type": "BASE",
+"value": 6
+}
+],
+"supported": true
+},
+"+6 to Intelligence": {
+"has_list": true,
+"line": "+6 to Intelligence",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Int",
+"tags": [],
+"type": "BASE",
+"value": 6
+}
+],
+"supported": true
+},
+"+6 to Strength": {
+"has_list": true,
+"line": "+6 to Strength",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Str",
+"tags": [],
+"type": "BASE",
+"value": 6
+}
+],
+"supported": true
+},
+"+6% to maximum Block chance": {
+"has_list": true,
+"line": "+6% to maximum Block chance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlockChanceMax",
+"tags": [],
+"type": "BASE",
+"value": 6
+}
+],
+"supported": true
+},
+"+7% to Chaos Resistance": {
+"has_list": true,
+"line": "+7% to Chaos Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosResist",
+"tags": [],
+"type": "BASE",
+"value": 7
+}
+],
+"supported": true
+},
+"10 Mana gained when you Block": {
+"has_list": true,
+"line": "10 Mana gained when you Block",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaOnBlock",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% chance to Blind Enemies on hit": {
+"has_list": true,
+"line": "10% chance to Blind Enemies on hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlindChance",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% chance to Maim on Hit": {
+"extra": " to Maim  ",
+"has_list": true,
+"line": "10% chance to Maim on Hit",
+"mods": [],
+"supported": false
+},
+"10% chance to Poison on Hit with this weapon": {
+"has_list": true,
+"line": "10% chance to Poison on Hit with this weapon",
+"mods": [
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "PoisonChance",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% chance to cause Bleeding on Hit": {
+"has_list": true,
+"line": "10% chance to cause Bleeding on Hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BleedChance",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% increased Block chance": {
+"has_list": true,
+"line": "10% increased Block chance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlockChance",
+"tags": [],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"10% increased Cast Speed": {
+"has_list": true,
+"line": "10% increased Cast Speed",
+"mods": [
+{
+"flags": 16,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"10% increased Curse Magnitudes": {
+"has_list": true,
+"line": "10% increased Curse Magnitudes",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CurseEffect",
+"tags": [],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"10% increased Melee Strike Range with this weapon": {
+"has_list": true,
+"line": "10% increased Melee Strike Range with this weapon",
+"mods": [
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "MeleeWeaponRange",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "INC",
+"value": 10
+},
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "UnarmedRange",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"10% increased Quantity of Gold Dropped by Slain Enemies": {
+"extra": " Quantity of Gold Dropped by Slain Enemies ",
+"has_list": true,
+"line": "10% increased Quantity of Gold Dropped by Slain Enemies",
+"mods": [],
+"supported": false
+},
+"10% increased Rarity of Items found": {
+"has_list": true,
+"line": "10% increased Rarity of Items found",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LootRarity",
+"tags": [],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"10% of Damage taken Recouped as Life": {
+"has_list": true,
+"line": "10% of Damage taken Recouped as Life",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRecoup",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% of Damage taken Recouped as Mana": {
+"has_list": true,
+"line": "10% of Damage taken Recouped as Mana",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaRecoup",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"10% reduced Attribute Requirements": {
+"has_list": true,
+"line": "10% reduced Attribute Requirements",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "StrRequirement",
+"tags": [],
+"type": "INC",
+"value": -10
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "DexRequirement",
+"tags": [],
+"type": "INC",
+"value": -10
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "IntRequirement",
+"tags": [],
+"type": "INC",
+"value": -10
+}
+],
+"supported": true
+},
+"12% increased Cooldown Recovery Rate": {
+"has_list": true,
+"line": "12% increased Cooldown Recovery Rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CooldownRecovery",
+"tags": [],
+"type": "INC",
+"value": 12
+}
+],
+"supported": true
+},
+"15 Mana gained when you Block": {
+"has_list": true,
+"line": "15 Mana gained when you Block",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaOnBlock",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"15% chance to Maim on Hit": {
+"extra": " to Maim  ",
+"has_list": true,
+"line": "15% chance to Maim on Hit",
+"mods": [],
+"supported": false
+},
+"15% chance to Poison on Hit with this weapon": {
+"has_list": true,
+"line": "15% chance to Poison on Hit with this weapon",
+"mods": [
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "PoisonChance",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"15% chance to cause Bleeding on Hit": {
+"has_list": true,
+"line": "15% chance to cause Bleeding on Hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BleedChance",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Area of Effect": {
+"has_list": true,
+"line": "15% increased Area of Effect",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "AreaOfEffect",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Armour": {
+"has_list": true,
+"line": "15% increased Armour",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Armour",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Armour and Energy Shield": {
+"has_list": true,
+"line": "15% increased Armour and Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourAndEnergyShield",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Armour and Evasion": {
+"has_list": true,
+"line": "15% increased Armour and Evasion",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourAndEvasion",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Block chance": {
+"has_list": true,
+"line": "15% increased Block chance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlockChance",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Cast Speed": {
+"has_list": true,
+"line": "15% increased Cast Speed",
+"mods": [
+{
+"flags": 16,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Critical Damage Bonus": {
+"has_list": true,
+"line": "15% increased Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Energy Shield": {
+"has_list": true,
+"line": "15% increased Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShield",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Evasion Rating": {
+"has_list": true,
+"line": "15% increased Evasion Rating",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Evasion",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Evasion and Energy Shield": {
+"has_list": true,
+"line": "15% increased Evasion and Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EvasionAndEnergyShield",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Life Regeneration rate": {
+"has_list": true,
+"line": "15% increased Life Regeneration rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRegen",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Physical Damage": {
+"has_list": true,
+"line": "15% increased Physical Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PhysicalDamage",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Presence Area of Effect": {
+"has_list": true,
+"line": "15% increased Presence Area of Effect",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PresenceArea",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Rarity of Items found": {
+"has_list": true,
+"line": "15% increased Rarity of Items found",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LootRarity",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Skill Effect Duration": {
+"has_list": true,
+"line": "15% increased Skill Effect Duration",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Duration",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Spirit": {
+"has_list": true,
+"line": "15% increased Spirit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Spirit",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased Warcry Speed": {
+"has_list": true,
+"line": "15% increased Warcry Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 4,
+"name": "WarcrySpeed",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"15% increased maximum Energy Shield": {
+"has_list": true,
+"line": "15% increased maximum Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShield",
+"tags": [
+{
+"type": "Global"
+}
+],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"20 Life gained when you Block": {
+"has_list": true,
+"line": "20 Life gained when you Block",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeOnBlock",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"20% chance to Pierce an Enemy": {
+"has_list": true,
+"line": "20% chance to Pierce an Enemy",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PierceChance",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"20% faster start of Energy Shield Recharge": {
+"has_list": true,
+"line": "20% faster start of Energy Shield Recharge",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShieldRechargeFaster",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Critical Damage Bonus": {
+"has_list": true,
+"line": "20% increased Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Critical Hit Chance for Spells": {
+"has_list": true,
+"line": "20% increased Critical Hit Chance for Spells",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "CritChance",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Damage": {
+"has_list": true,
+"line": "20% increased Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Elemental Damage with Attacks": {
+"has_list": true,
+"line": "20% increased Elemental Damage with Attacks",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 65536,
+"name": "ElementalDamage",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Flammability Magnitude": {
+"has_list": true,
+"line": "20% increased Flammability Magnitude",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyIgniteChance",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Freeze Buildup": {
+"has_list": true,
+"line": "20% increased Freeze Buildup",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyFreezeBuildup",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Freeze Threshold": {
+"has_list": true,
+"line": "20% increased Freeze Threshold",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FreezeThreshold",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Mana Regeneration Rate": {
+"has_list": true,
+"line": "20% increased Mana Regeneration Rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaRegen",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Melee Strike Range with this weapon": {
+"has_list": true,
+"line": "20% increased Melee Strike Range with this weapon",
+"mods": [
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "MeleeWeaponRange",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "INC",
+"value": 20
+},
+{
+"flags": 8192,
+"keywordFlags": 0,
+"name": "UnarmedRange",
+"tags": [
+{
+"type": "Condition",
+"var": "{Hand}Attack"
+},
+{
+"neg": true,
+"skillType": 166,
+"type": "SkillType"
+}
+],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Spell Damage": {
+"has_list": true,
+"line": "20% increased Spell Damage",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Stun Threshold": {
+"has_list": true,
+"line": "20% increased Stun Threshold",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "StunThreshold",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased Weapon Swap Speed": {
+"has_list": true,
+"line": "20% increased Weapon Swap Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "WeaponSwapSpeed",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% increased chance to Shock": {
+"has_list": true,
+"line": "20% increased chance to Shock",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyShockChance",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"20% of Damage taken Recouped as Life": {
+"has_list": true,
+"line": "20% of Damage taken Recouped as Life",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRecoup",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"20% of Damage taken Recouped as Mana": {
+"has_list": true,
+"line": "20% of Damage taken Recouped as Mana",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaRecoup",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"20% reduced Attribute Requirements": {
+"has_list": true,
+"line": "20% reduced Attribute Requirements",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "StrRequirement",
+"tags": [],
+"type": "INC",
+"value": -20
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "DexRequirement",
+"tags": [],
+"type": "INC",
+"value": -20
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "IntRequirement",
+"tags": [],
+"type": "INC",
+"value": -20
+}
+],
+"supported": true
+},
+"20% reduced Slowing Potency of Debuffs on You": {
+"extra": " Slowing Potency of Debuffs on You ",
+"has_list": true,
+"line": "20% reduced Slowing Potency of Debuffs on You",
+"mods": [],
+"supported": false
+},
+"25 Life gained when you Block": {
+"has_list": true,
+"line": "25 Life gained when you Block",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeOnBlock",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Area of Effect": {
+"has_list": true,
+"line": "25% increased Area of Effect",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "AreaOfEffect",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Armour": {
+"has_list": true,
+"line": "25% increased Armour",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Armour",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Armour and Energy Shield": {
+"has_list": true,
+"line": "25% increased Armour and Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourAndEnergyShield",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Armour and Evasion": {
+"has_list": true,
+"line": "25% increased Armour and Evasion",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourAndEvasion",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Energy Shield": {
+"has_list": true,
+"line": "25% increased Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShield",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Evasion Rating": {
+"has_list": true,
+"line": "25% increased Evasion Rating",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Evasion",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Evasion and Energy Shield": {
+"has_list": true,
+"line": "25% increased Evasion and Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EvasionAndEnergyShield",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Life Regeneration rate": {
+"has_list": true,
+"line": "25% increased Life Regeneration rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRegen",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Physical Damage": {
+"has_list": true,
+"line": "25% increased Physical Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PhysicalDamage",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Presence Area of Effect": {
+"has_list": true,
+"line": "25% increased Presence Area of Effect",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PresenceArea",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Skill Effect Duration": {
+"has_list": true,
+"line": "25% increased Skill Effect Duration",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Duration",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Spirit": {
+"has_list": true,
+"line": "25% increased Spirit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Spirit",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased Warcry Speed": {
+"has_list": true,
+"line": "25% increased Warcry Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 4,
+"name": "WarcrySpeed",
+"tags": [],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"25% increased maximum Energy Shield": {
+"has_list": true,
+"line": "25% increased maximum Energy Shield",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShield",
+"tags": [
+{
+"type": "Global"
+}
+],
+"type": "INC",
+"value": 25
+}
+],
+"supported": true
+},
+"3% additional Physical Damage Reduction": {
+"has_list": true,
+"line": "3% additional Physical Damage Reduction",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PhysicalDamageReduction",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"3% increased Movement Speed": {
+"has_list": true,
+"line": "3% increased Movement Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "MovementSpeed",
+"tags": [],
+"type": "INC",
+"value": 3
+}
+],
+"supported": true
+},
+"30% chance to Pierce an Enemy": {
+"has_list": true,
+"line": "30% chance to Pierce an Enemy",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PierceChance",
+"tags": [],
+"type": "BASE",
+"value": 30
+}
+],
+"supported": true
+},
+"30% faster start of Energy Shield Recharge": {
+"has_list": true,
+"line": "30% faster start of Energy Shield Recharge",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnergyShieldRechargeFaster",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Critical Hit Chance for Spells": {
+"has_list": true,
+"line": "30% increased Critical Hit Chance for Spells",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "CritChance",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Damage": {
+"has_list": true,
+"line": "30% increased Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Elemental Damage with Attacks": {
+"has_list": true,
+"line": "30% increased Elemental Damage with Attacks",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 65536,
+"name": "ElementalDamage",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Flammability Magnitude": {
+"has_list": true,
+"line": "30% increased Flammability Magnitude",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyIgniteChance",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Freeze Buildup": {
+"has_list": true,
+"line": "30% increased Freeze Buildup",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyFreezeBuildup",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Freeze Threshold": {
+"has_list": true,
+"line": "30% increased Freeze Threshold",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FreezeThreshold",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Mana Regeneration Rate": {
+"has_list": true,
+"line": "30% increased Mana Regeneration Rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaRegen",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Spell Damage": {
+"has_list": true,
+"line": "30% increased Spell Damage",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Stun Threshold": {
+"has_list": true,
+"line": "30% increased Stun Threshold",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "StunThreshold",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased Weapon Swap Speed": {
+"has_list": true,
+"line": "30% increased Weapon Swap Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "WeaponSwapSpeed",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% increased chance to Shock": {
+"has_list": true,
+"line": "30% increased chance to Shock",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyShockChance",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"30% reduced Slowing Potency of Debuffs on You": {
+"extra": " Slowing Potency of Debuffs on You ",
+"has_list": true,
+"line": "30% reduced Slowing Potency of Debuffs on You",
+"mods": [],
+"supported": false
+},
+"4% increased Skill Speed": {
+"has_list": true,
+"line": "4% increased Skill Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 4
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "WarcrySpeed",
+"tags": [],
+"type": "INC",
+"value": 4
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "TotemPlacementSpeed",
+"tags": [],
+"type": "INC",
+"value": 4
+}
+],
+"supported": true
+},
+"40% increased Elemental Damage with Attacks": {
+"has_list": true,
+"line": "40% increased Elemental Damage with Attacks",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 65536,
+"name": "ElementalDamage",
+"tags": [],
+"type": "INC",
+"value": 40
+}
+],
+"supported": true
+},
+"40% increased Spell Damage": {
+"has_list": true,
+"line": "40% increased Spell Damage",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 40
+}
+],
+"supported": true
+},
+"40% increased Thorns damage": {
+"has_list": true,
+"line": "40% increased Thorns damage",
+"mods": [
+{
+"flags": 32,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 40
+}
+],
+"supported": true
+},
+"5% additional Physical Damage Reduction": {
+"has_list": true,
+"line": "5% additional Physical Damage Reduction",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "PhysicalDamageReduction",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"5% chance to Blind Enemies on hit": {
+"has_list": true,
+"line": "5% chance to Blind Enemies on hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlindChance",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"5% increased Curse Magnitudes": {
+"has_list": true,
+"line": "5% increased Curse Magnitudes",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CurseEffect",
+"tags": [],
+"type": "INC",
+"value": 5
+}
+],
+"supported": true
+},
+"5% increased Movement Speed": {
+"has_list": true,
+"line": "5% increased Movement Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "MovementSpeed",
+"tags": [],
+"type": "INC",
+"value": 5
+}
+],
+"supported": true
+},
+"5% increased Quantity of Gold Dropped by Slain Enemies": {
+"extra": " Quantity of Gold Dropped by Slain Enemies ",
+"has_list": true,
+"line": "5% increased Quantity of Gold Dropped by Slain Enemies",
+"mods": [],
+"supported": false
+},
+"50% increased Elemental Damage with Attacks": {
+"has_list": true,
+"line": "50% increased Elemental Damage with Attacks",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 65536,
+"name": "ElementalDamage",
+"tags": [],
+"type": "INC",
+"value": 50
+}
+],
+"supported": true
+},
+"50% increased Thorns damage": {
+"has_list": true,
+"line": "50% increased Thorns damage",
+"mods": [
+{
+"flags": 32,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 50
+}
+],
+"supported": true
+},
+"6% increased Attack Speed": {
+"has_list": true,
+"line": "6% increased Attack Speed",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 6
+}
+],
+"supported": true
+},
+"6% increased Skill Speed": {
+"has_list": true,
+"line": "6% increased Skill Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 6
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "WarcrySpeed",
+"tags": [],
+"type": "INC",
+"value": 6
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "TotemPlacementSpeed",
+"tags": [],
+"type": "INC",
+"value": 6
+}
+],
+"supported": true
+},
+"60% increased Spell Damage": {
+"has_list": true,
+"line": "60% increased Spell Damage",
+"mods": [
+{
+"flags": 2,
+"keywordFlags": 0,
+"name": "Damage",
+"tags": [],
+"type": "INC",
+"value": 60
+}
+],
+"supported": true
+},
+"8% increased Attack Speed": {
+"has_list": true,
+"line": "8% increased Attack Speed",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "Speed",
+"tags": [],
+"type": "INC",
+"value": 8
+}
+],
+"supported": true
+},
+"8% increased Cooldown Recovery Rate": {
+"has_list": true,
+"line": "8% increased Cooldown Recovery Rate",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CooldownRecovery",
+"tags": [],
+"type": "INC",
+"value": 8
+}
+],
+"supported": true
+},
+"Adds 1 to 29 Lightning Damage": {
+"has_list": true,
+"line": "Adds 1 to 29 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 1
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 29
+}
+],
+"supported": true
+},
+"Adds 1 to 41 Lightning Damage": {
+"has_list": true,
+"line": "Adds 1 to 41 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 1
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 41
+}
+],
+"supported": true
+},
+"Adds 1 to 43 Lightning Damage": {
+"has_list": true,
+"line": "Adds 1 to 43 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 1
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 43
+}
+],
+"supported": true
+},
+"Adds 1 to 61 Lightning Damage": {
+"has_list": true,
+"line": "Adds 1 to 61 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 1
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 61
+}
+],
+"supported": true
+},
+"Adds 10 to 17 Chaos damage": {
+"has_list": true,
+"line": "Adds 10 to 17 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 10
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 17
+}
+],
+"supported": true
+},
+"Adds 10 to 25 Chaos damage": {
+"has_list": true,
+"line": "Adds 10 to 25 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 10
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"Adds 11 to 12 Chaos damage": {
+"has_list": true,
+"line": "Adds 11 to 12 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 11
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 12
+}
+],
+"supported": true
+},
+"Adds 11 to 18 Chaos damage": {
+"has_list": true,
+"line": "Adds 11 to 18 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 11
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 18
+}
+],
+"supported": true
+},
+"Adds 11 to 18 Cold Damage": {
+"has_list": true,
+"line": "Adds 11 to 18 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 11
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 18
+}
+],
+"supported": true
+},
+"Adds 11 to 26 Cold Damage": {
+"has_list": true,
+"line": "Adds 11 to 26 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 11
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 26
+}
+],
+"supported": true
+},
+"Adds 12 to 13 Cold Damage": {
+"has_list": true,
+"line": "Adds 12 to 13 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 12
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 13
+}
+],
+"supported": true
+},
+"Adds 12 to 19 Cold Damage": {
+"has_list": true,
+"line": "Adds 12 to 19 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 12
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 19
+}
+],
+"supported": true
+},
+"Adds 13 to 21 Fire Damage": {
+"has_list": true,
+"line": "Adds 13 to 21 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 13
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 21
+}
+],
+"supported": true
+},
+"Adds 13 to 31 Fire Damage": {
+"has_list": true,
+"line": "Adds 13 to 31 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 13
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 31
+}
+],
+"supported": true
+},
+"Adds 14 to 15 Fire Damage": {
+"has_list": true,
+"line": "Adds 14 to 15 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 14
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Adds 14 to 22 Fire Damage": {
+"has_list": true,
+"line": "Adds 14 to 22 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 14
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 22
+}
+],
+"supported": true
+},
+"Adds 16 to 17 Chaos damage": {
+"has_list": true,
+"line": "Adds 16 to 17 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 16
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 17
+}
+],
+"supported": true
+},
+"Adds 16 to 25 Chaos damage": {
+"has_list": true,
+"line": "Adds 16 to 25 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 16
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"Adds 17 to 18 Cold Damage": {
+"has_list": true,
+"line": "Adds 17 to 18 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 17
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 18
+}
+],
+"supported": true
+},
+"Adds 17 to 26 Cold Damage": {
+"has_list": true,
+"line": "Adds 17 to 26 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 17
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 26
+}
+],
+"supported": true
+},
+"Adds 2 to 29 Lightning Damage": {
+"has_list": true,
+"line": "Adds 2 to 29 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 2
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 29
+}
+],
+"supported": true
+},
+"Adds 2 to 43 Lightning Damage": {
+"has_list": true,
+"line": "Adds 2 to 43 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 2
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 43
+}
+],
+"supported": true
+},
+"Adds 20 to 21 Fire Damage": {
+"has_list": true,
+"line": "Adds 20 to 21 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 20
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 21
+}
+],
+"supported": true
+},
+"Adds 20 to 31 Fire Damage": {
+"has_list": true,
+"line": "Adds 20 to 31 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 20
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 31
+}
+],
+"supported": true
+},
+"Adds 3 to 41 Lightning Damage": {
+"has_list": true,
+"line": "Adds 3 to 41 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 3
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 41
+}
+],
+"supported": true
+},
+"Adds 3 to 61 Lightning Damage": {
+"has_list": true,
+"line": "Adds 3 to 61 Lightning Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMin",
+"tags": [],
+"type": "BASE",
+"value": 3
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningMax",
+"tags": [],
+"type": "BASE",
+"value": 61
+}
+],
+"supported": true
+},
+"Adds 7 to 12 Chaos damage": {
+"has_list": true,
+"line": "Adds 7 to 12 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 7
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 12
+}
+],
+"supported": true
+},
+"Adds 7 to 18 Chaos damage": {
+"has_list": true,
+"line": "Adds 7 to 18 Chaos damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMin",
+"tags": [],
+"type": "BASE",
+"value": 7
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ChaosMax",
+"tags": [],
+"type": "BASE",
+"value": 18
+}
+],
+"supported": true
+},
+"Adds 8 to 13 Cold Damage": {
+"has_list": true,
+"line": "Adds 8 to 13 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 8
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 13
+}
+],
+"supported": true
+},
+"Adds 8 to 19 Cold Damage": {
+"has_list": true,
+"line": "Adds 8 to 19 Cold Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMin",
+"tags": [],
+"type": "BASE",
+"value": 8
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdMax",
+"tags": [],
+"type": "BASE",
+"value": 19
+}
+],
+"supported": true
+},
+"Adds 9 to 15 Fire Damage": {
+"has_list": true,
+"line": "Adds 9 to 15 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 9
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Adds 9 to 22 Fire Damage": {
+"has_list": true,
+"line": "Adds 9 to 22 Fire Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMin",
+"tags": [],
+"type": "BASE",
+"value": 9
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FireMax",
+"tags": [],
+"type": "BASE",
+"value": 22
+}
+],
+"supported": true
+},
+"Allies in your Presence deal 20% increased Damage": {
+"has_list": true,
+"line": "Allies in your Presence deal 20% increased Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "Damage",
+"type": "INC",
+"value": 20
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence deal 30% increased Damage": {
+"has_list": true,
+"line": "Allies in your Presence deal 30% increased Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "Damage",
+"type": "INC",
+"value": 30
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 10% increased Attack Speed": {
+"has_list": true,
+"line": "Allies in your Presence have 10% increased Attack Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 1,
+"keywordFlags": 0,
+"name": "Speed",
+"type": "INC",
+"value": 10
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 10% increased Cast Speed": {
+"has_list": true,
+"line": "Allies in your Presence have 10% increased Cast Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 16,
+"keywordFlags": 0,
+"name": "Speed",
+"type": "INC",
+"value": 10
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 10% increased Critical Damage Bonus": {
+"has_list": true,
+"line": "Allies in your Presence have 10% increased Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"type": "INC",
+"value": 10
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 15% increased Critical Damage Bonus": {
+"has_list": true,
+"line": "Allies in your Presence have 15% increased Critical Damage Bonus",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 0,
+"keywordFlags": 0,
+"name": "CritMultiplier",
+"type": "INC",
+"value": 15
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 5% increased Attack Speed": {
+"has_list": true,
+"line": "Allies in your Presence have 5% increased Attack Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 1,
+"keywordFlags": 0,
+"name": "Speed",
+"type": "INC",
+"value": 5
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Allies in your Presence have 5% increased Cast Speed": {
+"has_list": true,
+"line": "Allies in your Presence have 5% increased Cast Speed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ExtraAura",
+"tags": [],
+"type": "LIST",
+"value": {
+"mod": {
+"flags": 16,
+"keywordFlags": 0,
+"name": "Speed",
+"type": "INC",
+"value": 5
+},
+"onlyAllies": true
+}
+}
+],
+"supported": true
+},
+"Bow Attacks fire 2 additional Arrows": {
+"has_list": true,
+"line": "Bow Attacks fire 2 additional Arrows",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 2048,
+"name": "ProjectileCount",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"Bow Attacks fire an additional Arrow": {
+"has_list": true,
+"line": "Bow Attacks fire an additional Arrow",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 2048,
+"name": "ProjectileCount",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"Break 10% increased Armour": {
+"has_list": true,
+"line": "Break 10% increased Armour",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourBreakPerHit",
+"tags": [],
+"type": "INC",
+"value": 10
+}
+],
+"supported": true
+},
+"Break 15% increased Armour": {
+"has_list": true,
+"line": "Break 15% increased Armour",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ArmourBreakPerHit",
+"tags": [],
+"type": "INC",
+"value": 15
+}
+],
+"supported": true
+},
+"Cannot be Blinded": {
+"has_list": true,
+"line": "Cannot be Blinded",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Condition:CannotBeBlinded",
+"tags": [],
+"type": "FLAG",
+"value": true
+},
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "BlindImmune",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
+"Causes 20% increased Stun Buildup": {
+"has_list": true,
+"line": "Causes 20% increased Stun Buildup",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyHeavyStunBuildup",
+"tags": [],
+"type": "INC",
+"value": 20
+}
+],
+"supported": true
+},
+"Causes 30% increased Stun Buildup": {
+"has_list": true,
+"line": "Causes 30% increased Stun Buildup",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "EnemyHeavyStunBuildup",
+"tags": [],
+"type": "INC",
+"value": 30
+}
+],
+"supported": true
+},
+"Charms gain 0.08 charges per Second": {
+"has_list": true,
+"line": "Charms gain 0.08 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CharmChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.08
+}
+],
+"supported": true
+},
+"Charms gain 0.17 charges per Second": {
+"has_list": true,
+"line": "Charms gain 0.17 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CharmChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.17
+}
+],
+"supported": true
+},
+"Corrupted Blood cannot be inflicted on you": {
+"has_list": true,
+"line": "Corrupted Blood cannot be inflicted on you",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "CorruptedBloodImmune",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
+"Damage Penetrates 10% Cold Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 10% Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdPenetration",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"Damage Penetrates 10% Fire Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 10% Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FirePenetration",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"Damage Penetrates 10% Lightning Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 10% Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningPenetration",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"Damage Penetrates 15% Cold Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 15% Cold Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ColdPenetration",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Damage Penetrates 15% Fire Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 15% Fire Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "FirePenetration",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Damage Penetrates 15% Lightning Resistance": {
+"has_list": true,
+"line": "Damage Penetrates 15% Lightning Resistance",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LightningPenetration",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Debuffs you inflict have 20% increased Slow Magnitude": {
+"extra": "Debuffs you inflict have 20% increased Slow Magnitude ",
+"has_list": false,
+"line": "Debuffs you inflict have 20% increased Slow Magnitude",
+"mods": [],
+"supported": false
+},
+"Debuffs you inflict have 30% increased Slow Magnitude": {
+"extra": "Debuffs you inflict have 30% increased Slow Magnitude ",
+"has_list": false,
+"line": "Debuffs you inflict have 30% increased Slow Magnitude",
+"mods": [],
+"supported": false
+},
+"Gain 10 Mana per enemy killed": {
+"has_list": true,
+"line": "Gain 10 Mana per enemy killed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaOnKill",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"Gain 15 Mana per enemy killed": {
+"has_list": true,
+"line": "Gain 15 Mana per enemy killed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaOnKill",
+"tags": [],
+"type": "BASE",
+"value": 15
+}
+],
+"supported": true
+},
+"Gain 20 Life per enemy killed": {
+"has_list": true,
+"line": "Gain 20 Life per enemy killed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeOnKill",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"Gain 25 Life per enemy killed": {
+"has_list": true,
+"line": "Gain 25 Life per enemy killed",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeOnKill",
+"tags": [],
+"type": "BASE",
+"value": 25
+}
+],
+"supported": true
+},
+"Gain 5% of Damage as Extra Chaos Damage": {
+"has_list": true,
+"line": "Gain 5% of Damage as Extra Chaos Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageGainAsChaos",
+"tags": [],
+"type": "BASE",
+"value": 5
+}
+],
+"supported": true
+},
+"Gain 8% of Damage as Extra Chaos Damage": {
+"has_list": true,
+"line": "Gain 8% of Damage as Extra Chaos Damage",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "DamageGainAsChaos",
+"tags": [],
+"type": "BASE",
+"value": 8
+}
+],
+"supported": true
+},
+"Grants 1 Rage on Hit": {
+"has_list": true,
+"line": "Grants 1 Rage on Hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Condition:CanGainRage",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
+"Grants 2 Rage on Hit": {
+"has_list": true,
+"line": "Grants 2 Rage on Hit",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "Condition:CanGainRage",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
+"Immune to Maim": {
+"has_list": true,
+"line": "Immune to Maim",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "MaimImmune",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+},
+"Leech 2% of Physical Attack Damage as Mana": {
+"has_list": true,
+"line": "Leech 2% of Physical Attack Damage as Mana",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "PhysicalDamageManaLeech",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"Leech 3% of Physical Attack Damage as Life": {
+"has_list": true,
+"line": "Leech 3% of Physical Attack Damage as Life",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "PhysicalDamageLifeLeech",
+"tags": [],
+"type": "BASE",
+"value": 3
+}
+],
+"supported": true
+},
+"Leech 4% of Physical Attack Damage as Mana": {
+"has_list": true,
+"line": "Leech 4% of Physical Attack Damage as Mana",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "PhysicalDamageManaLeech",
+"tags": [],
+"type": "BASE",
+"value": 4
+}
+],
+"supported": true
+},
+"Leech 6% of Physical Attack Damage as Life": {
+"has_list": true,
+"line": "Leech 6% of Physical Attack Damage as Life",
+"mods": [
+{
+"flags": 1,
+"keywordFlags": 0,
+"name": "PhysicalDamageLifeLeech",
+"tags": [],
+"type": "BASE",
+"value": 6
+}
+],
+"supported": true
+},
+"Life Flasks gain 0.08 charges per Second": {
+"has_list": true,
+"line": "Life Flasks gain 0.08 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeFlaskChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.08
+}
+],
+"supported": true
+},
+"Life Flasks gain 0.17 charges per Second": {
+"has_list": true,
+"line": "Life Flasks gain 0.17 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeFlaskChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.17
+}
+],
+"supported": true
+},
+"Loads 2 additional bolts": {
+"has_list": true,
+"line": "Loads 2 additional bolts",
+"mods": [
+{
+"flags": 67108864,
+"keywordFlags": 0,
+"name": "CrossbowBoltCount",
+"tags": [
+{
+"skillType": 116,
+"type": "SkillType"
+}
+],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"Loads an additional bolt": {
+"has_list": true,
+"line": "Loads an additional bolt",
+"mods": [
+{
+"flags": 67108864,
+"keywordFlags": 0,
+"name": "CrossbowBoltCount",
+"tags": [
+{
+"skillType": 116,
+"type": "SkillType"
+}
+],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"Mana Flasks gain 0.08 charges per Second": {
+"has_list": true,
+"line": "Mana Flasks gain 0.08 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaFlaskChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.08
+}
+],
+"supported": true
+},
+"Mana Flasks gain 0.17 charges per Second": {
+"has_list": true,
+"line": "Mana Flasks gain 0.17 charges per Second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "ManaFlaskChargesGenerated",
+"tags": [],
+"type": "BASE",
+"value": 0.17
+}
+],
+"supported": true
+},
+"Meta Skills gain 20% increased Energy": {
+"extra": "Meta Skills gain 20% increased Energy ",
+"has_list": false,
+"line": "Meta Skills gain 20% increased Energy",
+"mods": [],
+"supported": false
+},
+"Meta Skills gain 30% increased Energy": {
+"extra": "Meta Skills gain 30% increased Energy ",
+"has_list": false,
+"line": "Meta Skills gain 30% increased Energy",
+"mods": [],
+"supported": false
+},
+"Projectiles have 10% chance to Chain an additional time from terrain": {
+"has_list": true,
+"line": "Projectiles have 10% chance to Chain an additional time from terrain",
+"mods": [
+{
+"flags": 1024,
+"keywordFlags": 0,
+"name": "TerrainChainChance",
+"tags": [],
+"type": "BASE",
+"value": 10
+}
+],
+"supported": true
+},
+"Projectiles have 20% chance to Chain an additional time from terrain": {
+"has_list": true,
+"line": "Projectiles have 20% chance to Chain an additional time from terrain",
+"mods": [
+{
+"flags": 1024,
+"keywordFlags": 0,
+"name": "TerrainChainChance",
+"tags": [],
+"type": "BASE",
+"value": 20
+}
+],
+"supported": true
+},
+"Regenerate 1% of maximum Life per second": {
+"has_list": true,
+"line": "Regenerate 1% of maximum Life per second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRegenPercent",
+"tags": [],
+"type": "BASE",
+"value": 1
+}
+],
+"supported": true
+},
+"Regenerate 2% of maximum Life per second": {
+"has_list": true,
+"line": "Regenerate 2% of maximum Life per second",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "LifeRegenPercent",
+"tags": [],
+"type": "BASE",
+"value": 2
+}
+],
+"supported": true
+},
+"You cannot be Hindered": {
+"has_list": true,
+"line": "You cannot be Hindered",
+"mods": [
+{
+"flags": 0,
+"keywordFlags": 0,
+"name": "HinderImmune",
+"tags": [],
+"type": "FLAG",
+"value": true
+}
+],
+"supported": true
+}
+},
+"how": "modLib.parseMod (bridge-wrapped: full; PoB's own where it differs: raw)",
+"lines": 262,
+"missing": [],
+"pob_pin": {
+"branch": "dev",
+"commit": "bb52d6b368307457eb9c54bb13f1829993d390b1",
+"commit_date": "2026-10-01",
+"notes": "The optimizer calculates with the dev snapshot (newest data: 0.5.5, rune and Abyssal Wasting support) and cross-checks against release_tag, the version the PoB app runs. Upgrading: change commit (and release_tag when PoB ships a release), run scripts/fetch_pob.py, then benchmarks/run_gates.py and benchmarks/compare_versions.py.",
+"release_tag": "v0.23.1",
+"repository": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git"
+},
+"raw": {},
+"recorded": "2026-12-10 21:24:49",
+"wrappers": [
+{
+"line": 885,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 647,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 617,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 588,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 513,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 488,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 463,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 436,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 418,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 393,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 350,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 287,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 262,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 179,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 140,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 7435,
+"src": "Modules/ModParser.lua"
+}
+]
+}

@@ -10,6 +10,18 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
+def weapon_set_points(request) -> int:
+    """(GGG5; the manager's ruling 11 Dec 12:14) The extra weapon-set passive points a request counts: its own
+    extra_weapon_set_points when set, else Olroth's Boon's one under the 1.0 rules (LogbookQuestRune1: "Grants one Weapon
+    Set Passive Skill Point"; an endgame Expedition reward taken like the other Boons) and 0 under 0.5."""
+    value = getattr(request, "extra_weapon_set_points", None)
+    if value is not None:
+        return int(value)
+    from builder import rules10
+
+    return 1 if rules10.on() else 0
+
 SCHEMA_VERSION = 1
 
 
@@ -113,6 +125,18 @@ class Floors(Model):
     survive_boss_hits: bool = True
 
 
+PIN_SLOTS = 5  # support sockets on a fully socketed skill gem (= builder/search/context.SUPPORT_SLOTS; not imported here)
+
+
+class SkillSupports(Model):
+    """(UI2; THE USER 10 Dec: "click on one of the empty slots to force it to use the support in that skill") supports
+    pinned to one skill: the search keeps each in that skill's group (never moves it, never drops it); the group's other
+    support sockets stay the search's to fill. `skill` is the main skill or a required skill."""
+
+    skill: str
+    supports: list[str] = []
+
+
 class Budget(Model):
     # (THE USER, 22 Nov ~23:50: "don't put any caps on budget ... if I don't put a number in for the budget, it should
     # make me the best possible build without looking at costs") the whole build's spend, any one item may take all of
@@ -132,6 +156,30 @@ class OwnedItem(Model):
 
     text: str = Field(min_length=1)
     slot: str | None = None
+
+
+class PickMod(Model):
+    """(SLOTS1) A must-have mod on a picked rare: one affix of this mod group (builder/request/slot_picks.slot_options
+    gives each slot's groups); the optimizer picks its tier."""
+
+    group: str = Field(min_length=1)
+    line: str = ""  # its text as the page shows it (display only)
+    min: float | None = None  # at least this value on the line's first number (not enforced yet: said in the result)
+
+
+class SlotPick(Model):
+    """(SLOTS1; THE USER 11 Dec 2026: "click on a slot, add whatever piece of gear you want in that slot, and then the
+    optimizer builds around those choices") One gear slot's pick, exactly one kind: `unique` (that unique), `base` (that
+    base, the optimizer fills its mods), `mods` (a rare with these mod groups, on `base` if given, the optimizer fills the
+    rest) or `text` (an exact item as the game copies it). The search keeps it in that slot. builder/request/slot_picks.py
+    checks it (Check request) and lists a slot's options."""
+
+    slot: str
+    unique: str | None = None
+    base: str | None = None
+    mods: list[PickMod] = []
+    text: str | None = None
+    owned: bool = False  # a unique or pasted item the user has: not priced
 
 
 class FocusKind(StrEnum):
@@ -184,16 +232,29 @@ class BuildRequest(Model):
     extra_passive_points: int = Field(1, ge=0, le=2)
     # (SEARCH39, the manager's ruling 24 Nov 01:59; RESEARCH56 R56-13) weapon-set passive points beyond quests: they raise
     # each weapon set's allowance. Olroth's Boon grants one ("Grants one Weapon Set Passive Skill Point", poe2db: HIGH);
-    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). DEFAULT 0
-    extra_weapon_set_points: int = Field(0, ge=0, le=2)
+    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). (GGG5, the manager's ruling 11 Dec 12:14) DEFAULT None:
+    # the rules decide (weapon_set_points below): 1 under the 1.0 rules, where Olroth's Boon is taken like the other
+    # endgame Expedition Boons (engine/bridge.lua BRIDGE_R10.addEndgameBoons), 0 under 0.5 (as before). An explicit
+    # 0 / 1 / 2 (the page's Olroth's Boon box sends one) wins.
+    extra_weapon_set_points: int | None = Field(None, ge=0, le=2)
 
     class_name: str | None = None
     ascendancies: list[str] = []  # empty: any (within class_name, if set)
+    # (UI3, additive; THE USER 10 Dec: a Require / Ban toggle "on everything you select ... ascendancies") ascendancies
+    # the build may NOT use: taken out of what `ascendancies` / class_name allow
+    banned_ascendancies: list[str] = []
     main_skill: str | None = None  # the skill whose DPS is maximized
     max_buttons: int | None = Field(None, ge=1, le=12)  # player-pressed skills only
 
     require: Choices = Choices()
     forbid: Choices = Choices()
+    # (UI2, additive: empty = today's behaviour) supports forced into a given skill's group (SkillSupports). The older
+    # require.supports still means "in the main skill's group" (Gems.add_required_supports)
+    skill_supports: list[SkillSupports] = []
+    # (UI5, additive; THE USER 10 Dec, of a ban switched on in a skill's support slot: "That skill only") supports kept
+    # out of ONE skill's group (builder/search/pins.py); they may still go in any other group. forbid.supports stays
+    # the build-wide ban. Same shape as skill_supports: `supports` are the banned names
+    skill_banned_supports: list[SkillSupports] = []
 
     weapon_type: str | None = None  # an item class, e.g. "Bow"
     weapon_unique: str | None = None
@@ -201,8 +262,22 @@ class BuildRequest(Model):
     # weapon unique) the user has; owned_items: exact items pasted in, locked in their slot and built around
     owned_uniques: list[str] = []
     owned_items: list[OwnedItem] = []
+    # (UI3, additive; THE USER 10 Dec: "if I have an expensive augment or lineage support or something, there's no way to
+    # tell it not to price those") gems (lineage supports; any priced gem) and augments (runes, Soul Cores, Idols) the
+    # user owns. (UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something
+    # and want them both used in a build, then I'll add another") each listed name frees ONE copy: a name listed twice
+    # frees two; copies the build uses beyond them are priced (State.spent, shopping.shopping_list). owned_uniques too
+    owned_gems: list[str] = []
+    owned_augments: list[str] = []
     offhand: Offhand = Offhand.ANY
     weapon_swap: WeaponSwap = WeaponSwap.MAY
+    # (SLOTS1; THE USER 11 Dec: a required Benevolence went to weapon swap "instead of the primary") a required hand item
+    # (a name from require.uniques, or an item class from require.item_classes) goes in WEAPON SET 1. Listing it here is
+    # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2, where it does
+    # nothing for the main skill (the result's first line says so). Default empty: set 1 only
+    weapon_swap_items: list[str] = []
+    # (SLOTS1) per-slot picks from the inventory screen (SlotPick); a slot not listed: the optimizer decides
+    slot_picks: list[SlotPick] = []
 
     defence: DefenceStyle = DefenceStyle.ANY
     floors: Floors = Floors()
@@ -235,11 +310,49 @@ class BuildRequest(Model):
                 problems.append(f"{name} is both required and forbidden ({category})")
         if self.main_skill and ("skills", self.main_skill) in set(self.forbid.items()):
             problems.append(f"main skill {self.main_skill} is forbidden")
+        for pin in self.skill_supports:
+            if pin.skill != self.main_skill and pin.skill not in self.require.skills:
+                problems.append(f"supports are pinned to {pin.skill}, which is neither the main skill nor a required skill")
+            if len(pin.supports) > PIN_SLOTS:
+                problems.append(f"{pin.skill} has {len(pin.supports)} pinned supports; a skill gem holds {PIN_SLOTS}")
+            if len(set(pin.supports)) != len(pin.supports):
+                problems.append(f"{pin.skill} names a pinned support twice")
+            for name in pin.supports:
+                if ("supports", name) in set(self.forbid.items()):
+                    problems.append(f"{name} is pinned to {pin.skill} and forbidden")
+        if len({pin.skill for pin in self.skill_supports}) != len(self.skill_supports):
+            problems.append("a skill's pinned supports are listed twice")
+        pinned_to = {pin.skill: set(pin.supports) for pin in self.skill_supports}
+        for ban in self.skill_banned_supports:  # (UI5) a support kept out of one skill
+            if ban.skill != self.main_skill and ban.skill not in self.require.skills:
+                problems.append(f"supports are banned from {ban.skill}, which is neither the main skill nor a required skill")
+            for name in ban.supports:
+                if name in pinned_to.get(ban.skill, ()):
+                    problems.append(f"{name} is both pinned to {ban.skill} and banned from it")
+                if ban.skill == self.main_skill and name in self.require.supports:
+                    problems.append(f"{name} is required in the main skill's group and banned from {ban.skill}")
+        if len({ban.skill for ban in self.skill_banned_supports}) != len(self.skill_banned_supports):
+            problems.append("a skill's banned supports are listed twice")
         if self.weapon_unique and ("uniques", self.weapon_unique) in set(self.forbid.items()):
             problems.append(f"weapon {self.weapon_unique} is forbidden")
         for name in self.owned_uniques:
             if name not in self.require.uniques and name != self.weapon_unique:
                 problems.append(f"{name} is marked owned but isn't a required unique or the weapon unique")
+        pinned = {name for pin in self.skill_supports for name in pin.supports}
+        for name in self.owned_gems:
+            if name not in self.require.supports and name not in self.require.skills and name not in pinned                     and name != self.main_skill:
+                problems.append(f"{name} is marked owned but isn't a required skill or support")
+        for name in self.owned_augments:
+            if name not in self.require.augments:
+                problems.append(f"{name} is marked owned but isn't a required augment")
+        for name in self.weapon_swap_items:  # (SLOTS1) the "may go in weapon swap" tick sits on a required item
+            if name not in self.require.uniques and name not in self.require.item_classes:
+                problems.append(f"{name} may go in weapon swap, but it isn't a required unique or item class")
+            elif self.weapon_swap == WeaponSwap.NEVER:
+                problems.append(f"{name} may go in weapon swap, but the request forbids weapon swap")
+        for name in self.banned_ascendancies:
+            if name in self.ascendancies:
+                problems.append(f"{name} is both required and banned (ascendancies)")
         for item in self.owned_items:
             if item.slot is not None and item.slot not in OWNED_SLOTS:
                 problems.append(f"an owned item's slot {item.slot!r} isn't one of: {', '.join(OWNED_SLOTS)}")

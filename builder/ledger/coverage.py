@@ -865,10 +865,26 @@ TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Varia
 
 @lru_cache(maxsize=1)
 def tool_unique_gaps() -> dict[str, frozenset[str]]:
-    """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}."""
+    """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}. (ITEMS2, R10) And a replacing
+    entry's 1.0 text ("raw_1_0"): PoB's gaps.json rows hold its 0.5 text only, so a line the 1.0 text adds that PoB
+    ignores ("Hits against Frozen Enemies treat ... as inverted", The Pandemonius) had no row: no ledger stand-in, no
+    audit line. Its 1.0-only lines are read as a tool unique's, whatever the rules (under 0.5 no text holds them)."""
     from builder.data import tool_uniques
 
-    return _unique_gaps_of(tool_uniques())
+    rows = tool_uniques()
+    found = _unique_gaps_of(rows)
+    tag = re.compile(r"\{[^}]*\}")
+    newer = []
+    for row in rows:
+        if row.get("replaces") and row.get("raw_1_0"):
+            old = {tag.sub("", line).strip() for line in row["raw"].splitlines()}
+            body = row["raw_1_0"].splitlines()
+            body = body[1:] if body and body[0].startswith("Rarity:") else body  # (name and base first, as below)
+            newer.append({"name": row["name"], "raw": "\n".join(
+                body[:2] + [line for line in body[2:] if tag.sub("", line).strip() not in old])})
+    for name, lines in _unique_gaps_of(newer).items():
+        found[name] = found.get(name, frozenset()) | lines
+    return found
 
 
 # (COV81, 9 Dec 2026; coverage ColdDamageIgnitesUnique__1) The 1.0 preview uniques (builder/preview/uniques.json: new in
@@ -979,7 +995,7 @@ def ignored_line_status(line: str, on_passive: bool) -> tuple[str, str | None, s
         return "pob", None, read
     if entry := model_entry(line):
         return "model", entry.id, f"fed to the {entry.raw['model']} model"
-    if translated := translate(line):
+    if translated := translate(line, tree=on_passive):  # (TREAD4: items_only entries skipped on passives)
         entry, lines = translated
         if not entry.on_items and not on_passive:
             # (a `share:` line has an item form since COV17: ledger.item_lines; flag:, if: and mult: lines don't)
@@ -1254,6 +1270,8 @@ def gone_gems() -> dict[str, str]:
     if rules10.on():
         out.update({name: why for name, why in (getattr(context, "GONE_GEMS_10", None) or {}).items()
                     if why.startswith(GONE_GEM_REASONS_10)})
+        for name in getattr(context, "BACK_IN_1_0", None) or {}:  # (GAP6: lineage supports again in 1.0)
+            out.pop(name, None)
     return out
 
 

@@ -3,6 +3,13 @@
 import pytest
 from builder.search import conditions as c, models
 
+
+@pytest.fixture(autouse=True)
+def _no_animation_lengths(monkeypatch):
+    """(COV84) spectre_stat_mods also returns models.spectre_animation_mods' Speed MORE and notes; these tests count
+    the other spectre models' own, so the animation table is empty here (tests/test_cov84.py tests it)."""
+    monkeypatch.setattr(models, "anim_lengths", lambda path=None: {"monsters": {}, "missing": {}})
+
 GROUPS = [{"index": 1, "gems": [{"name": "Fireball"}]}, {"index": 4, "gems": [{"name": models.VIVID_STAMPEDE}]}]
 OLD_NOTE = {"label": f"{models.VIVID_STAMPEDE}: 0.100 Stags a second, 4 landings each*", "value": "0.400 hits/s",
             "entry": models.VIVID_ENTRY}

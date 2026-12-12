@@ -59,9 +59,11 @@ the bridge also zeroes PoB's own Mana leech, on-hit, on-kill, on-block and recou
 from __future__ import annotations
 
 import functools
+import json
 import math
 import os
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 
 # The fields, per second (for SEARCH: objective.SUSTAIN_POOLS / RECOVERY_POOLS read them from the build's stats)
@@ -72,6 +74,7 @@ FIELDS = {
              "LifeSacrificed",  # (MECHC41: Citaqualotl's Thesis' Life sacrificed per roll, NEGATIVE: life_sacrifice_income)
              "LifeRiftRecovery",  # (MECHC29: Temporal Rift's reset to 4 s ago, rift_income)
              "LifeExtraIncome",  # (MECHC94: other lanes' sources through build.extra_income, extra_income below)
+             "LifeLostOnKill",  # (POBAFIX4, POBA4 rank 449: "Lose N% of maximum Life on Kill", NEGATIVE: kill_loss_income)
              "LifeSacrificeCapped"),  # (POBAFIX3, rank 940: The Black Doubt's Life past the Mana it can take, black_doubt_cap)
     "Mana": ("ManaOnKillRecovery", "ManaRemnantRecovery", "CharmManaRecoveryRate", "ManaOnEventRecovery",
              "ManaOnConsumeRecovery", "ManaFlameLeechRecovery", "ManaRiftRecovery",
@@ -96,6 +99,7 @@ FIELDS = {
 # sustain and recovery floors (objective's ADDED_RECOVERY) take it off once; Income.pool leaves it out (its sums are the
 # event sources, and PoB's leech isn't one of them).
 NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed", "LifeSacrificed", "ManaLostOnKill",
+                   "LifeLostOnKill",
                    # (POBAFIX3) corrections to PoB's own regeneration, not event income (ManaSacrificeCapped is >= 0)
                    "LifeSacrificeCapped", "ManaSacrificeCapped"}  # (losses, not event income: Income.pool leaves them out)
 LEECH_RESISTED = {"Life": "LifeLeechResisted", "Mana": "ManaLeechResisted", "EnergyShield": "EnergyShieldLeechResisted"}
@@ -115,6 +119,17 @@ REMNANT_DEFAULTS = {LIFE_EVERY: 3000.0, LIFE_ON_KILL: 25.0, MANA_EVERY: 2000.0, 
 NUM = r"(\d+(?:\.\d+)?)"
 PRESENCE_DEATH = re.compile(rf"recover {NUM}% of your maximum (life|mana) when (?:an enemy|a target) dies in your presence", re.I)
 REMNANT_PICKUP = re.compile(rf"recover {NUM}% of maximum (life|mana) when you collect a remnant", re.I)
+# (GAP4, 1.0 Arcane Remnants / Vigorous Remnants, an UNDERCOUNT before: no entry read the reworked nodes' 1.0 line, and
+# PoB's 1.0 tree leaves it unmatched: statmap_tree10_special node:remnant9 / remnant10) "Regenerate 2% of maximum Mana /
+# Life per second if you have collected a Remnant Recently": N% of the pool a second for the share of the fight a Remnant
+# was collected in the past 4 s ("Recently", KeywordPopups), at the build's own collected Remnants a second (the same
+# supply as REMNANT_PICKUP: its Life / Mana Remnants and its other Remnant sources, remnant_income). The share as
+# 1 - exp(-4 x rate) (Remnants at random times; evenly spaced ones give min(1, 4 x rate), shown as a row: MEDIUM).
+# Into the pool's RemnantRecovery field, so PoB's Life / Mana Regeneration rate modifiers are not applied (an
+# undercount where the build has them, said). No Remnant source: 0, with the note.
+REMNANT_RECENT_REGEN = re.compile(
+    rf"regenerate {NUM}% of maximum (life|mana) per second if you have collected a remnant recently", re.I)
+RECENTLY_S = 4.0
 CHARM_OWN = re.compile(rf"^recover {NUM} (life|mana) when used$", re.I)
 CHARM_ANY = re.compile(rf"recover {NUM}% of maximum mana when a charm is used", re.I)
 WARCRY_BOTH = re.compile(rf"recover {NUM}% of maximum life and mana when you use a warcry", re.I)
@@ -161,6 +176,14 @@ ARMOUR_ON_BLOCK = re.compile(rf"regenerate {NUM}% of your armour as life over 1 
 CAST_REGEN = re.compile(rf"regenerate {NUM} life over 1 second when you cast a spell", re.I)  # (no PoE2 carrier either: RESEARCH26 R26-69, HIGH;
 # PoE2's Lifesprig has the Leech line below instead; kept, harmless)
 CAST_LEECH = re.compile(rf"leeches {NUM}% of maximum life when you cast a spell", re.I)
+# (POBAFIX3; POBA4C rank 955, RESEARCH105 R105-8, MEDIUM-LOW: an OVERCOUNT on that pairing) "Regenerate N ... Life over
+# 1 second when ..." is Life Regeneration (the game's word "Regenerate", against "Recover" / "Recoup" for one-off gains;
+# BuffDefinitions' cannot_regen_life = no_life_regeneration is its own buff): "You have no Life Regeneration" and "Life
+# Regeneration has no effect" (PoB: NoLifeRegen, ModCache 9937 / ModParser 2422) leave ARMOUR_ON_BLOCK, CAST_REGEN,
+# STUNNED_LIFE and 1.0's Lifesprig regeneration at 0, with a row for the other reading (a one-off heal, counted).
+# Vaal Pact's "Cannot Recover Life other than from Leech" (NoLifeRegen too) is restrict()'s already: every Life source.
+# (checked: PoB's ModParser / ModCache for NoLifeRegen: these two lines and Vaal Pact's only.)
+NO_LIFE_REGEN = re.compile(r"\b(?:you have no life regeneration|life regeneration has no effect)\b", re.I)
 # "Regenerate N% of maximum Life over 1 second when Stunned" (regenerate_%_life_over_1_second_when_stunned; two
 # passives; PoB's ModCache {nil, ...}: parsed to no mod): at the boss's hits that Light Stun you (MECHC15, stuns_taken)
 STUNNED_LIFE = re.compile(rf"regenerate {NUM}% of maximum life over 1 second when stunned", re.I)
@@ -185,7 +208,7 @@ STUNNED_ES = re.compile(rf"regenerate {NUM}% of maximum energy shield over 1 sec
 # Scarred Faith's "You cannot Recover Energy Shield to above Armour" caps the pool, not the rate: not applied (LOW).
 # The "if you have at least N Tribute" form (Twice Bled, PREVENTED_LIFE_TRIBUTE; MECHC25, COV27 (c): before, unread, an
 # UNDERCOUNT) counts when PoB's Tribute output (CalcPerform 493, the summed "+N to Tribute") reaches N, else 0, noted.
-PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per (?:enemy|target) power$", re.I)
+PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per (?:enemy|target|monster) power$", re.I)  # (GAP2) 1.0: "monster"
 PREVENTED_LIFE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life$", re.I)
 PREVENTED_LIFE_TRIBUTE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life if you have at least {NUM} "
                                     r"tribute$", re.I)
@@ -379,9 +402,9 @@ def boss_stuns(hit: dict) -> tuple[float, str]:
 
     def one(read: dict) -> tuple[float, str]:
         _, _, deflect = objective.boss_taken(read)
-        landed = boss_hits.land_share(read) / objective.benefit_every(read)
+        landed = boss_hits.stun_land_share(read) / objective.benefit_every(read)  # (MECHD33 turn 5: Blocked hits Stun)
         keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
-        sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+        sizes = light_stun_sizes(read, deflect)  # (MECHD33 turn 4: each source type's whole hit)
         rate, how = stuns_taken(read, sizes, boss_hits.type_shares(boss_hits.boss_name(read)), landed * keep)
         return rate, how + kept
 
@@ -418,7 +441,7 @@ EVENT_UNREAD = {
 # isn't taken off (a small overcount of the loss); the stun animation running past 0.5 s: UNVERIFIED (R40-4). Row:
 # without Light Stuns, 0.
 LIGHT_STUN_FIELDS = ("StunThreshold", "StunAvoidChance", "StunDuration", "enemySkillTime", "EvadeChance",
-                     "EffectiveBlockChance", "DeflectChance", "DeflectEffect",
+                     "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "DeflectEffect",
                      "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit", "LightningTakenHit", "ChaosTakenHit")
 LIGHT_STUN_BASE, LIGHT_STUN_MOST = 0.5, 0.9
 # (MECHC77; the coverage audit's open unique row 14.2, 8 of NINJA1's codes: an OVERCOUNT of the time lost to Light Stuns
@@ -450,13 +473,14 @@ def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
     from builder.search import boss_hits, objective  # (objective imports this module)
 
     _, _, deflect = objective.boss_taken(read)
-    read = {**read, "_onyou_cadence": cadence}
+    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True,  # (MECHD33 turn 4: each hit once, by its source)
+            "_onyou_blocked_stuns": read.get("_onyou_blocked_stuns", True)}  # (turn 5: Blocked hits Stun, but raised)
     hits = {t: boss_hits.ailment_hits(read, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES}
     landed = sum(hits.values())
     if landed <= 0:
         return 0.0, "no boss hit lands"
     keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
-    sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+    sizes = light_stun_sizes(read, deflect)  # (MECHD33 turn 4: each source type's whole hit)
     rate, how = stuns_taken(read, sizes, {t: h / landed for t, h in hits.items()}, landed * keep)
     return rate, f"{boss_hits.boss_name(read) or 'the boss'}: {how}{kept}"
 
@@ -472,7 +496,7 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
         picks = sorted(((landed_hits(r, cadence)[0], n) for n, r in boss_hits.real_readings(read)), key=lambda p: -p[0])
         if picks:
             return picks[0][0], f"the worst real preset, {picks[0][1]}: {picks[0][0] * 60:.1f} landed hits a minute"
-    read = {**read, "_onyou_cadence": cadence}
+    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True}  # (MECHD33 turn 4: each hit once, by its source)
     hits = sum(boss_hits.ailment_hits(read, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES)
     return hits, f"{boss_hits.boss_name(read) or 'the boss'}: {hits * 60:.1f} landed hits a minute"
 
@@ -490,22 +514,52 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
 # plus the evade-only share). Resonating Shield's held channel carries no such stat (checked: the stat sits on
 # ShieldBlockPlayer, HazardousHoldoutPlayer ([DNT]) and a Rogue Exile copy only, 26650308; no Mod or passive).
 RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
+# (MECHD34; the manager 10 Dec 13:35 (2), MECHD33's named OVERCOUNT of Light Stuns on you) Two more windows with no Light
+# Stun, from the skills' own text (checked: ActiveSkills refutation / runic_reprieve, game 26650308; poe2db Light_Stun
+# lists the same two beside Raise Shield, MECHD33 turn 5):
+# - Refutation: "While this Buff is active, you cannot be Light Stunned": no Light Stun at all in the buff's share of
+#   the fight (read["_refute_share"]: models.ParryPlan.guarded, the parry plan's cast-on-cooldown buff share; 0 when the
+#   plan doesn't cast it);
+# - Runic Reprieve: "While Channelling this Skill, you cannot be Light Stunned by Hits you Block", its bubble "Blocking
+#   Hits against you": in the share of the boss's damaging uses it is channelled into (read["_reprieve_share"]:
+#   Assumptions.ward_damaged_share's channels over the boss's uses, the build's own play, a round behind), every Blockable
+#   hit is Blocked and doesn't Light Stun; the hits it can't Block (red-flash) still do; Evasion kept as the build's (the
+#   channel's Evade: UNVERIFIED; it changes nothing here, an evaded hit doesn't Stun either). Its per-level "Stun
+#   Threshold while performing" (active_skill_stun_threshold_+%_while_performing_action) isn't read for the hits it
+#   can't Block (a small OVERCOUNT of those stuns, named). The windows don't overlap: Refutation's share first, then
+#   Raise Shield's and Reprieve's within what is left (each cut to it). Without a window: the plain reading.
 
 
 def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     """(COV70) _light_stuns blended over the raised share `read["_raised_share"]` at RAISED_LIGHT_STUN_MORE's
-    threshold (the note above)."""
+    threshold (the note above); (MECHD34) and over Refutation's buff (`_refute_share`, none) and Runic Reprieve's
+    channels (`_reprieve_share`, the Blockable hits none)."""
     rate, how = _light_stuns(read, cadence)
-    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0)
+    refute = min(max(_num(read.get("_refute_share")), 0.0), 1.0)
+    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute)
+    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - raised)
     threshold = _num(read.get("StunThreshold"))
-    if raised <= 0 or threshold <= 0 or rate <= 0:
+    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0:
         return rate, how
-    up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
-                       "EffectiveBlockChance": 100.0}, cadence)[0]
-    blended = (1 - raised) * rate + raised * up
-    return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, "
-                           f"which doesn't Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold "
-                           f"({up * 60:.1f} a minute there; {rate * 60:.1f} without)")
+    blended, parts = (1 - refute - raised - reprieve) * rate, []
+    if raised > 0 and threshold > 0:
+        up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
+                           "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
+        blended += raised * up
+        parts.append(f"the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, which doesn't "
+                     f"Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold ({up * 60:.1f} a minute "
+                     "there)")
+    elif raised > 0:
+        blended += raised * rate
+    if reprieve > 0:
+        bubble = _light_stuns({**read, "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
+        blended += reprieve * bubble
+        parts.append(f"the {reprieve:.0%} of the boss's uses Runic Reprieve is channelled into: every Blockable hit "
+                     f"Blocked, which doesn't Light Stun while channelling (its skill text; {bubble * 60:.1f} a minute "
+                     "there, the hits it can't Block)")
+    if refute > 0:
+        parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+    return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"
 
 
 def light_stun_lost(stats: dict) -> tuple[float, list[dict]]:
@@ -575,13 +629,24 @@ class Income:
         return sum(self.rates[f] for f in FIELDS[pool] if f != LEECH_RESISTED.get(pool) and f not in NEGATIVE_FIELDS)
 
 
+def kill_loss_each(texts: list[str], pool: str, size: float) -> float:
+    """The build's "Lose N% of maximum <pool> on Kill" a Kill (KILL_LOSS), at a `size` maximum."""
+    pct = sum(float(m.group(1)) for t in texts if (m := KILL_LOSS.match(t.strip())) and m.group(2).title() == pool)
+    return pct / 100 * max(size, 0.0)
+
+
 def on_kill(income: Income, stats: dict, texts: list[str], enemies: float) -> None:
-    """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second."""
+    """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second.
+    (POBAFIX4, POBA4 rank 449, an OVERCOUNT before) PoB parses "Lose N% of maximum Life on Kill" into a NEGATIVE
+    LifeOnKill BASE (PercentStat; ModCache 8519 / 8524, CalcOffence 4553), so it nets a positive on-Kill gain down before
+    the clamp at 0 here: the loss is added back to PoB's sum and taken off as its own NEGATIVE field, LifeLostOnKill, in
+    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added."""
     if enemies <= 0:
         return
     for pool in ("Life", "Mana"):
         name = f"{pool}OnKillRecovery"
-        each = max(_num(stats.get(f"{pool}OnKill")), 0.0)
+        back = kill_loss_each(texts, pool, _num(stats.get(pool))) if pool == "Life" else 0.0
+        each = max(_num(stats.get(f"{pool}OnKill")) + back, 0.0)
         income.add(name, each * enemies, f"{pool} on Kill {each:,.0f} (PoB's {pool}OnKill) x {enemies:.3f} enemy kills/s")
         pct = _sum(PRESENCE_DEATH, texts, pool)
         maximum = _num(stats.get(pool))
@@ -636,6 +701,20 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
                        + ("; " if count and other else "")
                        + (f"other Remnants {other:.3f}/s{times}: {others[1]}" if other else "")
                        + "; each taken as collected)", made / (count + other))
+        regen = _sum(REMNANT_RECENT_REGEN, texts, pool)
+        if regen > 0:
+            got = count + other
+            share = 1.0 - math.exp(-RECENTLY_S * got) if got > 0 else 0.0
+            even = min(1.0, RECENTLY_S * got)
+            if share > 0:
+                income.add(f"{pool}RemnantRecovery", regen / 100 * _num(stats.get(pool)) * share,
+                           f"Regenerate {regen:g}% of maximum {pool} a second while a Remnant was collected in the past "
+                           f"{RECENTLY_S:g} s: {share:.0%} of the fight at {got:.3f} Remnants collected/s (at random "
+                           f"times; evenly spaced: {even:.0%}; PoB's {pool} Regeneration rate modifiers not applied, "
+                           "an undercount where the build has them; MEDIUM)", made / got)
+            else:
+                income.parts.append(f"Regenerate {regen:g}% of maximum {pool} a second if a Remnant was collected "
+                                    "Recently: 0, the build makes no Remnant")
 
 
 def charm_income(income: Income, charms: list[tuple[str, str, float, str]], stats: dict, texts: list[str]) -> None:
@@ -864,12 +943,20 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
 
     def rm(pool: str) -> float:  # (MECHD23: RECOUP_RATE's note) PoB's {pool}RecoveryRateMod on every Recoup
         return _num((recoup_mods or {}).get(pool)) or 1.0
+    no_regen = any(NO_LIFE_REGEN.search(t) for t in texts)
+
+    def regen_add(amount: float, how: str) -> None:  # (POBAFIX3, rank 955: NO_LIFE_REGEN's note)
+        if no_regen:
+            income.parts.append(f"{how}: 0, it is Life Regeneration and the build has no Life Regeneration (RESEARCH105 "
+                                f"R105-8, MEDIUM-LOW); the other reading (a one-off heal): +{amount:,.1f} Life/s")
+        else:
+            income.add("LifeOnEventRecovery", amount, how)
     pct = _sum(ARMOUR_ON_BLOCK, texts)
     if pct > 0:
         armour = _num(stats.get("Armour"))
         if blocked > 0 and armour > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * armour * blocked,
-                       f"{pct:g}% of Armour {armour:,.0f} as Life a Block x {blocked:.3f} boss hits Blocked/s")
+            regen_add(pct / 100 * armour * blocked,
+                      f"{pct:g}% of Armour {armour:,.0f} as Life a Block x {blocked:.3f} boss hits Blocked/s")
         else:
             income.parts.append(f"{pct:g}% of Armour as Life when you Block: 0, the build Blocks none of the boss's hits")
     flat, leech = _sum(CAST_REGEN, texts), _sum(CAST_LEECH, texts)
@@ -877,21 +964,25 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
     if sprig_how:
         leech = max(leech - LIFESPRIG_LEECH_05 * lifesprigs, 0.0)
         if sprig_regen > 0:
-            income.add("LifeOnEventRecovery", sprig_regen, sprig_how)
+            regen_add(sprig_regen, sprig_how)
         else:
             income.parts.append(sprig_how)
     if flat > 0 or leech > 0:
         if casts > 0:
-            income.add("LifeOnEventRecovery", (flat + leech / 100 * life) * casts,
-                       f"{flat:g} Life + {leech:g}% of maximum Life (leeched: its rate cap not applied) a Spell cast x "
-                       f"{casts:.2f} casts/s ({cast_how})")
+            if flat > 0 and no_regen:  # (the regenerated part off, the Leech kept: NO_LIFE_REGEN's note)
+                regen_add(flat * casts, f"{flat:g} Life regenerated a Spell cast x {casts:.2f} casts/s")
+                flat = 0.0
+            if flat > 0 or leech > 0:
+                income.add("LifeOnEventRecovery", (flat + leech / 100 * life) * casts,
+                           f"{flat:g} Life + {leech:g}% of maximum Life (leeched: its rate cap not applied) a Spell cast x "
+                           f"{casts:.2f} casts/s ({cast_how})")
         else:
             income.parts.append(f"Life when you Cast a Spell: 0, {cast_how or 'the build casts no Spell'}")
     pct = _sum(STUNNED_LIFE, texts)
     if pct > 0:
         if stunned > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * life * stunned,
-                       f"{pct:g}% of maximum Life when Stunned x {stunned:.3f} Stuns/s ({stunned_how})")
+            regen_add(pct / 100 * life * stunned,
+                      f"{pct:g}% of maximum Life when Stunned x {stunned:.3f} Stuns/s ({stunned_how})")
         else:
             income.parts.append(f"{pct:g}% of maximum Life when Stunned: 0, {stunned_how or 'the boss never Stuns you'}")
     pct = _sum(STUNNED_ES, texts)
@@ -1425,6 +1516,23 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
 # single instance of Life Leech at a time" is UNVERIFIED against PoB's several).
 FLAME_COLOUR = re.compile(r"^all flames of chayula that you manifest are (red|blue|purple)$", re.I)
 FLAME_POOLS = {"Life": ("FlameLife", "red", "LifeFlameLeechRecovery"), "Mana": ("FlameMana", "blue", "ManaFlameLeechRecovery")}
+# (POBAFIX4, POBA4 rank 478, an OVERCOUNT before) the build's lines that stop its Leech of a pool. PoB reads "Cannot Leech
+# Life / Mana" and "Cannot Leech or Regenerate Mana" as CannotLeech{Life,Mana} FLAGs, which stop only its hit Leech
+# (CalcOffence 4209-4211); our Leech sources outside PoB's hits (the Flames of Chayula here, Mana Drain's Leech in
+# models.mana_drain_income) read them through cannot_leech. The game's stats (checked: every Stats id holding
+# cannot_leech and their Mods users, game 26650308; PoB ModItemExclusive): base_cannot_leech ("Cannot Leech": PoB parses
+# nothing, ModCache 6842; no unique in PoB's data carries it), base_cannot_leech_life, base_cannot_leech_mana
+# (CannotLeechManaUnique__1_, HandWrapsUniqueMaximumManaIncrease3), cannot_leech_or_regenerate_mana (two uniques),
+# cannot_leech_when_on_low_life (part-time: not read here, the Low Life share's question; named) and
+# cannot_leech_life_from_critical_strikes (crits only; a flame's Leech is no crit: not read).
+CANNOT_LEECH = {"Life": re.compile(r"^Cannot Leech(?: Life)?$", re.I),
+                "Mana": re.compile(r"^Cannot Leech(?: Mana| or Regenerate Mana)?$", re.I)}
+
+
+def cannot_leech(texts: list[str], pool: str) -> str:
+    """The build's line that stops its Leech of `pool` (CANNOT_LEECH), or ""."""
+    pattern = CANNOT_LEECH.get(pool)
+    return next((t.strip() for t in texts if pattern and pattern.match(t.strip())), "")
 
 
 def flame_shares(texts: list[str]) -> tuple[dict[str, float], str]:
@@ -1448,6 +1556,9 @@ def flame_income(income: Income, stats: dict, flames: float, gain: dict, texts: 
     for pool, (key, hue, name) in FLAME_POOLS.items():
         pct = _num((gain or {}).get(key))
         if pct <= 0 or shares[hue] <= 0:
+            continue
+        if stop := cannot_leech(texts, pool):  # (POBAFIX4, rank 478)
+            income.parts.append(f"{hue.title()} Flames of Chayula: 0 {pool} (\"{stop}\": a flame's recovery is Leech)")
             continue
         want = flames * shares[hue] * pct / 100 * _num(stats.get(pool))
         kept = _num(stats.get(f"{pool}LeechRate")) + income.rates.get(LEECH_RESISTED[pool], 0.0)
@@ -1641,15 +1752,7 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
 
     taken, hits, _ = objective.boss_taken(stats)
     es = _num(stats.get("EnergyShield")) > 0
-    to_es = to_life = 0.0
-    for t, value in taken.items():
-        bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
-        to_es += value * (1 - bypass)
-        to_life += value * bypass
-    es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
-    es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
-               + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
-    spill = max(to_es - es_back, 0.0)
+    to_life, spill = past_energy_shield(stats)
     mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
     hit_life = (to_life + spill) * (1 - mom)
     cost = max(_num(stats.get("LifePerSecondCost")), 0.0)
@@ -1662,6 +1765,64 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
              + (f", {mom:.0%} of it to Mana (Mind over Matter)" if mom > 0 else ""),
              *([f"{cost:,.1f}/s of Life costs"] if cost > 0 else [])]
     return back, hit_life, cost, steady, parts
+
+
+def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
+    """(the boss's landed hits a second that bypass Energy Shield, the part Energy Shield takes but its recovery doesn't
+    refill: it spills onto Life) (life_flows' Energy Shield step; PoB's order, CalcDefence 588-620: Energy Shield first
+    but for its bypass, then Mind over Matter on what is left). (MODEL15, the manager's ruling 4 of 11 Dec 13:21)
+    `nonhit`: (damage over time a second that lands on Energy Shield, that bypasses it) added to the hits' flows, so
+    degens share Energy Shield and its recovery with the hits as PoB puts them (CalcDefence 3938-3950: degens through
+    Energy Shield first too); (0, 0), the default, is the hits alone (life_flows', mom_mana_drain's: unchanged)."""
+    from builder.search import objective
+
+    taken, hits, _ = objective.boss_taken(stats)
+    es = _num(stats.get("EnergyShield")) > 0
+    to_es, to_life = max(nonhit[0], 0.0), max(nonhit[1], 0.0)
+    for t, value in taken.items():
+        bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
+        to_es += value * (1 - bypass)
+        to_life += value * bypass
+    es_fields, _ = objective.RECOVERY_POOLS["EnergyShield"]
+    es_back = (sum(_num(stats.get(f)) for f in es_fields) + objective.recoup(stats, taken, "EnergyShield")
+               + objective.es_recharge(stats, hits)[0]) if to_es > 0 else 0.0
+    return to_life, max(to_es - es_back, 0.0)
+
+
+# (R10 MODEL13; the manager 11 Dec 10:43 from GGG4's trace POE2T20474-20476, an OVERCOUNT) Mind over Matter's Mana drain.
+# 1.0 keystone (data/snapshot-27312575, stat_descriptions keystone_mana_shield): "All Damage is taken from Mana before Life
+# / 50% less Mana Recovery Rate"; PoB's sharedMindOverMatter (100 with the keystone; DamageTakenFromManaBeforeLife lines
+# sum, capped at 100) applies after Energy Shield, to the damage that would reach Life (CalcDefence 588-620). So the Mana
+# the boss's hits take a second = MoM x (the hits bypassing Energy Shield + what Energy Shield's recovery doesn't refill),
+# the same flow life_flows sends to Life x (1 - MoM). Assumptions.mana_cap takes it off the Mana that pays costs (before:
+# costs against regeneration only, so a Mind over Matter build's casts read as paid while the hits emptied the pool).
+# Per-type "N% of <Type> Damage taken from Mana before Life" ({Type}MindOverMatter) isn't read (an UNDERCOUNT of the
+# drain where a build has one, LOW). Chaos Inoculation (1.0: "Maximum Life is 1 / Immune to Chaos Damage and
+# Bleeding") doesn't change it: with the keystone all damage past Energy Shield is taken from Mana first.
+# (R10 MODEL16, AUDIT82 A67-163, the manager 17:12: ONE figure, ONE order) the drain also holds the non-hit loss (the
+# build's own degen and Bleed, the boss's Ignites) past Energy Shield, as objective.boss_recovery read it since MODEL15's
+# ruling 4 (before: the cost cap took the hits only, survival hits + non-hits: two figures). Every reader takes this one:
+# Assumptions.mana_cap (off the Mana that pays costs), objective.boss_recovery (Mana's recovery part), black_doubt_cap.
+# The ORDER: Mind over Matter's draw first, the casts from what is left (the cap's; a hit takes Mana whenever there is
+# any, a cast needs its whole cost), so the readers net only the cost the cap lets the build pay (objective.
+# cost_paid: before, survival netted the FULL cost and then capped Mana's part at the drain, the same Mana spent
+# twice: survival UNDERCOUNTED on every MoM build whose cap binds).
+def mom_mana_drain(stats: dict) -> tuple[float, str]:
+    """(Mana a second the boss's landed hits and the non-hit loss take through Mind over Matter, how) (the notes above);
+    (0, "") without it."""
+    from builder.search import objective
+
+    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    if mom <= 0:
+        return 0.0, ""
+    nonhit = objective.nonhit_split(stats, objective.own_nonhit_loss(stats))
+    to_life, spill = past_energy_shield(stats, nonhit)
+    drain = (to_life + spill) * mom
+    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits" + (" and the damage over time" if sum(nonhit) > 0
+                                                                        else "")
+                   + f" through Mind over Matter ({mom:.0%} of {to_life + spill:,.1f}/s past Energy Shield"
+                   + (f", {spill:,.1f}/s of it what Energy Shield's recovery doesn't refill" if spill > 0 else "")
+                   + ")")
 
 
 def es_hit_loss(stats: dict) -> float:
@@ -2107,13 +2268,31 @@ def rift_income(income: Income, stats: dict, uses: float, how: str) -> None:
     if _num(stats.get("EnergyShield")) > 0:
         es_in = sum(v * (1 - min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100) for t, v in taken.items())
     es = es_in - refill_rate(stats, "EnergyShield")[0] - (objective.es_recharge(stats, hits)[0] if es_in > 0 else 0.0)
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    mana = max(_num(stats.get("ManaPerSecondCost")), 0.0) + mom * sum(taken.values()) - refill_rate(stats, "Mana")[0]
+    # (GGG5; MODEL14's note via the manager 11:12, an OVERCOUNT) Mind over Matter takes Mana only from what passes Energy
+    # Shield (PoB's order, CalcDefence 588-620): the ONE shared reading, recovery.mom_mana_drain (MODEL13 5e0b8625c's
+    # hunk, taken here as is). Before: MoM x every landed hit, so the drain the reset refunds counted hits ES had taken.
+    mana = (max(_num(stats.get("ManaPerSecondCost")), 0.0) + mom_mana_drain(stats)[0]
+            - refill_rate(stats, "Mana")[0])
+    # (GGG4, bt10 probes POE2T20474 / 20475; the manager 10:12) a reset puts a pool back to its value 4 s ago, so ONE use
+    # gives back at most the whole pool (it can't be lower than empty now, nor higher than full then): at most
+    # uses x the pool's maximum a second. Without this bound a drain far beyond the pool (bt10: Mind over Matter 100%,
+    # the boss's hits ~3,111 Mana/s against 1,405 Mana) came back at 78%: 2,494 Mana/s and 2,501 ES/s on a 5.12 s
+    # cooldown (the true ceiling: 274 and 342), which lifted Comet's Mana cap (x0.365 -> none, DPS 851 -> 2,330).
+    tops = {"Life": stats.get("Life"),
+            "Mana": stats.get("ManaUnreserved") if stats.get("ManaUnreserved") is not None else stats.get("Mana"),
+            "EnergyShield": stats.get("EnergyShield")}
     for pool, drain in (("Life", life), ("Mana", mana), ("EnergyShield", es)):
         if drain > 0:
-            income.add(f"{pool}RiftRecovery", share * drain,
+            if tops[pool] is None:  # (the pool's size not read: no ceiling, as before)
+                tops[pool] = math.inf
+            tops[pool] = _num(tops[pool]) if tops[pool] != math.inf else math.inf
+            ceiling = max(uses, 0.0) * tops[pool]
+            back_rate = min(share * drain, ceiling)
+            capped = (f"; capped at one full {pool} pool ({tops[pool]:,.0f}) a use: {ceiling:,.1f}/s"
+                      if back_rate < share * drain else "")
+            income.add(f"{pool}RiftRecovery", back_rate,
                        f"Temporal Rift ({how}): {share:.0%} of {pool}'s net loss of {drain:,.1f}/s back (reset to {RIFT_SECONDS:g} "
-                       f"s ago)")
+                       f"s ago){capped}")
 
 
 # Heavy Stun on you (MECHC30; MECHC29's "Item 4"; RESEARCH #59, parry-player-heavy-stun.md). The rules (KeywordPopups
@@ -2230,16 +2409,28 @@ def shifted_hit_sizes(stats: dict) -> list[tuple[str, float, float]]:
 
     name = boss_hits.boss_name(stats)
     shares = boss_hits.type_shares(name)
-    weight = {t: PHYSICAL_STUN_MORE if t == "Physical" else 1.0 for t in boss_hits.TYPES}
-    table = boss_hits.shift_table(stats)
-    if table is None:
+    # (MECHD33 turn 4: each part x its share not avoided, boss_hits' avoidance note)
+    kept = boss_hits.type_avoid_kept(stats)
+    weight = {t: (PHYSICAL_STUN_MORE if t == "Physical" else 1.0) * kept[t] for t in boss_hits.TYPES}
+    parts = boss_hits.type_parts(stats)
+    if parts is None:
         return [(t, w, max(_num(stats.get(f"{t}TakenHit")), 0.0) * weight[t]) for t, w in shares.items()]
-    sizes = boss_hits.config_vars(name)
-    enemy = {t: max(_num(sizes.get(f"enemy{t}Damage")), 0.0) for t in boss_hits.TYPES}
-    into = {d: sum(enemy[s] * max(table[s][d], 0.0) / 100 for s in boss_hits.TYPES) for d in boss_hits.TYPES}
-    kept = {d: max(_num(stats.get(f"{d}TakenHit")), 0.0) / into[d] if into[d] > 0 else 0.0 for d in boss_hits.TYPES}
-    return [(s, w, sum(enemy[s] * max(table[s][d], 0.0) / 100 * kept[d] * weight[d] for d in boss_hits.TYPES))
-            for s, w in shares.items()]
+    return [(s, w, sum(parts[s][d] * weight[d] for d in boss_hits.TYPES)) for s, w in shares.items()]
+
+
+# (MECHD33 turn 4; the manager 10 Dec 11:44 (1)) Light Stun reads one hit as one event too (KeywordPopups LightStun: the
+# chance by the Hit's damage against the Stun Threshold; PoB's SelfStunChance sums the whole hit by the type taken, Physical
+# weighted, CalcDefence 2836), so its sizes are each SOURCE type's whole hit (shifted_hit_sizes), the Physical source's x2
+# taken back off (stuns_taken_base weights the Physical one x2 itself): with no shift, PoB's {Type}TakenHit exactly.
+def light_stun_sizes(stats: dict, deflect: float = 1.0) -> dict[str, float]:
+    """{source type: its whole hit after mitigation, in stuns_taken_base's units} x `deflect` (the note above)."""
+    from builder.search import boss_hits
+
+    if boss_hits.shift_table(stats) is None:
+        kept = boss_hits.type_avoid_kept(stats)  # (MECHD33 turn 4: each type x its share not avoided)
+        return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * kept[t] * deflect for t in boss_hits.TYPES}
+    return {s: size / (PHYSICAL_STUN_MORE if s == "Physical" else 1.0) * deflect
+            for s, _, size in shifted_hit_sizes(stats)}
 
 
 def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
@@ -2254,9 +2445,11 @@ def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, f
     melee, _ = melee_of(stats) if melee_of is not None else (0.0, "")
     melee = min(max(melee, 0.0), 1.0)
     out, parts = [], []
+    whole = boss_hits.hit_avoid_kept(stats)  # (MECHD33 turn 4: an avoided hit deals no damage, so builds no Stun)
     for t, w, size in shifted_hit_sizes(stats):
         if w <= 0 or size <= 0:
             continue
+        w *= whole
         bars = HEAVY_STUN_SCALE_PLAYER * size / threshold
         out += [(w * melee, bars * MONSTER_MELEE_STUN_MORE), (w * (1 - melee), bars)]
         parts.append(f"{t} {w:.0%} of hits, {bars:.0%} of the bar ({bars * MONSTER_MELEE_STUN_MORE:.0%} if Melee)")
@@ -2883,7 +3076,7 @@ STUNNED_RECENTLY = re.compile(r"^(\d+(?:\.\d+)?)% (.+?) (if you(?:'ve| have) bee
                               r"if you haven't been stunned recently|for each time you(?:'ve| have) been stunned "
                               r"recently)$", re.I)
 NO_LIGHT_AFTER_STUN = re.compile(r"^You cannot be Light Stunned if you've been Stunned Recently$", re.I)
-STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+STUNNED_FIELDS = ("StunThreshold", "StunAvoidChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                   "DeflectChance", "DeflectEffect", "PhysicalTakenHit", "FireTakenHit", "ColdTakenHit",
                   "LightningTakenHit", "ChaosTakenHit")
 
@@ -2909,12 +3102,12 @@ def stunned_recently_mods(texts: list[str], stats: dict, heavy_rate: float) -> t
     from builder.search import boss_hits, models, objective  # (objective imports this module)
 
     _, _, deflect = objective.boss_taken(stats)
-    landed = boss_hits.land_share(stats) / (_num(stats.get("enemySkillTime")) or 0.7)
+    landed = boss_hits.stun_land_share(stats) / (_num(stats.get("enemySkillTime")) or 0.7)  # (MECHD33 turn 5)
     # (MECHC78, an OVERCOUNT of the Light Stuns for an Atziri's Step wearer: DEFLECTED_NO_LIGHT_STUN's note)
     keep, deflect, kept = deflect_stun_split({**stats, "_texts": list(texts)}, deflect)
     landed *= keep
     weights = boss_hits.type_shares(boss_hits.boss_name(stats))
-    sizes = {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+    sizes = light_stun_sizes(stats, deflect)  # (MECHD33 turn 4: each source type's whole hit)
     capped = any(NO_LIGHT_AFTER_STUN.match(t.strip()) for t in texts)
     havent = sum(v for v, text, k in lines if k == "havent" and "stun threshold" in text.lower())
     threshold = _num(stats.get("StunThreshold"))
@@ -3254,11 +3447,11 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
     dps = max(_num(stats.get("TotalPoisonDPS")) or _num(stats.get("PoisonDPS")), 0.0)
     # (MECHD30; Heartstopper's DoTs together, objective.heartstopper_together) the share of the fight you're Poisoned:
     # poisons_on_you's uncapped count n on you on average, P(at least one) = 1 - e^-n (Poisson, LOW-MEDIUM), each
-    # Poison's length the base 2 s x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
+    # Poison's length the base (boss_hits.poison_seconds(): 4 s under 1.0, 2 s under 0.5) x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
     from builder.search import boss_hits
 
     count = poisons_on_you(stats)[1]
-    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.POISON_SECONDS * (
+    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.poison_seconds() * (
         (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100)), boss_hits.DOT_SOURCE_KEY: "you"}
         if dps > 0 and count > 0 else {})  # (MECHD31, A66-100: your own Poison, independent of the boss's)
     return dps, [{**hidden,
@@ -3273,7 +3466,9 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
 
 # "Per Poison on you" (MECHC43; RESEARCH33 R33-19 cultivated-handwraps-per-poison-frozen.md, MEDIUM-HIGH: OBTAINABLE, narrowly:
 # a Vaal Cultivation Orb on a Corrupted Snakebite worn as Fists of Stone, Way of the Stonefist; at most 2 Cultivated
-# lines; MECH89's never-on rows; PoB parses none, an UNDERCOUNT). The three hand-wraps lines (PoB ModItem 2222-2224:
+# lines; MECH89's never-on rows; PoB parses the three lines but counts 0: nothing writes multiplierPoisonOnSelf, so its
+# Multiplier:PoisonStacks stays 0 (ModCache 1661 Movement Speed, 2290 Damage: AUDIT71 A67-90 / AUDIT72), an
+# UNDERCOUNT). The three hand-wraps lines (PoB ModItem 2222-2224:
 # HandWrapsUniqueMutatedVaal*) each come with "Poison you inflict is Reflected to you", so the Poisons on you are the
 # build's own (no flat rate): the main skill's Poisons on the boss (PoB's PoisonStackPotential x PoisonStacksMax: its
 # applications over the Poison's duration), each lasting x your Poison duration on you (PoB's SelfPoisonDuration %),
@@ -3609,6 +3804,9 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # the wording rule's "Base X": MEDIUM); the other reading (8% of maximum Divinity) is a row. A pool reduced to nothing
 # (50% reduced per Corrupted item in 1.0) stores no cost: nothing paid. The 1.0 KeywordPopups text replaces this at the
 # 11 Dec export (the 0.5 export says "inherently Regenerates at a rate of 25% per second").
+# (GAP3, GAP2 numbers.tsv row DIVINITY_REGEN: checked) the installed 1.0 (27312575) KeywordPopups Divinity: "Divinity
+# inherently Regenerates at a rate of 8% per second": the 8% confirmed; it names neither base nor maximum Divinity, so the
+# base headline (the note's "of Base Divinity") and the maximum row stay as they are.
 DIVINITY_REGEN_10 = 0.08
 # (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
 # no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item
@@ -3774,13 +3972,36 @@ VANGUARD_SECONDS = 4.0
 # UNVERIFIED: the 11 Dec export's per-level table replaces vanguard_10_amounts), held at the level-20 value above 20 (the
 # lower reading); the Heavy Stun amount ADDS to the Stun amount, as the 0.5 text's "additional" (MEDIUM).
 VANGUARD_10 = {"Vanguard I": ((10.0, 66.0), (10.0, 200.0)), "Vanguard II": ((10.0, 66.0), (15.0, 300.0))}
+# (RECHECK3C, 11 Dec; RECHECK3's MECHC103 verdict "DIFFERENT shape") THE 1.0 EXPORT (data/snapshot-27312575):
+# SupportVanguardPlayer / ...Two gain_X_guard_on_stun 10 + 2 a level to 30 at 11, then + 4 a level (66 at 20, 146 at 40),
+# the same for both; gain_X_guard_on_heavy_stun 10 x level (I) / 15 x level (II) at every level 1-40 (200 / 300 at 20).
+# The note's ends are right; the linear stand-in was up to 23% high on the Stun amount mid-range (38 at 10.5 vs 29), and
+# holding 20's values above 20 UNDERCOUNTED (40: 146 / 400 / 600). FLAT amounts, not per 10 Strength: the stats lost 0.5's
+# _per_10_strength and gem_stat_descriptions.csd reads "Gain {1} [Guard] when you [Stun] an Enemy / Gain an additional {0}
+# [Guard] if [HeavyStun|Heavy Stunning]": the HEAVY AMOUNT ADDS to the Stun amount (the 1.0 file keeps "additional";
+# AUDIT66 A66-25's "the Heavy amount alone" read the notes' wording, which drops it: now the row).
+
+
+def _vanguard_stun_10(level: int) -> float:
+    return 10.0 + 2.0 * (min(level, 11) - 1) + 4.0 * max(level - 11, 0)
+
+
+VANGUARD_HEAVY_PER_LEVEL_10 = {"Vanguard I": 10.0, "Vanguard II": 15.0}
+
+
+# (GAP4, 11 Dec; GAP2's VANGUARD rows) the 1.0 game files hold the per-level table (27312575 GrantedEffectStatSetsPer-
+# Level, SupportVanguardPlayer / Two: gain_X_guard_on_stun 10 / 18 / 28 / 46 / 66 at levels 1 / 5 / 10 / 15 / 20, 146 at
+# 40; gain_X_guard_on_heavy_stun 10 a level for I (200 at 20, 400 at 40), 15 a level for II (300 / 600)): read from the
+# newest export at the gem's level (support10_data.support_level_stats), and ABOVE 20 too (the file goes on growing: the
+# 20 hold was an UNDERCOUNT; the linear 1-20 guess overstated the Stun amount mid-range, e.g. 38 for the file's 28 at 10).
+# VANGUARD_10's ends stay only as the fallback where the export lacks the 1.0 stats (a 0.5 export).
 
 
 def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
-    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (the note above)."""
-    (s1, s20), (h1, h20) = VANGUARD_10[name]
-    t = (min(max(level, 1.0), 20.0) - 1) / 19
-    return s1 + (s20 - s1) * t, h1 + (h20 - h1) * t
+    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (1-40, whole levels; the
+    export's table above)."""
+    at = int(min(max(_num(level) or 1.0, 1.0), 40.0))
+    return _vanguard_stun_10(at), VANGUARD_HEAVY_PER_LEVEL_10[name] * at
 SAVAGE_GUARD = re.compile(r"^Gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life for (\d+(?:\.\d+)?) seconds on taking "
                           r"Savage Hit$", re.I)
 SAVAGE_SHARE = 0.15  # KeywordPopups SavageHit (HIGH)
@@ -3909,8 +4130,12 @@ REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)
 
 # (MECHC103, R10, 1.0.0 line 267) 1.0: "Recover 4 Life for every 0.5 Life Recovery per second from Regeneration (previously
 # 1 life for every 0.2). This change affects existing versions": under the 1.0 rules a copy still showing 0.5's 1 per 0.2
-# is read as 4 per 0.5 (x1.6 the burst); a 1.0 copy's own numbers are read as they are.
-REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.5)
+# is read as the 1.0 line; a 1.0 copy's own numbers are read as they are.
+# (RECHECK1, 11 Dec: the 1.0 export, data/snapshot-27312575 Mods UniqueRecoverLifeBasedOnRegen1 = "Every 4 seconds,
+# Recover 4 Life for every 0.2 Life Recovery per second from Regeneration": its stat
+# recover_4_life_per_x_life_regeneration_per_minute_every_4_seconds = 12 per minute = 0.2 a second. The notes' "0.5" is
+# not the game's: 4 per 0.2 (x4 the 0.5 burst; the notes' reading was x1.6, an UNDERCOUNT). Data wins for numbers.)
+REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
@@ -4016,10 +4241,10 @@ def black_doubt_cap(income: "Income", texts: list[str], stats: dict, full_life: 
     life = drain * (_num(stats.get("LifeRecoveryRateMod")) or 1.0)
     refill = refill_rate(stats, "Mana")[0] + drain  # (PoB's ManaRegenRecovery already nets the drain off)
     paid = _num(stats.get(objective.MAIN_COST_SHARE)) if objective.MAIN_COST_SHARE in stats else 1.0
-    taken = objective.boss_taken(stats)[0]
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    # (R10 MODEL14) the hits' Mana through Mind over Matter: only what passes Energy Shield (mom_mana_drain; before:
+    # MoM x all landed hits, an overcount of the spend where Energy Shield takes hits)
     spend = (max(_num(stats.get("ManaPerSecondCost")), 0.0) * paid + _num(stats.get(objective.TOTEM_PLACING_MANA))
-             + mom * sum(taken.values()))
+             + mom_mana_drain(stats)[0])
     free = max(refill - spend, 0.0)
     kept = min(drain, free)
     how = (f"The Black Doubt: {pct:g}% of {_num(stats.get('Mana')):,.0f} Mana = {drain:,.1f} Mana/s for {life:,.1f} "
@@ -4235,7 +4460,9 @@ KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Kil
 KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) (?:Enemy|Target) you've Killed Recently$", re.I)
 KILLED_PAST = re.compile(r"^You take (\d+(?:\.\d+)?) Chaos Damage per second for (\d+(?:\.\d+)?) seconds on Kill$", re.I)
 KILLED_FLAGS = re.compile(r"^[^\d]*$")  # (a body with no number is a flag, e.g. "You have Phasing": a row, no share)
-KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Mana|Energy Shield) on Kill$", re.I)
+# (POBAFIX4, POBA4 rank 449) Life too: the game's maximum_life_%_lost_on_kill and a negative recover_%_maximum_life_on_kill
+# both print "Lose N% of maximum Life on Kill" (stat_descriptions.csd 59571-59593, game 26650308)
+KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Life|Mana|Energy Shield) on Kill$", re.I)
 KILL_PCT_BODY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$", re.I)
 
 
@@ -4354,25 +4581,27 @@ def killed_recently_lines(texts: list[str], kills: tuple,
     return mods, rows
 
 
-def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float, kills: tuple) -> list[dict]:
+def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float, kills: tuple,
+                     life: float = 0.0) -> list[dict]:
     """Arvil's Wheel's "Lose N% of maximum Mana on Kill" into ManaLostOnKill (NEGATIVE) at all the build's Kills (a
-    downside: the cautious side counts own minions Killed too); the Energy Shield twin a row only (the Energy Shield
-    recovery pool doesn't read event fields yet). Returns its rows."""
+    downside: the cautious side counts own minions Killed too), and (POBAFIX4, POBA4 rank 449) the Life twin into
+    LifeLostOnKill (PoB's own negative LifeOnKill is added back in on_kill, so the loss counts once); the Energy Shield
+    twin a row only (the Energy Shield recovery pool doesn't read event fields yet). Returns its rows."""
     total, how = float(kills[1] or 0.0), kills[2] if len(kills) > 2 else ""
     rows = []
     for t in texts:
         if not (m := KILL_LOSS.match(t.strip())):
             continue
         pct, pool = float(m.group(1)), m.group(2).title()
-        size = mana if pool == "Mana" else es
+        size = {"Mana": mana, "Life": life}.get(pool, es)
         lost = pct / 100 * max(size, 0.0) * max(total, 0.0)
-        if pool == "Mana" and lost > 0:
-            income.rates["ManaLostOnKill"] -= lost
-            income.parts.append(f"Mana lost on Kill: {pct:g}% of {size:,.0f} x {total:.3f} Kills/s: -{lost:,.1f}/s")
+        if pool in ("Mana", "Life") and lost > 0:
+            income.rates[f"{pool}LostOnKill"] -= lost
+            income.parts.append(f"{pool} lost on Kill: {pct:g}% of {size:,.0f} x {total:.3f} Kills/s: -{lost:,.1f}/s")
         rows.append({"label": f"Lose {pct:g}% of maximum {pool} on Kill*",
                      "value": f"-{lost:,.1f} {pool} a second" if lost > 0 else "0: no Kills before the boss dies",
                      "basis": (f"{pct:g}% of your {size:,.0f} maximum {pool} x {total:.3f} Kills a second ({how})"
-                               + ("; counted in the Mana sustain" if pool == "Mana" else
+                               + (f"; counted in the {pool} sustain" if pool in ("Mana", "Life") else
                                   "; a row only: the Energy Shield recovery doesn't read on-Kill events yet")),
                      "confidence": "LOW (the boss preset's add kills)", "play": ""})
     return rows
@@ -5128,8 +5357,9 @@ def aegis_taken(stats: dict, taken: dict[str, float], hits: float, level: int | 
         return taken
     from builder.search import boss_hits
 
-    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
-    share_of_hits = sum(weights.get(t, 0.0) for t in kinds)
+    # (MECHD33 turn 4) the hits carrying a covered part after "taken as" (a Physical hit taken partly as Fire meets the
+    # Elemental barrier too: boss_hits.kinds_share); with no shift the covered types' shares, as before
+    share_of_hits = boss_hits.kinds_share(stats, kinds)
     if share_of_hits <= 0:
         return taken
     rate = hits * share_of_hits
@@ -5334,7 +5564,7 @@ PAIN_10_LINE = re.compile(r"^Deal (\d+(?:\.\d+)?)% more Damage for (\d+(?:\.\d+)
                           r"(?:Enemy|Target) when on Low Life$", re.I)
 PAIN_MORE_10, PAIN_SECONDS_10 = 20.0, 8.0  # (1.0.0 line 833)
 PAIN_COUNT_LOW = re.compile(r"\byou count as (?:being )?on Low Life\b", re.I)
-PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")
 
 
 def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
@@ -5432,8 +5662,13 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
     if not rules10.on() or not main or not have:
         return [], []
     best = max(have, key=lambda g: MYSTICISM_10[g])
+    # (GAP4, 11 Dec) the 0.5 increased is cancelled only while PoB's data is 0.5's (models.pob_data_05): the 1.0 PoB data
+    # overlay's Mysticism I / II carry no support_spell_damage_spirit_cost_spell_damage_+%_on_full_energy_shield (checked:
+    # data/pob-data-1_0/game-27312575/Data/Skills/sup_int.lua, skill_mysticism_effect_+% / _lingers_x_ms instead), so the
+    # cancel would take off 30-40% increased that PoB never applied there (an UNDERCOUNT)
+    old05 = models.pob_data_05()
     mods = [models.line("1% increased Spell Damage while on Full Energy Shield", -MYSTICISM_INC_05[g], tag="Mysticism10")
-            for g in have]
+            for g in have if old05]
     mods.append(models.line("1% more Spell Damage while on Full Energy Shield", MYSTICISM_10[best], tag="Mysticism10"))
     mana_cost = max(_num(stats.get("ManaCost")), 0.0)
     if mana_cost > 0:
@@ -5441,9 +5676,10 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                  models.raw_mod("ESCostNoMult", "BASE", mana_cost, main, tag="Mysticism10", condition="FullEnergyShield")]
     return mods, [{"label": f"{best} (1.0)*", "value": f"{MYSTICISM_10[best]:g}% more Spell Damage and Mana costs "
                    f"({mana_cost:,.1f} a use) paid from Energy Shield, while on Full Energy Shield",
-                   "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
+                   "basis": ("1.0.0 lines 1289-1290; " + ("PoB's 0.5 reading (" + ", ".join(
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
-                             "replaced; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
+                             "replaced" if old05 else "PoB's 1.0 data has no 0.5 increased to replace")
+                             + "; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
                    "confidence": ("MEDIUM; an Energy Shield cost restarts Recharge's delay (RESEARCH101 "
                                   "R101-37, MEDIUM-HIGH) (RE-CHECK at 1.0)"),
                    "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
@@ -5488,41 +5724,147 @@ def lifesprig_10(lifesprigs: int, casts: float) -> tuple[float, str]:
 # added to your stun threshold", ESToStunThresholdPercent): under the keystone each is moved from Energy Shield to Mana
 # (a <X>Threshold BASE of N% x (Mana - Energy Shield)). Not moved: "Stun Threshold is based on N% of your Energy Shield
 # instead of Life" (it replaces the base rather than adding: UNVERIFIED whether the keystone counts it; named in the row).
-# The keystone isn't in PoB's 0.5 tree: this reads its line once the 1.0 tree (11 Dec) gives it (its exact wording
-# UNVERIFIED: matched loosely). 0.5 rules: nothing.
+# The keystone isn't in PoB's 0.5 tree: this reads its line once the 1.0 tree (11 Dec) gives it. 0.5 rules: nothing.
+# (GAP6, AUDIT83 A80-33, an UNDERCOUNT: the 1.0 wording is "Modifiers which add a percentage of maximum Energy Shield to
+# your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead" (1.0
+# passive_skill_stat_descriptions.csd, keystone_add_mana_to_thresholds_instead_of_energy_shield; the 1.0 tree's node
+# passive_keystone_indominatable_will, statmap_tree10_special.tsv 584); the old pattern wanted "maximum mana instead" and
+# never matched it.)
 INDOMITABLE_WILL = re.compile(r"add a percentage of maximum energy shield to your stun or ailment threshold.*"
-                              r"maximum mana instead", re.I)
+                              r"maximum mana(?: to your stun or ailment threshold)? instead", re.I)
 ES_THRESHOLD_LINES = (
     re.compile(r"gain (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield as additional (?P<kind>stun|ailment) threshold", re.I),
     re.compile(r"gain additional (?P<kind>stun|ailment) threshold equal to (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield",
                re.I),
     re.compile(r"(?P<pct>\d+(?:\.\d+)?)% of your energy shield is added to your (?P<kind>stun) threshold", re.I))
+# (GAP6) 1.0's own wording of those lines: "Add N% of maximum Energy Shield to your Stun Threshold" / "... to your Ailment
+# Threshold" (1.0 stats add_%_maximum_energy_shield_to_stun_threshold / _to_ailment_threshold: the 1.0 tree's notables
+# Dampening Shield, Self Mortification, Hallowed and small nodes, Stone Runes, jewel and Heart suffixes). PoB parses NONE
+# of them (checked: vendor ModParser has no "add N% of maximum energy shield" pattern, only the three above; the 1.0
+# tree's statmap_tree10_special.tsv rows 453-458 / 709-717 "unmatched"; mods / runes "supported": false in
+# coverage.json), so PoB counts 0 for each. Under the 1.0 rules each is given to PoB here: N% of maximum Energy Shield,
+# or N% of maximum Mana with Indomitable Will. Not read: "Small Passive Skills in Radius also grant Add N% ..." (the
+# jewel's radius line; the nodes it grants aren't in the build's lines: a small UNDER) and the Freeze Threshold twin
+# (add_%_maximum_energy_shield_to_freeze_threshold: the keystone names Stun or Ailment only, and Freeze Threshold
+# isn't scored).
+ES_THRESHOLD_LINES_10 = re.compile(
+    r"^add (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield to your (?P<kind>stun|ailment) threshold$", re.I)
 INDOMITABLE_FIELDS = ("EnergyShield", "Mana")
 
 
+def es_threshold_texts(texts: list[str]) -> bool:
+    """True when a line indomitable_will reads is in the build: the keystone, or a 1.0 "Add N% ..." line."""
+    return any(INDOMITABLE_WILL.search(t) or ES_THRESHOLD_LINES_10.search(t.strip()) for t in texts)
+
+
 def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
-    """(PoB mods, rows) for Indomitable Will (the note above); ([], []) under the 0.5 rules or without the keystone."""
+    """(PoB mods, rows) for Indomitable Will and 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold"
+    lines (the notes above); ([], []) under the 0.5 rules or with neither in the build."""
     from builder import rules10
     from builder.search import models
 
-    if not rules10.on() or not any(INDOMITABLE_WILL.search(t) for t in texts):
+    if not rules10.on():
         return [], []
+    keystone = any(INDOMITABLE_WILL.search(t) for t in texts)
     es, mana = max(_num(stats.get("EnergyShield")), 0.0), max(_num(stats.get("Mana")), 0.0)
-    pct = {"Stun": 0.0, "Ailment": 0.0}
+    pct = {"Stun": 0.0, "Ailment": 0.0}      # PoB's own readings (on Energy Shield): moved with the keystone
+    pct10 = {"Stun": 0.0, "Ailment": 0.0}    # 1.0's lines PoB doesn't read: given here
     for t in texts:
+        if m := ES_THRESHOLD_LINES_10.search(t.strip()):
+            pct10[m.group("kind").capitalize()] += float(m.group("pct"))
+            continue
         for pattern in ES_THRESHOLD_LINES:
             if m := pattern.search(t):
                 pct[m.group("kind").capitalize()] += float(m.group("pct"))
-    mods = [models.raw_mod(f"{kind}Threshold", "BASE", p / 100 * (mana - es), tag="IndomitableWill")
-            for kind, p in pct.items() if p > 0 and mana != es]
-    moved = ", ".join(f"{p:g}% to {kind} Threshold" for kind, p in pct.items() if p > 0) or "none of your lines"
-    return mods, [{"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
-                   f"({mana:,.0f})", "basis": ("1.0.0 line 831; PoB's ES-to-threshold lines moved to Mana. 'Stun "
-                                               "Threshold is based on N% of Energy Shield instead of Life' not moved "
-                                               "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
-                                               "ruling until RESEARCH101 answers)"),
-                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
+    pool = mana if keystone else es
+    value = {kind: (pct[kind] / 100 * (mana - es) if keystone else 0.0) + pct10[kind] / 100 * pool for kind in pct}
+    mods = [models.raw_mod(f"{kind}Threshold", "BASE", v, tag="IndomitableWill")
+            for kind, v in value.items() if v != 0]
+    rows = []
+    if keystone:
+        moved = ", ".join(f"{pct[k] + pct10[k]:g}% to {k} Threshold" for k in pct if pct[k] + pct10[k] > 0) \
+            or "none of your lines"
+        rows.append({"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
+                     f"({mana:,.0f})", "basis": ("1.0.0 line 831; the 1.0 keystone text (A80-33). PoB's ES-to-threshold "
+                                                 "lines moved to Mana; 1.0's 'Add N% of maximum Energy Shield to your "
+                                                 "Stun / Ailment Threshold' (PoB reads none) given as N% of Mana. 'Stun "
+                                                 "Threshold is based on N% of Energy Shield instead of Life' not moved "
+                                                 "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
+                                                 "ruling until RESEARCH101 answers)"),
+                     "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""})
+    elif any(pct10.values()):
+        added = ", ".join(f"{pct10[k]:g}% to {k} Threshold" for k in pct10 if pct10[k] > 0)
+        rows.append({"label": "Energy Shield to Stun / Ailment Threshold (1.0)*",
+                     "value": f"{added} of maximum Energy Shield ({es:,.0f})",
+                     "basis": ("1.0's 'Add N% of maximum Energy Shield to your Stun / Ailment Threshold' lines, which "
+                               "PoB doesn't read (no ModParser pattern), given to PoB as a BASE threshold"),
+                     "confidence": "HIGH", "play": ""})
+    return mods, rows
 
+
+
+# (GAP6, RECHECK6; 1.0.0 line 911, an OVER / UNDERCOUNT of the spend with PoB's 0.5 data) "Crossbow Ammo Skills now pay
+# their costs on skill use (previously on reload)." PoB's 0.5 data costs a crossbow skill once a RELOAD: the Ammo
+# effect's cost (CalcOffence 1276 copies it onto the firing effect) at a use rate of 1 / (TotalFiringTime +
+# EffectiveReloadTime) (CalcOffence 6208). 1.0 charges the firing effect's own cost EVERY SHOT, and changed the numbers
+# (1.0 export / overlay: Armour Piercing Rounds 55 a reload -> 17 a shot at level 20, Ice Shards 85 -> 9, Rapid Shot 186
+# -> 10; Explosive Shot / Plasma Blast / Siege Cascade the same number, now a shot). The per-level costs of both versions
+# are ONE table, builder/data/crossbow_shot_cost_1_0.json (tools/crossbow_shot_cost_10.py; gems matched by gameId, so
+# 1.0's swapped Galvanic / Shockburst names are right), shared with the overlay-ON side (PBEXPORT3's bridge change).
+# Here (1.0 rules over PoB's 0.5 data only: pob_data_05) the main skill's cost gets a MORE of new / PoB's per-second
+# spend = (shot cost x PoB's Speed, the shots a second after reloads) / (reload cost / (firing + reload time)), so every
+# per-second reader sees 1.0's spend. A single use's cost then reads the spend of one PoB "use" (a clip), not one shot:
+# the per-use readers (cost vs the pool) read it high (LOW, named in the row; as the totem cost's A66-21). The build's
+# cost modifiers scale both the same, so the ratio is of the base costs. Over PoB's 1.0 data: nothing here (PoB costs
+# 0 there: the bridge side's).
+CROSSBOW_COST_FILE = Path(__file__).resolve().parents[1] / "data" / "crossbow_shot_cost_1_0.json"
+CROSSBOW_COST_FIELDS = ("Speed", "TotalFiringTime", "EffectiveReloadTime")
+CROSSBOW_COST_TAG = "CrossbowShotCost10"
+
+
+@functools.cache
+def crossbow_cost_table() -> dict:
+    """{0.5 firing effect id: {"perReload05": {level: Mana}, "perShot10": {level: Mana}, ...}} (the note above)."""
+    try:
+        return json.loads(CROSSBOW_COST_FILE.read_text(encoding="utf-8")).get("skills") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _at_level(costs: dict, level: int) -> float:
+    if not costs:
+        return 0.0
+    have = sorted(int(k) for k in costs)
+    pick = max([k for k in have if k <= level] or [have[0]])
+    return float(costs[str(pick)])
+
+
+def crossbow_shot_cost_10(skill: dict, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's per-shot crossbow costs on the main skill (`skill`: its activeSkills row, skillId /
+    gemLevel / name; `stats`: CROSSBOW_COST_FIELDS); ([], []) under the 0.5 rules, over PoB's 1.0 data, or for a skill
+    not in the table."""
+    from builder import rules10
+    from builder.search import models
+
+    row = crossbow_cost_table().get(skill.get("skillId") or "")
+    if not rules10.on() or not models.pob_data_05() or not row or skill.get("byTotem"):
+        return [], []
+    level = int(_num(skill.get("gemLevel")) or 20)
+    reload_cost, shot_cost = _at_level(row["perReload05"], level), _at_level(row["perShot10"], level)
+    speed = max(_num(stats.get("Speed")), 0.0)
+    cycle = max(_num(stats.get("TotalFiringTime")), 0.0) + max(_num(stats.get("EffectiveReloadTime")), 0.0)
+    if reload_cost <= 0 or speed <= 0 or cycle <= 0 or not math.isfinite(cycle):
+        return [], []
+    times = max(pob_round(shot_cost * speed * cycle / reload_cost), TOTEM_COST_FLOOR)
+    name = skill.get("name")
+    mods = [models.raw_mod("ManaCost", "MORE", 100 * (times - 1), name, tag=CROSSBOW_COST_TAG)] if times != 1 else []
+    return mods, [{
+        "label": f"{name}: Mana paid every shot (1.0)*",
+        "value": f"{shot_cost:g} Mana a shot x {speed:.2f} shots/s (x{times:.2f} of PoB's {reload_cost:g} a reload)",
+        "basis": (f"1.0.0 line 911: ammo skills pay on use, not on reload; the 1.0 data's per-shot cost ({row['name10']}, "
+                  f"level {level}) against PoB 0.5's per-reload one; PoB's Speed after reloads and its reload cycle "
+                  f"{cycle:.2f} s. A single use's cost reads a clip's spend (per-use readers high, LOW)"),
+        "confidence": "MEDIUM", "play": ""}]
 
 
 # (MECHC103, R10, 1.0.0 line 868, an UNDERCOUNT of the cost under 1.0) "The costs of skills used by Totems now must be
@@ -5581,9 +5923,11 @@ def totem_flat_cost(mods: list | None, main: str) -> dict[str, float]:
 
 
 def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None,
-                  mods_in: list | None = None) -> tuple[list[dict], list[dict]]:
+                  mods_in: list | None = None, free_placer: str | None = None) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
     rules, for a non-totem main, or a skill with no cost.
+    (RECHECK3E) `free_placer`: models.totem_free_placer's name, where the totem's placer costs nothing in 1.0: the
+    fallback (no `ratio`) then charges the uses alone, not PoB's per-placement figure too.
     (MECHBB6, the manager 10 Dec 02:05 (4): the MORE scales PoB's base cost only; a flat cost line PoB adds after it, a
     Pyromantic Pact's, stayed x1 where the ratio is of the whole cost (an UNDERCOUNT of the pact's spend under 1.0, an
     OVERCOUNT below a ratio of 1). So each pool's flat cost in `mods_in` (the installed mods, totem_flat_cost) gets a
@@ -5619,6 +5963,15 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None,
             flat_line(pool, times)
             parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
                          "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")
+            continue
+        if free_placer:  # (RECHECK3E, the manager 14:06 ruling 3: as mana_cap, RECHECK3D 6d15745e4)
+            uses = each * speed * totems
+            times = max(uses / per_second, TOTEM_COST_FLOOR)
+            mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
+            flat_line(pool, times)
+            parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {uses:,.1f}/s; PoB's "
+                         f"per-placement {per_second:,.1f}/s not charged: {free_placer} places for no cost in 1.0 "
+                         "(the 1.0 export: CostTypes [])")
             continue
         new = each * speed * totems + per_second  # (A66-21: the placements' own cost kept, PoB's per_second)
         mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag=TOTEM_COST_TAG))

@@ -467,10 +467,12 @@ def test_a_chance_not_to_count_an_empowered_attack_raises_pobs_warcry_count(engi
     assert any(n["label"].startswith("Empowering skills: chance not to count") for n in search.assumptions.active)
 
 
-def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine):
+def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine, monkeypatch):
     """MECHB42 (an OVERCOUNT in Full DPS): PoB scores Living Lightning as one minion Zapping every 0.14 s all fight (304
     DPS on a 61-DPS Lightning Arrow, probe POE2T4627); the game's minions disperse after 3 Attacks, one per Lightning hit
-    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS."""
+    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS. (MODEL15: the 0.5 rules;
+    1.0 reworked it, tests/test_model15_living_lightning_engine.py)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -670,6 +672,11 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     print("PROBE", build.stats.get("Spirit"), build.stats.get("SpiritUnreserved"), build.stats.get("Int"))
     before = build.score
     present = {g["name"] for grp in build.groups() for g in grp["gems"]}
+    # (TRAIN176C: CURSE_REACH is ON by default since SEARCH63, the manager's 5 Dec ruling: this bare build's capped curse
+    # can't reach the level-82 boss (MECH100 below), so the screen offers none; the rest checks the what-if with it off)
+    if gems_module.CURSE_REACH:
+        assert search.gems.blasphemy_option(present, search.gems.budget_left(), 0) is None
+        monkeypatch.setattr(gems_module, "CURSE_REACH", False)
     option = search.gems.blasphemy_option(present, search.gems.budget_left(), 0)
     print("PROBE", option, before)
     assert option is not None and option[0] > before
@@ -1135,11 +1142,17 @@ def test_a_meta_kick_takes_the_meta_group_out_and_the_meta_steps_rechoose_it_in_
     assert not boneshatter(require={"skills": ["Cast on Dodge"]}).meta_kickable()
 
 
-def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine):
+def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine, monkeypatch):
     """gems.spirit_vessel_round: Forgotten Warden's empty Spirit Vessel group is a granted group the granted metas step
     fills, with Bear, Werewolf or Wyvern skills one at a time while the score rises, then supports; the group counts in
-    Full DPS, and the skills its companion uses aren't buttons."""
+    Full DPS, and the skills its companion uses aren't buttons.
+    (SEARCH71) Pinned to POE2_SEARCH_NAMED_MAIN_SHARE off: the request NAMES Boneshatter, and the companion's damage isn't
+    Boneshatter's, so under THE USER's named-main rule (9 Dec) a companion outdamaging the bare main is refused; this test
+    reads the vessel's mechanics, not that rule (POE2T16949 on 39cc2c893: the round kept nothing)."""
+    from builder.search import involvement
     from builder.search.models import SPIRIT_VESSEL, SPIRIT_VESSEL_TYPES
+
+    monkeypatch.setattr(involvement, "NAMED_MAIN_SHARE", False)
 
     payload = make_payload(BuildRequest(main_skill="Boneshatter"))
     payload["unique_prices"] = {"Forgotten Warden": [2.0, 50]}
@@ -1237,6 +1250,12 @@ def test_main_sweep_moves_a_support_another_group_holds_only_if_it_pays(engine, 
     def names(meta_group: bool) -> list[str]:
         return [g["name"] for g in gems.supports_group(build.groups(), meta=meta_group)["gems"]]
 
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
+    # (SEARCH70: it also fakes "kept" through worse() while the real score can't rise; SUPPORT_STRICT asks a move into an
+    # empty socket for a real gain, so the test pins the old keep rule it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SUPPORT_STRICT", "0")
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + (1.0 if c["gem"] == gem else 0.0), {})
                                                                    for c in cases])
     monkeypatch.setattr(build, "worse", lambda before: True)
@@ -1264,6 +1283,9 @@ def test_a_support_whose_trial_fails_lets_the_next_one_be_tried_and_is_not_tried
     offered = [n for n in gems.candidates(main["index"], build.groups()) if n not in held and gems.usable(n)]
     taken = set().union(*(gems.families(n) for n in held))
     bad, good = [n for n in offered if not gems.families(n) & taken][:2]
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
     gains = {bad: 1.0, good: 0.5}
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + gains.get(c["gem"], 0.0), {}) for c in cases])
     tried = []
@@ -1315,6 +1337,9 @@ def test_a_support_a_sweep_move_takes_out_joins_the_shortlist(engine, monkeypatc
     offered = [c for c in gems.candidates(main["index"], build.groups()) if gems.usable(c)]
     out, into = offered[0], next(c for c in offered[1:] if not gems.families(c) & gems.families(offered[0]))
     gems.commit(main["index"], ["Boneshatter", out])
+    # (TRAIN176C: since SEARCH69's SCOUT_REAL, on by default, a condition source discover() scouts is read for REAL and
+    # that reading replaces its what-if; the what-ifs below are mocked, a real scout isn't, so no scout here)
+    monkeypatch.setattr(gems, "discover", lambda *a, **kw: [])
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [
         (build.score + (1.0 if (c["slot"], c["gem"]) == (2, into) else -0.001 * i), {}) for i, c in enumerate(cases)])
     monkeypatch.setattr(build, "worse", lambda before: False)

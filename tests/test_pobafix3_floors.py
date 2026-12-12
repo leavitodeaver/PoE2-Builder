@@ -260,3 +260,96 @@ def test_killed_recently_lines_read_both_wordings(enemy, target):
     a, b = recovery.killed_recently_lines([enemy], kills, kinds), recovery.killed_recently_lines([target], kills, kinds)
     assert a[0] and a[0] == b[0]
     assert [r["value"] for r in a[1]] == [r["value"] for r in b[1]]
+
+
+def test_lone_warrior_blocks_the_ally_regeneration_lines():
+    """(POBAFIX3; POBA4C rank 960, RESEARCH105 R105-9) "Your Aura Buffs do not affect Allies": no "Allies in your Presence"
+    regeneration reaches a minion; PoB's own value (which already drops its ExtraAura parse) stays; the how names the
+    other reading."""
+    from builder.search import models
+
+    lines = ["Allies in your Presence Regenerate 3% of their Maximum Life per second",
+             "Allies in your Presence Regenerate 2% of your Maximum Life per second"]
+    plain, _ = models.minion_regen(20.0, 1000.0, 3000.0, lines)
+    assert plain == pytest.approx(20 + 30 + 0.02 * (3000 - 1000))
+    blocked, how = models.minion_regen(5.0, 1000.0, 3000.0, lines + ["Your Aura Buffs do not affect Allies"])
+    assert blocked == 5.0 and "other reading" in how
+    assert models.minion_regen(5.0, 1000.0, 3000.0, ["Your Aura Buffs do not affect Allies"])[0] == 5.0
+    assert not models.aura_buffs_blocked(["Auras from your Skills do not affect Allies"])
+
+
+def test_no_life_regeneration_blocks_the_regenerate_over_1_second_lines():
+    """(POBAFIX3; POBA4C rank 955, RESEARCH105 R105-8) "Regenerate ... Life over 1 second when ..." is Life Regeneration:
+    "You have no Life Regeneration" leaves it at 0 (a row names the other reading); a Leech on cast stays."""
+    from builder.search import recovery
+
+    lines = ["Regenerate 10% of your Armour as Life over 1 second when you Block",
+             "Regenerate 30 Life over 1 second when you Cast a Spell",
+             "Leeches 1% of maximum Life when you Cast a Spell",
+             "Regenerate 5% of maximum Life over 1 second when Stunned"]
+    stats = {"Life": 1000.0, "Armour": 2000.0}
+    rates = dict(blocked=0.5, casts=2.0, cast_how="t", stunned=0.1, stunned_how="t")
+    plain = recovery.Income()
+    recovery.hit_income(plain, stats, lines, **rates)
+    assert plain.rates["LifeOnEventRecovery"] == pytest.approx(0.1 * 2000 * 0.5 + (30 + 10) * 2 + 0.05 * 1000 * 0.1)
+    for line in ("You have no Life Regeneration", "Life Regeneration has no effect"):
+        none = recovery.Income()
+        recovery.hit_income(none, stats, lines + [line], **rates)
+        assert none.rates["LifeOnEventRecovery"] == pytest.approx(10 * 2)  # (the cast Leech alone)
+        assert sum("other reading" in p for p in none.parts) == 3
+
+
+def test_presence_lowest_resistance_reaches_the_skills_elemental_dot():
+    """(POBAFIX3; POBA4C rank 800, RESEARCH105 R105-5) Sacred Flame's line reaches the main skill's own elemental damage
+    over time by type (PoB: hits only), beside the Ignite, while the boss is in your Presence."""
+    from builder.search import models
+
+    line = "Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance"
+    resists = {"found": True, "Fire": 50, "Cold": 20, "Lightning": 40}
+    dots = {"FireDot": 100.0, "ColdDot": 50.0, "LightningDot": 60.0, "TotalDotInstance": 210.0, "TotalDot": 420.0}
+    inside = {"_boss_in_presence": True, "_boss_presence_how": "t"}
+    mods, notes = models.presence_lowest_ignite([line], resists, inside, "Flame Wall", dots=dots)
+    extra = 2 * (100 * (0.8 / 0.5 - 1) + 60 * (0.8 / 0.6 - 1))  # (Cold is the lowest: x1)
+    added = [m for m in mods if "PresenceLowestDot" in str(m)]
+    assert len(added) == 1 and models.added_total(added) == pytest.approx(extra, rel=1e-3)
+    assert any("AilmentMagnitude" in str(m) for m in mods) and len(notes) == 2
+    out_mods, out_notes = models.presence_lowest_ignite([line], resists, {"_boss_in_presence": False}, "Flame Wall",
+                                                        dots=dots)
+    assert out_mods == [] and len(out_notes) == 2
+    # Fire the lowest: no Ignite change, the Cold / Lightning DoT still gains
+    mods, _ = models.presence_lowest_ignite([line], {"found": True, "Fire": 10, "Cold": 40, "Lightning": 40}, inside,
+                                            "Flame Wall", dots={"ColdDot": 50.0, "TotalDotInstance": 50.0, "TotalDot": 50.0})
+    assert [m for m in mods if "AilmentMagnitude" in str(m)] == [] and models.added_total(mods) == pytest.approx(
+        50 * (0.9 / 0.6 - 1), rel=1e-3)
+
+
+def test_mutable_star_multiplies_the_largest_defend_with_line():
+    """(POBAFIX3; POBA4C ranks 788-791, RESEARCH105 R105-4) one ArmourDefense MAX of (1 + other) x (1 + star) - 1."""
+    from builder.search import models
+
+    line = "Defend against Hits as though you had 1% more Armour per 1% current Energy Shield"
+    mods, notes = models.mutable_star_armour([line], {"found": True, "others": 100.0, "star": 80.0})
+    assert len(mods) == 1 and mods[0]["name"] == "ArmourDefense" and mods[0]["type"] == "MAX"
+    assert mods[0]["value"] == pytest.approx(100 * (2.0 * 1.8 - 1))
+    assert "x1.800" in notes[0]["value"] and "Row: PoB's reading x2.000" in notes[0]["basis"]
+    assert models.mutable_star_armour([line], {"found": True, "others": 0.0, "star": 80.0}) == ([], [])  # (star alone: PoB's)
+    assert models.mutable_star_armour(["Defend with 200% of Armour"], {"found": True, "others": 100, "star": 80}) == ([], [])
+    assert models.mutable_star_armour([line], {"found": True, "others": 100.0, "star": 80.0},
+                                      {models.MUTABLE_STAR_ENTRY}) == ([], [])
+
+
+def test_equal_resistance_rows_keep_pobs_reading():
+    """(POBAFIX3; POBA4C ranks 804 / 873, RESEARCH105 R105-6 / R105-7) labelled rows only: Doryani's override with the
+    debuffs-after reading; Carrion Call's minion cap with the no-cap reading."""
+    from builder.search import models
+
+    doryani = "Enemies in your Presence have Lightning Resistance equal to yours"
+    parts = {"found": True, "elements": {"Lightning": {"yours": 75, "debuff": -30, "floor": -200}}}
+    rows = models.equal_resist_rows([doryani], parts)
+    assert len(rows) == 1 and rows[0]["value"].startswith("x1.000") and f"x{0.55 / 0.25:.3f}" in rows[0]["basis"]
+    assert models.equal_resist_rows([doryani], {"found": True, "elements": {"Lightning": {"yours": 75, "debuff": 0}}}) == []
+    carrion = "Minions' Resistances are equal to yours"
+    minions = {"Skeletal Warrior": {"FireResist": 75, "ColdResist": 75, "LightningResist": 75, "ChaosResist": 20}}
+    rows = models.equal_resist_rows([carrion], None, minions, {"Fire": 80, "Cold": 75, "Lightning": 70, "Chaos": 20})
+    assert len(rows) == 1 and "Fire 75%" in rows[0]["basis"] and "Cold" not in rows[0]["basis"]
+    assert models.equal_resist_rows([carrion], None, minions, {"Fire": 75, "Cold": 75, "Lightning": 75}) == []

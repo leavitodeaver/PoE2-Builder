@@ -8,7 +8,7 @@ in your place to take the Hit and retaliate. Avoiding damage this way builds Hea
 Hit Heavy Stuns you. No cost, cast time, cooldown, duration or Shade limit is shown. Engulf in Darkness (the Duplicity /
 Blade of Night block: 94%; its own level-18 page: 127%: the triggered Engulf follows the triggering gem's level, 9-13
 shown on those pages vs 18, R65-18 MEDIUM; 94% kept): 6 s; explodes when the target dies or is Immobilised; the
-explosion (1.8 m) leaves a Remnant (12 s) that grants 5 Darkness when collected; Impaling an Engulfed enemy grants 1
+explosion (1.8 m) leaves a Remnant (12 s) that grants 3 Darkness when collected (the 1.0 files; the card said 5); Impaling an Engulfed enemy grants 1
 Darkness.
 
 No flat rate (CLAUDE.md): a Duplicity trigger needs a press (the search's chosen press rate for its group: the existing
@@ -37,10 +37,12 @@ SHADOW_EXTRACTION = "Shadow Extraction"  # (NEWS1; skills.SHADOW_EXTRACTION, the
 ENGULF_SECONDS = 6.0
 ENGULF_PCT = 94.0
 RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW)
-REMNANT_DARKNESS = 5.0
+# (RECHECK2 P3, 11 Dec) ActiveSkills engulfed_in_darkness (the installed 1.0 files, 27312575): the explosion "leaves
+# behind a Remnant that grants 3 Darkness when collected" (was poe2db's 5: an OVERCOUNT)
+REMNANT_DARKNESS = 3.0
 IMPALE_DARKNESS = 1.0
 SHADE_LIFE = 327
-FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "LedgerImpaleChance", "LedgerBaseMultiplier",
+FIELDS = ["enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "LedgerImpaleChance", "LedgerBaseMultiplier",
           "AverageHit", "MainHand.AverageHit", "Speed", "HitChance"]
 
 
@@ -142,7 +144,7 @@ def engulf_uptime(main_name: str, duplicity: float, uses: float = 0.0) -> tuple[
 
 
 def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: float) -> tuple[float, str]:
-    """(Darkness gained a second, how) from Engulf: each explosion's Remnant (+5, collected: LOW) and each Impale on an
+    """(Darkness gained a second, how) from Engulf: each explosion's Remnant (+3, collected: LOW) and each Impale on an
     Engulfed boss (+1; one Impale a hit at the main skill's Impale chance)."""
     from builder.search import models
 
@@ -154,7 +156,7 @@ def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: flo
     gain = explosions * REMNANT_DARKNESS + impales * IMPALE_DARKNESS
     parts = []
     if explosions > 0:
-        parts.append(f"{explosions:.3f} Engulf explosions/s x 5 (their Remnants, taken as collected: LOW)")
+        parts.append(f"{explosions:.3f} Engulf explosions/s x {REMNANT_DARKNESS:g} (their Remnants, taken as collected: LOW)")
     if impales > 0:
         parts.append(f"{impales:.3f} Impales/s on the Engulfed boss x 1 ({how}, {uptime:.0%} Engulfed)")
     return gain, "; ".join(parts)

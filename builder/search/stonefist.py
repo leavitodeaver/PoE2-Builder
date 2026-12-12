@@ -93,17 +93,42 @@ def _preference(mod: dict) -> int:
 
 
 # 1.0 (ITEMS1; 1.0.0 lines 798-802, "The Fist of Stone Gloves Modifiers from the Way of the Stone Ascendancy Passive Skill
-# have been adjusted"). The notes give only the TOP of three families: Base Critical Hit Chance up to +2% (was +3%), Area of
-# Effect for Attacks up to 22% (was 32%), faster start of Energy Shield Recharge up to 33% (was 55%). Every tier's numbers
-# are scaled by new top / old top (LOW, a labelled assumption: the notes don't give the lower tiers; the 11 Dec game-file
-# export replaces these three constants). Rares (transform_lines) and uniques (transform: poe2db's 0.5 transformed text,
-# builder/data/stonefist_uniques.json, scaled the same way until poe2db's 1.0 page is re-fetched: WAITS-1.0-DATA; AUDIT67
-# A67-5). Every scaled line is PROVISIONAL: provisional_10 gives the result's label (NOTE_10).
-HANDWRAPS_10_SCALE = {
-    "+#% to Critical Hit Chance": 2.0 / 3.0,
-    "#% increased Area of Effect for Attacks": 22.0 / 32.0,
-    "#% faster start of Energy Shield Recharge": 33.0 / 55.0,
-}
+# have been adjusted"). (RECHECK1B) The notes gave only the tops of three families, and every tier was scaled by new top
+# / old top (HANDWRAPS_10_SCALE, retired). The 1.0 export has every row: builder/data/handwraps_rows_10.json ("rows":
+# each HandWraps row whose text 1.0 changed, id -> [0.5 lines, 1.0 lines], 97 rows; "lines": each changed 0.5 line ->
+# its one 1.0 line, where every row carrying it agrees, 64 lines), made by scratch/recheck1b/gen_handwraps10.py from
+# PoB's 0.5 dump and the dump of PoB's exporter on the 1.0 files. The scale was wrong both ways: the lower tiers aren't
+# proportional (ES recharge T1 (26-30) is (10-14) in 1.0, the scale gave 16-18), unique rows 1.0 left alone were cut
+# (Dreadfist / Killjoy +(1.5-2) / +(1-2)% crit), others 1.0 changed were missed (Killjoy's Runic Ward (30-50) ->
+# (50-70), Maligaro's crit (25-40) -> (25-30)%); and on the 1.0 PoB data (on by default) the pool's rows are already
+# 1.0's, which the scale cut AGAIN. Rares: a row still holding its 0.5 lines takes its 1.0 lines (lines_10); a 1.0 row
+# is as it is. Uniques (poe2db's 0.5 transformed text): each line through "lines" (unique_line_10); a line not there is
+# unchanged in 1.0 or ambiguous (Blueflame Bracers' "+1% to Maximum Fire Resistance": two of its four rows become +2%;
+# kept at +1%, the lower reading, UNVERIFIED which row poe2db's line is).
+HANDWRAPS_ROWS_10_FILE = Path(__file__).resolve().parents[1] / "data" / "handwraps_rows_10.json"
+
+
+@lru_cache(maxsize=1)
+def _rows_10() -> dict:
+    return json.loads(HANDWRAPS_ROWS_10_FILE.read_text(encoding="utf-8"))
+
+
+def lines_10(mod: dict) -> list[str]:
+    """A HandWraps row's lines under the rules in force: its 1.0 lines if the row still reads as 0.5's (1.0 only)."""
+    from builder import rules10
+
+    lines = _lines(mod)
+    row = _rows_10()["rows"].get(mod.get("id")) if rules10.on() else None
+    return list(row[1]) if row and lines == row[0] else lines
+
+
+def unique_line_10(line: str) -> str:
+    """A transformed unique's (0.5) line as 1.0 has it (1.0 only; a line 1.0 kept, or an ambiguous one: as it is)."""
+    from builder import rules10
+
+    return _rows_10()["lines"].get(line, line) if rules10.on() else line
+
+
 # "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels" (1.0.0 line 802). The two
 # lines of that kind on Fists of Stone (checked: every PoB HandWraps* mod line holding "level" + the 37 uniques in
 # stonefist_uniques.json + IMPLICITS: only "Has +N to Evasion Rating per player level" / "Has +N to maximum Energy Shield
@@ -113,7 +138,9 @@ HANDWRAPS_10_SCALE = {
 # today (ModParser 1483: Multiplier Level, div N, floored: floor(level / 2)) as a global flat base. What that loses: the
 # gloves' own quality no longer scales this part (Fists of Stone have no local % defence line: their % lines become
 # "more Global"), an UNDERCOUNT of up to the quality share of these points (LOW).
-PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield) per player level$")
+# (RECHECK1B) the 1.0 rows themselves read "Has +N to ... per 2 player levels" (the 1.0 dump; lines_10): they get the
+# same "+N to ... per 2 player levels" line
+PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield) per (?:2 )?player levels?$")
 
 
 def per_level_10(line: str) -> str:
@@ -124,37 +151,6 @@ def per_level_10(line: str) -> str:
         return line
     found = PER_LEVEL.match(line.strip())
     return f"{found.group(1)} to {found.group(2)} per 2 player levels" if found else line
-
-
-def scale_10(line: str) -> str:
-    """A HandWraps line of a family 1.0 shrank (HANDWRAPS_10_SCALE), its numbers scaled; others (and 0.5) as they are."""
-    from builder import rules10
-
-    factor = HANDWRAPS_10_SCALE.get(template(line)) if rules10.on() else None
-    if factor is None:
-        return line
-
-    def scaled(match: re.Match) -> str:
-        text = match.group(0)
-        value = float(text) * factor
-        # the crit chance line rolls in tenths (+(0.5-1)%), so it keeps one decimal; the % lines stay whole
-        return f"{value:.1f}".rstrip("0").rstrip(".") if "Critical" in line else str(int(round(value)))
-    return re.sub(r"\d+(?:\.\d+)?", scaled, line)
-
-
-NOTE_10 = ("Fists of Stone (Way of the Stone): {lines}: PROVISIONAL 1.0 values, every tier scaled by the notes' new top "
-           "/ old top (1.0.0 lines 798-801 give only the tops; LOW until the 11 Dec game files)")
-
-
-def provisional_10(text: str) -> str | None:
-    """The result's label for a transformed gloves text holding a line HANDWRAPS_10_SCALE scaled (None under 0.5 or when
-    none is held)."""
-    from builder import rules10
-
-    if not rules10.on():
-        return None
-    held = [line for line in text.split("\n") if template(line) in HANDWRAPS_10_SCALE]
-    return NOTE_10.format(lines="; ".join(held)) if held else None
 
 
 def transform_lines(explicits: list[str], mod_pools: dict) -> tuple[list[str], list[str]]:
@@ -170,7 +166,7 @@ def transform_lines(explicits: list[str], mod_pools: dict) -> tuple[list[str], l
                       if (p := _place(chunk, regular)) is not None]
             if placed:
                 _, fraction, hand_wraps = min(placed, key=lambda x: x[0])
-                out += [per_level_10(roll(scale_10(line), fraction)) for line in _lines(hand_wraps)]
+                out += [per_level_10(roll(line, fraction)) for line in lines_10(hand_wraps)]
                 i += size
                 break
         else:
@@ -236,7 +232,7 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
     if unique is not None:
         new_implicits = unique["implicit"] if any(l.startswith("Has ") for l in unique["implicit"]) else \
             [l for l in unique["implicit"] if l.startswith("Grants Skill:")] + IMPLICITS
-        new_explicits, kept = ledger_corrected([scale_10(line) for line in unique["explicit"]], unique["name"]), []
+        new_explicits, kept = ledger_corrected([unique_line_10(line) for line in unique["explicit"]], unique["name"]), []
     else:
         new_implicits = granted + IMPLICITS
         new_explicits, kept = transform_lines(explicits, mod_pools)

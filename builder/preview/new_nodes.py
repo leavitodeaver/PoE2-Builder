@@ -21,8 +21,8 @@ Modelled (from the build's own sources, no flat rates):
   one use a Keeper revival; none without the Keeper.
 GAPS (rows, 0, said): the explosions' minion / spell damage modifiers (base damage only: an UNDERCOUNT), the Keeper of
 the Flame's and the Demon Magus' own DPS (a second build of socketed skills), Flame Training, Dreamer's Wrath (MISSING on
-poe2db: Herald of Chayula's explosions need a Killing Blow, so 0 on a boss without it), Dominate (minions from slain adds
-for 15 s at 50% of monster damage, the curse's own effect unlisted).
+poe2db: Herald of Chayula's explosions need a Killing Blow, so 0 on a boss without it), Dominate's minions (from slain adds
+for 15 s at 50% of monster damage). Dominate's Curse on the boss: modelled (RECHECK5B, DOMINATE_CHAOS' note).
 """
 
 from __future__ import annotations
@@ -48,15 +48,36 @@ NEW_NODES: dict[str, tuple[NewNode, ...]] = {
                            NewNode("Shared Teachings", "Dreamer's Path", None, "785"),
                            NewNode("Herald of the Dreamer", "Herald of Chayula", None, "786")),
 }
-CONFIDENCE = "MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's place and cost LOW (a point each)"
+# (RECHECK2, 11 Dec: the installed 1.0 tree, PassiveSkills + graph in snapshot-27312575) each of the six sits behind a
+# small: Dominion of Blood 65518 <- 47442 <- Sanguimancy; Loyal Pack 10694 <- 770 <- Loyal Hellhound; Vassal of K'Tash
+# 13174 <- 23880 <- start; Order of the Keepers 18826 <- 17923 <- start; Shared Teachings 41076 <- 25779 <- Order of the
+# Keepers; Herald of the Dreamer 34817 <- 32771 <- start. So each costs 2 points (Shared Teachings 2 after Order of the
+# Keepers). This virtual path (the 0.5 tree under the 1.0 rules only; tree 1_0 allocates the real nodes) still charges
+# one point: an UNDERCOUNT of the cost, said in CONFIDENCE. Shared Teachings already scores 0 without Order of the Keepers.
+CONFIDENCE = ("MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's cost here one point, the 1.0 tree's two "
+              "(each behind a small; Shared Teachings after Order of the Keepers: RECHECK2), an UNDERCOUNT of the cost")
 
 HELLHOUND = "Loyal Hellhound"
 HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Command: Instability, L20
-HOUND_REVIVE = 7.5  # 1.0.0 line 589: non-Companion minions revive after 7.5 s (the hound: line 754)
+# (RECHECK2, 11 Dec) the installed 1.0's KeywordPopups [Reviving]: "Each Minion that dies adds up to 8 seconds to the
+# Reviving Minion timer": the 1st death starts it at 8 s, the 2nd adds 4 (8/2), the 3rd 2.67 ...; [Companion]: Companions
+# are Reviving Minions. So a lone death revives after 8 s, the hound's (was 7.5, 1.0.0 line 589: a small OVERCOUNT) and
+# the Keeper's (was the 15 s Companion timer: an UNDERCOUNT). (RECHECK2B, AUDIT80 A80-15) Several deaths share ONE timer:
+# k deaths since it started revive together after revive_timer(k) = 8 x (1 + 1/2 + ... + 1/k) s, so 3 hounds pressed
+# together come back after 14.67 s, not 8 s each (was 3 / 8 = 0.375 presses a second: an OVERCOUNT x1.83 at 3 hounds;
+# checked: data/snapshot-27312575 KeywordPopups 'Reviving' text). Not modelled: the build's OTHER minions' deaths, which
+# join the same timer and would lengthen it (LOW, an OVERCOUNT where the boss kills them).
+HOUND_REVIVE = 8.0
 COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
 DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
+# (RECHECK2, 11 Dec) the installed 1.0 data: HeraldOfChayulaExplosionPlayer's CONSTANT skill_deal_X_chaos_damage_per_
+# decay_consumed = 1 ("Deals 1 Chaos damage per Decay Consumed"), no per-level stat (checked: its GrantedEffectStatSets
+# row's ConstantStats and every GrantedEffectStatSetsPerLevel row of the set: no float / additional stat). poe2db's L20
+# "13" isn't in the files: kept as a row (was the headline: an OVERCOUNT x13 if the files are right).
+WRATH_PER_DECAY = 1.0
+WRATH_PER_DECAY_POE2DB = 13.0
 DREAMERS_PATH_COOLDOWN = 1.0
-KEEPER_REVIVE = 15.0  # 1.0.0 line 589: a Companion revives after 15 s (the card: "after a short delay", LOW)
+KEEPER_REVIVE = 8.0  # (RECHECK2: KeywordPopups [Reviving], a lone death; was 1.0.0 line 589's 15 s Companion timer)
 
 
 def _rules_on() -> bool:
@@ -105,37 +126,47 @@ def _config(build: Any, key: str) -> float:
         return 0.0
 
 
+def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
+    """(RECHECK2B, A80-15) the 1.0 Reviving timer after `deaths` minion deaths since it started: the 1st starts it at
+    `revive` (8 s), the k-th adds revive / k (KeywordPopups 'Reviving'); every minion dead in that window revives when it ends."""
+    return revive * sum(1.0 / k for k in range(1, max(0, int(deaths)) + 1))
+
+
 def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = COMMAND_CAST,
                   revive: float = HOUND_REVIVE) -> tuple[float, float]:
-    """(presses a second, the gain a press): each hound explodes once a revival (hounds / revive at most); pressed only
-    when its explosion (after resistance) beats the main skill's damage in the press's time."""
+    """(presses a second, the gain a press): each hound explodes once a timer cycle, every hound pressed in the cycle
+    sharing the one Reviving timer (hounds / revive_timer(hounds) at most); pressed only when its explosion (after
+    resistance) beats the main skill's damage in the press's time."""
     if hounds <= 0 or explosion <= 0 or revive <= 0:
         return 0.0, 0.0
     gain = explosion - max(0.0, main_dps) * cast
-    return (hounds / revive if gain > 0 else 0.0), gain
+    return (hounds / revive_timer(hounds, revive) if gain > 0 else 0.0), gain
 
 
-def hound_burn_off(hounds: int, presses: float, revive: float = HOUND_REVIVE) -> float:
-    """(AUDIT69 A67-71 (c)'s OVERCOUNT) the share of the fight NO hound is alive to burn the boss, the presses staggered
-    (each explosion leaves its hound dead `revive` s; on average presses x revive hounds are dead): max(0, that - the
-    other hounds), at most 1 (LOW: staggered presses, the burn off only while every hound is dead)."""
-    if hounds <= 0 or presses <= 0:
+def hound_burn_off(hounds: int, pressed: int, revive: float = HOUND_REVIVE) -> float:
+    """(AUDIT69 A67-71 (c)'s OVERCOUNT; RECHECK2B A80-15's shared timer) the share of the fight NO hound is alive to burn
+    the boss when `pressed` of the `hounds` explode each timer cycle: 0 while one is kept alive; with all pressed, the
+    last one is held until the timer (8 x (1 + ... + 1/(k-1)) s) is about to end, so none is alive only for its own
+    addition, revive / k of the cycle's revive_timer(k) (LOW: the player times the last press; 1 for a lone hound)."""
+    if hounds <= 0 or pressed <= 0:
         return 0.0
-    return min(1.0, max(0.0, presses * revive - (hounds - 1)))
+    if pressed < hounds:
+        return 0.0
+    cycle = revive_timer(pressed, revive)
+    return min(1.0, (revive / pressed) / cycle) if cycle > 0 else 0.0
 
 
 def hound_choice(hounds: int, explosion: float, main_dps: float, burn: float, cast: float = COMMAND_CAST,
                  revive: float = HOUND_REVIVE) -> tuple[float, float, float]:
-    """(presses a second, burn-off share, net DPS) of the best of three plays: never press; press so one hound is always
-    alive ((hounds - 1) / revive); press each hound as it revives (hounds / revive). Net = the explosions - the main
-    skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive. Never press: 0."""
+    """(presses a second, burn-off share, net DPS) of the best play: never press, or press k of the hounds each shared
+    Reviving cycle (k / revive_timer(k) a second; k = hounds - 1 keeps one alive, k = hounds presses them all). Net = the
+    explosions - the main skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive."""
     best = (0.0, 0.0, 0.0)
     if hound_presses(hounds, explosion, main_dps, cast, revive)[0] <= 0:
         return best
-    for rate in sorted({max(0, hounds - 1) / revive, hounds / revive}):
-        if rate <= 0:
-            continue
-        off = hound_burn_off(hounds, rate, revive)
+    for pressed in range(1, hounds + 1):
+        rate = pressed / revive_timer(pressed, revive)
+        off = hound_burn_off(hounds, pressed, revive)
         net = rate * (explosion - max(0.0, main_dps) * cast) - max(0.0, burn) * off
         if net > best[2]:
             best = (rate, off, net)
@@ -210,6 +241,54 @@ def pressed_buttons(build: Any) -> list[str]:
         return list(getattr(build, "new_nodes_buttons", None) or [])
 
 
+# Dominate's Curse on the boss (RECHECK5B, the manager's START HERE item 3; RECHECK5's finding 4; was "never the boss").
+# 1.0 files 27312575 (GrantedEffectStatSetsPerLevel, DominatePlayer): skill_curses_cannot_apply_to_targets_above_level 20
+# at gem level 1 ... 74 at 15, 78 at 17, 0 from 18; base_skill_buff_chaos_damage_resistance_%_to_apply -47 / -48 / -49 at
+# 18 / 19 / 20; base_skill_effect_duration 9 s; curse_delay_duration_ms 1500; cast 0.7 s. 0 = NO cap: the same per-level
+# table as the six curse gems, read so by MECH100 (models.CURSE_LEVEL_STAT; poe2db's Despair table, 0 at 18-20); the
+# stat's wording ("[Curse] does not apply to enemies above level {0}", skill_stat_descriptions.csd 66149) has no 0 case,
+# and a 0 stat is not shown (UNVERIFIED in game: a labelled assumption, CLAUDE.md rule 5). The gem level the node grants:
+# PoB's rule for tree-granted skills (CalcSetup getGrantedSkillLevel: the highest level whose requirement the character
+# meets; PBEXPORT2's 1.0 data Skills/other.lua DominatePlayer: 78 / 84 / 90 for 18 / 19 / 20), the game's own rule
+# UNVERIFIED (the PassiveSkills row holds no level). Under 18 the cap (78 at 17) is below the boss (82): 0. Played: cast
+# at the boss as each Curse ends (a cycle of 9 s + the 1.5 s delay: up 9 / 10.5, the lower reading; recast before it ends
+# if a refresh keeps it: a row), each cast 0.7 s of the player's time; a Unique boss takes 50% less Curse effect (PoB's
+# boss presets, MonsterUnique13; 1.0 UNVERIFIED). Pressed only when the main hit's Chaos share gains more than the casts
+# cost (Chaos damage over time not read for that choice: an UNDERCOUNT). Curse effect modifiers: not read (an UNDERCOUNT).
+DOMINATE_CHAOS = {18: 47.0, 19: 48.0, 20: 49.0}
+DOMINATE_REACH = 18  # (the lowest gem level whose cap is 0; 17's 78 is under the boss's 82)
+DOMINATE_DURATION, DOMINATE_DELAY, DOMINATE_CAST = 9.0, 1.5, 0.7
+UNIQUE_CURSE_LESS = 0.5
+
+
+def dominate_level(character: int) -> int:
+    """The gem level the node grants Dominate at, 18+ only (0 below: the curse is capped under the boss's level).
+    (AUDIT80 A80-19: granted_level.granted_skill_level, the one rule every granted skill reads; an unread character
+    level reads 20 there.)"""
+    from builder.search.granted_level import granted_skill_level
+
+    level = granted_skill_level(character)
+    return level if level >= DOMINATE_REACH else 0
+
+
+def dominate_curse(character: int, chaos_share: float, resist: float) -> tuple[float, float, float, str]:
+    """(Chaos Resistance taken off the boss on average, its share of the player's time, the gain on the main hit, how)."""
+    level = dominate_level(character)
+    if level <= 0:
+        return 0.0, 0.0, 0.0, (f"at character level {character} the node grants Dominate under gem level 18, whose curse "
+                               f"can't apply above level 78 (the boss is 82): 0")
+    up = DOMINATE_DURATION / (DOMINATE_DURATION + DOMINATE_DELAY)
+    off = DOMINATE_CHAOS[level] * UNIQUE_CURSE_LESS * up
+    cost = DOMINATE_CAST / (DOMINATE_DURATION + DOMINATE_DELAY)
+    gain = max(chaos_share, 0.0) * off / max(100.0 - resist, 1.0)
+    how = (f"gem level {level} (character level {character}; PoB's granted-skill rule): no level cap (0 from 18, as the "
+           f"curse gems: UNVERIFIED in game), -{DOMINATE_CHAOS[level]:g}% Chaos Resistance x 50% on a Unique x {up:.0%} up "
+           f"(9 s, 1.5 s delay, recast as it ends) = -{off:.1f}; {chaos_share:.0%} of the main hit is Chaos: "
+           f"{gain:+.1%} against {DOMINATE_CAST:g} s of casting every {DOMINATE_DURATION + DOMINATE_DELAY:g} s "
+           f"(-{cost:.1%})")
+    return off, cost, gain, how
+
+
 def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's 1.0 nodes on Infernalist / Acolyte of Chayula / Blood Mage."""
     from builder.search import models
@@ -246,8 +325,10 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                f"{ASTERISK}",
                       "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{hounds} hound{'s' if hounds > 1 else ''}, each exploding once a revival "
-                                f"({HOUND_REVIVE:g} s, 1.0.0 line 589; revival-speed modifiers not read): "
-                                f"{hounds / HOUND_REVIVE:.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
+                                f"(the 1.0 Reviving keyword's ONE shared timer: {HOUND_REVIVE:g} s for a lone death, "
+                                f"+{HOUND_REVIVE:g}/k for the k-th; {revive_timer(hounds):.2f} s for {hounds}; "
+                                f"revival-speed modifiers and the build's other minion deaths not read): "
+                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
                                 f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
                                 f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
@@ -255,12 +336,12 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
                                 f"(master_at_arms.granted_buttons). The burn lost while no hound is alive (AUDIT69's "
                                 f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
-                                f"{presses:.3f} presses a second (staggered presses, LOW), -{burn * off:,.1f} DPS; the "
-                                f"press rate the best of never / one hound kept alive / every revival. Not counted: the "
+                                f"{presses:.3f} presses a second (the last hound held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
+                                f"press rate the best of never / k hounds each timer cycle (one kept alive or all pressed). Not counted: the "
                                 f"minion damage modifiers on the explosion (base only, an UNDERCOUNT); Loyal Pack's 2 "
                                 f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),
-                      "play": (f"Command your Infernal Hounds to explode on the boss as each revives (about "
-                               f"{hounds / HOUND_REVIVE * 60:.0f} a minute){ASTERISK}" if presses > 0 else "")})
+                      "play": (f"Command your Infernal Hounds to explode on the boss each time they revive (about "
+                               f"{presses * 60:.0f} a minute; they share one revival timer){ASTERISK}" if presses > 0 else "")})  # (A80-15)
     if "Shared Teachings" in have:
         label = f"Shared Teachings: Dreamer's Path{ASTERISK}"
         if "Order of the Keepers" in have:
@@ -270,8 +351,8 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
             added += rate * boom
             buttons.append("Dreamer's Path")
             notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
-                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the Companion timer, 1.0.0 line "
-                                    f"589; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
+                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the 1.0 Reviving keyword for a "
+                                    f"lone death; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
                                     f"(531-797, poe2db L20, provisional) through the boss's {resist:g}% Chaos "
                                     f"resistance; instant. Not counted: spell damage modifiers (base only, an UNDERCOUNT), "
                                     f"Flame Training (no numbers anywhere: a GAP){ASTERISK}"),
@@ -282,30 +363,130 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     if "Herald of the Dreamer" in have:
         attack = bool(getattr(main, "attack", False)) and "herald" not in str(getattr(main, "name", "")).lower()
         hits = models.hits_per_second(models.at_main_share(stats)) if attack else 0.0
-        decay = models.decay_from_hits("Herald of Chayula", hits)
+        # (RECHECK2B A80-14) the granted Herald's level by the character's (PoB's tree-granted rule; unknown: 20)
+        char_level = int(models.number(getattr(getattr(build, "ctx", None), "level", 0)) or 0)
+        herald_level = models.granted_level_10(char_level)
+        per_hit = models.decay_from_hits("Herald of Chayula", 1.0, herald_level)
+        decay = models.decay_from_hits("Herald of Chayula", hits, herald_level)
         if decay > 0:
             build.decay_sources.append(("Herald of Chayula", decay, 1.0))
         notes.append({"label": f"Herald of Chayula: Decay on the boss{ASTERISK}", "value": f"{decay:,.1f} Decay a second",
                       "confidence": "MEDIUM",
-                      "basis": (f"10 Decay per non-Herald Attack Hit (1.0.0 line 786; poe2db L20, R103-4): {main.name} "
+                      "basis": (f"{per_hit:g} Decay per non-Herald Attack Hit (the granted Herald of Chayula at level "
+                                f"{herald_level} (character level {char_level or 'unknown: 20 taken'}, PoB's granted-skill "
+                                f"rule); the 1.0 files' resolved amount, 4 at L1 to 108 at L20; poe2db's '10' is a "
+                                f"display stat: AUDIT80 A80-14): {main.name} "
                                 + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
                                    "isn't a non-Herald Attack: 0")
-                                + ". A Decay source for models.decay_on_target (models.DECAY_PER_HIT_10); no DPS by "
-                                  "itself: it pays through a skill that removes or reads Decay (Soul Extraction; none "
-                                  f"of the build's is modelled yet: 0 here){ASTERISK}"),
+                                + ". Only the main skill's hits are counted: the build's other attacks' hits on the "
+                                  "boss also inflict it (line 786: any non-Herald Attack Hit), not added (an "
+                                  "UNDERCOUNT, AUDIT70). A Decay source for models.decay_on_target "
+                                  "(models.DECAY_PER_HIT_10): Soul Extraction and Dreamer's Wrath (below) read it"
+                                  f"{ASTERISK}"),
                       "play": (f"Hit the boss with your attacks while Herald of Chayula is up: {decay:,.0f} Decay a "
                                f"second for your Decay skills{ASTERISK}" if decay > 0 else "")})
+        # (R10 NEWD4; was a GAP, "numbers MISSING") Dreamer's Wrath, a tab of the granted Herald of Chayula on GGG's 1.0.0
+        # preview tree export (73854d1, node 34817; 1.0 PREVIEW: subject to change): "Causes Herald of Chayula to Explode
+        # on Decayed target" (no Killing Blow needed), the Explosion "Deals 1 Chaos damage per Decay Consumed" at the
+        # card's level 4, "not based on Weapon Damage"; "Explosions cause further explosions when Hitting Decayed targets,
+        # up to 20 times". Best judgment (LOW, RE-CHECK at 1.0): every Decay the boss gets from the build's own sources
+        # (soul.decay_sources: the Herald's hits, Contagion, Profane Ritual) is consumed once by an explosion, at
+        # poe2db's level-20 13 Chaos per Decay (R103-4, the module's level), through the boss's Chaos resistance; the
+        # further explosions consume Decay already consumed: none on a lone boss.
+        # (R10 NEWD5, AUDIT75 A67-120, an OVERCOUNT fixed) The Herald explodes off the build's non-Herald ATTACK hits
+        # (Monk3 card, node 34817: "when your Attacks land Killing Blows ... These explosions can also be caused before
+        # a target is killed by using Dreamer's Wrath"): with no attack hits on the boss (a spell main: Contagion's or
+        # Profane Ritual's Decay sits there unexploded) 0. The build's other attacks' hits would set it off too: not
+        # read (the main's hits only, an UNDERCOUNT, the Decay row's). One Decay pool with Soul Extraction: soul_model
+        # scores only a Soul Extraction MAIN, a Spell (soul.py's gate), so with it the main lands no attack hits and
+        # the explosions are 0 here: the two never both read the same supply in one score.
+        from builder.preview.soul import decay_sources
+
+        if hits > 0:
+            try:
+                sources, _ = decay_sources(build)
+            except Exception:
+                sources = [("Herald of Chayula", decay, 1.0)]
+        else:
+            sources = []
+        fed = sum(rate * up for _n, rate, up in sources)
+        resist = _config(build, "enemyChaosResist")
+        wrath = WRATH_PER_DECAY * fed * (1 - resist / 100)
+        added += wrath
+        notes.append({"label": f"Herald of Chayula: Dreamer's Wrath explosions{ASTERISK}", "value": f"{wrath:,.0f} DPS",
+                      "confidence": "LOW",
+                      "basis": ((f"the Herald explodes on the Decayed boss (GGG's tree 73854d1, node 34817's card), "
+                                 f"off your non-Herald Attack hits ({main.name}: {hits:.2f} a second), consuming its "
+                                 f"Decay: {fed:,.1f} Decay a second from the build's sources ("
+                                 + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
+                                 + f") x {WRATH_PER_DECAY:g} Chaos per Decay (the 1.0 data's constant; poe2db's L20 says "
+                                 f"{WRATH_PER_DECAY_POE2DB:g}) through "
+                                 f"the boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 "
+                                 f"further explosions find no Decay left on a lone boss: LOW). Rows: at poe2db's "
+                                 f"L20 {WRATH_PER_DECAY_POE2DB:g} a Decay {wrath * WRATH_PER_DECAY_POE2DB:,.0f}. In 1.0 "
+                                 f"the passive explosion needs an Attack Killing Blow (none on a lone boss): the boss's "
+                                 f"explosions come from Dreamer's Wrath presses (0.5 s each; few needed, each consuming "
+                                 f"the whole pool: their time not charged, LOW). Not counted: attack / Chaos damage "
+                                 f"modifiers on the explosion (base only, an UNDERCOUNT). One Decay pool: Soul "
+                                 f"Extraction is scored only as a Spell main, when no attack hit sets the Herald off "
+                                 f"(AUDIT75 A67-120){ASTERISK}") if hits > 0 else
+                                (f"the Herald explodes off your non-Herald Attack hits (node 34817's card): {main.name} "
+                                 f"lands none on the boss, so no explosion consumes the build's Decay (Contagion's, "
+                                 f"Profane Ritual's): 0. The build's other attacks would set it off: not read (an "
+                                 f"UNDERCOUNT for a spell main with side attacks). AUDIT75 A67-120{ASTERISK}")),
+                      "play": (f"Keep hitting the boss with Herald of Chayula up: its Decay explodes "
+                               f"(without Herald 0; with it {wrath:,.0f} DPS){ASTERISK}" if wrath > 0 else "")})
     gaps = {
         "Order of the Keepers": ("a Reviving Companion using socketed Quarterstaff skills (no Mana cost, 20% more Damage "
                                  "per different socketed skill): its skills are a second build the search doesn't make"),
-        "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (30% less cast speed, -30% to +48% final "
-                             "damage by level, +20% per linked active skill; 100 Spirit): its spells are a second build"),
-        "Herald of the Dreamer": ("Herald of Chayula's explosion: Killing Blows explode for 13 Chaos per Decay (50% more "
-                                  "from a Unique); a living boss only through Dreamer's Wrath, whose numbers are MISSING "
-                                  "(poe2db 404). Its Decay is counted as a source (the row above)"),
-        "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s at 50% of monster damage (a lone boss: none; "
-                              "the boss's adds: their damage unpublished); the curse's own effect is unlisted"),
+        # (R10 NEWD4: GGG's 1.0.0 preview tree export 73854d1, node 23880's Demon Magus card: "Minion deals 15% more
+        # Damage per different socketed Skill", "Spells cast by Minion cost 50% less", paid by you; poe2db's +20% final
+        # per linked active skill was higher: an OVERCOUNT in the row's words, 0 in the score either way)
+        "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (15% more Damage per different socketed "
+                             "Skill, its Spells cost 50% less and you pay them: GGG's tree 73854d1; poe2db's 30% less "
+                             "cast speed / 100 Spirit not on the card): its spells are a second build"),
+        "Herald of the Dreamer": ("Herald of Chayula's Killing-Blow explosion (adds only: the boss dies once); its Decay "
+                                  "is a source and Dreamer's Wrath's explosions are counted (the rows above)"),
+        # (R10 NEWD4's "never the boss" came from the card's level-1 cap of 20; RECHECK5B: from gem level 18 the cap is 0,
+        # DOMINATE_CHAOS' note: its Curse on the boss is modelled below; the Dominated minions stay a GAP)
+        "Dominion of Blood": ("Dominate's Dominated minions: slain monsters fight for you 15 s (limit 12), from the "
+                              "boss's adds only; a lone boss leaves none (its Curse on the boss: the row above)"),
     }
+    if "Dominion of Blood" in have:
+        typed = models.typed_averages(build.call("stats", fields=models.TYPED_FIELDS))
+        total = sum(hit for hit, _ in typed.values())
+        chaos = (typed.get("Chaos") or (0.0, 0.0))[0] / total if total > 0 else 0.0
+        resist = _config(build, "enemyChaosResist")
+        character = int(getattr(getattr(build, "ctx", None), "level", 0) or 0)
+        off, cost, gain, how = dominate_curse(character, chaos, resist)
+        # (AUDIT80 A80-18, an OVERCOUNT) Dominate is a Curse: it needs a free curse slot on the boss (PoB's limit, 1 by
+        # default: CalcSetup EnemyCurseLimit; CalcPerform's slot rule), read from bridge.cursesInflicted. A build whose
+        # curses already fill the slots gets no Dominate (0, with a row: "instead of" isn't compared here). And once
+        # PoB's 1.0 overlay grants Dominate itself, PoB applies its curse: then PoB's own counts and the raw mod is
+        # skipped (no double count).
+        slots = build.call("cursesInflicted") or {}
+        held = [str(n) for n in slots.get("slotNames") or []] or [str(c.get("name")) for c in slots.get("curses") or []]
+        limit, used = slots.get("curseLimit"), slots.get("slotsUsed")
+        if off > 0 and "Dominate" in held:
+            how += "; PoB already applies Dominate's Curse (its 1.0 data): counted there, not again here"
+            off = 0.0
+        elif off > 0 and limit is not None and used is not None and models.number(used) >= models.number(limit):
+            how += (f"; your curses ({', '.join(held) or 'unnamed'}) fill all {models.number(limit):g} curse slot(s) on "
+                    f"the boss, so Dominate's would replace one (not compared here: 0, an UNDERCOUNT if it beats it)")
+            off = 0.0
+        pressed = off > 0 and (1 + gain) * (1 - cost) > 1
+        if pressed:
+            buttons.append("Dominate")
+            mods.append(models.raw_mod("ChaosResist", "BASE", -off, enemy=True))
+            mods.append({**models.raw_mod("DPS", "MORE", -100 * cost, main.name),
+                         models.PLAYER_TIME_KEY: "Dominate casts"})
+        notes.append({"label": f"Dominate: its Curse on the boss (1.0){ASTERISK}",
+                      "value": f"-{off:.1f}% Chaos Resistance" if pressed else 0,
+                      "confidence": "LOW (labelled assumption: a level cap of 0 = none, UNVERIFIED in game)",
+                      "basis": how + ("" if pressed or off <= 0 else ": not cast (the casts cost more)") + ASTERISK,
+                      "play": (f"Curse the boss with Dominate each time the Curse ends (without it: +0%; with it: "
+                               f"{(1 + gain) * (1 - cost) - 1:+.1%} on {main.name}'s hits, more on its Chaos damage over "
+                               f"time){ASTERISK}" if pressed else "")})
     for name, what in gaps.items():
         if name in have:
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW",

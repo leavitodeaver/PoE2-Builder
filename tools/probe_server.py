@@ -138,6 +138,26 @@ def _write_beat(path: Path, data: dict) -> str:
     return "in place"
 
 
+UNSURE_STOP = "?unsure"  # (PERF31) _stop_text: STOP can't be read just now, or is only just there and still empty
+EMPTY_STOP_SECONDS = 2.0  # (PERF31) an empty STOP counts as a stop once it has stayed empty this long
+
+
+def _write_stop(spool: Path, text: str) -> None:
+    """(PERF31) STOP written atomically (a temporary file, then os.replace): a server never reads it half written. With
+    write_text the file appears empty first, and an empty STOP read by a handover's new server meant 'stop'."""
+    spool.mkdir(parents=True, exist_ok=True)
+    temporary = spool / f"STOP.{os.getpid()}.{threading.get_ident()}.tmp"
+    temporary.write_text(text, encoding="utf-8")
+    for attempt in range(BEAT_REPLACE_TRIES):
+        try:
+            os.replace(temporary, spool / "STOP")
+            return
+        except OSError:  # a server reading STOP just now (Windows): try again
+            if attempt == BEAT_REPLACE_TRIES - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 def _read_json(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -647,19 +667,43 @@ class Server:
         self.clear_since: float | None = None
         self.confined: dict = {}
         self.claim_after = 0.0  # (PERF29) see _claim
+        self._empty_stop_since: float | None = None  # (PERF31) see _stop_text
         for folder in ("inbox", "claimed", "out", "servers", "cancel"):
             (spool / folder).mkdir(parents=True, exist_ok=True)
 
     def _handover_stop(self) -> bool:
         """(PERF27) SPOOL/STOP written by `handover` for THIS server ("handover <name>"): it drains the OLD server (and
         ends the old keeper) while this one, started beside it, goes on accepting. A plain `stop` overwrites it."""
-        try:
-            return (self.spool / "STOP").read_text(encoding="utf-8").strip() == f"handover {self.name}"
-        except OSError:
-            return False
+        return self._stop_text() == f"handover {self.name}"
+
+    def _stop_text(self) -> str | None:
+        """(PERF31) STOP's text: None when there is no STOP; UNSURE_STOP while a read can't tell (the file can't be read,
+        or it is still empty and only just appeared). Before PERF31 a read that failed, or that caught STOP between its
+        creation and its text (write_text creates the file empty first; slow on a busy PC), counted as a plain stop, so
+        the NEW server of a handover drained and, with nothing running, ENDED; the old one drained too, and waiting
+        probes went to the queue (test_a_handover_replaces_the_server_with_no_gap_and_loses_no_probe under load:
+        POE2T11952, POE2T11961). STOP is now written atomically (_write_stop); an empty STOP still counts as a stop once
+        it has stayed empty EMPTY_STOP_SECONDS (a STOP made by hand)."""
+        path = self.spool / "STOP"
+        for attempt in range(READ_TRIES):
+            try:
+                text = path.read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                self._empty_stop_since = None
+                return None
+            except OSError:  # a sharing violation while a writer replaces it: read again
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            if text:
+                self._empty_stop_since = None
+                return text
+            since = self._empty_stop_since = self._empty_stop_since or _now()
+            return "" if _now() - since >= EMPTY_STOP_SECONDS else UNSURE_STOP
+        return UNSURE_STOP
 
     def _stopping(self) -> bool:
-        return (self.spool / "STOP").exists() and not self._handover_stop()
+        text = self._stop_text()
+        return text is not None and text != UNSURE_STOP and text != f"handover {self.name}"
 
     def _end_handover(self) -> None:
         """(PERF27) Once no other server's process is up, the handover is over: remove its STOP, so this server's keeper
@@ -1008,7 +1052,7 @@ def handover(spool: Path, wait_seconds: float = 90.0) -> int:
         print("probe_server: the new server did not come up accepting: NOTHING was stopped (check server.out; the old server "
               "goes on)", file=sys.stderr)
         return 1
-    (spool / "STOP").write_text(f"handover {new}", encoding="utf-8")
+    _write_stop(spool, f"handover {new}")
     _log(spool, f"handover: {new} accepting; the old server(s) {sorted(before)} drain (their running probes finish)")
     print(f"probe_server: {new} is accepting; {sorted(before)} drain(s) and end when their running probes do")
     return 0
@@ -1116,7 +1160,7 @@ def main(argv: list[str]) -> int:
               "for the server's job); a running server follows within seconds")
         return 0
     if args.what == "stop":
-        (spool / "STOP").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+        _write_stop(spool, time.strftime("%Y-%m-%d %H:%M:%S"))
         print("probe_server: STOP written: no new probes; running ones finish; the server and keeper end")
         return 0
     if args.what == "status":

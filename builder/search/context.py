@@ -14,11 +14,11 @@ import json
 import math
 import re
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from functools import cached_property
 
-from builder.data import GameData, liveness, rare_prices, unique_versions
+from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
 from builder.ledger import gap_list, item_lines, translate, wrong
@@ -73,6 +73,15 @@ GONE_GEMS = {
     # Gems will be deleted upon logging in"; poe2db's current page https://poe2db.tw/us/Untouchable quotes the same in its
     # version history, and no later version brings it back). PoB carries only Untouchable of the seven, not marked legacy.
     "Untouchable": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    # (R10 MODEL14) the other three of that 0.3.0 line PoB's 1.0 export now carries (data/pob-data-1_0/game-27312575
+    # Gems.lua: Unabating, Unyielding, Unbending; 1.0 SkillGems CraftingTypes [] / CraftingLevel 0). Checked: the 0.3.0
+    # notes' line above (scratch/manager/research/patchnotes/0.3.0.md:58); poe2db's current pages Unyielding and Unbending
+    # quote it in their 0.3.0 version history (read 11 Dec 2026); nothing in 0.4-1.0.0's notes brings any back. The notes
+    # spell Unabating "Unbating" and poe2db's Unabating page shows no history: the 1.0 SkillGems hold no other gem near that
+    # name (checked), so the line is read as Unabating (MEDIUM-HIGH). Without this the 1.0 search could offer them.
+    "Unabating": "removed in 0.3.0 (the official 0.3.0 notes, spelt 'Unbating'; MEDIUM-HIGH)",
+    "Unyielding": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    "Unbending": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
     # COV24 (checked: poe2db's current page https://poe2db.tw/us/Shock_Siphon, version history "0.2.0: Shock Siphon can no
     # longer be engraved in the Gemcutting menu. Existing copies of this support will still function"; the same line quoted
     # from the 0.2.0 notes on pathofexile.com forum thread 3755262, Apr 2025, where players report they can't cut it; poe2wiki's
@@ -128,8 +137,8 @@ GONE_GEMS = {
 #   1251); "Lighting Penetration" (line 1281, the notes' typo) is "Lightning Penetration". Fire / Cold / Lightning
 #   Penetration copies are converted to the new Elemental Penetration support (lines 1209, 1250, 1281; GEMB1's numbers).
 # - The notes' "Branching Fissures" (line 1194) is read as "Branching Fissures I", by the notes' own pattern (the unsuffixed
-#   name is tier I, as "Fire Penetration" above). Branching Fissures II stays offered: no line names it (UNVERIFIED either
-#   way; never excluded on an unverified claim; settle with the 1.0 files).
+#   name is tier I, as "Fire Penetration" above). (RECHECK1: the 1.0 files settle it: Branching Fissures II has no
+#   crafting type in 1.0 either, so it is gone too; see the list below.)
 # - Rapid Attacks III / Frantic Rapid Attacks (lines 1320, 1321: "Can no longer be obtained" and "Has been renamed to
 #   Frantic Rapid Attacks", two lines for one gem): not offered under 1.0, both names (RESEARCH101 R101-7, MEDIUM: existing
 #   copies renamed, new ones unobtainable; poe2db 8 Dec: Frantic_Rapid_Attacks 404, no "Frantic" on its 1.0 gem pages).
@@ -141,7 +150,15 @@ _GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 
 _GONE_10_DELETED = "deleted at login in 1.0 (the 1.0.0 notes, lines {} and 555); an imported copy is gone too"
 GONE_GEMS_10: dict[str, str] = {
     **{name: _GONE_10.format(line) for name, line in (
-        ("Admixture", 1165), ("Alignment I", 1169), ("Alignment II", 1169), ("Alignment III", 1169),
+        # (RECHECK1, 11 Dec: the 1.0 export, SkillGems.CraftingTypes = what an uncut gem can be cut into; 46 gems go
+        # from a crafting type in 0.5 to none in 1.0, matching the notes' "can no longer be obtained" names, and Break
+        # Posture / Break Endurance / Shroud gain one, as the notes return them) Alignment I and II keep their crafting
+        # type in 1.0 (SupportGemAlignment / AlignmentTwo: [2], levels 3 / 4) where line 1169 says "Alignment I, II, and
+        # III: Can no longer be obtained": the two sources disagree; the files' reading is used (never excluded on a
+        # disputed claim; the manager's 10:24 ruling: ON OFFER, labelled UNVERIFIED, a re-check line kept in
+        # r10/recheck/GEM77.md), Alignment III (no crafting type in 1.0) stays gone. Branching Fissures II loses its crafting
+        # type (line 1194's unsuffixed name covers both tiers): gone.
+        ("Admixture", 1165), ("Alignment III", 1169), ("Branching Fissures II", 1194),
         ("Armour Break I", 1174), ("Armour Break II", 1174), ("Armour Break III", 1174), ("Barbs III", 1181),
         ("Bleed I", 1187), ("Bleed II", 1187), ("Bleed III", 1187), ("Bleed IV", 1187), ("Blindside", 1190),
         ("Bounty II", 1192), ("Branching Fissures I", 1194), ("Brutus' Brain", 1201), ("Catha's Brilliance", 1204),
@@ -188,7 +205,21 @@ def gone_gems() -> dict[str, str]:
     # (PBEXPORT1) gems the 1.0 PoB data overlay's stubs add that our game data doesn't mark live (data10)
     from builder.pob import data10
 
-    return {**GONE_GEMS, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+    gone = {k: v for k, v in GONE_GEMS.items() if k not in BACK_IN_1_0}
+    return {**gone, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+
+
+# (GAP6, RECHECK6; an UNDERCOUNT under the 1.0 rules with PoB's 0.5 data) Two of 0.5's drop-disabled supports return in
+# 1.0 as Lineage Supports under new names (the same gem, by gameId, in the 1.0 PoB data's Gems.lua, tagged lineage):
+# Freezefork -> Sin's Lament (SupportGemFreezefork; 1.0.0 line 1934, "New Lineage Support: Sin's Lament"), Flamepierce ->
+# Innocence's Ambition (SupportGemFlamepierce; line 1081). Over PoB's 1.0 data they carry the new names (not on the list:
+# offered); over PoB's 0.5 data the old names stayed excluded. So under the 1.0 rules they are offered under either name.
+# (checked: every GONE_GEMS name against the 1.0 PoB data's Gems.lua by gameId, scratch/gap3/tools/gap6_gone.py: only
+# these two changed name or became lineage; the rest are the same names, Tier 0, not lineage.) Over PoB's 0.5 data they
+# keep 0.5's stats: 1.0 adds "N to M added Cold / Fire Damage" to the forked / pierced projectile
+# (freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy 40-60, flamepierce_..._fire_... 20-30): not read
+# there (an UNDERCOUNT of each, small on a lone boss: they need a Frozen / Ignited target to fork / pierce from).
+BACK_IN_1_0 = {"Freezefork": "Sin's Lament", "Flamepierce": "Innocence's Ambition"}
 
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from
@@ -459,7 +490,14 @@ class Context:
         # (SEARCH25) Runeforged / Runemastered copies' prices, {copy_key: [divine, listings, confidence, how]} (copy_prices)
         self.copy_prices: dict[str, list] = payload.get("copy_prices") or {}
         self.gem_prices: dict[str, float] = payload.get("gem_prices") or {}
-        self.augment_prices: dict[str, float] = payload.get("augment_prices") or {}
+        self.augment_prices: dict[str, float] = dict(payload.get("augment_prices") or {})
+        # (UI5) the market prices, owned ones too: State.spent charges the copies beyond the owned entries, the
+        # shopping list shows them (run.report_prices)
+        self.augment_market: dict[str, float] = dict(self.augment_prices)
+        # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0 where the search weighs a
+        # rune (its first copies are the user's); (UI5) each entry frees ONE copy: State.spent adds the copies beyond
+        for name in getattr(self.request, "owned_augments", None) or []:
+            self.augment_prices[name] = 0.0
         self.emotion_prices: dict[str, float] = payload.get("emotion_prices") or {}  # Liquid Emotions, for anoints
         self.alloy_prices: dict[str, float] = payload.get("alloy_prices") or {}  # (SEARCH29) Alloys, builder/search/alloys.py
         self.essence_prices: dict[str, float] = payload.get("essence_prices") or {}  # (SEARCHB1) Perfect Essences, essences.py
@@ -529,12 +567,23 @@ class Context:
                 gems.setdefault(gem["name"], gem)
         return gems
 
-    def gem_price(self, name: str) -> tuple[float | None, str] | None:
+    @cached_property
+    def owned_counts(self) -> dict[str, Counter]:
+        """(UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something and want
+        them both used in a build, then I'll add another") how many copies of each name the user owns: one per entry in
+        request.owned_gems / owned_augments / owned_uniques."""
+        request = self.request
+        return {kind: Counter(getattr(request, f"owned_{kind}", None) or ()) for kind in ("gems", "augments", "uniques")}
+
+    def gem_price(self, name: str, owned: bool = True) -> tuple[float | None, str] | None:
         """Price of a gem that costs real currency (lineage supports); None if it can't be bought
-        within the caps. Ordinary gems are cheap and priced at 0 ("found")."""
+        within the caps. Ordinary gems are cheap and priced at 0 ("found"). `owned` False: the market price of a gem
+        the user owns (UI5: State.spent charges the copies beyond the owned entries)."""
         gem = self.gems.get(name)
         if gem is None:
             return None
+        if owned and name in (getattr(self.request, "owned_gems", None) or ()):  # (UI3; THE USER 10 Dec) price 0
+            return 0.0, "owned"
         if not gem.get("lineage"):
             return 0.0, "found"
         if self.ssf:
@@ -674,8 +723,9 @@ class Context:
 
     @cached_property
     def gaps(self) -> dict:
-        """PoB's own list of passive and unique lines it doesn't calculate."""
-        return gap_list(self.data.dir)
+        """PoB's own list of passive and unique lines it doesn't calculate. (GGG1 3c) GameData.gaps: on tree 1_0 its
+        passive lines are the loaded 1_0 tree's."""
+        return self.data.gaps if hasattr(self.data, "gaps") else gap_list(self.data.dir)
 
     @cached_property
     def passive_corrections(self) -> list[dict]:
@@ -683,7 +733,7 @@ class Context:
         the line whose parsed modifiers the bridge removes): [{id, entry, lines[, drop]}] for the bridge."""
         found = []
         for gap in self.gaps.get("passives", []):
-            if translated := translate(gap["line"]):
+            if translated := translate(gap["line"], tree=True):  # (TREAD4: items_only entries skipped)
                 found.append({"id": gap["id"], "entry": translated[0].id, "lines": translated[1]})
         from builder.search.passive_models import wrong_tree_lines  # (COV-B: tree lines PoB parses wrongly)
         return found + wrong_tree_lines(self.data.tree["nodes"])
@@ -771,8 +821,9 @@ class Context:
         if not entry:  # (PREVIEW1; R10 NEWD1: under the 1.0 rules too) a new 1.0 unique: no market yet (builder/preview)
             from builder import preview
 
-            if preview.on(self.request) and name in preview.unique_names():
-                return preview.unique_price(self.request)
+            if preview.on(self.request) and (name in preview.unique_names() or name in new_1_0_uniques()):
+                return preview.unique_price(self.request)  # (ITEMS2: tool_uniques.json's "only_1_0" ones too, as their
+                # _about says: before, no price entry meant never offered, even with no divine cap)
         if not entry:
             return None
         divine, listings = entry

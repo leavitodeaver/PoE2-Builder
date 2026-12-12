@@ -151,15 +151,16 @@ def test_rampage_05_numbers_kept(rules05):
 
 
 def test_boneshatter_gains_3_endurance_charges_a_stun_of_the_boss_in_1_0(rules10, monkeypatch):
-    """1.0.0 line 953: 3 Endurance Charges a Stun of a Unique (the boss), Boneshatter as the main skill."""
+    """1.0.0 line 953: 3 Endurance Charges a HEAVY Stun of a Unique (the boss), Boneshatter as the main skill (RECHECK3D:
+    the 1.0 gem text grants them on Heavy Stunning; Light Stuns none)."""
     from builder.search import conditions, models
     monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (0.2, "test stuns"))
     monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.05, "test heavy"))
     got = r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Boneshatter"})
-    assert got[0][1] == "Endurance" and got[0][2][0] == pytest.approx(0.6) and "0.150/s" in got[0][2][1]
+    assert got[0][1] == "Endurance" and got[0][2][0] == pytest.approx(0.15) and "test heavy" in got[0][2][1]
     assert r10_mechc2.boneshatter_charge_gains("Frenzy", {"_main_skill": "Boneshatter"}) == []
     assert r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Sunder"}) == []
-    assert conditions._r10_skill_charge_gains("Endurance", {"_main_skill": "Boneshatter"})[0][2][0] == pytest.approx(0.6)
+    assert conditions._r10_skill_charge_gains("Endurance", {"_main_skill": "Boneshatter"})[0][2][0] == pytest.approx(0.15)
     assert r10_mechc2.mark_consume_count() == 3.0
 
 
@@ -379,21 +380,79 @@ def test_garukhans_resolve_05_no_combo(rules05):
 
 
 def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
-    """1.0.0 line 749 + poe2db 1.0 (AUDIT66 A66-4): 300% of Life leeched stored up to 15257, pressed full: 15257 a
-    second for 8 s; a cycle the fill time, at least 8 s: min(24 L, cap)."""
-    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 600 a second: 25.4 s)
-    assert dps == pytest.approx(24 * 200.0) and notes[0]["confidence"].startswith("LOW")
-    assert "cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
-    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10  # (a fast fill: the 10 s best-judgment cooldown binds, rows 0 / 20 s)
-    dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0)
-    assert dps == pytest.approx(cap * 8 / 10) and "no cooldown: 15,257" in notes[0]["basis"]
-    assert "20 s cooldown: 6,103" in notes[0]["basis"]
+    """1.0.0 line 749; the INSTALLED 1.0's LeechBearerPlayer rows (RECHECK2, 27312575): 100% of Life leeched stored (not
+    poe2db's 300%) up to 16190 (level 19), no cooldown; pressed full: the cap a second for 8 s; a cycle the fill time, at
+    least 8 s: min(8 L, cap)."""
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 200 a second: 81 s)
+    assert dps == pytest.approx(8 * 200.0) and notes[0]["confidence"].startswith("MEDIUM")
+    assert "no cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
+    # (RECHECK3C) the cap at the shared granted level (granted_level: PoB's rule, 84-89 -> gem 19, 90 -> 20, 78-83 -> 18)
+    cap = r10_mechc2.blood_reservoir_cap(19)
+    assert cap == 16190.0 and r10_mechc2.BLOOD_RESERVOIR_STORE_10 == 1.0 and r10_mechc2.BLOOD_RESERVOIR_COOLDOWN_10 == 0
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0, char_level=85)  # (a fast fill: the 8 s expulsion binds)
+    assert dps == pytest.approx(cap) and "10 s cooldown: 12,952" in notes[0]["basis"]
+    assert "gem level 20 (cap 20,343): 20,343" in notes[0]["basis"] and "gem level 18 (cap 12,851)" in notes[0]["basis"]
+    assert "gem level 19 at character level 85" in notes[0]["basis"] and "UNVERIFIED for 1.0" in notes[0]["basis"]
+
+
+def test_blood_reservoir_cap_by_granted_level(rules10):
+    """(RECHECK3C, the manager 11 Dec item 2) the export's cap at every gem level (LeechBearerPlayer
+    leech_bearer_maximum_stored_physical_damage, 27312575), read at granted_level's level: a fast fill reaches the cap."""
+    def capped(char_level):
+        return r10_mechc2.blood_reservoir_model(True, 50000.0, char_level=char_level)
+    assert capped(80)[0] == pytest.approx(12851.0)  # (gem 18: the old 16190 was an OVERCOUNT here)
+    assert capped(95)[0] == pytest.approx(20343.0)  # (gem 20: an UNDERCOUNT before)
+    assert capped(1)[0] == pytest.approx(58.0)  # (gem 1: GGG's level-1 card's 58)
+    dps, notes = capped(None)  # (unread: gem level 20, said; its row: 19 only)
+    assert dps == pytest.approx(20343.0) and "character level unread" in notes[0]["basis"]
+    assert "gem level 21" not in notes[0]["basis"] and "gem level 19 (cap 16,190)" in notes[0]["basis"]
+    assert r10_mechc2.blood_reservoir_cap(0) == 58.0 and r10_mechc2.blood_reservoir_cap(40) == 20343.0
+    # blood_reservoir_10 reads the character level from build.ctx
+    build = _ReservoirBuild(50000.0, {})
+    build.ctx = type("Ctx", (), {"level": 80})()
+    assert r10_mechc2.blood_reservoir_10(build)[0] == pytest.approx(12851.0)
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
+    # (R10 NEWD4; the 1.0 rows) Life Remnants' Life stored at 200% at every level: 200 leeched + 100 from Remnants fills
+    # 200 + 2 x 100 = 400 a second: 8 s x 400 a cycle = 8 x 200 + 16 x 100
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0, 100.0)
+    assert dps == pytest.approx(8 * 200.0 + 16 * 100.0) and "unscalable" in notes[0]["basis"]
+    assert "52703" in notes[0]["basis"] and "without the Remnants: 1,600" in notes[0]["basis"]
+    only, _ = r10_mechc2.blood_reservoir_model(True, 0.0, 100.0)  # (no Leech, Remnants alone)
+    assert only == pytest.approx(16 * 100.0)
 
 
 def test_blood_reservoir_05_none(rules05):
     assert r10_mechc2.blood_reservoir_model(True, 200.0) == (0.0, [])
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {})) == (0.0, [])
+
+
+class _ReservoirBuild:
+    """A build for blood_reservoir_10: PoB's LifeLeechRate, the recovery step's sources, the node or not."""
+    def __init__(self, leech: float, sources: dict, node: bool = True):
+        self.leech, self.recovery_sources, self.node = leech, sources, node
+
+    def call(self, what, **_):
+        if what == "facts":
+            return {"passives": [{"name": "Sanguimancy"}] + ([{"name": "Sanguine Tides"}] if self.node else [])}
+        return {"LifeLeechRate": self.leech}
+
+
+def test_blood_reservoir_10_reads_this_pass_kept_leech_and_remnants(rules10):
+    """(R10 MECHCB2) the build's own sources, this pass's: PoB's Leech less what the boss resists (recovery's
+    LifeLeechResisted, negative), and the Life Remnants' Life (Sanguimancy's, every Blood Mage's): 1 x 150 + 2 x 99.6
+    (RECHECK2: 1.0 stores 100% of the Leech, not 300%)."""
+    build = _ReservoirBuild(200.0, {"LifeLeechResisted": -50.0, "LifeRemnantRecovery": 99.6})
+    dps, notes = r10_mechc2.blood_reservoir_10(build)
+    assert dps == pytest.approx(8 * (150.0 + 2 * 99.6))
+    assert "PoB's 200 less 50" in notes[0]["basis"] and "Sanguimancy" in notes[0]["basis"]
+    # (a bare Blood Mage: no Leech, Sanguimancy's Remnants alone, NEWD4's POE2T15085 reading)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(0.0, {"LifeRemnantRecovery": 99.6}))[0] == pytest.approx(
+        8 * 2 * 99.6)
+    # (PoB undercounting the Leech lines: the recovery step's positive correction is added)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(100.0, {"LifeLeechResisted": 20.0}))[0] == pytest.approx(
+        8 * 120.0)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {"LifeRemnantRecovery": 99.6}, node=False)) == (0.0, [])
 
 
 KNIGHT_ERRANT = "1 Valour for every metre travelled"
@@ -432,6 +491,24 @@ def test_meginords_glory_during_life_flasks():
     assert models.glory_lines([MEGINORD_GLORY], {"_life_flask_up": (0.5, "test")})["flat"] == pytest.approx(5.0)
     lines = models.glory_lines([MEGINORD_GLORY], {})
     assert lines["flat"] == 0.0 and "isn't read" in lines["unread"][0]
+
+
+MEGINORD_RAGE_10 = "Gain 20 Rage when any Life Flask effect ends if you have at least 200 Strength"
+MEGINORD_GLORY_10 = "Skills which require Glory generate 10 Glory every second if you have used a Life Flask Recently"
+
+
+def test_meginords_real_1_0_lines():
+    """(RECHECK1) the 1.0 export's wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1,
+    UniqueGenerateGloryIfLifeFlaskUsed1): Rage on any Life Flask's effect ending; Glory while a Life Flask was used in
+    the past 4 s (Recently), min(1, 4 x uses a second)."""
+    from builder.search import conditions, models
+    stats = {"_events": {"LifeFlask": (0.1, "every 10 s")}, "Str": 250}
+    assert conditions._named_event(MEGINORD_RAGE_10.lower().split(" rage ", 1)[1], stats)[0] == 0.1
+    assert models.glory_lines([MEGINORD_GLORY_10], stats)["flat"] == pytest.approx(10 * 0.4)
+    fast = {"_events": {"LifeFlask": (0.5, "every 2 s")}}
+    assert models.glory_lines([MEGINORD_GLORY_10], fast)["flat"] == pytest.approx(10.0)
+    lines = models.glory_lines([MEGINORD_GLORY_10], {})
+    assert lines["flat"] == 0.0 and lines["unread"]
 
 
 def test_evidence_fields_keep_every_field_beside_str():
@@ -488,3 +565,17 @@ def test_hollow_form_main_gains_no_power_charges_while_used_in_1_0(rules10):
 
 def test_hollow_form_power_charges_unchanged_in_0_5(rules05):
     assert r10_mechc2.hollow_no_power(HOLLOW_GROUP) is None
+
+
+def test_blood_reservoir_row_silences_the_not_counted_grant_note(rules10):
+    """(R10 MECHCB2, real PoB POE2T14621 on the 1_0 tree: the row and "Blood Reservoir: not counted" both showed) the
+    model's row says what it counts, 0 included; without the row the note stays."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    lines = [{"source": "passive:Sanguine Tides", "text": "Grants Skill: Blood Reservoir"}]
+    fake = SimpleNamespace(build=SimpleNamespace(call=lambda name, **_: {"lines": lines}))
+    row = {"label": r10_mechc2.BLOOD_RESERVOIR_LABEL, "value": 0}
+    assert Assumptions.unbuilt_grants(fake, [], [row]) == []
+    assert [n["label"] for n in Assumptions.unbuilt_grants(fake, [], [])] == ["Blood Reservoir: not counted"]

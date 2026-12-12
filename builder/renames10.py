@@ -123,3 +123,37 @@ def current(name: str) -> str:
     if rules10.on():
         return new_name(name) or name
     return old_name(name) or name
+
+
+# --- item bases (GAP4) ---------------------------------------------------------------------------------------------------
+# 1.0 renames 62 item bases (builder/data/base_renames_1_0.json, written by tools/base_renames_10.py from the two exports'
+# BaseItemTypes, keyed on the base's Id). Not in the alias table above on purpose: 1.0 SWAPS names (Enlightened Robe <->
+# Arcane Raiment, Greatbow <-> Double Limb Bow, the traps and foci) and moves an old name to another base (Falchion), so
+# same() / names() would merge two different bases. base_name_10 maps one way, once: a 0.5 base name to the 1.0 name of the
+# same base. Applied only where the name meets PoB's data, under the 1.0 rules with PoB's 1.0 data active
+# (models.pob_data_05() False): 0.5, and 1.0 rules over PoB's 0.5 data, keep the 0.5 names that data holds.
+BASE_TABLE_FILE = Path(__file__).parent / "data" / "base_renames_1_0.json"
+
+
+@lru_cache(maxsize=1)
+def base_renames() -> dict[str, str]:
+    """{0.5 base name: 1.0 base name} (the table above)."""
+    import json
+
+    doc = json.loads(BASE_TABLE_FILE.read_text(encoding="utf-8"))
+    return {old: row["new"] for old, row in doc["renames"].items()}
+
+
+def base_names_10() -> bool:
+    """Whether base names are 1.0's: the 1.0 rules with PoB's 1.0 data active."""
+    from builder.search import models
+
+    return rules10.on() and not models.pob_data_05()
+
+
+def base_name_10(name: str) -> str:
+    """`name` (a base) as the active PoB data names it: its 1.0 name under base_names_10(), else as given. A name the
+    table doesn't hold (unchanged, new in 1.0, or already 1.0's) comes back as itself."""
+    if not name or not base_names_10():
+        return name
+    return base_renames().get(name, name)

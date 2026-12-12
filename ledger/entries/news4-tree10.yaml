@@ -1,0 +1,48 @@
+# R10 NEWS4 (11 Dec 2026): the 1.0 tree's Shadow lines the 1.0 preview models (builder/preview) read by meaning.
+# 1.0 PREVIEW: GGG's tree export 73854d1 (data/pob-tree-1_0); subject to change. TREAD1's CLAIMS part A rows (NEWS).
+
+- id: news4-ambush-damage
+  title: '"N% increased Damage with Ambushing Skills" (the Ambush hit only; builder/preview/stealth.py ambush_inputs)'
+  kind: pob_gap
+  model: ambush
+  match: '^(\d+(?:\.\d+)?)% increased Damage with Ambushing Skills$'
+  replace: ['mult:AmbushDamage {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 14 nodes (12 x 15%, the Assassin's 30998 20%, Distracted Target 20%, 162 8%).
+    stealth.ambush_model scales the player's Ambushing hit by (1 + the skill's increased Damage + N) / (1 + the skill's),
+    PoB's per-type sums (bridge.mainDamageInc) weighted by its hit's types, at the share of the main skill's uses that
+    Ambush (the build's own Stealth cycle). Not on the Shades' repeats (poe2db's Ambushing page, 1.0: "Any Hit from an
+    Ambushing Attack is an Ambushing Hit"; silent on a Shade's repeat: UNVERIFIED, a row counts them). 0 with no
+    Stealth source (the model's own rule).
+  sources: ["builder/preview/stealth.py (ambush_inputs, skill_damage_inc, ambush_damage_factor)", "https://poe2db.tw/us/Ambushing"]
+  status: proposed
+
+- id: news4-darkness-consume
+  title: '"Skills that consume Darkness count as consuming N% increased amount of Darkness" (the Ambush''s more per Darkness)'
+  kind: pob_gap
+  model: ambush
+  match: '^Skills that consume Darkness count as consuming (\d+(?:\.\d+)?)% increased amount of Darkness$'
+  replace: ['mult:DarknessConsume {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). The Assassin's Darkness Effect (10414, 8%). Added to Grim Bargain's 10% (both
+    'increased'), read as stealth.GRIM_CONSUME_MORE is: the effect of the Darkness spent, not the pool (LOW).
+  sources: ["builder/preview/stealth.py (ambush_inputs, GRIM_CONSUME_MORE)"]
+  status: proposed
+
+- id: news4-shade-life
+  title: '"Shades have N% increased maximum Life" (Perfect Crime''s Shades; builder/preview/infiltrator.py perfect_crime_soak)'
+  kind: pob_gap
+  model: ambush
+  match: '^Shades have (\d+(?:\.\d+)?)% increased maximum Life$'
+  replace: ['mult:ShadeLife {1}']
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). 9 Shade Life nodes (8 x 15%, the Infiltrator's 60377 20%), Dissimulation and
+    Substitution 25%. A Shade's 1,433 Life (the Scapegoat / Into The Shadows / Bloodstalker cards, poe2db 1.0) x (1 +
+    the sum): how many landing boss Hits a Shade takes Perfect Crime's 20% of before it dies (the Shades alive at an
+    Ambush, and Perfect Crime's defence share). Without Perfect Crime no Shade is hit in the model: no effect there
+    (the boss hitting Shades it can't tell from you is not modelled: UNVERIFIED).
+  sources: ["builder/preview/infiltrator.py (SHADE_LIFE, perfect_crime_soak)", "https://poe2db.tw/us/Shade"]
+  status: proposed

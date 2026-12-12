@@ -5,7 +5,7 @@ from builder.search import models
 
 def test_cov57c_train142_readers_are_marked():
     assert models.MALICE_STAT == "critical_chance_against_aura_apply_brittle_every_x_ms"
-    assert set(models.PURSUIT_STATS.values()) == {8.0, 2.0}
+    assert set(models.PURSUIT_STATS.values()) == {8.0, 2.0, 4.0}  # (GAP6: 1.0 Pursuit III's 4 s id)
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, models.MALICE_STAT, "Malice") == (
         "model", "model-read-cov57c-malice-critical-weakness")

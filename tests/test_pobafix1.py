@@ -98,10 +98,14 @@ def test_nearby_auras_try_the_presence_edge():
     also tries close range and its Presence edge; our own injected "Nearby Enemies take / deal N%" lines don't count."""
     from builder.search import conditions
 
-    for line in NEARBY_AURAS:
-        assert conditions.PRESENCE_LINE.search(line), line
+    # (RECHECK1: the 1.0 export's BuffTemplates.AuraRadius) each aura tries its own edge, not the Presence edge
+    radii = (2.5, 3.5, 3.0, 3.2, 6.0)
+    for line, metres in zip(NEARBY_AURAS, radii):
+        assert not conditions.PRESENCE_LINE.search(line), line
+        assert conditions.nearby_aura_radius(line) == metres, line
         found = conditions.distance_candidates([line], {"Spell", "Projectile"}, presence_radius=4.4)
-        assert conditions.MELEE_DISTANCE in found and 4.4 in found, line
+        assert conditions.MELEE_DISTANCE in found and 4.4 not in found, line
+        assert (metres in found) == (metres < conditions.RANGED_DISTANCE), line
     for line in ("Nearby Enemies take 10% increased Physical Damage", "Nearby Enemies deal 1% reduced Damage",
                  "Nearby Enemies are Blinded while Physical Aegis is not depleted"):
         assert not conditions.DISTANCE_LINE.search(line), line
@@ -139,7 +143,9 @@ def test_bleed_and_corrupted_blood_on_you_follow_your_durations(monkeypatch):
     assert boss_hits.bleed_length(0.0, 2.0) == 2.0
     for f in boss_hits.DOT_LENGTH_FIELDS:
         assert f in boss_hits.SELF_BLEED_FIELDS
-    # Corrupted Blood (Atziri): the expiration rate only; your Bleed duration lines don't touch it
+    # Corrupted Blood (Atziri): the expiration rate only; your Bleed duration lines don't touch it (0.5's damage over
+    # time: under 1.0 it has none, MECHD34)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     stats = {"_boss": "Atziri, the Red Queen", "IgniteAvoidChance": 100}
     plain = {w: d for _, d, w in boss_hits.es_dot(stats)}["Corrupted Blood"]
     fast = {w: d for _, d, w in boss_hits.es_dot({**stats, "DebuffExpirationModifier": 50.0,

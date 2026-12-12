@@ -91,11 +91,12 @@ def rules_tag() -> str:
     "-d10-" and the overlay's stamp follow, so those answers are never replayed for an engine on PoB's own data."""
     if not rules10.on():
         return "r05"
+    from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
     from builder.pob import data10
 
     # (PBEXPORT1) engines started with PoB data regenerated from the 1.0 files: "-d10-" and the overlay's stamp
     data = ("-d10-" + data10.stamp()) if data10.active() else ""
-    if os.environ.get("POE2_TREE", "").strip() != "1.0":
+    if tree_switch() is None:
         return "r10" + data
     from builder.pob import tree10
 

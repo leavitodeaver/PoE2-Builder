@@ -1,0 +1,26 @@
+{
+ "snapshot": "snapshot-26744644",
+ "pob_pin": "bb52d6b368307457eb9c54bb13f1829993d390b1",
+ "tree": "vendor/PathOfBuilding-PoE2/src/TreeData/0_5/tree.json",
+ "rows": 1627,
+ "special_lines": 63,
+ "blocks": 1425,
+ "forms": {
+  "unparsed": 340,
+  "fit": 1091,
+  "empty": 6
+ },
+ "conflicts": [],
+ "crossjoin_units": [],
+ "partial_blocks": [
+  "base_darkness",
+  "keystone_2_companions",
+  "keystone_alternate_es_recovery",
+  "keystone_ancestral_bond",
+  "keystone_druidic_rage",
+  "keystone_vaal_pact",
+  "life_flask_effects_are_not_removed_at_full_life",
+  "spells_sacrifice_%_of_your_energy_shield + ascendancy_lich_spell_damage_+%_final_when_sacrificing_energy_shield",
+  "witchhunter_chance_to_explode_enemies_for_100%_of_life_as_physical"
+ ]
+}

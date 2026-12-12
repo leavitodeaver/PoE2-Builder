@@ -143,7 +143,9 @@ def test_the_real_stat_maps_10_parse_and_name_1_0_stats():
     tables = ROOT.parent.parent.parent / "data" / "game-27331740" / "tables"
     text = (ROOT / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
     news = [ln[2:].split("|")[0].strip() for ln in text.splitlines() if ln.startswith("@@")]
-    assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news and len(news) == 11
+    assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news
+    assert len(news) == 18  # (PBEXPORT4's 13 - Mysticism's 2 (PBEXPORT5, A80-44) + REWORK1's Fresh Clip x2, Brutality
+    # x2, Charge Inhibitor, Pin II, Olroth's Conviction; Innocence's Ambition's two taken out, the manager 12 Dec 02:08)
     # (PBEXPORT5, AUDIT87 A80-44) no Mysticism entry: MECHC103's recovery.mysticism_10 is the one owner of its MORE
     assert "you_have_mysticism_while_on_full_energy_shield" not in news
     if (tables / "Stats.json").is_file():

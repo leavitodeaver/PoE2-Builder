@@ -475,11 +475,13 @@ def test_a_melancholy_exposure_jewel_keeps_the_searchs_route_price(data) -> None
     assert any(a.get("crafted") and a["text"] == EXPOSURE_LINE for a in entry["affixes"])
 
 
-def test_a_focus_takes_one_spell_element(data) -> None:
+def test_a_focus_takes_one_spell_element(data, monkeypatch) -> None:
     """The user's 2026-10-24 focus had fire, cold and lightning damage prefixes, which can't roll
-    together: each adds tags that give the other elements zero spawn weight."""
+    together: each adds tags that give the other elements zero spawn weight. (RECHECK1: 0.5's rows; in the 1.0 export
+    those element prefixes roll on no focus at all, weight 0, so the rule is checked on 0.5's pool.)"""
     from builder.search.rares import conflicts
 
+    monkeypatch.setenv("POE2_RULES", "0.5")
     pools = pools_for("endgame")
     pool = pools.pool("Antler Focus")
     fire = next(a for a in pool if a.group == "FireDamageWeaponPrefix")
@@ -772,3 +774,39 @@ def test_a_unique_is_searched_by_the_sites_own_spelling(tmp_path) -> None:
     assert json.loads(site.requests[1].data)["query"]["name"] == "Mjölner" and link["total"] == 3
     assert client.site_unique_name("Mjolner", offline=True) == "Mjölner"  # cached a week, no request
     assert client.site_unique_name("Unknown Thing", offline=True) == "Unknown Thing" and len(site.requests) == 2
+
+
+def test_a_1_0_focus_rolls_no_element_damage_prefix(monkeypatch) -> None:
+    """(RECHECK1) the 1.0 export: every 0.5 element / spell 'increased' prefix on a focus is weight 0; the focus rolls
+    '(10-12)% ... (20-21)% more Spell Damage' (MoreSpellDamageOnFocus1-5) instead."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    pool = pools_for("endgame").pool("Antler Focus")
+    groups = {a.group for a in pool}
+    assert not groups & {"FireDamageWeaponPrefix", "ColdDamageWeaponPrefix", "LightningDamageWeaponPrefix"}
+    assert any(a.id.startswith("MoreSpellDamageOnFocus") for a in pool)
+
+
+def test_rare_estimates_are_capped_and_labelled() -> None:
+    # (BUILDTEST8 F9) BUILDTEST7's bt8: Forbidden Rites' model (one weapon sample) priced a six-T1 crossbow at 3,289,234
+    # divines. No estimate passes CEILING_FACTOR x the dearest well-listed sample (at least CEILING_MIN), and it says so
+    samples = [{"category": "ring", "tiers": [1, 1, 1], "price": 173.0, "listed": 546},
+               {"category": "ring", "tiers": [1, 1], "price": 0.0022, "listed": 1541},
+               {"category": "weapon", "tiers": [3, 3], "price": 0.0995, "listed": 83},
+               {"category": "helmet", "tiers": [1, 1, 1, 1, 1], "price": 90000.0, "listed": 1}]  # a lone listing: no market
+    model = rare_prices.fit(samples, "Test", now=1_800_000_000)
+    assert model.top_price == 173.0
+    cap = model.ceiling()
+    assert cap == pytest.approx(max(rare_prices.CEILING_MIN, rare_prices.CEILING_FACTOR * 173.0))
+    crossbow = model.price("Weapon 1", [1] * 6)
+    assert crossbow == pytest.approx(cap)
+    assert model.confidence("Weapon 1", crossbow).startswith("capped at 1,730 divine")
+    cheap = model.price("Ring 1", [1, 1])
+    assert cheap < cap and not model.confidence("Ring 1", cheap).startswith("capped")
+    # The ceiling travels to the workers, and a model saved before it reads it from its stored samples
+    again = rare_prices.RarePriceModel.from_payload(json.loads(json.dumps(model.payload())))
+    assert again.ceiling() == pytest.approx(cap)
+    old = {k: v for k, v in model.payload().items() if k != "top_price"}
+    assert rare_prices.RarePriceModel.from_payload({**old, "samples_detail": samples}).ceiling() == pytest.approx(cap)
+    # No priced sample (the uncalibrated prior): no ceiling, and nothing explodes there
+    assert rare_prices.RarePriceModel().ceiling() is None
+    assert rare_prices.RarePriceModel().price("Weapon 1", [1] * 6) < 1000

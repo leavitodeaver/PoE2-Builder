@@ -1,4 +1,6 @@
 """COV76 (coverage worker, list coverage82_A, 9 Dec 2026): pure tests (no PoB)."""
+from pathlib import Path
+
 import pytest
 
 from builder.search import models
@@ -200,4 +202,51 @@ def test_bridge_owndot_matches_the_model():
     lua = Path(__file__).resolve().parents[1].joinpath("engine", "bridge.lua").read_text(encoding="utf-8")
     assert re.search(r"local ADDED_DPS = \{[^}]*owndot = true", lua)
     assert "function DERIVED.owndot(out, a)" in lua
-    assert "dot * (math.min(1, duration * rate) - 1) * 100" in lua
+    assert "dot * (math.min(1, duration * rate * k) - 1) * 100" in lua
+    assert "k = (type(k) == \"number\" and k == k) and math.max(0, math.min(1, k)) or 1" in lua
+    # (AUDIT78 A67-141) only the search's two use-cut lines, not PoB's whole DpsMultiplier
+    assert "local k = out.LedgerUseShare" in lua and "out.DpsMultiplier" not in lua
+    assert 'bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }' in lua
+    assert "bridge.setUseShare(env)  --" in lua
+    from builder.search import assumptions
+
+    assert (assumptions.MANA_CAP_TAG, assumptions.PRESS_CAP_TAG) == ("ManaCap", "PressCap")
+    src = Path(assumptions.__file__).read_text(encoding="utf-8")
+    assert 'models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)' in src
+
+
+def test_own_dot_reads_the_searchs_use_cuts_as_fewer_uses():
+    """BUILDTEST5 bt29 (an OVERCOUNT): the cost cap and the Combo / walking share are "DPS" MORE lines (PoB's
+    DpsMultiplier), which PoB never applies to a skill's one DoT instance; the own-DoT uptime reads them as uses."""
+    # bt29: Essence Drain paying x0.000 of its Energy Shield cost: never used, its whole DoT goes
+    mods, notes = models.own_dot_uptime_mods("Essence Drain", 5351.4, 3.8, 1.075, multiplier=0.0)
+    assert models.added_total(mods) == pytest.approx(-5351.4, abs=0.01)
+    assert notes and "x0.00" in notes[0]["value"] and "never used" in notes[0]["basis"]
+    assert "can't pay its cost" in notes[0]["play"]
+    # paying x0.30: a cast every 3.10 s against a 3.8 s drain, still always up: no cut
+    kept, none = models.own_dot_uptime_mods("Essence Drain", 5351.4, 3.8, 1.075, multiplier=0.3)
+    assert kept[0]["value"] == 0 and none == []
+    # paying x0.10: up 3.8 x 1.075 x 0.1 = 40.85% of the fight
+    cut, words = models.own_dot_uptime_mods("Essence Drain", 1000.0, 3.8, 1.075, multiplier=0.1)
+    assert models.added_total(cut) == pytest.approx(1000.0 * (3.8 * 1.075 * 0.1 - 1), abs=0.01)
+    assert "at x0.100" in words[0]["basis"]
+    # over 1 (repeats, stages) is no longer uptime; nothing read (None, NaN) is 1: as before
+    for k in (2.5, None, float("nan"), "x"):
+        assert models.own_dot_uptime_mods("Essence Drain", 47360.0, 4.752, 1 / 10.032, multiplier=k) ==             models.own_dot_uptime_mods("Essence Drain", 47360.0, 4.752, 1 / 10.032)
+    assert models.own_dot_use_share(-0.5) == 0.0 and models.own_dot_use_share(0.25) == 0.25
+
+
+def test_own_dot_of_a_main_never_used_goes_whole():
+    """BUILDTEST5 (the manager's 9 Dec 07:30 / 12:41 order; SEARCHD12's POE2T17144): a main PoB reads 0 uses a second
+    under MECH148's conditions (bridge.setNoUseAilments' LedgerNoUse) loses its whole own DoT; a rate of 0 without the
+    mark keeps the old reading (no cut)."""
+    mods, notes = models.own_dot_uptime_mods("Profane Ritual", 1700.0, 4.0, 0.0, unused=True)
+    assert models.added_total(mods) == pytest.approx(-1700.0, abs=0.01)
+    assert notes and "x0.00" in notes[0]["value"] and "no use rate" in notes[0]["basis"]
+    kept, none = models.own_dot_uptime_mods("Profane Ritual", 1700.0, 4.0, 0.0)
+    assert kept[0]["value"] == 0 and none == []
+    # the mark doesn't move a main that has a rate
+    assert models.own_dot_uptime_mods("Essence Drain", 47360.0, 4.752, 0.355, unused=True)[0][0]["value"] == 0
+    lua = Path(__file__).resolve().parents[1].joinpath("engine", "bridge.lua").read_text(encoding="utf-8")
+    assert "return num(out.LedgerNoUse) > 0 and -math.floor(dot * 100 + 0.5) or 0" in lua
+    assert "\toutput.LedgerNoUse = 1\n" in lua
