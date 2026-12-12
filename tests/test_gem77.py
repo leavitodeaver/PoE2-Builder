@@ -37,7 +37,8 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
 
 def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert set(gone_gems()) == set(GONE_GEMS) | set(GONE_GEMS_10)
+    from builder.search.context import BACK_IN_1_0  # (GAP6: Freezefork / Flamepierce, 1.0 Lineage Supports again)
+    assert set(gone_gems()) == (set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10)
     ctx = _ctx()
     for name in ("Volatility", "Catharsis", "Bleed IV", "Fire Penetration I", "Refutation", "Bounty II", "Syzygy"):
         assert name not in ctx.gems and not ctx.allowed_gem(name)

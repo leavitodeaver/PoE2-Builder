@@ -3250,7 +3250,12 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
                 "Flame Pillar", "Relentless Rage"]
     ctx = context(main_skill="Ice Shot")
     assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 29
-    assert not any(ctx.allowed_gem(n) for n in supports) and all(n in ctx.any_gems for n in supports)
+    # (GAP6: under the 1.0 rules (the default) Freezefork / Flamepierce are Lineage Supports again: context.BACK_IN_1_0)
+    from builder.search.context import BACK_IN_1_0, gone_gems
+    assert set(BACK_IN_1_0) <= set(supports) and not set(BACK_IN_1_0) & set(gone_gems())
+    assert not any(ctx.allowed_gem(n) for n in supports if n not in BACK_IN_1_0)
+    assert all(ctx.allowed_gem(n) for n in BACK_IN_1_0)
+    assert all(n in ctx.any_gems for n in supports)
     assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
     assert ctx.skill_source("Coiling Bolts")[1] == "Liminal Coil"

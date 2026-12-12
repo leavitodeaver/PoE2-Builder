@@ -188,7 +188,21 @@ def gone_gems() -> dict[str, str]:
     # (PBEXPORT1) gems the 1.0 PoB data overlay's stubs add that our game data doesn't mark live (data10)
     from builder.pob import data10
 
-    return {**GONE_GEMS, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+    gone = {k: v for k, v in GONE_GEMS.items() if k not in BACK_IN_1_0}
+    return {**gone, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+
+
+# (GAP6, RECHECK6; an UNDERCOUNT under the 1.0 rules with PoB's 0.5 data) Two of 0.5's drop-disabled supports return in
+# 1.0 as Lineage Supports under new names (the same gem, by gameId, in the 1.0 PoB data's Gems.lua, tagged lineage):
+# Freezefork -> Sin's Lament (SupportGemFreezefork; 1.0.0 line 1934, "New Lineage Support: Sin's Lament"), Flamepierce ->
+# Innocence's Ambition (SupportGemFlamepierce; line 1081). Over PoB's 1.0 data they carry the new names (not on the list:
+# offered); over PoB's 0.5 data the old names stayed excluded. So under the 1.0 rules they are offered under either name.
+# (checked: every GONE_GEMS name against the 1.0 PoB data's Gems.lua by gameId, scratch/gap3/tools/gap6_gone.py: only
+# these two changed name or became lineage; the rest are the same names, Tier 0, not lineage.) Over PoB's 0.5 data they
+# keep 0.5's stats: 1.0 adds "N to M added Cold / Fire Damage" to the forked / pierced projectile
+# (freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy 40-60, flamepierce_..._fire_... 20-30): not read
+# there (an UNDERCOUNT of each, small on a lone boss: they need a Frozen / Ignited target to fork / pierce from).
+BACK_IN_1_0 = {"Freezefork": "Sin's Lament", "Flamepierce": "Innocence's Ambition"}
 
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from

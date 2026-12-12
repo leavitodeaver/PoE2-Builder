@@ -1254,6 +1254,8 @@ def gone_gems() -> dict[str, str]:
     if rules10.on():
         out.update({name: why for name, why in (getattr(context, "GONE_GEMS_10", None) or {}).items()
                     if why.startswith(GONE_GEM_REASONS_10)})
+        for name in getattr(context, "BACK_IN_1_0", None) or {}:  # (GAP6: lineage supports again in 1.0)
+            out.pop(name, None)
     return out
 
 
