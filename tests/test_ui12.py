@@ -240,8 +240,11 @@ def test_benevolence_picked_on_the_page_with_real_input(tmp_path, monkeypatch):
         {"click": row}, {"wait": 2000},
         {"eval": "'REQUIRED ' + JSON.stringify(readForm().require.uniques)"},
         {"eval": "'TICK ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-swap-ticks input')].map(b => b.getAttribute('aria-label')))"},
-        {"click": "#inventory [data-slot='Weapon 2']"}, {"wait": 1200},
-        {"click": "#inventory .inv-unique"}, {"type": "Benevolence"}, {"wait": 1200},
+        {"click": "#inventory [data-slot='Weapon 2']"},
+        # (the slot's list loads from the server: on a busy PC a fixed wait was too short; wait for it, up to 20 s)
+        {"eval": "new Promise((done) => { const t0 = Date.now(); const look = () => document.querySelector('#inventory .inv-unique') "
+                 "|| Date.now() - t0 > 20000 ? done('LOADED') : setTimeout(look, 200); look(); })"},
+        {"click": "#inventory .inv-unique"}, {"type": "Benevolence"}, {"wait": 2500},
         {"eval": f"'SLOTLIST ' + JSON.stringify({visible})"},
     ]}
     try:
@@ -341,3 +344,59 @@ def test_a_pasted_charm_with_real_input(tmp_path):
     read = json.loads(said["READ"])
     assert read.startswith("Read: ") and "Effect +18% to Chaos Resistance" in read, said
     assert json.loads(said["PICKS"]) == [["Charm 1", True, True]], said
+
+
+def test_a_failed_run_says_why_on_the_run_page(tmp_path):
+    # (UI12; the live check 12 Dec: a default search failed in its first second; the Run page showed every step ticked
+    # and 'The run failed.' with no reason, the reason only on the Result page) the steps it got through are ticked, the
+    # one it ended in is crossed, the rest untouched; the phase line names the error's last line
+    import threading
+    import time
+
+    import uvicorn
+
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    run = {"id": 991, "status": "error", "error": "Traceback (most recent call last):\n  File x\nValueError: no main skill fits", "started": 0,
+           "seconds": 120, "next": 2}
+    events = [{"kind": "status", "message": "Starting 2 PoB workers"}, {"kind": "status", "message": "screening 40 skills"}]
+    shown = ("'STEPS ' + JSON.stringify([...document.querySelectorAll('#run-steps li')].map(l => [l.className.replace('step step-', ''), "
+             "l.querySelector('.step-dot').textContent])) + ' | PHASE ' + document.getElementById('run-phase').textContent")
+    plan = {"url": f"http://127.0.0.1:{port}/#/run", "width": 1200, "height": 900, "settle": 12000, "steps": [
+        {"eval": f"(() => {{ const run = {json.dumps(run)}; run.started = Date.now() / 1000 - 1; showSteps(run, {json.dumps(events)}); return 'ok'; }})()"},
+        {"eval": shown},
+        {"eval": f"(() => {{ const run = {json.dumps({**run, 'id': 992, 'status': 'done', 'error': None})}; run.started = Date.now() / 1000 - 1; showSteps(run, []); return 'ok'; }})()"},
+        {"eval": shown.replace("'STEPS ", "'DONE ").replace("' | PHASE ", "' | DPHASE ")},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    said = {}
+    for line in out:
+        if isinstance(line, str) and line.startswith(("STEPS ", "DONE ")):
+            head, phase = line.split(" | ", 1)
+            said[head.split(" ", 1)[0]] = (json.loads(head.split(" ", 1)[1]), phase.split(" ", 1)[1])
+    steps, phase = said["STEPS"]
+    assert steps == [["done", "✓"], ["failed", "✗"], ["todo", "3"], ["todo", "4"], ["todo", "5"]], steps
+    assert phase == "The run failed: ValueError: no main skill fits", phase
+    steps, phase = said["DONE"]
+    assert all(s == ["done", "✓"] for s in steps) and phase == "Finished.", said
