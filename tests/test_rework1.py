@@ -274,3 +274,33 @@ def test_innocences_ambition_added_fire_vs_ignited_over_0_5_data(monkeypatch):
     assert "UNVERIFIED" in notes[0]["basis"]
     monkeypatch.setattr(models, "POB_DATA_05", False)
     assert assumptions.innocences_ambition_10(FakeFlameBuild()) == ([], [])
+
+
+# --- Olroth's Conviction ---------------------------------------------------------------------------------------
+
+class FakeOlrothBuild:
+    def call(self, what, **kw):
+        return {"skills": [{"name": "Infernal Cry", "group": 3, "supportStats": {models.OLROTH_EMPOWERS: 2}},
+                           {"name": "Spark", "group": 2, "supportStats": {}},
+                           {"name": "Barrage", "group": 4, "supportStats": {models.OLROTH_EMPOWERS: 2},
+                            "disabled": True}]}
+
+
+def test_olroth_ward_cost_flat_500_over_0_5_data_only(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.olroth_ward_cost_10(FakeOlrothBuild())
+    assert [(m["name"], m["value"], m["group"]) for m in mods] == [
+        ("WardCostAsPercentOfManaCost", -100, 3), ("WardCostAsPercentOfLifeCost", -100, 3), ("WardCostNoMult", 500, 3)]
+    assert "Infernal Cry" in notes[0]["value"] and "Barrage" not in notes[0]["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.olroth_ward_cost_10(FakeOlrothBuild()) == ([], [])
+    monkeypatch.delenv("POE2_RULES")
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert assumptions.olroth_ward_cost_10(FakeOlrothBuild()) == ([], [])
+
+
+def test_olroth_stat_maps_10_entry():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert '@@ base_ward_cost_+ | skill:SupportOlrothsConvictionPlayer\nmod("WardCostNoMult", "BASE", nil),' in text

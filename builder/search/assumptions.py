@@ -8718,6 +8718,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + rework1_pin_mods, hand_notes + rework1_pin_notes
         rework1_ia_mods, rework1_ia_notes = innocences_ambition_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_ia_mods, hand_notes + rework1_ia_notes
+        rework1_olr_mods, rework1_olr_notes = olroth_ward_cost_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_olr_mods, hand_notes + rework1_olr_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27207,3 +27209,37 @@ def innocences_ambition_10(build: object) -> tuple[list[dict], list[dict]]:
                   "(UNVERIFIED); row: only the targets after it, 0 on a lone boss. POE2_RULES=0.5 keeps 0.5's none"),
         "confidence": "MEDIUM-LOW (which hit gets it is UNVERIFIED)",
         "play": "Innocence's Ambition: Ignite the boss with another skill; its projectiles then pierce it with added Fire"}]
+
+
+def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.OLROTH_WARD_COST_10's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, each skill
+    Olroth's Conviction supports costs a flat 500 Runic Ward (1.0) instead of 100% of its Life and Mana cost (0.5);
+    ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    mods, done = [], set()
+    for row in build.call("activeSkills", supportStats=[models.OLROTH_EMPOWERS])["skills"]:
+        key = (row.get("name"), row.get("group"))
+        if number((row.get("supportStats") or {}).get(models.OLROTH_EMPOWERS)) <= 0 or row.get("disabled") \
+                or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([
+            models.raw_mod("WardCostAsPercentOfManaCost", "BASE", -models.OLROTH_WARD_PCT_05, skill=row["name"],
+                           tag=models.OLROTH_TAG),
+            models.raw_mod("WardCostAsPercentOfLifeCost", "BASE", -models.OLROTH_WARD_PCT_05, skill=row["name"],
+                           tag=models.OLROTH_TAG),
+            models.raw_mod("WardCostNoMult", "BASE", models.OLROTH_WARD_COST_10, skill=row["name"],
+                           tag=models.OLROTH_TAG)], row.get("group"), {row["name"]})
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Olroth's Conviction (1.0): 500 Runic Ward a use*",
+        "value": ", ".join(sorted({k[0] for k in done})) + f": costs {models.OLROTH_WARD_COST_10:g} Runic Ward a use",
+        "basis": ("1.0.0 Support Gem Changes: Olroth's Conviction now has Supported Skills Cost +500 Runic Ward, instead of "
+                  "gaining 100% of their Life and Mana Cost as extra Runic Ward Cost; PoB's 0.5 data still has the old "
+                  "cost, replaced here. The Runic Ward plan (ward_paid) holds the skill's uses to what Ward pays. "
+                  "POE2_RULES=0.5 keeps 0.5's"),
+        "confidence": "HIGH (1.0 notes; the 1.0 export's base_ward_cost_+ 500)"}]

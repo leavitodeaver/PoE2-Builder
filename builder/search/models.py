@@ -61571,3 +61571,16 @@ PIN_II_TAG = "REWORK1PinII"
 FLAMEPIERCE_STAT_05 = "chance_to_pierce_ignited_enemy_%"
 FLAMEPIERCE_ADDED_10 = (20.0, 30.0)  # (the 1.0 export, 27331740)
 FLAMEPIERCE_TAG = "REWORK1InnocencesAmbition"
+
+
+# (REWORK1) Olroth's Conviction, 1.0 (1.0.0 Support Gem Changes: "Now has Supported Skills Cost +500 Runic Ward, instead
+# of Supported Skills Gain 100% of Life and Mana Cost as Extra Runic Ward Cost"; the 1.0 export 27331740: base_ward_cost_+
+# 500, "Supported Skills Cost {0} Runic Ward"). stat_maps_10.txt maps it to PoB's flat cost (WardCostNoMult BASE: the
+# "<resource>CostNoMult" PoB adds after its cost multipliers, CalcOffence 2228). Over PoB's 0.5 data under the 1.0 rules:
+# on each skill it supports, 0.5's 100% of the Life and Mana cost as Ward cost taken back and the flat 500 added. The
+# skill is found by OLROTH_EMPOWERS (support_empowers_x_additional_other_skills: on Olroth's Conviction alone among PoB's
+# skills, checked: a grep of both data sets' Skills/*.lua, 12 Dec 2026), as the 0.5 stat is on three more skills (Animus
+# Splinters, Runic Extraction, Scouring Flame), which keep theirs.
+OLROTH_WARD_PCT_05 = 100.0  # (base_skill_ward_cost_as_%_of_life_and_mana_cost on PoB 0.5's SupportOlrothsConvictionPlayer)
+OLROTH_WARD_COST_10 = 500.0  # (base_ward_cost_+, the 1.0 export)
+OLROTH_TAG = "REWORK1OlrothsConviction"

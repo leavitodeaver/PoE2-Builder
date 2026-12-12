@@ -130,3 +130,9 @@ mod("CritChance", "INC", nil, 0, 0, { type = "ActorCondition", actor = "enemy", 
 mod("FireMin", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
 @@ flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy | skill:SupportFlamepiercePlayer
 mod("FireMax", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
+
+# (REWORK1) Olroth's Conviction, 1.0: "Supported Skills Cost {0} Runic Ward" (base_ward_cost_+ 500; 1.0.0 Support Gem
+# Changes: "Now has Supported Skills Cost +500 Runic Ward, instead of ... 100% of Life and Mana Cost as Extra Runic Ward
+# Cost"). PoB's flat cost after its multipliers ("<resource>CostNoMult", CalcOffence 2228; base_mana_cost_+'s pattern)
+@@ base_ward_cost_+ | skill:SupportOlrothsConvictionPlayer
+mod("WardCostNoMult", "BASE", nil),
