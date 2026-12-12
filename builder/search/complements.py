@@ -109,8 +109,11 @@ STATES: tuple[State, ...] = (
     # Chayula (skill_deal_X_chaos_damage_per_decay_consumed). Makers: Contagion, Essence Drain, Profane Ritual and the
     # Decaying Hex support's trigger (base_decay_to_inflict_per_minute / inflict_decay_as_dot_child_buff /
     # curse_triggers_decaying_hex), Herald of Chayula's grant to your other attacks
-    # (skill_grants_apply_X_decay_on_hit_with_non_herald_attacks). Herald's own cannot_inflict_decay is its own hit's,
-    # not the grant's: no not_stats. Raise Zombie's zombie_base_decay_rate is the Zombie's life span, not the debuff:
+    # (skill_grants_apply_X_decay_on_hit_with_non_herald_attacks: "Non-Herald Attack Hits inflict {0} Decay", so it needs
+    # an attack in the build). Herald's cannot_inflict_decay is its EXPLOSION's: it sits in the HeraldOfChayulaExplosion
+    # Player stat set, not the buff's, with "Cannot inflict Decay" in skill_stat_descriptions and no_description in
+    # herald_of_chayula_active.csd (the explosion's file): no not_stats. (checked: game 27335028 GrantedEffectStatSets and
+    # statdescriptions herald_of_chayula.csd / herald_of_chayula_active.csd / skill_stat_descriptions.csd) Raise Zombie's zombie_base_decay_rate is the Zombie's life span, not the debuff:
     # left out by the read pattern. (checked: every 1.0 Stats id holding 'decay' and its GrantedEffects / Mods
     # carriers, game 27335028; second source: the 1.0 PoB gem descriptions, data/pob-bb52d6b368-d10-0d0dc27a)
     State("Decay", read_stats=r"if_target_has_decay|decay_to_consume|per_decay_consumed",
