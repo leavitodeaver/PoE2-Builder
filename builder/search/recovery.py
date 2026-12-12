@@ -59,9 +59,11 @@ the bridge also zeroes PoB's own Mana leech, on-hit, on-kill, on-block and recou
 from __future__ import annotations
 
 import functools
+import json
 import math
 import os
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 
 # The fields, per second (for SEARCH: objective.SUSTAIN_POOLS / RECOVERY_POOLS read them from the build's stats)
@@ -5720,6 +5722,70 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
                      "confidence": "HIGH", "play": ""})
     return mods, rows
 
+
+
+# (GAP6, RECHECK6; 1.0.0 line 911, an OVER / UNDERCOUNT of the spend with PoB's 0.5 data) "Crossbow Ammo Skills now pay
+# their costs on skill use (previously on reload)." PoB's 0.5 data costs a crossbow skill once a RELOAD: the Ammo
+# effect's cost (CalcOffence 1276 copies it onto the firing effect) at a use rate of 1 / (TotalFiringTime +
+# EffectiveReloadTime) (CalcOffence 6208). 1.0 charges the firing effect's own cost EVERY SHOT, and changed the numbers
+# (1.0 export / overlay: Armour Piercing Rounds 55 a reload -> 17 a shot at level 20, Ice Shards 85 -> 9, Rapid Shot 186
+# -> 10; Explosive Shot / Plasma Blast / Siege Cascade the same number, now a shot). The per-level costs of both versions
+# are ONE table, builder/data/crossbow_shot_cost_1_0.json (tools/crossbow_shot_cost_10.py; gems matched by gameId, so
+# 1.0's swapped Galvanic / Shockburst names are right), shared with the overlay-ON side (PBEXPORT3's bridge change).
+# Here (1.0 rules over PoB's 0.5 data only: pob_data_05) the main skill's cost gets a MORE of new / PoB's per-second
+# spend = (shot cost x PoB's Speed, the shots a second after reloads) / (reload cost / (firing + reload time)), so every
+# per-second reader sees 1.0's spend. A single use's cost then reads the spend of one PoB "use" (a clip), not one shot:
+# the per-use readers (cost vs the pool) read it high (LOW, named in the row; as the totem cost's A66-21). The build's
+# cost modifiers scale both the same, so the ratio is of the base costs. Over PoB's 1.0 data: nothing here (PoB costs
+# 0 there: the bridge side's).
+CROSSBOW_COST_FILE = Path(__file__).resolve().parents[1] / "data" / "crossbow_shot_cost_1_0.json"
+CROSSBOW_COST_FIELDS = ("Speed", "TotalFiringTime", "EffectiveReloadTime")
+CROSSBOW_COST_TAG = "CrossbowShotCost10"
+
+
+@functools.cache
+def crossbow_cost_table() -> dict:
+    """{0.5 firing effect id: {"perReload05": {level: Mana}, "perShot10": {level: Mana}, ...}} (the note above)."""
+    try:
+        return json.loads(CROSSBOW_COST_FILE.read_text(encoding="utf-8")).get("skills") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _at_level(costs: dict, level: int) -> float:
+    if not costs:
+        return 0.0
+    have = sorted(int(k) for k in costs)
+    pick = max([k for k in have if k <= level] or [have[0]])
+    return float(costs[str(pick)])
+
+
+def crossbow_shot_cost_10(skill: dict, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's per-shot crossbow costs on the main skill (`skill`: its activeSkills row, skillId /
+    gemLevel / name; `stats`: CROSSBOW_COST_FIELDS); ([], []) under the 0.5 rules, over PoB's 1.0 data, or for a skill
+    not in the table."""
+    from builder import rules10
+    from builder.search import models
+
+    row = crossbow_cost_table().get(skill.get("skillId") or "")
+    if not rules10.on() or not models.pob_data_05() or not row or skill.get("byTotem"):
+        return [], []
+    level = int(_num(skill.get("gemLevel")) or 20)
+    reload_cost, shot_cost = _at_level(row["perReload05"], level), _at_level(row["perShot10"], level)
+    speed = max(_num(stats.get("Speed")), 0.0)
+    cycle = max(_num(stats.get("TotalFiringTime")), 0.0) + max(_num(stats.get("EffectiveReloadTime")), 0.0)
+    if reload_cost <= 0 or speed <= 0 or cycle <= 0 or not math.isfinite(cycle):
+        return [], []
+    times = max(pob_round(shot_cost * speed * cycle / reload_cost), TOTEM_COST_FLOOR)
+    name = skill.get("name")
+    mods = [models.raw_mod("ManaCost", "MORE", 100 * (times - 1), name, tag=CROSSBOW_COST_TAG)] if times != 1 else []
+    return mods, [{
+        "label": f"{name}: Mana paid every shot (1.0)*",
+        "value": f"{shot_cost:g} Mana a shot x {speed:.2f} shots/s (x{times:.2f} of PoB's {reload_cost:g} a reload)",
+        "basis": (f"1.0.0 line 911: ammo skills pay on use, not on reload; the 1.0 data's per-shot cost ({row['name10']}, "
+                  f"level {level}) against PoB 0.5's per-reload one; PoB's Speed after reloads and its reload cycle "
+                  f"{cycle:.2f} s. A single use's cost reads a clip's spend (per-use readers high, LOW)"),
+        "confidence": "MEDIUM", "play": ""}]
 
 
 # (MECHC103, R10, 1.0.0 line 868, an UNDERCOUNT of the cost under 1.0) "The costs of skills used by Totems now must be

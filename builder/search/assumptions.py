@@ -9586,6 +9586,15 @@ class Assumptions:
             totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
                 build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
             hand_mods, hand_notes = hand_mods + totem10_mods, hand_notes + totem10_rows
+        # (GAP6, RECHECK6, 1.0.0 line 911: crossbow ammo skills pay every shot; recovery.crossbow_shot_cost_10, PoB's
+        # 0.5 data only)
+        if rules10.on() and models.pob_data_05() and recovery_mod.crossbow_cost_table():
+            xbow = next((s for s in build.call("activeSkills")["skills"] if s.get("name") == name
+                         and s.get("skillId") in recovery_mod.crossbow_cost_table() and not s.get("disabled")), None)
+            if xbow is not None:
+                xbow_mods, xbow_rows = recovery_mod.crossbow_shot_cost_10(
+                    xbow, build.call("stats", fields=list(recovery_mod.CROSSBOW_COST_FIELDS)))
+                hand_mods, hand_notes = hand_mods + xbow_mods, hand_notes + xbow_rows
         # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
         if any(flasks_mod.TRARTHAN.search(t) for t in texts):

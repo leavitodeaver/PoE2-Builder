@@ -111,3 +111,37 @@ def test_pursuit_retreat_iii_1_0_ids_read(rules10):
     skill = models.Skill("Spear Throw", 1)
     skill.support_stats = {RETREAT_4: 35.0}
     assert models._retreat(skill) == (35.0, 4.0)
+
+
+# --- crossbow ammo: 1.0 pays every shot (RECHECK6; 1.0.0 line 911) ---------------------------------------------------
+def test_crossbow_cost_table_matches_gems_by_id():
+    """The shared table: the swapped names by gameId, both versions' costs (level 20: the overlay's / vendor's data)."""
+    from builder.search import recovery
+
+    t = recovery.crossbow_cost_table()
+    assert t["GalvanicShardsPlayer"]["name10"] == "Shockburst Shards"
+    assert t["ShockburstRoundsPlayer"]["name10"] == "Galvanic Rounds"
+    assert t["ArmourPiercingBoltsPlayer"]["perReload05"]["20"] == 55
+    assert t["ArmourPiercingBoltsPlayer"]["perShot10"]["20"] == 17
+    assert t["PlasmaBlastPlayer"]["perShot10"]["20"] == t["PlasmaBlastPlayer"]["perReload05"]["20"] == 122
+
+
+def test_crossbow_shot_cost_once(rules10):
+    """With PoB's 0.5 data: x (shot cost x Speed x cycle / reload cost) on ManaCost; over the overlay, or 0.5 rules,
+    nothing (the overlay-ON side is the bridge's)."""
+    from builder.search import recovery
+
+    skill = {"name": "Armour Piercing Rounds", "skillId": "ArmourPiercingBoltsPlayer", "gemLevel": 20}
+    stats = {"Speed": 2.0, "TotalFiringTime": 2.0, "EffectiveReloadTime": 1.0}  # 6 bolts a 3 s clip
+    old, new = both(rules10, lambda: recovery.crossbow_shot_cost_10(skill, stats))
+    times = 17 * 2.0 * 3.0 / 55  # 102 Mana a clip in 1.0 against 55 a reload
+    assert old[0][0]["name"] == "ManaCost" and old[0][0]["value"] == pytest.approx(100 * (round(times, 2) - 1))
+    assert new == ([], [])
+    plasma = {"name": "Plasma Blast", "skillId": "PlasmaBlastPlayer", "gemLevel": 20}
+    one = {"Speed": 0.5, "TotalFiringTime": 1.0, "EffectiveReloadTime": 1.0}  # one bolt a clip: the same spend
+    rules10.setattr(models, "POB_DATA_05", True)
+    assert recovery.crossbow_shot_cost_10(plasma, one)[0] == []
+    assert recovery.crossbow_shot_cost_10({**skill, "byTotem": True}, stats) == ([], [])
+    assert recovery.crossbow_shot_cost_10({**skill, "skillId": "FireballPlayer"}, stats) == ([], [])
+    rules10.setenv("POE2_RULES", "0.5")
+    assert recovery.crossbow_shot_cost_10(skill, stats) == ([], [])
