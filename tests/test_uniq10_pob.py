@@ -77,3 +77,44 @@ def test_rally_raises_the_minions_attacks_only(engine):
     mine_rallied = _score(engine, "Boneshatter 20/0 1", [_mace(*_stand_ins("Rallies for 12% of Weapon Damage"))],
                           ["TotalDPS"])
     assert mine_rallied == mine  # (you are not your own Ally)
+
+
+# ---- Wildwood Empowerment (Pragmatism, 1.0): probe POE2T21153, scratch/uniq10/probe3.py -----------------------------
+
+_BELT = "Rarity: Rare\nProbe Belt\nRawhide Belt\nImplicits: 1\nHas 1 Charm Slot\n"
+_PRAG = ("Rarity: Unique\nPragmatism\nExplorer Armour\nImplicits: 0\n(200-260)% increased Armour and Evasion\n"
+         "+15% to all Elemental Resistances\n+17% to Chaos Resistance\nCannot use Charms\n+2 Charm Slots\n")
+_WW = "Grants Wildwood Empowerment Bonuses based on your Charms\n"
+_RUBY = "Rarity: Normal\nRuby Charm\n"
+_BREATH = ("Rarity: Unique\nBreath of the Mountains\nSapphire Charm\nImplicits: 1\n"
+           "Used when you take Cold damage from a Hit\n12% reduced Charges per use\nGrants a Power Charge on use\n")
+
+
+def _wildwood(engine, body: str) -> tuple[dict, dict, list]:
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
+    engine.call("equip", slot="Belt", raw=_BELT)
+    engine.call("equip", slot="Body Armour", raw=body)
+    engine.call("equip", slot="Charm 1", raw=_RUBY, active=True)
+    engine.call("equip", slot="Charm 2", raw=_RUBY, active=True)
+    stats = engine.call("equip", slot="Charm 3", raw=_BREATH, active=True,
+                        fields=["FireResistTotal", "FireTakenHitMult", "CharmLimit"])["stats"]
+    lines = [r for r in engine.call("sourceLines")["lines"] if str(r.get("source", "")).startswith("wildwood:")]
+    return stats, engine.call("wildwoodSlots"), lines
+
+
+def test_wildwood_gives_each_charms_bonus_once_and_lists_the_text_ones(engine, monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    without, off, none = _wildwood(engine, _PRAG)
+    with_, ww, lines = _wildwood(engine, _PRAG + _WW)
+    assert not off["active"] and none == [] and without["CharmLimit"] == 0
+    assert with_["FireResistTotal"] - without["FireResistTotal"] == 20  # two Ruby Charms: once
+    assert with_["FireTakenHitMult"] < without["FireTakenHitMult"]
+    assert ww["slots"] == 3 and [b["key"] for b in ww["bonuses"]] == ["Ruby Charm", "Breath of the Mountains"]
+    assert {"source": "wildwood:Breath of the Mountains", "text": "Gain a Power Charge every 10 seconds"} in lines
+    # (A67-158) Pragmatism's "Cannot use Charms" reaches the build's lines, which Charges.of reads for charms_unusable
+    from builder.search import flasks
+
+    texts = [r["text"] for r in engine.call("sourceLines")["lines"]]
+    assert any(flasks.CHARMS_UNUSABLE.match(t.strip()) for t in texts)

@@ -122,7 +122,8 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
 CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
-                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates"})
+                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates",
+                           "wildwoodSlots"})  # (R10 UNIQ10: a read)
 
 
 def read_cache_active() -> bool:
@@ -331,6 +332,9 @@ class PobEngine:
 
             runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
             self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
+
+            self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:

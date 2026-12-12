@@ -4,6 +4,8 @@ Sword's Rally, Pragmatism's Wildwood Empowerment. Pure tests (no PoB); tests/tes
 
 from __future__ import annotations
 
+import pytest
+
 from builder import preview
 from builder.ledger import item_lines, translate
 from builder.ledger.coverage import preview_unique_gaps
@@ -28,6 +30,19 @@ def test_chaos_incarnate_is_every_attack_type_to_chaos_and_chaos_attack_ignites(
     entry, lines = translate("Chaos Incarnate")
     assert entry.id == "uniq10-chaos-incarnate" and entry.on_items
     assert item_lines(lines) == CHAOS_INCARNATE
+
+
+def test_a_worn_benevolence_carries_chaos_incarnates_lines():
+    """(AUDIT82 A67-172) The item the search wears (Context.corrected_raw, the 1.0 rules) adds Chaos Incarnate's PoB lines:
+    the keystone is counted through this ledger entry (MODEL14's model was reverted, MODEL16 f159cf081)."""
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter")))
+    row = _benevolence()
+    lines = ctx.corrected_raw(row["name"], row["raw"]).split("\n")
+    assert "Chaos Incarnate" in lines
+    for line in CHAOS_INCARNATE:
+        assert line in lines, line
 
 
 def test_benevolence_is_a_1_0_unique_with_the_game_files_lines():
@@ -75,3 +90,151 @@ def test_a_commander_sword_rallies_under_1_0_only(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     implicit = items10.base_10(base)["implicit"].splitlines()
     assert implicit == ["Rallies for (10-12)% of Weapon Damage", items10.RALLY_STANDIN_10]
+
+
+# ---- Wildwood Empowerment (Pragmatism, 1.0): builder/search/wildwood10.py -------------------------------------------
+
+def test_wildwood_has_the_25_bonuses_of_the_1_0_buffs():
+    from builder.search import wildwood10
+
+    assert len(wildwood10.BONUSES) == 25
+    assert wildwood10.BONUSES["The Black Cat"] == ("Lightning Damage of Enemies Hitting you is Unlucky",)  # (value -1)
+    assert wildwood10.BONUSES["Ruby Charm"] == ("+20% to Fire Resistance", "5% less Fire Damage taken")
+    assert "The Fall of the Axe" in wildwood10.BONUSES
+
+
+def test_wildwood_is_pushed_under_1_0_only():
+    from builder.search import wildwood10
+
+    assert wildwood10.lua_call(False) == 'BRIDGE_R10.setWildwood("", { })'
+    on = wildwood10.lua_call(True)
+    assert on.startswith('BRIDGE_R10.setWildwood("Grants Wildwood Empowerment Bonuses based on your Charms", {')
+    assert '["Breath of the Mountains"] = {"Gain a Power Charge every 10 seconds"}' in on
+
+
+def test_pragmatism_carries_its_1_0_lines():
+    text = items10.UNIQUE_TEXT_10["Pragmatism"]
+    assert {"Cannot use Charms", "+(1-3) Charm Slots", "Grants Wildwood Empowerment Bonuses based on your Charms"} \
+        <= set(text[2])
+    assert ("Charms use no Charges", None) in text[1]
+
+
+class _Build:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def call(self, method, **_):
+        assert method == "wildwoodSlots"
+        return self.answer
+
+
+def test_wildwood_fills_the_builds_charm_slots_though_none_is_usable():
+    from builder.search import wildwood10
+
+    assert wildwood10.charm_slots(_Build({"active": True, "slots": 3, "bonuses": {}}), 0) == 3
+    assert wildwood10.charm_slots(_Build({"active": False, "slots": 0, "bonuses": {}}), 2) == 2
+    assert wildwood10.notes(_Build({"active": False, "slots": 0, "bonuses": {}})) == []
+
+
+def test_wildwood_notes_say_how_each_line_is_counted():
+    from builder.search import wildwood10
+
+    rows = wildwood10.notes(_Build({"active": True, "slots": 3, "bonuses": [
+        {"slot": 1, "key": "Ruby Charm", "lines": ["+20% to Fire Resistance"], "applied": [True]},
+        {"slot": 3, "key": "Breath of the Mountains", "lines": ["Gain a Power Charge every 10 seconds"], "applied": [False]},
+        {"slot": 2, "key": "Golden Charm", "lines": ["Damage of Rare and Unique enemies Hitting you is Unlucky"],
+         "applied": [False]}]}))
+    values = {r["label"]: r["value"] for r in rows}
+    assert "counted (PoB)" in values["Wildwood Empowerment (Charm 1: Ruby Charm)"]
+    assert "timed Power Charges" in values["Wildwood Empowerment (Charm 3: Breath of the Mountains)"]
+    assert "UNVERIFIED" in values["Wildwood Empowerment (Charm 2: Golden Charm)"]
+    assert "UNVERIFIED" in values["Wildwood Empowerment: what is not modelled"]
+
+
+# ---- AUDIT82 A67-158: Pragmatism's charms can't be used: no on-use effect in any of the four charm-use models ---------
+
+def _charm_build(raw: str, texts: list[str]):
+    from types import SimpleNamespace
+
+    def call(name, **_):
+        if name == "flaskData":
+            return {"results": [{"kind": "Charm"}]}
+        if name == "sourceLines":
+            return {"lines": [{"text": t} for t in texts]}
+        if name == "getConfig":
+            return {"input": {"conditionStationary": False}}
+        raise AssertionError(name)
+
+    charm = SimpleNamespace(name="Probe Charm", raw=raw)
+    return SimpleNamespace(call=call, equipped={"Charm 1": charm}, groups=lambda: [])
+
+
+def _hook(monkeypatch, build, unusable: bool):
+    from builder.search import assumptions, flasks
+
+    # a use every 4 s when usable (free_charm_uses answers after the shared check, so only the check can stop it)
+    monkeypatch.setattr(flasks, "free_charm_uses", lambda info, gain, raw: (0.25, "probe"))
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, b: flasks.Charges(charms_unusable=unusable)))
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    hook.build = build
+    return hook
+
+
+def test_charms_unusable_comes_from_the_builds_line_in_either_wording():
+    from builder.search import flasks
+
+    assert flasks.CHARMS_UNUSABLE.match("Cannot use Charms") and flasks.CHARMS_UNUSABLE.match("Charms cannot be Used")
+    assert not flasks.CHARMS_UNUSABLE.match("Charms use no Charges")
+    assert flasks.uses_per_second({"kind": "Charm"}, flasks.Charges(charms_unusable=True), "", None)[0] == 0.0
+    assert flasks.charms_usable(flasks.Charges()) and not flasks.charms_usable(flasks.Charges(charms_unusable=True))
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_ward_on_charm_use_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    texts = ["Recover 20 Runic Ward when a Charm is used"]
+    hook = _hook(monkeypatch, _charm_build("Rarity: Normal\nRuby Charm", texts), unusable)
+    out = hook.ward_feeds(texts, None, [], [], [])
+    assert out["charm_uses"] == (0.0 if unusable else 0.25)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_charm_income_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    hook = _hook(monkeypatch, _charm_build("Rarity: Normal\nRuby Charm\nRecover 50 Life when Used", []), unusable)
+    (name, _raw, rate, how), = hook.charm_use_rows()
+    assert rate == (0.0 if unusable else 0.25) and (("can't be used" in how) == unusable)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_consecrated_ground_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "group_uses", lambda b, gem: None)
+    build = _charm_build("Rarity: Unique\nSanguis Heroum\nCreates Consecrated Ground on use", [])
+    mods, notes = _hook(monkeypatch, build, unusable).consecrated_ground()
+    if unusable:
+        assert mods == [] or all(m.get("scale", 0) == 0 for m in mods)
+    else:
+        assert mods and any(m.get("scale", 0) > 0 for m in mods)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_es_recharge_on_charm_use_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    from builder.search import flasks
+    from builder.search.recovery import Income
+
+    seen = {}
+    monkeypatch.setattr(flasks, "es_recharge_starts",
+                        lambda texts, charms, mana: (seen.setdefault("charms", charms), (0.0, ""))[1])
+    build = _charm_build("Rarity: Normal\nProbe\nEnergy Shield Recharge starts on use", [])
+    _hook(monkeypatch, build, unusable).es_flask_income(Income(), [], [])
+    assert [c[2] for c in seen["charms"]] == [0.0 if unusable else 0.25]
+
+
+def test_wildwood_notes_ask_the_bridge_only_when_the_build_has_the_line():
+    from builder.search import wildwood10
+
+    class Silent:
+        def call(self, method, **_):
+            raise KeyError(method)  # (a stand-in build: no bridge read)
+
+    assert wildwood10.notes(Silent(), ["+20% to Fire Resistance"]) == []
