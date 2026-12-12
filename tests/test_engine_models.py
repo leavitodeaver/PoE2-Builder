@@ -226,12 +226,26 @@ def test_a_build_that_counts_on_cast_on_dodge_loses_its_rolling_time(engine):
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
-    before = build.call("stats", fields=["Speed"])["Speed"]
+
+    def red_flash() -> float:
+        """The red-flash row's Speed factor (1.0 with no row)."""
+        import re
+
+        row = next((n for n in search.assumptions.active
+                    if n["label"].startswith("Time spent moving out of the boss's red-flash")), None)
+        found = re.search(r"Speed x([\d.]+)", str(row and row.get("value")))
+        return float(found.group(1)) if found else 1.0
+
+    before, flash_before = build.call("stats", fields=["Speed"])["Speed"], red_flash()
     build.set_group(gems=[{"name": "Cast on Dodge", "level": 20, "quality": 0},
                           {"name": "Fireball", "level": 20, "quality": 0}], label="meta", fullDPS=True)
     search.resolve()
-    after = build.call("stats", fields=["Speed"])["Speed"]
-    assert after == pytest.approx(before * 0.625, rel=0.02)
+    after, flash_after = build.call("stats", fields=["Speed"])["Speed"], red_flash()
+    # (TRAIN176G, the manager 06:58) MODEL15 ed4ec1436: the rolls also carry the build out of the boss's red flashes,
+    # so the red-flash cut the bare build pays (x0.865 here) is not paid twice: the 37.5% is measured against the
+    # Speed without that cut. This bare build rolls more often than it has red flashes to dodge: none left to pay.
+    assert flash_before < 1.0 and flash_after == pytest.approx(1.0), (flash_before, flash_after)
+    assert after == pytest.approx(before / flash_before * flash_after * 0.625, rel=0.02)
     assert any("Time spent dodge rolling" in n["label"] for n in search.assumptions.active)
 
 

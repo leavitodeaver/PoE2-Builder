@@ -23,8 +23,16 @@ def test_the_infused_share_reads_the_paid_casts(engine):  # noqa: F811
           {k: assumptions.infused.get(k) for k in ("share", "factor")})
     assert paid < 1.0  # (the bare Spark is Mana-short: TESTFIX1's POE2T19510)
     assert "the Mana pays for" in basis
+    # (TRAIN176G, the manager 06:58) MODEL18 a956d957c: infusion_share reads the cost cut PoB holds
+    # (build.main_cost_cut, models.main_paid_cut) once a pass has published it, mana_cap_scale only before: the
+    # uncut reading lifts both, so the test drives the cut the code reads.
+    held = getattr(build, "main_cost_cut", None)
     build.mana_cap_scale = 1.0
+    if held is not None:
+        build.main_cost_cut = 1.0
     uncut, _ = assumptions.infusion_share("Cold", set())
     build.mana_cap_scale = paid
+    if held is not None:
+        build.main_cost_cut = held
     print("PROBE uncut share", uncut)
     assert share > uncut
