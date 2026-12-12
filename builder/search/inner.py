@@ -6608,6 +6608,16 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
     return number(scales[key]) if key in scales else None
 
 
+# (SEARCHB29; POE2T21029 bt6, 300 s, 1 engine: DELIVERED 0 DPS) Tree.grow judges each commit before the uptimes are weighed
+# again, and tree_pass_round weighs them only after the pass: 21029's "unspent points" pass spent 114 points and the
+# weighed score fell from -68.57 to -1,000,066 (no damage: "PoB calculates no damage for Poisonburst Arrow with any setup
+# tried"), kept to the end; 21026 / 21027 (bt3) fell the same way at that step (-80 -> -1,000,077 / -82 -> -1,000,039),
+# 21026 back only at its ascendancy step. With the guard, a pass whose weighed score ends below where it started puts the
+# build back as it was before the pass (its points then stay unspent: the "Not finished" row says why). Which passive
+# zeroes the damage is NOT known (UNVERIFIED: for the tree's / the models' owners). POE2_SEARCH_TREE_PASS_GUARD=0: off.
+TREE_PASS_GUARD = os.environ.get("POE2_SEARCH_TREE_PASS_GUARD", "1") != "0"
+
+
 def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass",
                     weigh_first: bool = True) -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
@@ -6621,9 +6631,12 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
     build, tree = search.build, search.tree
     start, started, points = build.score, clock.now(), tree.points_left()
     deadline, passes, rows = started + seconds, 0, len(tree.__dict__.get("reclaim_rows", []))
+    guard = None  # (SEARCHB29: TREE_PASS_GUARD's note) the weighed build before the pass
     try:
         if weigh_first:  # (FINALIZE4: the point spend runs right after finalize's own weigh: not again)
             search.weigh_uptimes()
+        if TREE_PASS_GUARD and hasattr(build, "snapshot"):
+            guard = (build.score, build.snapshot())
         for _ in range(FINALIZE_TREE_PASSES):
             if deadline - clock.now() <= 1.0:
                 break
@@ -6634,10 +6647,18 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
     except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
         pass
     search.points_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"  # (FINALIZE1)
+    undone = ""
+    if guard is not None and build.score < guard[0] - EPSILON:  # (SEARCHB29: TREE_PASS_GUARD)
+        lost = build.score
+        build.restore(guard[1])
+        search.weigh_uptimes()
+        search.points_stop = "no gain"
+        undone = f"; UNDONE: the weighed score fell {guard[0]:.4f} -> {lost:.4f}"
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
     trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "
-                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
+                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + undone + ")",
+                  round(build.score, 4)])
     return build.score > start + EPSILON
 
 
