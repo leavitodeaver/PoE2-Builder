@@ -136,3 +136,53 @@ def test_a_storm_mains_hits_a_use_at_its_paid_casts(cut):
     total = per * paid["Speed"]
     expect = 4.0 * min(1.0, paid["Speed"] * 3.0)
     assert total == pytest.approx(expect)
+
+
+# ---- pass 2 (the manager 03:41): the Heavy Stun callers, the untagged Mana incomes, the gem-stat models ----
+
+from builder.search import recovery  # noqa: E402
+
+
+@pytest.mark.parametrize("cut", CUTS)
+def test_at_paid_share_cuts_once(cut):
+    b = _fake(cut)
+    plain = {"Speed": 2.0, "HitChance": 100.0}
+    assert models.hits_per_second(models.at_main_share(models.at_paid_share(b, plain))) == pytest.approx(2.0 * cut)
+    shared = {**plain, "_main_share": 0.5}  # (main_time_share has the cut in it already: unchanged)
+    assert models.at_paid_share(b, shared) is shared
+
+
+@pytest.mark.parametrize("cut", CUTS)
+def test_the_paid_key_is_read_once(cut):
+    stats = {"Speed": 2.0, models.MAIN_PAID_KEY: cut}
+    assert models.main_paid_of(stats) == pytest.approx(cut)
+    assert models.own_uses(None, stats)[0] == pytest.approx(2.0 * cut)  # (Sacrifice / Minion Pact's uses)
+    cut_once = models.at_cost_cut(stats, cut)
+    assert models.own_uses(None, cut_once)[0] == pytest.approx(2.0 * cut)  # (at_cost_cut clears the key: not twice)
+    assert models.main_paid_of({"Speed": 2.0}) == 1.0
+
+
+@pytest.mark.parametrize("cut", CUTS)
+def test_inexorable_and_drenched_read_the_paid_key(cut):
+    # Inexorable Critical Renewal's crit clock and Thunderstorm's Drenched coverage take the main's uses off the key
+    import inspect
+    src = inspect.getsource(models.inexorable_model) + inspect.getsource(models.drenched_model)
+    assert src.count("main_paid_of(stats)") >= 2
+
+
+def test_fluke_tags_the_mains_own_row():
+    rows = recovery.fluke_refund([("Arc", 40.0, 2.0, "main"), ("Spark", 20.0, 3.0, "triggered")], main="Arc")
+    assert [r.main for r in rows] == [1.0, 0.0]
+    income = recovery.Income()
+    recovery.extra_income(income, rows)
+    assert income.main_hit.get("ManaExtraIncome") == pytest.approx(rows[0].per_second)  # (survival's paid share)
+
+
+@pytest.mark.parametrize("main_kills", [0.0, 0.5, 1.0])
+def test_kill_loss_tags_the_mains_own_kills(main_kills):
+    income = recovery.Income()
+    recovery.kill_loss_income(income, ["Lose 1% of maximum Mana on Kill"], 1000.0, 0.0, (0.0, 1.0, ""),
+                              main_kills=main_kills)
+    lost = -income.rates["ManaLostOnKill"]
+    assert lost == pytest.approx(10.0)  # (the cap's loss at the full pace)
+    assert income.main_hit.get("ManaLostOnKill", 0.0) == pytest.approx(-10.0 * main_kills)

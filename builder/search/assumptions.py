@@ -4735,7 +4735,7 @@ def fluke_refunds(build: Build, main: str | None, main_rate: float) -> list:
             rate, how, low = conditions_mod.skill_use_rate(row or {}, choices)
             how += "; LOW" if low else ""
         triggered.append((name, cost, rate, how))
-    return recovery_mod.fluke_refund(triggered)
+    return recovery_mod.fluke_refund(triggered, main=main)  # (R10 MODEL18: the main's row tagged)
 
 
 def charged_shots_refunds(build: Build, main: str | None, main_rate: float) -> list:
@@ -6126,7 +6126,7 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
             up, up_how = models.ailment_up_of(build)
             gains, how = hits * up.get("Shock", 0.0), f"its {hits:.2f} hits x the boss Shocked {up.get('Shock', 0.0):.0%} ({up_how})"
         elif source == "Wing Blast":
-            stuns, stun_how = models.heavy_stun_rate(stats)
+            stuns, stun_how = models.heavy_stun_rate(models.at_paid_share(build, stats))  # (R10 MODEL18: COST_CUT_READERS)
             quality = next((models.number(x.get("quality")) for x in group.get("gems") or [] if x["name"] == source), 0.0)
             each, row15, each_how = models.wing_blast_power_a_stun(quality, models.number(stats.get("PowerChargesMax")))
             gains = min(uses, stuns) * each
@@ -7866,6 +7866,9 @@ class Assumptions:
         main_gems = {g["name"] for g in group["gems"]} if group else set()
         stats = build.call("stats", fields=models.MODEL_FIELDS)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
+        # (R10 MODEL18: COST_CUT_READERS) the cut for the pure models that read the main's uses off this Speed
+        # (models.MAIN_PAID_KEY: _skill_rate's main branch, own_uses / minion_deaths' Sacrifice and Minion Pact)
+        stats[models.MAIN_PAID_KEY] = main_use_cut(build)
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         stats = {**stats, **bosses.kill_stats(boss)}
@@ -8398,7 +8401,8 @@ class Assumptions:
             and (main.by_totem or main.totem_limit <= 0) else None)
         ring_mods, ring_notes = models.resist_rings_model(source_lines) if models.RESIST_ENTRY not in forbidden else ([], [])
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
-        hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, stats, main, slam="Slam" in main_types)
+        hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, models.at_paid_share(build, stats), main,
+                                                         slam="Slam" in main_types)  # (R10 MODEL18: COST_CUT_READERS)
         texts = [e["text"] for e in source_lines]
         # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
         mountain_texts = models.join_split_lines(texts)
@@ -8410,7 +8414,8 @@ class Assumptions:
             from builder.search import bank as mountain_bank  # (BANK1: models.mountain_first_gap's note)
 
             mountain_mods, mountain_notes = models.mountain_model(
-                mountain_texts, {**stats, "_fight_on": mountain_bank.fight_on(build, stats)}, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
+                mountain_texts, {**models.at_paid_share(build, stats),  # (R10 MODEL18: the main's paid Immobilises)
+                                 "_fight_on": mountain_bank.fight_on(build, stats)}, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
                 (landed, f"{landed:.2f}/s, the scored boss's cadence (boss_hits.landing_hits)"))
             hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
         if models.BOON_ENTRY not in forbidden and any(models.BOON_LINE.match(t.strip()) for t in texts):
@@ -8846,7 +8851,8 @@ class Assumptions:
         if any(conditions_mod.DRUIDIC_PROWESS_SPENT.search(t.strip()) or conditions_mod.DRUIDIC_PROWESS_STUN.search(t.strip())
                for t in texts):
             stuns = (models.heavy_stun_rate(models.own_stun_cut(  # (MECHC76: MECH120's rule, OWN_STUN_CUT)
-                {**build.call("stats", fields=models.MODEL_FIELDS), **models.dazed_stats(build)}, self.main_skill()))
+                {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)),  # (R10 MODEL18)
+                 **models.dazed_stats(build)}, self.main_skill()))
                      if any(conditions_mod.DRUIDIC_PROWESS_STUN.search(t.strip()) for t in texts) else None)
             stacks, how = conditions_mod.druidic_prowess(texts, getattr(build, "rage_spent", None), stuns)
             speed = round(stacks * conditions_mod.DRUIDIC_PROWESS_SPEED, 1)
@@ -9316,6 +9322,17 @@ class Assumptions:
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:
         # build.kills = (enemies/s, all/s, how); Heartbound Loop's damage taken at the minion-death rate: build.self_damage)
         build.kills = models.kill_rate(stats, *models.own_minion_kills(found, main, stats))  # (MECHB95: not the boss's)
+        # (R10 MODEL18; the manager 03:41 (c)) build.kills has the main's Sacrifice / Minion Pact Kills at what its pools
+        # pay (MAIN_PAID_KEY). The kill LOSS the Mana cost cap reads (recovery.kill_loss_income: Arvil's Wheel) takes
+        # them at the FULL pace (kills_full), with the main's part (kills_main: the rerun at 0 of its uses) tagged for
+        # survival's paid share (objective.MAIN_HIT_INCOME); the cap keeps a loss fixed (models.cost_pace's note)
+        if build.main_cost_cut is not None and build.main_cost_cut < 1.0:
+            full_own = models.own_minion_kills(found, main, {**stats, models.MAIN_PAID_KEY: None})
+            zero_own = models.own_minion_kills(found, main, {**stats, models.MAIN_PAID_KEY: 0.0})
+            build.kills_full = models.kill_rate(stats, *full_own)
+            build.kills_main = max(number(full_own[0]) - number(zero_own[0]), 0.0)
+        else:
+            build.kills_full, build.kills_main = build.kills, 0.0
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: COV40's ConsumedCorpseRecently route)
             build.corpses_consumed = self.corpses_consumed(found, main, stats)
         heart_texts = [e["text"] for e in source_lines]
@@ -10217,8 +10234,8 @@ class Assumptions:
                 entries = models.presence_reentries(texts, stats, agg_metres)
             agg_cycles = None
             if agg_supports:  # (MECH103: the build's own Heavy Stun / Pin cycle, MECH-D's stun readers read only)
-                agg_stats = {**build.call("stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS]),
-                             **models.dazed_stats(build)}
+                agg_stats = {**models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)
+                    "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS])), **models.dazed_stats(build)}
                 if getattr(getattr(build.ctx, "request", None), "boss", None):
                     agg_stats["_boss"] = build.ctx.request.boss
                 agg_cycles = models.aggravate_cycles(agg_supports, agg_stats)
@@ -11036,10 +11053,10 @@ class Assumptions:
             mov_raw = next((x for x in build.call("activeSkills", levelStats=[models.MOV])["skills"]
                             if x["name"] == models.MOV and not x.get("disabled")), None)
             if mov_raw is not None:
-                mov_stats = {**build.call("stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS,
-                                                           "FreezeDurationMod", "AverageHit", "MainHand.AverageHit",
-                                                           "OffHand.AverageHit", "AreaOfEffectRadius",
-                                                           "PierceCount", "ChainMax"]), **models.dazed_stats(build)}
+                mov_stats = {**models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)
+                    "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS, "FreezeDurationMod", "AverageHit",
+                                     "MainHand.AverageHit", "OffHand.AverageHit", "AreaOfEffectRadius", "PierceCount",
+                                     "ChainMax"])), **models.dazed_stats(build)}
                 if getattr(getattr(build.ctx, "request", None), "boss", None):
                     mov_stats["_boss"] = build.ctx.request.boss
                 area = "Area" in (skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -12668,7 +12685,8 @@ class Assumptions:
                                    if not s.get("disabled")], main.name, getattr(main, "group", None)) or {}
                 cw_scale = models.crit_weakness_scale(cw_row, bool(main.summon or main.minion))  # (MECH147, A65-16)
             cw_mods, cw_notes = models.critical_weakness_mods(
-                models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side),
+                models.critical_weakness_stacks(texts, found, models.at_paid_share(build, stats),  # (R10 MODEL18)
+                                                main, cw_metres, cries, malice, cw_hits, cw_side),
                 cw_scale)
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
         if main is not None and main.name in conditions_mod.ALTERNATING_DUAL:  # (R10 MECH146, 1.0.0 lines 1676 / 1709)
@@ -14629,8 +14647,9 @@ class Assumptions:
                 boss_stats = bosses.kill_stats(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                                        "boss", None) or bosses.DEFAULT)
                 from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1045, on Immobilising)
-                stuns, how = r10_mechc2.kalguur_events(
-                    {**self.build.call("stats", fields=[*models.MODEL_FIELDS, *r10_mechc2.KALGUUR_EXTRA_FIELDS]),
+                stuns, how = r10_mechc2.kalguur_events(  # (R10 MODEL18: COST_CUT_READERS; Ward Remnants, not Mana)
+                    {**models.at_paid(self.build, self.build.call(
+                        "stats", fields=[*models.MODEL_FIELDS, *r10_mechc2.KALGUUR_EXTRA_FIELDS])),
                      **boss_stats, models.OWN_STUN_ZERO: models.main_stun_set(self.build)},  # (MECH121)
                     melee)
                 rate, condition = kalguur_rate(stuns), (f"50% per {'Immobilise' if r10_mechc2.rules10.on() else 'Stun'}, "
@@ -16124,12 +16143,13 @@ class Assumptions:
                 kalguur["multiplier"] *= got["share"]
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds, own minions)
         melee = bool(next((s for s in skills if s["name"] == main), {}).get("melee"))
-        stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
+        stuns, stuns_how = (models.stun_rate(models.at_paid_share(build, pools), melee)  # (R10 MODEL18: Ward, not Mana)
+                            if kalguur is not None else (0.0, ""))
         if kalguur is not None and rules10.on():  # (GAP3: 1.0.0 line 1045, as the Infusion path: its Immobilises)
             from builder.search import r10_mechc2
 
-            stuns, stuns_how = r10_mechc2.kalguur_events(
-                {**pools, **self.build.call("stats", fields=list(r10_mechc2.KALGUUR_EXTRA_FIELDS))}, melee)
+            stuns, stuns_how = r10_mechc2.kalguur_events(models.at_paid_share(build, {  # (R10 MODEL18: Ward, not Mana)
+                **pools, **self.build.call("stats", fields=list(r10_mechc2.KALGUUR_EXTRA_FIELDS))}), melee)
         regen, pool = number(pools.get("WardRegenRecovery")), number(pools.get("Ward"))
         feeds = self.ward_feeds(texts, main, uses, mods, skills)  # (MECHB14: charms, Life flasks, Life sacrificed on Attack)
         feeds, budget, split = self.ward_life_split(skills, texts, feeds, main)  # (MECHC99, A60-42: one Life budget)
@@ -16567,9 +16587,12 @@ class Assumptions:
                 # amount alone, from the notes' wording, is the row)
                 heavy_amt = light_amt + extra_amt
             if vanguard:
-                hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
+                # (R10 MODEL18: COST_CUT_READERS) the main's Stuns at what its pools pay: Guard isn't an income the
+                # Mana cost cap reads, so it takes the cut (life_mana_income's Heavy Stun recovery stays full pace)
+                paid = models.at_paid_share(build, stats)
+                hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(paid, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
-                lrate, lhow = models.light_stun_rate(stats, "Melee" in main_types)
+                lrate, lhow = models.light_stun_rate(paid, "Melee" in main_types)
             else:
                 hrate = lrate = 0.0
                 hhow = lhow = "the shield skill it supports isn't the main skill, so its stuns aren't rated: 0"
@@ -16957,8 +16980,10 @@ class Assumptions:
             income.rates["LifeSacrificed"] -= sacrificed
             income.parts.append(f"Life sacrificed on skill use: -{sacrificed:,.1f}/s ({build.sacrifice_life[1]})")
         guard_rows += recovery.kill_loss_income(income, texts, number(stats.get("Mana")),  # (MECHC42: Arvil's Wheel)
-                                                number(stats.get("EnergyShield")), kills,
-                                                life=number(stats.get("Life")))  # (POBAFIX4, rank 449)
+                                                number(stats.get("EnergyShield")),
+                                                getattr(build, "kills_full", None) or kills,  # (R10 MODEL18)
+                                                life=number(stats.get("Life")),  # (POBAFIX4, rank 449)
+                                                main_kills=number(getattr(build, "kills_main", 0.0)))
         if immaterial := recovery.recharge_started_row(texts, stats):  # (MECHC42: Immaterial, a row)
             guard_rows.append(immaterial)
         if any(recovery.NAVIRA_LINE.match(t.strip()) for t in texts):  # (MECHC98: Navira's Embrace, a row)
@@ -18723,8 +18748,9 @@ class Assumptions:
         (conditions.skill_use_rate with the search's press choices: a cooldown, a duration, the chosen rate, else 0).
         (R10 MODEL18, COST_CUT_READERS) the main at what its pools pay; `paid` False for an income the cost cap reads
         (build.extra_income: Mana Drain's Leech, Feast of Flesh, Descent), kept at the full pace as MODEL17's
-        life_mana_income is: cut, the paid share would move with the held cut on each settle (A67-178). Survival's share of
-        those incomes is not cut yet (OPEN: they aren't in recovery.MAIN_HIT_TAGS / objective.MAIN_HIT_INCOME)."""
+        life_mana_income is: cut, the paid share would move with the held cut on each settle (A67-178). A main Mana Drain's /
+        Feast of Flesh's entry is tagged instead (its "main": the cap scales it with the pace, survival keeps the paid
+        share, objective.MAIN_HIT_INCOME; MODEL18 (c))."""
         build = self.build
         if main == name:
             return (number(build.call("stats", fields=["Speed"]).get("Speed")) * (main_use_cut(build) if paid else 1.0),
@@ -18811,6 +18837,8 @@ class Assumptions:
                                                 number(own.get(models.MANA_DRAIN_RATE_STAT)),
                                                 *self.side_uses(models.MANA_DRAIN, drain.get("group"), main, paid=False),
                                                 recovery_mod.leech_resistance(enemy_level(build)), other)
+            if entry and main == models.MANA_DRAIN:  # (R10 MODEL18 (c): the main's own uses make it, MAIN_HIT_TAGS)
+                entry = {**entry, "main": 1.0}
             added += [entry] if entry else []
         feast = next((s for s in raw if s.get("name") == models.FEAST_OF_FLESH), None)
         if feast is not None:
@@ -18826,6 +18854,9 @@ class Assumptions:
                 number(own.get(models.FEAST_DURATION_STAT)) / 1000 or 3.0,
                 *self.side_uses(models.FEAST_OF_FLESH, feast.get("group"), main, paid=False),
                 models.corpse_supply({n for n in names if n}, stats), max(users, 1), models.add_corpses_note(stats))
+            if main == models.FEAST_OF_FLESH:  # (R10 MODEL18 (c): the main's uses make it; corpse-bound: MEDIUM, the tag
+                # says all of it moves with the pace, the safe side of the cap and of survival)
+                entries = [{**e, "main": 1.0} if isinstance(e, dict) else e for e in entries]
             added += entries
         descent = next((s for s in raw if s.get("name") == models.DESCENT), None)
         if descent is not None:  # (Righteous Descent's consumed fragments, models.descent_fragment_income)
@@ -24452,7 +24483,7 @@ class Assumptions:
         palm_row = next(iter(build.call("useRates", indices=[palm.group], actives=[self.skill_spot(
             palm.group, palm.name)[1]])["rates"]), {})
         duration = number(palm_row.get("duration")) or models.STAGGERING_DURATION
-        stuns, stun_how = models.heavy_stun_rate(stats)
+        stuns, stun_how = models.heavy_stun_rate(models.at_paid_share(self.build, stats))  # (R10 MODEL18: COST_CUT_READERS)
         staff = main is not None and main.attack and "Staff" in ((build.ctx.gems.get(main.name) or {}).get(
             "weaponTypes") or [])
         if staff:
@@ -25964,7 +25995,7 @@ class Assumptions:
             return [], []
         build = self.build
         by_index = {g["index"]: g for g in build.groups()}
-        stuns, stun_how = models.heavy_stun_rate(stats)
+        stuns, stun_how = models.heavy_stun_rate(models.at_paid_share(self.build, stats))  # (R10 MODEL18: COST_CUT_READERS)
         scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
         rows = []
         for index in waves:
@@ -26010,7 +26041,7 @@ class Assumptions:
         smash_at = sorted({s.group for s in found if s.name == models.SMASH_SKILL and s.group is not None})
         if not smash_at:
             return [], [], {}
-        stuns, stun_how = models.heavy_stun_rate(stats)
+        stuns, stun_how = models.heavy_stun_rate(models.at_paid_share(self.build, stats))  # (R10 MODEL18: COST_CUT_READERS)
         smash_rows = []
         for index in smash_at:
             spot = self.skill_spot(index, models.SMASH_SKILL)
