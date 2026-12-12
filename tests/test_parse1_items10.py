@@ -27,6 +27,12 @@ CASES = [
     ("Gains 1 to 2 Added Chaos damage per Rage", "parse1-local-chaos-per-rage",
      ["Attacks with this Weapon have Adds 1 to 2 Chaos Damage per Rage"]),
     ("Culling Strike against Unique Enemies", "parse1-local-cull-vs-unique", ["Culling Strike"]),
+    ("Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile",
+     "parse1-bow-surpassing-additional-projectile", ["+(25-50)% Surpassing chance to fire an additional Arrow"]),
+    ("Bow Attacks have +125% Surpassing chance to fire an additional Projectile",
+     "parse1-bow-surpassing-additional-projectile", ["+125% Surpassing chance to fire an additional Arrow"]),
+    ("Enemies in your Presence Gain 10% of their Physical Damage as Extra Fire Damage",
+     "parse1-molten-tenet-enemy-extra-fire", ["Enemies in your Presence Gain 10% of Physical Damage as Extra Fire Damage"]),
 ]
 
 

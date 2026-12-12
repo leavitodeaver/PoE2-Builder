@@ -167,3 +167,48 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5455 (culling strike)",
             "scratch/parse1/p24300.log (POE2T24300)"]
   status: proposed
+
+# ---- batch 2 (12 Dec ~13:00) -----------------------------------------------------------------------------------------
+
+- id: parse1-bow-surpassing-additional-projectile
+  title: Bow Attacks have +N% Surpassing chance to fire an additional Projectile (bow / quiver affix, bow implicit)
+  kind: pob_gap
+  match: '^Bow Attacks have \+(\(\d+-\d+\)|\d+)% Surpassing chance to fire an additional Projectile$'
+  replace: ['+{1}% Surpassing chance to fire an additional Arrow']
+  confidence: datamined
+  notes: >-
+    1.0 stat chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks: rare affixes AdditionalArrowChance1-3
+    ((25-50)% to (125-150)%), quiver affixes AdditionalArrowChanceQuiver*, the bow implicit BowImplicitAdditionalArrows1
+    (50%) and the Ancient Rune of Splinters. PoB reads 0.5's wording "+N% Surpassing chance to fire an additional Arrow"
+    (ModParser 4929: SurpassingProjectileChance with the Arrow keyword, i.e. bow attacks), which CalcOffence adds to the
+    projectile count (1120: + SurpassingProjectileChance / 100). Real PoB (POE2T24304, Lightning Arrow): raw projectile
+    count 1 -> 1 (nothing), stand-in 1.5 at +50%, 2.25 at +125%; through our ledger the same (POE2T24306). PoB's DPS
+    on one target didn't move in either probe (Lightning Arrow alone, and with Barrage, whose 1.0 repeats PoB reads
+    as BarrageRepeats, not the count: CalcOffence 1116-1126), so on the boss the extra arrows count only where PoB's
+    skill model reads the projectile count (a skill's own projectile-count DPS, the count shown). Whether 1.0's extra
+    arrows of one use can all hit one boss is UNVERIFIED (PoB counts one hit, the lower reading; RESEARCH question in
+    the PARSE1 report). The line is applied, not left at 0.
+  sources: ["data/game-27340507/tables/Mods.json (AdditionalArrowChance1-3, AdditionalArrowChanceQuiver*, BowImplicitAdditionalArrows1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4929", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1116-1126",
+            "scratch/parse1/p24304.log (POE2T24304)", "scratch/parse1/p24306.log (POE2T24306)"]
+  test_in_game: "With +50%, about every other bow attack fires one more arrow (the skill's tooltip shows 1.5 projectiles in PoB)."
+  status: proposed
+
+- id: parse1-molten-tenet-enemy-extra-fire
+  title: Molten Tenet's downside, Enemies in your Presence Gain N% of their Physical Damage as Extra Fire Damage
+  kind: pob_gap
+  match: '^Enemies in your Presence Gain (\d+)% of their Physical Damage as Extra Fire Damage$'
+  replace: ['Enemies in your Presence Gain {1}% of Physical Damage as Extra Fire Damage']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueEnemiesInPresenceGainPhysicalAsFire1 (Molten Tenet, 10%), stat
+    enemies_in_presence_physical_damage_%_to_gain_as_fire: a DOWNSIDE (the boss hits harder), so leaving it unread was
+    an OVERCOUNT of the build's defence. PoB's "^enemies in your presence [hgd][ae][via][enl] " (ModParser 1445: the
+    modifier goes to the enemy while it is in your Presence) reads "Gain N% of Physical Damage as Extra Fire Damage"
+    but not "of their". Real PoB (POE2T24304, Boneshatter, the default boss): raw: nothing; stand-in: the boss's Fire
+    hit taken 1420.24 -> 1562.26 (+10% of its Physical as Fire), EHP survival time 0.1613 -> 0.1574 s; through our ledger the same 11 outputs (POE2T24306). The boss is in
+    your Presence in the tool's fight (PoB's EnemyInPresence condition, on by PoB's default for the enemy).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueEnemiesInPresenceGainPhysicalAsFire1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1444-1445",
+            "scratch/parse1/p24304.log (POE2T24304)"]
+  status: proposed
