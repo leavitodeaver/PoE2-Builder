@@ -18104,7 +18104,10 @@ class Assumptions:
         blocked_hit = sum(max(number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                           for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
         life, es = number(hit.get("Life")), number(hit.get("EnergyShield"))
-        mom = min(max(number(hit.get("sharedMindOverMatter")), 0.0), 100) / 100
+        # (R10 MODEL21, A67-186) Mind over Matter by type: the landed hits' share taken from Mana at each type's own
+        shares = recovery.mom_shares(hit)
+        mom = (sum(v * shares.get(t, shares[None]) for t, v in taken.items()) / sum(taken.values())
+               if sum(taken.values()) > 0 else shares[None])
         share = (1 - mom) * (life / (life + es) if life + es > 0 else 0.0)
         per_hit = sum(taken.values()) / landed * share if landed > 0 else 0.0
         every = objective.benefit_every(hit)

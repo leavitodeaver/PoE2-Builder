@@ -332,6 +332,8 @@ RECOVERY_INPUTS = sorted({f for fields, cost in RECOVERY_POOLS.values() for f in
                          | {f"{t}{p}Recoup" for t in ("", *RECOVERY_DAMAGE_TYPES) for p in RECOVERY_POOLS}
                          | {f"{p}OnBlock" for p in RECOVERY_POOLS}
                          | {"enemySkillTime", "EvadeChance", "EffectiveBlockChance", "sharedMindOverMatter",
+                            # (R10 MODEL21, A67-186) PoB's per-type Mind over Matter (recovery.mom_shares)
+                            *(f"{t}MindOverMatter" for t in RECOVERY_DAMAGE_TYPES),
                             "DeflectChance", "DeflectEffect"}
                          | {"EnergyShieldRecharge", "EnergyShieldRechargeDelay", "IgniteAvoidChance", "SelfIgniteDuration",
                             "AilmentThreshold", "Life"}  # (es_recharge, and the Ignites boss_hits.es_dot reads)

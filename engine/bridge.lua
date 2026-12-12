@@ -12615,6 +12615,15 @@ function bridge.chargeGain()
 	-- each type's damage taken per hit (MECHC6: the boss's types come at their full size, boss_hits.config_vars; flasks.py
 	-- weights them by each type's share of the boss's hits)
 	local takenByType = setmetatable({ }, { __jsontype = "object" })
+	-- (R10 MODEL21, A67-186) Mind over Matter over the boss's hits: each type's hit at its own share (PoB's shared +
+	-- {Type}MindOverMatter, CalcDefence 595 / 2992), weighted by the type's taken hit; the shared share with no hit
+	local momTaken, momWeight, momShared = 0, 0, output.sharedMindOverMatter or 0
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local hit = output[kind .. "TakenHit"] or 0
+		momTaken = momTaken + hit * math.min(momShared + (output[kind .. "MindOverMatter"] or 0), 100)
+		momWeight = momWeight + hit
+	end
+	momTaken = momWeight > 0 and momTaken / momWeight or momShared
 	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
 		boss[kind] = output[kind .. "EnemyDamage"] or 0
 		takenByType[kind] = output[kind .. "TakenHit"] or 0
@@ -12687,7 +12696,7 @@ function bridge.chargeGain()
 		lifeFlaskConstant = lifeFlaskConstant, lifeFlaskLess = lifeFlaskLess, lifeEffectKept = lifeEffectKept,
 		-- what fills and drains Life and Mana in the fight (MECHC4, flasks.full_pool_cap: a Life / Mana flask's effect ends
 		-- when the pool is full)
-		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = output.sharedMindOverMatter or 0,
+		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = momTaken,
 		energyShield = output.EnergyShield or 0, esRegen = output.EnergyShieldRegenRecovery or 0,
 		lifeRegen = output.LifeRegenRecovery or 0, manaRegen = output.ManaRegenRecovery or 0,
 		lifeCost = output.LifePerSecondCost or 0, manaCost = output.ManaPerSecondCost or 0,

@@ -1750,9 +1750,12 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
 
     taken, hits, _ = objective.boss_taken(stats)
     es = _num(stats.get("EnergyShield")) > 0
-    to_life, spill = past_energy_shield(stats)
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    hit_life = (to_life + spill) * (1 - mom)
+    _, spill = past_energy_shield(stats)
+    flows = past_energy_shield_by_type(stats)
+    shares = mom_shares(stats)
+    # (R10 MODEL21, A67-186) each type's flow at its own Mind over Matter (PoB's shared + {Type}MindOverMatter)
+    hit_life = sum(v * (1 - shares.get(t, shares[None])) for t, v in flows.items())
+    mom = 1 - hit_life / sum(flows.values()) if sum(flows.values()) > 0 else shares[None]
     cost = max(_num(stats.get("LifePerSecondCost")), 0.0)
     steady = objective.own_loss(stats)["Life"]
     life_fields, _ = objective.RECOVERY_POOLS["Life"]
@@ -1787,6 +1790,47 @@ def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) ->
     return to_life, max(to_es - es_back, 0.0)
 
 
+# (R10 MODEL21, AUDIT89 A67-186, an UNDERCOUNT of the drain) PoB's per-type Mind over Matter: "N% of <Type> Damage is
+# taken from Mana before Life" lines (1.0 ModCache: Physical, Lightning, Chaos ones, "Chaos Damage is taken from Mana
+# before Life"; checked: every 27335028 overlay line holding "taken from Mana before Life") sum to {Type}
+# DamageTakenFromManaBeforeLife, and PoB's output {Type}MindOverMatter = min(that, 100 - shared) (CalcDefence 2992), the
+# type's hits taking min(shared + {Type}MindOverMatter, 100)% from Mana (CalcDefence 595). Before, only the shared figure
+# was read: a build with per-type lines alone drained 0. Each type's share is read here; the non-hit loss (untyped in
+# objective.nonhit_split) at the shared figure (the lower reading, LOW).
+def mom_shares(stats: dict) -> dict:
+    """{damage type: the share of its damage past Energy Shield taken from Mana, None: the shared share} (PoB's
+    sharedMindOverMatter + {Type}MindOverMatter, at most 100%)."""
+    from builder.search import objective
+
+    shared = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0)
+    out = {t: min(shared + max(_num(stats.get(f"{t}MindOverMatter")), 0.0), 100.0) / 100
+           for t in objective.RECOVERY_DAMAGE_TYPES}
+    out[None] = shared / 100
+    return out
+
+
+def past_energy_shield_by_type(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) -> dict:
+    """(R10 MODEL21) past_energy_shield's flow by damage type ({type: a second}, None: the non-hit loss): each type's
+    hits bypassing Energy Shield, plus its part of what Energy Shield's recovery doesn't refill (the spill, split by what
+    each type sent to Energy Shield). The values sum to past_energy_shield's two figures."""
+    from builder.search import objective
+
+    taken, hits, _ = objective.boss_taken(stats)
+    es = _num(stats.get("EnergyShield")) > 0
+    to_es = {None: max(nonhit[0], 0.0)}
+    out = {None: max(nonhit[1], 0.0)}
+    for t, value in taken.items():
+        bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
+        to_es[t] = to_es.get(t, 0.0) + value * (1 - bypass)
+        out[t] = out.get(t, 0.0) + value * bypass
+    total = sum(to_es.values())
+    _, spill = past_energy_shield(stats, nonhit)
+    if spill > 0 and total > 0:
+        for t, v in to_es.items():
+            out[t] = out.get(t, 0.0) + spill * v / total
+    return out
+
+
 # (R10 MODEL13; the manager 11 Dec 10:43 from GGG4's trace POE2T20474-20476, an OVERCOUNT) Mind over Matter's Mana drain.
 # 1.0 keystone (data/snapshot-27312575, stat_descriptions keystone_mana_shield): "All Damage is taken from Mana before Life
 # / 50% less Mana Recovery Rate"; PoB's sharedMindOverMatter (100 with the keystone; DamageTakenFromManaBeforeLife lines
@@ -1810,15 +1854,22 @@ def mom_mana_drain(stats: dict) -> tuple[float, str]:
     (0, "") without it."""
     from builder.search import objective
 
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    if mom <= 0:
+    shares = mom_shares(stats)
+    if max(shares.values()) <= 0:
         return 0.0, ""
     nonhit = objective.nonhit_split(stats, objective.own_nonhit_loss(stats))
     to_life, spill = past_energy_shield(stats, nonhit)
-    drain = (to_life + spill) * mom
+    # (R10 MODEL21, A67-186) each type at its own share (mom_shares), the non-hit loss at the shared one
+    flows = past_energy_shield_by_type(stats, nonhit)
+    drain = sum(v * shares.get(t, shares[None]) for t, v in flows.items())
+    if drain <= 0:
+        return 0.0, ""
+    mom = drain / (to_life + spill) if to_life + spill > 0 else shares[None]
+    typed = [f"{t} {shares[t]:.0%}" for t in objective.RECOVERY_DAMAGE_TYPES if shares[t] > shares[None]]
     return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits" + (" and the damage over time" if sum(nonhit) > 0
                                                                         else "")
                    + f" through Mind over Matter ({mom:.0%} of {to_life + spill:,.1f}/s past Energy Shield"
+                   + (f"; by type: {', '.join(typed)}, the rest {shares[None]:.0%}" if typed else "")
                    + (f", {spill:,.1f}/s of it what Energy Shield's recovery doesn't refill" if spill > 0 else "")
                    + ")")
 
