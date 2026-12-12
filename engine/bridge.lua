@@ -5259,6 +5259,35 @@ function bridge.setBeastDamage10(args)
 	return { live = bridge.rules10Live(), swap = bridge.BEAST_SWAP_10_VALUE }
 end
 
+-- (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily not
+-- able to kill enemies with Hits, and cannot inflict damaging ailments." A Shroud group marked for Full DPS counts its
+-- ailments in PoB (Calcs.lua 314: every active skill whose group has includeInFullDPS), so each Shroud stat set (the
+-- 1.0 overlay's ShroudPlayer, the 0.5 path's preview PreviewShroudPlayer) carries CannotBleed / CannotPoison /
+-- CannotIgnite, the flags CalcOffence's canDoAilment reads ("Cannot"..ailment, line 5006). Damaging ailments are
+-- exactly these three (checked: KeywordPopups DamagingAilments, game 27335028: "Ailments that deal damage are Bleeding,
+-- Ignite, and Poison"). Its hits keep their damage (the main skill lands the kill). Take this out, with
+-- tests/test_recheck7.py's test, when GGG restores Shroud (r10/recheck/RECHECK7.md).
+bridge.SHROUD_SKILLS = { "ShroudPlayer", "PreviewShroudPlayer" }
+bridge.SHROUD_NO_AILMENTS = { "Bleed", "Poison", "Ignite" }
+function bridge.installShroudNoAilments()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	if not (data and data.skills and modLib) then
+		return
+	end
+	for _, id in ipairs(bridge.SHROUD_SKILLS) do
+		local skill = data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			if not set.recheck7NoAilments then
+				set.recheck7NoAilments = true
+				set.baseMods = set.baseMods or { }
+				for _, ailment in ipairs(bridge.SHROUD_NO_AILMENTS) do
+					set.baseMods[#set.baseMods + 1] = modLib.createMod("Cannot" .. ailment, "FLAG", true,
+						"Shroud: GGG Hotfix 4 (temporary)")
+				end
+			end
+		end
+	end
+end
+
 local function installDerived()
 	-- (GEM51, the manager 27 Nov 10:42; an UNDERCOUNT) Catalysing Discharge, the skill Catalysing Elements grants
 	-- (TriggeredCatalysingDischargePlayer), has in PoB one stat set and NO damage, so it scored 0. The game gives it three
@@ -5315,6 +5344,7 @@ local function installDerived()
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()
+	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	installAreaDamageFlag()

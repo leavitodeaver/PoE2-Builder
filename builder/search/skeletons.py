@@ -581,7 +581,7 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     starts, notes = [], []
     labels = {saved.label}
     for name in picked:
-        if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN:
+        if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN or name in SCREEN_HELD:
             continue
         found, _ = seed_skeletons(ctx, facts, name)
         for skeleton in found[:1]:
@@ -623,16 +623,6 @@ UNCAPPED_MAIN = {
     "Living Bomb": "isn't offered as the main skill yet: PoB counts an explosion every cast, but the one seed explodes "
                    "only once the boss takes 200% of its Ailment Threshold (an OVERCOUNT until a model caps it); it "
                    "can still be required beside the main skill as a Fire Remnant source",
-    # (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2:01 AM, post 2895; an OVERCOUNT before: PoB scores its
-    # hits and its Bleed / Poison / Ignite and lets them kill) "Shroud is temporarily not able to kill enemies with Hits,
-    # and cannot inflict damaging ailments." Its hits still take Life but never the last of it, and its ailment DPS is
-    # 0, so as the main skill it can't finish the boss: not offered (both rules: the live game is 1.0; the 0.5 path's
-    # preview Shroud is the same skill). Beside another main it stays a Stealth entry (preview/stealth.py reads its use
-    # rate; whether a side Shroud group's own hit / ailment damage reaches Full DPS: UNVERIFIED, an open item). TEMPORARY: take this entry out when GGG restores it (re-check line in
-    # r10/recheck/RECHECK7.md).
-    "Shroud": "isn't offered as the main skill for now: GGG's Hotfix 4 (12 Dec) made it temporarily unable to kill "
-              "enemies with Hits or inflict damaging ailments, so it can't finish a boss; it can still be taken beside "
-              "the main skill to enter Stealth",
 }
 
 
@@ -644,7 +634,25 @@ UNCAPPED_MAIN = {
 # Life / Ward spent, side Crushing Blows, Presence lines): 0 where nothing feeds it (12,010 -> 0 on that screen build),
 # and a Glory main used 0 times scores 0, so its screened number is the build's, not PoB's always-on. Kept as the
 # place for the next such skill; Run.skeletons says each one in the result.
-SCREEN_HELD: dict[str, str] = {}
+SCREEN_HELD: dict[str, str] = {
+    # (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily
+    # not able to kill enemies with Hits, and cannot inflict damaging ailments." Its hits still take Life but never the
+    # last of it, so as the main skill it can't finish the boss: the open screen (and a free main choice) doesn't offer
+    # it. A request that NAMES it keeps it (THE USER's rule) with NAMED_MAIN_WARNINGS' warning first. Everywhere its
+    # Bleed / Poison / Ignite are 0 (engine/bridge.lua installShroudNoAilments: a Shroud group in Full DPS counted them,
+    # Calcs.lua 314); its hits keep their damage. Both rules (the live game is 1.0; the 0.5 path's preview Shroud is
+    # the same skill). Take this, NAMED_MAIN_WARNINGS' entry and the bridge's out when GGG restores Shroud
+    # (r10/recheck/RECHECK7.md).
+    "Shroud": "isn't offered as the main skill for now: GGG's Hotfix 4 (12 Dec) made it temporarily unable to kill "
+              "enemies with Hits or inflict damaging ailments, so it can't finish a boss; name it as the main skill to "
+              "get it anyway, or take it beside the main skill to enter Stealth",
+}
+# (RECHECK7, the manager 12 Dec 04:21) a named main skill kept despite a known live-game problem: the result's first
+# WARNING (Run.skeletons).
+NAMED_MAIN_WARNINGS: dict[str, str] = {
+    "Shroud": "Shroud can't currently kill enemies with hits or inflict damaging ailments (GGG Hotfix 4, temporary): "
+              "this build can't finish a boss with it",
+}
 
 
 def weapon_default(ctx: Context, skill: str) -> bool:

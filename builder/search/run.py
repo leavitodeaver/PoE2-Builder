@@ -715,6 +715,10 @@ class Run:
 
     def skeletons(self, pool: EnginePool) -> tuple[list[Skeleton], list[str]]:
         if self.request.main_skill:
+            from builder.search.skeletons import NAMED_MAIN_WARNINGS  # (RECHECK7: Hotfix 4's Shroud, TEMPORARY)
+
+            if (warning := NAMED_MAIN_WARNINGS.get(self.request.main_skill)) and f"WARNING: {warning}." not in self.notes:
+                self.notes.insert(0, f"WARNING: {warning}.")
             return enumerate_skeletons(self.ctx, [self.request.main_skill])
         skills = candidate_skills(self.ctx)
         minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
