@@ -22,6 +22,7 @@ committed build. Passives kept this way are protected from pruning (Tree.sources
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -40,6 +41,9 @@ CONDITIONS_PER_ROUND = 3  # the most valuable conditions looked for per round
 PASSIVE_REACH = 12  # farthest main-tree node (in points) considered as a source
 STAT_SCREEN = 12  # nearest candidates screened with PoB's numbers, for conditions decided by them
 NEEDED_BY_STAT_SETS = {var for _, var in STAT_SET_NEEDS if var}
+# (SEARCHB30) Sources.worth values a charge kind the build holds none of yet (POE2_SEARCH_NEW_CHARGE_WORTH, ON; "0" off:
+# skipped as before)
+NEW_CHARGE_WORTH = os.environ.get("POE2_SEARCH_NEW_CHARGE_WORTH", "1") != "0"
 
 
 @dataclass
@@ -233,7 +237,21 @@ class Sources:
                 # (charges below their maximum: what more sources would be worth, so a support or passive that adds a
                 # source of them is tried for real; the count is a Configuration value a plain what-if can't see)
                 most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
-                if held is None or f"use{charge}Charges" not in self.conditions.active or most <= 0 \
+                use = f"use{charge}Charges"
+                if held is None and NEW_CHARGE_WORTH and most > 0 and self.possible(condition):
+                    # (SEARCHB30; SYNERGY8's bt7 route, the manager 12 Dec 09:00) a charge kind the build holds NONE of
+                    # yet: valued at its maximum with the "use" box on, so a source of it (gear / passive / persistent)
+                    # gets a real trial; before, `held is None` skipped it, and a build starved of a charge never
+                    # looked for one. Put back to the config's own values after.
+                    config = build.call("getConfig")["input"]
+                    was = {use: config.get(use, False), condition.var: config.get(condition.var, False)}
+                    build.set_config({use: True, condition.var: most})
+                    gain = build.score - base
+                    build.set_config(was)
+                    if gain >= MIN_GAIN:
+                        found.append((gain, condition))
+                    continue
+                if held is None or use not in self.conditions.active or most <= 0 \
                         or held["value"] >= most or not self.possible(condition):
                     continue
                 build.set_config({condition.var: most})
