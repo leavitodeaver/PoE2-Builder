@@ -104,3 +104,47 @@ def test_the_row_says_the_full_pace_is_the_shortest_fight():
     main = models.Skill("Spark", group=1, spell=True, triggered=True)
     _, notes = Assumptions.mana_cap(owner, main, {})
     assert any("the shortest fight" in str(n.get("basis", "")) for n in notes), notes
+
+
+class PerUsePob(FakePob):
+    """(the manager 00:13) A ShowAverage main as PoB builds it: CombinedDPS = AverageDamage, per use, which the cap's
+    DPS MORE doesn't multiply (CalcOffence 6265); Full DPS takes its TotalDPS = AverageDamage x Speed x the cut
+    (Calcs.lua mergeFullDPSPass)."""
+
+    def __init__(self, other, average, speed, base):
+        self.average, self.speed = average, speed
+        super().__init__(other, average * speed, base)
+
+    def _stats(self):
+        total = self.average * self.speed * self.cut
+        return {**self.base, "ShowAverage": 1, "AverageDamage": self.average, "Speed": self.speed, "TotalDPS": total,
+                "CombinedDPS": self.average, "FullDPS": self.other + total}
+
+
+@pytest.mark.parametrize("objective", ["none", "full_x0.8"])
+def test_a_per_use_main_reads_the_share_of_its_full_pace(objective):
+    # a slow heavy skill: 2.0M a use at 0.5 uses a second (1.0M DPS at the full pace), a 400K side skill. Its per-use
+    # CombinedDPS / the cut read the fight's pace far too high (before: an OVERCOUNT of the paid share)
+    shares = []
+    for held in (1.0, 0.6, 0.3, 0.05, 0.0):
+        pob = PerUsePob(OTHER, 2.0e6, 0.5, BASE)
+        if OBJECTIVES[objective] is not None:
+            pob.objective = SimpleNamespace(dps=OBJECTIVES[objective])
+        s1 = _settle(pob, held)
+        assert _settle(pob, s1) == pytest.approx(s1, abs=1e-6)
+        shares.append(s1)
+    assert max(shares) - min(shares) < 1e-6, shares  # (held x1 is PoB's own full-pace reading: the ground truth)
+    assert 0 < shares[0] < 1
+
+
+def test_a_per_use_main_is_never_divided():
+    pob = PerUsePob(OTHER, 2.0e6, 0.5, {})
+    full = flasks.fight_length(pob, None, stats=pob.stats)[0]  # (1.4M DPS: the boss's pool / it)
+    pob.install(_line(0.5))
+    assert flasks.fight_length(pob, None, stats=pob.stats, main_cut=0.5,
+                               uncut=lambda: {"FullDPS": 1.4e6, "CombinedDPS": 2.0e6})[0] == pytest.approx(full)
+    # without a full-pace reading: the reading under the cut (0.9M, the longer fight), never 0.4M + 2.0M / 0.5
+    pob = PerUsePob(OTHER, 2.0e6, 0.5, {})  # (a fresh state: the one above keeps its full-pace reading cached)
+    pob.install(_line(0.5))
+    slow, how = flasks.fight_length(pob, None, stats=pob.stats, main_cut=0.5)
+    assert slow > full and "per-use main" in how

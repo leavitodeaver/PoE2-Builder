@@ -21516,8 +21516,9 @@ class Assumptions:
 
         # (R10 MODEL17, A67-178) and PoB's stats with the cut out too, for the fight's scored-share scale at the same
         # full pace (flasks.FULL_PACE_SKIP's note). A totem main's count cut (no DPS line: its kept totems' "more Attack
-        # and Cast Speed" / "100% less Damage" count lines, models.totem_count_model) is taken out by reading PoB's one
-        # totem with those lines out, x the totems kept up before the cut (totem_upkeep's `up`, as the count line has it)
+        # and Cast Speed" / "100% less Damage" count lines, models.totem_count_model) is taken out by installing its
+        # count line at the totems kept up BEFORE the cut (totem_upkeep's `up`, as totem_count_model writes it), so PoB
+        # gives its own number at the full count (also right for a per-use main, whose CombinedDPS isn't per second)
         count_up = (number((getattr(self.build, "totem_upkeep", None) or (1.0,))[0])
                     if installed is None and self.totem_cut == "count" else None)
 
@@ -21525,20 +21526,17 @@ class Assumptions:
             kept = [m for m in self.mods or [] if m is not installed
                     and not (count_up is not None and isinstance(m, dict) and m.get("skill") == main.name
                              and m.get("tag") == models.TOTEM_COUNT_TAG)]
+            if count_up is not None and count_up <= 0:
+                kept.append(models.line("1% more Damage", -100.0, skill=main.name, tag=models.TOTEM_COUNT_TAG))
+            elif count_up is not None and abs(count_up - 1) > 1e-9:
+                kept.append(models.line("1% more Attack and Cast Speed", 100.0 * (count_up - 1), skill=main.name,
+                                        tag=models.TOTEM_COUNT_TAG))
             build.call("setAssumptions", mods=kept, fields=[])
             try:
                 got = dict(build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"]))
                 got["stats"] = Assumptions.cap_stats(build)
             finally:
                 build.call("setAssumptions", mods=self.mods or [], fields=[])
-            if count_up is not None:  # (one totem's reading x the totems kept up at the full pace)
-                one = max(number(got.get("CombinedDPS")), 0.0)
-                got["FullDPS"] = max(number(got.get("FullDPS")) - one, 0.0) + one * count_up
-                got["CombinedDPS"] = one * count_up
-                got["stats"] = (flasks_mod.full_pace_stats(got["stats"], 1.0 / count_up) if count_up > 0
-                                else {**got["stats"], "FullDPS": max(number(got["stats"].get("FullDPS"))
-                                                                     - number(got["stats"].get("CombinedDPS")), 0.0),
-                                      "CombinedDPS": 0.0})
             return got
 
         try:
