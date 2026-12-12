@@ -8535,12 +8535,15 @@ class Assumptions:
                 "activeSkills", levelStats=[models.ROLLING_MAGMA])["skills"]
                 if r.get("name") == models.ROLLING_MAGMA and not r.get("disabled") and r.get("levelStats")), {})
             covp2_seen = build.call("stats", fields=["ChainMax", "AreaOfEffectRadius"])
+            covp2_after, covp2_after_how = chain_after_10(build, main.name)  # (REWORK1: models.CHAIN_AFTER_STAT_10)
             covp2_mods, covp2_notes = models.rolling_magma_model(
                 main, number(covp2_seen.get("ChainMax")) or number(covp2_level.get("number_of_chains")) or 3,
-                number(covp2_level.get(models.MAGMA_CHAINED_MORE)), number(covp2_seen.get("AreaOfEffectRadius")) / 10,
+                number(covp2_level.get(models.MAGMA_CHAINED_MORE))
+                or number(covp2_level.get(models.MAGMA_CHAINED_MORE_10)),  # (REWORK1: the 1.0 quality id)
+                number(covp2_seen.get("AreaOfEffectRadius")) / 10,
                 covp2_bosses.hit_radius({**stats, "_boss": boss})[0], forbidden,
                 (number(build.call("getConfig")["input"].get("enemyDistance")) / 10) or None,  # (COVP3: magma_aim)
-                covp2_level)
+                covp2_level, after_chain=covp2_after, after_how=covp2_after_how)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
@@ -8771,6 +8774,20 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_conflux_mods, hand_notes + gem77_conflux_notes
         gem77_conv_mods, gem77_conv_notes = converted_gems_10(self.build)  # (R10 GEM77, lines 1209 / 1250 / 1281)
         hand_mods, hand_notes = hand_mods + gem77_conv_mods, hand_notes + gem77_conv_notes
+        rework1_trig_mods, rework1_trig_notes = triggered_level_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_trig_mods, hand_notes + rework1_trig_notes
+        rework1_clip_mods, rework1_clip_notes = fresh_clip_10(self.build, main)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_clip_mods, hand_notes + rework1_clip_notes
+        rework1_brut_mods, rework1_brut_notes = brutality_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_brut_mods, hand_notes + rework1_brut_notes
+        rework1_inh_mods, rework1_inh_notes = charge_inhibitor_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_inh_mods, hand_notes + rework1_inh_notes
+        rework1_pin_mods, rework1_pin_notes = pin_ii_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_pin_mods, hand_notes + rework1_pin_notes
+        rework1_ia_mods, rework1_ia_notes = innocences_ambition_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_ia_mods, hand_notes + rework1_ia_notes
+        rework1_olr_mods, rework1_olr_notes = olroth_ward_cost_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_olr_mods, hand_notes + rework1_olr_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -9914,6 +9931,9 @@ class Assumptions:
         # (MECHC103, R10, 1.0.0 line 1364: Uhtred's Rite, a Life flask in the past 8 s; flasks.uhtred_rite_10) own names
         uhtred10_mods, uhtred10_rows = flasks_mod.uhtred_rite_10(build, name)
         hand_mods, hand_notes = hand_mods + uhtred10_mods, hand_notes + uhtred10_rows
+        # (REWORK1: its Mana Cost Efficiency, a Mana flask in the past 8 s, on each skill it supports)
+        uhtred10m_mods, uhtred10m_rows = flasks_mod.uhtred_rite_mana_10(build)
+        hand_mods, hand_notes = hand_mods + uhtred10m_mods, hand_notes + uhtred10m_rows
         if any(recovery_mod.VIGOUR_FIRST.match(t.strip()) for t in texts):  # (MECHC38, COV41: Emergent Vigour)
             vigour, vigour_row = recovery_mod.emergent_vigour(
                 texts, build.call("stats", fields=[*recovery_mod.VIGOUR_FIELDS, recovery_mod.VIGOUR_OFFHAND_FIELD]),
@@ -19674,6 +19694,8 @@ class Assumptions:
         out: dict[str, float] = {}
         for s in raw:
             name = s["name"]
+            if name in models.GLORY_UNSCALABLE_10 and rules10.on():
+                continue  # (REWORK1, models.GLORY_UNSCALABLE_10: 1.0's Hammerfall can't be scaled: its base instance)
             base = number((s.get("levelStats") or {}).get("base_skill_effect_duration")) / 1000
             if name in out or abs(base - models.GLORY_INSTANCE.get(name, -1.0)) > 1e-6:
                 continue
@@ -22456,7 +22478,7 @@ class Assumptions:
             dps.get(plain, 0.0) / speed, f"{shock:.0%} Shocked: {shock_how}", boss,
             rod_limit=number(level.get("number_of_lightning_rods_allowed")) or models.ROD_LIMIT,
             rod_chains=number(level.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
-            forbidden=forbidden)
+            forbidden=forbidden, **dict(zip(("after_chain", "after_how"), chain_after_10(build, main.name))))
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)
@@ -27157,3 +27179,255 @@ def ledger_uses(build: object, name: str | None) -> float | None:
     key = models.TIME_USES + str(name or "")
     return number(scales[key]) if key in scales else None
 
+
+
+# ===================================================================================================================
+# REWORK1 (12 Dec 2026): readers for the 1.0 gem reworks' models (models.py's REWORK1 section). New ones go below.
+# ===================================================================================================================
+
+def chain_after_10(build: object, name: str | None) -> tuple[float, str]:
+    """(REWORK1, models.CHAIN_AFTER_STAT_10's note) x on the chained hits the tool counts for skill `name` on the boss
+    (Rolling Magma's bounces, Shockchain Arrow's rod Shockwaves): Chain I-III's 1.0 after-Chaining penalty read from the
+    skill's own supports, on both data paths; (1.0, "") under 0.5's rules or with no Chain support on it."""
+    from builder import rules10
+
+    if not name or not rules10.on():
+        return 1.0, ""
+    stats = [models.CHAIN_AFTER_STAT_10, models.CHAIN_HIT_STAT_05]
+    for row in build.call("activeSkills", supportStats=stats)["skills"]:
+        if row.get("name") == name and not row.get("disabled"):
+            return models.chain_after_factor(row.get("supportStats"), True)
+    return 1.0, ""
+
+
+def triggered_level_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.TRIGGERED_LEVEL_SCALING_10's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, the
+    five triggered skills that now scale with the supported skill's level, brought from level 1 to that level, each in
+    its own group; ([], []) under 0.5's rules, over the 1.0 overlay (PoB's data and installGrantedLevel score them) or
+    with none of them."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    rows = [r for r in build.call("activeSkills")["skills"]
+            if r.get("name") in models.TRIGGERED_LEVEL_SCALING_10 and not r.get("disabled") and r.get("group")]
+    if not rows:
+        return [], []
+    groups = {g["index"]: g for g in build.groups()}
+    mods, parts, done = [], [], set()
+    for row in rows:
+        group = groups.get(row["group"])
+        if group is None or (row["name"], row["group"]) in done:
+            continue
+        done.add((row["name"], row["group"]))
+        level = next((number(n.get("level")) for n in group.get("gems") or []
+                      if n.get("enabled", True) and not n.get("support")), 0.0)
+        more = models.triggered_level_more_10(row["name"], level or 1)
+        if more <= 0:
+            continue
+        mods += models.in_group([models.raw_mod("Damage", "MORE", more, skill=row["name"], tag=models.TRIGGERED_LEVEL_TAG)],
+                                row["group"], {row["name"]})
+        parts.append(f"{row['name']} at the supported skill's level {level:g}: x{1 + more / 100:.2f}")
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Triggered support skills scale with the supported skill's level (1.0)*",
+        "value": "; ".join(parts),
+        "basis": ("1.0.0 Support Gem Changes: Brambleslam, Caltrops, Crater, Stomping Ground and Volcanic Eruption's "
+                  "triggered skills lost 0.5's fixed % of Default Attack Damage and scale with the supported skill's level "
+                  "(the 1.0 export's 40 levels of base damage; level 20: 109%, 234%, 109%, 156%, 62%). PoB's 0.5 data "
+                  "has them at one level; brought to the level of the group's first active gem, as the bridge's "
+                  "installGrantedLevel does over the 1.0 data. POE2_RULES=0.5 keeps 0.5's fixed %"),
+        "confidence": "HIGH (1.0 notes and export agree)"}]
+
+
+def fresh_clip_10(build: object, main: "models.Skill | None") -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.FRESH_CLIP_I_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, the main
+    skill's Fresh Clip I counted over 8 s, not 6; ([], []) otherwise (over the overlay its stat map counts it)."""
+    from builder import rules10
+
+    if main is None or not rules10.on() or not models.pob_data_05():
+        return [], []
+    row = next((r for r in build.call("activeSkills", supportStats=[models.FRESH_CLIP_I_STAT_05])["skills"]
+                if r.get("name") == main.name and not r.get("disabled")
+                and (main.group is None or r.get("group") == main.group)), None)
+    per_bolt = number(((row or {}).get("supportStats") or {}).get(models.FRESH_CLIP_I_STAT_05))
+    if per_bolt <= 0:
+        return [], []
+    stats = build.call("stats", fields=["BoltCount", "TotalFiringTime", "EffectiveReloadTime", "ChanceToNotConsumeAmmo"])
+    more, how = models.fresh_clip_i_more_10(per_bolt, stats)
+    if more <= 0:
+        return [], []
+    return models.main_group_only([models.raw_mod("Damage", "MORE", more, skill=main.name, tag=models.FRESH_CLIP_TAG)],
+                                  main), [{
+        "label": "Fresh Clip I (1.0): bolts reloaded in the last 8 s*",
+        "value": f"x{1 + more / 100:.3f} over 0.5's 6 s window",
+        "basis": (f"1.0.0 line 1255: Fresh Clip I counts bolts reloaded in the last 8 seconds (was 6); {how} (PoB's own "
+                  "average, from the build's clip and reload). Fresh Clip I on another crossbow skill keeps 0.5's 6 s "
+                  "(not corrected there). POE2_RULES=0.5 keeps 6 s"),
+        "confidence": "HIGH (1.0 notes; PoB's bolt count)",
+        "play": "Fresh Clip I: keep firing and reloading the supported crossbow skill; its bonus is the bolts reloaded in "
+                "the last 8 s"}]
+
+
+def brutality_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.BRUTALITY_IGNORE_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, Brutality
+    III's removed 20% chance to ignore Physical Damage Reduction taken back on each skill it supports; ([], [])
+    otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    mods, parts, done = [], [], set()
+    for row in build.call("activeSkills", supportStats=[models.BRUTALITY_IGNORE_STAT_05])["skills"]:
+        v = number((row.get("supportStats") or {}).get(models.BRUTALITY_IGNORE_STAT_05))
+        key = (row.get("name"), row.get("group"))
+        if v <= 0 or row.get("disabled") or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([models.raw_mod("ChanceToIgnoreEnemyPhysicalDamageReduction", "BASE", -v,
+                                                skill=row["name"], tag=models.BRUTALITY_TAG)], row.get("group"), {row["name"]})
+        parts.append(f"{row['name']}: -{v:g}%")
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Pure Brutality (1.0): no chance to ignore Physical Damage Reduction*",
+        "value": "; ".join(parts),
+        "basis": ("1.0.0 Support Gem Changes: Brutality III, renamed Pure Brutality, no longer grants Hits a 20% chance to "
+                  "ignore enemy Physical Damage Reduction; PoB's 0.5 data still gives it, taken back here. POE2_RULES=0.5 "
+                  "keeps it"),
+        "confidence": "HIGH (1.0 notes; the 1.0 gem has no such stat)"}]
+
+
+def charge_inhibitor_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.CHARGE_INHIBITOR_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, each
+    skill Inhibitor supports scored as 1.0's Charge Inhibitor (15% more with any Charge); ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    rows = [r for r in build.call("activeSkills", supportStats=[models.CHARGE_INHIBITOR_STAT_05])["skills"]
+            if number((r.get("supportStats") or {}).get(models.CHARGE_INHIBITOR_STAT_05)) > 0 and not r.get("disabled")]
+    if not rows:
+        return [], []
+    stats = build.call("stats", fields=["FrenzyCharges", "PowerCharges", "EnduranceCharges"])
+    mods, done, held = [], set(), 0
+    for row in rows:
+        key = (row.get("name"), row.get("group"))
+        if key in done:
+            continue
+        done.add(key)
+        more, held = models.charge_inhibitor_more_10(number(row["supportStats"][models.CHARGE_INHIBITOR_STAT_05]), stats)
+        if more:
+            mods += models.in_group([models.raw_mod("Damage", "MORE", more, skill=row["name"],
+                                                    tag=models.CHARGE_INHIBITOR_TAG)], row.get("group"), {row["name"]})
+    names = ", ".join(sorted({k[0] for k in done}))
+    return mods, [{
+        "label": "Charge Inhibitor (1.0): 15% more damage while you have a Charge*",
+        "value": (f"{names}: x{1 + mods[0]['value'] / 100:.3f} over 0.5's 4% a charge type ({held} held)" if mods
+                  else f"{names}: no Charge held: 0"),
+        "basis": ("1.0.0 Support Gem Changes: Inhibitor reworked to Charge Inhibitor, more damage if you have a Charge "
+                  "(Endurance, Frenzy or Power), 15% in the 1.0 export; PoB's 0.5 data gives 4% a charge type held. The "
+                  "charges are the build's own (the tool's charge model). POE2_RULES=0.5 keeps 0.5's"),
+        "confidence": "HIGH (1.0 notes and export)",
+        "play": "Charge Inhibitor: keep at least one Endurance, Frenzy or Power Charge up; without one: +0"}]
+
+
+def pin_ii_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.PIN_II_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, Pin II's crit
+    bonus moved from Immobilised enemies (50%) to Pinned ones (30%) on each skill it supports; ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    groups = {g["index"] for g in build.groups() if g.get("enabled", True) and any(
+        n.get("name") == "Pin II" and n.get("enabled", True) for n in g.get("gems") or [])}
+    if not groups:
+        return [], []
+    mods, done = [], set()
+    for row in build.call("activeSkills", supportStats=[models.PIN_II_STAT_05])["skills"]:
+        v = number((row.get("supportStats") or {}).get(models.PIN_II_STAT_05))
+        key = (row.get("name"), row.get("group"))
+        if v <= 0 or row.get("disabled") or row.get("group") not in groups or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([
+            models.raw_mod("CritChance", "INC", -v, skill=row["name"], tag=models.PIN_II_TAG, enemy_condition="Immobilised"),
+            models.raw_mod("CritChance", "INC", models.PIN_II_CRIT_10, skill=row["name"], tag=models.PIN_II_TAG,
+                           enemy_condition="Pinned")], row.get("group"), {row["name"]})
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Pin II (1.0): increased Critical Hit Chance against Pinned enemies*",
+        "value": ", ".join(sorted({k[0] for k in done})) + f": +{models.PIN_II_CRIT_10:g}% while the boss is Pinned "
+                                                            "(0.5's +50% against Immobilised taken back)",
+        "basis": ("1.0's Pin II: hits against enemies Pinned by the supported skill have 30% increased Critical Hit "
+                  "Chance (0.5: 50% against Immobilised enemies). Pin II can no longer be obtained in 1.0 (line 1300): an "
+                  "imported copy. Other skills' hits on the enemy it Pinned: not counted (an UNDERCOUNT). POE2_RULES=0.5 "
+                  "keeps 0.5's"),
+        "confidence": "HIGH (the 1.0 export's text)"}]
+
+
+def innocences_ambition_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.FLAMEPIERCE_STAT_05's note) (mods, notes): under the 1.0 rules, on either data path, no mods (the
+    headline: the added Fire is on hits after the pierce, 0 on a lone boss) and a row with the piercing hit's reading for
+    each skill Innocence's Ambition (0.5's Flamepierce) supports; ([], []) under the 0.5 rules or without it."""
+    from builder import rules10
+
+    if not rules10.on():
+        return [], []
+    low, high = models.FLAMEPIERCE_ADDED_10
+    stats = [models.FLAMEPIERCE_STAT_05, models.FLAMEPIERCE_STAT_10]
+    done = set()
+    for row in build.call("activeSkills", supportStats=stats)["skills"]:
+        if row.get("disabled") or not any(number((row.get("supportStats") or {}).get(s)) > 0 for s in stats):
+            continue
+        done.add(row.get("name"))
+    if not done:
+        return [], []
+    return [], [{
+        "label": "Innocence's Ambition (1.0, was Flamepierce): added Fire after piercing an Ignited enemy",
+        "value": ", ".join(sorted(done)) + ": 0 against a lone boss (the added Fire is on hits after the pierce)",
+        "basis": ("The 1.0 Lineage Support: 'Projectiles from Supported Skills deal 20 to 30 added Fire Damage if they "
+                  "Pierce an Ignited enemy'; the supported skill can't Ignite, so another skill must. Headline: read as "
+                  "the projectile's hits after it has pierced (another target behind the boss, or a returning / "
+                  "chaining projectile hitting again: not modelled), so 0 against a lone boss. Row (not counted): if the "
+                  f"piercing hit itself got it, +{low:g} to {high:g} added Fire Damage on its projectiles while the boss "
+                  "is Ignited. Which is right: UNVERIFIED (to re-check in game). POE2_RULES=0.5 keeps 0.5's none"),
+        "confidence": "MEDIUM-LOW (the reading is UNVERIFIED)",
+        "play": ("Innocence's Ambition: counted at 0 on a lone boss; it pays where its projectiles pierce an Ignited enemy "
+                 "and go on to hit another")}]
+
+
+def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.OLROTH_WARD_COST_10's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, each skill
+    Olroth's Conviction supports costs a flat 500 Runic Ward (1.0) instead of 100% of its Life and Mana cost (0.5);
+    ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    mods, done = [], set()
+    for row in build.call("activeSkills", supportStats=[models.OLROTH_EMPOWERS])["skills"]:
+        key = (row.get("name"), row.get("group"))
+        if number((row.get("supportStats") or {}).get(models.OLROTH_EMPOWERS)) <= 0 or row.get("disabled") \
+                or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([
+            models.raw_mod("WardCostAsPercentOfManaCost", "BASE", -models.OLROTH_WARD_PCT_05, skill=row["name"],
+                           tag=models.OLROTH_TAG),
+            models.raw_mod("WardCostAsPercentOfLifeCost", "BASE", -models.OLROTH_WARD_PCT_05, skill=row["name"],
+                           tag=models.OLROTH_TAG),
+            models.raw_mod("WardCostNoMult", "BASE", models.OLROTH_WARD_COST_10, skill=row["name"],
+                           tag=models.OLROTH_TAG)], row.get("group"), {row["name"]})
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Olroth's Conviction (1.0): 500 Runic Ward a use*",
+        "value": ", ".join(sorted({k[0] for k in done})) + f": costs {models.OLROTH_WARD_COST_10:g} Runic Ward a use",
+        "basis": ("1.0.0 Support Gem Changes: Olroth's Conviction now has Supported Skills Cost +500 Runic Ward, instead of "
+                  "gaining 100% of their Life and Mana Cost as extra Runic Ward Cost; PoB's 0.5 data still has the old "
+                  "cost, replaced here. The Runic Ward plan (ward_paid) holds the skill's uses to what Ward pays. "
+                  "POE2_RULES=0.5 keeps 0.5's"),
+        "confidence": "HIGH (1.0 notes; the 1.0 export's base_ward_cost_+ 500)"}]
