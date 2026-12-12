@@ -154,3 +154,25 @@ def test_sunsplinter_fairgraves_original_sin_1_0_text(monkeypatch):
     assert "Chaos Resistance of Enemies in your Presence is 0" in sin and "Chaos Resistance is zero" not in sin
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "+3 to Level of all" in _unique("Sunsplinter")["raw"]
+
+
+def test_flesh_crucible_keystones_under_1_0_drop_dance_with_death(rules10):
+    # 1.0's PassiveKeystoneList: 38 rows, Withering Disintegration at Dance with Death's index 16 (the 11 Dec note edit)
+    from builder.search import cultivated
+
+    table = cultivated.keystone_table()
+    assert len(table) == 38 and table[16] == "Withering Disintegration" and "Dance with Death" not in table
+    index = next(o for o in cultivated.outcomes("Flesh Crucible", offered=False) if o["mod"] in cultivated.KEYSTONE_OUTCOMES)
+    keystones = cultivated._keystones(index)
+    assert len(keystones) == 38 and all(o["share"] == pytest.approx(1 / 38) for o in keystones)
+    trarthan = next(o for o in keystones if o["lines"] == ["Trarthan Rebellion Technique"])
+    assert not trarthan["pob_reads"] and trarthan["pob_unread_lines"] == ["Trarthan Rebellion Technique"]
+    # offered: the 37 PoB reads (Trarthan's line waits for a stand-in, like every unread outcome)
+    offered = [o for o in cultivated.outcomes("Flesh Crucible") if o["mod"].startswith(index["mod"] + ":")]
+    assert len(offered) == 37 and ["Withering Disintegration"] in [o["lines"] for o in offered]
+
+
+def test_flesh_crucible_keystones_05_unchanged(rules05):
+    from builder.search import cultivated
+
+    assert cultivated.keystone_table() == cultivated.KEYSTONE_TABLE and "Dance with Death" in cultivated.KEYSTONE_TABLE
