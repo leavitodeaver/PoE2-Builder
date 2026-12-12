@@ -72,9 +72,14 @@ def test_liveness_rules_on_the_rest(live):
     # A unique's text names the active skill, not the gem: "Grants Skill: Compose Requiem" (The Last Lament)
     assert gems["Requiem"]["status"] == "live"
     assert any("The Last Lament" in s for s in gems["Requiem"]["sources"])
-    assert live["passives"]["graph_nodes"] == live["passives"]["live"] > 4000
+    # (GGG6) live = the graph's nodes + the choose-one options the game keeps outside it (1.0: 47 ascendancy choices)
+    passives = live["passives"]
+    assert passives["graph_nodes"] + passives["options_outside_graph"] == passives["live"] > 4000
     check = live["crosscheck"]
-    assert check["passive_nodes_in_pob_not_in_graph"] == 0  # every node PoB knows is in the current graph
+    # every node of this game build's own tree (0.5's PoB dump for a 0.5 export, the 1.0 tree for a 1.0 one:
+    # liveness.matching_tree) is in the current graph, or an option with its own PassiveSkills row
+    assert check["passive_nodes_in_pob_not_in_graph"] == 0, check["passive_tree"]
+    assert check["passive_options_outside_graph"] == passives["options_outside_graph"]
     assert "Svalinn" in live["uniques"]["live"]
 
 
