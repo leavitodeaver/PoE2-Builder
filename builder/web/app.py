@@ -24,6 +24,7 @@ from builder import settings
 from builder.data import GameData, search_tree_refusal, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
+from builder.data.rules import OFF_HAND_ITEMS
 from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
 from builder.request import schema
@@ -239,6 +240,9 @@ def options() -> dict:
         "support_slots": SUPPORT_SLOTS,
         # (UI2, additive) each unique's item class, so the weapon field lists weapons only
         "unique_types": {u["name"]: u.get("type") for u in data.uniques},
+        # (UI12, additive) the item classes that sit in a hand (weapons, Shield / Focus / Quiver: the search's
+        # required_items._hand_types), for the 'may go in weapon swap' tick on required weapons / off-hands
+        "hand_classes": sorted(set(data.weapon_types) | set(OFF_HAND_ITEMS)),
         # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
         # (uniques and augments are all priced)
         "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),

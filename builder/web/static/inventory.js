@@ -242,7 +242,12 @@ const Inventory = (() => {
     const setNote = SETS[weaponSet].map(fit).find((s) => s?.why)?.why;
     const notes = layout.notes?.length ? el("details", { class: "inv-notes" }, el("summary", {}, "Other ways this screen changes"),
       el("ul", {}, layout.notes.map((n) => el("li", {}, n)))) : null;
-    holder.replaceChildren(...[tabs, setNote ? el("p", { class: "hint inv-set-note" }, setNote) : null, grid,
+    // (UI12; A67-169) the required weapons / off-hands' 'may go in weapon swap' ticks (app.js swapTicks: the same ticks
+    // as on their Requirements entries): unticked, a required one goes in weapon set 1
+    const ticks = globalThis.swapTicks ? swapTicks() : [];
+    const swapRow = ticks.length ? el("p", { class: "inv-swap-ticks", title: "A required weapon or off-hand goes in weapon set 1 "
+      + "unless ticked" }, el("span", { class: "hint" }, "Required weapons:"), ...ticks) : null;
+    holder.replaceChildren(...[tabs, setNote ? el("p", { class: "hint inv-set-note" }, setNote) : null, swapRow, grid,
       editing ? editor(editing) : null, notes].filter(Boolean)); // (replaceChildren writes a null as "null")
   }
 

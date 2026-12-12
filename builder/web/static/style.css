@@ -609,6 +609,9 @@ select { max-width: 100%; }
 .inv-set.active { color: var(--heading); border-color: var(--accent); background: var(--accent-soft); }
 .inv-set.off { opacity: 0.45; cursor: not-allowed; }
 .inv-set-note { margin: 0; }
+.inv-swap-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.9em; margin: 0.3em 0; font-size: 0.85rem; } /* (UI12) */
+.inv-swap-ticks .swap-tick { display: inline-flex; align-items: center; gap: 0.35em; }
+.inv-swap-ticks .own { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; }
 .inv-grid { display: grid; gap: 6px; max-width: 640px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-template-areas:
