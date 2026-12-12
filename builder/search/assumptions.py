@@ -2917,7 +2917,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
             build.bone_explosions.append({
-                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0], "level": row.get("minionLevel"),
+                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0],
+                # (R10 MODEL21) the SPIKE casts the explosion (MonsterVarieties BoneOfferingSpike holds
+                # GSBoneOfferingExplosionMinion): its level and your minion modifiers, not the shielded minion's
+                "level": (getattr(build, "bone_spike", None) or {}).get("level") or row.get("minionLevel"),
+                "more": (getattr(build, "bone_spike", None) or {}).get("more"),
                 "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
                                and s.summon), 1.0) or 1.0,
                 "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
@@ -3186,8 +3190,12 @@ def bone_offering_stats(build: Build, found: list[models.Skill]) -> tuple[dict, 
     bone = next((s for s in found if s.name == models.BONE_OFFERING and s.group is not None), None)
     if bone is None:
         return None
-    level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.BONE_OFFERING])["skills"]
-                  if r.get("name") == models.BONE_OFFERING and not r.get("disabled")), {})
+    row = next((r for r in build.call("activeSkills", levelStats=[models.BONE_OFFERING])["skills"]
+                if r.get("name") == models.BONE_OFFERING and not r.get("disabled")), {})
+    level = row.get("levelStats") or {}
+    # (R10 MODEL21) the spike's explosion (models.bone_offering_explosion_model): the spike's minion level from the gem's
+    # level, and your minion modifiers on its hit (the bridge's minionHitMore)
+    build.bone_spike = {"level": models.spike_minion_level(row.get("gemLevel")), "more": row.get("minionHitMore")}
     rows = build.call("useRates", indices=[bone.group])["rates"]
     lasts = next((models.number(r.get("duration")) for r in rows if r.get("name") == models.BONE_OFFERING
                   and models.number(r.get("duration")) > 0), 0.0) or models.OFFERING_SECONDS[models.BONE_OFFERING]
@@ -18185,7 +18193,10 @@ class Assumptions:
         blocked_hit = sum(max(number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                           for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
         life, es = number(hit.get("Life")), number(hit.get("EnergyShield"))
-        mom = min(max(number(hit.get("sharedMindOverMatter")), 0.0), 100) / 100
+        # (R10 MODEL21, A67-186) Mind over Matter by type: the landed hits' share taken from Mana at each type's own
+        shares = recovery.mom_shares(hit)
+        mom = (sum(v * shares.get(t, shares[None]) for t, v in taken.items()) / sum(taken.values())
+               if sum(taken.values()) > 0 else shares[None])
         share = (1 - mom) * (life / (life + es) if life + es > 0 else 0.0)
         per_hit = sum(taken.values()) / landed * share if landed > 0 else 0.0
         every = objective.benefit_every(hit)
@@ -21741,14 +21752,21 @@ class Assumptions:
                 mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
                 charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
                                                                  mom_hits, mom_steady)
+                # (R10 MODEL21: recovery.mom_hit_take's note) the headline is a hit's EXPECTED take (about half a cost
+                # for a big hit); BLOCK178's one-cost reading a row
+                whole_charged, _ = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
+                                                               mom_hits, mom_steady, whole=True)
                 extra -= charged
                 how += f", less {mom_how}"
                 if mom_bound:
                     mom_spent_start = True
-                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: at most "
-                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; its "
-                            f"damage over time, {mom_steady:,.1f}/s, in full; "
-                            f"the rest goes to Life; no starting Mana kept for the fight)")
+                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: a "
+                            f"greedy caster holds 0 to one cost, {mom_cost:,.1f}, evenly, so a hit takes its expected "
+                            f"part of it (about half a cost for a big hit; MEDIUM) x {mom_hits:.2f}/s, and no more than "
+                            f"comes in; its damage over time, {mom_steady:,.1f}/s, in full; "
+                            f"the rest goes to Life; no starting Mana kept for the fight)"
+                            + (f"; row: a whole cost a hit (the cautious reading): {whole_charged:,.1f}/s"
+                               if abs(whole_charged - charged) > 1e-9 else ""))
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share

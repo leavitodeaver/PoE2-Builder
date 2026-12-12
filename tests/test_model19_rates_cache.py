@@ -88,8 +88,13 @@ def test_check_mode_asks_again_and_compares():
         _rates(eng, indices=[2])
 
 
-def test_off_by_default(monkeypatch):
+def test_on_by_default(monkeypatch):
+    """(MODEL20, the manager 07:21 (1)) on unless "0" / "off"."""
     monkeypatch.delenv(engine_mod.READ_CACHE_RATES_VARIABLE, raising=False)
-    assert engine_mod.read_cache_rates() is False
-    monkeypatch.setenv(engine_mod.READ_CACHE_RATES_VARIABLE, "1")
     assert engine_mod.read_cache_rates() is True
+    for text, want in (("1", True), ("on", True), ("0", False), ("off", False)):
+        monkeypatch.setenv(engine_mod.READ_CACHE_RATES_VARIABLE, text)
+        assert engine_mod.read_cache_rates() is want
+    monkeypatch.setenv(engine_mod.READ_CACHE_RATES_VARIABLE, "yes")
+    with pytest.raises(PobError):
+        engine_mod.read_cache_rates()

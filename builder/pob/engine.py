@@ -145,19 +145,23 @@ def read_cache_active() -> bool:
 # arguments (config, ailmentThreshold ...) only: kept under that key while only reads run (the same rule as the
 # CACHED_READS: dropped at any other call), the missing groups asked in one call, the rows mapped back by position
 # (an answer that doesn't map one row per asked group, e.g. a failed calculation, is passed through uncached).
-# POE2_READ_CACHE=check asks every group again and compares. Off unless "1" until the check run proves it.
+# POE2_READ_CACHE=check asks every group again and compares. (R10 MODEL20, the manager 07:21 (1)) ON BY DEFAULT: the
+# check run POE2T21268 (2b75b seeded 10 s, POE2_READ_CACHE=check) answered 1,963 of 17,749 group asks from the cache,
+# every one equal to PoB's, and the final build's xml_sha equalled the d7bb1f10b baseline. "0" / "off" turns it off;
+# POE2_READ_CACHE=0 (every call to PoB) turns it off as well (call's first branch).
 READ_CACHE_RATES_VARIABLE = "POE2_READ_CACHE_RATES"
 RATE_SPLIT = ("indices", "actives", "statSets")
 
 
 def read_cache_rates() -> bool:
-    """POE2_READ_CACHE_RATES (MODEL19): "1" keeps useRates' rows per group; unset or "0" off."""
+    """POE2_READ_CACHE_RATES (MODEL19; on by default since MODEL20): unset or "1" keeps useRates' rows per group;
+    "0" off."""
     text = os.environ.get(READ_CACHE_RATES_VARIABLE, "").strip().lower()
-    if text in ("", "0", "off"):
+    if text in ("0", "off"):
         return False
-    if text in ("1", "on"):
+    if text in ("", "1", "on"):
         return True
-    raise PobError(f"{READ_CACHE_RATES_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
+    raise PobError(f"{READ_CACHE_RATES_VARIABLE}={text!r}: unset or 1 (on, the default), 0 (off)")
 
 
 def read_cache() -> str:

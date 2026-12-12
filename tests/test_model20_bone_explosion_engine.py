@@ -38,6 +38,10 @@ def test_a_bone_offering_build_scores_its_shield_explosions():
         found = [n for n in notes if n.get("entry") == models.BONE_EXPLOSION_ENTRY]
         print("PROBE bone", explosions, [(n["value"], n["basis"][:700]) for n in found])
         assert explosions and found and found[0]["value"].startswith("+")
+        # (R10 MODEL21) the spike casts it: its minion level is 2 x Bone Offering's gem level 20, and the bridge reads
+        # your minion modifiers on its hit
+        assert all(e["level"] == 40 for e in explosions)
+        assert all(isinstance(e["more"], (int, float)) and e["more"] > 0 for e in explosions)
     finally:
         engine.close()
         if enabled:

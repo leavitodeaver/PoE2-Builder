@@ -11478,6 +11478,23 @@ function bridge.activeSkills(args)
 				skills[#skills].summon = summon
 			end
 		end
+		if wantStats[effect.name] then
+			-- (R10 MODEL21) your minion modifiers on a Physical area spell hit the skill's own minion casts (Bone
+			-- Offering's spike: its explosion, models.bone_offering_explosion_model's row): the skill's MinionModifier
+			-- lines (yours and its supports', as the Wardbound block below) in a fresh list, calcLib.mod of Damage and
+			-- PhysicalDamage (INC and MORE). PoB has no minion for the spike, so nothing else reads them.
+			local ok, more = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				local minionMods = new("ModList")
+				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
+					minionMods:AddMod(value.mod)
+				end
+				return calcLib.mod(minionMods, { flags = bit.bor(ModFlag.Spell, ModFlag.Hit, ModFlag.Area),
+					keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Hit, KeywordFlag.Physical) },
+					"Damage", "PhysicalDamage")
+			end)
+			skills[#skills].minionHitMore = ok and type(more) == "number" and more or nil
+		end
 		if wantStats[effect.name] and effect.statSets and effect.statSets[1] then
 			-- every stat set's stats (the first set's value wins where two share a stat); ledger
 			-- gem_stat entries read stats of any set
@@ -13240,6 +13257,15 @@ function bridge.chargeGain()
 	-- each type's damage taken per hit (MECHC6: the boss's types come at their full size, boss_hits.config_vars; flasks.py
 	-- weights them by each type's share of the boss's hits)
 	local takenByType = setmetatable({ }, { __jsontype = "object" })
+	-- (R10 MODEL21, A67-186) Mind over Matter over the boss's hits: each type's hit at its own share (PoB's shared +
+	-- {Type}MindOverMatter, CalcDefence 595 / 2992), weighted by the type's taken hit; the shared share with no hit
+	local momTaken, momWeight, momShared = 0, 0, output.sharedMindOverMatter or 0
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local hit = output[kind .. "TakenHit"] or 0
+		momTaken = momTaken + hit * math.min(momShared + (output[kind .. "MindOverMatter"] or 0), 100)
+		momWeight = momWeight + hit
+	end
+	momTaken = momWeight > 0 and momTaken / momWeight or momShared
 	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
 		boss[kind] = output[kind .. "EnemyDamage"] or 0
 		takenByType[kind] = output[kind .. "TakenHit"] or 0
@@ -13312,7 +13338,7 @@ function bridge.chargeGain()
 		lifeFlaskConstant = lifeFlaskConstant, lifeFlaskLess = lifeFlaskLess, lifeEffectKept = lifeEffectKept,
 		-- what fills and drains Life and Mana in the fight (MECHC4, flasks.full_pool_cap: a Life / Mana flask's effect ends
 		-- when the pool is full)
-		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = output.sharedMindOverMatter or 0,
+		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = momTaken,
 		energyShield = output.EnergyShield or 0, esRegen = output.EnergyShieldRegenRecovery or 0,
 		lifeRegen = output.LifeRegenRecovery or 0, manaRegen = output.ManaRegenRecovery or 0,
 		lifeCost = output.LifePerSecondCost or 0, manaCost = output.ManaPerSecondCost or 0,

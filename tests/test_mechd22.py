@@ -176,11 +176,15 @@ def test_heartstopper_scales_your_damage_over_time_taken_by_each_dot_length():
     burn = {objective.BOSS_IGNITE_PER_SECOND: 40.0}
     assert objective.boss_ignite_taken({**burn, **hs}) == pytest.approx(52.0)  # (GAP3: 1.0's 5 s Ignite, x1.3)
     import os
+    held = os.environ.get("POE2_RULES")  # (R10 MODEL21: put back as it was)
     os.environ["POE2_RULES"] = "0.5"
     try:
         assert objective.boss_ignite_taken({**burn, **hs}) == pytest.approx(50.0)  # (0.5's 4 s Ignite, x1.25)
     finally:
-        del os.environ["POE2_RULES"]
+        if held is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = held
     less ="Take 50% less Damage over Time if you've started taking Damage over Time in the past second"
     more = "Take 50% more Damage over Time if you haven't started taking Damage over Time in the past second"
     assert assumptions.HEART_LESS.match(less) and assumptions.HEART_MORE.match(more)

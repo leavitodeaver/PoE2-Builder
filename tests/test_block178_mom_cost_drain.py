@@ -14,8 +14,13 @@ from builder.search import models, objective, recovery
 
 def test_the_hits_take_at_most_one_cost_a_hit_and_no_more_than_comes_in():
     assert recovery.mom_cost_drain(0.0, 85.0, 20.0, 1.4) == (0.0, False)
-    assert recovery.mom_cost_drain(10.0, 85.0, 20.0, 1.4) == (10.0, False)  # (under the bound: the whole drain)
-    assert recovery.mom_cost_drain(1360.0, 85.0, 20.0, 1.4) == (pytest.approx(28.0), True)  # (one cost x 1.4 hits/s)
+    # (MODEL21) BLOCK178's one-cost reading, now the row (whole=True)
+    assert recovery.mom_cost_drain(10.0, 85.0, 20.0, 1.4, whole=True) == (10.0, False)  # (under the bound)
+    assert recovery.mom_cost_drain(1360.0, 85.0, 20.0, 1.4, whole=True) == (pytest.approx(28.0), True)  # (one cost a hit)
+    # (MODEL21) the headline: a hit's expected take, half a cost for a big hit; d - d^2 / 2c for a small one
+    assert recovery.mom_cost_drain(1360.0, 85.0, 20.0, 1.4) == (pytest.approx(14.0), True)
+    d = 10.0 / 1.4
+    assert recovery.mom_cost_drain(10.0, 85.0, 20.0, 1.4) == (pytest.approx((d - d * d / 40) * 1.4), True)
     # a hit's interval brings in less than one cost: every hit empties the pool, the casts get nothing (as before)
     assert recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4) == (10.0, True)
     assert recovery.mom_cost_drain(1360.0, -5.0, 20.0, 1.4) == (0.0, True)
@@ -47,7 +52,7 @@ def test_a_little_mind_over_matter_under_a_heavy_boss_no_longer_reads_no_damage(
     assert drain > 85.0 and hits > 0, (drain, hits)  # (the steady flow alone would leave the casts nothing)
     mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
     assert mods, notes
-    charged = min(85.0, 20.0 * hits)
+    charged = min(85.0, 10.0 * hits)  # (MODEL21: the expected take, half a cost a big hit)
     assert 1 + mods[0]["value"] / 100 == pytest.approx((85.0 - charged) / 80.0, abs=1e-3), (mods, notes)
     assert any("a hit takes only the Mana in the pool" in str(n) for n in notes), notes
 
@@ -80,7 +85,8 @@ def test_damage_over_time_through_mind_over_matter_is_charged_in_full():
     """(AUDIT89 A67-185) A 300 Mana/s degen, 1 hit/s, cost 20, income 100: the steady part comes off first, the hits get
     what is left (nothing): the casts get nothing. Pass 1 bounded it all at one cost a hit (pace 0.8)."""
     assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 300.0) == (300.0, True)
-    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0) == (pytest.approx(50.0), True)  # (20 + 30)
+    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0, whole=True) == (pytest.approx(50.0), True)  # (20 + 30)
+    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0) == (pytest.approx(40.0), True)  # (MODEL21: 10 + 30)
     assert recovery.mom_cost_drain(0.0, 100.0, 20.0, 1.0, 300.0) == (300.0, False)
     assert recovery.mom_cost_drain(50.0, 100.0, 0.0, 1.0, 300.0) == (350.0, False)
 
@@ -133,3 +139,19 @@ def test_a_removal_that_takes_out_a_mana_before_life_passive_re_reads_the_cap():
     tree.branches = lambda: [frozenset({2})]
     tree.kick(5)
     assert resolved == [1, 1]
+
+
+def test_the_expected_take_of_one_hit():
+    """(R10 MODEL21, the manager 08:49) a greedy caster's pool is about even on [0, cost]: a hit takes E[min(d, U c)]."""
+    assert recovery.mom_hit_take(50.0, 20.0) == pytest.approx(10.0)
+    assert recovery.mom_hit_take(20.0, 20.0) == pytest.approx(10.0)
+    assert recovery.mom_hit_take(10.0, 20.0) == pytest.approx(10.0 - 100.0 / 40.0)
+    assert recovery.mom_hit_take(50.0, 20.0, whole=True) == 20.0
+    assert recovery.mom_hit_take(5.0, 0.0) == 0.0
+
+
+def test_a_hit_interval_under_one_cost_keeps_the_whole_cost_rule():
+    """(R10 MODEL21) 10 Mana a second in, 1.4 hits a second, cost 20: no cast ever fires, each hit takes what built up."""
+    assert recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4) == (10.0, True)
+    assert recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4) == recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4,
+                                                                                         whole=True)

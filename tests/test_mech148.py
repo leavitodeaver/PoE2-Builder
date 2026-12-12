@@ -171,12 +171,13 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
 
     from builder.search import models
 
-    os.environ["POE2_RULES"] = "1.0"
-    engine.call("newBuild")
-    engine.call("setLevel", level=90)
-    engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
-                fields=[])
+    held = os.environ.get("POE2_RULES")  # (R10 MODEL21: put back as it was, and set inside the try)
     try:
+        os.environ["POE2_RULES"] = "1.0"
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                    fields=[])
         engine.call("setAssumptions", mods=[], fields=[])
         base = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
         mods = conditions.unravelling_10_mods(["Your Chaos Damage also contributes to Flammability and Ignite "
@@ -187,8 +188,13 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
         assert not models.number(base.get("IgniteDPS")) and models.number(up.get("IgniteDPS")) > 0
         assert models.number(up["TotalDPS"]) == pytest.approx(models.number(base["TotalDPS"]))
     finally:
-        engine.call("setAssumptions", mods=[], fields=[])
-        os.environ.pop("POE2_RULES", None)
+        try:
+            engine.call("setAssumptions", mods=[], fields=[])
+        finally:
+            if held is None:
+                os.environ.pop("POE2_RULES", None)
+            else:
+                os.environ["POE2_RULES"] = held
 
 
 def test_935_eye_of_winters_ground_gain_box_is_weighed_at_half(monkeypatch):
