@@ -1059,6 +1059,37 @@ def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Itera
     return b, how
 
 
+def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attack: bool | None = None) -> tuple[float, str]:
+    """(R10 MODEL16, AUDIT82 A67-173) THE share of the main skill's uses that are Boosted, read from the build: the ONE
+    function every 1.0 Boosted reader calls (Assumptions.models' Boosted Damage / Area lines and Rakiata's Flow, and
+    Conditions' MECHD34 "Boosted Skills have N% chance to ..." reading via _boosted_share). boosted_share above over the
+    build's own sources: the 1.0 tree's timer lines PoB doesn't parse (BOOST_EVERY / BOOST_NO_MORE / BOOST_FLASK at the
+    Life Flask's uses / BOOST_BELL), PoB's Ancestral Boost uptime as the max over ALL of conditions.BOOSTED_FIELDS (MECHD34's
+    six: Ancestral Call and PoB's BoostedAttackUptimeRatio too; before, MODEL13 read three), and Kalguur's Runic share.
+    `attack`: whether the main is an Attack (None: its skill types); a Strike is an Attack with PoB's gem tag "strike"."""
+    from builder.search import conditions, passive_models
+    from builder.search.context import skill_types_of
+
+    if not main_name:
+        return 0.0, "no main skill: 0"
+    lines = [t for t in lines if t]
+    types = list(skill_types_of(build.ctx, main_name))
+    attack = ("Attack" in types) if attack is None else bool(attack)
+    seen = build.call("stats", fields=["Speed", *conditions.BOOSTED_FIELDS])
+    flask = (0.0, "")
+    if any(BOOST_FLASK.match(t.strip()) for t in lines):
+        try:
+            flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+        except Exception as error:  # (a stand-in build without flasks)
+            flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
+    tags = ((getattr(build.ctx, "gems", None) or {}).get(main_name) or {}).get("tags") or []
+    tags = tags if isinstance(tags, list) else list(tags)
+    ratio = max(min(max(_num(seen.get(k)), 0.0), 100.0) for k in conditions.BOOSTED_FIELDS) / 100
+    return boosted_share(lines, main_name, types, _num(seen.get("Speed")), _num(flask[0]), ratio,
+                         _num((getattr(build, "kalguur_boosted", None) or {}).get(main_name)), flask[1],
+                         strike=attack and "strike" in {str(t).lower() for t in tags})
+
+
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the Boosted Damage / Area lines on the main skill at its Boosted share b."""
     from builder.search.models import raw_mod
