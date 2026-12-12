@@ -1153,6 +1153,9 @@ class Objective:
         # Eternal Hunt): set_added keeps added_dps their sum, which every score reads; the parts are for the report
         self.added_parts: dict[str, float] = {}
         self.added_named: list[tuple[str, float]] = []  # (SEARCH71: the added inputs by source, involvement.added_named)
+        # (SEARCHB31) {added source: {the skill that deals it: DPS}} where one added source is several skills' damage
+        # (the djinn Commands, by djinn: models.djinn_owners): the involvement check weighs each owner's part
+        self.added_owners: dict[str, dict[str, float]] = {}
         # Full DPS entries (SkillDPS, by name) counted x this, set at each resolve: Pounce's slam at its real use, its
         # carried wolves (models.mark_model, MECH36)
         self.entry_scales: dict[str, float] = {}
@@ -1456,7 +1459,8 @@ class Objective:
         whole = sum(parts.values())
         added = ({k: v * total / whole for k, v in parts.items()} if whole > 0 else
                  {"computed outside PoB": total}) if total > 0 else {}
-        return involvement.entry_rows(self, stats, added, inv["main"], inv.get("weights") or {}, inv.get("main_gems") or ())
+        return involvement.entry_rows(self, stats, added, inv["main"], inv.get("weights") or {}, inv.get("main_gems") or (),
+                                      owners=getattr(self, "added_owners", None) or {})
 
     def involved_short(self, stats: dict) -> float:
         """(SEARCH71) The named main's involved-share floor's normalized shortfall (0 when met, no main named, or no

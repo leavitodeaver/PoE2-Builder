@@ -45,6 +45,9 @@ FROM_YOUR_SKILLS = frozenset({"crit", "ailment", "melee hit", "cast", "melee kil
 MINION_DEATH = "minion death"
 ADDED_SUFFIX = " (computed outside PoB)"
 POOLED = frozenset({"Full DoT DPS", "Full Impale DPS", "Full Decay DPS"})  # (PoB's Full DPS entries with no skill)
+# (SEARCHB31; bt42) PoB's culling entry: combinedDPS x (cullingMulti - 1), over every skill's damage PoB counts (Calcs.lua
+# 472-476 / 479-483), so it is split by the PoB entries' own share, not counted against the main
+CULLING = "Full Culling DPS"
 _ROMAN = re.compile(r"\s+(?:I|II|III|IV|V)$")
 
 
@@ -195,10 +198,28 @@ def share(rows: list[dict]) -> float | None:
     return sum(max(r["dps"], 0.0) * r["weight"] for r in rows) / total
 
 
+def owned_weight(main: str, weights: dict[str, tuple[float, str]], parts: dict[str, float],
+                 main_gems: Iterable[str] = ()) -> tuple[float, str] | None:
+    """(SEARCHB31; BUILDTEST9 bt42 F16) (weight, why) of an added source several skills deal (`parts`: {skill: DPS},
+    Objective.added_owners): each skill's part at its own weight (weight_of: the main's own djinn's Commands are the
+    main's damage, 1). None with no parts."""
+    parts = {k: max(float(v), 0.0) for k, v in (parts or {}).items()}
+    total = sum(parts.values())
+    if total <= 0:
+        return None
+    got = {k: weight_of(main, weights, k, None, main_gems)[0] for k in parts}
+    w = sum(parts[k] * got[k] for k in parts) / total
+    mine = [k for k in parts if got[k] >= 1.0]
+    why = ("dealt by " + ", ".join(f"{k} {parts[k] / total:.0%}" for k in sorted(parts, key=lambda k: -parts[k]))
+           + (f": {', '.join(mine)} the main skill's own ({w:.0%})" if mine else ": none of them the main skill"))
+    return w, why
+
+
 def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, weights: dict[str, tuple[float, str]],
-               main_gems: Iterable[str] = ()) -> list[dict]:
+               main_gems: Iterable[str] = (), owners: dict[str, dict[str, float]] | None = None) -> list[dict]:
     """[{name, dps, weight, why}] of the boss DPS by source, as dps_sources reads them (Full DPS entries x their entry /
-    press scales, on-death entries left out; outside Full DPS the main skill's own DPS) and the added sources."""
+    press scales, on-death entries left out; outside Full DPS the main skill's own DPS) and the added sources (`owners`:
+    {added source: {the skill dealing it: DPS}}, weighed by owned_weight)."""
     from builder.search.models import number, press_key
     from builder.search.objective import main_dps
 
@@ -220,18 +241,27 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
         w, why = 1.0, "the main skill's own damage"
         scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
         rows.append({"name": str(stats.get("SkillName") or main), "dps": main_dps(stats) * scale, "weight": w, "why": why})
+    pob_names = {r["name"] for r in rows}
     for name, dps in (added or {}).items():
-        w, why = weight_of(main, weights, name, None, main_gems)
+        w, why = (owned_weight(main, weights, (owners or {}).get(name) or {}, main_gems)
+                  or weight_of(main, weights, name, None, main_gems))
         rows.append({"name": f"{name}{ADDED_SUFFIX}", "dps": number(dps), "weight": w, "why": why})
     # PoB's combined entries name no skill (Calcs.lua 462-476: "Full DoT DPS" sums every skill's damage over time, "Full
     # Impale DPS", "Full Decay DPS"): split as the named entries are, never counted against the main (LOW)
     pooled = [r for r in rows if r["name"] in POOLED]
     if pooled:
-        s = share([r for r in rows if r["name"] not in POOLED])
+        s = share([r for r in rows if r["name"] not in POOLED and r["name"] != CULLING])
         for r in pooled:
             r["weight"] = s if s is not None else 1.0
             r["why"] = (f"PoB's combined entry names no skill: split as the named entries are ({r['weight']:.0%}, "
                         "LOW)")
+    culled = [r for r in rows if r["name"] == CULLING]
+    if culled:  # (after the pooled ones: culling multiplies PoB's whole combined DPS, the DoT pool included)
+        s = share([r for r in rows if r["name"] in pob_names and r["name"] != CULLING])
+        for r in culled:
+            r["weight"] = s if s is not None else 1.0
+            r["why"] = (f"PoB's culling entry is a share of every PoB skill's damage: split as PoB's entries are "
+                        f"({r['weight']:.0%}, MEDIUM)")
     return rows
 
 

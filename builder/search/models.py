@@ -27961,6 +27961,25 @@ CW_ON_HIT = "apply_X_stacks_of_critical_weakness_on_hit"
 CW_KELARI, CW_CLONE, CW_JUDGMENT, CW_BEETLE = 1.0, 2.0, 4.0, 1.0
 
 
+def djinn_owners(notes: list[dict]) -> dict[str, float]:
+    """(SEARCHB31; BUILDTEST9 bt42 F16) {djinn summon skill (DJINNS): its Commands' DPS} from djinn_commands_model's
+    notes (one a Command, labelled "<Command> (a djinn Command, added to the boss DPS)*", valued at its DPS after the
+    djinn's time share, Ruzhan's Recently bonus and the ledger's fit): who deals the added "Djinn Commands". A Command is
+    the djinn's own minion skill (minionSkillHit with the djinn's group), so its damage is the djinn's, as PoB names a
+    minion's damage by its summoning skill (Calcs.lua 373-380)."""
+    by_name = {c.name: c.djinn for c in DJINN_COMMANDS}
+    out: dict[str, float] = {}
+    for note in notes or []:
+        label = str(note.get("label") or "")
+        if not label.endswith(" (a djinn Command, added to the boss DPS)*"):
+            continue
+        djinn = by_name.get(label[: -len(" (a djinn Command, added to the boss DPS)*")])
+        value = number(note.get("value")) if isinstance(note.get("value"), (int, float)) else 0.0
+        if djinn and value > 0:
+            out[djinn] = out.get(djinn, 0.0) + value
+    return out
+
+
 def djinn_critical_weakness(presses: dict[str, tuple[float, str]], radius: float) -> list[tuple[str, float]]:
     """[(how, stacks a second)] from Kelari's Commands at their press rates (`presses`: djinn_commands_model's)."""
     out = []
