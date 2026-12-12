@@ -19732,7 +19732,11 @@ class Conditions:
             rate = _charge_rate(text, kind, {"Speed": 1.0, "HitChance": 100, "CritChance": 50, "EffectiveBlockChance": 30,
                                              "FreezeBuildupAvg": 10, "ElectrocuteBuildupAvg": 10,
                                              "HeavyStunBuildupAvg": 10, "PhysicalHitAverage": 1,
-                                             "IgniteChancePerHit": 50, "_main_types": {"Attack"}})
+                                             "IgniteChancePerHit": 50, "_main_types": {"Attack"},
+                                             # (SEARCHB31) an Infusion consumed a second, as the other events' test
+                                             # rates: Infusion of Power (1.0 notable 59387) reads the build's own
+                                             # consumption, 0 in these test stats, so it was never offered a trial
+                                             "_infusion_consumed": (1.0, "the screen's test rate")})
             return rate is not None and rate[0] > 0
         return condition.stat is not None and any(
             word.lower() in text.lower() for word in TRIAL_WORDS.get(condition.var, ()))
