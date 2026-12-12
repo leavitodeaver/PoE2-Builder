@@ -6443,6 +6443,37 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     return True
 
 
+# (FINALIZE5; the manager's ruling 11 Dec 23:58 (2)) past finalize's hard end only the LIGHTER forms of the never-skipped
+# steps run: one finish pass (finish_to_rest, FINALIZE3), the short filler list (Gear.bare_fill, FINALIZE3) and the press
+# rates with their trials ended by the hard end (press_round's deadline: past it no rate is tried again, but press_sync,
+# the bypass, upkeep and fit-trim guards still set the main's share; POE2T20727's late round took 16.4 s past the end).
+# POE2_SEARCH_PRESS_HARD=0: the press rounds unbounded (before)
+PRESS_HARD = os.environ.get("POE2_SEARCH_PRESS_HARD", "1") != "0"
+
+
+def press_end(hard: "FinalizeClock") -> float:
+    """(FINALIZE5) The deadline of finalize's late press rounds: the hard end (PRESS_HARD), else none."""
+    return hard.clamp(float("inf")) if PRESS_HARD else float("inf")
+
+
+def tail_costs(trace: list, passes: int) -> dict[str, float]:
+    """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
+    rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
+    passes" row (per pass run there: `passes`), each less the row before it."""
+    out: dict[str, float] = {}
+    for i, row in enumerate(trace):
+        if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
+            continue
+        took = max(0.0, float(row[3]) - float(trace[i - 1][3]))
+        if row[0] == "press rates":
+            out["press rates"] = took
+        elif row[0].startswith("fillers"):
+            out["fillers"] = took
+        elif row[0].startswith("finish passes") and passes > 0:
+            out["finish pass"] = took / passes
+    return out
+
+
 class TimedTrace(list):
     """(SEARCH64; the manager 5 Dec 20:15, TRAIN168's question: why a 40-s work-clock run takes 80 min of wall) finalize's
     trace with each entry's cost since finalize_task started: [label, score, work s (the task's clock: CPU time under
@@ -6961,7 +6992,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           + (f"; ranked fallback {fb['name']} {number(fb.get('dps')):,.0f}"
                              f" {'kept' if fb.get('kept') else 'not kept'}" if (fb := row.get("ranked_fallback")) else "")
                           + ")", round(build.score, 4)])
-    search.press_round(float("inf"))  # (the finished build's rates and their play guide rows)
+    search.press_round(press_end(hard))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end)
     trace.append(["press rates", round(build.score, 4)])
     if search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
         trace.append(["granted presses", round(build.score, 4)])
@@ -7014,7 +7045,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.conditions_round()
         search.choose_play()
         search.resolve()
-        search.press_round(float("inf"))
+        search.press_round(press_end(hard))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
         search.include_granted()
         search.weigh_life()
         search.weigh_uptimes()
@@ -7023,6 +7054,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1, hard=hard)  # (FINALIZE3: past the hard end, its capped last pass)
+    finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
@@ -7165,6 +7197,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
         "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
+        "tail_costs": tail_costs(trace, finish_here),  # (FINALIZE5: the required tail's measured seconds)
     }
     # The search's config inputs the reload dropped come back first, so the check below re-settles the build as delivered
     # (SEARCH33, probe POE2T5455): PoB writes an input equal to its own default as a Placeholder, so the chosen "Boss at

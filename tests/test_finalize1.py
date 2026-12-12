@@ -40,6 +40,7 @@ def _plan(monkeypatch, seconds, spend):
 def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
     """The reserve comes out of the search's time (THE USER's time rule: the run ends near the seconds asked) and leaves
     the polish's own share (execute's `base`) as it was."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     on, f_on = _plan(monkeypatch, 300.0, True)
     off, f_off = _plan(monkeypatch, 300.0, False)
     assert on.spend_seconds == 30.0 and off.spend_seconds == 0.0

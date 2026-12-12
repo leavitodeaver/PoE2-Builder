@@ -155,6 +155,7 @@ def test_fit_probes_is_on_by_default():
 
 
 def test_fit_probes_cuts_names_and_replans(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     from builder.search import run as run_module
 
     monkeypatch.setattr(run_module, "PROBE_FIT", True)

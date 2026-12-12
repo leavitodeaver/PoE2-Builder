@@ -27,6 +27,7 @@ def plan(seconds, monkeypatch, **env):
 
 
 def test_arm_a_drops_the_late_steps_reserve(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     on, f_on = plan(610.0, monkeypatch)
     off, f_off = plan(610.0, monkeypatch, POE2_SEARCH_LATE_RESERVE="0")
     assert f_on - f_off == pytest.approx(run.late_steps_seconds(60.0)) and f_off < f_on
@@ -35,6 +36,7 @@ def test_arm_a_drops_the_late_steps_reserve(monkeypatch):
 
 @pytest.mark.parametrize("seconds", [545.0, 610.0, 1200.0, 3600.0])
 def test_arm_b_holds_finalize_to_its_fraction(monkeypatch, seconds):
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     r, finalize = plan(seconds, monkeypatch, POE2_SEARCH_FINALIZE_FRACTION="0.3")
     base, f_base = plan(seconds, monkeypatch)
     assert finalize <= 0.3 * seconds + 1e-6 or finalize == f_base

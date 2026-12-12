@@ -235,6 +235,7 @@ def test_finalize_gets_its_own_time_for_the_final_tree_regrow(monkeypatch):
     """SEARCH35 (the manager's 17:48: wire SEARCHB2's Tree.final_regrow; it took 178-240 s, finalize has at most 60 s):
     with POE2_SEARCH_FINAL_REGROW=1 (off by default: measured lower on 2b75b, POE2T5552 / 5553) the plan gives finalize FINAL_REGROW_SHARE of the run on top of its polish, at most FINAL_REGROW_MAX, taken from the
     search; none under FINAL_REGROW_MIN (a short run) or with POE2_SEARCH_FINAL_REGROW=0."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
     monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")  # (FINALIZE4: nor FINALIZE1's point-spend reserve, a 10-45 s share)

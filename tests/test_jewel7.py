@@ -119,6 +119,8 @@ def test_no_regrow_time_means_no_round(switch_on):
 def test_the_plan_takes_the_rounds_time_from_the_search_as_a_regrow_step(switch_on, monkeypatch):
     """run.py's plan counts the round as one more of finalize's regrow steps: on a 600 s run 150 s (FINAL_REGROW_SHARE),
     taken from the search, so the run's total time is the same; none on a short run."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")  # (FINALIZE5: and FINALIZE1's spend reserve, as a057a7ccf)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
     def plan(seconds):

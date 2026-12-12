@@ -20,6 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from builder import clock
+from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
@@ -1001,6 +1002,12 @@ class Run:
         # to the polish in finalize_task, so the polish's window leaves it out too)
         self.spend_seconds = spend_points_seconds(self.seconds)
         finalize += self.spend_seconds
+        # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
+        # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
+        # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
+        self.required_tail_seconds = (tail_costs.required_tail_seconds(
+            getattr(self, "workers", 1) or 1, measured=not getattr(self, "cpu_clock", False)) if tail_costs.on() else 0.0)
+        finalize += self.required_tail_seconds
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
@@ -1177,7 +1184,7 @@ class Run:
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
                 spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned - spend_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0))  # (FINALIZE5)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -1240,6 +1247,8 @@ class Run:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
+            if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
+                tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)
             if isinstance(final, WorkerError):
                 return self.result_infeasible(problems + [f"finalizing failed: {error_text(final)}"])
