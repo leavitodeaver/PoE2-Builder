@@ -5722,40 +5722,82 @@ def lifesprig_10(lifesprigs: int, casts: float) -> tuple[float, str]:
 # added to your stun threshold", ESToStunThresholdPercent): under the keystone each is moved from Energy Shield to Mana
 # (a <X>Threshold BASE of N% x (Mana - Energy Shield)). Not moved: "Stun Threshold is based on N% of your Energy Shield
 # instead of Life" (it replaces the base rather than adding: UNVERIFIED whether the keystone counts it; named in the row).
-# The keystone isn't in PoB's 0.5 tree: this reads its line once the 1.0 tree (11 Dec) gives it (its exact wording
-# UNVERIFIED: matched loosely). 0.5 rules: nothing.
+# The keystone isn't in PoB's 0.5 tree: this reads its line once the 1.0 tree (11 Dec) gives it. 0.5 rules: nothing.
+# (GAP6, AUDIT83 A80-33, an UNDERCOUNT: the 1.0 wording is "Modifiers which add a percentage of maximum Energy Shield to
+# your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead" (1.0
+# passive_skill_stat_descriptions.csd, keystone_add_mana_to_thresholds_instead_of_energy_shield; the 1.0 tree's node
+# passive_keystone_indominatable_will, statmap_tree10_special.tsv 584); the old pattern wanted "maximum mana instead" and
+# never matched it.)
 INDOMITABLE_WILL = re.compile(r"add a percentage of maximum energy shield to your stun or ailment threshold.*"
-                              r"maximum mana instead", re.I)
+                              r"maximum mana(?: to your stun or ailment threshold)? instead", re.I)
 ES_THRESHOLD_LINES = (
     re.compile(r"gain (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield as additional (?P<kind>stun|ailment) threshold", re.I),
     re.compile(r"gain additional (?P<kind>stun|ailment) threshold equal to (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield",
                re.I),
     re.compile(r"(?P<pct>\d+(?:\.\d+)?)% of your energy shield is added to your (?P<kind>stun) threshold", re.I))
+# (GAP6) 1.0's own wording of those lines: "Add N% of maximum Energy Shield to your Stun Threshold" / "... to your Ailment
+# Threshold" (1.0 stats add_%_maximum_energy_shield_to_stun_threshold / _to_ailment_threshold: the 1.0 tree's notables
+# Dampening Shield, Self Mortification, Hallowed and small nodes, Stone Runes, jewel and Heart suffixes). PoB parses NONE
+# of them (checked: vendor ModParser has no "add N% of maximum energy shield" pattern, only the three above; the 1.0
+# tree's statmap_tree10_special.tsv rows 453-458 / 709-717 "unmatched"; mods / runes "supported": false in
+# coverage.json), so PoB counts 0 for each. Under the 1.0 rules each is given to PoB here: N% of maximum Energy Shield,
+# or N% of maximum Mana with Indomitable Will. Not read: "Small Passive Skills in Radius also grant Add N% ..." (the
+# jewel's radius line; the nodes it grants aren't in the build's lines: a small UNDER) and the Freeze Threshold twin
+# (add_%_maximum_energy_shield_to_freeze_threshold: the keystone names Stun or Ailment only, and Freeze Threshold
+# isn't scored).
+ES_THRESHOLD_LINES_10 = re.compile(
+    r"^add (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield to your (?P<kind>stun|ailment) threshold$", re.I)
 INDOMITABLE_FIELDS = ("EnergyShield", "Mana")
 
 
+def es_threshold_texts(texts: list[str]) -> bool:
+    """True when a line indomitable_will reads is in the build: the keystone, or a 1.0 "Add N% ..." line."""
+    return any(INDOMITABLE_WILL.search(t) or ES_THRESHOLD_LINES_10.search(t.strip()) for t in texts)
+
+
 def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
-    """(PoB mods, rows) for Indomitable Will (the note above); ([], []) under the 0.5 rules or without the keystone."""
+    """(PoB mods, rows) for Indomitable Will and 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold"
+    lines (the notes above); ([], []) under the 0.5 rules or with neither in the build."""
     from builder import rules10
     from builder.search import models
 
-    if not rules10.on() or not any(INDOMITABLE_WILL.search(t) for t in texts):
+    if not rules10.on():
         return [], []
+    keystone = any(INDOMITABLE_WILL.search(t) for t in texts)
     es, mana = max(_num(stats.get("EnergyShield")), 0.0), max(_num(stats.get("Mana")), 0.0)
-    pct = {"Stun": 0.0, "Ailment": 0.0}
+    pct = {"Stun": 0.0, "Ailment": 0.0}      # PoB's own readings (on Energy Shield): moved with the keystone
+    pct10 = {"Stun": 0.0, "Ailment": 0.0}    # 1.0's lines PoB doesn't read: given here
     for t in texts:
+        if m := ES_THRESHOLD_LINES_10.search(t.strip()):
+            pct10[m.group("kind").capitalize()] += float(m.group("pct"))
+            continue
         for pattern in ES_THRESHOLD_LINES:
             if m := pattern.search(t):
                 pct[m.group("kind").capitalize()] += float(m.group("pct"))
-    mods = [models.raw_mod(f"{kind}Threshold", "BASE", p / 100 * (mana - es), tag="IndomitableWill")
-            for kind, p in pct.items() if p > 0 and mana != es]
-    moved = ", ".join(f"{p:g}% to {kind} Threshold" for kind, p in pct.items() if p > 0) or "none of your lines"
-    return mods, [{"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
-                   f"({mana:,.0f})", "basis": ("1.0.0 line 831; PoB's ES-to-threshold lines moved to Mana. 'Stun "
-                                               "Threshold is based on N% of Energy Shield instead of Life' not moved "
-                                               "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
-                                               "ruling until RESEARCH101 answers)"),
-                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
+    pool = mana if keystone else es
+    value = {kind: (pct[kind] / 100 * (mana - es) if keystone else 0.0) + pct10[kind] / 100 * pool for kind in pct}
+    mods = [models.raw_mod(f"{kind}Threshold", "BASE", v, tag="IndomitableWill")
+            for kind, v in value.items() if v != 0]
+    rows = []
+    if keystone:
+        moved = ", ".join(f"{pct[k] + pct10[k]:g}% to {k} Threshold" for k in pct if pct[k] + pct10[k] > 0) \
+            or "none of your lines"
+        rows.append({"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
+                     f"({mana:,.0f})", "basis": ("1.0.0 line 831; the 1.0 keystone text (A80-33). PoB's ES-to-threshold "
+                                                 "lines moved to Mana; 1.0's 'Add N% of maximum Energy Shield to your "
+                                                 "Stun / Ailment Threshold' (PoB reads none) given as N% of Mana. 'Stun "
+                                                 "Threshold is based on N% of Energy Shield instead of Life' not moved "
+                                                 "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
+                                                 "ruling until RESEARCH101 answers)"),
+                     "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""})
+    elif any(pct10.values()):
+        added = ", ".join(f"{pct10[k]:g}% to {k} Threshold" for k in pct10 if pct10[k] > 0)
+        rows.append({"label": "Energy Shield to Stun / Ailment Threshold (1.0)*",
+                     "value": f"{added} of maximum Energy Shield ({es:,.0f})",
+                     "basis": ("1.0's 'Add N% of maximum Energy Shield to your Stun / Ailment Threshold' lines, which "
+                               "PoB doesn't read (no ModParser pattern), given to PoB as a BASE threshold"),
+                     "confidence": "HIGH", "play": ""})
+    return mods, rows
 
 
 

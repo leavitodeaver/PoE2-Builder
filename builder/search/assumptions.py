@@ -9775,7 +9775,8 @@ class Assumptions:
                 build, texts, name, number(build.call("stats", fields=["Speed"]).get("Speed")), trarthan_types)
             hand_mods, hand_notes = hand_mods + trarthan_mods, hand_notes + trarthan_rows
         # (MECHC103, R10, 1.0.0 line 831: the keystone Indomitable Will; recovery.indomitable_will) own names
-        if any(recovery_mod.INDOMITABLE_WILL.search(t) for t in texts):
+        # (GAP6, A80-33: also 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold" lines PoB can't read)
+        if rules10.on() and recovery_mod.es_threshold_texts(texts):
             indom10_mods, indom10_rows = recovery_mod.indomitable_will(
                 texts, build.call("stats", fields=list(recovery_mod.INDOMITABLE_FIELDS)))
             hand_mods, hand_notes = hand_mods + indom10_mods, hand_notes + indom10_rows
