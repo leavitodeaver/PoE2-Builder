@@ -55,6 +55,14 @@ def engine():
     made.close()
 
 
+def _attack_rate(base: str, rate_05: float) -> float:
+    """(TRAIN176F) The base's attacks a second as the engine reads it: under the 1.0 rules each base's own 1.0 row
+    (RECHECK1B 8794baf93, items10.base_overrides_10: Broadsword 1.5, Dark Blade 1.45), else 0.5's."""
+    from builder.search import items10
+
+    return items10.base_overrides_10().get(base, {}).get("AttackRateBase", rate_05)
+
+
 def _stats(engine, skill: str, items: list[str]) -> dict:
     engine.call("newBuild")
     engine.call("setLevel", level=90)
@@ -73,8 +81,9 @@ def test_pob_scores_the_new_duelist_skills(engine):
         # (Rending Dash: its 4.5 s cooldown bounds it, as PoB rounds it to the server tick: 1 / 4.52 s)
         expected = 1 / 4.5 if name == "Rending Dash" else 1.3 * speed / 100
         assert _stats(engine, f"{name} 13/0 1", two_hand)["Speed"] == pytest.approx(expected, rel=0.02), name
-    dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]  # (1.6 each)
-    assert _stats(engine, "Cyclone 20/0 1", dual)["Speed"] == pytest.approx(1.6 * 3.3 * 0.65, rel=0.01)  # 35% less
+    dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]  # (0.5: 1.6 each; 1.0: 1.5)
+    rate = _attack_rate("Broadsword", 1.6)
+    assert _stats(engine, "Cyclone 20/0 1", dual)["Speed"] == pytest.approx(rate * 3.3 * 0.65, rel=0.01)  # 35% less
 
 
 def test_the_knights_four_garbled_nodes_have_their_english_names():
@@ -395,7 +404,7 @@ def test_pob_scales_the_added_attack_time_with_attack_speed(engine):
     gloves = "Rarity: Rare\nNewd Grip\nStocky Mitts\n--------\n20% increased Attack Speed\n"
     for name, added in (("Sand Scour", 0.25), ("Bloodied Blade", 0.5)):
         speed = _stats(engine, f"{name} 20/0 1", ["Rarity: Normal\nDark Blade\n", gloves])["Speed"]
-        assert speed == pytest.approx(1.2 / (1 / 1.55 + added), rel=0.01), name
+        assert speed == pytest.approx(1.2 / (1 / _attack_rate("Dark Blade", 1.55) + added), rel=0.01), name
 
 
 def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatch):

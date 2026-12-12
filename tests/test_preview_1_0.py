@@ -333,7 +333,11 @@ def test_pob_reads_agnars_cold_per_level_and_the_card_numbers(engine):
     assert whole["Speed"] == pytest.approx(1.25 * 1.00, rel=0.01)  # (Charged Slash 100%: R10 NEWD1)
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("addItem", raw=raw.replace("Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level\n", ""))
+    # (TRAIN176F) the line by its meaning: ITEMS3 b07c2a4f0 made the row the 1.0 card's ranged "(2-4) to (5-7)", which the
+    # old fixed-text replace() never matched (the item was compared with itself: POE2T19173)
+    cold = [ln for ln in raw.splitlines() if "Added Cold Damage per Player Level" in ln]
+    assert len(cold) == 1, cold
+    engine.call("addItem", raw=raw.replace(cold[0] + "\n", ""))
     engine.call("addSkillGroup", text="Charged Slash 20/0 1", main=True)
     assert whole["MainHand.AverageHit"] > 10 * engine.call("stats", fields=["MainHand.AverageHit"])["MainHand.AverageHit"]
 
