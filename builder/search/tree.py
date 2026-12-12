@@ -585,11 +585,12 @@ class Tree:
             return False
         # (BLOCK178: MANA_BEFORE_LIFE's note) a passive that moves the Mana cost cap is judged resolved: kept only if
         # the floors' penalty still falls and the build keeps some damage (a floor step may trade damage, never all)
-        allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
-        mana_first = (self.mana_before_life(set(best.path) | {best.id}) - allocated
+        mana_first = (self.mana_before_life(set(best.path) | {best.id})
                       if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+        if mana_first:
+            mana_first -= {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
         snap = self.build.snapshot() if mana_first else None
-        had_damage = objective.value(self.build.stats) > 0.0
+        had_damage = snap is not None and objective.value(self.build.stats) > 0.0
         self.build.allocate(add=[best.id], attribute=self.attribute)
         self.round += 1
         self.allocations_since_full = FULL_EVERY
