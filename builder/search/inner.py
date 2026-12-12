@@ -6493,29 +6493,40 @@ def press_end(hard: "FinalizeClock") -> float:
     return hard.clamp(float("inf")) if PRESS_HARD else float("inf")
 
 
-def tail_costs(trace: list, passes: int) -> dict[str, float]:
+def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
     """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
-    passes" row (per pass run there: `passes`), each less the row before it."""
+    passes" row (per pass run there: `passes`), each less the row before it. (FINALIZE6) `hard_at`: the hard end on the
+    rows' work column (FinalizeClock.end less TimedTrace's zero); a required step whose row STARTED at or past it ran
+    its light form, and its reading is also given as "<step> (light)" (tail_costs.LIGHT)."""
+    from builder.search import tail_costs as costs_module
+
     out: dict[str, float] = {}
     for i, row in enumerate(trace):
         if i == 0 or not isinstance(row, list) or len(row) < 4 or not isinstance(row[0], str):
             continue
         took = max(0.0, float(row[3]) - float(trace[i - 1][3]))
+        step = None
         if row[0] == "press rates":
-            out["press rates"] = took
+            step = "press rates"
         elif row[0].startswith("fillers"):
-            out["fillers"] = took
+            step = "fillers"
         elif row[0].startswith("finish passes") and passes > 0:
-            out["finish pass"] = took / passes
+            step, took = "finish pass", took / passes
         elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
-            out[row[0].split(" (")[0]] = took
+            step = row[0].split(" (")[0]
         elif row[0] == "uptimes":
-            out["uptimes"] = took
+            step = "uptimes"
         elif row[0].startswith("quick point fill"):  # (A67-180: the closer's cost)
             out["quick fill"] = took
         elif row[0] in ("full dps", "weighed"):  # (A67-180: the opening steps before the spend)
             out["opening"] = out.get("opening", 0.0) + took
+        if step is None:
+            continue
+        out[step] = took
+        late = hard_at is not None and len(trace[i - 1]) > 2 and float(trace[i - 1][2]) >= hard_at
+        if late and step not in costs_module.ONE_FORM:
+            out[step + costs_module.LIGHT] = took
     return out
 
 
@@ -7298,7 +7309,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
         "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
-        "tail_costs": tail_costs(trace, finish_here),  # (FINALIZE5: the required tail's measured seconds)
+        "tail_costs": tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
+                                 hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
     }
     # The search's config inputs the reload dropped come back first, so the check below re-settles the build as delivered
     # (SEARCH33, probe POE2T5455): PoB writes an input equal to its own default as a Placeholder, so the chosen "Boss at

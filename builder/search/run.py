@@ -1016,9 +1016,16 @@ class Run:
         # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
         # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
         # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
+        # (FINALIZE6; the manager 12 Dec 00:51: each step's LIGHT form, and never more than half the asked time; a run
+        # asked for less than the shortest workable time says so under "Not finished": its required steps beyond the
+        # reserve run past the hard end, each in its light form)
+        measured = not getattr(self, "cpu_clock", False)
         self.required_tail_seconds = (tail_costs.required_tail_seconds(
-            getattr(self, "workers", 1) or 1, measured=not getattr(self, "cpu_clock", False)) if tail_costs.on() else 0.0)
+            getattr(self, "workers", 1) or 1, measured=measured, run_seconds=self.seconds) if tail_costs.on() else 0.0)
         finalize += self.required_tail_seconds
+        if tail_costs.on() and (short := tail_costs.short_note(self.seconds, getattr(self, "workers", 1) or 1,
+                                                                measured)):
+            unfinished.note(self, "run time", "finalize's required steps", detail=short)
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))

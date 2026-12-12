@@ -1,0 +1,86 @@
+"""(FINALIZE6; the manager 12 Dec 00:51) finalize's reserve is sized from each required step's LIGHT form (recorded apart
+from the full form's readings), never takes more than half the asked time, and a run asked for less than the shortest
+workable time says so under "Not finished". Pure: no PoB."""
+from __future__ import annotations
+
+from builder.search import inner, tail_costs, unfinished
+
+
+def test_a_step_that_started_past_the_hard_end_is_read_as_its_light_form():
+    # (rows: [label, score, work, wall, evals]; the hard end at work 50 s)
+    trace = [["loaded", 0, 0.2, 0.2, 0], ["gem levels (raised; 30.0 s)", 0, 40.0, 40.0, 1],
+             ["open sockets", 0, 60.0, 61.0, 1], ["press rates", 0, 63.0, 64.0, 1], ["uptimes", 0, 70.0, 71.0, 1],
+             ["fillers", 0, 80.0, 81.0, 1], ["finish passes 2", 0, 90.0, 91.0, 1]]
+    out = inner.tail_costs(trace, 1, hard_at=50.0)
+    assert out["gem levels"] == 39.8 and "gem levels" + tail_costs.LIGHT not in out  # (started in time: its full form)
+    assert out["open sockets"] == 21.0 and "open sockets" + tail_costs.LIGHT not in out  # (started at 40 < 50)
+    for step, took in (("press rates", 3.0), ("fillers", 10.0)):  # (started past 50: light, and as run)
+        assert out[step] == out[step + tail_costs.LIGHT] == took
+    assert "uptimes" + tail_costs.LIGHT not in out and "finish pass" + tail_costs.LIGHT not in out  # (one form)
+    assert inner.tail_costs(trace, 1) == {k: v for k, v in out.items() if not k.endswith(tail_costs.LIGHT)}
+
+
+def test_the_reserve_reads_light_forms_and_a_full_reading_only_as_an_upper_bound(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    tail_costs.record(1, {"gem levels": 70.0, "open sockets": 3.0, "fillers": 40.0, "fillers (light)": 4.0,
+                          "finish pass": 50.0, "uptimes": 12.0})
+    c = tail_costs.costs(1)
+    assert c["gem levels"] == tail_costs.DEFAULTS["gem levels"]  # (a full reading above the default: the default)
+    assert c["open sockets"] == 3.0  # (a full reading below the default bounds its light form)
+    assert c["fillers"] == 4.0  # (a light reading: the light form's own cost)
+    assert c["finish pass"] == 50.0 and c["uptimes"] == 12.0  # (one form: as run)
+    assert c["press rates"] == tail_costs.DEFAULTS["press rates"]  # (nothing recorded)
+    assert tail_costs.as_run_costs(1)["gem levels"] == 70.0 and tail_costs.as_run_costs(1)["fillers"] == 40.0
+    assert tail_costs.required_tail_seconds(1) == sum(c[s] for s in tail_costs.STEPS)
+
+
+def test_the_reserve_never_takes_more_than_half_the_asked_time(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    full = tail_costs.required_tail_seconds(1)
+    assert full > 60.0
+    assert tail_costs.required_tail_seconds(1, run_seconds=120.0) == 60.0
+    assert tail_costs.required_tail_seconds(1, run_seconds=10 * full) == full
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")
+    assert tail_costs.required_tail_seconds(1, run_seconds=120.0) == 0.0
+
+
+def _run(seconds, workers=1, cpu_clock=False):
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    request = {"schema_version": 1, "name": "f6", "level": 90, "main_skill": "Arc", "ascendancies": ["Stormweaver"],
+               "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+    return run_module.Run(BuildRequest(**request), seconds=seconds, workers=workers, cpu_clock=cpu_clock)
+
+
+def test_a_short_run_caps_its_reserve_and_says_so_under_not_finished(tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    shortest = tail_costs.shortest_seconds(1)
+    short = _run(120.0)
+    short.plan(1)
+    assert short.required_tail_seconds == 60.0 < tail_costs.required_tail_seconds(1)
+    rows = [r for r in unfinished.rows(short) if r["step"] == "run time"]
+    assert len(rows) == 1 and rows[0]["detail"].startswith(f"asked 120 s; the shortest workable time on 1 worker(s) is "
+                                                           f"{-(-shortest // 1):.0f} s")
+    short.plan(1)  # (a second plan, the probe fit's: still one row)
+    assert len([r for r in unfinished.rows(short) if r["step"] == "run time"]) == 1
+    long = _run(shortest + 1.0)
+    long.plan(1)
+    assert long.required_tail_seconds == tail_costs.required_tail_seconds(1)
+    assert not [r for r in unfinished.rows(long) if r["step"] == "run time"]
+    assert tail_costs.short_note(shortest + 1.0, 1) is None and tail_costs.short_note(shortest - 1.0, 1)
+
+
+def test_the_hint_stays_the_whole_light_tail_not_the_capped_reserve(tmp_path, monkeypatch):
+    from builder.search import run as run_module
+    from builder.search.inner import SPEND_POINTS_MIN
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    tail_costs.record(1, {"fillers (light)": 2.0})
+    c = tail_costs.costs(1)
+    tail = tail_costs.required_tail_seconds(1)
+    assert tail_costs.shortest_seconds(1) == max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN
+                                                 + run_module.FINALIZE_WRAP + 5.0 + SPEND_POINTS_MIN + tail,
+                                                 tail / tail_costs.RESERVE_SHARE)  # (the reserve uncapped there)
+    assert tail_costs.required_tail_seconds(1, run_seconds=tail_costs.shortest_seconds(1)) == tail
+    assert tail_costs.shortest_seconds(1, measured=False) > tail_costs.shortest_seconds(1)  # (the gates: defaults)

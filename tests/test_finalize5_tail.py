@@ -66,7 +66,7 @@ def test_the_late_press_rounds_end_their_trials_by_the_hard_end(monkeypatch):
     assert inner.press_end(hard) == float("inf")
     src = inspect.getsource(inner.finalize_task)
     assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(hard))") == 2
-    assert '"tail_costs": tail_costs(trace, finish_here)' in src
+    assert '"tail_costs": tail_costs(trace, finish_here,' in src and 'hard_at=None if hard.end is None else hard.end - started' in src  # (FINALIZE6: the light forms)
 
 
 def _run(seconds=120.0, workers=1, cpu_clock=False):

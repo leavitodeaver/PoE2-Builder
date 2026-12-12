@@ -34,6 +34,13 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             # 40.4, granted presses 13.6 / 12.3 / 6.5, uptimes 8.9 / 8.1 / 7.5 s)
             "gem levels": 6.0, "open sockets": 20.0, "granted presses": 12.0, "uptimes": 8.0}
 EXTRA = ("warm", "quick fill", "opening")  # (recorded and read, not part of the required tail's sum)
+# (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
+# reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
+# STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
+# and under "<step> (light)". The finish pass is read per pass (one pass is its light form) and the uptime weigh has one
+# form only, so their readings are light as they stand.
+LIGHT = " (light)"
+ONE_FORM = ("finish pass", "uptimes")
 RECENT = 5
 MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
 
@@ -59,25 +66,56 @@ def _read() -> dict:
         return {}
 
 
+def _median(runs: dict, key: str) -> float | None:
+    values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
+    return statistics.median(values) if values else None
+
+
 def costs(workers: int, measured: bool = True) -> dict[str, float]:
-    """{step: seconds} for `workers`: the median of the last RECENT recorded runs per step (`measured`), else DEFAULTS."""
+    """{step: seconds} for `workers` (`measured`; else DEFAULTS). A required step (STEPS) reads its LIGHT form
+    (FINALIZE6): the median of its last RECENT light readings; with none yet, the lower of its as-run median (an upper
+    bound: a full form costs at least its light form) and its DEFAULT (LOW); a one-form step its as-run median. The
+    other rows (EXTRA): their as-run median, else DEFAULTS."""
     out = dict(DEFAULTS)
     if not measured:
         return out
     runs = (_read().get(str(max(1, int(workers)))) or {})
-    for step in (*STEPS, *EXTRA):
-        values = [float(v) for v in (runs.get(step) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
-        if values:
-            out[step] = statistics.median(values)
+    for step in STEPS:
+        light, as_run = _median(runs, step + LIGHT), _median(runs, step)
+        if light is not None:
+            out[step] = light
+        elif as_run is not None:
+            out[step] = as_run if step in ONE_FORM else min(as_run, DEFAULTS[step])
+    for step in EXTRA:
+        if (as_run := _median(runs, step)) is not None:
+            out[step] = as_run
     return out
 
 
-def required_tail_seconds(workers: int, measured: bool = True) -> float:
-    """The seconds the plan keeps for finalize's required tail (0 with the switch off)."""
+def as_run_costs(workers: int) -> dict[str, float]:
+    """(FINALIZE6, for the record) each step's as-run median (full and light forms mixed), else DEFAULTS."""
+    out = dict(DEFAULTS)
+    runs = (_read().get(str(max(1, int(workers)))) or {})
+    for step in (*STEPS, *EXTRA):
+        if (value := _median(runs, step)) is not None:
+            out[step] = value
+    return out
+
+
+def required_tail_seconds(workers: int, measured: bool = True, run_seconds: float | None = None) -> float:
+    """The seconds the plan keeps for finalize's required tail, each step's light form (0 with the switch off). With
+    `run_seconds` (the asked time) at most RESERVE_SHARE of it (FINALIZE6; the manager 12 Dec 00:51, answer 2: on a short
+    run the steps beyond the reserve run in their light forms past the hard end, and the result says so: short_note)."""
     if not on():
         return 0.0
     c = costs(workers, measured)
-    return sum(c[s] for s in STEPS)
+    total = sum(c[s] for s in STEPS)
+    return total if run_seconds is None else min(total, RESERVE_SHARE * max(0.0, run_seconds))
+
+
+# (FINALIZE6; the manager 12 Dec 00:51, answer 2) the reserve never takes more than half the asked time. LOW: the
+# manager's number, a time budget, not a game number
+RESERVE_SHARE = 0.5
 
 
 def record(workers: int, measured: dict | None, warm: float | None = None) -> None:
@@ -93,7 +131,7 @@ def record(workers: int, measured: dict | None, warm: float | None = None) -> No
         if warm is not None:
             items["warm"] = warm
         for step, value in items.items():
-            if step not in (*STEPS, *EXTRA) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SECONDS:
+            if step not in (*STEPS, *EXTRA, *(x + LIGHT for x in STEPS)) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SECONDS:
                 continue
             runs[step] = ([*(runs.get(step) or []), round(float(value), 2)])[-RECENT:]
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -105,18 +143,33 @@ def record(workers: int, measured: dict | None, warm: float | None = None) -> No
         return
 
 
-def shortest_seconds(workers: int) -> float | None:
+def shortest_seconds(workers: int, measured: bool = True) -> float | None:
     """(the Run page's hint) The shortest run time that holds the required tail on this PC at `workers`: the warm-up, one
-    wave of the shortest probes, finalize's least polish and point spend, and the required tail (run.py's own numbers).
-    None with the switch off."""
+    wave of the shortest probes, finalize's least polish and point spend, and the whole required tail in its light forms
+    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped. None
+    with the switch off."""
     if not on():
         return None
     from builder.search import run as run_module
     from builder.search.inner import SPEND_POINTS_MIN
 
-    c = costs(workers)
-    return (c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + run_module.FINALIZE_WRAP + 5.0
-            + SPEND_POINTS_MIN + required_tail_seconds(workers))
+    c = costs(workers, measured)
+    tail = required_tail_seconds(workers, measured)
+    return max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + run_module.FINALIZE_WRAP + 5.0
+               + SPEND_POINTS_MIN + tail, tail / RESERVE_SHARE)
+
+
+def short_note(run_seconds: float, workers: int, measured: bool = True) -> str | None:
+    """(FINALIZE6) The 'Not finished' detail when the asked time is below the shortest workable time, else None."""
+    shortest = shortest_seconds(workers, measured)
+    if shortest is None or run_seconds >= shortest:
+        return None
+    tail = required_tail_seconds(workers, measured)
+    reserved = required_tail_seconds(workers, measured, run_seconds)
+    return (f"asked {run_seconds:.0f} s; the shortest workable time on {max(1, int(workers))} worker(s) is "
+            f"{math.ceil(shortest):.0f} s: finalize's required steps were reserved {reserved:.0f} of the {tail:.0f} s "
+            "their light forms take on this PC (at most half the asked time), and what didn't fit ran past the time "
+            "limit in its light form")
 
 
 def shortest_minutes(workers: int) -> int | None:
