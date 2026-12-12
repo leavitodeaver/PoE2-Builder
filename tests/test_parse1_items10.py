@@ -69,7 +69,7 @@ def test_ambush_side_stats_count_at_the_ambush_share():
     assert by[("1% increased Critical Hit Chance", "Shadow Assault")] == pytest.approx(40 * share, abs=1e-3)
     assert by[("1% increased Immobilisation Buildup", "Shadow Assault")] == pytest.approx(35 * share, abs=1e-3)
     # (a line without a number: its fixed 100%, once however many items say it)
-    assert by[("1% chance to inflict Bleeding", "Shadow Assault")] == pytest.approx(100 * share, abs=1e-3)
+    assert by[("1% chance to inflict Bleeding with Melee Weapons", "Shadow Assault")] == pytest.approx(100 * share, abs=1e-3)
     assert stealth.stealth_side_lines(texts, stealth.stealth_side_shares(0.0, 2.0, 1.5), "x")[0] == []
     assert all(ledger.translate(t)[0].id == "parse1-ambush-side-stats" for t in texts)
 
