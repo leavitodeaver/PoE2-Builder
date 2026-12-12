@@ -360,7 +360,7 @@ class Tree:
                 # every payable step and drops only the ones that zero the main (before: no check here; SEARCHB30's
                 # guarded_quick_fill could only undo the whole fill)
                 mana_first = (self.mana_before_life((set(c.path) | {c.id}) - allocated)
-                              if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+                              if getattr(self, "resolve", None) is not None and MANA_BEFORE_LIFE_JUDGED else set())
                 snap = self.build.snapshot() if mana_first else None
                 try:
                     self.build.allocate(add=[c.id], attribute=self.attribute)
@@ -643,7 +643,7 @@ class Tree:
         a "taken from Mana before Life" passive moved the Mana cost cap, which is re-read only at a resolve: resolved
         here, so whatever judges the removal next (a regrow's keep rule, a jewel unlock's, trim_to_budget's next
         what-ifs, the next grow's `before`) reads the cut the build now has, not the one it had with the passive."""
-        if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED and removed and self.mana_before_life(removed):
+        if getattr(self, "resolve", None) is not None and MANA_BEFORE_LIFE_JUDGED and removed and self.mana_before_life(removed):
             self.resolve()
 
     def reset(self) -> None:
