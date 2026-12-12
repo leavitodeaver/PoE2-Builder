@@ -37,7 +37,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
-from builder.search.gems import META_LABEL, Gems
+from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
 from builder.search.rares import socket_count, unique_text, with_runes  # (SEARCHD3: required augments)
@@ -463,7 +463,7 @@ COMPLEMENT_GENERIC = os.environ.get("POE2_SEARCH_COMPLEMENT_GENERIC", "0") == "1
 # corpse supply). Narrow on purpose: it fires only on a starved named main, so the general step's cost question (the
 # A/B in scratch/synergy8/ab) doesn't apply. POE2_SEARCH_STARVED_SOURCES=0 turns it off.
 STARVED_SOURCES = os.environ.get("POE2_SEARCH_STARVED_SOURCES", "1") != "0"
-STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion")
+STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion", "Decay")
 # its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
 # this much late (a build at ~0 for want of a resource is worth it; the trace names it)
 STARVED_SECONDS = 90.0
@@ -3413,19 +3413,61 @@ class Search:
         started, evals, before, before_dps = clock.now(), build.evals, build.score, build.objective.dps(build.stats)
         self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
         self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
-        self.complement_only = set(states)
-        try:
-            with _starved_rankings():
-                kept = Search._side_press_trials(self, deadline)
-        finally:
-            self.complement_only = None
+        persistent = Search.starved_persistent(self, states, deadline)
+        kept = bool(persistent.get("kept"))
+        rest = Search.starved_reads(self) if kept else states  # (what a kept maker still leaves starved)
+        if rest and clock.now() <= deadline:
+            self.complement_only = set(rest)
+            try:
+                with _starved_rankings():
+                    kept = Search._side_press_trials(self, deadline) or kept
+            finally:
+                self.complement_only = None
         self.starved_row = {
-            "states": states, "kept": kept, "seconds": round(clock.now() - started, 1),
+            "states": states, "kept": kept, "persistent": persistent, "seconds": round(clock.now() - started, 1),
             "evaluations": build.evals - evals, "before_dps": before_dps, "dps": build.objective.dps(build.stats),
             "before": before, "score": build.score, "cut": clock.now() > deadline,
             "ranked": [{k: r.get(k) for k in ("name", "states", "ranked_dps", "ranked_rate", "uses", "skipped")}
                        for r in self.complement_rows or []]}
         return kept
+
+    def starved_persistent(self, states: dict[str, str], deadline: float) -> dict:
+        """(SYNERGY8; probe POE2T20404, bt7: Sacrifice, which makes the build's Undead Reviving minions stand in for
+        corpses, took the Raise Zombie main from 1.27 to 21.0 Full DPS, on offer and in Spirit, yet the build had none) The
+        persistent skills that make a starved state (complements.builds, EXPLICIT: by stats or by name), not in the build,
+        offered (allowed, affordable, usable, a group slot and Spirit left), each scored added for real
+        (Gems.trial_new_group); the best kept only if the score rises and the request's spare Spirit floor still holds.
+        {tried: {name: score}, kept: name or None} ({} when none is on offer)."""
+        build, gems = self.build, self.gems
+        groups = build.groups()
+        if (len([g for g in groups if not g["fromItem"]]) >= gem_group_limit(build) or not build.stats.get("Spirit")
+                or clock.now() > deadline):
+            return {}
+        present = {g["name"] for grp in groups for g in grp["gems"]}
+        left, known = gems.budget_left(), self.ctx.any_gems
+        names = [n for n in self.ctx.persistent_candidates
+                 if n not in present and n in known and gems.allowed(n) and gems.affordable(n, 0.0, left)
+                 and gems.usable(n)
+                 and any(w == complements.EXPLICIT for w, _ in complements.builds(known[n], set(states)).values())]
+        if not names:
+            return {}
+        before, tried = build.score, {}
+        for name in names:
+            if clock.now() > deadline:
+                break
+            tried[name] = gems.trial_new_group(name)
+        best = max(tried, key=tried.get, default=None)
+        if best is None or tried[best] <= before + EPSILON:
+            return {"tried": tried, "kept": None}
+        snap = build.snapshot()
+        build.set_group(gems=gems.persistent_gem(best), label=PERSISTENT_LABEL)
+        if gems.resolve is not None:
+            gems.resolve()
+        floor = max(0, self.ctx.request.floors.spare_spirit or 0)
+        if build.score <= before + EPSILON or number(build.stats.get("SpiritUnreserved")) < floor:
+            build.restore(snap)
+            return {"tried": tried, "kept": None, "why": "below the spare Spirit floor or no gain once kept"}
+        return {"tried": tried, "kept": best}
 
     def side_press_round(self, deadline: float) -> bool:
         """The side presses step: the set-2 boost trials (SYNERGY3, SWAP_COMPLEMENTS: swap_boost_round), then the side
@@ -6912,8 +6954,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                else f"{r['name']} (skipped)" for r in row["ranked"])
             trace.append([f"starved main: {', '.join(row['states'])} ({row['seconds']:.0f} s, {row['evaluations']} "
                           "evaluations" + (", cut" if row.get("cut") else "") + "; kept "
-                          + (", ".join(g["gems"][0]["name"] for g in build.groups()
-                                       if g.get("label") == COMPLEMENT_LABEL and g["gems"]) if row["kept"] else "nothing")
+                          + (", ".join([*filter(None, [(row.get("persistent") or {}).get("kept")]),
+                                        *(g["gems"][0]["name"] for g in build.groups()
+                                          if g.get("label") == COMPLEMENT_LABEL and g["gems"])])
+                             if row["kept"] else "nothing")
+                          + "".join(f"; persistent tried: " + ", ".join(f"{n} {s:.3f}" for n, s in tried.items())
+                                    for tried in [(row.get("persistent") or {}).get("tried") or {}] if tried)
                           + f"; from {number(row['before_dps']):,.0f} to {number(row['dps']):,.0f}; ranked: "
                           + (ranked or "no maker the build can use") + ")", round(build.score, 4)])
     search.press_round(float("inf"))  # (the finished build's rates and their play guide rows)
