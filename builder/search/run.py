@@ -976,7 +976,10 @@ class Run:
         less finalize's planned time and two of the shortest probes (the least the run needs after it to deliver a build;
         plan() reads only the time, so its attributes are set again when the search plans for real)."""
         _, finalize = self.plan(1)
-        return self.seconds - finalize - 2 * MIN_PROBE
+        # (FINALIZE9; the manager 12 Dec 11:06 (3): anything that sets the skeleton runs before the reserve) the screen's
+        # extension reads finalize less the required tail's reserve, as the probe round does (probe_finalize; the
+        # switch PROBES_FIRST=0: all of finalize, before)
+        return self.seconds - getattr(self, "probe_finalize", finalize) - 2 * MIN_PROBE
 
     def resolve_seed(self) -> None:
         """The request's PoB code, or the code behind a pasted share link; dropped with a note if

@@ -122,7 +122,20 @@ def test_the_extension_leaves_finalize_and_two_probes(seconds):
     run = make_run(seconds)
     until = run.screen_more_until()
     _, finalize = run.plan(1)
-    assert until == pytest.approx(seconds - finalize - 2 * MIN_PROBE)
+    # (FINALIZE9, the manager 12 Dec 11:06 (3): the extension sets the skeleton, so it reads finalize less the reserve)
+    assert until == pytest.approx(seconds - run.probe_finalize - 2 * MIN_PROBE)
+    assert run.probe_finalize == pytest.approx(finalize - run.required_tail_seconds)
+
+
+@pytest.mark.parametrize("seconds", [300.0])
+def test_the_extension_switch_off_leaves_all_of_finalize(seconds, monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)
+    run = make_run(seconds)
+    until = run.screen_more_until()
+    _, finalize = run.plan(1)
+    assert until == pytest.approx(seconds - finalize - 2 * run_module.MIN_PROBE)
 
 
 # (FINALIZE2; UIBREAK3's F41) the probe round fits the run's time --------------------------------------------------------
