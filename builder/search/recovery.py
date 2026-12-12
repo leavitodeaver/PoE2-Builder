@@ -1823,6 +1823,32 @@ def mom_mana_drain(stats: dict) -> tuple[float, str]:
                    + ")")
 
 
+# (BLOCK178, 12 Dec; TRAIN178's blocker: MODEL13 5e0b8625c read two real-PoB test builds as dealing NO damage) How much of
+# mom_mana_drain the casts lose. A hit takes Mana from the POOL, only what is in it when the hit lands (keystone text "All
+# Damage is taken from Mana before Life": what Mana can't take goes to Life; PoB's own Mind over Matter pool caps its
+# protection at the Mana there is, CalcDefence 2965-2973's poolProtected), and the boss lands its hits one at a time
+# (objective.boss_taken: landed hits a second, PoB's enemySkillTime). A player who casts as soon as a cost is paid holds
+# less than one cost when a hit lands, so the hits take at most one use's cost a hit, and never more than the Mana that
+# comes in: charged = min(drain, income, cost x landed hits a second). The cap's order (MODEL16: the hit first, a cast
+# needs its whole cost) is kept: where a hit's interval brings in less than one cost, every hit empties the pool and
+# the casts get nothing (charged = income: pace 0), as before. Before, the drain was a steady flow against the casts:
+# 10% "Damage taken from Mana before Life" on a 1,400-Life build under a 13,600/s boss read 1,360 Mana/s against 85 of
+# regeneration, pace 0, the build NO damage, while each hit could take only the 10-20 Mana a greedy caster holds. The
+# remainder a hit finds is read at its top (one whole cost; its mean is about half): the drain on the HIGH side, LOW-
+# MEDIUM. Where the bound binds, the hits outrun the income, so no starting pool is kept for the fight (Assumptions.
+# mana_cap spreads none: the low side).
+def mom_cost_drain(drain: float, income: float, cost: float, hits: float) -> tuple[float, bool]:
+    """(the Mana a second Mind over Matter's hits take from the casts, whether the bound binds) (the note above). With
+    no per-use cost or hit rate read: the whole drain (the steady flow, the low side for the casts)."""
+    drain = max(drain, 0.0)
+    if drain <= 0:
+        return 0.0, False
+    if cost <= 0 or hits <= 0:
+        return drain, False
+    bound = min(max(income, 0.0), cost * hits)
+    return (bound, True) if bound < drain else (drain, False)
+
+
 def es_hit_loss(stats: dict) -> float:
     """(MECHC95: BARKSKIN's note) the Energy Shield the boss's landed hits take a second (life_flows' Energy Shield part:
     each type's landed damage less its Energy Shield bypass), 0 without Energy Shield."""
