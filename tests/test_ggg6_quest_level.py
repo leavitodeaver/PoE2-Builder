@@ -122,6 +122,16 @@ def test_a_level_20_character_gets_the_quests_it_has_reached(engine, monkeypatch
     assert all(q["reached"] for q in full["quests"]) and all(r["reached"] for r in full["fixed"])
     budget90 = build.call("pointBudget")
     assert budget90["questPoints"] == full["questPoints"] > 0
+    # (GGG6 turn 3) 1.0's Books of Specialisation: PoB's 24 less Clearing the Way's and Siege of Oriath's 2 each (the
+    # quests 1.0 disabled, 1.0.0.md line 1603), plus the 4 new Act 5 / 6 books' 2 each: 28; PoB's 24 under 0.5
+    assert full["questPoints"] == 28
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert build.call("pointBudget")["questPoints"] == 24
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for level, points in ((59, 16), (60, 20), (63, 24), (64, 28)):  # (Acts 1-4: 16; Act 5's two books at 60;
+        build.call("setLevel", level=level)  # Oriana's 63 and the Yeti's 62; Oswin's and the Beast's 64)
+        assert build.call("pointBudget")["questPoints"] == points, level
+    build.call("setLevel", level=90)
     cold90, light90 = resist()
 
     build.call("setLevel", level=20)

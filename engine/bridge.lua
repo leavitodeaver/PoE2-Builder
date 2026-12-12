@@ -109,14 +109,55 @@ function BRIDGE_QUEST.ascendancyPoints()
 	return points
 end
 
--- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them)
-function BRIDGE_QUEST.points()
-	if not BRIDGE_QUEST.on() then
-		return build.acts[build.maxActs].questPoints
-	end
-	local points = 0
+-- (GGG6 turn 3, the manager 08:11; AUDIT82's open "1.0 quest weapon-set point total") The 1.0 game's Books of
+-- Specialisation (PoB's "+2 Weapon Set Passive Skill Points" rewards: the 0.5 game has 12 campaign book items,
+-- BaseItemTypes Metadata/Items/QuestItems/Gallows/<act>/*SkillBook, *BossDrop, Mist-shrouded Tome, Warden's Ledger,
+-- against PoB's 12 such rewards: read as one book a reward, MEDIUM; which book is which reward is not in the exported
+-- tables, past the names, e.g. Act1/CrowbellSkillBook, Act1/UnaSkillBook). Under the 1.0 rules:
+-- - GONE_10: two rewards whose quests 1.0 disabled (1.0.0.md line 1603: "The following Quests have been disabled due to
+--   the removal of the Interludes: Recruit the Ezomytes, Recruit the Maraketh, Recruit the Vaal, Clearing the Way,
+--   Howling Winds, and Siege of Oriath"): PoB's "Clearing The Way" (Interlude 2) and "Siege Of Oriath" (Epilog), named
+--   alike in both. "Howling Winds" and the Recruit quests match no PoB reward by name: Oswin's and the Yeti's books stay
+--   (UNVERIFIED that 1.0 still gives them; their items are still in the 1.0 game).
+-- - NEW_10: the four Books of Specialisation 1.0 adds in its new Acts 5 and 6 (game-27335028 BaseItemTypes
+--   Act5/CyclopsBossSkillBook, Act5/DwarvenPipeBossSkillBook, Act6/OrianaSkillBook, Act6/BeastKilledSkillBook; the 0.5
+--   game has none; QuestRewardType BookOfSpecialisation7 / 8 / 9 give the Cyclops', the Beast's and the Dwarven Pipe's,
+--   Oriana's has no row: kept by its item, UNVERIFIED), +2 each like every other book (UNVERIFIED per book: the item
+--   text isn't exported). Their area levels (BRIDGE_QUEST.areaLevel's gate): Oriana's Dream 63 and Domain of the Beast
+--   64 by name (WorldAreas G6_5 / G6_6_1); the two Act 5 bosses' areas aren't known: Act 5's last area, 60 (G5_16;
+--   the act spans 54 .. 60), so a low-level request is never credited early (UNVERIFIED).
+-- Net on 1.0: PoB's 24 - 4 + 8 = 28 quest passive / weapon-set points.
+BRIDGE_QUEST.GONE_10 = { ["Clearing The Way"] = true, ["Siege Of Oriath"] = true }
+BRIDGE_QUEST.NEW_10 = {
+	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (CyclopsBossSkillBook)", AreaLevel = 60, questPoints = 2 },
+	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (DwarvenPipeBossSkillBook)", AreaLevel = 60, questPoints = 2 },
+	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (OrianaSkillBook)", AreaLevel = 63, questPoints = 2 },
+	{ Description = "Act 6", Area = "Domain of the Beast", Info = "Book of Specialisation (BeastKilledSkillBook)", AreaLevel = 64, questPoints = 2 },
+}
+
+-- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10
+function BRIDGE_QUEST.pointRewards()
+	local list = { }
+	local on10 = rules10_on()
 	for _, quest in ipairs(data.questRewards) do
-		if quest.questPoints and BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
+		if quest.questPoints and not (on10 and BRIDGE_QUEST.GONE_10[quest.Info or ""]) then
+			list[#list + 1] = quest
+		end
+	end
+	if on10 then
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			list[#list + 1] = quest
+		end
+	end
+	return list
+end
+
+-- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them). With
+-- POE2_QUEST_BY_LEVEL=0 every reward is reached: PoB's total under 0.5 (its acts table), the 1.0 list's under 1.0.
+function BRIDGE_QUEST.points()
+	local points = 0
+	for _, quest in ipairs(BRIDGE_QUEST.pointRewards()) do
+		if BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
 			points = points + quest.questPoints
 		end
 	end
