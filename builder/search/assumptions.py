@@ -9494,6 +9494,7 @@ class Assumptions:
         build.blood_lines = boss_hits.blood_lines([e["text"] for e in source_lines])
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
+        build.boss_ignited = 0.0  # (R10 MODEL21: the share of the fight you're Ignited, objective.BOSS_IGNITED_SHARE)
         # (MECHC37) one read for the boss's ailments on you: its own, for every build (boss_hits.boss_ailments_on_you, the
         # manager's 17 Nov ruling), and the extra your items' "+N% chance to be ..." lines bring (self_ailments)
         from builder.search import objective
@@ -9579,6 +9580,7 @@ class Assumptions:
         else:
             build.commiserate_cut = {}
         build.boss_ignite += on_you["ignite"]
+        build.boss_ignited = min(max(number(on_you.get("ignited")), 0.0), 1.0)  # (R10 MODEL21: the Ignited share)
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
         # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
         dots = boss_hits.pop_dot_uptimes(hand_notes)
@@ -21632,16 +21634,29 @@ class Assumptions:
                         mom_cost = 0.0
                 mom_hits = objective.boss_taken(stats)[1]
                 mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
+                # (R10 MODEL21; the manager 10:32 (1): the DoT's source and uptime) the boss's Ignites on you are the DoT
+                # here (boss_hits.boss_ailments_on_you: the boss's Fire hits' Ignite chance, its length, your avoidance;
+                # an average over the fight, Ignited `ignited` of it, not all fight): their part of the steady drain
+                # burns only while you're Ignited, at its full strength then, and the casts get the whole income between
+                # (recovery.mom_cost_drain's burst)
+                mom_burst = None
+                ignite_dot = objective.boss_ignite_taken(stats)
+                ignited = min(max(number(stats.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+                if mom_steady > 0 and ignite_dot > 0 and 0 < ignited < 1:
+                    own_dot = objective.own_nonhit_loss(stats)
+                    mom_burst = (mom_steady * ignite_dot / (ignite_dot + own_dot), ignited)
                 charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
-                                                                 mom_hits, mom_steady)
+                                                                 mom_hits, mom_steady, burst=mom_burst)
+                mom_start = (sum(got.values()) + extra, mom_hit_part, mom_steady)  # (R10 MODEL21: the starting pool)
                 extra -= charged
                 how += f", less {mom_how}"
                 if mom_bound:
                     mom_spent_start = True
-                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: at most "
-                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; its "
-                            f"damage over time, {mom_steady:,.1f}/s, in full; "
-                            f"the rest goes to Life; no starting Mana kept for the fight)")
+                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool, the rest "
+                            f"goes to Life; the boss's {mom_hits:.2f} landed hits/s taken as random in time, the pool "
+                            f"refilled from 0 to one cost, {mom_cost:,.1f}, between them: recovery.mom_cast_mana, "
+                            f"LOW-MEDIUM; hits like a clock would leave the casts nothing where a hit interval brings in "
+                            f"under one cost; its damage over time, {mom_steady:,.1f}/s, in full)")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -21687,8 +21702,20 @@ class Assumptions:
 
         starts = {"Mana": number(stats.get("Mana")), "Life": number(stats.get("Life")),
                   "EnergyShield": number(stats.get("EnergyShield"))}
-        if mom_spent_start:  # (BLOCK178: recovery.mom_cost_drain's note) no starting Mana kept for the fight
-            starts["Mana"] = 0.0
+        # (R10 MODEL21; THE USER's 27 Nov rule, the manager 10:32 (2) / 11:14 (b): the fight starts on a FULL pool, the
+        # real fight the headline, the steady state a row) BLOCK178 kept no starting Mana where the hits' bound binds.
+        # The pool is SHARED: while it is full, the casts at their full spend C, the hits at their whole Mana part D and
+        # the damage over time S all draw on it against the income I, so the casts get its share C / (C + D + S - I) of it
+        # (all of it where the income pays the rest), spread over the fight as every pool is (cost_pace)
+        mom_pool_how = ""
+        if mom_spent_start and "Mana" in pools:
+            income0, hit_full, dot = mom_start
+            spend0 = max(number(pools["Mana"][2]), 0.0)
+            rest = hit_full + dot - income0
+            share = 1.0 if rest <= 0 or spend0 <= 0 else spend0 / (spend0 + rest)
+            mom_pool_how = (f"; the starting {starts['Mana']:,.0f} Mana shared with the hits ({hit_full:,.1f}/s) and the "
+                            f"damage over time ({dot:,.1f}/s) through Mind over Matter: the casts' {share:.0%} of it")
+            starts["Mana"] *= share
         # (MECHB70, the manager's check of MECHB69's item 4) the fight's length is MECH-C's flasks.fight_length: the boss's
         # pool (all its Life bars) over the build's Full DPS with every flask and charm OFF (bridge noFlaskDps: the longer
         # fight, the lower reading), the build's scored share of PoB's Full DPS taken off. The pace's full-pace ratio: the
@@ -21775,6 +21802,8 @@ class Assumptions:
                   "EnergyShield": number(stats.get("EnergyShieldRegenRecovery"))}
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits)
+        if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
+            row["basis"] += mom_pool_how
         if row is not None and fight is None and any(v > 0 for v in starts.values()):
             row["basis"] += f"; the starting pools not spread ({fight_how}: the steady state)"
         # (TRAIN 172: TRAIN_BINDINGS' merged form, MECHD24 x MECHBB4, 9 Dec 08:57) a totem main no count / cap rule reads

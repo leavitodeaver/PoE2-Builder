@@ -7,17 +7,30 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import math
+
 import pytest
 
 from builder.search import models, objective, recovery
 
 
+def _renewal(income, cost, hits):
+    """(R10 MODEL21) the casts' Mana a second when every landed hit (random in time) empties the pool."""
+    return cost * hits / math.expm1(hits * cost / income)
+
+
 def test_the_hits_take_at_most_one_cost_a_hit_and_no_more_than_comes_in():
     assert recovery.mom_cost_drain(0.0, 85.0, 20.0, 1.4) == (0.0, False)
-    assert recovery.mom_cost_drain(10.0, 85.0, 20.0, 1.4) == (10.0, False)  # (under the bound: the whole drain)
-    assert recovery.mom_cost_drain(1360.0, 85.0, 20.0, 1.4) == (pytest.approx(28.0), True)  # (one cost x 1.4 hits/s)
-    # a hit's interval brings in less than one cost: every hit empties the pool, the casts get nothing (as before)
-    assert recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4) == (10.0, True)
+    # (R10 MODEL21: recovery.mom_cast_mana) a small hit (d = 7.1 < the 20 cost): the income less each hit's expected
+    # take of an even pool (the larger of that and the every-hit-empties renewal)
+    d = 10.0 / 1.4
+    assert recovery.mom_cost_drain(10.0, 85.0, 20.0, 1.4) == (pytest.approx(1.4 * (d - d * d / 40)), True)
+    # a big hit empties the pool: the renewal (Poisson hits), about half a cost a hit
+    assert recovery.mom_cost_drain(1360.0, 85.0, 20.0, 1.4) == (pytest.approx(85.0 - _renewal(85.0, 20.0, 1.4)), True)
+    # (R10 MODEL21; the manager's 11:14 ruling) a hit's interval brings in less than one cost: a cast still fires
+    # whenever a gap between hits is long enough; never 0 while income is left (BLOCK178 read the casts 0 here)
+    charged, bound = recovery.mom_cost_drain(1360.0, 10.0, 20.0, 1.4)
+    assert bound and charged == pytest.approx(10.0 - _renewal(10.0, 20.0, 1.4)) and charged < 10.0
     assert recovery.mom_cost_drain(1360.0, -5.0, 20.0, 1.4) == (0.0, True)
     # no per-use cost or no hit rate read: the whole drain (the steady flow, the low side for the casts)
     assert recovery.mom_cost_drain(1360.0, 85.0, 0.0, 1.4) == (1360.0, False)
@@ -47,18 +60,25 @@ def test_a_little_mind_over_matter_under_a_heavy_boss_no_longer_reads_no_damage(
     assert drain > 85.0 and hits > 0, (drain, hits)  # (the steady flow alone would leave the casts nothing)
     mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
     assert mods, notes
-    charged = min(85.0, 20.0 * hits)
-    assert 1 + mods[0]["value"] / 100 == pytest.approx((85.0 - charged) / 80.0, abs=1e-3), (mods, notes)
+    part = recovery.mom_drain_parts(stats)[0]
+    cast = recovery.mom_cast_mana(85.0, 20.0, hits, part / hits)  # (R10 MODEL21)
+    assert cast == pytest.approx(min(_renewal(85.0, 20.0, hits), 85.0))
+    assert 1 + mods[0]["value"] / 100 == pytest.approx(cast / 80.0, abs=1e-3), (mods, notes)
     assert any("a hit takes only the Mana in the pool" in str(n) for n in notes), notes
 
 
-def test_a_cost_above_what_a_hit_interval_brings_in_still_reads_unpaid():
+def test_a_cost_above_what_a_hit_interval_brings_in_reads_the_gaps_casts():
+    """(R10 MODEL21; the manager 11:14, THE LAUNCH BLOCKER) 85 Mana a second, a 200 cost: a cast needs 2.35 s without a
+    landed hit. BLOCK178 read x0; the boss's hits random in time leave such gaps now and then."""
     from builder.search.assumptions import Assumptions
 
     main = models.Skill("Explosive Spear", group=1, triggered=True)
-    stats = _stats(ManaCost=200.0, ManaPerSecondCost=200.0)  # (85 a hit's second in, a 200 cost: never reached)
+    stats = _stats(ManaCost=200.0, ManaPerSecondCost=200.0)
+    hits = objective.boss_taken(stats)[1]
     mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
-    assert mods and 1 + mods[0]["value"] / 100 == pytest.approx(0.0, abs=1e-9), (mods, notes)
+    pace = 1 + mods[0]["value"] / 100
+    assert pace == pytest.approx(_renewal(85.0, 200.0, hits) / 200.0, abs=1e-3), (mods, notes)
+    assert 0 < pace < 0.5
 
 
 def test_the_tree_judges_every_mana_before_life_passive_resolved():
@@ -80,7 +100,8 @@ def test_damage_over_time_through_mind_over_matter_is_charged_in_full():
     """(AUDIT89 A67-185) A 300 Mana/s degen, 1 hit/s, cost 20, income 100: the steady part comes off first, the hits get
     what is left (nothing): the casts get nothing. Pass 1 bounded it all at one cost a hit (pace 0.8)."""
     assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 300.0) == (300.0, True)
-    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0) == (pytest.approx(50.0), True)  # (20 + 30)
+    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0) == (
+        pytest.approx(30.0 + 70.0 - _renewal(70.0, 20.0, 1.0)), True)  # (R10 MODEL21: 30 in full + the hits' renewal)
     assert recovery.mom_cost_drain(0.0, 100.0, 20.0, 1.0, 300.0) == (300.0, False)
     assert recovery.mom_cost_drain(50.0, 100.0, 0.0, 1.0, 300.0) == (350.0, False)
 

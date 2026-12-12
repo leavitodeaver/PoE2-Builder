@@ -508,6 +508,7 @@ def self_bleed_taken(stats: dict) -> float:
 # FireTakenDotMult; NOT PoB's Fire degen, which own_loss reads as a steady loss holding Recharge at 0 all fight (the
 # Ignite's hold on Recharge is boss_hits.es_dot's, per Igniting hit).
 BOSS_IGNITE_PER_SECOND = "BossIgnitePerSecond"
+BOSS_IGNITED_SHARE = "BossIgnitedShare"  # (R10 MODEL21: the share of the fight you're Ignited, boss_ailments_on_you's)
 
 
 def boss_ignite_taken(stats: dict) -> float:
