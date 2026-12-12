@@ -7093,9 +7093,11 @@ def quick_fill_round(search: "Search", end: float, trace: list) -> int | None:
 
 def guarded_quick_fill(search: "Search", end: float, trace: list) -> int | None:
     """(SEARCHB30, AUDIT89 A67-194) The closer quick fill after TREE_PASS_GUARD undid a tree pass: Tree.quick_fill judges
-    each commit unweighed (and has no MANA_BEFORE_LIFE judge), so it could spend the very points the guard just took back
-    for falling (POE2T21029's 0 DPS). The build is weighed after it and put back when the weighed score fell below where
-    it started (a weighed score: the undo and the halves weigh last). Only after an undo: the default path is unchanged."""
+    each commit unweighed, so it could spend the very points the guard just took back for falling (POE2T21029's 0 DPS).
+    The build is weighed after it and put back when the weighed score fell below where it started (a weighed score: the
+    undo and the halves weigh last). Only after an undo: the default path is unchanged. (BLOCK178 pass 4: quick_fill now
+    resolves and judges each Mind over Matter-type step itself, tree.MANA_BEFORE_LIFE, so the cost cap's zero is caught
+    step by step on every quick-fill path; this whole-fill undo stays for what the weighing alone moves.)"""
     build = search.build
     if not TREE_PASS_GUARD or not hasattr(build, "snapshot"):
         return quick_fill_round(search, end, trace)

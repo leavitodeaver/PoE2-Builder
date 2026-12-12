@@ -354,18 +354,35 @@ class Tree:
                     continue
                 before = self.build.score
                 allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+                # (BLOCK178 pass 4; AUDIT89 A67-194, the manager 10:44: MANA_BEFORE_LIFE's note) a step whose path holds
+                # a "taken from Mana before Life" passive moves the Mana cost cap, re-read only at a resolve: it is
+                # resolved before it is judged and, lost, put back from a snapshot (the cut with it), so the fill keeps
+                # every payable step and drops only the ones that zero the main (before: no check here; SEARCHB30's
+                # guarded_quick_fill could only undo the whole fill)
+                mana_first = (self.mana_before_life((set(c.path) | {c.id}) - allocated)
+                              if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+                snap = self.build.snapshot() if mana_first else None
                 try:
                     self.build.allocate(add=[c.id], attribute=self.attribute)
                 except OutOfTime:  # (FINALIZE5: committed and scored; stop_at is cleared, so the take-back runs)
                     self.quick_cut = True
                 self.round += 1
+                unjudged = False
+                if snap is not None:
+                    try:
+                        self.resolve()
+                    except OutOfTime:  # (the stop fired inside the resolve: the cut wasn't read, so not kept)
+                        self.quick_cut = unjudged = True
                 # (FINALIZE5, A67-179) a Keystone, or a node with a drawback line, only for a REAL gain: the score
                 # reads no defence or play cost (Bulwark, Glancing Blows, Iron Reflexes, Energy Shield does not
                 # Recharge), so "not a loss" would take it for nothing
                 costed = QUICK_FILL_COSTED and costed_node(c)
-                if self.build.worse(before) or (costed and self.build.score <= before + EPSILON):
-                    added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
-                    self.build.allocate(remove=sorted(added))
+                if unjudged or self.build.worse(before) or (costed and self.build.score <= before + EPSILON):
+                    if snap is not None:
+                        self.build.restore(snap)
+                    else:
+                        added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
+                        self.build.allocate(remove=sorted(added))
                     rejected.add(c.id)
                     if self.quick_cut:
                         break
