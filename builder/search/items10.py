@@ -756,7 +756,10 @@ def base_overrides_10() -> dict[str, dict[str, float]]:
 # unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
 # PoB's engine has 3: FOR MECHC103 / the engine)
 BASE_IMPLICITS_10 = {
-    ("*", "Belt"): [("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")],
+    # (ITEMS3, the manager's 11 Dec 18:25 ruling: GAME DATA WINS for numbers) no belt-wide Charm Slot cut: the 1.0 export's
+    # belts keep "Has (1-3) Charm Slot" (data/pob-data-1_0/game-27327997 Bases/belt.lua, 17 belts; 4 new Genesis bases
+    # "Has 1 Charm Slot"); the other reading, note line 1534's (1-2), was the swap here until 11 Dec (ITEMS1). RESEARCH110
+    # confirms with a live listing (a belt with 3 Charm Slots).
     ("Fine Belt", "Belt"): [("Flasks gain 0.17 charges per Second", "Flasks gain (0.25-0.33) charges per Second")],
     ("Rawhide Belt", "Belt"): [("(20-30)% increased Life Recovery from Flasks", "(30-40)% increased Life Recovery from Flasks")],
     ("Linen Belt", "Belt"): [("(20-30)% increased Mana Recovery from Flasks", "(30-40)% increased Mana Recovery from Flasks")],
