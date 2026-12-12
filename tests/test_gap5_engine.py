@@ -24,16 +24,20 @@ def engine10():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    engine = PobEngine()
-    yield engine
-    engine.close()
-    if enabled:
-        faulthandler.enable()
-    for k, v in keep.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
+    # (R10 MODEL21, MODEL20's leak) the boot INSIDE the try: a refused boot (the local guard) skips the module, and
+    # before, the 1.0 data setting stayed on for the rest of the process (other modules' order-dependent failures)
+    try:
+        engine = PobEngine()
+        yield engine
+        engine.close()
+    finally:
+        if enabled:
+            faulthandler.enable()
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 @pytest.mark.parametrize("text, name", [
