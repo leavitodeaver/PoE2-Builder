@@ -340,3 +340,20 @@ def test_uhtred_rite_mana_efficiency_8_seconds_after_a_mana_flask_use(monkeypatc
     assert mods == [] and "no Mana flask" in rows[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.uhtred_rite_mana_10(build) == ([], [])
+
+
+# --- Rising Tempest (Tempestuous Tempo): 1.0's 8 s window and its 1.0 id (AUDIT87) -----------------------------------
+
+@pytest.mark.parametrize("stat", [models.RISING_TEMPEST_STAT, models.RISING_TEMPEST_STAT_10])
+def test_rising_tempest_8_seconds_under_1_0_rules_on_either_id(monkeypatch, stat):
+    main = Skill("Spark", 1, spell=True, support_stats={stat: 12})  # Lightning, used nonstop
+    nova = Skill("Ice Nova", 2, spell=True)  # Cold, pressed 0.125 a second
+    rows = {2: {"index": 2, "name": "Ice Nova", "speed": 1.5, "_press": None}}
+    stats = {"Speed": 1.0, models.PRESS_CHOICES_KEY: {"Ice Nova": 0.125}}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.rising_tempest_model([main, nova], stats, main, rows)
+    assert mods[0]["value"] == pytest.approx(24.0)  # Cold all the time: 8 s x 0.125 = 1
+    assert "past 8 s" in notes[0]["basis"] and "every 8 s" in notes[0]["play"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, notes = models.rising_tempest_model([main, nova], stats, main, rows)
+    assert mods[0]["value"] == pytest.approx(18.0)  # 0.5's 4 s: Cold half the time

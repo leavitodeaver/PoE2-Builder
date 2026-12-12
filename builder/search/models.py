@@ -7626,7 +7626,7 @@ def gem_stat_support_stats() -> list[str]:
                                          VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, RATHA_DODGE_STAT,
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
-                                         COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, RISING_TEMPEST_STAT})  # (gem_stat_life_loss and muster_kinds_model read these;
+                                         COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS})  # (gem_stat_life_loss and muster_kinds_model read these;
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -11851,9 +11851,28 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
 # 0.5 s: both read at once per duration (an undercount of at most a few % of a curse's uses); a totem's own casts count
 # as the totem's (by_totem skills read as any other side skill: whether a totem's use is "yours" is UNVERIFIED).
 RISING_TEMPEST_STAT = "support_elemental_damage_+%_final_per_different_elemental_skill_used_recently"
+# (REWORK1, AUDIT87; 1.0.0 line 1339: Tempestuous Tempo "Now states Supported Skills deal 12% more Elemental Damage for
+# each Elemental Type of Skills used in the past 8 seconds ... The underlying functionality has not changed, but now
+# tracks skill uses for twice as long") 1.0's id (the overlay's SupportTempestuousTempoPlayer; PBEXPORT4 maps it to
+# PoB's box-set Multiplier, as 0.5's: this model's MORE is its own, no double). The model read 0.5's id alone, so over
+# the overlay it never ran (an UNDERCOUNT: 0); and under the 1.0 rules its window is 8 s (RISING_TEMPEST_WINDOW_10),
+# over either data (4 s before: an UNDERCOUNT).
+RISING_TEMPEST_STAT_10 = "support_elemental_damage_+%_final_per_different_elemental_skill_used_in_the_past_8_seconds"
+RISING_TEMPEST_STATS = (RISING_TEMPEST_STAT, RISING_TEMPEST_STAT_10)
+RISING_TEMPEST_WINDOW_10 = 8.0  # s (1.0.0 line 1339: "the past 8 seconds")
 RISING_TEMPEST_ENTRY = "model-gem54-rising-tempest"
 RECENTLY = 4.0  # s, KeywordPopups Recently
 ELEMENT_TYPES = ("Fire", "Cold", "Lightning")
+
+
+def tempest_per(s: "Skill") -> float:
+    """(REWORK1) Rising Tempest's % per type on a skill's supports: 0.5's id or 1.0's."""
+    return sum(number(s.support_stats.get(k)) for k in RISING_TEMPEST_STATS)
+
+
+def tempest_window() -> float:
+    """(REWORK1) Rising Tempest's window in seconds: 8 under the 1.0 rules, Recently (4) under 0.5's."""
+    return RISING_TEMPEST_WINDOW_10 if rules10.on() else RECENTLY
 
 
 def skill_elements(name: str) -> frozenset[str]:
@@ -11873,10 +11892,10 @@ _SKILL_TAGS: dict[str, frozenset[str]] = {}
 def rising_tempest_groups(skills: list[Skill]) -> set[int]:
     """(GEM54) With Rising Tempest in the build: every group with an Elemental skill (their use rates) and the
     carriers' own groups."""
-    if not any(number(s.support_stats.get(RISING_TEMPEST_STAT)) for s in skills):
+    if not any(tempest_per(s) for s in skills):
         return set()
     return {s.group for s in skills if s.group is not None and (
-        skill_elements(s.name) or number(s.support_stats.get(RISING_TEMPEST_STAT)))}
+        skill_elements(s.name) or tempest_per(s))}
 
 
 def tempest_use_rate(skill: Skill, skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
@@ -11906,11 +11925,12 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
                          forbidden: set[str] = frozenset(), texts=()) -> tuple[list[dict], list[dict]]:
     """(GEM54) Rising Tempest: per supported skill, 12% more Elemental Damage for each other Elemental type used in the
     last 4 s, at the build's own rates (comment above). `texts`: the build's source lines (GEM57: CURSE_FOREVER)."""
-    carriers = [c for c in skills if number(c.support_stats.get(RISING_TEMPEST_STAT)) and c.group is not None]
+    carriers = [c for c in skills if tempest_per(c) and c.group is not None]
     if not carriers or RISING_TEMPEST_ENTRY in forbidden:
         return [], []
     label = "Rising Tempest: more Elemental Damage per other Elemental type used Recently*"
     forever = any(CURSE_FOREVER.search(t) for t in texts or ())
+    window = tempest_window()  # (REWORK1: 8 s under the 1.0 rules)
     users, before = [], []
     for s in skills:
         if s.group is None or not skill_elements(s.name) or s.minion or s.summon:
@@ -11930,19 +11950,19 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
         if c.name in done:
             continue
         done.add(c.name)
-        per = number(c.support_stats.get(RISING_TEMPEST_STAT))
+        per = tempest_per(c)
         own = skill_elements(c.name)
         present, parts, old_present = {}, [], {}
         for element in ELEMENT_TYPES:
             miss = old_miss = 1.0
             for s, rate, how in users:
                 if element in skill_elements(s.name):
-                    miss *= 1 - min(1.0, RECENTLY * rate)
-                    parts.append(f"{s.name} ({element}) {rate:.2f}/s ({how}): {min(1.0, RECENTLY * rate):.0%} of the "
+                    miss *= 1 - min(1.0, window * rate)
+                    parts.append(f"{s.name} ({element}) {rate:.2f}/s ({how}): {min(1.0, window * rate):.0%} of the "
                                  "time")
             for s, rate in before:
                 if element in skill_elements(s.name):
-                    old_miss *= 1 - min(1.0, RECENTLY * rate)
+                    old_miss *= 1 - min(1.0, window * rate)
             present[element], old_present[element] = 1 - miss, 1 - old_miss
         other = sum(v for e, v in present.items() if e not in own)
         every = sum(present.values())
@@ -11951,9 +11971,9 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
         notes.append({
             "label": label, "value": f"{more:.3g}% more Elemental Damage on {c.name}", "confidence": "LOW",
             "entry": RISING_TEMPEST_ENTRY,
-            "basis": (f"{per:g}% more for each Skill used Recently (4 s) of a different Elemental type: "
+            "basis": (f"{per:g}% more for each Skill used in the past {window:g} s of a different Elemental type: "
                       + (f"{c.name} is {' / '.join(sorted(own))}, so " if own else f"{c.name} has no Elemental type, so ")
-                      + "each Elemental type counts while a skill of it was used in the last 4 s, its own included "
+                      + f"each Elemental type counts while a skill of it was used in the last {window:g} s, its own included "
                       f"(RESEARCH76 R76-7, MEDIUM-LOW; your skills at their own rates: "
                       f"{'; '.join(dict.fromkeys(parts)) or 'none used'}): {every:.2f} types on average, {more:.3g}% "
                       f"more (MEDIUM: periodic uses, triggered uses counted; PoB's boxes read the same). Row: the "
@@ -11962,12 +11982,12 @@ def rising_tempest_model(skills: list[Skill], stats: dict, main: Skill | None, g
                          f"chosen: R77-1): {', '.join(once)}. " if once else "")
                       + f"Row: every side skill at PoB's rate (the reading before GEM57): "
                         f"{per * sum(old_present.values()):.3g}%. GEM54 / GEM56 / GEM57"),
-            "play": (f"Use {c.name} and skills of the other Elemental types at least once every 4 s. Without the others: "
+            "play": (f"Use {c.name} and skills of the other Elemental types at least once every {window:g} s. Without the others: "
                      f"{per * sum(v for e, v in present.items() if e in own):.3g}%; with the build's: {more:.3g}% more "
                      f"Elemental Damage on {c.name} (the other types only: {lower:.3g}%).")})
         if more > 0:
             mods += copy_only([raw_mod("ElementalDamage", "MORE", more, c.name, tag=RISING_TEMPEST_ENTRY)], skills, c,
-                              lambda k: number(k.support_stats.get(RISING_TEMPEST_STAT)) > 0)  # (GEM59)
+                              lambda k: tempest_per(k) > 0)  # (GEM59)
     return mods, notes
 
 
