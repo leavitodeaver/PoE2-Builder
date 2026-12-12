@@ -26722,7 +26722,10 @@ def freeze_magnitude_cancel_mods(texts: list[str], devotion: float = 0.0) -> tup
 # Fire hit damage, k = IgniteDPS x IgniteDuration / FireHitAverage, the windows sum to 1 / (1 - k x eff) when that
 # converges, else it grows each window). An Attack main skill only (the line's "Attack Hits"); the last window's Ignite
 # lands as overkill at the boss's death (not counted: small over a long fight).
-SPECTRAL_FIRE = re.compile(r"^attack hits inflict spectral fire for (\d+(?:\.\d+)?) seconds$", re.I)
+# (RECHECK7) GGG's 1.0.0 Hotfix 4 (12 Dec, post 2895): "Fixed a bug where Spectral Fire from Fairgraves' Curse Artillery
+# Bow could Ignite": the ramp row above is gone from the live game. The headline never counted it (the bow's own hits'
+# Ignite, absorbed and exploded, stands), so no number moves; the note now says so.
+SPECTRAL_FIRE =re.compile(r"^attack hits inflict spectral fire for (\d+(?:\.\d+)?) seconds$", re.I)
 # (MECH122) a hit's per-type averages at the top level and per hand, for typed_averages
 TYPED_FIELDS = [f"{h}{t}{k}Average" for h in ("", "MainHand.", "OffHand.") for t in DAMAGE_TYPES for k in ("Hit", "Crit")]
 SPECTRAL_FIRE_STATS = ["IgniteDPS", "IgniteDuration", "FireHitAverage", "IgniteEffMult", "CombinedDPS",
@@ -26784,8 +26787,9 @@ def spectral_fire_mods(texts: list[str], stats: dict, attack: bool) -> tuple[lis
                              f"again: x{eff:.2f} (PoB's Ignite effectiveness against the boss, its Fire resistance "
                              "and damage taken; your penetration not counted; MEDIUM-LOW). Rows: if each hit "
                              "restarted it, the stored Ignite lands only at the boss's death (x0 on the Ignite, "
-                             f"{(1 - share):.0%} of the damage left); not resisted again, x1 (PoB's); if the explosion "
-                             f"Ignites again (the ramp, LOW-MEDIUM), {ramp_text}. PoB ignores the line")}]
+                             f"{(1 - share):.0%} of the damage left); not resisted again, x1 (PoB's). The explosion "
+                             "can't Ignite again (GGG's Hotfix 4, 12 Dec, fixed it: before it, " + ramp_text + "; not "
+                             "counted in either). PoB ignores the line")}]
 
 
 # Saitha's Spear's Aggravated Ignites (MECH90; RESEARCH33 R33-8, scratch/manager/research/aggravate-ignite-saitha.md; an

@@ -623,6 +623,16 @@ UNCAPPED_MAIN = {
     "Living Bomb": "isn't offered as the main skill yet: PoB counts an explosion every cast, but the one seed explodes "
                    "only once the boss takes 200% of its Ailment Threshold (an OVERCOUNT until a model caps it); it "
                    "can still be required beside the main skill as a Fire Remnant source",
+    # (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2:01 AM, post 2895; an OVERCOUNT before: PoB scores its
+    # hits and its Bleed / Poison / Ignite and lets them kill) "Shroud is temporarily not able to kill enemies with Hits,
+    # and cannot inflict damaging ailments." Its hits still take Life but never the last of it, and its ailment DPS is
+    # 0, so as the main skill it can't finish the boss: not offered (both rules: the live game is 1.0; the 0.5 path's
+    # preview Shroud is the same skill). Beside another main it stays a Stealth entry (preview/stealth.py reads its use
+    # rate; whether a side Shroud group's own hit / ailment damage reaches Full DPS: UNVERIFIED, an open item). TEMPORARY: take this entry out when GGG restores it (re-check line in
+    # r10/recheck/RECHECK7.md).
+    "Shroud": "isn't offered as the main skill for now: GGG's Hotfix 4 (12 Dec) made it temporarily unable to kill "
+              "enemies with Hits or inflict damaging ailments, so it can't finish a boss; it can still be taken beside "
+              "the main skill to enter Stealth",
 }
 
 
