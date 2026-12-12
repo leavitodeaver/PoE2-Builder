@@ -12,7 +12,7 @@ from builder.data import GameData, new_1_0_uniques, tool_uniques
 CHANGED = {"The Pandemonius", "Blood Price", "Xoph's Blood", "Icefang Orbit", "Umbilicus Immortalis",
            "The Everlasting Gaze", "Stone of Lazhwar", "Keelhaul", "Coward's Legacy", "The Taming", "Igniferis",
            "Alpha's Howl"}
-NEW_TOOL = {"Fidelio", "Nightwalker", "Benevolence", "Ako's Answer"}
+NEW_TOOL = {"Fidelio", "Nightwalker", "Ako's Answer"}  # (ITEMS4, TRAIN178 merge: Benevolence is UNIQ10's builder/preview/uniques.json entry on this base, one entry per unique (the manager 18:31); ITEMS2's identical tool_uniques copy was dropped, and UNIQ10's ledger entry uniq10-chaos-incarnate models Chaos Incarnate)
 NEW_PREVIEW = {"Belmund's Bane": "Winged Dagger", "Hiltless": "Arced Blade", "The Watcher in the Dark": "Rotwood Oar"}
 
 
@@ -108,19 +108,20 @@ def test_one_point_zero_only_lines_pob_ignores_are_listed():
 
     gaps = tool_unique_gaps()
     assert "Hits treat Frozen Enemy Monster Elemental Resistance values as inverted" in gaps["The Pandemonius"]  # (ITEMS3)
-    assert "Chaos Incarnate" in gaps["Benevolence"]
+    assert "Benevolence" not in gaps  # (ITEMS4, TRAIN178 merge: Benevolence is UNIQ10's builder/preview/uniques.json entry on this base, one entry per unique (the manager 18:31); ITEMS2's identical tool_uniques copy was dropped, and UNIQ10's ledger entry uniq10-chaos-incarnate models Chaos Incarnate)
     # (COV75's 1.0 texts too: Blackflame's 1.0 line now gets its ledger stand-in under 1.0)
-    assert any(line.startswith("Withered you inflict also increased Fire Hit") for line in gaps["Blackflame"])
+    # (ITEMS4, TRAIN178 merge: RECHECK1's 3273723fe gave Blackflame the 1.0 Mods wording "increases Fire Hit Damage Taken")
+    assert any(line.startswith("Withered you inflict also increases Fire Hit") for line in gaps["Blackflame"])
 
 
 @pytest.mark.parametrize("budget, ssf, offered", [(None, False, True), (5.0, False, False), (5.0, True, True)])
 def test_a_new_tool_unique_is_priced_as_the_previews(budget, ssf, offered):
     from builder.search.context import Context
 
-    assert "Benevolence" in new_1_0_uniques() and "Elysium" in new_1_0_uniques()
+    assert "Fidelio" in new_1_0_uniques() and "Elysium" in new_1_0_uniques()  # (was Benevolence: (ITEMS4, TRAIN178 merge: Benevolence is UNIQ10's builder/preview/uniques.json entry on this base, one entry per unique (the manager 18:31); ITEMS2's identical tool_uniques copy was dropped, and UNIQ10's ledger entry uniq10-chaos-incarnate models Chaos Incarnate))
     request = SimpleNamespace(budget=SimpleNamespace(divines=budget, ssf=ssf), preview_1_0=True)
     ctx = SimpleNamespace(ssf=False, unique_prices={}, request=request, price_cap=budget or 1e9)
-    got = Context.unique_price(ctx, "Benevolence")
+    got = Context.unique_price(ctx, "Fidelio")
     assert (got is not None) is offered
     if got is not None:
         assert got[0] is None  # (unpriced: never free)
