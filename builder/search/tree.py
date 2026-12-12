@@ -85,6 +85,26 @@ MANA_BEFORE_LIFE = re.compile(r"taken from Mana before Life", re.I)
 MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", "1") != "0"  # ("0": the old commit)
 
 
+# (FINALIZE5; AUDIT86 A67-179, the manager 11 Dec 23:59) the quick fill keeps a node that isn't a loss, and the score is
+# DPS and the floors only: a Keystone's trade-off or a node's drawback line costs it nothing there. Such a node is kept
+# only for a real gain (costed_node). Keystones by their type; other nodes by their lines (DRAWBACK): a cautious text
+# match, LOW (a false hit only makes the fill stricter: grow can still take the node on its score, and a point left is
+# named in "Not finished"). POE2_SEARCH_QUICK_FILL_COSTED=0: as before
+QUICK_FILL_COSTED = os.environ.get("POE2_SEARCH_QUICK_FILL_COSTED", "1") != "0"
+DRAWBACK = re.compile(r"\b(cannot|can't|does not|do not|no longer|never|lose|loses|instead|removed)\b"
+                      r"|\bless\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\breduced\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\bincreased\b.*\b(taken|cost|costs|reservation)\b"
+                      r"|(^|\s)-\d")
+
+
+def costed_node(candidate: "Candidate") -> bool:
+    """(FINALIZE5, A67-179) A Keystone, or a node one of whose lines reads as a drawback (DRAWBACK)."""
+    if candidate.kind == "Keystone":
+        return True
+    return any(DRAWBACK.search(line.lower()) for line in candidate.lines)
+
+
 @dataclass
 class Candidate:
     id: int
@@ -93,6 +113,8 @@ class Candidate:
     gain: float = -math.inf
     stamp: int = -1  # evaluation round; values from older rounds are stale
     socket: bool = False  # (JEWEL1) the target is an empty jewel socket: its what-if adds Tree.socket_value
+    kind: str = ""  # (FINALIZE5, A67-179) the node's type (frontier's): "Keystone", "Notable", ...
+    lines: tuple[str, ...] = ()  # (FINALIZE5) its lines, when the frontier was asked for them
 
     @property
     def cost(self) -> int:
@@ -286,14 +308,85 @@ class Tree:
         budget = self.build.call("pointBudget")
         return budget["passives"] - budget["used"]
 
-    def frontier(self, limit: int) -> list[Candidate]:
+    def quick_fill(self, deadline: float, rank: int = 40) -> int:
+        """(FINALIZE4; the manager 11 Dec 23:12, THE USER's rule: every passive point spent) A cheap greedy spend of the
+        unspent points, for finalize: the frontier's `rank` nearest targets (fewest points first) scored in ONE what-if
+        batch, then committed best value first without re-ranking, each kept unless the build scores worse (a target
+        that gains nothing but costs nothing is kept: a point spent beats a point left), until the points or the
+        deadline run out; then the next frontier the same way. grow's full re-ranking is the refinement after it
+        (POE2T20723: grow's opening evaluation of the whole frontier never finished in its 16 s on 1 loaded worker,
+        114 points left). No jewel socket (its fill is grow's) and no slot-restricting node (grow's enforce step).
+        Returns the points spent.
+
+        (FINALIZE5; the manager 11 Dec 23:25: inside the run's hard end) under the build's hard stop (Build.stop_at, set
+        by the caller), an OutOfTime ends the fill and keeps what it committed (partial beats empty): raised inside the
+        what-if batch, nothing was committed; raised by a commit's own recalculation (Build.tick runs after the score is
+        set, and clears stop_at), that node is still checked and taken back if the build scores worse. self.quick_cut
+        says the stop fired."""
+        from builder.search.state import OutOfTime
+
+        start = self.points_left()
+        rejected: set[int] = set()
+        self.quick_cut = False
+        while clock.now() < deadline:
+            left = self.points_left()
+            if left <= 0:
+                break
+            candidates = [c for c in self.frontier(left, lines=QUICK_FILL_COSTED)
+                          if c.id not in rejected and not c.socket]
+            if self.enforce is not None and candidates:
+                restricting = set(self.restricting({c.id for c in candidates}))
+                candidates = [c for c in candidates if c.id not in restricting]
+            if not candidates:
+                break
+            pool = sorted(candidates, key=lambda c: (c.cost, c.id))[:rank]
+            try:
+                self.evaluate(pool)
+            except OutOfTime:
+                self.quick_cut = True
+                break
+            took = False
+            for c in sorted(pool, key=lambda c: (-c.value, c.cost, c.id)):
+                left = self.points_left()
+                if left <= 0 or clock.now() >= deadline:
+                    break
+                if c.cost > left:
+                    continue
+                before = self.build.score
+                allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+                try:
+                    self.build.allocate(add=[c.id], attribute=self.attribute)
+                except OutOfTime:  # (FINALIZE5: committed and scored; stop_at is cleared, so the take-back runs)
+                    self.quick_cut = True
+                self.round += 1
+                # (FINALIZE5, A67-179) a Keystone, or a node with a drawback line, only for a REAL gain: the score
+                # reads no defence or play cost (Bulwark, Glancing Blows, Iron Reflexes, Energy Shield does not
+                # Recharge), so "not a loss" would take it for nothing
+                costed = QUICK_FILL_COSTED and costed_node(c)
+                if self.build.worse(before) or (costed and self.build.score <= before + EPSILON):
+                    added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
+                    self.build.allocate(remove=sorted(added))
+                    rejected.add(c.id)
+                    if self.quick_cut:
+                        break
+                    continue
+                took = True
+                if self.checkpoint is not None:
+                    self.checkpoint()
+                if self.quick_cut:
+                    break
+            if not took or self.quick_cut:
+                break
+        return start - self.points_left()
+
+    def frontier(self, limit: int, lines: bool = False) -> list[Candidate]:
         reach = min(FAR_REACH, limit)
         by_type = {"Notable": reach, "Keystone": reach}
         sockets = self.sockets_valued()
         if sockets:
             by_type["Socket"] = reach
         nodes = self.build.call("frontier", maxDistance=min(SMALL_REACH, limit), maxDistanceByType=by_type,
-                                **({"sockets": True} if sockets else {}))["nodes"]
+                                **({"sockets": True} if sockets else {}), **({"lines": True} if lines else {}))["nodes"]
         forbidden = self.forbidden
         current: dict[int, Candidate] = {}
         for node in nodes:
@@ -303,6 +396,9 @@ class Tree:
             known = self.candidates.get(node["id"])
             if known is None or known.path != path:
                 known = Candidate(node["id"], path, socket=sockets and node.get("type") == "Socket")
+            known.kind = str(node.get("type") or "")
+            if lines:
+                known.lines = tuple(str(x) for x in (node.get("lines") or ()))
             current[node["id"]] = known
         self.candidates = current
         return list(current.values())

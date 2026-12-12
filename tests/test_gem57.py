@@ -25,7 +25,8 @@ def test_a_blasphemy_curse_and_a_persistent_buff_are_not_used_all_fight():
     assert "36%" in note["basis"]  # the row: the reading before (both at PoB's rate: all three types always)
 
 
-def test_a_hand_cast_curse_is_used_once_per_its_duration():
+def test_a_hand_cast_curse_is_used_once_per_its_duration(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (REWORK1: 0.5's 4 s window; 1.0's 8 s: test_rework1)
     main = Skill("Spark", 1, spell=True, support_stats=RT)
     ew = Skill("Elemental Weakness", 2, spell=True)
     rows = {2: {"index": 2, "name": "Elemental Weakness", "speed": 3.2, "duration": 8.0, "_press": None}}
@@ -38,7 +39,8 @@ def test_a_hand_cast_curse_is_used_once_per_its_duration():
     assert more == 12.0
 
 
-def test_an_unpressed_side_skill_with_no_rate_source_counts_nothing_and_a_chosen_press_counts():
+def test_an_unpressed_side_skill_with_no_rate_source_counts_nothing_and_a_chosen_press_counts(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (REWORK1: 0.5's 4 s window; 1.0's 8 s: test_rework1)
     main = Skill("Spark", 1, spell=True, support_stats=RT)
     nova = Skill("Ice Nova", 2, spell=True)  # Cold, no cooldown / duration
     rows = {2: {"index": 2, "name": "Ice Nova", "speed": 1.5, "_press": None}}

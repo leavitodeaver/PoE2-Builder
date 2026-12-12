@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from builder import ROOT
+from builder import preview
 from builder.data import GameData
 from builder.data.prices import PriceFeed
 from builder.request.constraints import compile_request
@@ -45,7 +46,10 @@ def load_requests(names: list[str], include_waiting: bool = False) -> list[tuple
             print(f"[WAITS] {path.stem}: {waits}")
             continue
         request = BuildRequest.model_validate(body)
-        errors = compile_request(request, data).errors
+        # (SEARCHB30, BUILDTEST10's F25) checked against the data the request sees, as the web form (app.py,
+        # preview.data_for) and the search (context.preview_data) do: with the 1.0 preview on, the preview uniques /
+        # gems / classes join it, so a request needing one (Benevolence) is no longer "Unknown unique"
+        errors = compile_request(request, preview.data_for(request, data)).errors
         if errors:
             raise SystemExit(f"{path.name}: " + "; ".join(f"{e.field}: {e.message}" for e in errors))
         found.append((path.stem, request))

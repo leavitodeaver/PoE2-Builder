@@ -105,7 +105,8 @@ def test_bhatairs_vengeance_side_skill_without_a_rate_is_said_not_counted():
 
 
 # (A47-5) Rising Tempest: 12% more per other Elemental type used in the last 4 s, at the build's own rates
-def test_rising_tempest_counts_the_other_types_used_recently():
+def test_rising_tempest_counts_the_other_types_used_recently(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (REWORK1: 0.5's 4 s window; 1.0's 8 s: test_rework1)
     spark = Skill("Spark", 1, spell=True)  # Lightning, the main: 1 cast/s -> always used recently
     volcano = Skill("Volcano", 2, attack=True, support_stats={models.RISING_TEMPEST_STAT: 12})  # Fire
     comet = Skill("Comet", 3, spell=True)  # Cold, 1 cast / 8 s -> used recently half the time

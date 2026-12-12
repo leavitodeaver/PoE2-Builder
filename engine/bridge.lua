@@ -370,6 +370,42 @@ do
 	end
 end
 
+-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
+-- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
+-- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
+-- Handed over as PoB's own two mods, only when PoB's parse leaves the line unread.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string" then
+			local n = line:match("^%+(%d+) to [Ss]tun and [Aa]ilment [Tt]hreshold$")
+			if n then
+				return { modLib.createMod("StunThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold"),
+					modLib.createMod("AilmentThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold") }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
+-- The Fox Idol's 1.0 line (PBEXPORT2, BRIDGE_POB_DATA_10): the 1.0 overlay's ModRunes (game-27312575 ModRunes.lua 9702)
+-- reads "Other Idols socketed in this item gain the benefits of their Bonded modifiers" (PoB's 0.5 data: "Idols ...").
+-- PoB's parser has only the 0.5 wording (ModParser 3458: flag SocketedIdolsUseBondedModifiers) and its scan leaves
+-- "other " as extra text, so Item.lua drops the line: no Idol's Bonded line would count. Handed over as PoB's own flag;
+-- "Other" (the Fox Idol's own Bonded line excluded) is bridge.installFoxIdolOwnBonded's rule already.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string"
+				and line:lower() == "other idols socketed in this item gain the benefits of their bonded modifiers" then
+			return { modLib.createMod("SocketedIdolsUseBondedModifiers", "FLAG", true, "Fox Idol") }, nil
+		end
+		return list, extra
+	end
+end
+
 -- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
 -- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
 -- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own
@@ -1280,10 +1316,32 @@ do
 					row[2] = 30
 				end
 			end
-			local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
-			rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
-				keywordFlags = 0, source = derange.modSource } })
-			table.insert(set.constantStats, { esCost, 100 })
+			-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Derange carries 1.0's own two stats (game-27312575
+			-- sup_int.lua: support_derange_damage_over_time_+%_final 30, base_skill_gain_es_cost_%_of_mana_cost 100) and
+			-- no per-Int row, but PoB's code maps neither (checked: vendor SkillStatMap.lua and the overlay's statMap): each
+			-- is mapped here to PoB's own mod for it (the per-Int row's Dot MORE without its PerStat tag; Replica
+			-- Covenant's ManaCostAsEnergyShieldCost), only where nothing maps it yet and the set carries it, so the
+			-- 0.5-data edits above find nothing and the 1.0 numbers come from the data, once.
+			local carried = { }
+			for _, row in ipairs(set.constantStats or { }) do
+				carried[row[1]] = true
+			end
+			local newDot, newCost = "support_derange_damage_over_time_+%_final", "base_skill_gain_es_cost_%_of_mana_cost"
+			if BRIDGE_POB_DATA_10 and carried[newDot] and not set.statMap[newDot] then
+				rawset(set.statMap, newDot, { { name = "Damage", type = "MORE", flags = ModFlag.Dot, keywordFlags = 0,
+					source = derange.modSource } })
+			end
+			if BRIDGE_POB_DATA_10 and carried[newCost] then
+				if not set.statMap[newCost] then
+					rawset(set.statMap, newCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+						keywordFlags = 0, source = derange.modSource } })
+				end
+			else
+				local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
+				rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+					keywordFlags = 0, source = derange.modSource } })
+				table.insert(set.constantStats, { esCost, 100 })
+			end
 			for k = #(set.stats or { }), 1, -1 do
 				if set.stats[k] == "gain_energy_shield_cost_equal_to_intelligence" then
 					table.remove(set.stats, k)
@@ -3847,6 +3905,13 @@ local function setImpale(env)
 			altGemQuality())
 		gem = ok and built or { }
 	end
+	-- (PBEXPORT4, AUDIT85 A80-43) 1.0's skills say how many: inflict_impale_X_times_on_hit ("Impale X times on Hit":
+	-- Impaling Blade III and Cluster Trap 3, the rest 1; the overlay maps it to ImpaleChance 100, tools/pbexport/
+	-- stat_maps_10.txt): X - 1 more Impales a hit, read below as additional ones. Absent from PoB's 0.5 data (checked:
+	-- vendor Data/Skills, 26744644 Stats), so 0.5 is unchanged.
+	gem["number_of_additional_impaled_debuffs_to_apply"] = num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, num(gem["inflict_impale_X_times_on_hit"]) - 1)
+
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
@@ -4711,7 +4776,12 @@ function BRIDGE_R10.setBaseOverrides(on, overrides)
 		end
 	end
 	BRIDGE_R10.baseSaved = { }
-	if not on then
+	-- (PBEXPORT2, BRIDGE_POB_DATA_10: PoB's data is the 1.0 overlay, engine/data10.lua) its bases already carry 1.0's
+	-- speed / crit / reload and base damage from the game files (checked on game-27312575: 110 override fields equal;
+	-- 3 differ, where the game files win: Gemini Crossbow reload 0.8 (table 1.1), Runeforged Bombard Crossbow rate 1.55 /
+	-- reload 0.75 (table 1.6 / 0.65); Felled Greatclub 11-15 is 1.0's damage, x1.3/1.4 again would count the change
+	-- twice), so neither the table nor the damage factor is applied. Bases the overlay lacks aren't in data.itemBases.
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, over in pairs(overrides) do
@@ -4765,7 +4835,12 @@ function BRIDGE_R10.setRuneOverrides(on, overrides)
 		end
 	end
 	BRIDGE_R10.runeSaved = { }
-	if not on then
+	-- (PBEXPORT3, the manager 11 Dec 23:51) over the 1.0 overlay its ModRunes ARE the game's 1.0 text: one owner, the game
+	-- data. Checked (scratch/pbexport3/rune_overrides_vs_overlay.json, game-27331740): 76 of the 83 override parts are
+	-- the overlay's text already, 2 more the same lines in another order (Idol of Thruldana, Legacy of Bristleboar); the
+	-- Stone Runes' joined "+N to Stun and Ailment Threshold" is read by the parse below; Rune of Acrobatics is 1.0's
+	-- Rune of Liberation (weapon: "+1 Charm Slot" only, the game's reading kept).
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, slots in pairs(overrides or { }) do
@@ -4831,6 +4906,57 @@ function BRIDGE_R10.installPurityCharge()
 					charged = math.max(round(extra / (1 + eff / 100) / effMore, 0), 0)
 				end
 				activeSkill.skillData.SpiritReservationFlatForced = charged
+			end
+		end
+		return unpack(results)
+	end
+end
+
+-- (PBEXPORT5; REWORK1's Brutality note via the manager 12 Dec 02:08; an UNDERCOUNT for mixed-damage skills) 1.0.0 Support
+-- Gem Changes: Brutality I / II "Now grants Gain 25% (30%) of Damage as Extra Physical Damage, and Deal 50% less Elemental
+-- Damage (previously Deal 25% More Physical Damage, Deal no Elemental Damage, and Deal no Chaos Damage)". Over PoB's 0.5
+-- data PoB keeps the 0.5 lines, and its DealNoFire / Cold / Lightning / Chaos flags can't be lifted by a mod (ModDB:Flag
+-- is true on any flag mod), so an Elemental or Chaos part of a supported skill read 0. Under the 1.0 rules over 0.5 data
+-- only, each supported skill's own Brutality I / II mods (the support's modSource: its 25 / 30% Physical MORE and the
+-- DealNo* flags of its deal_no_elemental_damage / base_deal_no_chaos_damage stats) are taken out after PoB builds the
+-- skill's mod list, and 1.0's two lines put in, as the overlay's own entries (tools/pbexport/stat_maps_10.txt, REWORK1:
+-- DamageGainAsPhysical BASE, ElementalDamage MORE). Over the overlay the 1.0 gem carries them: untouched. Pure Brutality
+-- (III) is assumptions.brutality_10's. A DealNo* flag from any other source stays.
+-- THE ORDER (MEDIUM; the manager's ruling 12 Dec 02:46): PoB gains the Physical from the Lightning AFTER the 50% less
+-- (Spark x0.625 of plain, not x0.75), as the conversion rule says gained damage keeps its source type's modifiers;
+-- the overlay's two entries do the same. RE-CHECK at 1.0 in game: Spark with Brutality I vs without, a bare character.
+BRIDGE_R10.BRUTALITY_10 = { SupportBrutalityPlayer = 25, SupportBrutalityPlayerTwo = 30 }
+BRIDGE_R10.BRUTALITY_05_FLAGS = { DealNoFire = true, DealNoCold = true, DealNoLightning = true, DealNoChaos = true }
+
+function BRIDGE_R10.installBrutality10()
+	if BRIDGE_R10.brutalityInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local original = calcs.buildActiveSkillModList
+	if not original then
+		return
+	end
+	BRIDGE_R10.brutalityInstalled = true
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { original(env, activeSkill, ...) }
+		local list = activeSkill and activeSkill.skillModList
+		if list and not BRIDGE_POB_DATA_10 and BRIDGE_R10.on() then
+			for _, support in ipairs(activeSkill.effectList or { }) do
+				local granted = support.grantedEffect
+				local gain = granted and granted.support and BRIDGE_R10.BRUTALITY_10[granted.id]
+				if gain then
+					local source = granted.modSource
+					for i = #list, 1, -1 do
+						local mod = list[i]
+						if mod.source == source and (BRIDGE_R10.BRUTALITY_05_FLAGS[mod.name]
+								or (mod.name == "PhysicalDamage" and mod.type == "MORE")) then
+							table.remove(list, i)
+						end
+					end
+					list:NewMod("DamageGainAsPhysical", "BASE", gain, source)
+					list:NewMod("ElementalDamage", "MORE", -50, source)
+				end
 			end
 		end
 		return unpack(results)
@@ -5564,6 +5690,122 @@ function bridge.setBeastDamage10(args)
 	return { live = bridge.rules10Live(), swap = bridge.BEAST_SWAP_10_VALUE }
 end
 
+-- (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily not
+-- able to kill enemies with Hits, and cannot inflict damaging ailments." A Shroud group marked for Full DPS counts its
+-- ailments in PoB (Calcs.lua 314: every active skill whose group has includeInFullDPS), so each Shroud stat set (the
+-- 1.0 overlay's ShroudPlayer, the 0.5 path's preview PreviewShroudPlayer) carries CannotBleed / CannotPoison /
+-- CannotIgnite, the flags CalcOffence's canDoAilment reads ("Cannot"..ailment, line 5006). Damaging ailments are
+-- exactly these three (checked: KeywordPopups DamagingAilments, game 27335028: "Ailments that deal damage are Bleeding,
+-- Ignite, and Poison"). Its hits keep their damage (the main skill lands the kill). Take this out, with
+-- tests/test_recheck7.py's test, when GGG restores Shroud (r10/recheck/RECHECK7.md).
+bridge.SHROUD_SKILLS = { "ShroudPlayer", "PreviewShroudPlayer" }
+bridge.SHROUD_NO_AILMENTS = { "Bleed", "Poison", "Ignite" }
+function bridge.installShroudNoAilments()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	if not (data and data.skills and modLib) then
+		return
+	end
+	for _, id in ipairs(bridge.SHROUD_SKILLS) do
+		local skill = data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			if not set.recheck7NoAilments then
+				set.recheck7NoAilments = true
+				set.baseMods = set.baseMods or { }
+				for _, ailment in ipairs(bridge.SHROUD_NO_AILMENTS) do
+					set.baseMods[#set.baseMods + 1] = modLib.createMod("Cannot" .. ailment, "FLAG", true,
+						"Shroud: GGG Hotfix 4 (temporary)")
+				end
+			end
+		end
+	end
+end
+
+-- (PBEXPORT3, RECHECK6 20:29 item 2, GAP6's shared table; BRIDGE_POB_DATA_10 only) 1.0 puts a crossbow ammo skill's cost
+-- on EACH SHOT: the firing effect's own level cost (overlay act_str.lua IceShardsPlayer [20] cost Mana 9; GAP6's
+-- builder/data/crossbow_shot_cost_1_0.json "perShot10" is read from the same rows), and the Ammo effect's cost is empty.
+-- PoB 0.5 pays once per reload: CalcOffence 1276 overwrites the bolt skill's cost with the Ammo effect's (empty on the
+-- overlay: the skill cost 0, an OVERCOUNT for Mana-bound builds; "after spending N Mana" lines read 0), and 6208 uses
+-- 1 / (TotalFiringTime + EffectiveReloadTime) as the use rate. Over the overlay: for that pass the Ammo effect carries
+-- the firing effect's own per-shot cost (so PoB's cost mods apply to it as to any cost), and afterwards each upfront
+-- cost's per-second figure uses the shot rate, output.Speed (CalcOffence 3037: bolts / (firing + reload)), in place of
+-- the reload rate. Over PoB's 0.5 data nothing changes here (GAP6's recovery.crossbow_shot_cost_10 corrects that side
+-- and returns nothing while the overlay is active, so the shot cost is counted once either way). PoB's breakdown text
+-- for the per-second cost stays its own (reload rate); output.LedgerCrossbowShotCost = 1 marks the per-shot reading.
+do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
+	local shotCost = setmetatable({ }, { __mode = "k" })  -- a firing effect's level row -> its own cost as the data gave it
+	local function hasCost(cost)
+		for _, v in pairs(type(cost) == "table" and cost or { }) do
+			if type(v) == "number" and v > 0 then
+				return true
+			end
+		end
+		return false
+	end
+	local function crossbowBoltSkill(skill)
+		local t = skill and skill.skillTypes
+		return t and t[SkillType.CrossbowSkill] and not (t[SkillType.Grenade] or t[SkillType.CrossbowAmmoSkill])
+	end
+	local wrappedOffence
+	function bridge.installCrossbowShotCost(calcs)
+		if not BRIDGE_POB_DATA_10 or not calcs.offence or calcs.offence == wrappedOffence then
+			return
+		end
+		local offence = calcs.offence
+		wrappedOffence = function(env, actor, activeSkill, ...)
+			local lvl = crossbowBoltSkill(activeSkill) and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffectLevel
+			if not lvl then
+				return offence(env, actor, activeSkill, ...)
+			end
+			if shotCost[lvl] == nil then
+				shotCost[lvl] = lvl.cost or false  -- (the first pass sees the data's own row; PoB overwrites it at 1276)
+			end
+			local shot = shotCost[lvl]
+			local ammoLvl, ammoCost
+			local set = activeSkill.activeEffect.statSet
+			local flags = activeSkill.skillFlags or (set and set.skillFlags) or { }
+			-- (a totem, trap or mine use takes PoB's own placement / throw rate at 6199-6205, not the reload one: left alone)
+			if shot and hasCost(shot) and not (flags.totem or flags.trap or flags.mine) then
+				for _, skill in ipairs(actor and actor.activeSkillList or { }) do
+					if skill.skillTypes[SkillType.CrossbowAmmoSkill] and skill.skillCfg.skillGem == activeSkill.skillCfg.skillGem then
+						local l = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+						if l and not hasCost(l.cost) then
+							ammoLvl, ammoCost, l.cost = l, l.cost, shot
+						end
+						break
+					end
+				end
+				if not ammoLvl then
+					lvl.cost = shot  -- (no Ammo effect: PoB's dummy path keeps the skill's own cost; make it the shot's)
+				end
+			else
+				shot = nil
+			end
+			local function finish(...)
+				if ammoLvl then
+					ammoLvl.cost = ammoCost
+				end
+				local out = actor and actor.output
+				if shot and out and type(out.EffectiveReloadTime) == "number" and type(out.Speed) == "number" then
+					local cycle = (out.TotalFiringTime or 0) + out.EffectiveReloadTime
+					local perReload = (out.EffectiveBoltCount and cycle > 0) and 1 / cycle or 0
+					local es = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
+					for _, res in ipairs({ "Mana", "Life", "ES", "Ward", "Soul", "Rage", "ManaPercent", "LifePercent", "WardPercent" }) do
+						local cost = out[res .. "Cost"]
+						local key = (res == "Mana" and es) and "ES" or res
+						if type(cost) == "number" and cost > 0 and out[key .. "PerSecondHasCost"]
+								and type(out[key .. "PerSecondCost"]) == "number" then
+							out[key .. "PerSecondCost"] = out[key .. "PerSecondCost"] - cost * perReload + cost * out.Speed
+							out.LedgerCrossbowShotCost = 1
+						end
+					end
+				end
+				return ...
+			end
+			return finish(offence(env, actor, activeSkill, ...))
+		end
+		calcs.offence = wrappedOffence
+	end
+end
+
 local function installDerived()
 	-- (GEM51, the manager 27 Nov 10:42; an UNDERCOUNT) Catalysing Discharge, the skill Catalysing Elements grants
 	-- (TriggeredCatalysingDischargePlayer), has in PoB one stat set and NO damage, so it scored 0. The game gives it three
@@ -5620,6 +5862,7 @@ local function installDerived()
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()
+	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
 	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
@@ -5637,6 +5880,7 @@ local function installDerived()
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
+	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
@@ -5732,6 +5976,7 @@ local function installDerived()
 		end
 	end
 	local calcs = require("Modules.CalcBase")
+	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return
 	end
@@ -6250,6 +6495,8 @@ function bridge.frontier(args)
 			nodes[#nodes + 1] = {
 				id = id, name = node.dn, type = node.type, distance = distance,
 				path = path, modKey = node.modKey, unconnected = unconnected or nil,
+				-- (FINALIZE5, A67-179) the node's lines when asked (the quick fill's drawback check)
+				lines = args.lines and node.sd or nil,
 			}
 		end
 	end
@@ -10357,6 +10604,50 @@ end
 -- Active skills of the current build with what an assumption needs about them: base cooldown,
 -- cooldown recovery, and whether they generate Remnants. `levelStats = {names}` adds those skills'
 -- stats at their current level and quality (e.g. Iron Ward's store, which PoB doesn't read).
+-- (PBEXPORT5, AUDIT87 A80-45; the manager's ruling 12 Dec 01:34: one central lookup) over the 1.0 overlay a 0.5 stat id
+-- our readers ask for (pobaudit1.ARAKAALI_MAX, models.MUSTER_STAT, flasks.GORGE_STATS ...) reads its 1.0 rename's value
+-- on the same skill, so every model keeps its own ids. The pairs are the overlay's own (Data/BridgeStatRenames10.lua,
+-- loaded by engine/data10.lua: the regen keeps only pairs whose new id is in that build). { new, fixed }: the old id
+-- reads `fixed` where the new id is above 0 (Crystalline Shards: a 100% Impale chance became "Impale on Hit"). Over
+-- PoB's 0.5 data (BRIDGE_POB_DATA_10 unset) nothing is renamed. A skill that carries the old id itself keeps its value.
+function bridge.statRenamed10(stats, old)
+	local rename = BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and BRIDGE_STAT_RENAMES_10[old]
+	local value = rename and stats and stats[rename[1]]
+	if type(value) ~= "number" then
+		return nil
+	end
+	if rename[2] then
+		return value > 0 and rename[2] or nil
+	end
+	return value
+end
+
+-- every renamed 0.5 id a built stats table lacks, added (levelStats rows)
+function bridge.addRenamed10(stats)
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and stats then
+		for old in pairs(BRIDGE_STAT_RENAMES_10) do
+			if stats[old] == nil then
+				stats[old] = bridge.statRenamed10(stats, old)
+			end
+		end
+	end
+	return stats
+end
+
+-- the 0.5 ids whose 1.0 rename is `new` ({ [old] = fixed or false }), or nil
+function bridge.renamedFrom10(new)
+	local olds
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 then
+		for old, rename in pairs(BRIDGE_STAT_RENAMES_10) do
+			if rename[1] == new then
+				olds = olds or { }
+				olds[old] = rename[2] or false
+			end
+		end
+	end
+	return olds
+end
+
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
@@ -10952,7 +11243,7 @@ function bridge.activeSkills(args)
 					end
 				end
 			end
-			skills[#skills].levelStats = stats
+			skills[#skills].levelStats = bridge.addRenamed10(stats)  -- (PBEXPORT5, A80-45: 0.5 ids read their 1.0 rename)
 		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)
@@ -10964,6 +11255,9 @@ function bridge.activeSkills(args)
 						altGemQuality())
 					for _, stat in ipairs(args.supportStats) do
 						local value = ok and built and built[stat]
+						if value == nil and ok and built then
+							value = bridge.statRenamed10(built, stat)  -- (PBEXPORT5, A80-45: its 1.0 rename over the overlay)
+						end
 						if type(value) == "number" then
 							stats[stat] = (stats[stat] or 0) + value
 						end
@@ -10986,11 +11280,25 @@ function bridge.activeSkills(args)
 							found = found or { }
 							found[pair[1]] = (found[pair[1]] or 0) + (pair[2] or 0)
 						end
+						-- (PBEXPORT5, A80-45) a 1.0 rename of a stat listed here counts under the listed 0.5 id
+						for old, fixed in pairs(bridge.renamedFrom10(pair[1]) or { }) do
+							if modelSupportStats[old] then
+								local v = pair[2] or 0
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed and (v > 0 and fixed or 0) or v)
+							end
+						end
 					end
 					for _, name in ipairs(set.stats or { }) do
 						if modelSupportStats[name] then
 							found = found or { }
 							found[name] = (found[name] or 0) + 1
+						end
+						for old, fixed in pairs(bridge.renamedFrom10(name) or { }) do
+							if modelSupportStats[old] then
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed or 1)
+							end
 						end
 					end
 				end
@@ -12128,8 +12436,14 @@ local skillTypeNames
 local function skillTypeList(types)
 	if not skillTypeNames then
 		skillTypeNames = { }
+		-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Global.lua gives a renamed type its new name at PoB's value
+		-- (Hit = Damage's, ShieldSkill = RequiresShield's) and lists it in SkillTypeAlias: one value, two names. Our
+		-- readers use PoB's names, so the alias never takes the value's name (pairs' order would pick either).
+		local alias = BRIDGE_POB_DATA_10 and rawget(_G, "SkillTypeAlias") or { }
 		for name, id in pairs(SkillType) do
-			skillTypeNames[id] = name
+			if not alias[name] then
+				skillTypeNames[id] = name
+			end
 		end
 	end
 	local list = { }

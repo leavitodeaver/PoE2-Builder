@@ -87,6 +87,7 @@ def _plan(monkeypatch, seconds, on):
 def test_the_plan_keeps_the_pass_out_of_the_search_and_out_of_the_polish(monkeypatch):
     """The plan's finalize grows by the pass and the later growth (the search's time shrinks by both); the tail (which
     the polish's window leaves out) holds the growth; with the switch off the plan is as before."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     off, f_off = _plan(monkeypatch, 600.0, False)
     on, f_on = _plan(monkeypatch, 600.0, True)
     assert off.tree_pass_seconds == 0.0 and on.tree_pass_seconds == 120.0

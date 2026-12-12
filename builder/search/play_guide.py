@@ -36,6 +36,25 @@ TRIAL_ROWS = ("seething_pause", "alignment_row", "sigil_row", "raised_row", "orb
               "last_stand_row", "bank_rows", "steady_rows")
 
 
+# (FINALIZE4; BUILDTEST6's bt9 (c), POE2T20611: Smith of Kitava, Rolling Slam) THE GUIDE'S HEADLINE ON THE TRIALS' OWN
+# BASIS. Each trial reads the build after a recalculation (setConfig: the mod list rebuilt, PoB recalculated) and an
+# assumptions pass, but the headline was the stats as finalize handed them over, which that same re-score moved: 5,603
+# against 5,644 (the "(restore check)" row said so), so ~8 conditions that move nothing (Been hit, Melee hit, Hit
+# recently, close range, Standing still, Low / Full Life) each read +0.7% and passed MIN_CHANGE, and the drift passed
+# seething_pause's gate too ("Seething Body: pause" on a build with no Seething Body). Now, before any trial, the build
+# is re-scored once the way a trial is (set_config({}) + assumptions.apply()) and the headline read from there: a
+# condition that moves nothing reads the headline exactly, and the delivered number (read after the guide) is on the
+# same basis. POE2_PLAY_GUIDE_FRESH_BASE=0: as before. Only with the what-ifs on (they are what re-score).
+FRESH_BASE_SWITCH = "POE2_PLAY_GUIDE_FRESH_BASE"
+
+
+def fresh_base_on() -> bool:
+    """FRESH_BASE_SWITCH (ON unless set to 0; read at call time)."""
+    import os
+
+    return os.environ.get(FRESH_BASE_SWITCH, "1").strip() not in ("0", "false", "off")
+
+
 def whatifs_on() -> bool:
     """Whether the guide runs its re-scoring what-ifs (WHATIFS_SWITCH; on unless set to 0)."""
     import os
@@ -114,13 +133,18 @@ def _other_distance(value: object) -> float:
     return RANGED_DISTANCE * 10 if number(value) < RANGED_DISTANCE * 10 else MELEE_DISTANCE * 10
 
 
-def guide(search: Any) -> list[dict]:
+def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
     """One row per player- or fight-decided condition that moves the finished build's DPS: switch it (one
     recalculation, the assumptions re-applied), read the DPS on the headline's basis, put it back. The trials read the DPS
     before the Low Life weighting (objective.life_factor), which is then applied to every row but the Low Life one: that
     row gives the range (above 35% of the boss's life, and below it)."""
     build, active = search.build, search.conditions.active
     labels = {c.var: c.label for c in CONDITIONS}
+    # (FINALIZE4: the headline re-scored as each trial is, FRESH_BASE_SWITCH; FINALIZE6: `fresh_base` False, finalize's
+    # second guide on the delivered state when the first one's re-score moved it, inner.guide_on_delivered)
+    if whatifs_on() and (fresh_base_on() if fresh_base is None else fresh_base):
+        build.set_config({})
+        search.assumptions.apply()
     headline = build.objective.dps(build.stats)
     factor = getattr(build.objective, "life_factor", 1.0)
     build.objective.life_factor = 1.0

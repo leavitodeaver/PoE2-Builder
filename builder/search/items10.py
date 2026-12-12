@@ -394,6 +394,12 @@ def rune_10(rune: dict) -> dict:
     0.5, or an augment not listed: as it is."""
     name = rune.get("name")
     flags, text = RUNE_FLAGS_10.get(name), RUNE_TEXT_10.get(name)
+    from builder.pob import data10
+
+    if text and data10.active():
+        # (PBEXPORT3, the manager 23:51) the 1.0 overlay's rune text is the game's: one owner (the bridge's
+        # setRuneOverrides stands down too; scratch/pbexport3/rune_overrides_vs_overlay.json lists every difference)
+        text = None
     if not (flags or text) or not rules10.on():
         return rune
     slots = {}
@@ -1067,9 +1073,23 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
     return base_type in TWO_HAND_MARTIAL_10 or (base_type == "Staff" and sub_type == "Warstaff")
 
 
-def base_10(base: dict) -> dict:
+def base_10(base: dict, pob10: bool | None = None) -> dict:
     """A base with its 1.0 weapon numbers (base_overrides_10: a whole 1.0 row clears the damage types it lacks),
-    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is."""
+    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is.
+    (PBEXPORT2, the manager's ruling 11 Dec 12:13) pob10: PoB's data is the 1.0 overlay (builder.pob.data10.active(), the
+    same decision that sets the bridge's BRIDGE_POB_DATA_10; asked here when None). Our game-data dump is then read from
+    PoB under the overlay, whose weapon bases already carry 1.0's speed / crit / reload and base damage from the game
+    files, so the table is not applied again (the game files win where they differ: Gemini
+    Crossbow reload, Runeforged Bombard Crossbow rate / reload). (AUDIT83 A80-27) Nor are the notes' implicits
+    (implicit_10): the overlay's bases carry the game files' own 1.0 implicit lines (and, from gemmap-1 d348945ae, the
+    shields' / targes' / traps' "Grants Skill:" lines), so implicit_10's added rows would give a Spiked Club its strike
+    range twice, a Bleak Crossbow a second bolt, a Plated Mace two Aftershock lines. Shield class as before."""
+    if pob10 is None:
+        from builder.pob import data10
+
+        pob10 = data10.active()
+    if pob10:
+        return shield_base_10(base)
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         weapon = dict(base["weapon"])
@@ -1225,6 +1245,36 @@ def sunsplinter_10(raw: str) -> str:
             if fire is not None:
                 lines[k] = f"Variant: Level: {cold} Cold, {fire} Fire, {light} Lightning"
     return "\n".join(lines)
+
+
+# (ITEMS5, the manager 12 Dec 05:41) PoB 0.5 uniques whose 1.0 name differs while no 1.0 text for them is confirmed: under
+# the 1.0 rules the row takes the 1.0 name (so the 1.0 market's price, keyed by it, finds the row, and the result names
+# the item a 1.0 player can search for), text unchanged. Each pair is a renames_1_0.yaml row (renames10: lanes match
+# both names), in the game's spelling: GAP3's 06837eda0 (Words.Text2, REL2), which TRAIN179 brings with this lane.
+# - Horns of Bynden -> Horns of Brynden: the game's own 1.0 spelling (data/pob-data-1_0/game-27335028 ModRunes.lua
+#   "Legacy of Horns of Brynden"; 0.5's rune data and poe.ninja's 0.5 line say "Bynden") and the trade site's 1.0 unique
+#   list (scratch/research109/dl/trade/items.json: "Horns of Brynden", no "Bynden"); the notes don't list it. Its 1.0
+#   lines aren't confirmed (no live listing read; RESEARCH111's page: the 0.5 text): kept.
+# - The Dancing Mirage -> Vow of Naoma (1.0.0 lines 337-339; the notes spell it "Noama", the trade site's list "Naoma"):
+#   "Now grants the Dancing Mirages Skill" (line 338): no listing or card confirms its 1.0 text, so the 0.5 text is kept
+#   and the granted skill is missing (an UNDERCOUNT: a movement skill with Tailwind; no damage line).
+# Mjolner / Mjölner needs no rename: PoB drops the accent the trade site keeps, and the price payload keys every price
+# under its accent-free name too (context.make_payload, liveness.plain; base_variants.ascii_name for the recipes).
+UNIQUE_NAMES_10 = {"Horns of Bynden": "Horns of Brynden", "The Dancing Mirage": "Vow of Naoma"}
+
+
+def unique_name_10(unique: dict) -> dict:
+    """A PoB unique under its 1.0 name (UNIQUE_NAMES_10) under the 1.0 rules: its name, key and the raw text's name line;
+    0.5, or a unique not listed: as it is."""
+    from builder import rules10
+
+    new = UNIQUE_NAMES_10.get(unique.get("name"))
+    if new is None or not rules10.on():
+        return unique
+    old = unique["name"]
+    raw = "\n".join(new if line == old else line for line in unique.get("raw", "").split("\n"))
+    key = unique.get("key")
+    return {**unique, "name": new, "raw": raw, **({"key": new + key[len(old):]} if key and key.startswith(old) else {})}
 
 
 def unique_10(unique: dict) -> dict:
