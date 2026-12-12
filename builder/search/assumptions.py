@@ -12709,7 +12709,7 @@ class Assumptions:
                              "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
         hand_mods = hand_mods + models.fully_broken_mods(texts)  # (R10 MECH146, 1.0.0 line 561: Fully Broken 25% under 1.0; POBAFIX4 rank 78)
         brittle_cold_mods, brittle_cold_notes = mecha2.brittle_cold_mods(  # (R10 MECHAB1, 1.0.0 line 1197)
-            *(getattr(build, "brittle_cold", None) or (0.0, "")))
+            *(getattr(build, "brittle_cold", None) or (0.0, "")), sundered=sunder_share)  # (R10 MODEL19, A80-34)
         hand_mods, hand_notes = hand_mods + brittle_cold_mods, hand_notes + brittle_cold_notes
         if any(mecha2.LIGHT_RADIUS_IGNITE_LINE.search(t) for t in texts):  # (R10 MECHAB1, 1.0.0 line 315: Radiant Grief)
             light_ignite_mods, light_ignite_notes = mecha2.light_radius_ignite_mods(
