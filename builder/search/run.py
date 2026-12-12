@@ -335,6 +335,24 @@ def probe_finalize(finalize: float, reserve: float) -> float:
     return max(0.0, finalize - max(0.0, reserve)) if PROBES_FIRST else finalize
 
 
+# (FINALIZE9; AUDIT90's HOLD A67-211, the manager 12 Dec 11:28) from round 2 the halving rounds stopped at probe_finalize
+# + 2 probes while the improvement rounds stop at the FULL finalize, so a halving round could run into the required
+# tail's reserve, and finalize then started short: AUDIT90's sim, 300 s / 1 worker / 6 skeletons, ~33 s past the hard end
+# after the grace. Round 1 (its length and fit_probes) still reads probe_finalize, as ruled 09:43; ANOTHER halving round
+# runs only if its real length (its waves of probes at PROBE_OVERRUN, and its coarse close when more than one skeleton
+# goes on) still leaves the FULL finalize (the reserve with it): the halving rounds may take all the improvement time
+# (the closing step before finalize sizes itself from what is left: final_close's remaining - finalize), never the
+# reserve. PROBES_FIRST=0: the stop before 8a68a379c (finalize + 2 probes).
+def halving_stop(finalize: float, probe_final: float, probe: float, survivors: int, workers: int,
+                 coarse_on: bool) -> float:
+    """(FINALIZE9) The time that must remain for another halving round of `survivors` skeletons to run."""
+    if not PROBES_FIRST:
+        return probe_final + 2 * probe
+    waves = math.ceil(max(1, survivors) / max(1, workers))
+    close = coarse.CLOSE_SHARE * probe if coarse_on and survivors > 1 else 0.0
+    return finalize + waves * probe * PROBE_OVERRUN + close
+
+
 def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
     """(FINALIZE2, F41) How many skeletons the first probe round can take in PROBE_FIT_SHARE of `search_seconds`, at
     least one wave of `workers`, at most `count`."""
@@ -1167,12 +1185,14 @@ class Run:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
                 keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
+                half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
+                survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
                 if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
-                        or self.remaining() < getattr(self, "probe_finalize", finalize) + 2 * probe):
+                        or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
+                                                           len(survivors), self.workers, coarse_on)):
                     alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
                     break
-                half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
-                alive = [Skeleton(**r["skeleton"]) for r in (coarse.guard(ranked, half) if coarse_on else ranked[:half])]
+                alive = [Skeleton(**r["skeleton"]) for r in survivors]
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize

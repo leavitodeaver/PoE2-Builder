@@ -101,3 +101,77 @@ def test_finalize_leaves_the_finish_two_passes_and_looks_ahead_one():
 
     source = inspect.getsource(inner.finalize_task)
     assert 'light["finish pass"] = 2 * one_pass' in source and "ahead=one_pass + owed(light, \"finish pass\")" in source
+
+
+# (FINALIZE9; AUDIT90's HOLD A67-211, the manager 12 Dec 11:28) the halving rounds never run into the reserve --------------
+def _halving(monkeypatch, tmp_path, seconds, workers, count, start=20.0, old=False):
+    """AUDIT90's fin_sim (scratch/audit90/h/fin_sim.py): plan, fit_probes' count, then the halving loop, each wave one
+    probe exactly; returns (run, finalize, rounds). `old`: 8a68a379c's stop (probe_finalize + 2 probes)."""
+    import math
+
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    request = {"schema_version": 1, "name": "f9", "level": 90, "main_skill": "Arc", "ascendancies": ["Stormweaver"],
+               "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+    run = run_module.Run(BuildRequest(**request), seconds=seconds, workers=workers)
+    now = [start]
+    run.elapsed = lambda: now[0]
+    run.cpu_clock = False
+    probe, finalize = run.plan(count)
+    alive = list(range(count))
+    fit = run_module.probes_that_fit(run.remaining() - run.probe_finalize, run_module.MIN_PROBE, workers, count)
+    if run_module.PROBE_FIT and fit < count:
+        probe, finalize = run.plan(fit)
+        alive = alive[:fit]
+    rounds = 0
+    while alive:
+        now[0] += (math.ceil(len(alive) / workers) if len(alive) > workers else 1) * probe
+        rounds += 1
+        keep = max(1, min(len(alive), max(workers // 3, 1)))
+        survivors = alive[:math.ceil(len(alive) / 2)]
+        stop = (run.probe_finalize + 2 * probe if old else
+                run_module.halving_stop(finalize, run.probe_finalize, probe, len(survivors), workers, False))
+        if len(alive) <= max(keep, workers) or run.remaining() < stop:
+            break
+        alive = survivors
+    return run, finalize, rounds
+
+
+def test_the_halving_rounds_leave_the_tail_inside_the_hard_end_on_one_worker(monkeypatch, tmp_path):
+    from builder.search import run as run_module
+    from builder.search import tail_costs
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    hint, warm = tail_costs.shortest_seconds(1), tail_costs.costs(1)["warm"]
+
+    def short(seconds, count, start, old=False):  # (how far finalize starts short of its planned time; the grace)
+        run, finalize, rounds = _halving(monkeypatch, tmp_path, seconds, 1, count, start=start, old=old)
+        grace = max(run_module.FINALIZE_GRACE_MIN, run_module.FINALIZE_GRACE_SHARE * seconds)
+        return max(0.0, finalize - run.remaining()), grace, rounds
+
+    # (the manager 12 Dec 11:28: a 1-worker 300 s case; AUDIT90's 600 s / 12; and the Run page's hint)
+    for seconds, count, start in ((300.0, 6, 20.0), (600.0, 12, 20.0), (hint, 6, warm)):
+        gap, grace, rounds = short(seconds, count, start)
+        assert gap <= grace, (seconds, count, gap, grace, rounds)  # (the required tail ends inside the hard end)
+        old_gap, _, old_rounds = short(seconds, count, start, old=True)
+        assert old_gap >= gap and old_rounds >= rounds
+    old_gap, grace, _ = short(300.0, 6, 20.0, old=True)
+    assert old_gap > grace  # (8a68a379c's stop ran the tail past the hard end there: AUDIT90's A67-211)
+
+
+def test_the_halving_stop_reads_the_next_rounds_real_length():
+    from builder.search import run as run_module
+
+    probe = 20.0
+    assert run_module.halving_stop(100.0, 40.0, probe, 3, 1, False) == 100.0 + 3 * probe * run_module.PROBE_OVERRUN
+    assert run_module.halving_stop(100.0, 40.0, probe, 3, 6, True) == (100.0 + probe * run_module.PROBE_OVERRUN
+                                                                       + run_module.coarse.CLOSE_SHARE * probe)
+
+
+def test_the_halving_stop_switch_off_is_the_old_one(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)
+    assert run_module.halving_stop(100.0, 100.0, 20.0, 3, 1, True) == 140.0

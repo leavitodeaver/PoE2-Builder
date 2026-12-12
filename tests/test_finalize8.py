@@ -158,7 +158,7 @@ def test_the_probe_round_is_planned_and_fitted_without_the_reserve(tmp_path, mon
     assert old.probe_finalize == old_finalize and old_probe <= probe  # (the switch off: as before)
     src = inspect.getsource(run_module.Run)
     assert 'self.remaining() - getattr(self, "probe_finalize", finalize), MIN_PROBE' in src  # (fit_probes)
-    assert 'self.remaining() < getattr(self, "probe_finalize", finalize) + 2 * probe' in src  # (the halving rounds)
+    assert "self.remaining() < halving_stop(finalize, getattr(self, \"probe_finalize\", finalize), probe," in src  # (the halving rounds: FINALIZE9, A67-211)
     assert "focus_seconds = self.remaining() - finalize - closing" in src  # (the reserve: from the improvement time)
 
 
