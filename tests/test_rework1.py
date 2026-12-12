@@ -304,3 +304,39 @@ def test_olroth_stat_maps_10_entry():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
     assert '@@ base_ward_cost_+ | skill:SupportOlrothsConvictionPlayer\nmod("WardCostNoMult", "BASE", nil),' in text
+
+
+# --- Uhtred's Rite's Mana Cost Efficiency (its Life-flask MORE is GAP6's flasks.uhtred_rite_10) ---------------------
+
+def test_uhtred_rite_mana_efficiency_8_seconds_after_a_mana_flask_use(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import flasks
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.1, "every 10 s"))
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, build: None))
+    flask = SimpleNamespace(name="Ultimate Mana Flask", raw="Ultimate Mana Flask")
+    skills_05 = [{"name": "Herald of Ice", "group": 2, "supportStats": {flasks.UHTRED_MANA_STATS[0]: 20}},
+                 {"name": "Spark", "group": 1, "supportStats": {}}]
+
+    def call(what, **kw):
+        return {"skills": skills} if what == "activeSkills" else {"results": [{"kind": "Mana"}]}
+    build = SimpleNamespace(equipped={"Flask 2": flask}, call=call)
+    skills = skills_05
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, rows = flasks.uhtred_rite_mana_10(build)
+    assert [(m["name"], m["value"], m.get("condition"), m["group"]) for m in mods] == [
+        ("ManaCostEfficiency", -20, "UsingManaFlask", 2), ("ManaCostEfficiency", pytest.approx(16.0), None, 2)]
+    assert "80%" in rows[0]["value"] and "Herald of Ice" in rows[0]["value"]
+    # over PoB's 1.0 data: its 1.0 stat, nothing to take back
+    skills = [{"name": "Herald of Ice", "group": 2, "supportStats": {flasks.UHTRED_MANA_STATS[1]: 20}}]
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    mods, rows = flasks.uhtred_rite_mana_10(build)
+    assert [(m["value"], m.get("condition")) for m in mods] == [(pytest.approx(16.0), None)]
+    # no Mana flask: 0 (and the take-back alone over 0.5 data)
+    build.equipped = {}
+    mods, rows = flasks.uhtred_rite_mana_10(build)
+    assert mods == [] and "no Mana flask" in rows[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.uhtred_rite_mana_10(build) == ([], [])

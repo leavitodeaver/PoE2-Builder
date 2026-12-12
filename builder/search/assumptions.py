@@ -9847,6 +9847,9 @@ class Assumptions:
         # (MECHC103, R10, 1.0.0 line 1364: Uhtred's Rite, a Life flask in the past 8 s; flasks.uhtred_rite_10) own names
         uhtred10_mods, uhtred10_rows = flasks_mod.uhtred_rite_10(build, name)
         hand_mods, hand_notes = hand_mods + uhtred10_mods, hand_notes + uhtred10_rows
+        # (REWORK1: its Mana Cost Efficiency, a Mana flask in the past 8 s, on each skill it supports)
+        uhtred10m_mods, uhtred10m_rows = flasks_mod.uhtred_rite_mana_10(build)
+        hand_mods, hand_notes = hand_mods + uhtred10m_mods, hand_notes + uhtred10m_rows
         if any(recovery_mod.VIGOUR_FIRST.match(t.strip()) for t in texts):  # (MECHC38, COV41: Emergent Vigour)
             vigour, vigour_row = recovery_mod.emergent_vigour(
                 texts, build.call("stats", fields=[*recovery_mod.VIGOUR_FIELDS, recovery_mod.VIGOUR_OFFHAND_FIELD]),

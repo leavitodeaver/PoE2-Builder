@@ -2947,7 +2947,7 @@ def number_or_zero(x) -> float:
 # supported main skill gets 20% x the share of the fight within 8 s of a Life flask use: min(1, uses a second x 8) (uses
 # paced by its charges: flasks.uses_per_second), as one always-on MORE, and PoB's flask-gated 20% is cancelled on that
 # skill (a MORE of 1/1.2 - 1 on the same condition). Its "20% increased Mana Cost Efficiency if you've used a Mana Flask in
-# the past 8 seconds" isn't read (a sustain line, an undercount, named). No Life flask, or one that can't be used: 0.
+# the past 8 seconds" is uhtred_rite_mana_10's (REWORK1). No Life flask, or one that can't be used: 0.
 UHTRED_RITE_10 = "Uhtred's Rite"
 UHTRED_RITE_MORE = 20.0  # (1.0.0 line 1364)
 UHTRED_RITE_PAST = 8.0  # (1.0.0 line 1364) seconds after a Life flask use
@@ -2990,6 +2990,67 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
                           "PoB's 1.0 data applies none of it (its 1.0 stat unmapped)")),
              "confidence": "MEDIUM (uses paced by charges) (RE-CHECK at 1.0)", "play": "Drink the Life flask at least every 8 s"}]
     return mods, rows
+
+
+# (REWORK1, an OVERCOUNT over PoB's 0.5 data, an UNDERCOUNT over its 1.0 data) Uhtred's Rite's other 1.0 line: "20%
+# increased Mana Cost Efficiency if you've used a Mana Flask in the past 8 seconds" (the 1.0 export 27331740:
+# base_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds 20; 0.5's ..._during_mana_flask 20, which PoB maps to
+# ManaCostEfficiency INC on Condition UsingManaFlask). The overlay maps only the old id, so PoB's 1.0 data applies none of
+# it; its 0.5 data applies it for the Mana flask's effect share. Both stats sit on SupportUhtredsRitePlayer alone among
+# PoB's data (checked: a grep of vendor 0.5 and overlay 1.0 Data/, 12 Dec 2026). Under the 1.0 rules: on each skill the
+# support is in a group with (activeSkills' supportStats, either id), 20% x min(1, Mana flask uses a second x 8 s) as one
+# always-on ManaCostEfficiency INC (an average: PoB divides the cost by 1 + efficiency, so the average of the cost is a
+# little higher than this gives, named), and over 0.5 data PoB's flask-gated 20% taken back. No Mana flask: 0.
+UHTRED_MANA_STATS = ("base_mana_cost_efficiency_+%_during_mana_flask",
+                     "base_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds")
+UHTRED_MANA_EFF = 20.0  # (both data sets' value)
+
+
+def uhtred_rite_mana_10(build) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's Uhtred's Rite Mana Cost Efficiency on each skill it supports (the note above); ([], [])
+    under the 0.5 rules or without the support."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on():
+        return [], []
+    rows = []
+    for row in build.call("activeSkills", supportStats=list(UHTRED_MANA_STATS))["skills"]:
+        have = sum(number_or_zero((row.get("supportStats") or {}).get(s)) for s in UHTRED_MANA_STATS)
+        if have > 0 and not row.get("disabled") and (row.get("name"), row.get("group")) not in {
+                (r.get("name"), r.get("group")) for r in rows}:
+            rows.append(row)
+    if not rows:
+        return [], []
+    slot = pool_slot(getattr(build, "equipped", None) or {}, "Mana")
+    option = (getattr(build, "equipped", None) or {}).get(slot) if slot else None
+    rate, how = 0.0, "no Mana flask equipped"
+    if option is not None and getattr(option, "raw", None):
+        info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+        rate, used = uses_per_second(info, Charges.of(build), option.raw, "Mana")
+        how = f"{option.name}, used {used}"
+    share = min(1.0, max(rate, 0.0) * UHTRED_RITE_PAST)
+    cancel = models.pob_data_05()
+    mods = []
+    for row in rows:
+        own = []
+        if cancel:
+            own.append(models.raw_mod("ManaCostEfficiency", "INC", -UHTRED_MANA_EFF, row["name"], tag="UhtredRiteMana10",
+                                      condition="UsingManaFlask"))
+        if share > 0:
+            own.append(models.raw_mod("ManaCostEfficiency", "INC", round(UHTRED_MANA_EFF * share, 3), row["name"],
+                                      tag="UhtredRiteMana10"))
+        mods += models.in_group(own, row.get("group"), {row["name"]})
+    names = ", ".join(sorted({r["name"] for r in rows}))
+    return mods, [{
+        "label": "Uhtred's Rite (1.0): Mana Cost Efficiency, a Mana flask in the past 8 s*",
+        "value": f"{names}: {UHTRED_MANA_EFF * share:.1f}% increased Mana Cost Efficiency on average ({share:.0%} of the fight)",
+        "basis": (f"1.0.0 line 1364: 20% increased Mana Cost Efficiency if you've used a Mana Flask in the past 8 seconds; "
+                  f"{how}: min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; "
+                  + ("PoB's during-effect 20% taken back" if cancel else "PoB's 1.0 data applies none of it (its 1.0 "
+                                                                         "stat unmapped)")),
+        "confidence": "MEDIUM (uses paced by charges; an average of the efficiency)",
+        "play": "Drink the Mana flask at least every 8 s"}]
 
 
 # (MECHC103, R10, 1.0.0 line 228, an UNDERCOUNT; new copies only: "Existing Items are not affected") Briskwrap: "Every 3
