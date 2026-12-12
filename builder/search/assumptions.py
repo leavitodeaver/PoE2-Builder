@@ -1810,7 +1810,7 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
     # none (the model credits no shot to it, the lower side)
     windows = {"Freeze": models.IMMOBILISE_DURATION["Freeze"] * (number(stats.get("FreezeDurationMod")) or 1.0),
                "Electrocute": models.immobilise_duration(stats, "Electrocute"),  # (POBAFIX2: x its duration lines)
-               "Heavy Stun": bosses.of(stats).heavy_stun_s,
+               "Heavy Stun": bosses.heavy_stun_base(stats),  # (R10 MAP3: a map monster's on mapping stats)
                "Light Stun": bosses.LIGHT_STUN_S}
     kinds = [(w, s) for w, s in getattr(build, "boss_stops", None) or () if w in windows and s > 0]
     joined = 1 - math.prod(1 - min(s, 1.0) for _, s in kinds) if kinds else 0.0

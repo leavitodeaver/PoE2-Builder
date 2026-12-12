@@ -2144,7 +2144,7 @@ def cycle_box_share(var: str, stats: dict, steady: float, seconds: float, burst:
         rate, _ = models.heavy_stun_rate(stats)
         if rate <= 0:
             return None
-        d = models.bosses.of(stats).heavy_stun_s
+        d = models.bosses.heavy_stun_base(stats)  # (R10 MAP3: a map monster's on mapping stats)
         every = 1.0 / rate
         return cycle_fight_share(max(every - d, 0.0), every, min(d, every), seconds)
     return None

@@ -142,3 +142,50 @@ def test_when_hit_view_drops_the_requests_default_boss_on_mapping():
     B.boss_stats = {"_boss": bosses.DEFAULT}
     same = {**SEEN, "_boss": bosses.DEFAULT}
     assert packs.when_hit_view(B(), same) is same
+
+
+# --- (the manager 17:43) the map Heavy Stun OVERCOUNT: each map monster its own bar, a map monster's stun length
+STUN = {"HeavyStunBuildupAvg": 2.0, "Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "PhysicalHitAverage": 100.0}
+
+
+def test_a_map_monster_that_dies_before_its_bar_fills_is_never_heavy_stunned():
+    from builder.search import models
+
+    slow = models.heavy_stun_rate({**STUN, **MAPPING, packs.ALIVE_KEY: 1000.0})
+    fast = models.heavy_stun_rate({**STUN, **MAPPING, packs.ALIVE_KEY: 0.5})
+    boss = models.heavy_stun_rate(dict(STUN))
+    assert fast[0] == 0.0 and "dies first" in fast[1]
+    assert slow[0] > 0 and "MAP MONSTERS" in slow[1]
+    assert boss[0] > 0 and "MAP MONSTERS" not in boss[1]  # (a boss request: unchanged)
+    # (no alive time read: the long-bar reading, as before, at the map's buildup and stun length)
+    assert models.heavy_stun_rate({**STUN, **MAPPING})[0] > 0
+
+
+def test_stun_cycles_and_the_map_stun_length():
+    assert packs.stun_cycles(1.0, 2.0, 2.5, 5.0) == 0.0
+    assert packs.stun_cycles(3.0, 1.0, 2.5, 5.0) == 1.0
+    assert packs.stun_cycles(20.0, 1.0, 2.5, 5.0) == pytest.approx(1 + 16.5 / 5)
+    each, how = bosses.heavy_stun_seconds(dict(MAPPING))
+    assert each == pytest.approx(packs.MAP_HEAVY_STUN_S) and "map monster" in how
+    assert bosses.heavy_stun_seconds({})[0] == bosses.of({}).heavy_stun_s  # (the boss's, unchanged)
+    assert bosses.heavy_stun_base(MAPPING) == packs.MAP_HEAVY_STUN_S
+    assert 0.40 < packs.map_primed("t15_3_tablets") < 0.60
+
+
+def test_the_heavy_stunned_share_reads_the_monsters_life():
+    from builder.search import models
+
+    share, how = models.heavy_stunned_share({**STUN, **MAPPING, packs.ALIVE_KEY: 300.0})
+    rate = models.heavy_stun_rate({**STUN, **MAPPING, packs.ALIVE_KEY: 300.0})[0]
+    assert share == pytest.approx(min(1.0, packs.MAP_HEAVY_STUN_S * rate)) and 0 < share < 1
+    assert models.heavy_stunned_share({**STUN, **MAPPING, packs.ALIVE_KEY: 0.2})[0] == 0.0
+
+
+def test_monster_alive_reads_the_builds_damage():
+    class B:
+        boss_stats = dict(MAPPING)
+        stats = {"CombinedDPS": 50_000.0}
+    alive = packs.monster_alive(B())
+    assert alive == pytest.approx(packs.monster_life(80, MAPPING) / 50_000.0)
+    B.boss_stats = {"_boss": bosses.DEFAULT}
+    assert packs.monster_alive(B()) is None

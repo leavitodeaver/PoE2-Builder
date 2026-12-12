@@ -24331,7 +24331,18 @@ def dazed_stats(build) -> dict:
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
             # (R10 MAP3) a mapping request's level and juice, so bosses.threshold_scale reads the map monsters' Poise
             **{k: v for k, v in (getattr(build, "boss_stats", None) or {}).items()
-               if k in ("_mapping_level", "_map_juice")}}  # (recovery.MAPPING_KEY, packs.JUICE_KEY)
+               if k in ("_mapping_level", "_map_juice")},  # (recovery.MAPPING_KEY, packs.JUICE_KEY)
+            **_map_alive(build)}  # (R10 MAP3: a map monster's life under the build's damage, heavy_stun_rate's window)
+
+
+def _map_alive(build) -> dict:
+    from builder.search import packs
+
+    try:
+        alive = packs.monster_alive(build)
+    except Exception:  # (a test double without stats)
+        alive = None
+    return {packs.ALIVE_KEY: alive} if alive else {}
 
 
 # His Winnowing Flame's Grisly Pyres (MECH71; GEM5's verdict 14 Nov: The Unborn Lich is league-obtainable, an Abyss core
@@ -28633,6 +28644,22 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
              + (f"; {crush_how}: Heavy Stunned once Primed at {PRIMED_UNIQUE:.0%} of the bar, by the hit that Primes it "
                 f"(R30-8, MEDIUM; on the next hit instead: one every {next_every:.1f} s)"
                 if crushing else "") + side_how + f": one every {every:.1f} s")
+    from builder.search import packs  # (R10 MAP3; the manager 17:43: the map Heavy Stun OVERCOUNT)
+
+    alive = number(stats.get(packs.ALIVE_KEY))
+    if alive > 0 and packs.MAP_ENEMY and packs.active(stats):
+        # each map monster has its OWN bar, from empty, and dies in `alive` s: its first Heavy Stun at the first fill (a
+        # Crushing Blow's at the map's Primed share), then one a cycle; the rate is per monster you hit (several monsters
+        # stunned at once not added: an undercount of on-Heavy-Stun events for area builds, LOW-MEDIUM)
+        primed = packs.map_primed(stats.get(packs.JUICE_KEY))
+        first = t * (primed if crushing and not brink else 1.0)
+        n = packs.stun_cycles(alive, first, d, every)
+        basis += (f"; MAP MONSTERS: each its own bar from empty, living {alive:.2f} s under your damage: the first Heavy "
+                  f"Stun after {first:.2f} s" + (f" (Primed at {primed:.0%}, the map's rarity mix)" if first < t else "")
+                  + (f", {n:.2f} per monster: one every {alive / n:.1f} s of a monster's life" if n > 0 else
+                     ": it dies first, no Heavy Stun (without the per-monster bar: one every " f"{every:.1f} s)")
+                  + " (per monster you hit; stuns on several monsters at once not added, LOW-MEDIUM)")
+        return (n / alive if n > 0 else 0.0), basis
     return 1 / every, basis
 
 
@@ -31149,7 +31176,7 @@ def aggravate_cycles(supports: set[str], stats: dict) -> list[tuple[str, float, 
     hits = hits_per_second(stats)
     if set(RUPTURE_NAMES) & set(supports):
         stuns, how = heavy_stun_rate(stats)
-        stun_s = bosses.of(stats).heavy_stun_s
+        stun_s = bosses.heavy_stun_base(stats)  # (R10 MAP3: a map monster's on mapping stats)
         if stuns > 0 and stun_s > 0:
             out.append((RUPTURE, 1.0 / stuns, stun_s, hits,
                         False, f"the boss Heavy Stunned {stun_s:g} s every {1 / stuns:.1f} s ({how}), the main "

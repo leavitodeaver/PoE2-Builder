@@ -231,6 +231,47 @@ def poise_scale(stats: dict | None) -> float | None:
     return 100.0 / map_poise((stats or {}).get(JUICE_KEY))
 
 
+# (R10 MAP3; the manager 17:43: the map Heavy Stun OVERCOUNT) A map monster's Heavy Stun lasts MAP_HEAVY_STUN_S: the
+# pack members' .ot chain (set_base_heavy_stun_duration_ms, else Monster.ot's base_heavy_stun_duration_ms 2000; the
+# boss's BossBase.ot 4000 is a boss's), weighted by the pack entries x expected size x Life over every ordinary pack
+# (1,930 member rows; by count 2.51 s; the 34 packs naming a real map 2.45 / 2.47 s; 15% at Monster.ot's 2.0 s, the most
+# common override 3.0 s) (1.0 export snapshot-27340507, scratch/map3/stun_members.py; MEDIUM: rarity's effect on the
+# duration not read, UNVERIFIED whether Magic / Rare mods change it). MAP_PRIMED: the Primed-for-Stun share of the bar
+# (KeywordPopups PrimedStun: Normal 40% / Magic 50% / Rare 60%), Life-weighted over the juice's rarity mix.
+MAP_HEAVY_STUN_S = 2.54
+PRIMED_BY_RARITY = {"Normal": 0.40, "Magic": 0.50, "Rare": 0.60}
+ALIVE_KEY = "_map_alive"  # stats key (models.dazed_stats): seconds a map monster lives under the build's damage
+
+
+def map_primed(juice_value: object = None) -> float:
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
+    return sum(w * PRIMED_BY_RARITY[r] for r, w in life.items()) / sum(life.values())
+
+
+def monster_alive(build) -> float | None:
+    """(R10 MAP3) Seconds a map monster lives under the build's damage on a mapping build: an average map monster's
+    Life (monster_life) / the main skill's damage on it (objective.main_dps of build.stats: an area hit lands its whole
+    damage on each monster it reaches; the Cull's earlier end not taken off, the longer side). None when not mapping or
+    nothing is read."""
+    from builder.search import objective, recovery
+
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        return None
+    stats = {**(getattr(build, "stats", None) or {}), **build.boss_stats}
+    life = monster_life(_num(stats.get(recovery.MAPPING_KEY)), stats)
+    damage = objective.main_dps(stats)
+    return life / damage if life > 0 and damage > 0 else None
+
+
+def stun_cycles(alive: float, first: float, d: float, every: float) -> float:
+    """Heavy Stuns of one map monster in its `alive` s: the first when its bar first fills (`first` s), then one every
+    `every` s (the stun's `d` s + the refill); 0 when it dies first."""
+    if alive <= 0 or first >= alive:
+        return 0.0
+    return 1.0 + max(0.0, alive - first - d) / every if every > 0 else 1.0
+
+
 def cull_target(build) -> dict | None:
     """(R10 MAP3; the manager 17:20 (1)) What the Culling models (Murderous Intent's Empowered Cull, the Mist Raven's
     Cull, Culled on Block, Lightning Warp's Shocked Ground window) read on a mapping build with the map enemy on, in
@@ -710,7 +751,11 @@ def note(build) -> dict | None:
                       f"packs, none dodged. The survive floor: {burst_count(name)} hits landing together, one a Rare's "
                       f"with its damage modifiers (x{RARE_HIT_MULT:.2f}), {floor.get('Fire', 0):,.0f} in one type "
                       f"(Chaos {floor.get('Chaos', 0):,.0f}). Faster clear means fewer hits taken and more kills. Not "
-                      f"read: atlas passives, extra monster levels, map monsters' telegraphed attacks. {SOURCE}."),
+                      f"read: atlas passives, extra monster levels, map monsters' telegraphed attacks. Heavy Stuns: each "
+                      f"monster its own bar from empty, stunned {MAP_HEAVY_STUN_S:g} s (the 1.0 monster files), never "
+                      f"if it dies first. Dodge-roll effects (Mirror of Refraction, Volcanic Steps, Walking Calamity, "
+                      f"the channel wind-up, Volcano, Visage, Corpsewade) keep the pinnacle's dodge pace: no figure for "
+                      f"how often you roll through map packs (UNVERIFIED; asked). {SOURCE}."),
             "confidence": "LOW-MEDIUM"}
 
 
