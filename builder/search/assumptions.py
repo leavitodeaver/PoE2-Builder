@@ -366,6 +366,8 @@ def snap_found(stats: dict, snap_uses: float = 0.0) -> tuple[float, str]:
                 if key == "Ignited":
                     back = 1.0 - (1.0 - ground) * (1.0 - back)
                 took = found[key] / total * any_found if total > 0 else 0.0  # (one at random among those present)
+                if key == "Frozen":  # (R10 MODEL19: 1.0's Freeze takes CONSUMES_UNIQUE_10 Consumes on a Unique boss)
+                    took /= max(models.consumes_to_remove("Freeze", stats), 1.0)
                 new[key] = up * (1.0 - took * (1.0 - back))
             moved = max(abs(new[k] - found[k]) for k in new)
             found = {k: (found[k] + new[k]) / 2 for k in new}
@@ -408,7 +410,9 @@ def snap_second(stats: dict) -> tuple[float, str]:
 # "no flat rates": the search's press round chooses it, valuing the Remnants through the rescored models). Elsewhere (its
 # group the main's, not pressed, or no row) 0.5's one cast per cooldown x Cooldown Recovery stays, the LOWER reading, as
 # remnant_presses charges it. The Consume (snap_found) is read at that rate as before; 1.0's "can now Consume Freeze
-# multiple times on Rare and Unique Enemies" (line 944) is not read here (snap_found's Freeze share: unchanged).
+# multiple times on Rare and Unique Enemies" (line 944): read since R10 MODEL19 (snap_found: Snap's own Consume of
+# the Freeze removes it once every models.consumes_to_remove("Freeze") casts, 3 on a Unique boss: KeywordPopups Freeze;
+# an UNDERCOUNT of the Frozen share Snap finds before).
 SNAP_PRESS = "_press"
 
 
@@ -8262,6 +8266,8 @@ class Assumptions:
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
                       models.MAIN_PAID_KEY: main_use_cut(build),  # (R10 MODEL18: _skill_rate's main branch)
+                      # (R10 MODEL19: the cap's full-pace paid share for trickster_model's cliff, models.CAP_PAID_KEY)
+                      models.CAP_PAID_KEY: getattr(build, "cost_cap_paid", None),
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
                       models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
                       # (GEM56: the Primed-Freeze uses a second, for its Freeze rate and a supported Howl's own Freezes)
@@ -9109,7 +9115,14 @@ class Assumptions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):  # (it counts you within 6 m of the boss)
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        mark_stats = models.at_cost_cut(stats, main_use_cut(build))  # (R10 MODEL17: COST_CUT_READERS)
+        # (R10 MODEL19; AUDIT89 pass 383's note, the manager 06:09) the Marks read the main's hits / crits at its share
+        # of the fight (main_time_share, which holds the cost cut: one cut), as Conditions' Mark readers do; before,
+        # the whole fight's (Sniper's: more crits, so a lower "share of crits it adds damage to", an UNDERCOUNT of the
+        # buff; the Freeze / Electrocute buffs: faster buildup, an OVERCOUNT of their uptime). Without an objective (a
+        # stand-in build) the cut alone, as before. The paid key goes: the share has the cut.
+        shared = with_main_share(build, stats, main)
+        mark_stats = ({**shared, models.MAIN_PAID_KEY: None} if shared.get("_main_share") is not None
+                      else models.at_cost_cut(stats, main_use_cut(build)))  # (R10 MODEL17: COST_CUT_READERS)
         if any(s.name == models.SNIPERS_MARK for s in found):  # (MECHB79: any skill's crit on the boss consumes it)
             mark_stats = {**mark_stats, "_side_crits": self.side_crits()}
         mark_mods, mark_notes = models.mark_model(
@@ -12750,7 +12763,7 @@ class Assumptions:
                              "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
         hand_mods = hand_mods + models.fully_broken_mods(texts)  # (R10 MECH146, 1.0.0 line 561: Fully Broken 25% under 1.0; POBAFIX4 rank 78)
         brittle_cold_mods, brittle_cold_notes = mecha2.brittle_cold_mods(  # (R10 MECHAB1, 1.0.0 line 1197)
-            *(getattr(build, "brittle_cold", None) or (0.0, "")))
+            *(getattr(build, "brittle_cold", None) or (0.0, "")), sundered=sunder_share)  # (R10 MODEL19, A80-34)
         hand_mods, hand_notes = hand_mods + brittle_cold_mods, hand_notes + brittle_cold_notes
         if any(mecha2.LIGHT_RADIUS_IGNITE_LINE.search(t) for t in texts):  # (R10 MECHAB1, 1.0.0 line 315: Radiant Grief)
             light_ignite_mods, light_ignite_notes = mecha2.light_radius_ignite_mods(
@@ -16550,7 +16563,8 @@ class Assumptions:
         Each supported skill's uses a second (the main skill at its speed, any other at its group's rate:
         conditions.skill_use_rate, never past one per cooldown) x its cooldown (PoB's, after the build's Cooldown
         Recovery) x 1% of Life. Uses by totems or clones (which 0.5.1 lets it support) aren't counted (an undercount,
-        labelled). `split` (R10 MODEL19, A67-181): (total, how, the main group's part) for MAIN_HIT_TAGS."""
+        labelled). `split` (R10 MODEL19, A67-181): (total, how, the main group's part that moves with its pace) for
+        MAIN_HIT_TAGS: none of it while the cooldown binds (A67-184)."""
         build = self.build
         choices = models.press_choices(build)
         groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
@@ -16570,7 +16584,11 @@ class Assumptions:
             each = uses * cooldown * SECOND_WIND_PCT / 100 * life
             if each > 0:
                 total += each
-                own += each if row.get("index") == main_index and main else 0.0
+                # (R10 MODEL19, A67-184: a small UNDERCOUNT before) the tag is d(income)/d(pace): all of it while the
+                # main's uses are below one per cooldown, 0 while the cooldown binds (its Life a second doesn't fall
+                # with the pace). Where the cap's cut takes the pace under one use per cooldown, the untagged part
+                # holds a little high (a small OVERCOUNT, bounded by the drop below the cooldown's rate; LOW, said)
+                own += each if row.get("index") == main_index and main and speed < 1 / cooldown else 0.0
                 parts.append(f"group {row.get('index')}: {uses:.3f} uses/s ({why}) x {cooldown:.2f} s cooldown x "
                              f"{SECOND_WIND_PCT:g}% of {life:,.0f} Life = {each:.1f}/s")
         how = "Second Wind III: " + ("; ".join(parts) or "no supported skill with a cooldown")

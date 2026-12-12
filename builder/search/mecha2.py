@@ -45,18 +45,29 @@ def brittle_main_share(stats: dict) -> tuple[float, str]:
                    else "the supported main skill inflicts every Full Break")
 
 
-def brittle_cold_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Brittle Armour's 1.0 Cold damage taken (the note above); none under 0.5 or without the support."""
+# (R10 MODEL19, A80-34: a small UNDERCOUNT) the support's implicit is fully_broken_armour_and_sundered_armour_you_inflict_
+# also_applies_to_cold_damage (1.0 SupportBrittleArmourPlayer): Sundered Armour's "additional 25%" (KeywordPopups
+# SunderedArmour; models.sundered_mods' 1.0 25, PoB's 20 x SUNDER_INC_10) reaches Cold too, for the Sundered share of
+# the Fully Broken time (Assumptions.sunder_share), on the same Full Breaks the supported skill inflicts (`share`).
+SUNDERED_TAKEN_10 = 20.0 * models.SUNDER_INC_10 / 100
+
+
+def brittle_cold_mods(share: float, how: str, sundered: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Brittle Armour's 1.0 Cold damage taken (the note above); none under 0.5 or without the support.
+    `sundered`: the share of the Fully Broken time the boss is Sundered (A80-34)."""
     if not rules10.on() or share <= 0:
         return [], []
-    value = FULLY_BROKEN_TAKEN_10 * min(share, 1.0)
+    sundered = min(max(sundered, 0.0), 1.0)
+    value = (FULLY_BROKEN_TAKEN_10 + SUNDERED_TAKEN_10 * sundered) * min(share, 1.0)
     return ([models.raw_mod("ColdDamageTaken", "INC", value, enemy=True, enemy_condition="ArmourFullyBroken", hit_only=True)],
             [{"label": "Brittle Armour: Fully Broken also raises Cold damage taken (1.0)*",
               "value": f"+{value:.3g}% increased Cold damage taken from Hits while Fully Broken",
               "confidence": "MEDIUM (1.0.0 line 1197; RE-CHECK at 1.0: the effect's size taken as Fully Broken's 25%)",
               "basis": (f"Fully Broken Armour the supported skill inflicts also increases Cold damage taken from Hits: "
-                        f"{FULLY_BROKEN_TAKEN_10:g}% x {min(share, 1.0):.0%} ({how}); the build's increased Fully Broken "
-                        "effect lines and Sundered Armour not carried on the Cold part (a small undercount)")}])
+                        f"({FULLY_BROKEN_TAKEN_10:g}%" + (f" + Sundered's {SUNDERED_TAKEN_10:g}% x {sundered:.0%} of the "
+                                                         "Fully Broken time" if sundered > 0 else "")
+                        + f") x {min(share, 1.0):.0%} ({how}); the build's increased Fully Broken effect lines not "
+                        "carried on the Cold part (a small undercount)")}])
 
 
 # Battershout's 1.0 flat Physical part (1.0.0 line 1180; an UNDERCOUNT): "Battershout: Now also has a flat Physical Damage

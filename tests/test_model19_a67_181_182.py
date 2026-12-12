@@ -88,6 +88,9 @@ def test_second_wind_splits_the_main_groups_part(monkeypatch):
     side_part = 0.25 * 4.0 * assumptions.SECOND_WIND_PCT / 100 * 1000.0
     assert own == pytest.approx(main_part) and total == pytest.approx(main_part + side_part)
     assert hook.second_wind_life(1000.0, "Arc", 0.4) == (total, how)  # (the old two-value reading unchanged)
+    # (A67-184) at 1 use/s the 2 s cooldown binds (one use per 2 s): its Life doesn't fall with the pace, untagged
+    total_b, _, own_b = hook.second_wind_life(1000.0, "Arc", 1.0, split=True)
+    assert own_b == 0.0 and total_b == pytest.approx(0.5 * 2.0 * assumptions.SECOND_WIND_PCT / 100 * 1000.0 + side_part)
 
 
 def test_life_income_tags_second_wind_and_devour():
@@ -122,3 +125,44 @@ def test_snipers_mark_activations_read_the_share(monkeypatch):
     assert 0 < at_half < at_full  # (half the main's crits in the Mark's window: fewer Activations)
     src = inspect.getsource(models.mark_activations) + inspect.getsource(models.mark_model)
     assert "crits_per_second(stats)" not in src and src.count("mark_crits(stats)") >= 3
+
+
+# ---- the manager 06:09 (AUDIT89 pass 383's note): the models pass's Marks at the main's share ----
+
+@pytest.mark.parametrize("share", [1.0, 0.5])
+def test_mark_model_snipers_share_reads_the_mains_share(share, monkeypatch):
+    sniper = models.Skill.of({"name": models.SNIPERS_MARK, "group": 2})
+    monkeypatch.setattr(models, "mark_use", lambda *a, **k: models.MarkUse(4.0, "every 4 s", None, on_demand=False))
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0, "_main_share": share}
+    mods, _ = models.mark_model([sniper], stats, None)
+    # one Mark every 4 s against the main's crits at its share (1/s x share): it adds damage to 1 / (4 x share) of them
+    want = min(1.0, 1 / (4.0 * share))
+    got = [m for m in mods if "Curses" in str(m)]
+    assert got and float(got[0]["scale"]) == pytest.approx(100 * (want - 1), abs=0.01)
+
+
+def test_models_pass_hands_the_marks_the_share():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "shared = with_main_share(build, stats, main)" in src
+    assert "{**shared, models.MAIN_PAID_KEY: None}" in src
+    assert "mark_hits(stats)" in inspect.getsource(models.mark_model)
+
+
+# ---- the manager 04:04 (b): Trickster's Shard's cliff at the cap's full-pace paid share ----
+
+@pytest.mark.parametrize("paid, reached", [(None, True), (1.0, True), (0.5, False), (0.0, False)])
+def test_trickster_reads_the_caps_paid_share(paid, reached):
+    arc = models.Skill.of({"name": "Arc", "group": 1, "spell": True, "supportStats": {models.TRICKSTER_STAT: -50}})
+    need = (models.TRICKSTER_LIMIT - 1) / models.TRICKSTER_SECONDS  # (0.6 casts a second)
+    stats = {"Speed": 1.0, models.MAIN_PAID_KEY: 0.0}  # (the held cut isn't read: a cliff off it could flip the share)
+    if paid is not None:
+        stats[models.CAP_PAID_KEY] = paid
+    mods, notes = models.trickster_model([arc], stats, arc)
+    note = next(n for n in notes if n.get("entry") == models.TRICKSTER_ENTRY)
+    assert (float(note["value"][1:]) > 1.0) == reached and (1.0 * (1.0 if paid is None else paid) >= need) == reached
+    assert bool(mods) == reached
+
+
+def test_models_pass_hands_trickster_the_caps_share():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert 'models.CAP_PAID_KEY: getattr(build, "cost_cap_paid", None)' in src

@@ -594,6 +594,12 @@ def mark_crits(stats: dict) -> float:
     return crits_per_second(at_main_share(stats, per_use=False))
 
 
+def mark_hits(stats: dict) -> float:
+    """(R10 MODEL19) The main skill's hits a second at its share of the fight, as mark_crits (Cross Slash consuming
+    Predator's Mark)."""
+    return hits_per_second(at_main_share(stats, per_use=False))
+
+
 # Elemental Archon --------------------------------------------------------------------------------
 # https://poe2db.tw/us/Elemental_Archon: 25% more Elemental Damage with Spells, no non-elemental
 # damage from Spells; "By default, each Archon Buff lasts 10 seconds"; no Archon Buff can be gained
@@ -4677,8 +4683,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
             held, consumed_by = dur, "not consumed on a boss (only its death or Cross Slash consume it)"
-            if main is not None and main.name == "Cross Slash" and hits_per_second(stats):
-                held = min(1 / hits_per_second(stats), dur)
+            if main is not None and main.name == "Cross Slash" and mark_hits(stats):  # (R10 MODEL19: its share)
+                held = min(1 / mark_hits(stats), dur)
                 # (Pounce recast once consumed, cooldown allowing: MECH36, it went under the cooldown before)
                 period = max(period - dur + held, held, every)
                 consumed_by = "each Cross Slash that lands both gouges consumes it (assumed: every hit)"
@@ -11797,13 +11803,19 @@ def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
     part, part_notes = support_part_scale(own, "mimic")  # (supports-parts.yaml's entry: the mimics' 50% less)
     less = 100 * (part.get("Damage", 1.0) - 1)
     notes = notes + part_notes
-    # (R10 MODEL18: kept at PoB's Speed, OPEN: a cliff reader (x2 at the threshold, x1 below); cut by the held cost cut
-    # it could flip the cap's paid share between settles, so not cut until the cap's pace reads it (UNVERIFIED either way))
-    speed = number(stats.get("Speed"))
+    # (R10 MODEL19; the manager 04:04 (b), MODEL18's OPEN cliff) a cliff reader (x2 at the threshold, x1 below): the
+    # main's casts at the share the cost cap lets it pay, read from the cap's FULL-PACE paid share (CAP_PAID_KEY), never
+    # the held cut (which could flip the share between settles). An OVERCOUNT before where the cap binds: x2 kept at
+    # casts the build can't pay for. The paid casts as an average rate (the cap's own reading; casting in bursts while
+    # the Mana lasts could still reach the Limit: LOW, said in the basis)
+    paid = max(0.0, min(1.0, number(stats.get(CAP_PAID_KEY)))) if stats.get(CAP_PAID_KEY) is not None else 1.0
+    speed = number(stats.get("Speed")) * paid
     need = (TRICKSTER_LIMIT - 1) / TRICKSTER_SECONDS
     factor = 1 + (1 + less / 100) if speed >= need and not main.triggered else 1.0
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "LOW", "entry": TRICKSTER_ENTRY,
-            "basis": (f"{main.name} cast {speed:.2f} times a second: {TRICKSTER_LIMIT} mimics within their "
+            "basis": (f"{main.name} cast {speed:.2f} times a second"
+                      + (f" (x{paid:.2f}, the share of its casts the Mana cost cap lets it pay; as an average rate, LOW)"
+                         if paid < 1 else "") + f": {TRICKSTER_LIMIT} mimics within their "
                       f"{TRICKSTER_SECONDS:g} s need {need:.2f} casts a second; "
                       + (f"reached, so each cast's mimic casts it again at {less:+g}%" if factor > 1 else
                          "not reached (or a triggered cast), so the mimics expire first (LOW: taken as casting nothing)")),
@@ -12334,6 +12346,11 @@ def _full_dps_damage(skill: Skill, row: dict) -> bool:
 # stats (the models pass's stat_stats) for the readers that take the main's uses from PoB's Speed: _skill_rate's main
 # branch (Volt, Bhatair, Rising Tempest, Vruun, Uhtred, Frost Bomb). Unset: 1 (PoB's Speed as before).
 MAIN_PAID_KEY = "_main_paid"
+# (R10 MODEL19; the manager 04:04 (b)) the cost cap's own paid share, read at the FULL pace (Assumptions.mana_cap's
+# cost_scale, published as build.cost_cap_paid and carried with the search state), for a CLIFF reader (trickster_model):
+# the held cut follows the cap a settle behind, so a cliff read off it could flip the paid share between settles; the
+# cap's full-pace share is its fixed point (A67-178). Unset: 1.
+CAP_PAID_KEY = "_cap_paid"
 
 
 def main_paid_of(stats: dict) -> float:
@@ -30607,8 +30624,14 @@ CONSUME_IMMUNE = 1.0
 # files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
 # Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
 # Electrocute isn't in the line: once, as before, + Specialty Sapper's +1 for a Hazard's Electrocute (RECHECK4).
+# (R10 MODEL19, an UNDERCOUNT for Electrocute's consumers) Electrocute IS in the 1.0 rule: KeywordPopups Electrocute
+# ("Electrocution"): "By default, Electrocution can be Consumed 1 additional time from Rare enemies before being removed,
+# or 2 additional times from Unique enemies" (checked: KeywordPopups.json of games 27312575, 27331740 and 27335028, the
+# same text; the rows carrying the line are Freeze, Electrocute, Pinned and EngulfedInDarkness, none for Shock or
+# Ignite). The 1.0.0 patch line 566 names Freeze and Pin only: both written down, the game's definition taken (MEDIUM).
+# Specialty Sapper's +1 for a Hazard's Electrocute stays an extra (conditions.consume_extras), on top of the 3.
 CONSUMES_UNIQUE_10 = 3
-CONSUMED_MANY_10 = ("Freeze", "Pin")
+CONSUMED_MANY_10 = ("Freeze", "Pin", "Electrocute")
 
 
 def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: float = 0.0) -> float:
@@ -30620,8 +30643,6 @@ def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: f
     floor). A number as the second argument is `extra` (RECHECK4's callers)."""
     if isinstance(stats, (int, float)):
         extra, stats = float(stats), None
-    if rules10.on() and ailment == "Electrocute":  # (RECHECK4: once by default; Specialty Sapper's Hazard +1)
-        return 1 + max(float(extra), 0.0) + (consume_extra(stats, ailment) if stats is not None else 0.0)
     if not (rules10.on() and ailment in CONSUMED_MANY_10):
         return 1
     many = CONSUMES_UNIQUE_10 + max(float(extra), 0.0)
@@ -43722,8 +43743,19 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
 # upper bound, labelled). Not counted, as for the Spores: stored Poison's sooner / harder burst (an undercount), and the
 # Pustules set's own impacts (5 a cast; PoB counts one: an undercount, not touched here).
 PUSTULE_SKILL, PUSTULE_SET, PUSTULE_FUSE = "Poison Spores", "Pustule Explosion", 15.0
-PUSTULE_SKILLS = (PUSTULE_SKILL, "Toxic Domain", "Toxic Growth")
-PUSTULE_SETS = {"Toxic Growth": "Explosion"}  # (the others: PUSTULE_SET)
+# (R10 MODEL19; GAP5's FOR-the-manager 1, an OVERCOUNT over PoB's 1.0 data: x15 at the base fuse without Poison) 1.0
+# REWORKS Poison Spores: "Supports Plant Skills which Hit, making them Trigger Poison Pustule", the Pustule its own
+# skill (TriggeredPoisonSporesPustulePlayer, "Poison Pustule", its one set "Poison Pustule", cooldown 1 s, 1 stored use,
+# base_skill_detonation_time 15000: PoB's 1.0 sup_dex.lua, game 27335028). PoB scores it at its trigger rate (0.98/s on
+# the real bridge, POE2T21265), while the game still says "Each enemy can have up to 1 Pustule attached" (checked: game
+# 27335028 poison_spore_support.csd, the Pustule's own set; 0.5's line the same), so on a lone boss the 0.5 rule holds:
+# one burst a fuse, the fuse shortened by the Poison damage the boss takes (1.0's "Pustules Detonate 1% faster per {0}
+# damage target has taken from Poison", RECHECK3E's table PUSTULE_LEVELS_1_0 by the supported gem's level). Over the
+# 0.5 PoB data the bridge still names it Poison Spores / Pustule Explosion (PUSTULE_SKILL), so both names are read.
+PUSTULE_SKILL_1_0 = "Poison Pustule"
+PUSTULE_SKILLS = (PUSTULE_SKILL, PUSTULE_SKILL_1_0, "Toxic Domain", "Toxic Growth")
+PUSTULE_SETS = {"Toxic Growth": "Explosion", PUSTULE_SKILL_1_0: "Poison Pustule"}  # (the others: PUSTULE_SET)
+PUSTULE_TABLE_OF = {PUSTULE_SKILL_1_0: PUSTULE_SKILL}  # (1.0's Pustule reads the Spores' level table)
 PUSTULE_LIMIT = {"Toxic Growth": 5}  # (base, when the bridge gives no pustuleLimit; the others: one per enemy)
 # 1.0 (R10 MECHBB1; 1.0.0 line 903: "Toxic Growth: Now fires 4 Pustules (previously 5) with a limit of 12 (previously
 # 5) ... Quality now grants 0-20% more magnitude of Poisons inflicted (Fires +0-1 Pustule and Limit +0-1 Pustule)":
@@ -44002,7 +44034,7 @@ def pustule_row_1_0(row: dict, name: str, level: int | None) -> dict:
     """(RECHECK3E) a bridge useRates row for Pustule skill `name` with 1.0's stored-Poison stats at gem `level` (the note
     above) in the fields pustule_cap / pustule_growth_model read; level None or out of the table: 20 (said in the row's
     "_level10" note). Unchanged under 0.5 or for a name without a 1.0 table."""
-    levels = PUSTULE_LEVELS_1_0.get(name)
+    levels = PUSTULE_LEVELS_1_0.get(PUSTULE_TABLE_OF.get(name, name))  # (R10 MODEL19: 1.0's Poison Pustule)
     if not rules10.on() or not levels:
         return row
     gem = int(level) if level and int(level) in levels else max(levels)
@@ -44019,13 +44051,13 @@ def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: 
     """(RECHECK3E) useRates rows (one per index of `indices`, in order) with 1.0's Pustule stats (pustule_row_1_0) at the
     level of the gem named `name` in each group (`groups`: build.groups() by index; Poison Spores is a support, its own
     gem level; 1.0.0 line 1304 gives it gem levels 1-20)."""
-    if not rules10.on() or name not in PUSTULE_LEVELS_1_0:
+    if not rules10.on() or PUSTULE_TABLE_OF.get(name, name) not in PUSTULE_LEVELS_1_0:
         return rates
     out = []
     for i, row in enumerate(rates):
         index = row.get("index", indices[i] if i < len(indices) else None)
         gems = (groups.get(index) or {}).get("gems") or []
-        if name == PUSTULE_SKILL:
+        if name in (PUSTULE_SKILL, PUSTULE_SKILL_1_0):
             # Poison Spores: PoB's data gives the support one level (1; the 1.0 overlay's SupportPoisonSporesPlayer too),
             # while its Pustule set has levels 1-40 and 1.0.0 line 1304 speaks of "gem levels 1-20". Which level the
             # triggered Pustule takes: the supported skill's gem level (MECHB16: poe2db's "copy the Level of the Gem it
