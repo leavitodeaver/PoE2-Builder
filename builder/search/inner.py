@@ -6068,6 +6068,19 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
     return results
 
 
+def main_cost_cut(search: Any, main: str | None) -> float | None:
+    """(FINALIZE7; POE2T20736, the manager 12 Dec 02:01 (2)) The cost cap's cut on the main skill as PoB holds it: the
+    MANA_CAP_TAG DPS MORE line in the assumptions' mods (Assumptions.mana_cap: its casts slowed to what its pools pay),
+    1 + value / 100: x0 means its costs can't be paid at all. None with no such line (no cap, or no main)."""
+    from builder.search.assumptions import MANA_CAP_TAG
+
+    if not main:
+        return None
+    line = next((m for m in getattr(getattr(search, "assumptions", None), "mods", None) or []
+                 if isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG and m.get("skill") == main), None)
+    return None if line is None else max(0.0, 1 + number(line.get("value")) / 100)
+
+
 def restore_drift(build: Build) -> dict:
     """Restores and how far their scores came back from their snapshots' (Build.restore): drifted counts those off by
     more than EPSILON, sum and worst in ln units."""
@@ -7399,6 +7412,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
+        "main_cost_cut": main_cost_cut(search, facts.get("mainSkill")),  # (FINALIZE7: run.named_main_unpaid)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
         "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)

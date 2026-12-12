@@ -1532,6 +1532,9 @@ class Run:
         elif self.request.main_skill and final.get("involvement_error"):
             self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
                                  f"read ({final['involvement_error']}), so the search didn't hold it over half")
+        unpaid_row, named_unpaid = named_main_unpaid(self.request.main_skill, final)  # (FINALIZE7: can't be cast)
+        if unpaid_row is not None:
+            checks.append(unpaid_row)
         failing = [c for c in checks if c["ok"] is False]
         reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
@@ -1591,6 +1594,10 @@ class Run:
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
         named_zero = named_main_zero(self.request.main_skill, final)
+        # (FINALIZE7) a named main its costs hold at x0: its WARNING in named_zero's place (it says why it deals none)
+        named_zero = named_unpaid or named_zero
+        if named_zero is None and (own_zero := named_main_own_zero(self.request.main_skill, final)):
+            self.notes.append(own_zero)
         # (FINALIZE1) a named main the involvement check fails: its own WARNING, said first (below)
         named_short = None if named_zero else named_main_short(self.request.main_skill, failing, final)
         if named_zero and not NAMED_MAIN_FIRST:
@@ -1947,6 +1954,54 @@ def named_main_short(named: str | None, failing: list[dict], final: dict) -> str
             f"found none where {named} carries the damage. The sources table and the skill cost rows below say what "
             f"holds it back (a cost it can't keep up is cut to what the build pays)."
             )
+
+
+# (FINALIZE7; POE2T20736, the manager 12 Dec 02:01 (2): "a named main that does 0 itself cannot be right if Living
+# Lightning is something Arc triggers (no Arc cast, no trigger) ... the headline must FLAG a named main at 0 own DPS
+# regardless of its involvement share") Arc read 0 own DPS because the cost cap (Assumptions.mana_cap) held it at
+# x0.000: its Mana income read -4,556/s (regeneration 48.4 less 4,585.7/s of the boss's landed damage Mind over Matter
+# takes from Mana), so it can't be cast. Living Lightning, made by Arc's own Lightning hits, was still credited 187.6
+# DPS (assumptions.living_lightning reads the source skill's PoB Speed, which the cap's DPS line doesn't slow), and that
+# carried the involvement share to 51%. A named main its costs hold at or below CAST_CUT of its pace can't be used, so
+# nothing it triggers or grants happens either: a FAILING row ("Named main skill can be used") and the first note, as
+# the involvement check's. CAST_CUT 0.01 (LOW: x0.01 is one cast in a hundred; the fired case is x0.000).
+# POE2_SEARCH_MAIN_UNPAID=0: as before (no row, no note).
+MAIN_UNPAID = os.environ.get("POE2_SEARCH_MAIN_UNPAID", "1") != "0"
+CAST_CUT = 0.01
+UNPAID_LABEL = "Named main skill can be used"
+
+
+def named_main_unpaid(named: str | None, final: dict) -> tuple[dict | None, str | None]:
+    """(FINALIZE7) (failing check row, WARNING) for a named main the cost cap holds at or below CAST_CUT of its pace
+    (final["main_cost_cut"], inner.main_cost_cut); (None, None) otherwise, or with the switch off."""
+    cut = final.get("main_cost_cut")
+    if not MAIN_UNPAID or not named or cut is None or number(cut) > CAST_CUT:
+        return None, None
+    inv = final.get("involvement") or {}
+    credited = [x for x in inv.get("sources") or [] if number(x.get("involved")) > 0 and number(x.get("dps")) > 0]
+    via = ("; the damage counted as its own (" + ", ".join(f"{x['name']} {number(x['dps']):,.0f}" for x in credited[:3])
+           + f") needs {named} to be used, so it doesn't happen either") if credited else ""
+    row = {"label": UNPAID_LABEL, "requested": f"its costs paid (above x{CAST_CUT:g} of its pace)",
+           "delivered": f"x{number(cut):.3f}", "ok": False,
+           "note": "the cost cap ('Mana paid a second: the use rate the build can sustain' and the other pools' rows) "
+                   "slows the main to what its pools pay; at this share it is almost never cast"}
+    return row, (f"WARNING: you asked for {named} as the main skill, but the build can't pay its costs: it is used at "
+                 f"x{number(cut):.3f} of its pace, so it deals none of the boss DPS above ({number(final.get('dps')):,.0f}) "
+                 f"itself{via}. This build fails the request; the skill cost rows below say which pool runs dry and why.")
+
+
+def named_main_own_zero(named: str | None, final: dict) -> str | None:
+    """(FINALIZE7; the manager 12 Dec 02:01 (2): flag a named main at 0 own DPS regardless of its share) A plain note
+    (not a WARNING: THE USER's 9 Dec rule counts what its group triggers or grants as its own) when a named main's own
+    entry reads 0 and named_main_zero / named_main_unpaid haven't said so (a totem's placing skill, BUILDTEST9's bt30)."""
+    if not MAIN_UNPAID or not named or number(final.get("dps")) <= 0 or number(final.get("main_dps")) > 0:
+        return None
+    inv = final.get("involvement") or {}
+    credited = [x for x in inv.get("sources") or [] if number(x.get("involved")) > 0 and number(x.get("dps")) > 0]
+    if not credited:
+        return None
+    return (f"{named}'s own entry reads 0 DPS: the damage counted as {named}'s is "
+            + ", ".join(f"{x['name']} {number(x['dps']):,.0f} ({x.get('why') or 'involved'})" for x in credited[:3]) + ".")
 
 
 MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled

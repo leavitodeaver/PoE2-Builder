@@ -1,0 +1,82 @@
+"""FINALIZE7 (POE2T20736, the manager 12 Dec 02:01 (2)): a named main the cost cap holds at x0 can't be cast, so nothing
+it triggers happens either: run.named_main_unpaid's failing row and first-note WARNING, whatever the involvement share
+(Living Lightning, made by Arc's own hits, carried it to 51% there); a named main whose own entry reads 0 for another
+reason gets a plain note (run.named_main_own_zero). inner.main_cost_cut reads the cut PoB holds. Pure."""
+import inspect
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import inner, involvement
+from builder.search import run as run_module
+from builder.search.assumptions import MANA_CAP_TAG
+
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch):
+    monkeypatch.setattr(run_module, "MAIN_UNPAID", True)
+
+
+def _arc_final(cut):
+    # (POE2T20736's numbers: results_t1/BUILDTEST7_bt3-20261212-015951.json)
+    return {"dps": 369.3, "main_dps": 0.0, "main_cost_cut": cut,
+            "involvement": {"share": 0.5081, "required": 0.5, "main": "Arc", "sources": [
+                {"name": "Living Lightning (computed outside PoB)", "dps": 187.6, "share": 0.508, "involved": 1.0,
+                 "why": "in Arc's own group (a skill its group triggers or grants)"},
+                {"name": "Elemental Storm", "dps": 181.7, "share": 0.4919, "involved": 0.0,
+                 "why": "deals its damage on its own"}]}}
+
+
+def test_main_cost_cut_reads_the_cap_line_pob_holds():
+    mods = [{"kind": "Raw", "name": "DPS", "type": "MORE", "value": -100.0, "skill": "Arc", "tag": MANA_CAP_TAG},
+            {"kind": "Raw", "name": "DPS", "type": "MORE", "value": -40.0, "skill": "Spark", "tag": MANA_CAP_TAG}]
+    search = SimpleNamespace(assumptions=SimpleNamespace(mods=mods))
+    assert inner.main_cost_cut(search, "Arc") == 0.0
+    assert inner.main_cost_cut(search, "Spark") == pytest.approx(0.6)
+    assert inner.main_cost_cut(search, "Comet") is None  # (no cap line: not capped)
+    assert inner.main_cost_cut(search, None) is None
+    assert inner.main_cost_cut(SimpleNamespace(), "Arc") is None  # (no assumptions)
+
+
+def test_a_named_main_held_at_x0_fails_whatever_its_involvement_share():
+    final = _arc_final(0.0)
+    assert involvement.check_row("Arc", final["involvement"])["ok"] is True  # (the share alone passed: 51%)
+    row, note = run_module.named_main_unpaid("Arc", final)
+    assert row["ok"] is False and row["label"] == run_module.UNPAID_LABEL and row["delivered"] == "x0.000"
+    assert note.startswith("WARNING: you asked for Arc as the main skill, but the build can't pay its costs: it is used "
+                           "at x0.000 of its pace, so it deals none of the boss DPS above (369) itself; the damage "
+                           "counted as its own (Living Lightning (computed outside PoB) 188) needs Arc to be used")
+    assert "fails the request" in note
+
+
+def test_a_paid_or_unnamed_or_switched_off_main_gets_no_row(monkeypatch):
+    assert run_module.named_main_unpaid("Arc", _arc_final(0.5)) == (None, None)  # (paid at half its pace: used)
+    assert run_module.named_main_unpaid("Arc", _arc_final(None)) == (None, None)  # (no cap line)
+    assert run_module.named_main_unpaid(None, _arc_final(0.0)) == (None, None)  # (the search chose the main)
+    assert run_module.named_main_unpaid("Arc", _arc_final(run_module.CAST_CUT))[0] is not None  # (at the cut: fails)
+    monkeypatch.setattr(run_module, "MAIN_UNPAID", False)
+    assert run_module.named_main_unpaid("Arc", _arc_final(0.0)) == (None, None)
+
+
+def test_a_named_main_at_0_own_dps_with_involved_sources_gets_a_plain_note(monkeypatch):
+    # (BUILDTEST9 bt30's shape: a totem's placing skill reads 0, its Slam in its own group deals the damage)
+    final = {"dps": 635.0, "main_dps": 0.0, "involvement": {"share": 0.62, "sources": [
+        {"name": "Shockwave Slam", "dps": 393.0, "involved": 1.0, "why": "in Shockwave Totem's own group"},
+        {"name": "Spark", "dps": 242.0, "involved": 0.0, "why": "deals its damage on its own"}]}}
+    note = run_module.named_main_own_zero("Shockwave Totem", final)
+    assert note == ("Shockwave Totem's own entry reads 0 DPS: the damage counted as Shockwave Totem's is Shockwave Slam "
+                    "393 (in Shockwave Totem's own group).")
+    assert not note.startswith("WARNING")
+    assert run_module.named_main_own_zero("Shockwave Totem", {**final, "main_dps": 10.0}) is None  # (deals damage)
+    assert run_module.named_main_own_zero(None, final) is None
+    monkeypatch.setattr(run_module, "MAIN_UNPAID", False)
+    assert run_module.named_main_own_zero("Shockwave Totem", final) is None
+
+
+def test_the_wiring():
+    src = inspect.getsource(run_module.Run)
+    row, fail = src.index("named_main_unpaid(self.request.main_skill, final)"), src.index("failing = [c for c in checks")
+    assert row < fail  # (the row is in the checks before the failing list: a reason, not feasible)
+    assert "named_zero = named_unpaid or named_zero" in src  # (its WARNING goes first, in named_zero's place)
+    assert src.index("named_zero = named_unpaid or named_zero") < src.index("self.notes.insert(0, named_zero or named_short)")
+    assert '"main_cost_cut": main_cost_cut(search, facts.get("mainSkill"))' in inspect.getsource(inner)
