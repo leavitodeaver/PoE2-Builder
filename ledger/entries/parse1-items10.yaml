@@ -148,7 +148,25 @@
     condition ("Attacks with this Weapon"), so a second weapon's hits don't get it; "per rage" is ModParser 1474.
     Real PoB (POE2T24300, Boneshatter at 30 Rage): raw 85.34 -> 85.34 (nothing); "Adds 1 to 2 Chaos Damage per Rage"
     251.2 average damage, as a plain 30 to 60 Chaos line (the same 45 average).
+    RAGE EFFECT (UNVERIFIED, read per stack): whether "increased effects of Rage" / Primal Hunger's "No Rage effect"
+    scale this line is not settled. Searched: KeywordPopups Rage ("Rage grants 1% more Attack damage per 1 Rage", no
+    word on other lines) and Primal Hunger ("No Rage effect"); stat_descriptions.csd, where every such stat id ends
+    in _per_rage but the wording varies ("Every [Rage] also grants ..." on armour / evasion / elemental damage /
+    Abyssus; "... per [Rage]" on this one and non_skill_physical_damage_%_to_gain_as_fire_per_rage), and the game also
+    has rage_effects_doubled / _tripled ("Inherent effects from having Rage"), so "Rage effect" and "inherent" differ
+    and the wording alone can't decide it; the 1.0 patch notes (scratch/patch1/dl/1.0.0.txt: no line on Rage effect
+    scaling); poe2db's Rage page (no line on it). So PoB's split is kept: "Every Rage also grants" -> RageEffect
+    (Abyssus, parse1-melee-added-phys-per-rage), "per Rage" -> the stack count (here). The other reading, if the game
+    scales it: under "No Rage effect" this line should give 0 (we count it in full: an OVERCOUNT), and with increased
+    Rage effect it should grow (we don't: an undercount). Stand-in for that reading, if settled: PoB's RageEffect wordings
+    ("^every / each / every N rage also grants " ModParser 1422-1424, and the fixed lines 2851, 4912-4915; checked:
+    every "RageEffect" in ModParser.lua) have no weapon-local form, so it would lose the {Hand}Attack scope. (PoB
+    also counts "Inherent effects from having Rage are Doubled / Tripled" as RageEffect (2848-2849), which by the
+    game's word "inherent" may reach only Rage's own 1% more Attack damage: not checked further here.)
   sources: ["data/game-27340507/tables/Mods.json (SwordImplicitChaosDamagePerRage1)",
+            "data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (the _per_rage stats, rage_effect_+%)",
+            "data/game-27340507/tables/KeywordPopups.json (Rage, KeystoneDruidicRage)",
+            "scratch/patch1/dl/1.0.0.txt", "https://poe2db.tw/us/Rage",
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1474",
             "scratch/parse1/p24300.log (POE2T24300)"]
   status: proposed
