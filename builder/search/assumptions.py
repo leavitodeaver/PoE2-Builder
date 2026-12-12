@@ -8242,6 +8242,8 @@ class Assumptions:
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
                       models.MAIN_PAID_KEY: main_use_cut(build),  # (R10 MODEL18: _skill_rate's main branch)
+                      # (R10 MODEL19: the cap's full-pace paid share for trickster_model's cliff, models.CAP_PAID_KEY)
+                      models.CAP_PAID_KEY: getattr(build, "cost_cap_paid", None),
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
                       models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
                       # (GEM56: the Primed-Freeze uses a second, for its Freeze rate and a supported Howl's own Freezes)

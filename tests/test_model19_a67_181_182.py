@@ -146,3 +146,23 @@ def test_models_pass_hands_the_marks_the_share():
     assert "shared = with_main_share(build, stats, main)" in src
     assert "{**shared, models.MAIN_PAID_KEY: None}" in src
     assert "mark_hits(stats)" in inspect.getsource(models.mark_model)
+
+
+# ---- the manager 04:04 (b): Trickster's Shard's cliff at the cap's full-pace paid share ----
+
+@pytest.mark.parametrize("paid, reached", [(None, True), (1.0, True), (0.5, False), (0.0, False)])
+def test_trickster_reads_the_caps_paid_share(paid, reached):
+    arc = models.Skill.of({"name": "Arc", "group": 1, "spell": True, "supportStats": {models.TRICKSTER_STAT: -50}})
+    need = (models.TRICKSTER_LIMIT - 1) / models.TRICKSTER_SECONDS  # (0.6 casts a second)
+    stats = {"Speed": 1.0, models.MAIN_PAID_KEY: 0.0}  # (the held cut isn't read: a cliff off it could flip the share)
+    if paid is not None:
+        stats[models.CAP_PAID_KEY] = paid
+    mods, notes = models.trickster_model([arc], stats, arc)
+    note = next(n for n in notes if n.get("entry") == models.TRICKSTER_ENTRY)
+    assert (float(note["value"][1:]) > 1.0) == reached and (1.0 * (1.0 if paid is None else paid) >= need) == reached
+    assert bool(mods) == reached
+
+
+def test_models_pass_hands_trickster_the_caps_share():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert 'models.CAP_PAID_KEY: getattr(build, "cost_cap_paid", None)' in src

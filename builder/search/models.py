@@ -11734,13 +11734,19 @@ def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
     part, part_notes = support_part_scale(own, "mimic")  # (supports-parts.yaml's entry: the mimics' 50% less)
     less = 100 * (part.get("Damage", 1.0) - 1)
     notes = notes + part_notes
-    # (R10 MODEL18: kept at PoB's Speed, OPEN: a cliff reader (x2 at the threshold, x1 below); cut by the held cost cut
-    # it could flip the cap's paid share between settles, so not cut until the cap's pace reads it (UNVERIFIED either way))
-    speed = number(stats.get("Speed"))
+    # (R10 MODEL19; the manager 04:04 (b), MODEL18's OPEN cliff) a cliff reader (x2 at the threshold, x1 below): the
+    # main's casts at the share the cost cap lets it pay, read from the cap's FULL-PACE paid share (CAP_PAID_KEY), never
+    # the held cut (which could flip the share between settles). An OVERCOUNT before where the cap binds: x2 kept at
+    # casts the build can't pay for. The paid casts as an average rate (the cap's own reading; casting in bursts while
+    # the Mana lasts could still reach the Limit: LOW, said in the basis)
+    paid = max(0.0, min(1.0, number(stats.get(CAP_PAID_KEY)))) if stats.get(CAP_PAID_KEY) is not None else 1.0
+    speed = number(stats.get("Speed")) * paid
     need = (TRICKSTER_LIMIT - 1) / TRICKSTER_SECONDS
     factor = 1 + (1 + less / 100) if speed >= need and not main.triggered else 1.0
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "LOW", "entry": TRICKSTER_ENTRY,
-            "basis": (f"{main.name} cast {speed:.2f} times a second: {TRICKSTER_LIMIT} mimics within their "
+            "basis": (f"{main.name} cast {speed:.2f} times a second"
+                      + (f" (x{paid:.2f}, the share of its casts the Mana cost cap lets it pay; as an average rate, LOW)"
+                         if paid < 1 else "") + f": {TRICKSTER_LIMIT} mimics within their "
                       f"{TRICKSTER_SECONDS:g} s need {need:.2f} casts a second; "
                       + (f"reached, so each cast's mimic casts it again at {less:+g}%" if factor > 1 else
                          "not reached (or a triggered cast), so the mimics expire first (LOW: taken as casting nothing)")),
@@ -12250,6 +12256,11 @@ def _full_dps_damage(skill: Skill, row: dict) -> bool:
 # stats (the models pass's stat_stats) for the readers that take the main's uses from PoB's Speed: _skill_rate's main
 # branch (Volt, Bhatair, Rising Tempest, Vruun, Uhtred, Frost Bomb). Unset: 1 (PoB's Speed as before).
 MAIN_PAID_KEY = "_main_paid"
+# (R10 MODEL19; the manager 04:04 (b)) the cost cap's own paid share, read at the FULL pace (Assumptions.mana_cap's
+# cost_scale, published as build.cost_cap_paid and carried with the search state), for a CLIFF reader (trickster_model):
+# the held cut follows the cap a settle behind, so a cliff read off it could flip the paid share between settles; the
+# cap's full-pace share is its fixed point (A67-178). Unset: 1.
+CAP_PAID_KEY = "_cap_paid"
 
 
 def main_paid_of(stats: dict) -> float:
