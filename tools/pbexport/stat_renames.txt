@@ -1,0 +1,14 @@
+# (PBEXPORT3, AUDIT85 A80-40) statMap keys of PoB's hand-written skill templates (src/Export/Skills/*.txt) whose stat the
+# game build renamed. Applied by regen_pob_data.apply_stat_renames to the work copy's templates before the export, and only
+# when <old> is absent from the build's Stats table and <new> is present (else skipped and printed).
+#
+#   <old stat id> -> <new stat id>
+#
+# Found by scratch/pbexport3/statkeys.py: of PoB's 1417 template / SkillStatMap keys, 51 are 0.5 stats missing from 1.0
+# (26744644 -> 27331740); these two are the only ones whose 1.0 twin differs by a number alone (checked: the id with every
+# number replaced, against every stat new in 27331740). The other 49 have no such twin (they may be renamed otherwise or
+# removed: UNVERIFIED, listed in scratch/manager/workers/PBEXPORT3.report.md). 1.0's Pursuit III / Retreat III carry the
+# 4 s id as a constant stat (overlay sup_dex.lua 4548 / 4888, 35) while PoB's block mapped only the 2 s one, so PoB counted
+# none of their MORE. The 4 s window is the game's "recently" (PoB's HitProjectileRecently / HitMeleeRecently conditions).
+support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds -> support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_4_seconds
+support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds -> support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds

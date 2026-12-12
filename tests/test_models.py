@@ -5344,6 +5344,8 @@ def test_the_bosss_power_reads_the_builds_power_lines():
     stats = {"PresenceRadius": 60, "Speed": 2.0, "HitChance": 100}
     assert models.boss_power([], stats) == (20.0, "")
     assert models.boss_power(["Enemies in your Presence count as having double Power"], stats)[0] == 40
+    # (PBEXPORT3) 1.0's wording of the same row (UniqueEnemiesInPresenceMonsterPowerDoubled1, the regenerated overlay)
+    assert models.boss_power(["Enemies in your Presence have double Power"], stats)[0] == 40
     # outside the Presence (the fallback 5 m against a 4 m Presence): no change
     assert models.boss_power(["Enemies in your Presence count as having double Power"],
                              dict(stats, PresenceRadius=40))[0] == 20

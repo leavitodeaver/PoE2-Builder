@@ -229,7 +229,68 @@ def renamed_skill_types(old_tables: Path | None, new_tables: Path | None) -> dic
 
     old, new = ids(old_tables), ids(new_tables)
     gone = set(old) - set(new)
-    return {n: o for o, n in zip(old, new) if o and n and o != n and o in gone and n not in old}
+    found = {n: o for o, n in zip(old, new) if o and n and o != n and o in gone and n not in old}
+    # (PBEXPORT3, AUDIT83 A80-36) 1.0 removed and inserted rows, so a rename at a shifted row is missed by position
+    # (0.5 MeleeSingleTarget -> 1.0 Strike: PoB's CalcOffence 1521 / 3460 and ModParser 5017 test the old name). Match
+    # the rest by MEANING: the skills carrying the type (ActiveSkills.ActiveSkillTypes)
+    found.update(renamed_by_carriers(old_tables, new_tables, old, new, set(found.values()), set(found)))
+    return found
+
+
+# a gone type is a rename of a new type only when nearly all its carriers carry the new one and the sets mostly agree
+CARRIER_COVER, CARRIER_JACCARD, CARRIER_MIN = 0.9, 0.5, 5
+
+
+def renamed_by_carriers(old_tables: Path | None, new_tables: Path | None, old: list, new: list, taken_old: set,
+                        taken_new: set) -> dict[str, str]:
+    """(PBEXPORT3, AUDIT83 A80-36) {new name: old name} for gone ActiveSkillType ids whose carrier skills (by ActiveSkills
+    Id) moved to one type new in this build: >= 90% of the old carriers carry it, Jaccard >= 0.5, >= 5 carriers, and it is
+    the best such new type. 26744644 -> 27312575 / 27331740: MeleeSingleTarget -> Strike (99 of 100, 0.78) and Triggers ->
+    TriggersOtherSkill (29 of 29, 0.67). Gone types with no such match (Trapped, Stance, RemoteMined, ...) stay unaliased
+    (the manifest's skill_types_gone_unmatched lists those PoB's code reads)."""
+    def carriers(tables: Path | None, types: list) -> dict[str, set]:
+        path = tables / "ActiveSkills.json" if tables else None
+        if not path or not path.is_file():
+            return {}
+        by: dict[str, set] = {}
+        for s in json.loads(path.read_text(encoding="utf-8")):
+            for t in (s.get("ActiveSkillTypes") or []) if isinstance(s, dict) else []:
+                i = t if isinstance(t, int) else (t.get("_index", t.get("index")) if isinstance(t, dict) else None)
+                if isinstance(i, int) and 0 <= i < len(types) and types[i]:
+                    by.setdefault(types[i], set()).add(s.get("Id"))
+        return by
+
+    was, now = carriers(old_tables, old), carriers(new_tables, new)
+    fresh = [n for n in new if n and n not in old and n not in taken_new]
+    out = {}
+    for o in old:
+        a = was.get(o, set())
+        if not o or o in new or o in taken_old or len(a) < CARRIER_MIN:
+            continue
+        best = max(((len(a & now.get(n, set())) / len(a | now.get(n, set())), n) for n in fresh), default=(0, None))
+        j, n = best
+        if n and n not in out and j >= CARRIER_JACCARD and len(a & now[n]) >= CARRIER_COVER * len(a):
+            out[n] = o
+    return out
+
+
+def gone_types_pob_reads(src: Path, old_tables: Path | None, new_tables: Path | None, aliases: dict[str, str]) -> list[str]:
+    """(PBEXPORT3, AUDIT83 A80-36) ActiveSkillType ids the build removed with no rename found that PoB's own code still
+    tests (Modules / Classes: SkillType.<id>): over the overlay those tests never fire. Listed in the manifest, not
+    guessed (27331740: RemoteMined, Stance, Trapped: 1.0 split traps into ThrowsTrap / TriggeredByTrap, UNVERIFIED which
+    one PoB's trap lines mean)."""
+    def ids(tables: Path | None) -> set:
+        path = tables / "ActiveSkillType.json" if tables else None
+        if not path or not path.is_file():
+            return set()
+        return {r.get("Id") for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+
+    gone = ids(old_tables) - ids(new_tables) - set(aliases.values())
+    read = set()
+    for d in ("Modules", "Classes"):
+        for f in (src / d).rglob("*.lua"):
+            read.update(re.findall(r"SkillType\.(\w+)", f.read_bytes().decode("utf-8", errors="replace")))
+    return sorted(gone & read)
 
 
 def extend_skill_types(src: Path, aliases: dict[str, str] | None = None) -> list[str]:
@@ -272,6 +333,140 @@ def extend_skill_types(src: Path, aliases: dict[str, str] | None = None) -> list
         text = text[:m.end(1)] + extra + text[m.end(1):line_end] + after + text[line_end:]
         glob_lua.write_bytes(text.encode("utf-8"))
     return added
+
+
+def apply_stat_renames(src: Path, old_tables: Path | None, new_tables: Path | None,
+                       pairs_file: Path | None = None) -> tuple[list[str], list[str]]:
+    """(PBEXPORT3, AUDIT85 A80-40) rewrite statMap keys in the work copy's skill templates (src/Export/Skills/*.txt) for
+    the stats the build renamed (tools/pbexport/stat_renames.txt), so PoB's hand mapping reaches the new stat (1.0's
+    Pursuit III / Retreat III: 2 s -> 4 s). A pair applies only when its old id is absent from the build's Stats table and
+    its new id present. Returns (applied "file: old -> new", skipped pairs with the reason)."""
+    pairs_file = pairs_file or TOOLS / "stat_renames.txt"
+
+    def ids(tables: Path | None) -> set:
+        path = tables / "Stats.json" if tables else None
+        if not path or not path.is_file():
+            return set()
+        return {r.get("Id") for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+
+    have = ids(new_tables)
+    pairs, skipped = [], []
+    for line in pairs_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "->" not in line:
+            continue
+        old, new = (x.strip() for x in line.split("->", 1))
+        if not have:
+            skipped.append(f"{old}: no Stats table for this build")
+        elif old in have or new not in have:
+            skipped.append(f"{old} -> {new}: old {'present' if old in have else 'absent'}, new "
+                           f"{'present' if new in have else 'absent'} in this build")
+        else:
+            pairs.append((old, new))
+    applied = []
+    for f in sorted((src / "Export" / "Skills").glob("*.txt")):
+        raw = f.read_bytes().decode("utf-8")
+        text = raw
+        for old, new in pairs:
+            key = f'["{old}"]'
+            if key in text:
+                text = text.replace(key, f'["{new}"]')
+                applied.append(f"{f.name}: {old} -> {new}")
+        if text != raw:
+            f.write_bytes(text.encode("utf-8"))
+    return applied, skipped
+
+
+def fix_unique_templates(src: Path, tables: Path | None, fixes_file: Path | None = None) -> tuple[list[str], list[str]]:
+    """(PBEXPORT3, RECHECK6 item 1, AUDIT85 A80-38) apply tools/pbexport/unique_mod_fixes.txt to the work copy's unique
+    templates (src/Export/Uniques/*.lua), each fix only when its new mod id is a row of the build's Mods table. Idempotent.
+    Returns (applied, skipped)."""
+    fixes_file = fixes_file or TOOLS / "unique_mod_fixes.txt"
+    path = tables / "Mods.json" if tables else None
+    have = ({r.get("Id") for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+            if path and path.is_file() else set())
+    applied, skipped = [], []
+    udir = src / "Export" / "Uniques"
+    for line in fixes_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, _, rest = line.partition(" ")
+        if kind == "rename":
+            old, new = (x.strip() for x in rest.split("->", 1))
+            if new not in have:
+                skipped.append(f"rename {old}: {new} is not a Mods row of this build")
+                continue
+            pat = re.compile(r"^((?:\{[^}]*\})*)" + re.escape(old) + r"(?=[\[\r\n]|$)", re.M)
+            for f in sorted(udir.glob("*.lua")):
+                raw = f.read_bytes().decode("utf-8")
+                text, n = pat.subn(lambda m: m.group(1) + new, raw)
+                if n:
+                    f.write_bytes(text.encode("utf-8"))
+                    applied.append(f"{f.name}: {old} -> {new} ({n})")
+        elif kind == "add":
+            fname, name, after, new_line = (x.strip() for x in rest.split("|", 3))
+            new_id = re.sub(r"^(?:\{[^}]*\})*", "", new_line).split("[")[0]
+            if new_id not in have:
+                skipped.append(f"add {name}: {new_id} is not a Mods row of this build")
+                continue
+            f = udir / fname
+            raw = f.read_bytes().decode("utf-8")
+            nl = "\r\n" if "\r\n" in raw else "\n"
+            blocks = raw.split("]],[[")
+            done = False
+            for i, b in enumerate(blocks):
+                rows = b.split(nl)
+                if name not in [r.strip() for r in rows[:3]]:
+                    continue
+                if any(re.sub(r"^(?:\{[^}]*\})*", "", r).split("[")[0] == new_id for r in rows):
+                    done = True  # already there (a reused --work)
+                    break
+                at = next((j for j, r in enumerate(rows) if re.sub(r"^(?:\{[^}]*\})*", "", r).split("[")[0] == after), None)
+                if at is None:
+                    break
+                rows.insert(at + 1, new_line)
+                blocks[i] = nl.join(rows)
+                f.write_bytes("]],[[".join(blocks).encode("utf-8"))
+                applied.append(f"{fname}: {name} + {new_line}")
+                done = True
+                break
+            if not done:
+                skipped.append(f"add {name}: unique or its line {after} not found in {fname}")
+        else:
+            skipped.append(f"unknown fix: {line}")
+    return applied, skipped
+
+
+RAW_ID_LINE = re.compile(r"^((?:\{[^}]*\})*)([A-Z][A-Za-z0-9_]*\d)(?:\[[^\]]*\])?\r?$")
+
+
+def raw_id_unique_lines(src: Path, tables: Path | None) -> list[str]:
+    """(PBEXPORT3, RECHECK6 item 1) the regenerated Data/Uniques lines that are a bare mod id (uModsToText found no worded
+    row): PoB parses nothing from them. Listed in the manifest with why (not a Mods row of this build / the row shows
+    nothing / not exported), never dropped."""
+    mods = {}
+    path = tables / "Mods.json" if tables else None
+    stats = tables / "Stats.json" if tables else None
+    if path and path.is_file():
+        mods = {r.get("Id"): r for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+    stat_ids = ([r.get("Id") for r in json.loads(stats.read_text(encoding="utf-8"))] if stats and stats.is_file() else [])
+    out = []
+    for f in sorted((src / "Data" / "Uniques").glob("*.lua")):
+        for n, line in enumerate(f.read_bytes().decode("utf-8", errors="replace").split("\n"), 1):
+            m = RAW_ID_LINE.match(line)
+            if not m or m.group(2) not in mods and not m.group(2).startswith("Unique"):
+                continue
+            row = mods.get(m.group(2))
+            if row is None:
+                why = "not a Mods row of this build"
+            else:
+                sids = [row.get(f"Stat{i}") for i in range(1, 9)]
+                names = [stat_ids[i] for i in sids if isinstance(i, int) and i < len(stat_ids)]
+                why = ("the row shows nothing (" + ", ".join(names) + ")" if names and
+                       all(x.startswith("dummy_stat_display") for x in names) else "not exported (" + ", ".join(names) + ")")
+            out.append(f"{f.name}:{n} {line.strip()}: {why}")
+    return out
 
 
 def guard_vaal_named_gems(src: Path) -> list[str]:
@@ -554,6 +749,11 @@ def main() -> int:
           + (" (" + "; ".join(base_moves) + ")" if base_moves else "")
           + (f"; WARNING unmatched: {'; '.join(base_unmatched)}" if base_unmatched else ""), flush=True)
 
+    # (PBEXPORT3, RECHECK6 / AUDIT85 A80-38) unique template rows the build replaced or added (unique_mod_fixes.txt)
+    unique_fixed, unique_fix_skipped = fix_unique_templates(src, new_bases.parent if new_bases else None)
+    print(f"PBEXPORT3 unique template fixes: {len(unique_fixed)}" + (" (" + "; ".join(unique_fixed) + ")" if unique_fixed else "")
+          + (f"; skipped: {'; '.join(unique_fix_skipped)}" if unique_fix_skipped else ""), flush=True)
+
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
     # (PBEXPORT2) PoB's hand blocks carried to the ids a build renamed (stub_new_skills.lua reads it)
@@ -566,6 +766,12 @@ def main() -> int:
         # --work still holds the blocks skill_renames.txt carries
         subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Skills"], creationflags=NO_WINDOW,
                        capture_output=True, check=True)
+    # (PBEXPORT3, AUDIT85 A80-40) PoB's statMap keys for stats the build renamed (idempotent on a reused --work)
+    stat_renamed, stat_rename_skipped = apply_stat_renames(src, a.old_bases.parent if a.old_bases.is_file() else None,
+                                                           new_bases.parent if new_bases else None)
+    print(f"PBEXPORT3 statMap keys moved to the stats the build renamed: {len(stat_renamed)}"
+          + (" (" + "; ".join(stat_renamed) + ")" if stat_renamed else "")
+          + (f"; skipped: {'; '.join(stat_rename_skipped)}" if stat_rename_skipped else ""), flush=True)
     result = 0
     absent = []  # (PBEXPORT2) files a script asks for that the game itself doesn't hold (PoB's own export can't have them)
     for rnd in range(1, a.rounds + 2):
@@ -629,6 +835,10 @@ def main() -> int:
     type_aliases = renamed_skill_types(a.old_bases.parent if a.old_bases.is_file() else None,
                                        new_bases.parent if new_bases else None)
     new_types = extend_skill_types(src, type_aliases)
+    types_unmatched = gone_types_pob_reads(src, a.old_bases.parent if a.old_bases.is_file() else None,
+                                           new_bases.parent if new_bases else None, type_aliases)
+    print(f"PBEXPORT3 SkillType names PoB's code tests that the build removed with no rename found (tests never fire): "
+          f"{types_unmatched}", flush=True)
     print(f"PBEXPORT2 SkillType names the build renamed (aliases, same value): {type_aliases}", flush=True)
     print(f"PBEXPORT2 SkillType names added to Data/Global.lua: {len(new_types)}"
           + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
@@ -643,6 +853,9 @@ def main() -> int:
     print(f"PBEXPORT2 constants this build dropped that PoB reads, PoB's value kept (UNVERIFIED for this build): "
           f"{len(constants_kept)}" + (" (" + "; ".join(constants_kept) + ")" if constants_kept else ""), flush=True)
     vaal_guarded = guard_vaal_named_gems(src)
+    raw_unique = raw_id_unique_lines(src, new_bases.parent if new_bases else None)
+    print(f"PBEXPORT3 unique lines left as a bare mod id (PoB parses nothing): {len(raw_unique)}"
+          + (" (" + "; ".join(raw_unique) + ")" if raw_unique else ""), flush=True)
     print(f"PBEXPORT2 'Vaal'-named gems that aren't Vaal gems, guarded for PoB's Data.lua: {len(vaal_guarded)}"
           + (" (" + ", ".join(vaal_guarded) + ")" if vaal_guarded else ""), flush=True)
 
@@ -684,7 +897,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

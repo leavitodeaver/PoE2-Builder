@@ -1,0 +1,18 @@
+# (PBEXPORT3, RECHECK6 20:29 item 1, AUDIT85 A80-38) fixes to PoB's hand-kept unique templates (src/Export/Uniques/*.lua:
+# one mod id per line) for rows the game build replaced or added. PoB's uModsToText words each id from the exported
+# Data/ModItemExclusive.lua and writes the bare id when the row isn't there: a line PoB can't parse (an UNDERCOUNT of it).
+# Applied by regen_pob_data.fix_unique_templates to the work copy before the export (idempotent), each only when its new id
+# is a row of the build's Mods table (else skipped and printed).
+#
+#   rename <old mod id> -> <new mod id>            (every template line naming <old>, its {variant} prefix kept)
+#   add <file> | <unique name> | <after id> | <line> (<line> put after the line naming <after id> in that unique)
+#
+# Redblade Banner: 0.5's row (stat unique_redblade_banner_enemies_in_presence_monster_power_+%_final 100) is still a Mods
+# row in 27331740 but no longer worded or exported; 1.0's is UniqueEnemiesInPresenceMonsterPowerDoubled1 (stat
+# enemies_in_presence_have_double_monster_power, "Enemies in your Presence have double Power" in the overlay's
+# ModItemExclusive). (checked: Mods / Stats 27331740; RECHECK6's 1.0 finding; poe2db not checked: UNVERIFIED there.)
+rename UniqueEnemiesInPresenceMonsterPower1 -> UniqueEnemiesInPresenceMonsterPowerDoubled1
+# Original Sin: 1.0 adds UniqueLoreweaveOriginalSin2 ("Chaos Resistance of Enemies in your Presence is 0") to the current
+# ring (AUDIT85 A80-38; RECHECK6 3c7846849 adds the same line on the 0.5-data side). PoB parses neither form (checked by
+# AUDIT85: vendor ModParser and the overlay's ModCache), so this is text for the ledger and our models, not PoB's score.
+add ring.lua | Original Sin | UniqueElementalDamageConvertToChaos1 | {variant:2}UniqueLoreweaveOriginalSin2

@@ -34421,7 +34421,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
 # distance vs PoB's PresenceRadius). Read by energy_gain, glory_plan, roar_model / roar_break and PoB's own EnemyPower /
 # WarcryPower (power_mods, from Assumptions.models). Not yet: Siphon Elements' Cold Remnant chance (5% per Power, already
 # 100% at 20 Power: no change).
-POWER_DOUBLED = re.compile(r"^(?:Enemies|Targets) in your Presence count as having double Power$", re.I)
+# (PBEXPORT3) 1.0 words Redblade Banner's row (UniqueEnemiesInPresenceMonsterPowerDoubled1) "... in your Presence have double Power"
+POWER_DOUBLED = re.compile(r"^(?:Enemies|Targets) in your Presence (?:count as having|have) double Power$", re.I)
 POWER_DOUBLED_WASTED = re.compile(r"^Targets affected by Abyssal Wasting in your Presence have double Power$", re.I)
 WASTING_ON_HIT = re.compile(r"^Inflict Abyssal Wasting on Hit$", re.I)
 WASTING_INFINITE = re.compile(r"^Abyssal Wasting you inflict has Infinite Duration$", re.I)
