@@ -185,9 +185,12 @@
     count 1 -> 1 (nothing), stand-in 1.5 at +50%, 2.25 at +125%; through our ledger the same (POE2T24306). PoB's DPS
     on one target didn't move in either probe (Lightning Arrow alone, and with Barrage, whose 1.0 repeats PoB reads
     as BarrageRepeats, not the count: CalcOffence 1116-1126), so on the boss the extra arrows count only where PoB's
-    skill model reads the projectile count (a skill's own projectile-count DPS, the count shown). Whether 1.0's extra
-    arrows of one use can all hit one boss is UNVERIFIED (PoB counts one hit, the lower reading; RESEARCH question in
-    the PARSE1 report). The line is applied, not left at 0.
+    skill model reads the projectile count (a skill's own projectile-count DPS, the count shown). That matches the game:
+    "When a group of multiple Projectiles is fired from the same source at the same time, only one Projectile in the
+    group can hit each target unless otherwise specified" (checked: KeywordPopups Projectile, game 27340507; poe2db
+    Keywords "Projectile", the same text; the exception named there is Crossbows, whose skills fire in sequence, and a
+    skill text that says so, e.g. Oil Barrage). Surpassing (KeywordPopups Surpassing): once per 100% plus the rest as a
+    chance, i.e. 1 + N / 100 projectiles on average, as PoB's count. The line is applied, not left at 0.
   sources: ["data/game-27340507/tables/Mods.json (AdditionalArrowChance1-3, AdditionalArrowChanceQuiver*, BowImplicitAdditionalArrows1)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4929", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1116-1126",
             "scratch/parse1/p24304.log (POE2T24304)", "scratch/parse1/p24306.log (POE2T24306)"]
