@@ -36,6 +36,6 @@ def test_off_reweigh_settle_reweigh_as_before(monkeypatch):
     assert gear.late_rows[0]["kept"]
 
 
-def test_the_switch_reads_off_unless_1(monkeypatch):
+def test_the_switch_reads_on_unless_0(monkeypatch):
     monkeypatch.delenv(gear_module.SWITCH_LATE_WEIGH_ONCE, raising=False)
-    assert gear_module.late_weigh_once_on() is False
+    assert gear_module.late_weigh_once_on() is True

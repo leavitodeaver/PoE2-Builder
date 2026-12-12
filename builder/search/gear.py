@@ -615,14 +615,16 @@ LATE_SCREEN_SHARE = 0.25
 # POE2T21026 (bt3, 300 s, 1 engine) 8.1 s of 26. SEARCHB28's 09e9d926f logs both readings (slot log "late_weighs": [first
 # reading after one reweigh, full reading, seconds of each part]). With the switch, weigh() is the one reweigh: the
 # settle + second reweigh (~3.9 s a weigh in 21026) is skipped. The keep test, the rescore (flasks / charms) and every
-# other caller are unchanged. Evidence: LATE_WEIGH_ONCE's note in SEARCHB29.report.md (each logged pair and whether any
-# keep decision would flip). POE2_SEARCH_LATE_WEIGH_ONCE: "1" on, else off.
+# other caller are unchanged. Evidence (SEARCHB29.report.md): 4 logged pairs on 2 builds (POE2T21026 bt3, 21028 bt6), the
+# first reading within 0.0024 of the full one (log-score units), no keep decision flipped; the skipped half took 3.9 /
+# 3.9 / 10.9 / 8.5 s (21028's starting weigh 17.6 s of its 26 s window). ON by default (a small sample, MEDIUM: the
+# full weigh stays one switch away). POE2_SEARCH_LATE_WEIGH_ONCE: "0" off (the full weigh), else on.
 SWITCH_LATE_WEIGH_ONCE = "POE2_SEARCH_LATE_WEIGH_ONCE"
 
 
 def late_weigh_once_on() -> bool:
-    """POE2_SEARCH_LATE_WEIGH_ONCE (read at call time; its default: the note above)."""
-    return os.environ.get(SWITCH_LATE_WEIGH_ONCE, "0").strip() == "1"
+    """POE2_SEARCH_LATE_WEIGH_ONCE (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_WEIGH_ONCE, "1").strip() != "0"
 
 
 def late_screen_cap_on() -> bool:
@@ -4298,7 +4300,13 @@ class Gear:
         for slot in allowed:
             if slot not in self.slots or slot in build.locked_slots or build.equipped.get(slot) is not None:
                 continue
-            options = [o for o in self.candidates(slot) if self.allowed(slot, o)]
+            # (POE2T21028, bt6 with Waistgate: an Ultimate Mana Flask in BOTH flask slots, kept on an equal score: PoB
+            # keeps one buff per base, CalcPerform mergeFlasks, SEARCHB21's note, so the second adds nothing) a base
+            # another flask / charm slot already holds is not offered
+            worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
+                    if o is not None and s != slot and s in allowed}
+            options = [o for o in self.candidates(slot) if self.allowed(slot, o)
+                       and (getattr(o, "base", None) or o.name) not in worn]
             if not options:
                 self.flask_left[slot] = (f"no flask or charm for it is within the budget left "
                                          f"({self.left_for(slot):.2f} divine) and allowed by the request")

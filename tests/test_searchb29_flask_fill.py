@@ -27,19 +27,20 @@ def make(options, monkeypatch, charm_limit=1, slots=("Helmet", "Flask 1", "Flask
                             stats={"dps": 100.0}, spent=lambda: spent, objective=FakeObjective())
     puts = []
 
-    def put(slot, option):
+    def put(slot, option):  # (each slot's item adds its own (real - 1) to the score; stats are the last item's)
         puts.append((slot, option and option.name))
         if option is None:
             build.equipped.pop(slot, None)
-            build.stats, build.score = {"dps": 100.0}, 1.0
+            build.stats = {"dps": 100.0}
         else:
             build.equipped[slot] = option
-            build.stats, build.score = dict(option.stats), option.real
+            build.stats = dict(option.stats)
+        build.score = 1.0 + sum(o.real - 1.0 for o in build.equipped.values() if hasattr(o, "real"))
 
     g = SimpleNamespace(build=build, slots=list(slots), ctx=SimpleNamespace(budget=10.0),
                         charges=SimpleNamespace(charm_limit=charm_limit), candidates=lambda slot: list(options),
                         allowed=lambda slot, o: True, left_for=lambda slot: 0.0,
-                        deltas=lambda slot, raws: [(o.score, o.stats) for o in options],
+                        deltas=lambda slot, raws: [(o.score, o.stats) for r in raws for o in options if o.raw == r],
                         adjusted=lambda score, o: score, put=put, settle=lambda: None)
     return g, puts
 
@@ -50,11 +51,12 @@ def opt(name, score, real=None, price=0.0, **stats):
 
 
 def test_each_empty_flask_and_allowed_charm_slot_gets_the_best_flask(monkeypatch):
-    g, puts = make([opt("Lesser Mana Flask", 1.01), opt("Ultimate Mana Flask", 1.02)], monkeypatch)
+    g, puts = make([opt("Lesser Mana Flask", 1.01), opt("Ultimate Mana Flask", 1.02), opt("Topaz Charm", 1.005)],
+                   monkeypatch)
     rows = Gear.flask_fill(g)
-    assert [r["slot"] for r in rows] == ["Flask 1", "Flask 2", "Charm 1"]  # (Charm 2: past the belt's 1 charm)
-    assert all(r["flask"] and r["name"] == "Ultimate Mana Flask" for r in rows)
-    assert "Charm 2" not in g.build.equipped and g.flask_left == {}
+    assert [(r["slot"], r["name"]) for r in rows] == [("Flask 1", "Ultimate Mana Flask"), ("Flask 2", "Lesser Mana Flask"),
+                                                     ("Charm 1", "Topaz Charm")]  # (Charm 2: past the belt's 1 charm)
+    assert all(r["flask"] for r in rows) and "Charm 2" not in g.build.equipped and g.flask_left == {}
 
 
 def test_a_flask_that_lowers_the_score_or_a_floor_is_taken_off_and_the_next_tried(monkeypatch):
@@ -84,6 +86,13 @@ def test_the_filler_row_says_flask(monkeypatch):
     g.fillers, g.late_rows = Gear.flask_fill(g), []
     rows = Gear.filler_rows(g)
     assert len(rows) == 1 and "flask or charm" in rows[0]["play"] and "No rare" not in rows[0]["play"]
+
+
+def test_a_base_another_flask_slot_holds_is_not_offered_again(monkeypatch):
+    mana = opt("Ultimate Mana Flask", 1.02)
+    g, _ = make([mana, opt("Ultimate Life Flask", 1.001)], monkeypatch, slots=("Flask 1", "Flask 2"), equipped={})
+    rows = Gear.flask_fill(g)
+    assert [(r["slot"], r["name"]) for r in rows] == [("Flask 1", "Ultimate Mana Flask"), ("Flask 2", "Ultimate Life Flask")]
 
 
 def test_the_switch_default():
