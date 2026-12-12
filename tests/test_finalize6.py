@@ -161,7 +161,7 @@ def test_the_fillers_fallback_fill_and_the_export_are_read_and_reserved(tmp_path
              ["recovery / checks' stats", 0, 104.6, 104.6, 0], ["reapply check", 0, 104.9, 104.9, 0]]
     out = inner.tail_costs(trace, 1)
     assert out["bare fill"] == 16.7 and abs(out["export"] - 6.5) < 1e-9
-    assert "export" in tail_costs.STEPS and "export" in tail_costs.ONE_FORM and inner.TAIL_ORDER[-1] == "export"
+    assert "export" in tail_costs.STEPS and "export" in tail_costs.ONE_FORM and inner.TAIL_ORDER[-2:] == ("export", "re-settle")  # (FINALIZE7: the re-settle after it)
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
     for finish, bare in ((33.5, 12.0), (44.3, 16.7), (27.9, 9.0)):
         tail_costs.record(1, {"finish pass": finish, "fillers": 80.0, "bare fill": bare, "export": 6.5})

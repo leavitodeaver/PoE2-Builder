@@ -27,7 +27,10 @@ STEPS = ("finish pass", "fillers", "press rates",
          # (FINALIZE6; the manager 12 Dec 01:19: the play guide, export, reload and checks' stats after the finish)
          "export",
          # (FINALIZE6; the manager 12 Dec 01:41 (3): the two short untimed steps between the fills)
-         "play", "choices")
+         "play", "choices",
+         # (FINALIZE7; the manager 12 Dec 02:48 (3): the reapply check's PLAIN re-settle comparison is REQUIRED: it is
+         # what proves "delivered = re-settle"; the fresh load stays optional, "reapply fresh")
+         "re-settle")
 # (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
 # fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
 DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
@@ -50,7 +53,10 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             # step: cut when it won't end by the hard end (said in Not finished); 32.8 s in POE2T20739)
             "reapply fresh": 35.0,
             # (FINALIZE6, LOW: POE2T20731 / 20733: play + resolve (+ weapon sets) 5.3 / 5.0 s, choices 11.2 / 11.2 s)
-            "play": 6.0, "choices": 11.0}
+            "play": 6.0, "choices": 11.0,
+            # (FINALIZE7, LOW: the reapply check's rows where the fresh score was cut, so the plain re-settles alone:
+            # 0.8 / 1.2 / 1.0 s in POE2T20737 / 20738 / 20740)
+            "re-settle": 2.0}
 EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
@@ -58,7 +64,7 @@ EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items
 # and under "<step> (light)". The finish pass is read per pass (one pass is its light form) and the uptime weigh has one
 # form only, so their readings are light as they stand.
 LIGHT = " (light)"
-ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices")
+ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)

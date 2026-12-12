@@ -139,3 +139,73 @@ def test_the_fresh_reapply_is_recorded_when_it_runs_and_cut_by_its_measured_cost
     assert "if fresh is not None and hard.past(fresh_ahead):" in src
     assert src.index("fresh_started = clock.now()") < src.index('result["tail_costs"]["reapply fresh"]')
     assert '"reapply fresh": c["reapply fresh"]' in inspect.getsource(run_module.finalize_costs_args)
+
+
+# (FINALIZE7; the manager 12 Dec 02:48 (2)) the guide guard: a move within 0.5% gets the put-back alone, no second guide
+
+class _GuideBuild:
+    def __init__(self, score, dps):
+        self.score, self.stats, self.restores, self.unfinished = score, {"dps": dps}, 0, []
+        self.objective = SimpleNamespace(dps=lambda stats: stats["dps"])
+
+    def snapshot(self):
+        return {"score": self.score, "dps": self.stats["dps"]}
+
+    def restore(self, snap):
+        self.restores += 1
+        self.score, self.stats = snap["score"], {"dps": snap["dps"]}
+
+
+def _guide(monkeypatch, build, moved_score, moved_dps):
+    calls = []
+
+    def rows(search, fresh_base=None):
+        calls.append(fresh_base)
+        if len(calls) == 1:
+            build.score, build.stats = moved_score, {"dps": moved_dps}
+        return [{"var": f"row{len(calls)}"}], []
+
+    monkeypatch.setattr(inner, "_guide_rows", rows)
+    trace = []
+    play, _ = inner.guide_on_delivered(SimpleNamespace(build=build), trace)
+    return calls, trace, play
+
+
+def test_a_tiny_guide_move_is_put_back_without_a_second_guide(monkeypatch):
+    monkeypatch.setattr(inner, "GUIDE_RERUN_ALWAYS", False)
+    build = _GuideBuild(5.9536, 384.129)  # (POE2T20740: 5.9536 -> 5.9536)
+    calls, trace, play = _guide(monkeypatch, build, 5.95365, 384.13)
+    assert calls == [None] and build.restores == 1 and build.score == 5.9536  # (put back, one guide)
+    assert play == [{"var": "row1"}] and "no second guide" in trace[0][0] and "within 0.5%" in trace[0][0]
+    build = _GuideBuild(-20.448, 662.9)  # (POE2T20733's move: far past 0.5%: the second guide, as FINALIZE6)
+    calls, trace, _ = _guide(monkeypatch, build, -58.595, 83.2)
+    assert calls == [None, False] and build.score == -20.448
+    build = _GuideBuild(5.9536, 384.129)  # (a small score move but a DPS move past 0.5%: the second guide)
+    calls, _, _ = _guide(monkeypatch, build, 5.9537, 390.0)
+    assert calls == [None, False]
+    monkeypatch.setattr(inner, "GUIDE_RERUN_ALWAYS", True)  # (the switch: as FINALIZE6)
+    build = _GuideBuild(5.9536, 384.129)
+    calls, _, _ = _guide(monkeypatch, build, 5.95365, 384.13)
+    assert calls == [None, False]
+
+
+def test_the_plain_re_settle_is_a_required_reserved_step(monkeypatch, tmp_path):
+    # (FINALIZE7; the manager 12 Dec 02:48 (3): the plain re-settle comparison REQUIRED, the fresh load optional)
+    from builder.search import tail_costs
+
+    assert "re-settle" in tail_costs.STEPS and "re-settle" in tail_costs.ONE_FORM
+    assert inner.TAIL_ORDER[-1] == "re-settle"  # (after the export: every earlier look-ahead owes it)
+    monkeypatch.setattr(inner, "TAIL_LOOKAHEAD", True)
+    assert inner.owed({"export": 7.0, "re-settle": 2.0}, "export") == 2.0
+    settles = []
+    build = SimpleNamespace(objective=SimpleNamespace(dps=lambda stats: 100.0), stats={})
+    search = SimpleNamespace(build=build, settle=lambda: settles.append(1))
+    drift = inner.reapply_drift(search, None)
+    assert len(settles) == inner.REAPPLY_ROUNDS and drift["fresh"] is None and "settle_seconds" in drift
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "costs.json"))
+    monkeypatch.delenv("POE2_SEARCH_REQUIRED_TAIL", raising=False)
+    tail_costs.record(1, {"re-settle": 1.2})
+    assert tail_costs.costs(1)["re-settle"] == 1.2
+    src = inspect.getsource(inner.finalize_task)
+    assert 'result["tail_costs"]["re-settle"] = settled' in src
+    assert 'fresh_ahead += float(light.get("re-settle", 0.0) or 0.0)' in src  # (the fresh cut leaves the re-settle room)

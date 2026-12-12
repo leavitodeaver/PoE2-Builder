@@ -582,6 +582,19 @@ def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[
     return play, open_sockets
 
 
+GUIDE_RERUN_SHARE = 0.005  # (FINALIZE7: SETTLE_NOTE_SHARE's 0.5%, the manager 12 Dec 02:48 (2))
+GUIDE_RERUN_ALWAYS = os.environ.get("POE2_SEARCH_GUIDE_RERUN_ALWAYS", "0") == "1"
+
+
+def _guide_dps(build: Any) -> float:
+    """(FINALIZE7) The build's boss DPS as scored now (0 with no objective: a stand-in build)."""
+    objective = getattr(build, "objective", None)
+    try:
+        return float(objective.dps(build.stats)) if objective is not None else 0.0
+    except Exception:
+        return 0.0
+
+
 def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]:
     """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
     delivered (GUIDE_KEEPS)."""
@@ -589,12 +602,27 @@ def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]
     if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
         return _guide_rows(search)
     checked = build.score
+    dps_checked = _guide_dps(build)
     snap = build.snapshot()
     play, open_sockets = _guide_rows(search)
     if abs(build.score - checked) <= EPSILON:
         return play, open_sockets
-    moved = build.score
+    moved, dps_moved = build.score, _guide_dps(build)
     build.restore(snap)
+    # (FINALIZE7; the manager 12 Dec 02:48 (2): POE2T20740 spent 12.0 s on a second guide for 5.9536 -> 5.9536) a move
+    # of at most GUIDE_RERUN_SHARE (0.5%, SETTLE_NOTE_SHARE) of the DPS and of the score: the state is put back, the
+    # guide's rows kept as read, no second guide; the trace says so. POE2_SEARCH_GUIDE_RERUN_ALWAYS=1: as FINALIZE6
+    if (not GUIDE_RERUN_ALWAYS and abs(moved - checked) <= GUIDE_RERUN_SHARE * max(abs(checked), 1.0)
+            and abs(dps_moved - dps_checked) <= GUIDE_RERUN_SHARE * max(abs(dps_checked), 1e-9)):
+        trace.append([f"play guide: its re-score moved the score {checked:.4f} -> {moved:.4f} (DPS {dps_checked:,.2f} -> "
+                      f"{dps_moved:,.2f}, within {GUIDE_RERUN_SHARE:.1%}); the delivered state put back, the guide's rows "
+                      f"kept as read (no second guide; now {build.score:.4f})", round(build.score, 4)])
+        if abs(build.score - checked) > EPSILON:
+            unfinished.note(build, "finalize", "play guide", detail=(
+                f"the play guide's re-score moved the build (score {checked:.4f} at the finishing check, {moved:.4f} "
+                f"after the guide) and putting the checked state back reads {build.score:.4f}: the delivered number "
+                "may differ from the finishing check's"))
+        return play, open_sockets
     play, open_sockets = _guide_rows(search, fresh_base=False)
     again = build.score
     if abs(again - checked) > EPSILON:
@@ -6287,17 +6315,20 @@ def reapply_drift(search: Any, fresh: Callable[[], float] | None = None) -> dict
     build = search.build
     delivered = build.objective.dps(build.stats)
     after, again = [], None
+    settle_started = clock.now()  # (FINALIZE7: the plain re-settles' cost, a required step's reading, "re-settle")
     try:
         for _ in range(REAPPLY_ROUNDS):
             search.settle()
             after.append(build.objective.dps(build.stats))
+        settle_seconds = round(clock.now() - settle_started, 2)
         if fresh is not None:
             again = fresh()
     except Exception as error:  # (a check, never a reason to lose the finished build)
         return {"delivered": delivered, "after": after, "fresh": again, "flagged": False, "error": str(error)[:200]}
     seen = after + ([again] if again is not None else [])
     worst = max((abs(d / delivered - 1) if delivered > 0 else (1.0 if d > 0 else 0.0) for d in seen), default=0.0)
-    return {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE}
+    return {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE,
+            "settle_seconds": settle_seconds}
 
 
 # (FINALIZE4; the manager's ruling 11 Dec 23:12: no guard that hides it, a VISIBLE note) POE2T20724 / 20726: the delivered
@@ -6533,7 +6564,8 @@ LIGHT_GRACE = 1.0
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
 TAIL_ORDER = ("gem levels", "open sockets", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
-              "finish pass", "export")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play, choices too)
+              "finish pass", "export", "re-settle")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play,
+# choices too; FINALIZE7, the manager 12 Dec 02:48 (3): the reapply check's plain re-settle comparison, required)
 # (FINALIZE6; the manager 12 Dec 01:41 (2): the cheap fallback is acceptable AT the minimum workable time, but a longer run
 # must give the fillers' full trials their time) the steps before the fillers also leave the trials' minimum
 # (gear.FILLERS_MIN_SECONDS) before the hard end; light_end still gives each its own light window, so at the minimum
@@ -7459,6 +7491,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE7; POE2T20739: the fresh score took 32.8 s from 10.4 s before the hard end, 22 s past it) with
     # TAIL_LOOKAHEAD cut when its measured cost (tail_costs' "reapply fresh", the slowest recent) won't end by the hard end
     fresh_ahead = float(light.get("reapply fresh", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    fresh_ahead += float(light.get("re-settle", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0  # (FINALIZE7: runs first, required)
     if fresh is not None and hard.past(fresh_ahead):  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
         fresh = None
         result["reapply_fresh_skipped"] = "the run's time limit"
@@ -7468,8 +7501,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         result["unfinished"] = unfinished.rows(build)
     fresh_started = clock.now()
     result["reapply_drift"] = reapply_drift(search, fresh)
-    if fresh is not None and isinstance(result.get("tail_costs"), dict):  # (FINALIZE7: its cost, when it ran)
-        result["tail_costs"]["reapply fresh"] = round(clock.now() - fresh_started, 2)
+    settled = number((result["reapply_drift"] or {}).get("settle_seconds")) if isinstance(result["reapply_drift"], dict) else 0.0
+    if isinstance(result.get("tail_costs"), dict) and "settle_seconds" in (result["reapply_drift"] or {}):
+        result["tail_costs"]["re-settle"] = settled  # (FINALIZE7: the required plain re-settle comparison)
+        if fresh is not None:  # (FINALIZE7: the fresh load's own cost, when it ran)
+            result["tail_costs"]["reapply fresh"] = round(max(0.0, clock.now() - fresh_started - settled), 2)
     if settle_note(build, result["reapply_drift"]):  # (FINALIZE4: a delivered build that moves on one re-settle, said)
         result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
