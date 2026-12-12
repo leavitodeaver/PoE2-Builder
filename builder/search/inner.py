@@ -5820,7 +5820,15 @@ def boss_stats(request: Any) -> dict:
     """The request's boss for the models that read it from the stats (boss_hits.boss_name's `_boss`: its hits per
     damage type, red-flash share): {} when it names none (they use the default preset)."""
     name = getattr(request, "boss", None)
-    return {"_boss": name} if name else {}
+    if name:
+        return {"_boss": name}
+    # (R10 MODEL22: recovery.MAPPING_KEY's note) a mapping request naming no boss: its Mind over Matter drain reads the
+    # mapping damage profile at the request's level
+    from builder.search import recovery
+
+    if recovery.MOM_MAPPING_PROFILE and str(getattr(request, "objective", "") or "") in ("mapping", "Objective.MAPPING"):
+        return {recovery.MAPPING_KEY: float(min(getattr(request, "level", 0) or 0, recovery.MAX_ENEMY_LEVEL))}
+    return {}
 
 
 MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boon's, one each)
