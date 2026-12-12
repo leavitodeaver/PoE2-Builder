@@ -26,7 +26,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import clock
-from builder.search.conditions import CHARGE_OVERRIDES, CONDITIONS, EVIDENCE_FIELDS, STAT_SET_NEEDS, Condition, Conditions
+import os
+
+from builder.search.conditions import (CHARGE_OVERRIDES, CONDITIONS, EVIDENCE_FIELDS, STAT_SET_NEEDS, Condition, Conditions,
+                                       charges_reaching)
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, gem_group_limit
 from builder.search.flasks import is_flask_slot
 from builder.search.gems import PERSISTENT_LABEL, Gems
@@ -40,6 +43,14 @@ CONDITIONS_PER_ROUND = 3  # the most valuable conditions looked for per round
 PASSIVE_REACH = 12  # farthest main-tree node (in points) considered as a source
 STAT_SCREEN = 12  # nearest candidates screened with PoB's numbers, for conditions decided by them
 NEEDED_BY_STAT_SETS = {var for _, var in STAT_SET_NEEDS if var}
+# (R10 MODEL21; SEARCHB30's routed note, the manager 10:01 / 10:22) A charge a MODEL consumes through the charge model's
+# flow (conditions.charges_reaching: Raise Zombie's Power Charges, Ngamahu's Fire's and Potential's) never moved in
+# worth()'s what-if, which changes PoB's count and re-scores without re-running the models, so a gear / passive source of
+# a charge such a consumer is starved of never looked worth a trial (an UNDERCOUNT of the source). Where a consumer gets
+# less than it asks, the what-if is: every consumer fed (build.charge_fed), the "use" box on and the count at its
+# maximum, resolved, scored, and the state put back from a snapshot (Sources.find's own pattern). One resolve per starved
+# charge kind a round (rare: only builds with such a consumer). POE2_SEARCH_STARVED_CHARGE_WORTH=0: off.
+STARVED_CHARGE_WORTH = os.environ.get("POE2_SEARCH_STARVED_CHARGE_WORTH", "1") != "0"
 
 
 @dataclass
@@ -230,6 +241,11 @@ class Sources:
             charge = CHARGE_OVERRIDES.get(condition.var)
             held = self.conditions.active.get(condition.var)
             if charge is not None:
+                starved = self.starved_charge_gain(condition, charge, base) if STARVED_CHARGE_WORTH else None
+                if starved is not None:  # (R10 MODEL21: STARVED_CHARGE_WORTH's note)
+                    if starved >= MIN_GAIN:
+                        found.append((starved, condition))
+                    continue
                 # (charges below their maximum: what more sources would be worth, so a support or passive that adds a
                 # source of them is tried for real; the count is a Configuration value a plain what-if can't see)
                 most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
@@ -261,6 +277,28 @@ class Sources:
             if score - base >= MIN_GAIN:
                 found.append((score - base, condition))
         return sorted(found, key=lambda x: -x[0])
+
+    def starved_charge_gain(self, condition: Condition, charge: str, base: float) -> float | None:
+        """(R10 MODEL21: STARVED_CHARGE_WORTH's note) the score gain of feeding every consumer of `charge` (a resolved
+        what-if, put back after), or None where no model consumer of it is starved (worth's own what-if then)."""
+        build = self.build
+        wanted = (getattr(build, "charge_wanted", None) or {}).get(charge) or {}
+        starved = [n for n, asks in wanted.items()
+                   if number(asks) > 0 and charges_reaching(build, charge, n)[0] < number(asks) - 1e-9]
+        if not starved or not self.possible(condition):
+            return None
+        most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
+        snap = build.snapshot()
+        fed = dict(getattr(build, "charge_fed", None) or {})
+        try:
+            build.charge_fed = {**fed, charge: True}
+            build.set_config({f"use{charge}Charges": True, **({condition.var: most} if most > 0 else {})})
+            self.resolve()
+            return build.score - base
+        finally:
+            build.charge_fed = fed
+            build.restore(snap)
+            self.tree.round += 1
 
     def find(self, condition: Condition, deadline: float) -> bool:
         """Try the cheapest source of each kind; keep the best one that switched the condition on

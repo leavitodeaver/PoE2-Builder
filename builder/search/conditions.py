@@ -3521,6 +3521,10 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
     wanted = ((getattr(build, "charge_wanted", None) or {}).get(kind) or {})
     flow = (getattr(build, "charge_flow", None) or {}).get(kind)
     asks = number(wanted.get(name))
+    # (R10 MODEL21, SEARCHB30's note: Sources.starved_charge_gain) the what-if "a source of this charge feeds every
+    # consumer": each gets all it asks
+    if asks > 0 and (getattr(build, "charge_fed", None) or {}).get(kind):
+        return asks, f"{name}: all {asks:.2f}/s it asks find a {kind} Charge (the what-if: a source that feeds it)"
     total = sum(number(u) for u in wanted.values())
     if asks <= 0 or total <= 0 or not flow:
         return 0.0, (f"no {kind} Charge reaches {name} ("

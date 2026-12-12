@@ -24,12 +24,15 @@ def engine10():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    # (R10 MODEL21, MODEL20's leak) the boot INSIDE the try: a refused boot (the local guard) skips the module, and
-    # before, the 1.0 data setting stayed on for the rest of the process (other modules' order-dependent failures)
+    # (TRAIN176E) restore the three settings however the engine's start ends: in a no-PoB run PobEngine() is refused
+    # (a skip), and before this the 1.0 overlay stayed switched on for every later test in the process (gem43 / gem54 /
+    # gem57 failed looking for data\pob-<commit>-d10-<stamp>)
     try:
         engine = PobEngine()
-        yield engine
-        engine.close()
+        try:
+            yield engine
+        finally:
+            engine.close()
     finally:
         if enabled:
             faulthandler.enable()
