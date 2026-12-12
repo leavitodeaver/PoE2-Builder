@@ -200,3 +200,74 @@ def test_the_coverage_audits_index_build_is_timed_and_cut_when_it_wont_end_in_ti
     src = inspect.getsource(inner.finalize_task)
     assert "if hard.past(audit_ahead) and not index_ready:" in src
     assert 'audit_ahead = float(light.get("audit index", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0' in src
+
+
+class _Build:
+    """A build whose state is its score: snapshot / restore as Build's (restore reads `restored_reads` when set)."""
+
+    def __init__(self, score):
+        self.score, self.restores, self.restored_reads, self.unfinished = score, 0, None, []
+
+    def snapshot(self):
+        return {"score": self.score}
+
+    def restore(self, snap):
+        self.restores += 1
+        self.score = snap["score"] if self.restored_reads is None else self.restored_reads
+
+
+def _guide_case(monkeypatch, moves):
+    from types import SimpleNamespace
+
+    build = _Build(-20.448)
+    calls = []
+
+    def rows(search, fresh_base=None):
+        calls.append(fresh_base)
+        if moves:
+            build.score = moves.pop(0)
+        return [{"var": f"row{len(calls)}"}], ["sockets"]
+
+    monkeypatch.setattr(inner, "_guide_rows", rows)
+    trace = []
+    play, sockets = inner.guide_on_delivered(SimpleNamespace(build=build), trace)
+    return build, calls, trace, play
+
+
+def test_the_play_guide_never_leaves_the_delivered_build_changed(monkeypatch):
+    # (POE2T20733: the finish at rest at -20.448, the guide's re-score left -58.595 and a 0-DPS named main)
+    build, calls, trace, play = _guide_case(monkeypatch, [-58.595, -20.448])
+    assert build.score == -20.448 and build.restores == 1  # (the checked state put back)
+    assert calls == [None, False] and play == [{"var": "row2"}]  # (the guide again, on the delivered basis)
+    assert trace and "put back" in trace[0][0] and not unfinished.rows(build)
+    build, calls, trace, _ = _guide_case(monkeypatch, [-58.595, -40.0])  # (the second guide moved it too: back again)
+    assert build.score == -20.448 and build.restores == 2 and "put back again" in trace[0][0]
+    build, calls, trace, _ = _guide_case(monkeypatch, [])  # (nothing moved: one guide, no put-back, no row)
+    assert calls == [None] and build.restores == 0 and not trace
+
+
+def test_a_put_back_that_doesnt_read_the_checked_score_is_named(monkeypatch):
+    from types import SimpleNamespace
+
+    build = _Build(-20.448)
+    build.restored_reads = -21.0
+    monkeypatch.setattr(inner, "_guide_rows", lambda search, fresh_base=None: (
+        setattr(build, "score", -58.6 if fresh_base is None else build.score) or [], []))
+    inner.guide_on_delivered(SimpleNamespace(build=build), [])
+    rows = [r for r in unfinished.rows(build) if r["part"] == "play guide"]
+    assert len(rows) == 1 and "-21.0000" in rows[0]["detail"]
+    monkeypatch.setattr(inner, "GUIDE_KEEPS", False)  # (the switch off: the guide's state kept, as before)
+    build2 = _Build(-20.448)
+    monkeypatch.setattr(inner, "_guide_rows", lambda search, fresh_base=None: (setattr(build2, "score", -58.6) or [], []))
+    inner.guide_on_delivered(SimpleNamespace(build=build2), [])
+    assert build2.score == -58.6 and build2.restores == 0
+
+
+def test_finalize_reads_the_guide_on_the_delivered_state():
+    import inspect
+
+    from builder.search import play_guide
+
+    assert "play, open_sockets = guide_on_delivered(search, trace)" in inspect.getsource(inner.finalize_task)
+    assert "play_guide.guide(search)" not in inspect.getsource(inner.finalize_task)
+    assert "fresh_base_on() if fresh_base is None else fresh_base" in inspect.getsource(play_guide.guide)

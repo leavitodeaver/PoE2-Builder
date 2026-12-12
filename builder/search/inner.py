@@ -559,6 +559,57 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     return readings
 
 
+# (FINALIZE6; the manager 12 Dec 01:41: a delivered build never changes after the finishing check; POE2T20733) the play
+# guide re-scores the build in place (FINALIZE4's fresh base, 056825baa: set_config({}) + an assumptions pass; and each
+# trial again), with the finalize search's carried state: POE2T20733's finish came to rest at -20.448 (Full DPS ~663) and
+# the guide's re-score left it at -58.595, its named main at 0 DPS (Full 83.2), exported and delivered so. The same code
+# scored from scratch reads 662.9 through 6 settles and the guide's re-score (POE2T20735, scratch/finalize6/
+# settle_probe.py): the drop is in the carried state, not the code. So the build is snapshotted before the guide; when the
+# guide moved the score, the snapshot goes back and the guide runs again on the delivered state (fresh_base off: its
+# headline is the delivered number), and the snapshot goes back again if that moved it too. A put-back that doesn't read
+# the finishing check's score is named in "Not finished". POE2_SEARCH_GUIDE_KEEPS=0: as before (the guide's state kept)
+GUIDE_KEEPS = os.environ.get("POE2_SEARCH_GUIDE_KEEPS", "1") != "0"
+
+
+def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
+    play = play_guide.guide(search, fresh_base)  # "How to play it": the DPS without each condition the player or fight decides
+    play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
+    play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
+    play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
+    open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
+    play += search.gems.open_socket_rows(open_sockets)
+    play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
+    return play, open_sockets
+
+
+def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]:
+    """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
+    delivered (GUIDE_KEEPS)."""
+    build = search.build
+    if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
+        return _guide_rows(search)
+    checked = build.score
+    snap = build.snapshot()
+    play, open_sockets = _guide_rows(search)
+    if abs(build.score - checked) <= EPSILON:
+        return play, open_sockets
+    moved = build.score
+    build.restore(snap)
+    play, open_sockets = _guide_rows(search, fresh_base=False)
+    again = build.score
+    if abs(again - checked) > EPSILON:
+        build.restore(snap)
+    trace.append([f"play guide: its re-score moved the score {checked:.4f} -> {moved:.4f}; the delivered state put back "
+                  f"and the guide read on it ({again:.4f}" + (", put back again" if abs(again - checked) > EPSILON else "")
+                  + f"; now {build.score:.4f})", round(build.score, 4)])
+    if abs(build.score - checked) > EPSILON:
+        unfinished.note(build, "finalize", "play guide", detail=(
+            f"the play guide's re-score moved the build (score {checked:.4f} at the finishing check, {moved:.4f} after "
+            f"the guide) and putting the checked state back reads {build.score:.4f}: the delivered number may differ "
+            "from the finishing check's"))
+    return play, open_sockets
+
+
 def finish_note_entry(note: str) -> dict:
     """(SEARCH59; JEWEL14's POE2T0345 via the manager 3 Dec 19:29: a gate whose finish did not settle crashed writing its
     result and lost the run) finish_to_rest's note as an assumption entry, as every other entry of the result's
@@ -7235,13 +7286,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
-    play = play_guide.guide(search)  # "How to play it": the DPS without each condition the player or fight decides
-    play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
-    play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
-    play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
-    open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
-    play += search.gems.open_socket_rows(open_sockets)
-    play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
+    play, open_sockets = guide_on_delivered(search, trace)  # (FINALIZE6: the delivered state never changes here)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]

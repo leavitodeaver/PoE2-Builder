@@ -133,14 +133,16 @@ def _other_distance(value: object) -> float:
     return RANGED_DISTANCE * 10 if number(value) < RANGED_DISTANCE * 10 else MELEE_DISTANCE * 10
 
 
-def guide(search: Any) -> list[dict]:
+def guide(search: Any, fresh_base: bool | None = None) -> list[dict]:
     """One row per player- or fight-decided condition that moves the finished build's DPS: switch it (one
     recalculation, the assumptions re-applied), read the DPS on the headline's basis, put it back. The trials read the DPS
     before the Low Life weighting (objective.life_factor), which is then applied to every row but the Low Life one: that
     row gives the range (above 35% of the boss's life, and below it)."""
     build, active = search.build, search.conditions.active
     labels = {c.var: c.label for c in CONDITIONS}
-    if whatifs_on() and fresh_base_on():  # (FINALIZE4: the headline re-scored as each trial is, FRESH_BASE_SWITCH)
+    # (FINALIZE4: the headline re-scored as each trial is, FRESH_BASE_SWITCH; FINALIZE6: `fresh_base` False, finalize's
+    # second guide on the delivered state when the first one's re-score moved it, inner.guide_on_delivered)
+    if whatifs_on() and (fresh_base_on() if fresh_base is None else fresh_base):
         build.set_config({})
         search.assumptions.apply()
     headline = build.objective.dps(build.stats)
