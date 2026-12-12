@@ -438,7 +438,7 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
     (re.compile(r"^(\d+(?:\.\d+)?)% increased Immobilisation Buildup with Ambushing Skills$", re.I),
      "1% increased Immobilisation Buildup", "ambush", True),
     (re.compile(r"^Ambushing Hits with this weapon inflict Bleeding$", re.I),
-     "1% chance to inflict Bleeding", "ambush", True, 100.0),
+     "1% chance to inflict Bleeding with Melee Weapons", "ambush", True, 100.0),  # (A67-227: weapon attacks only)
 )
 
 
