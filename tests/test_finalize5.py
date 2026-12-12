@@ -323,7 +323,7 @@ def test_with_time_grow_spends_first_and_the_quick_fill_closes_inside_the_hard_e
     search, calls = _slow_search(now, cost=0.0)
     order = []
 
-    def grow(s, seconds, trace, label="", weigh_first=True):  # (grow spends 4 of the 10 points in its window)
+    def grow(s, seconds, trace, label="", weigh_first=True, room_end=None):  # (grow spends 4 of the 10 points in its window)
         order.append(("grow", round(seconds, 1), weigh_first))
         for node in (1, 2):
             s.tree.build.allocate(add=[node])

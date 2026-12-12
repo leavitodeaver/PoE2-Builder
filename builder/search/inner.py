@@ -6674,13 +6674,15 @@ def tree_pass_halves(search: "Search", deadline: float) -> str:
 
 
 def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass",
-                    weigh_first: bool = True) -> bool:
+                    weigh_first: bool = True, room_end: float | None = None) -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
     POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
     floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row.
     (FINALIZE1) `label` names the row (finalize's point spend uses it too); `search.points_stop` says why points stayed
-    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain"."""
+    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain".
+    (SEARCHB30, AUDIT89 A67-192) `room_end`: the clock time finalize's room ends (spend_points_round's `room`); an undone
+    pass's spend-in-parts never runs past it. search.tree_pass_undone is set when the guard undid a pass."""
     from builder.pob.pool import Cancelled
 
     build, tree = search.build, search.tree
@@ -6709,7 +6711,10 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
         search.weigh_uptimes()
         search.points_stop = "no gain"
         undone = f"; UNDONE: the weighed score fell {guard[0]:.4f} -> {lost:.4f}"
+        search.tree_pass_undone = True  # (SEARCHB30, A67-194: the closer quick fill is guarded after this)
         halves_end = max(deadline, clock.now() + TREE_PASS_HALF_SECONDS)
+        if room_end is not None:  # (SEARCHB30, A67-192: inside finalize's room, not 20 s past it)
+            halves_end = min(halves_end, room_end)
         undone += tree_pass_halves(search, halves_end)
         if tree.points_left() > 0 and halves_end - clock.now() <= 1.0:
             search.points_stop = "time"  # (SEARCHB30, AUDIT89 A67-193: the halves stopped for time, not for no gain)
@@ -7022,6 +7027,30 @@ def quick_fill_round(search: "Search", end: float, trace: list) -> int | None:
     return spent
 
 
+def guarded_quick_fill(search: "Search", end: float, trace: list) -> int | None:
+    """(SEARCHB30, AUDIT89 A67-194) The closer quick fill after TREE_PASS_GUARD undid a tree pass: Tree.quick_fill judges
+    each commit unweighed (and has no MANA_BEFORE_LIFE judge), so it could spend the very points the guard just took back
+    for falling (POE2T21029's 0 DPS). The build is weighed after it and put back when the weighed score fell below where
+    it started (a weighed score: the undo and the halves weigh last). Only after an undo: the default path is unchanged."""
+    build = search.build
+    if not TREE_PASS_GUARD or not hasattr(build, "snapshot"):
+        return quick_fill_round(search, end, trace)
+    before, snap = build.score, build.snapshot()
+    spent = quick_fill_round(search, end, trace)
+    if not spent:
+        return spent
+    search.weigh_uptimes()
+    if build.score < before - EPSILON:
+        lost = build.score
+        build.restore(snap)
+        search.weigh_uptimes()
+        search.points_stop = "no gain"
+        trace.append([f"quick point fill UNDONE (after an undone tree pass): the weighed score fell {before:.4f} -> "
+                      f"{lost:.4f}; points left {search.tree.points_left()}", round(build.score, 4)])
+        return None
+    return spent
+
+
 def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0,
                        room: float = float("inf"), closer_end: float | None = None) -> float:
     """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent,
@@ -7035,14 +7064,20 @@ def spend_points_round(search: "Search", seconds: float, trace: list, borrow: fl
     started = clock.now()
     if QUICK_FILL and TREE_SPEND_FIRST and not getattr(search, "quick_filled", False):  # (FINALIZE5, A67-180)
         window = min(seconds, room)
+        room_end = started + room if room != float("inf") else None
         if window > 1.0:
-            tree_pass_round(search, window, trace, label="unspent points", weigh_first=False)
+            tree_pass_round(search, window, trace, label="unspent points", weigh_first=False, room_end=room_end)
             more = min(borrow, room - (clock.now() - started))
             if more > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
-                tree_pass_round(search, more, trace, label="unspent points, from the polish's time", weigh_first=False)
+                tree_pass_round(search, more, trace, label="unspent points, from the polish's time", weigh_first=False,
+                                room_end=room_end)
         if search.tree.points_left() > 0:  # (the closer: the points always get spent)
-            quick_fill_round(search, clock.now() + QUICK_FILL_CAP if closer_end is None
-                             else min(closer_end, clock.now() + QUICK_FILL_CAP), trace)
+            end = (clock.now() + QUICK_FILL_CAP if closer_end is None
+                   else min(closer_end, clock.now() + QUICK_FILL_CAP))
+            if getattr(search, "tree_pass_undone", False):
+                guarded_quick_fill(search, end, trace)
+            else:
+                quick_fill_round(search, end, trace)
         return max(0.0, clock.now() - started)
     if QUICK_FILL and not getattr(search, "quick_filled", False):  # (FINALIZE4: the cheap greedy spend first, always)
         spent = quick_fill_round(search, started + QUICK_FILL_CAP, trace)
