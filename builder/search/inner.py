@@ -3382,9 +3382,24 @@ class Search:
         objective = build.objective
         stats = build.stats
         involved_short = getattr(objective, "involved_short", None)
-        if objective.dps(stats) > 0 and not (involved_short is not None and involved_short(stats) > 0):
-            return {}
-        return reads
+        if objective.dps(stats) <= 0 or (involved_short is not None and involved_short(stats) > 0):
+            return reads
+        # (probe POE2T20402, bt7: 1.27 DPS with the involvement floor met, as the little that's dealt is the main's own
+        # group's, so the check above passed a Raise Zombie with no corpse and no Power Charge) also starved: a state
+        # no gem of the build makes (complements.builds, EXPLICIT: its stats or types name it) and, for a charge kind,
+        # none reaching (build.charge_flow, the charge model's last round, which counts passives and items too)
+        flow = getattr(build, "charge_flow", None) or {}
+        gems = [known[g["name"]] for grp in build.groups() for g in grp.get("gems") or []
+                if g.get("enabled", True) and g.get("name") in known]
+        made = {s for gem in gems for s, (weight, _) in complements.builds(gem, set(reads)).items()
+                if weight == complements.EXPLICIT}
+        unmade = {}
+        for state, why in reads.items():
+            kind = state.removesuffix(" Charges") if state.endswith(" Charges") else None
+            if state in made or (kind and number((flow.get(kind) or (0.0,))[0]) > 0):
+                continue
+            unmade[state] = why + " (no maker in the build)"
+        return unmade
 
     def starved_finish(self, deadline: float) -> bool:
         """(SYNERGY8, STARVED_SOURCES) For a starved named main (starved_reads), the complement trials for its starved

@@ -102,17 +102,21 @@ def test_each_charge_kind_is_its_own_state_and_a_cannot_gain_stat_builds_none(ge
     assert not complements.builds(gems["Flicker Strike"], kinds)
 
 
-def _starved_stub(monkeypatch, *, named="Raise Zombie", dps=1.3, short=0.9, gems_=("Raise Zombie",)):
+def _starved_stub(monkeypatch, *, named="Raise Zombie", dps=1.3, short=0.9, gems_=("Raise Zombie",), others=(),
+                  flow=None):
     from types import SimpleNamespace
     from builder.search import inner
     main = {"gems": [{"name": n} for n in gems_]}
     objective = SimpleNamespace(dps=lambda stats: dps, involved_short=lambda stats: short)
     build = SimpleNamespace(main_group=lambda: main, objective=objective, stats={}, evals=0, score=1.0,
-                            _build_texts=lambda: [], groups=lambda: [])
+                            _build_texts=lambda: [], groups=lambda: [main, {"gems": [{"name": n} for n in others]}],
+                            charge_flow=flow or {})
     known = {"Raise Zombie": {"name": "Raise Zombie", "skillTypes": ["SkillConsumesPowerChargesOnUse"],
                               "description": "Consume a Corpse or Power Charge to create a short-lived Zombie."},
-             "Fireball": {"name": "Fireball", "skillTypes": ["Spell", "Fire"], "description": "a ball of fire"}}
-    monkeypatch.setattr(complements, "effect_stat_ids", lambda e: frozenset())
+             "Fireball": {"name": "Fireball", "skillTypes": ["Spell", "Fire"], "description": "a ball of fire"},
+             "Corpse Maker": {"name": "Corpse Maker", "skillTypes": ["Spell"], "description": "", "grantedEffectId": "maker"}}
+    monkeypatch.setattr(complements, "effect_stat_ids",
+                        lambda e: frozenset({"create_corpse_on_hit"}) if e == "maker" else frozenset())
     ctx = SimpleNamespace(request=SimpleNamespace(main_skill=named), any_gems=known)
     return SimpleNamespace(build=build, ctx=ctx), inner
 
@@ -122,10 +126,25 @@ def test_a_starved_named_main_reads_its_resources(monkeypatch):
     assert set(inner.Search.starved_reads(search)) == {"Corpse", "Power Charges"}
 
 
-@pytest.mark.parametrize("change", [dict(named=None), dict(short=0.0), dict(gems_=("Fireball",))])
-def test_not_starved_without_a_named_main_or_when_involved_or_reading_no_resource(monkeypatch, change):
+FED = dict(short=0.0, others=("Corpse Maker",), flow={"Power": (0.4, "Killing Palm")})
+
+
+@pytest.mark.parametrize("change", [dict(named=None), FED, dict(gems_=("Fireball",))])
+def test_not_starved_without_a_named_main_or_when_involved_and_fed_or_reading_no_resource(monkeypatch, change):
     search, inner = _starved_stub(monkeypatch, **change)
     assert inner.Search.starved_reads(search) == {}
+
+
+def test_an_involved_main_is_still_starved_of_a_resource_nothing_in_the_build_makes(monkeypatch):
+    # (probe POE2T20402, bt7: 1.27 DPS, the involvement floor met, Raise Zombie with no corpse and no Power Charge)
+    search, inner = _starved_stub(monkeypatch, short=0.0)
+    assert set(inner.Search.starved_reads(search)) == {"Corpse", "Power Charges"}
+    search, inner = _starved_stub(monkeypatch, short=0.0, flow={"Power": (0.4, "Killing Palm")})
+    assert set(inner.Search.starved_reads(search)) == {"Corpse"}  # (a Power Charge reaches it: fed)
+    search, inner = _starved_stub(monkeypatch, short=0.0, others=("Corpse Maker",))
+    assert set(inner.Search.starved_reads(search)) == {"Power Charges"}  # (a gem makes corpses)
+    search, inner = _starved_stub(monkeypatch, short=0.0, flow={"Power": (0.0, "none")})
+    assert set(inner.Search.starved_reads(search)) == {"Corpse", "Power Charges"}  # (a zero flow feeds nothing)
 
 
 def test_nothing_dealt_at_all_counts_as_starved_and_the_switch_turns_it_off(monkeypatch):
