@@ -51,22 +51,25 @@ def score(engine, *gems):
     return engine.call("stats", fields=FIELDS), {s["name"]: s["disabled"] for s in engine.call("activeSkills")["skills"]}
 
 
-def test_the_demon_magus_casts_the_socketed_spell_at_its_own_level_with_15_more_per_skill(engine10):
-    alone, _ = score(engine10, "Fireball 20/0 1")
-    assert alone["AverageDamage"] > 0
+def test_the_demon_magus_casts_the_socketed_spell_at_most_at_its_minion_levels_cap_with_15_more_per_skill(engine10):
+    """(AUDIT90 A67-220) the copy: the socketed gem's level, no higher than PoB's minion rule allows (a level-20 Magus
+    is minion level 40: Fireball 10, which needs 36; 11 needs 41)."""
+    alone10, _ = score(engine10, "Fireball 10/0 1")
+    alone5, _ = score(engine10, "Fireball 5/0 1")
+    assert alone10["AverageDamage"] > alone5["AverageDamage"] > 0
     empty, _ = score(engine10, "Demon Magus 20/0 1")
     assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
     one, skills = score(engine10, "Demon Magus 20/0 1", "Fireball 20/0 1")
     assert skills == {"Summon Demon Magus": False, "Fireball": True}  # you can't cast it yourself
     assert one["Minion.TotalDPS"] > 0
-    # the same spell at the same level, 15% more (a bare build: no modifier of yours or a minion's)
-    assert one["Minion.AverageDamage"] / alone["AverageDamage"] == pytest.approx(1.15, rel=0.01)
+    # Fireball 20 socketed: cast at the cap, 10, with 15% more (a bare build: no modifier of yours or a minion's)
+    assert one["Minion.AverageDamage"] / alone10["AverageDamage"] == pytest.approx(1.15, rel=0.01)
     two, _ = score(engine10, "Demon Magus 20/0 1", "Fireball 20/0 1", "Frostbolt 20/0 1")
     assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] == pytest.approx(1.30 / 1.15, rel=0.01)
-    low, _ = score(engine10, "Demon Magus 1/0 1", "Fireball 20/0 1")  # the copy keeps the socketed gem's level
-    assert low["Minion.AverageDamage"] == pytest.approx(one["Minion.AverageDamage"], rel=1e-6)
-    gem5, _ = score(engine10, "Demon Magus 20/0 1", "Fireball 5/0 1")
-    assert gem5["Minion.AverageDamage"] < 0.5 * one["Minion.AverageDamage"]  # (not the minion level's: up to 40)
+    gem5, _ = score(engine10, "Demon Magus 20/0 1", "Fireball 5/0 1")  # under the cap: the gem's own level
+    assert gem5["Minion.AverageDamage"] / alone5["AverageDamage"] == pytest.approx(1.15, rel=0.01)
+    low, _ = score(engine10, "Demon Magus 1/0 1", "Fireball 20/0 1")  # a low Magus cuts the copy further
+    assert 0 < low["Minion.AverageDamage"] < one["Minion.AverageDamage"]
 
 
 def test_the_keeper_of_the_flame_uses_the_socketed_quarterstaff_skill(engine10):

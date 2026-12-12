@@ -2212,7 +2212,9 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 # adds less, capped at 7.5 s), so 7.5 s goes beside it in the note: LOW until in-game test #21 settles it. A longer
 # revival means fewer deaths (Cast on Minion Death, Grim Feast): with 12 s, up to 1.6x fewer than at 7.5 s.
 # (checked: the game's GrantedEffectStatSets carry it at 12000 on 17 player sets (8 here are monsters'); PoB's Data/Skills on
-# 14 of them; the other three, DemonMagusPlayer, SoulCrystalPlayer and SummonMercenaryCompanionPlayer, aren't PoB skills.)
+# 14 of them; the other three, DemonMagusPlayer, SoulCrystalPlayer and SummonMercenaryCompanionPlayer, aren't PoB 0.5
+# skills. META1: DemonMagusPlayer is a 1.0 overlay stub with a bridge-made minion; whether its 12 s reaches
+# revive_seconds there is UNVERIFIED, AUDIT90 A67-220's NIT)
 def revive_seconds(reviving: list[Skill]) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
     own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how."""
@@ -3121,11 +3123,11 @@ NOT_MODELED_YET = {
     # active_skill_minion_mana_cost_+%_final -50; SupportDemonMagusPlayer (Spells, used_by_demon_magus); granted by the
     # Infernalist notable Vassal of K'Tash (AscendancyWitch1Notable7). A demon companion casting the socketed Spells: PoB
     # 0.5 has no such minion and its 1.0 export has no Minions.lua entry wired for it (GEMMAP1: minions and commands need
-    # Minions.lua), so nothing can price its casts yet. An UNDERCOUNT for builds that take the notable: said, not dropped.
+    # Minions.lua), so nothing priced its casts before META1 (an UNDERCOUNT then).
     # (META1) Demon Magus moved to OTHER_METAS: engine/bridge.lua installSocketCompanions prices its casts
     # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
-    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills, which no model prices yet
-    # (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
+    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills; those left below no model prices
+    # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
     "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
                      "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
                      "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
@@ -3157,7 +3159,7 @@ OTHER_METAS = {
     "Demon Magus": "Infernalist notable Vassal of K'Tash: a Reviving demon companion that casts the socketed Spells, 15% "
                    "more damage per different socketed skill, its Spells' costs paid by you at 50% less (game files "
                    "27340507). The bridge adds its monster to PoB (installSocketCompanions: 300% life, 1 s, 5% crit; a "
-                   "Spell's damage is its own base), the copies at the socketed gems' own levels; the companion round "
+                   "Spell's damage is its own base), the copies at the socketed gems' levels, no higher than its minion level allows; the companion round "
                    "fills its group (gems.spirit_vessel_round); its Spells' Mana costs are NOT yet charged to your Mana (a GAP, said in its note)",
     "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving companion that uses the socketed "
                            "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana "
@@ -4257,14 +4259,14 @@ COMPANION_ASSUMED = {
     "Summon Demon Magus": (
         "the Demon Magus is PoB's minion for the game files' monster (300% life, 1 s, 5% crit); it casts the FIRST "
         "socketed Spell (PoB's minion main skill; how its AI picks among several is in no data: RE-CHECK at 1.0), at that "
-        "gem's own level and quality (the game clones the socketed gem: MEDIUM), scaled by minion modifiers, not yours, "
+        "gem's level and quality but no higher than its minion level allows (PoB's minion rule; a level-20 Magus casts Fireball at 10 at most: MEDIUM, the game's level squish stat has no stated rule), scaled by minion modifiers, not yours, "
         "with the group's supports as PoB gives any minion's skills; 15% more damage per different socketed skill; its "
         "Spells cost YOU their Mana at 50% less in the game, which is NOT yet charged to your Mana here (a GAP: an "
         "OVERCOUNT where your Mana can't pay them; routed to the Mana cap's owner)"),
     "Keeper of the Flame": (
         "the Keeper is PoB's minion for the game files' monster (150% life, 0.72 s attacks, 5% crit) hitting with a "
         "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
-        "the FIRST socketed Quarterstaff skill at that gem's own level (MEDIUM), scaled by minion modifiers; 20% more "
+        "the FIRST socketed Quarterstaff skill at that gem's level, no higher than its minion level allows (MEDIUM), scaled by minion modifiers; 20% more "
         "damage per different socketed skill; its Attacks cost no Mana"),
 }
 
@@ -5534,6 +5536,17 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             elif meta in TOTEM_METAS and name in (stats.get("_totem_curse_up") or {}):
                 up, how = stats["_totem_curse_up"][name]  # (MECH101: TOTEM_CURSE's note)
                 uses.append(CurseUse(name, min(1.0, max(0.0, up)), f"cast by {meta}: {how}", duration=duration))
+            elif meta in socket_companions() and name in (stats.get("_companion_casts") or {}):
+                # (META1, AUDIT90 A67-223) a companion that casts its socketed skills (the Demon Magus): recast as it
+                # runs out at the companion's own cast rate (PoB's minion use rate for its group, minionSpeed); its
+                # AI's timing is in no data (MEDIUM); a 0 rate is 0 (no source)
+                speed = number(stats["_companion_casts"][name])
+                cycle = duration + 1 / speed if speed > 0 else 0.0
+                up = duration / cycle if cycle > 0 else 0.0
+                uses.append(CurseUse(name, up, f"cast by {meta}'s companion ({speed:.2f} casts a second, PoB's minion "
+                                               f"use rate), recast as it runs out ({lasts} each; its AI's timing is in "
+                                               f"no data: MEDIUM): {up:.0%} of the fight", duration=duration,
+                                     rate=1 / cycle if cycle > 0 else 0.0))
             elif meta is not None:
                 uses.append(CurseUse(name, 1.0, f"triggered by {meta}: assumed applied when needed (LOW: no model gives "
                                                 "its trigger rate)", flat=True))

@@ -2759,14 +2759,20 @@ end
 --     Metadata/Monsters/SummonedChayulaClone: LifeMultiplier 150, DamageMultiplier 100, AttackSpeed 720 ms, AttackCrit 5%.
 --     ASSUMED (MEDIUM): it hits with a monster's base damage as a Quarterstaff (PoB's minion weapon: the ally damage
 --     table x 1.0 x attack time), as Spirit Vessel's companion does; its weapon is in no game table.
--- The minion's copy of a socketed skill takes THAT GEM's level and quality as you have them (item +levels included):
--- the game clones the socketed gem (skill_disabled_unless_cloned). PoB's own minion rule would give the copy the
--- highest level its minion level allows (CalcActiveSkill createMinionSkills: up to level 40 at a level-20 Magus), an
--- OVERCOUNT. (UNVERIFIED that the clone keeps the gem's level exactly: MEDIUM, the plain reading of "cloned".)
+-- The minion's copy of a socketed skill takes THAT GEM's level and quality as you have them (item +levels included),
+-- but no higher than PoB's own minion rule allows (AUDIT90 A67-220): the highest gem level whose levelRequirement the
+-- companion's minion level meets (CalcActiveSkill createMinionSkills; a level-20 Magus is minion level 40, which
+-- allows Fireball 10: it needs 36 at 10, 41 at 11). The game's squish_dynamic_minion_effects_levels_if_level_insufficient
+-- (an implicit stat of DemonMagusPlayer, ChayulaClonePlayer, SpiritVesselPlayer and SquireCompanionPlayer, no
+-- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
 -- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
 -- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
--- GAPS, said: the Demon Magus' spell costs are YOURS ("Cost of Spells cast by Minion are paid by you", 50% less;
--- META1 models them in Python, not here); Summon Squire (its own equipment) is not here.
+-- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
+-- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
+-- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
+-- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
+-- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -2778,7 +2784,7 @@ function bridge.installSocketCompanions()
 			data = { name = "Demon Magus", monsterTags = { "demon", "caster" }, life = 3, damage = 1, damageSpread = 0.2,
 				attackTime = 1, attackRange = 80, accuracy = 1, critChance = 5, baseDamageIgnoresAttackSpeed = true,
 				weaponType1 = "None", monsterCategory = "Demon" } },
-		ChayulaClonePlayer = { minion = "KeeperOfTheFlameMeta", types = { "Melee" }, more = 20, label = "Keeper of the Flame",
+		ChayulaClonePlayer = { minion = "KeeperOfTheFlameMeta", types = { "Melee" }, weapon = "Staff", more = 20, label = "Keeper of the Flame",
 			reason = "Socketed in Keeper of the Flame: only the Keeper uses it",
 			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
 				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff" } },
@@ -2819,8 +2825,15 @@ function bridge.installSocketCompanions()
 			return false
 		end
 		if effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
-			or effect.skillTypes[SkillType.CreatesMinion] or effect.skillTypes[SkillType.Triggered] then
+			or effect.skillTypes[SkillType.CreatesMinion] or effect.skillTypes[SkillType.Triggered]
+			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger] then
 			return false
+		end
+		if kind.weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
+			local weapons = effect.weaponTypes
+			if weapons and next(weapons) and not weapons[kind.weapon] then
+				return false
+			end
 		end
 		for _, name in ipairs(kind.types) do
 			if effect.skillTypes[SkillType[name]] then
@@ -2858,8 +2871,12 @@ function bridge.installSocketCompanions()
 		local plain = calcs.createActiveSkill
 		calcs.createActiveSkill = function(effect, ...)
 			local want = effect and effect.grantedEffect and levels[effect.grantedEffect.id]
+			-- (AUDIT90 A67-220: the socketed gem's level, but no higher than PoB's minion rule allows, which has set
+			-- effect.level already: the highest level whose requirement the companion's minion level meets,
+			-- CalcActiveSkill 1171-1176. The game's squish_dynamic_minion_effects_levels_if_level_insufficient on all
+			-- four companions says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED, MEDIUM)
 			if want and effect.grantedEffect.levels and effect.grantedEffect.levels[want.level] then
-				effect.level, effect.quality = want.level, want.quality
+				effect.level, effect.quality = math.min(want.level, effect.level or want.level), want.quality
 			end
 			return plain(effect, ...)
 		end

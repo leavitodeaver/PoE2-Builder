@@ -113,3 +113,14 @@ def test_storm_caster_needs_its_group_and_is_not_the_main():
     assert models.storm_caster_model([models.Skill(name="Fireball", group=1, spell=True)], None, 6.0) == ([], [], set())
     main = models.Skill(name="Storm Caster", group=4, spell=True)
     assert models.storm_caster_model(storm_caster(), main, 6.0) == ([], [], set())
+
+
+def test_a_curse_the_demon_magus_casts_takes_its_cast_rate_not_a_flat_100():
+    """(AUDIT90 A67-223) recast as it runs out at the companion's casts a second: 6 s / (6 s + 1 / 0.5) = 75%."""
+    groups = [{"index": 2, "gems": [{"name": "Demon Magus"}, {"name": "Vulnerability"}]}]
+    gems = {"Demon Magus": {"skillTypes": ["Meta", "Persistent"]}, "Vulnerability": {"skillTypes": ["Spell", "AppliesCurse"]}}
+    stats = {"_curse_durations": {"Vulnerability": 6.0}, "_companion_casts": {"Vulnerability": 0.5}}
+    use = next(u for u in models.curse_uses(groups, gems, stats, 5.0) if u.name == "Vulnerability")
+    assert use.share == pytest.approx(0.75) and not use.flat and "companion" in use.how
+    stats["_companion_casts"] = {"Vulnerability": 0.0}  # no casts: 0, not a guess
+    assert next(u for u in models.curse_uses(groups, gems, stats, 5.0)).share == 0.0
