@@ -452,6 +452,21 @@ RANKED_FALLBACK = os.environ.get("POE2_SEARCH_COMPLEMENT_RANKED_FALLBACK", "0") 
 # of them; ranked after the main's own states. OFF: POE2_SEARCH_COMPLEMENT_GENERIC=1 (a gate measures it beside the
 # finish-only step)
 COMPLEMENT_GENERIC = os.environ.get("POE2_SEARCH_COMPLEMENT_GENERIC", "0") == "1"
+# (SYNERGY8, 12 Dec; the manager 11 Dec 08:30 on BUILDTEST7 F8a: "A named main that needs a resource must get a source
+# searched (a corpse maker, a charge generator) before delivery: that's a complement search exactly") A STARVED NAMED
+# MAIN: the request names the main, the build's damage misses the named main's involvement floor (or there is none),
+# and the main's group READS a resource it consumes (complements.main_reads: Corpse, a charge kind, Remnant,
+# Infusion). bt7 (Raise Zombie, a lone boss) delivered at 1.3 DPS: "no Power Charge reaches it and no corpse is there".
+# Then finalize runs the complement step's trials (complement_finish's machinery) for THOSE states only, in its own
+# small time box, even with every helper switch off: one helper that makes the resource, kept only if the score rises.
+# The models price it as for any trial (assumptions.zombies_alive: conditions.charges_reaching from every source, the
+# corpse supply). Narrow on purpose: it fires only on a starved named main, so the general step's cost question (the
+# A/B in scratch/synergy8/ab) doesn't apply. POE2_SEARCH_STARVED_SOURCES=0 turns it off.
+STARVED_SOURCES = os.environ.get("POE2_SEARCH_STARVED_SOURCES", "1") != "0"
+STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion")
+# its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
+# this much late (a build at ~0 for want of a resource is worth it; the trace names it)
+STARVED_SECONDS = 90.0
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -674,6 +689,19 @@ RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS
 FLASK_NEED_FIELDS = tuple(sorted(set(SUSTAIN_FIELDS) | set(RECOVERY_INPUTS)))
 FLASK_OWN_RECOVERY = {"Life": (flasks.RECOVERY_FIELDS["Life"], "EnergyShieldFlaskRecovery"),
                       "Mana": (flasks.RECOVERY_FIELDS["Mana"],)}
+
+
+@contextlib.contextmanager
+def _starved_rankings():
+    """(SYNERGY8, STARVED_SOURCES) The complement ranking alone ON for one finalize call (Search.starved_finish): no
+    payoff, no chain, no own-damage ranking (a starved main needs a maker of what it consumes, nothing else)."""
+    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
+    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
+    COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = True, False, False, False
+    try:
+        yield
+    finally:
+        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = saved
 
 
 @contextlib.contextmanager
@@ -2707,6 +2735,8 @@ class Search:
         added = sorted(s for s in generic if s not in reads)  # (a state the main names stays the main's own)
         for state in added:
             reads[state] = generic[state]
+        if only := getattr(self, "complement_only", None):  # (SYNERGY8, STARVED_SOURCES: the starved states alone)
+            reads = {s: why for s, why in reads.items() if s in only}
         full = complements.filled(build)
         self.complement_reads = {"reads": reads, "full": {s: v for s, v in full.items() if s in reads},
                                  "generic": added}
@@ -3332,6 +3362,54 @@ class Search:
             "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "ranked_rate", "uses", "skipped")}
                        for r in (self.complement_rows or []) + (self.payoff_rows or [])],
             "ranked_fallback": self.ranked_fallback}
+        return kept
+
+    def starved_reads(self) -> dict[str, str]:
+        """(SYNERGY8, STARVED_SOURCES) {state: why} of the STARVED_STATES the NAMED main's group reads while the build
+        misses the named main's involvement floor (Objective.involved_short) or deals nothing; {} otherwise (no main
+        named, the main involved, or it reads no such resource)."""
+        build = self.build
+        request = getattr(self.ctx, "request", None)
+        main = build.main_group()
+        if not STARVED_SOURCES or main is None or not getattr(request, "main_skill", None):
+            return {}
+        known = self.ctx.any_gems
+        main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
+        # (the main's own gems first: game data only, no PoB call; most mains read no resource and stop here)
+        reads = {s: why for s, why in complements.main_reads(main_gems).items() if s in STARVED_STATES}
+        if not reads:
+            return {}
+        objective = build.objective
+        stats = build.stats
+        involved_short = getattr(objective, "involved_short", None)
+        if objective.dps(stats) > 0 and not (involved_short is not None and involved_short(stats) > 0):
+            return {}
+        return reads
+
+    def starved_finish(self, deadline: float) -> bool:
+        """(SYNERGY8, STARVED_SOURCES) For a starved named main (starved_reads), the complement trials for its starved
+        states alone (complement_only), up to `deadline`, the best kept only if the score rises (as every side trial).
+        Its row in self.starved_row ({} when it didn't fire). True if a helper was kept."""
+        self.starved_row = {}
+        states = Search.starved_reads(self) if clock.now() <= deadline else {}
+        if not states:
+            return False
+        build = self.build
+        started, evals, before, before_dps = clock.now(), build.evals, build.score, build.objective.dps(build.stats)
+        self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+        self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+        self.complement_only = set(states)
+        try:
+            with _starved_rankings():
+                kept = Search._side_press_trials(self, deadline)
+        finally:
+            self.complement_only = None
+        self.starved_row = {
+            "states": states, "kept": kept, "seconds": round(clock.now() - started, 1),
+            "evaluations": build.evals - evals, "before_dps": before_dps, "dps": build.objective.dps(build.stats),
+            "before": before, "score": build.score, "cut": clock.now() > deadline,
+            "ranked": [{k: r.get(k) for k in ("name", "states", "ranked_dps", "ranked_rate", "uses", "skipped")}
+                       for r in self.complement_rows or []]}
         return kept
 
     def side_press_round(self, deadline: float) -> bool:
@@ -6808,6 +6886,21 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           + (f"; ranked fallback {fb['name']} {number(fb.get('dps')):,.0f}"
                              f" {'kept' if fb.get('kept') else 'not kept'}" if (fb := row.get("ranked_fallback")) else "")
                           + ")", round(build.score, 4)])
+    if STARVED_SOURCES and not (getattr(search, "complement_finish_row", None) or {}).get("kept"):
+        # (SYNERGY8: a starved named main gets a maker of what it consumes, STARVED_SECONDS past the plan)
+        try:
+            search.starved_finish(clock.now() + STARVED_SECONDS)
+        except Cancelled:
+            pass
+        if row := getattr(search, "starved_row", None) or {}:
+            ranked = ", ".join(f"{r['name']} {number(r.get('ranked_dps')):,.0f}" if r.get("ranked_dps") is not None
+                               else f"{r['name']} (skipped)" for r in row["ranked"])
+            trace.append([f"starved main: {', '.join(row['states'])} ({row['seconds']:.0f} s, {row['evaluations']} "
+                          "evaluations" + (", cut" if row.get("cut") else "") + "; kept "
+                          + (", ".join(g["gems"][0]["name"] for g in build.groups()
+                                       if g.get("label") == COMPLEMENT_LABEL and g["gems"]) if row["kept"] else "nothing")
+                          + f"; from {number(row['before_dps']):,.0f} to {number(row['dps']):,.0f}; ranked: "
+                          + (ranked or "no maker the build can use") + ")", round(build.score, 4)])
     search.press_round(float("inf"))  # (the finished build's rates and their play guide rows)
     trace.append(["press rates", round(build.score, 4)])
     if search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)

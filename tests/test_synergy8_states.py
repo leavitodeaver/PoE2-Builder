@@ -16,10 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def gems() -> dict[str, dict]:
-    path = next((ROOT / "data").glob("pob-*/gems.json"), None)
-    if path is None or complements._tables() is None:
-        pytest.skip("no PoB export / extracted game tables in this checkout (data/)")
-    return {g["name"]: g for g in json.loads(path.read_text(encoding="utf-8"))["gems"] if not g.get("legacy")}
+    # (the gems the search reads, GameData's: on the 1.0 data its PoB export matches the 1.0 game tables; a bare glob
+    # of data/pob-*/gems.json picked the 0.5 export beside the 1.0 tables)
+    from builder.data import GameData
+    if complements._tables() is None:
+        pytest.skip("no extracted game tables in this checkout (data/)")
+    try:
+        found = GameData().gems
+    except (FileNotFoundError, OSError):
+        pytest.skip("no PoB export in this checkout (data/)")
+    return {g["name"]: g for g in found if not g.get("legacy")}
 
 
 def test_the_sum_states_are_listed_after_the_old_ones():
@@ -29,7 +35,7 @@ def test_the_sum_states_are_listed_after_the_old_ones():
 
 
 def test_a_per_ailment_support_reads_elemental_ailments_and_each_element_builds_them(gems):
-    reads = complements.main_reads([gems["Elemental Armament III"]])
+    reads = complements.main_reads([gems.get("Elemental Armament III") or gems["Elemental Confluence"]])
     assert "Elemental Ailments" in reads
     for name in ("Ice Nova", "Fireball", "Spark"):
         assert "Elemental Ailments" in complements.builds(gems[name], set(reads)), name
@@ -48,7 +54,7 @@ def test_a_skill_that_cannot_inflict_elemental_ailments_builds_none(monkeypatch)
 
 
 def test_immobilised_is_read_by_stat_and_by_a_build_line_and_built_by_its_four_parts(gems):
-    assert "Immobilised" in complements.main_reads([gems["Pin II"]])
+    assert "Immobilised" in complements.main_reads([gems.get("Leverage") or gems["Pin II"]])
     # (the Tactician's Siege Ballista aura: "25% more Damage against Immobilised Enemies", a build line)
     assert "Immobilised" in complements.main_reads([gems["Siege Ballista"]],
                                                    ["25% more Damage against Immobilised Enemies"])
@@ -63,9 +69,13 @@ def test_an_elemental_main_finds_the_ailment_builders_as_payoff_partners(gems):
     # the reverse direction: a main that BUILDS ailments finds a payoff that reads their count
     built = complements.main_builds([gems["Ice Nova"]])
     assert "Elemental Ailments" in built and "Immobilised" in built
-    payoffs = {r.name for r in complements.payoff_relevance({"Elemental Armament III": gems["Elemental Armament III"],
-                                                             "Pin II": gems["Pin II"]}, built)}
-    assert payoffs == {"Elemental Armament III", "Pin II"}
+    # (the 1.0 data renames them: Elemental Armament III -> Elemental Confluence; Pin II's crit vs Immobilised -> Leverage)
+    # (the gem list and the game tables can come from different data generations; any gem that reads the state does)
+    readers = {n: g for n, g in gems.items() if {"Elemental Ailments", "Immobilised"} & set(complements.payoff_reads(g))}
+    payoffs = {r.name: set(r.states) for r in complements.payoff_relevance(readers, built)}
+    found = set().union(*payoffs.values()) if payoffs else set()
+    wanted = {s for s in ("Elemental Ailments", "Immobilised") if any(s in complements.payoff_reads(g) for g in readers.values())}
+    assert "Elemental Ailments" in wanted and found == wanted
 
 
 @pytest.mark.parametrize("text, state", [
@@ -78,3 +88,67 @@ def test_an_elemental_main_finds_the_ailment_builders_as_payoff_partners(gems):
 ])
 def test_the_text_reads_take_targets_as_well_as_enemies(text, state):
     assert state in complements.main_reads([{"name": "x", "description": text}])
+
+
+def test_each_charge_kind_is_its_own_state_and_a_cannot_gain_stat_builds_none(gems):
+    # (BUILDTEST7 F8a: Raise Zombie consumes Power Charges; an Endurance / Frenzy maker can't feed it)
+    reads = complements.main_reads([gems["Raise Zombie"]])
+    assert "Power Charges" in reads and "Corpse" in reads
+    assert "Endurance Charges" not in reads and "Frenzy Charges" not in reads
+    kinds = {"Power Charges", "Frenzy Charges", "Endurance Charges"}
+    assert set(complements.builds(gems["Killing Palm"], kinds)) == {"Power Charges"}
+    assert set(complements.builds(gems["Boneshatter"], kinds)) == {"Endurance Charges"}
+    # (cannot_gain_power_charges_during_skill is a block, never a maker)
+    assert not complements.builds(gems["Flicker Strike"], kinds)
+
+
+def _starved_stub(monkeypatch, *, named="Raise Zombie", dps=1.3, short=0.9, gems_=("Raise Zombie",)):
+    from types import SimpleNamespace
+    from builder.search import inner
+    main = {"gems": [{"name": n} for n in gems_]}
+    objective = SimpleNamespace(dps=lambda stats: dps, involved_short=lambda stats: short)
+    build = SimpleNamespace(main_group=lambda: main, objective=objective, stats={}, evals=0, score=1.0,
+                            _build_texts=lambda: [], groups=lambda: [])
+    known = {"Raise Zombie": {"name": "Raise Zombie", "skillTypes": ["SkillConsumesPowerChargesOnUse"],
+                              "description": "Consume a Corpse or Power Charge to create a short-lived Zombie."},
+             "Fireball": {"name": "Fireball", "skillTypes": ["Spell", "Fire"], "description": "a ball of fire"}}
+    monkeypatch.setattr(complements, "effect_stat_ids", lambda e: frozenset())
+    ctx = SimpleNamespace(request=SimpleNamespace(main_skill=named), any_gems=known)
+    return SimpleNamespace(build=build, ctx=ctx), inner
+
+
+def test_a_starved_named_main_reads_its_resources(monkeypatch):
+    search, inner = _starved_stub(monkeypatch)
+    assert set(inner.Search.starved_reads(search)) == {"Corpse", "Power Charges"}
+
+
+@pytest.mark.parametrize("change", [dict(named=None), dict(short=0.0), dict(gems_=("Fireball",))])
+def test_not_starved_without_a_named_main_or_when_involved_or_reading_no_resource(monkeypatch, change):
+    search, inner = _starved_stub(monkeypatch, **change)
+    assert inner.Search.starved_reads(search) == {}
+
+
+def test_nothing_dealt_at_all_counts_as_starved_and_the_switch_turns_it_off(monkeypatch):
+    search, inner = _starved_stub(monkeypatch, dps=0.0, short=0.0)
+    assert inner.Search.starved_reads(search)
+    monkeypatch.setattr(inner, "STARVED_SOURCES", False)
+    assert inner.Search.starved_reads(search) == {}
+
+
+def test_the_starved_trials_run_the_complement_ranking_alone_on_the_starved_states(monkeypatch):
+    search, inner = _starved_stub(monkeypatch)
+    seen = {}
+
+    def trials(self, deadline):
+        seen.update(only=set(self.complement_only), complements=inner.COMPLEMENTS, payoff=inner.SETUP_PAYOFF,
+                    chain=inner.SETUP_CHAIN, side=inner.SIDE_PRESS)
+        self.complement_rows = [{"name": "Killing Palm", "states": {"Power Charges": "x"}, "ranked_dps": 900.0}]
+        return True
+
+    monkeypatch.setattr(inner.Search, "_side_press_trials", trials)
+    monkeypatch.setattr(inner, "COMPLEMENTS", False)
+    assert inner.Search.starved_finish(search, inner.clock.now() + 60) is True
+    assert seen == {"only": {"Corpse", "Power Charges"}, "complements": True, "payoff": False, "chain": False,
+                    "side": False}
+    assert inner.COMPLEMENTS is False and search.complement_only is None  # (put back)
+    assert search.starved_row["kept"] and search.starved_row["ranked"][0]["name"] == "Killing Palm"
