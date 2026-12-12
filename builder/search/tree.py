@@ -989,6 +989,12 @@ class Tree:
         changed = shadow.choose(self) or changed
         return self.unravelling_choice() or changed
 
+    def ascendancy_spent(self, ids) -> int:
+        """(RECHECK2, AUDIT83 A80-29) The ascendancy points `ids` cost: a choose-one OPTION node (isMultipleChoiceOption)
+        is the choice of its parent's point, not a point of its own (gap-3's checks count the same way)."""
+        nodes = self.ctx.nodes
+        return sum(1 for i in ids if not (nodes.get(i) or {}).get("isMultipleChoiceOption"))
+
     def ascendancy_points(self) -> int:
         """(R10 NEWD2) The points PoB's ascendancy round may spend: ASCENDANCY_POINTS less the 1.0 virtual nodes the build
         holds (builder/preview/new_nodes.py: nodes 1.0 adds to an ascendancy PoB 0.5 has, a point each)."""
@@ -1129,7 +1135,8 @@ class Tree:
         # points PoB has spent) must take the best in-budget allocation even when it scores lower: before, the 8-point
         # allocation outscored every 7-point one and was kept, so the build scored 8 real points + the virtual node, one
         # point more than the game gives (an OVERCOUNT; test_new_nodes' Loyal Pack test, failing on f83ca7c19)
-        over = len(current) > self.ascendancy_points() and bool(getattr(build, "new_nodes", None))
+        # (A80-29: options left out of the count: an in-budget Chayula holding an option isn't "over")
+        over = self.ascendancy_spent(current) > self.ascendancy_points() and bool(getattr(build, "new_nodes", None))
         traveller = next((i for i in adjacency if nodes[i].get("name") == TRAVELLERS_WISDOM), None)
         if traveller is not None and traveller not in current and traveller not in best_ids:
             with_traveller = [(s, ids) for (s, _), ids in zip(scored, allocations) if traveller in ids]

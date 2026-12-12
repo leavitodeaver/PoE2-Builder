@@ -102,9 +102,14 @@ def _preference(mod: dict) -> int:
 # (Dreadfist / Killjoy +(1.5-2) / +(1-2)% crit), others 1.0 changed were missed (Killjoy's Runic Ward (30-50) ->
 # (50-70), Maligaro's crit (25-40) -> (25-30)%); and on the 1.0 PoB data (on by default) the pool's rows are already
 # 1.0's, which the scale cut AGAIN. Rares: a row still holding its 0.5 lines takes its 1.0 lines (lines_10); a 1.0 row
-# is as it is. Uniques (poe2db's 0.5 transformed text): each line through "lines" (unique_line_10); a line not there is
-# unchanged in 1.0 or ambiguous (Blueflame Bracers' "+1% to Maximum Fire Resistance": two of its four rows become +2%;
-# kept at +1%, the lower reading, UNVERIFIED which row poe2db's line is).
+# is as it is. Uniques (poe2db's 0.5 transformed text): the unique's OWN row first (unique_lines_10: a HandWrapsUnique*
+# row all of whose 0.5 lines stand together in its list, one 1.0 outcome among the rows that match), then each other
+# line through "lines" (unique_line_10); a line not there is unchanged in 1.0 or ambiguous.
+# (RECHECK2, the manager's 21:17 / AUDIT83 A80-31, an UNDERCOUNT before) Blueflame Bracers' "+1% to Maximum Fire
+# Resistance" + "+(5-15)% to Fire Resistance" are its row HandWrapsUniqueFireResist7 together, which 1.0 makes +2% +
+# (20-30)%; the per-line map alone kept +1% (four rows carry the +1% line and only two become +2%). Checked: all 37
+# uniques in stonefist_uniques.json x the 14 HandWrapsUnique* rows in handwraps_rows_10.json: Blueflame Bracers is the
+# one unique whose result the own-row reading changes (scratch/recheck2/own_rows.py).
 HANDWRAPS_ROWS_10_FILE = Path(__file__).resolve().parents[1] / "data" / "handwraps_rows_10.json"
 
 
@@ -127,6 +132,29 @@ def unique_line_10(line: str) -> str:
     from builder import rules10
 
     return _rows_10()["lines"].get(line, line) if rules10.on() else line
+
+
+def unique_lines_10(explicit: list[str]) -> list[str]:
+    """A transformed unique's (0.5) explicit lines as 1.0 has them: its own HandWrapsUnique* row's 1.0 lines where all of
+    that row's 0.5 lines stand together (the longest first; only when the matching rows agree), each other line through
+    unique_line_10 (1.0 only; 0.5: as they are)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return list(explicit)
+    rows = [old_new for key, old_new in _rows_10()["rows"].items() if key.startswith("HandWrapsUnique")]
+    out, i = [], 0
+    while i < len(explicit):
+        for size in sorted({len(old) for old, _ in rows}, reverse=True):
+            news = {tuple(new) for old, new in rows if len(old) == size and explicit[i:i + size] == list(old)}
+            if len(news) == 1:
+                out += list(next(iter(news)))
+                i += size
+                break
+        else:
+            out.append(unique_line_10(explicit[i]))
+            i += 1
+    return out
 
 
 # "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels" (1.0.0 line 802). The two
@@ -232,7 +260,7 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
     if unique is not None:
         new_implicits = unique["implicit"] if any(l.startswith("Has ") for l in unique["implicit"]) else \
             [l for l in unique["implicit"] if l.startswith("Grants Skill:")] + IMPLICITS
-        new_explicits, kept = ledger_corrected([unique_line_10(line) for line in unique["explicit"]], unique["name"]), []
+        new_explicits, kept = ledger_corrected(unique_lines_10(unique["explicit"]), unique["name"]), []
     else:
         new_implicits = granted + IMPLICITS
         new_explicits, kept = transform_lines(explicits, mod_pools)

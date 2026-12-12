@@ -95,6 +95,14 @@ def test_a_uniques_lines_take_their_1_0_rows(data, monkeypatch):
     assert "+(50-70) to maximum Runic Ward" in text and "+(1-2)% to Critical Hit Chance" in text
     assert "+(1.5-2)% to Critical Hit Chance" in stonefist.transform(dread, data.mods)[0]  # (unchanged in 1.0)
     assert stonefist.unique_line_10("+1% to Maximum Fire Resistance") == "+1% to Maximum Fire Resistance"  # (ambiguous)
+    # (RECHECK2, A80-31) Blueflame Bracers' own row HandWrapsUniqueFireResist7 (both of its 0.5 lines together) settles
+    # it: +2% maximum and +(20-30)% Fire Resistance in 1.0, not the per-line map's +1%
+    blue = stonefist.transform(grasp.replace("Empire's Grasp", "Blueflame Bracers"), data.mods)[0]
+    assert "+2% to Maximum Fire Resistance" in blue and "+(20-30)% to Fire Resistance" in blue
+    assert "+1% to Maximum Fire Resistance" not in blue
+    assert stonefist.unique_lines_10(["+1% to Maximum Fire Resistance"]) == ["+1% to Maximum Fire Resistance"]
     monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "+1% to Maximum Fire Resistance" in stonefist.transform(grasp.replace("Empire's Grasp", "Blueflame Bracers"),
+                                                                   data.mods)[0]
     assert "(18-24)% increased Area of Effect for Attacks" in stonefist.transform(grasp, data.mods)[0]
     assert not hasattr(stonefist, "scale_10") and not hasattr(stonefist, "provisional_10")
