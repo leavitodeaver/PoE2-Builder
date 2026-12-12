@@ -148,13 +148,13 @@
   },
   {
    "name": "Chronal Sceptre",
-   "like": "Rattling Sceptre",
+   "like": "Pious Sceptre",
    "type": "Sceptre",
    "req": {
     "level": 58,
     "int": 102
    },
-   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sceptre.lua (Chronal Sceptre: Spirit 100, level 58, 102 Int, 3 sockets, implicit 'Grants Skill: Level (1-20) Transience', written in the unique's text). 'like' Rattling Sceptre (Spirit 100, 3 sockets) for the rest, its implicit dropped (ITEMS7)"
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sceptre.lua (Chronal Sceptre: Spirit 100, level 58, 102 Int, 3 sockets, implicit 'Grants Skill: Level (1-20) Transience', written in the unique's text). It is 0.5's Pious Sceptre renamed (the same BaseItemTypes id FourSceptre12: GAP4's builder/data/base_renames_1_0.json on t179b), so 'like' Pious Sceptre (Spirit 100, level 58, 102 Int), its 0.5 implicit dropped (ITEMS7)"
   },
   {
    "name": "Featherweight Boots",

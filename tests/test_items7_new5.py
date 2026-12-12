@@ -18,7 +18,7 @@ def test_the_five_are_staged_with_their_sources():
     for name, base in PREVIEW.items():
         assert rows[name]["base"] == base
     bases = {b["name"]: b for b in preview.base_rows()}
-    assert bases["Chronal Sceptre"]["like"] == "Rattling Sceptre" and bases["Featherweight Boots"]["armour"] == {"Evasion": 0}
+    assert bases["Chronal Sceptre"]["like"] == "Pious Sceptre" and bases["Featherweight Boots"]["armour"] == {"Evasion": 0}
 
 
 def test_granted_levels_follow_the_users_rule():
