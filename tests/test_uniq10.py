@@ -1,23 +1,46 @@
-"""R10 UNIQ10: three 1.0 mechanics THE USER asked about (11 Dec): Benevolence (its Chaos Incarnate is MODEL14's), the Commander
+"""R10 UNIQ10: three 1.0 mechanics THE USER asked about (11 Dec): Benevolence's Chaos Incarnate keystone, the Commander
 Sword's Rally, Pragmatism's Wildwood Empowerment. Pure tests (no PoB); tests/test_uniq10_pob.py has the real-PoB checks
 (probes POE2T21150 / 21151)."""
 
 from __future__ import annotations
 
 from builder import preview
-from builder.ledger import translate
+from builder.ledger import item_lines, translate
 from builder.ledger.coverage import preview_unique_gaps
 from builder.request.schema import BuildRequest
 from builder.search import items10
+
+CHAOS_INCARNATE = ["Convert 100% of Physical Damage of Attack Skills to Chaos Damage",
+                   "Convert 100% of Lightning Damage of Attack Skills to Chaos Damage",
+                   "Convert 100% of Cold Damage of Attack Skills to Chaos Damage",
+                   "Convert 100% of Fire Damage of Attack Skills to Chaos Damage",
+                   "LedgerSkillType:Attack Your Chaos Damage can Ignite",
+                   "LedgerSkillType:Attack Ignite you inflict deals Chaos Damage instead of Fire Damage"]
+
 
 def _benevolence() -> dict:
     return next(r for r in preview.unique_rows() if r["name"] == "Benevolence")
 
 
-def test_chaos_incarnate_has_no_ledger_entry_here():
-    """Chaos Incarnate is MODEL14's (r10_models10.chaos_incarnate_mods, model10 f395bfd32; the manager 11 Dec 13:21): it
-    reads the keystone's line from the build's text, so a ledger translation here would model it a second time."""
-    assert translate("Chaos Incarnate") is None
+def test_chaos_incarnate_is_every_attack_type_to_chaos_and_chaos_attack_ignites():
+    """KeywordPopups 593 (1.0): 100% of Attack Damage to Chaos; Chaos from Attacks feeds Flammability and Ignite; attack
+    Ignites deal Chaos. Every line is for attacks only (spells untouched: probe POE2T21150)."""
+    entry, lines = translate("Chaos Incarnate")
+    assert entry.id == "uniq10-chaos-incarnate" and entry.on_items
+    assert item_lines(lines) == CHAOS_INCARNATE
+
+
+def test_a_worn_benevolence_carries_chaos_incarnates_lines():
+    """(AUDIT82 A67-172) The item the search wears (Context.corrected_raw, the 1.0 rules) adds Chaos Incarnate's PoB lines:
+    the keystone is counted through this ledger entry (MODEL14's model was reverted, MODEL16 f159cf081)."""
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter")))
+    row = _benevolence()
+    lines = ctx.corrected_raw(row["name"], row["raw"]).split("\n")
+    assert "Chaos Incarnate" in lines
+    for line in CHAOS_INCARNATE:
+        assert line in lines, line
 
 
 def test_benevolence_is_a_1_0_unique_with_the_game_files_lines():
@@ -42,7 +65,7 @@ def test_each_line_pob_ignores_on_benevolence_has_its_stand_in():
     adds a translated gap line's stand-ins). Tear Through Reality has no skill data yet: no stand-in (an UNDERCOUNT)."""
     gaps = preview_unique_gaps()["Benevolence"]
     found = {line: (t[0].id if (t := translate(line)) else None) for line in gaps}
-    assert found["Chaos Incarnate"] is None  # (MODEL14's model reads the line itself)
+    assert found["Chaos Incarnate"] == "uniq10-chaos-incarnate"
     assert found["Rallies for (10-12)% of Weapon Damage"] == "uniq10-rally"
     assert found["(200-300)% increased Magnitude of Ignite inflicted with this weapon"] == \
         "uniq10-ignite-magnitude-this-weapon"

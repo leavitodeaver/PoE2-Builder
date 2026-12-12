@@ -1,4 +1,4 @@
-"""R10 UNIQ10, on real PoB: Benevolence's Ignite magnitude and Rally's ledger stand-ins, and Wildwood, move what they
+"""R10 UNIQ10, on real PoB: Chaos Incarnate's, Benevolence's Ignite magnitude and Rally's ledger stand-ins move what they
 should and nothing else (probes POE2T21150 / 21151, scratch/uniq10/probe1.py / probe2.py)."""
 
 from __future__ import annotations
@@ -41,15 +41,27 @@ def _mace(*extra: str) -> str:
                       "Adds 10 to 30 Lightning Damage", *extra]) + "\n"
 
 
+def test_chaos_incarnate_turns_an_attack_and_its_ignite_chaos_and_leaves_spells_alone(engine):
+    keystone = _stand_ins("Chaos Incarnate")
+    plain = _score(engine, "Boneshatter 20/0 1", [_mace()], FIELDS)
+    chaos = _score(engine, "Boneshatter 20/0 1", [_mace(*keystone)], FIELDS)
+    # PoB's default enemy: 50% Fire / Lightning resistance, 0% Chaos (POE2T21150: 122.6 -> 306.9)
+    assert chaos["TotalDPS"] > 2 * plain["TotalDPS"]
+    assert chaos["IgniteDPS"] > plain["IgniteDPS"] > 0  # (Chaos now feeds the Ignite)
+    assert plain["IgniteEffMult"] == pytest.approx(0.5) and chaos["IgniteEffMult"] == pytest.approx(1.0)  # (Chaos res)
+    spell_plain = _score(engine, "Fireball 20/0 1", [_mace()], FIELDS)
+    spell_chaos = _score(engine, "Fireball 20/0 1", [_mace(*keystone)], FIELDS)
+    assert spell_chaos == spell_plain and spell_plain["FireHitAverage"] > 0 and not spell_plain.get("ChaosHitAverage")
+
+
 def test_the_weapon_ignite_magnitude_line_needs_its_stand_in(engine):
-    """PoB parses "N% increased Magnitude of Ignite inflicted with this weapon" but no Ignite reads it (POE2T21151; there
-    with Chaos Incarnate's former ledger lines, here on the mace's own Fire: the Ignite's source doesn't matter)."""
-    keystone: list[str] = []
+    """PoB parses "N% increased Magnitude of Ignite inflicted with this weapon" but no Ignite reads it (POE2T21151)."""
+    keystone = _stand_ins("Chaos Incarnate")
     line = "250% increased Magnitude of Ignite inflicted with this weapon"
     without = _score(engine, "Boneshatter 20/0 1", [_mace(*keystone)], FIELDS)
     raw_line = _score(engine, "Boneshatter 20/0 1", [_mace(*keystone, line)], FIELDS)
     stood_in = _score(engine, "Boneshatter 20/0 1", [_mace(*keystone, line, *_stand_ins(line))], FIELDS)
-    assert without["IgniteDPS"] > 0 and raw_line["IgniteDPS"] == pytest.approx(without["IgniteDPS"])
+    assert raw_line["IgniteDPS"] == pytest.approx(without["IgniteDPS"])
     assert stood_in["IgniteDPS"] == pytest.approx(3.5 * without["IgniteDPS"], rel=0.02)
     assert stood_in["TotalDPS"] == pytest.approx(without["TotalDPS"])  # (the hit is unchanged)
 

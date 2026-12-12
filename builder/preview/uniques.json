@@ -165,7 +165,7 @@
     "Tear Through Reality (a granted 1.0 skill with no data in the tool yet: it grants nothing, an UNDERCOUNT)"
    ],
    "modelled": [
-    "Chaos Incarnate: MODEL14's r10_models10.chaos_incarnate_mods (model10 f395bfd32, assumptions' 1.0 block: Attacks all to Chaos, Chaos from attacks ignites, the Ignite deals Chaos against the boss's Chaos resistance); it reads the keystone's line from the build's own lines, so it counts once this row's item is worn and model10 is merged",
+    "Chaos Incarnate: the ledger entry uniq10-chaos-incarnate (ledger/entries/uniq10-1-0-uniques.yaml): attacks' Physical / Lightning / Cold / Fire converted to Chaos, Chaos from attacks ignites, attack Ignites deal Chaos (against Chaos resistance)",
     "Rallies: the ledger entry uniq10-rally (allies in your Presence, i.e. minions: added attack damage of N% of the main-hand weapon's damage; the wielder gains nothing)",
     "the (200-300)% Ignite magnitude with this weapon: the ledger entry uniq10-ignite-magnitude-this-weapon (PoB parses the line, ModParser 797 / 1724, but no Ignite reads it: probe POE2T21151; stood in as Ignite magnitude on Attacks, an OVERCOUNT for a second weapon's off-hand Ignites, said)"
    ],
