@@ -49,8 +49,18 @@ def test_projectile_damage_reaches_the_sets_the_game_marks_projectile(engine):
     search = Search(engine, None, payload, skeleton.as_dict(), 1)
     search.setup()
     build = search.build
-    group = build.call("setGroup", gems=[{"name": "Acidic Concoction"}], main=True, fullDPS=True,
-                       fields=["AverageDamage"])["group"]
+    # (TRAIN176E) since GGG2's 13e377a68 (A67-134) the ascendancy round allocates Pathfinder's node that GRANTS Acidic
+    # Concoction, so setup already gives the build its group (source "Tree:<node>"); a second, hand-made group of the
+    # same passive-granted skill is dropped by PoB on recalculation ("no socket group 2", POE2T19143). Use the tree's
+    # group when there is one, else make it as before.
+    granted = next((g for g in build.call("groups")["groups"]
+                    if any(s.get("name") == "Acidic Concoction" for s in g.get("skills") or [])), None)
+    if granted is not None:
+        group = build.call("setGroup", index=granted["index"], main=True, fullDPS=True,
+                           fields=["AverageDamage"])["group"]
+    else:
+        group = build.call("setGroup", gems=[{"name": "Acidic Concoction"}], main=True, fullDPS=True,
+                           fields=["AverageDamage"])["group"]
     skill = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == "Acidic Concoction")
     sets = group["skills"][skill - 1].get("statSets") or []
 
