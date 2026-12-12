@@ -119,3 +119,19 @@ def test_bare_id_unique_lines_are_listed_with_why(tmp_path):
     got = regen.raw_id_unique_lines(src, tables)
     assert got == ["gloves.lua:4 UniqueCriticalsCannotConsumeImpale1: the row shows nothing (dummy_stat_display_nothing)",
                    "gloves.lua:5 {variant:1}UniqueGoneRow1: not a Mods row of this build"]
+
+
+def test_trapped_is_aliased_to_throwstrap_by_meaning_with_its_numbers(tmp_path):
+    """(the manager 23:51) Trapped's 0.5 carriers carry neither 1.0 trap type: the alias is by meaning (PoB's Trapped
+    line 1.0 still words is the throw's cost), labelled BEST JUDGMENT, with the overlap numbers for the manifest."""
+    old = _tables(tmp_path / "old", ["Trapped", "Attack"], {f"t{i}": ["Trapped"] for i in range(4)})
+    new = _tables(tmp_path / "new", ["Attack", "ThrowsTrap", "TriggeredByTrap"],
+                  {**{f"x{i}_throw": ["ThrowsTrap"] for i in range(9)}, **{f"x{i}": ["TriggeredByTrap"] for i in range(8)}})
+    found = regen.renamed_skill_types(old, new)
+    assert found == {}  # (no position pairs, no carrier overlap)
+    got = regen.meaning_aliases(old, new, found)
+    assert list(got) == ["ThrowsTrap"] and got["ThrowsTrap"]["old"] == "Trapped"
+    assert (got["ThrowsTrap"]["old_carriers"], got["ThrowsTrap"]["new_carriers"], got["ThrowsTrap"]["overlap"]) == (4, 9, 0)
+    assert got["ThrowsTrap"]["label"] == "BEST JUDGMENT"
+    # a build where Trapped still exists: no alias
+    assert regen.meaning_aliases(old, old, {}) == {}

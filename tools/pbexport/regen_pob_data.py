@@ -237,6 +237,44 @@ def renamed_skill_types(old_tables: Path | None, new_tables: Path | None) -> dic
     return found
 
 
+# (PBEXPORT3, the manager 11 Dec 23:51) gone types the carrier test can't decide, aliased by what PoB's code means by
+# them (BEST JUDGMENT, labelled): {new: (old, why)}. 0.5 Trapped's 4 carriers (blade_trap, phys_cascade_trap,
+# trap_ground_fire, vaal_fire_trap) carry neither 1.0 trap type (overlap 0 with ThrowsTrap's 9 and TriggeredByTrap's 8).
+# PoB tests Trapped in two lines: ModParser 5899-5900 "skills which throw traps cost life instead of mana" (the THROW: the
+# overlay's FireTrapThrowPlayer carries the Mana cost, FireTrapPlayer none) and 5707-5711 "you can't deal damage with
+# skills yourself" (the triggered hit). Only the first is still worded in 1.0 (stat_descriptions:
+# trap_throw_skills_have_blood_magic; the other text is in no 1.0 file), so Trapped -> ThrowsTrap. No 1.0 Mods row,
+# passive or tree node grants the stat today (checked: every 27331740 table column naming a stat, the 1.0 tree; poe2db
+# not checked: UNVERIFIED), so this moves no score yet; TriggeredByTrap stays unaliased (the damage exemption).
+MEANING_ALIASES = {"ThrowsTrap": ("Trapped", "PoB's Trapped lines that 1.0 still words are about the throw (cost)")}
+
+
+def meaning_aliases(old_tables: Path | None, new_tables: Path | None, found: dict[str, str]) -> dict[str, dict]:
+    """MEANING_ALIASES that apply to this build (old gone, new present, neither already paired), each with the carrier
+    overlap numbers for the manifest: {new: {"old", "why", "old_carriers", "new_carriers", "overlap", "jaccard"}}."""
+    def table(tables: Path | None, name: str) -> list:
+        path = tables / name if tables else None
+        return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else []
+
+    def carriers(tables: Path | None) -> tuple[list, dict[str, set]]:
+        types = [r.get("Id") if isinstance(r, dict) else None for r in table(tables, "ActiveSkillType.json")]
+        by: dict[str, set] = {}
+        for s in table(tables, "ActiveSkills.json"):
+            for t in (s.get("ActiveSkillTypes") or []) if isinstance(s, dict) else []:
+                if isinstance(t, int) and 0 <= t < len(types) and types[t]:
+                    by.setdefault(types[t], set()).add(s.get("Id"))
+        return types, by
+
+    (old, was), (new, now) = carriers(old_tables), carriers(new_tables)
+    out = {}
+    for n, (o, why) in MEANING_ALIASES.items():
+        if o in old and o not in new and n in new and n not in old and n not in found and o not in found.values():
+            a, b = was.get(o, set()), now.get(n, set())
+            out[n] = {"old": o, "why": why, "old_carriers": len(a), "new_carriers": len(b), "overlap": len(a & b),
+                      "jaccard": round(len(a & b) / max(1, len(a | b)), 2), "label": "BEST JUDGMENT"}
+    return out
+
+
 # a gone type is a rename of a new type only when nearly all its carriers carry the new one and the sets mostly agree
 CARRIER_COVER, CARRIER_JACCARD, CARRIER_MIN = 0.9, 0.5, 5
 
@@ -856,6 +894,11 @@ def main() -> int:
                    capture_output=True, check=True)
     type_aliases = renamed_skill_types(a.old_bases.parent if a.old_bases.is_file() else None,
                                        new_bases.parent if new_bases else None)
+    # (PBEXPORT3, the manager 23:51) aliases by meaning, where no carrier overlap decides (MEANING_ALIASES)
+    by_meaning = meaning_aliases(a.old_bases.parent if a.old_bases.is_file() else None,
+                                 new_bases.parent if new_bases else None, type_aliases)
+    type_aliases = {**type_aliases, **{n: v["old"] for n, v in by_meaning.items()}}
+    print(f"PBEXPORT3 SkillType aliases by meaning (BEST JUDGMENT): {by_meaning}", flush=True)
     new_types = extend_skill_types(src, type_aliases)
     types_unmatched = gone_types_pob_reads(src, a.old_bases.parent if a.old_bases.is_file() else None,
                                            new_bases.parent if new_bases else None, type_aliases)
@@ -919,7 +962,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
