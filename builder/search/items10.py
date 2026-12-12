@@ -846,6 +846,13 @@ def implicit_10(base: dict) -> dict:
     text = base.get("implicit") or ""
     for old, new in swaps:
         if old is None:
+            # (R10 UNIQ10, AUDIT82 R1) an added line the base already carries isn't added again: under the PoB 1.0
+            # overlay (data10) the Commander Sword's base implicit already IS "Rallies for (10-12)% of Weapon Damage"
+            # (pob-data-1_0 Bases/sword.lua 134), and a second Rally stand-in from the same item would be SUMMED by PoB
+            # (CalcOffence 825). The overlay brings data only (no ModCache), so PoB still can't read "Rallies": the
+            # stand-in is still added, once
+            if new in text.split("\n"):
+                continue
             text = (text + "\n" + new) if text else new
         else:
             text = text.replace(old, new)

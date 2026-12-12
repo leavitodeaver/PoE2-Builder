@@ -255,3 +255,18 @@ def test_the_commander_sword_has_its_1_0_numbers_under_1_0_only(monkeypatch):
     assert items10.base_overrides_10()["Commander Sword"] == {"PhysicalMin": 40, "PhysicalMax": 54, "AttackRateBase": 1.45}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert numbers() == (36, 60, 1.5) and items10.base_overrides_10() == {}
+
+
+# ---- AUDIT82 R1: the Rally implicit once, with or without PoB's 1.0 bases (the data10 overlay) -------------------------
+
+def test_the_rally_implicit_is_added_once_whether_or_not_the_base_already_carries_it(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rally = "Rallies for (10-12)% of Weapon Damage"
+    plain = {"name": "Commander Sword", "type": "One Hand Sword", "weapon": {}}  # (PoB 0.5's base: no implicit)
+    overlay = {**plain, "implicit": rally}  # (pob-data-1_0 Bases/sword.lua 134: the 1.0 base carries it)
+    for base in (plain, overlay):
+        lines = items10.implicit_10(base)["implicit"].split("\n")
+        assert lines.count(rally) == 1 and lines.count(items10.RALLY_STANDIN_10) == 1, lines
+    # applied twice (a base read through implicit_10 again): still once each
+    again = items10.implicit_10(items10.implicit_10(plain))["implicit"].split("\n")
+    assert again.count(rally) == 1 and again.count(items10.RALLY_STANDIN_10) == 1
