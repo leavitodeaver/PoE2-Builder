@@ -164,12 +164,3 @@ def test_raging_spirits_raise_husk_and_dead_ringer_are_undead_in_1_0():
     for name in ("Raging Spirits", "Raise Husk", "Dead Ringer", "Raise Zombie", "Unearth"):
         assert models.undead_minion(models.Skill(name=name, summon={"limit": 1}))
     assert not models.undead_minion(models.Skill(name="Azmerian Wolf", summon={"limit": 1}))
-
-
-def test_bow_and_spear_speeds_from_the_note_edits(rules10):
-    from builder.search import items10
-
-    table = items10.base_overrides_10()
-    assert table["Tribal Bow"]["AttackRateBase"] == 1.15 and table["Obliterator Bow"]["AttackRateBase"] == 1.15
-    assert table["Cultist Bow"] == {"CritChanceBase": 6.5}
-    assert table["Helix Spear"]["AttackRateBase"] == 1.45 and table["Sword Spear"]["AttackRateBase"] == 1.5

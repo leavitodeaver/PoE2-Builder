@@ -33,7 +33,7 @@ def test_every_field_is_a_05_weapon_field_and_four_names_are_new(monkeypatch):
     by = {b["name"]: b for b in data.bases}
     off = []
     for name, (line, values) in items10.BASE_OVERRIDES_10.items():
-        assert 1436 <= line <= 1487 or line == 0  # (0: GGG's 10 / 11 Dec note edits, RECHECK6)
+        assert 1436 <= line <= 1487
         if name in by:
             assert set(values) <= set(by[name]["weapon"]), name
-    assert sum(1 for name in items10.BASE_OVERRIDES_10 if name not in by) == 5, off  # (+ Bladed Spear, 0.5's Sword Spear)
+    assert sum(1 for name in items10.BASE_OVERRIDES_10 if name not in by) == 4, off
