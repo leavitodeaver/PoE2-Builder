@@ -1012,8 +1012,11 @@ def test_rage_held_from_gains_spends_and_its_decay():
     assert rare[0] == at(1.865015, 1)
     # Taking the boss's hits pauses the loss too, but pauses make no Rage: the 3 gained are kept almost all the time
     # (MECHC5; before, the maximum 30 from 3 Rage per 10 s); held 2.97, truncated as PoB's Rage multiplier is
+    # (GAP6, AUDIT85: data-driven: the boss's hits that pause the loss include its Ignite, 1.0's 5 s base duration
+    # under the 1.0 rules (GAP3 1c47d5d35), 0.5's 4 s under 0.5's: pinned per rules)
+    from builder import rules10
     assert rage_held(["Gain 3 Rage on Hit with Attacks, no more than once every 10 seconds"],
-                     {**melee, "EvadeChance": 0})[0] == at(2.999482, 2)
+                     {**melee, "EvadeChance": 0})[0] == at(2.999812 if rules10.on() else 2.999482, 2)
     # Spenders: Molten Crash at 3 uses/s asks 30/s, more than the 2/s gained; it spends 10 only while 10 are there, so
     # Rage climbs to 10 and drops (MECHC60: conditions.rage_sawtooth; was 0, "spent as fast as it comes", now the row)
     spent = rage_held(["Gain 1 Rage on Melee Hit"], {**melee, "_rage_spend": {"Molten Crash": 30.0}})
@@ -1038,7 +1041,8 @@ def test_rage_held_from_gains_spends_and_its_decay():
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"],
                      {**melee, "ManaPerSecondCost": 10, "IgniteAvoidChance": 100})[0] == at(3.964498, 3)
     # (MECHC7: his Fire hits' Ignites keep it paused longer: 6 held with every landed Fire hit Igniting, no threshold read)
-    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(6.949707, 6)
+    # (GAP6: per rules, as above)
+    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(7.262948 if rules10.on() else 6.949707, 6)
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], melee)[0] == 0  # spends none: no gain
     # Rage regenerated from Mana Regeneration: 50/s over 25 is 2 Rage/s; none without Mana regeneration
     regen = rage_held(["1 Rage Regenerated for every 25 Mana Regeneration per Second"], {**melee, "ManaRegenRecovery": 50})

@@ -11193,13 +11193,12 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
 # (scratch/gem56/melee_types.py over PoB's player skill files): no minion-making or Thorns skill carries the player's
 # Melee type; the one Melee skill that isn't an Attack is Ancestral Warrior Totem itself (excluded by Skill.attack).
 # For MECH-A: PoB's own box (conditionHitMeleeRecently) is ticked for a Melee main skill even when a totem uses it.
-# (GAP6, AUDIT83 A80-35: an UNDERCOUNT over PoB's 1.0 data) Retreat III's 1.0 id, ..._in_past_4_seconds 35 ("Recently",
-# 1.0.0 line 1333; the overlay's sup_dex.lua SupportRetreatingAssaultPlayerThree constantStats): read at its own 4 s
-# window, its value as the data gives it (support10.recently_10 remaps only the 0.5 two-second id). Without it the
-# table found nothing on Retreat III over the overlay: 0.
+# (GAP6, 12 Dec) 0.5 ids ONLY: over PoB's 1.0 data the bridge answers the 2 s id with Retreat III's 1.0 rename
+# (..._in_past_4_seconds 35; pbexport2-flag 64120ced3 bridge.statRenamed10, the pair in tools/pbexport/stat_renames.txt),
+# and support10.recently_10 reads it as 1.0's 35% in "Recently" (4 s). Listing the 4 s id here too (66138933c) counted
+# Retreat III twice over the overlay: taken out (PBEXPORT5, AUDIT87 A80-45: "keep your 0.5 ids").
 RETREAT_STATS = {"support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds": 8.0,
-                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0,
-                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds": 4.0}
+                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0}
 RETREAT_ENTRY = "model-gem55-retreat-melee-hit-window"
 RETREAT_LABEL = "Retreat: more Projectile Damage after a Melee Hit"
 PRESS_CHOICES_KEY = "_press_choices"  # (GEM55) models.press_choices(build), handed in by Assumptions' gem_stat call
@@ -44067,11 +44066,10 @@ def projectile_hit_recently_model(texts: list[str], rates: dict[str, tuple[float
 # fight with a Projectile Attack Hit in the gem's own window, from the build's own Projectile Attacks
 # (Assumptions.projectile_attack_rates, as COV35: 1 - e^(-hits x window), hits evenly random, the lower reading, MEDIUM).
 # A MORE at a time share s is 1 + N x s on average, so N x s % more, on that skill only (line(..., skill=)).
-# (GAP6, A80-35) Pursuit III's 1.0 id ..._in_past_4_seconds 35 (1.0.0 line 1316; the overlay's
-# SupportAdvancingAssaultPlayerThree): read at 4 s as given, as RETREAT_STATS' note.
+# (GAP6, 12 Dec) 0.5 ids only, as RETREAT_STATS' note (the 2 s id answered with Pursuit III's 1.0 4 s value over the
+# overlay; the 4 s id beside it counted Pursuit III twice there)
 PURSUIT_STATS = {"support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_8_seconds": 8.0,
-                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds": 2.0,
-                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_4_seconds": 4.0}
+                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds": 2.0}
 
 
 def pursuit_model(supported: dict[str, dict[str, float]], rates: dict[str, tuple[float, str]]

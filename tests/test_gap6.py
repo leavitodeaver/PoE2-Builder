@@ -102,15 +102,17 @@ PURSUIT_4 = "support_advancing_assault_melee_damage_+%_final_if_projectile_attac
 RETREAT_4 = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds"
 
 
-def test_pursuit_retreat_iii_1_0_ids_read(rules10):
-    """Over the overlay Pursuit III / Retreat III carry 1.0's ..._in_past_4_seconds 35 (the overlay's sup_dex.lua): read
-    at a 4 s window and the data's value (they read 0 before)."""
-    assert models.PURSUIT_STATS[PURSUIT_4] == 4.0 and models.RETREAT_STATS[RETREAT_4] == 4.0
-    mods, notes = models.pursuit_model({"Boneshatter": {PURSUIT_4: 35.0}}, {"Spear Throw": (1.0, "test")})
-    assert mods and "past 4 s" in notes[0]["label"]
+def test_pursuit_retreat_iii_read_once_through_the_0_5_ids(rules10):
+    """(12 Dec) The tables keep 0.5's ids only: over the overlay the bridge answers the 2 s id with the 1.0 4 s stat's
+    value (bridge.statRenamed10), read as 1.0's 35% in 4 s; the 4 s id listed too would count Pursuit / Retreat III
+    twice there."""
+    assert PURSUIT_4 not in models.PURSUIT_STATS and RETREAT_4 not in models.RETREAT_STATS
+    two = next(s for s, w in models.PURSUIT_STATS.items() if w == 2.0)
+    mods, notes = models.pursuit_model({"Boneshatter": {two: 35.0}}, {"Spear Throw": (1.0, "test")})
+    assert len(mods) == 1 and "past 4 s" in notes[0]["label"]
     skill = models.Skill("Spear Throw", 1)
-    skill.support_stats = {RETREAT_4: 35.0}
-    assert models._retreat(skill) == (35.0, 4.0)
+    skill.support_stats = {next(s for s, w in models.RETREAT_STATS.items() if w == 2.0): 35.0}
+    assert models._retreat(skill)[1] == 4.0
 
 
 # --- crossbow ammo: 1.0 pays every shot (RECHECK6; 1.0.0 line 911) ---------------------------------------------------
