@@ -54892,6 +54892,75 @@ def bone_offering_after_seconds() -> float:
 
     return BONE_OFFERING_AFTER_SECONDS_10 if rules10.on() else BONE_OFFERING_AFTER_SECONDS
 _SHIELD_LOSSES = [0.0]  # (COV81: the last shielded walk's absorbed hits a second, the worst preset's)
+_SHIELD_EXPLODED = [0.0]  # (R10 MODEL20: the last shielded minion_boss_kills' shields lost a second x its shielded share)
+
+
+# Bone Offering's explosion (R10 MODEL20; RECHECK6 (3): not modelled on any branch, nor in PoB, whose BoneOfferingPlayer
+# has the "Buff" set alone). The game: ActiveSkills bone_offering_explosion "The minion's shield of bone explodes, dealing
+# physical damage to nearby enemies"; bone_offering's "Taking a Hit that deals damage above a certain threshold will cause
+# that Minion's shield to absorb all damage from that Hit, then explode"; 1.0.0 line 1929 "The Explosion now inflicts 3
+# Impales and correctly scales with Area modifiers". Its effect GSBoneOfferingExplosionMinion (game 27335028, a spell the
+# MINION casts): baseEffectiveness 5.62, incremental 0.25, DamageIncrementalEffectiveness 0.0415, spell Physical 0.8-1.2
+# (17-26 at level 1), radius 24 (2.4 m), inflict_impale_X_times_on_hit 3 (checked: its GrantedEffectStatSets row,
+# scratch/model20/dumpset.py). Damage: PoB's own effectiveness formula (CalcTools 190, a stat set of under 5 levels at
+# the actor's level) at the exploding minion's level (useRates minionLevel), each roll rounded as PoB does; through the
+# boss's Armour (A / (A + 10 x hit)) and Physical reduction as bodach_model. Rate: each shielded minion's shields lost a
+# second (minion_boss_kills' absorbed big hits, (1 - e^(-bT)) / T, x its shielded share): one explosion each. Reach: a
+# melee minion stands at the boss (inside the 2.4 m); a ranged one at its attack range, x0 beyond 2.4 m (LOW: the boss's
+# own radius not added, the lower reading). NOT read (said in the note, each an UNDERCOUNT): the minion's own damage
+# modifiers and your minion modifiers on the explosion (UNVERIFIED which apply: the base hit only), the 3 Impales, Area
+# modifiers on its radius. MEDIUM-LOW.
+BONE_EXPLOSION_ENTRY = "model-model20-bone-offering-explosion"
+BONE_EXPLOSION_INPUT = "BoneOfferingExplosion"
+BONE_EXPLOSION_EFFECTIVENESS = (5.62, 0.25, 0.0415)  # (base, incremental, DamageIncrementalEffectiveness)
+BONE_EXPLOSION_ROLL = (0.8, 1.2)
+BONE_EXPLOSION_RADIUS = 2.4
+BONE_EXPLOSION_IMPALES = 3
+
+
+def bone_explosion_hit(level: float) -> float:
+    """One Bone Offering explosion's mean base Physical hit at the exploding minion's `level` (see above)."""
+    lv = max(int(number(level) or 1), 1)
+    base, inc, dmg = BONE_EXPLOSION_EFFECTIVENESS
+    eff = SKILL_BASE_EFFECTIVENESS * base * (1 + inc * (lv - 1)) * (1 + dmg) ** (lv - 1)
+    low, high = (round(eff * r) for r in BONE_EXPLOSION_ROLL)
+    return (low + high) / 2
+
+
+def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: float,
+                                  forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for Bone Offering's explosions (see above). `rows`: one a shielded minion copy, {"name",
+    "count" (minions of it), "rate" (one minion's explosions a second), "level" (its minion level), "melee", "range"
+    (metres)}; `armour` / `phys_resist` the boss's."""
+    if BONE_EXPLOSION_ENTRY in forbidden:
+        return 0.0, [], []
+    total, parts = 0.0, []
+    for row in rows:
+        count, rate = max(number(row.get("count")), 0.0), max(number(row.get("rate")), 0.0)
+        if count <= 0 or rate <= 0:
+            continue
+        hit = bone_explosion_hit(row.get("level"))
+        cut = armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0
+        taken = hit * (1 - cut) * (1 - min(max(number(phys_resist), 0.0), 100.0) / 100)
+        reach = 1.0 if row.get("melee") or number(row.get("range")) <= BONE_EXPLOSION_RADIUS else 0.0
+        dps = count * rate * taken * reach
+        total += dps
+        parts.append(f"{row.get('name')}: {count:g} x {rate:.3f} explosions/s x {hit:,.0f} Physical at minion level "
+                     f"{number(row.get('level')):g} ({taken:,.0f} after the boss's Armour {armour:,.0f}"
+                     + (f" and {number(phys_resist):g}% Physical reduction" if number(phys_resist) else "") + ")"
+                     + ("" if reach else f", x0: it stands {number(row.get('range')):.1f} m off, beyond the "
+                        f"{BONE_EXPLOSION_RADIUS:g} m blast") + f" = {dps:,.1f}")
+    if not parts:
+        return 0.0, [], []
+    note = {"label": "Bone Offering's shields exploding on the boss (added to the boss DPS)*",
+            "value": f"+{total:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": BONE_EXPLOSION_ENTRY,
+            "basis": ("a shielded minion's shield absorbs the first boss hit over its threshold, then explodes "
+                      "(GSBoneOfferingExplosionMinion, game 27335028; PoB has no explosion): " + "; ".join(parts)
+                      + f". Not read (each an UNDERCOUNT): the minion's and your minion modifiers on it (UNVERIFIED "
+                      f"which apply: the base hit), its {BONE_EXPLOSION_IMPALES} Impales, Area modifiers on its radius"),
+            "play": "Keep Bone Offering's spike up while your minions take the boss's hits: each shield that breaks "
+                    "explodes on the boss"}
+    return total, ([added_input(BONE_EXPLOSION_INPUT, total)] if total > 0 else []), [note]
 
 
 # Guard your minions get from you (MECHB111; the manager's held notes 5 Dec 16:11 / 16:23 / 16:42 / 16:44 / 16:50, from
@@ -55288,6 +55357,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             after_how = (f"; {losses:.3f} shields lost a second, each followed by {seconds:g} s of "
                          f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
         rate = up * guarded + (1 - up) * plain
+        _SHIELD_EXPLODED[0] = up * max(losses, 0.0)  # (R10 MODEL20: bone_offering_explosion_model's rate)
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
                       f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s"
                       f"{after_how}): {guarded:.3f} deaths/s shielded, {rate:.3f} over the fight")

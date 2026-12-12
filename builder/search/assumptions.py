@@ -2800,8 +2800,13 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
     if key not in _BOSS_KILLS:
         if len(_BOSS_KILLS) >= 2048:
             _BOSS_KILLS.clear()
-        _BOSS_KILLS[key] = models.minion_boss_kills(*args, **kwargs)
-    return _BOSS_KILLS[key]
+        models._SHIELD_EXPLODED[0] = 0.0
+        answer = models.minion_boss_kills(*args, **kwargs)
+        # (R10 MODEL20: the shielded walk's shields lost a second kept with its answer, so a cached call gives it back
+        # to bone_offering_explosion_model's reader too)
+        _BOSS_KILLS[key] = (answer, models._SHIELD_EXPLODED[0])
+    answer, models._SHIELD_EXPLODED[0] = _BOSS_KILLS[key]
+    return answer
 
 
 def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
@@ -2837,6 +2842,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # (MECHB94, MECHB93's measurement) each copy (skill, socket group) by its own row: same-named copies (PoB's shared
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
+    build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
@@ -2897,7 +2903,14 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
         kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
+        models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
+        if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
+            build.bone_explosions.append({
+                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0], "level": row.get("minionLevel"),
+                "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
+                               and s.summon), 1.0) or 1.0,
+                "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         if segs:
             how += guard_how
         if iced > 0:
@@ -12233,6 +12246,12 @@ class Assumptions:
                 number(bosses.defence_vars(boss_name)["enemyArmour"]), number(config.get("enemyPhysicalReduction")),
                 inside, f"the boss at {metres:g} m, your Presence {presence:.1f} m: {'inside' if inside else 'outside'}")
             hand_mods, hand_notes = hand_mods + bodach_mods, hand_notes + bodach_notes
+        if getattr(build, "bone_explosions", None):  # (R10 MODEL20: models.bone_offering_explosion_model's note)
+            bone_boss = bosses.of(stats).name
+            _, bone_mods, bone_notes = models.bone_offering_explosion_model(
+                build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
+                number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
+            hand_mods, hand_notes = hand_mods + bone_mods, hand_notes + bone_notes
         hand_mods += [models.added_input("MeleeReflect", reflect)] if reflect > 0 else []
         hand_notes += reflect_notes
         hand_mods += [models.added_input("Thorns", thorn)] if thorn > 0 else []
@@ -12889,6 +12908,10 @@ class Assumptions:
                                    "Briarpatch": briar, "Ice-Tipped Fragments": frost, "Oil Ground": oil,
                                    "Ignited Ground's Ignite": burn, "Djinn Commands": djinn,
                                    "Explosive Demise": demise,
+                                   # (R10 MODEL20: models.bone_offering_explosion_model)
+                                   "Bone Offering's explosions": sum(
+                                       number(m.get("value")) / 100 for m in hand_mods
+                                       if m.get("name") == "Added" + models.BONE_EXPLOSION_INPUT),
                                    "Meteors (side group)": side_meteors,
                                    "1.0 preview supports and skills*": preview_added,
                                    # (GEM21: Gas Arrow's cloud Poison beside its Arrow / Explosion set, gas_arrow_model)
