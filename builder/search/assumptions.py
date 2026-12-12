@@ -2912,8 +2912,12 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                 # GSBoneOfferingExplosionMinion): its level and your minion modifiers, not the shielded minion's
                 "level": (getattr(build, "bone_spike", None) or {}).get("level") or row.get("minionLevel"),
                 "more": (getattr(build, "bone_spike", None) or {}).get("more"),
-                "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
-                               and s.summon), 1.0) or 1.0,
+                # (R10 MODEL22, AUDIT89 A67-207, an OVERCOUNT) the minions ALIVE, not the summon limit: the limit x
+                # its alive share (Build.minion_alive, minion_alive_model's; 1 where none is read)
+                "count": (next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
+                                and s.summon), 1.0) or 1.0)
+                * min(max(models.number(models.copy_get(getattr(build, "minion_alive", None), copy[0], copy[1], 1.0)),
+                          0.0), 1.0),
                 "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         if segs:
             how += guard_how
@@ -3033,8 +3037,19 @@ def guarded_kills(kills, segments: list[tuple[float, float]]):
 
     def guarded(defence, *rest, **kw) -> tuple[float, str]:
         rate, how = kills(defence, *rest, **kw)
-        return models.guarded_rate(rate, segments,
-                                   lambda amount: kills(models.with_guard(defence, amount), *rest, **kw)[0]), how
+        # (R10 MODEL22, AUDIT89 A67-206) Bone Offering's shields lost (models._SHIELD_EXPLODED) at the same weights as
+        # the deaths: before, the last Guard variant's figure was left there, not the headline fight's mix
+        plain_shields, shields = models._SHIELD_EXPLODED[0], []  # (guarded_rate calls one() in segments' order)
+
+        def one(amount):
+            got = kills(models.with_guard(defence, amount), *rest, **kw)[0]
+            shields.append(models._SHIELD_EXPLODED[0])
+            return got
+        out = models.guarded_rate(rate, segments, one)
+        up = sum(share for _, share in segments)
+        models._SHIELD_EXPLODED[0] = max(plain_shields * max(1.0 - up, 0.0)
+                                         + sum(share * s for (_, share), s in zip(segments, shields)), 0.0)
+        return out, how
     return guarded
 
 
@@ -3046,7 +3061,10 @@ def iced_kills(kills, share: float):
 
     def iced(defence, *rest, **kw) -> tuple[float, str]:
         rate, how = kills(defence, *rest, **kw)
+        plain_shields = models._SHIELD_EXPLODED[0]
         armoured = kills(models.with_taken(defence, models.ICE_ARMOUR_TAKEN), *rest, **kw)[0]
+        # (R10 MODEL22, AUDIT89 A67-206: guarded_kills' note) the shields lost at the same weights
+        models._SHIELD_EXPLODED[0] = share * models._SHIELD_EXPLODED[0] + (1 - share) * plain_shields
         return share * armoured + (1 - share) * rate, how
     return iced
 
@@ -11663,7 +11681,9 @@ class Assumptions:
                 # already Poisoned, its knives cannot_poison: the Poisoned box the resolver sets from the build's sources)
                 poisoned = 1.0
                 if main.name in models.GAS_CLOUD_10_POISONED:
-                    poisoned = 1.0 if build.call("getConfig")["input"].get("conditionEnemyPoisoned") else 0.0
+                    # (R10 MODEL22, AUDIT89 A67-205, an OVERCOUNT) at the boss's Poisoned SHARE of the fight (the
+                    # resolver's, impale_poisoned_share's reader), not all fight whenever PoB's Poisoned box is ticked
+                    poisoned = min(max(impale_poisoned_share(build)[0], 0.0), 1.0)
                 det_cloud = (1.0, main_time_share(build, main, cost=False) * poisoned)
             fh_row = None
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
@@ -25462,8 +25482,9 @@ class Assumptions:
         stats = build.call("stats", fields=["PoisonDPS", "PoisonStacksMax", "PoisonDuration", "Speed", "HitChance",
                                             "PoisonChance", "PoisonChanceOnHit"])  # (PoB's main: PoisonChance, CalcSections 1091)
         chance = number(stats.get("PoisonChanceOnHit")) or number(stats.get("PoisonChance"))
+        # (R10 MODEL22, AUDIT89 A67-204) the main's Poisons at the pace the cost cap lets it keep (main_use_cut)
         h = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
-             * min(chance, 100.0) / 100)
+             * min(chance, 100.0) / 100 * main_use_cut(build, main))
         throws, how = self.throw_rate(models.ACIDIC_CONCOCTION)
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
@@ -25509,8 +25530,12 @@ class Assumptions:
         rate, det_how = self.detonator_rate(main_group.get("index"))
         main = self.main_skill()
         if main and conditions_mod.DETONATOR in ((build.ctx.gems.get(main) or {}).get("skillTypes") or ()):
-            rate += max(main_hits, 0.0)
-            det_how = f"{main} (a Detonator) {main_hits:.2f} hits a second; {det_how}"
+            # (R10 MODEL22, AUDIT89 A67-204, an OVERCOUNT) at the pace the cost cap lets the main keep (main_use_cut,
+            # COST_CUT_READERS' one shared path), not PoB's uncut Speed
+            cut = main_use_cut(build, main, main_group.get("index"))
+            rate += max(main_hits, 0.0) * cut
+            det_how = (f"{main} (a Detonator) {main_hits * cut:.2f} hits a second"
+                       + (f" (x{cut:.2f}: the cost cap's cut)" if cut < 1 else "") + f"; {det_how}")
         boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
                 bosses.HELD_INPUT: getattr(build, "boss_held", None)}
         life = number(cloud.get("Duration")) or models.ACIDIC_CLOUD_SECONDS
