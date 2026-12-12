@@ -142,3 +142,46 @@ def test_delayed_reaction_spearfield_counts_the_blast_at_the_end_and_the_touched
     assert early[0]["scale"] == pytest.approx(-80.0 * share, abs=0.01)
     assert models.hazard_early_model([main], stats) == ([], models.hazard_early_model([main], stats)[1])  # (no main)
     assert models.delayed_reaction_shares(models.Skill("Brambles"), stats) is None
+
+
+def test_flame_training_not_on_a_totems_attack_or_the_keepers_own_skill():
+    """(AUDIT91 A67-235 / NIT) a totem's main: your buff taken as not reaching it (a row says how much if it does); a
+    main socketed in the Keeper's group is the Keeper's; a 2 s row beside the 8 s one (A67-236)."""
+    totem = models.Skill(name="Falling Thunder", attack=True, melee=True, by_totem=True)
+    mods, notes = models.flame_training_model([SHARED], 2.0, totem)
+    assert mods == [] and "totem" in notes[0]["basis"] and "at 2 s" in notes[0]["basis"]
+    own = models.Skill(name="Ice Strike", group=5, attack=True, melee=True)
+    mods, notes = models.flame_training_model([SHARED], 2.0, own, keeper_groups={5})
+    assert mods == [] and "Keeper's own" in notes[0]["basis"]
+
+
+class _Rates:
+    """A stand-in build for Assumptions.flame_training: one Keeper group with a useRates row."""
+
+    def __init__(self, rows, gems=("Keeper of the Flame", "Ice Strike")):
+        self.rows, self.gems = rows, gems
+
+    def call(self, method, **args):
+        if method == "groups":
+            return {"groups": [{"index": 3, "enabled": True, "gems": [{"name": n} for n in self.gems]},
+                               {"index": 4, "enabled": True, "gems": [{"name": "Keeper of the Flame"}]}]}
+        assert method == "useRates" and args["indices"] == [3]  # (the empty Keeper group isn't read)
+        return {"rates": self.rows}
+
+
+def test_the_assumptions_reader_takes_the_keepers_speed_times_hit_chance():
+    """(AUDIT91 A67-238) Assumptions.flame_training: the Keeper group's minionSpeed x minionHitChance; a real 0% hit
+    chance stays 0 (the NIT: it read as 100%)."""
+    from builder.search.assumptions import Assumptions
+
+    main = models.Skill(name="Falling Thunder", group=1, attack=True, melee=True)
+    lines = [{"text": SHARED}]
+    a = Assumptions.__new__(Assumptions)
+    a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5, "minionHitChance": 50}])
+    mods, notes = a.flame_training(main, lines)  # 0.25 hits/s x 4 s = 1 stack = 4%
+    assert mods[0]["scale"] == pytest.approx(4.0) and "0.250" in notes[0]["basis"]
+    a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5, "minionHitChance": 0}])
+    mods, notes = a.flame_training(main, lines)
+    assert mods == [] and notes[0]["value"].startswith("0.00 stacks")
+    a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5}])  # no hit chance read: taken as 100%
+    assert a.flame_training(main, lines)[0][0]["scale"] == pytest.approx(8.0)

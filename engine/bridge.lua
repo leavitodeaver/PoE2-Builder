@@ -2787,7 +2787,8 @@ function bridge.installSocketCompanions()
 		ChayulaClonePlayer = { minion = "KeeperOfTheFlameMeta", types = { "Melee" }, weapon = "Staff", more = 20, label = "Keeper of the Flame",
 			reason = "Socketed in Keeper of the Flame: only the Keeper uses it",
 			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
-				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff" } },
+				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff",
+				baseDamageIgnoresAttackSpeed = true } },  -- (AUDIT91 A67-237: MonsterTypes SummonedChayulaClone has it)
 	}
 	for id, kind in pairs(kinds) do
 		local skill = data.skills[id]

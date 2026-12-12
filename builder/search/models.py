@@ -4292,23 +4292,31 @@ FLAME_TRAINING_MAX = 5  # maximum_chayulas_teachings (Shared Teachings)
 FLAME_TRAINING_SECONDS = 4.0  # LOW: a stack's duration is in no data (see above)
 
 
-def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | None, how: str = ""
-                         ) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): your Flame Training stacks from the Keeper of the Flame's Melee Hits (see above)."""
+def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | None, how: str = "",
+                         keeper_groups: "set[int] | frozenset[int]" = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): your Flame Training stacks from the Keeper of the Flame's Melee Hits (see above). `keeper_groups`:
+    the Keeper groups (a main socketed in one is the Keeper's skill, not yours)."""
     if not any(SHARED_TEACHINGS.search(t.strip()) for t in texts):
         return [], []
     stacks = lambda secs: min(float(FLAME_TRAINING_MAX), max(keeper_hits, 0.0) * secs)
     held = stacks(FLAME_TRAINING_SECONDS)
     gain = FLAME_TRAINING_PER_STACK * held
-    on_main = main is not None and main.attack
+    keepers = main is not None and main.group is not None and main.group in keeper_groups
+    # (AUDIT91 A67-235) a totem's Attack: your buffs taken as not reaching your totems (MEDIUM; UNVERIFIED for this
+    # buff), a row with it
+    on_main = main is not None and main.attack and not main.by_totem and not keepers
+    why_not = ("The main skill is the Keeper's own (socketed in it): your Flame Training isn't on it" if keepers else
+               f"The main Attack is used by a totem: your buff taken as not reaching it (MEDIUM; +{gain:.0f}% if it "
+               "does)" if main is not None and main.attack and main.by_totem else
+               "The main skill isn't an Attack: no gain counted")
     note = {"label": "Flame Training from your Keeper of the Flame*", "value": f"{held:.2f} stacks, +{gain:.1f}%",
             "confidence": "LOW",
             "basis": (f"Shared Teachings: the Keeper's Melee Hits grant you Flame Training ({FLAME_TRAINING_PER_STACK:g}% "
                       f"of Attack Damage as extra Chaos a stack, up to {FLAME_TRAINING_MAX}); its hits {keeper_hits:.2f}/s "
                       f"({how or 'no Keeper of the Flame group using a skill'}); a stack lasting "
                       f"{FLAME_TRAINING_SECONDS:g} s (in no data: LOW), so {held:.2f} held. Rows: "
-                      f"{stacks(8.0):.2f} stacks at 8 s; 0 with no Keeper hitting. "
-                      + ("On the main Attack" if on_main else "The main skill isn't an Attack: no gain counted")
+                      f"{stacks(2.0):.2f} stacks at 2 s, {stacks(8.0):.2f} at 8 s; 0 with no Keeper hitting. "
+                      + ("On the main Attack" if on_main else why_not)
                       + "; other Attack groups and the Keeper's own stacks from your hits not counted (UNDERCOUNTS)"),
             "play": (f"Keep your Keeper of the Flame hitting the boss: without it +0%; with it +{gain:.0f}% of Damage "
                      "as Chaos on your Attacks" if gain > 0 else "No Keeper of the Flame hits: Flame Training +0%")}

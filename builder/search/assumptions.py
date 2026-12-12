@@ -13265,10 +13265,11 @@ class Assumptions:
         hits, how = 0.0, ""
         if keepers:
             for row in build.call("useRates", indices=keepers)["rates"]:
-                each = max(number(row.get("minionSpeed")), 0.0) * (number(row.get("minionHitChance")) or 100.0) / 100
+                chance = row.get("minionHitChance")  # (AUDIT91 NIT: a real 0% stays 0)
+                each = max(number(row.get("minionSpeed")), 0.0) * (number(chance) if chance is not None else 100.0) / 100
                 hits += each
                 how = f"PoB's Keeper rate {each:.3f}/s with {row.get('name')}"
-        return models.flame_training_model(texts, hits, main, how)
+        return models.flame_training_model(texts, hits, main, how, set(keepers))
 
     def slam_feed(self, main) -> tuple[float, str]:
         """(MECHB60, models.volcano_channel_model's spray rows) (the Slams a second the build's other groups use, their
