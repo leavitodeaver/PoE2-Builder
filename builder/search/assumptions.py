@@ -4774,7 +4774,7 @@ def charged_shots_refunds(build: Build, main: str | None, main_rate: float) -> l
             how += "; LOW" if low else ""
         supported.append((name, cost, rate, how))
     return recovery_mod.charged_shots_refund(supported, own[recovery_mod.CHARGED_SHOTS_EVERY],
-                                             own[recovery_mod.CHARGED_SHOTS_BACK])
+                                             own[recovery_mod.CHARGED_SHOTS_BACK], main=main)  # (R10 MODEL19)
 
 
 def rip_regeneration(build: Build) -> tuple[list[dict], list[dict]]:
@@ -16488,7 +16488,8 @@ class Assumptions:
             out.update(attacks=attacks, life=number(stats.get("Life")), life_recovery=recovery)
         return out
 
-    def second_wind_life(self, life: float, main: str | None, speed: float) -> tuple[float, str]:
+    def second_wind_life(self, life: float, main: str | None, speed: float,
+                         split: bool = False) -> tuple[float, str] | tuple[float, str, float]:
         """(Life a second, how) from Second Wind III (MECHC29; PATCH_CHECK G4-6, an UNDERCOUNT before: PoB's statMap has no
         entry for restore_%_life_on_skill_use_per_1000_ms_cooldown). The game (gem_stat_descriptions.csd): "When a
         Supported Skill is used and goes on cooldown, recover {0}% of maximum Life per second of cooldown", 1 at every
@@ -16496,14 +16497,14 @@ class Assumptions:
         Each supported skill's uses a second (the main skill at its speed, any other at its group's rate:
         conditions.skill_use_rate, never past one per cooldown) x its cooldown (PoB's, after the build's Cooldown
         Recovery) x 1% of Life. Uses by totems or clones (which 0.5.1 lets it support) aren't counted (an undercount,
-        labelled)."""
+        labelled). `split` (R10 MODEL19, A67-181): (total, how, the main group's part) for MAIN_HIT_TAGS."""
         build = self.build
         choices = models.press_choices(build)
         groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
             n["name"] == SECOND_WIND and n.get("enabled", True) for n in g.get("gems") or [])]
         rows = build.call("useRates", indices=[g["index"] for g in groups])["rates"] if groups else []
         main_index = (build.main_group() or {}).get("index")
-        total, parts = 0.0, []
+        total, parts, own = 0.0, [], 0.0
         for row in rows:
             cooldown = number(row.get("cooldown"))
             if cooldown <= 0:
@@ -16516,9 +16517,11 @@ class Assumptions:
             each = uses * cooldown * SECOND_WIND_PCT / 100 * life
             if each > 0:
                 total += each
+                own += each if row.get("index") == main_index and main else 0.0
                 parts.append(f"group {row.get('index')}: {uses:.3f} uses/s ({why}) x {cooldown:.2f} s cooldown x "
                              f"{SECOND_WIND_PCT:g}% of {life:,.0f} Life = {each:.1f}/s")
-        return total, "Second Wind III: " + ("; ".join(parts) or "no supported skill with a cooldown")
+        how = "Second Wind III: " + ("; ".join(parts) or "no supported skill with a cooldown")
+        return (total, how, own) if split else (total, how)
 
     def event_guards(self, texts: list[str], stats: dict, main: str | None, present: dict,
                      boss: str | None) -> list[tuple[float, float, dict]]:
@@ -17026,13 +17029,15 @@ class Assumptions:
                                                                       texts=texts), overrides=historic)
         if any(g.get("name") == SECOND_WIND and g.get("enabled", True) for grp in (build.groups() if hasattr(build, "groups") else [])
                for g in grp.get("gems") or []):  # (MECHC29, PATCH_CHECK G4-6) Second Wind III's Life per use
-            life_s, wind_how = self.second_wind_life(number(stats.get("Life")), main,
-                                                     number(stats.get("Speed")) * main_share)  # (MECHC45)
-            if life_s > 0:
-                income.add("LifeOnEventRecovery", life_s, wind_how)
+            life_s, wind_how, wind_main = self.second_wind_life(number(stats.get("Life")), main,
+                                                                number(stats.get("Speed")) * main_share,
+                                                                split=True)  # (MECHC45)
+            if life_s > 0:  # (R10 MODEL19, A67-181: the main group's part tagged, MAIN_HIT_TAGS, an OVERCOUNT before)
+                income.add("LifeOnEventRecovery", life_s, wind_how, main=wind_main / life_s)
         devour_rate, devour_how = self.devour_life(main, number(stats.get("Speed")) * main_share)  # (MECHC93)
-        if devour_rate > 0:
-            income.add("LifeOnConsumeRecovery", devour_rate, devour_how)
+        if devour_rate > 0:  # (R10 MODEL19, A67-181: a Devour main's own uses make it all, MAIN_HIT_TAGS)
+            income.add("LifeOnConsumeRecovery", devour_rate, devour_how,
+                       main=1.0 if main == recovery.DEVOUR else 0.0)
         if recovery.GHOST_DANCE in present:  # (MECHC27) Ghost Dance's ES regeneration while a Shroud was lost recently
             from builder.search import boss_hits
 

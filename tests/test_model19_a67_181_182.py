@@ -1,0 +1,101 @@
+"""R10 MODEL19 (the manager 04:15, AUDIT86 pass 382). A67-182 (an UNDERCOUNT): Conditions.charged_mark handed
+mark_activations at_paid(stats) though stats' _main_share (main_time_share) already holds the cut, so Bloodhound's /
+Freeze / Electrocute Marks (read through at_main_share) took the main's hits at the cut squared; now at_paid_share (one
+cut), Sniper's (crits_per_second reads Speed straight) keeps at_paid. A67-181 (an OVERCOUNT where the cap binds):
+Charged Shots I's refund of the main's Mana cost, Second Wind III's Life from the main's uses and a Devour main's Life
+are tagged as the main's own income (MAIN_HIT_TAGS), as Fluke's refund. Pure: stand-in builds."""
+from __future__ import annotations
+
+import inspect
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import assumptions, conditions, models, recovery
+
+CUTS = [0.0, 0.5, 1.0]
+
+
+class Fake(SimpleNamespace):
+    def call(self, method, **kw):
+        if method == "activeSkills":
+            return {"skills": list(self.skills)}
+        if method == "useRates":
+            return {"rates": [r for i in kw.get("indices") or [] for r in self.rates.get(i, [])]}
+        if method == "groups":
+            return {"groups": self.group_list}
+        return {}
+
+    def groups(self):
+        return self.group_list
+
+    def main_group(self):
+        return self.group_list[0] if self.group_list else None
+
+
+def _mark_conditions(cut, mark):
+    build = Fake(main_cost_cut=cut, main_cost_cut_of=("Arc", 1),
+                 group_list=[{"index": 2, "gems": [{"name": mark}, {"name": conditions.CHARGED_MARK}]}],
+                 skills=[{"name": mark, "group": 2}], rates={2: [{"durationMod": 1.0}]})
+    cond = object.__new__(conditions.Conditions)
+    cond.build = build
+    return cond
+
+
+@pytest.mark.parametrize("cut", CUTS)
+@pytest.mark.parametrize("mark", ["Bloodhound's Mark", "Freezing Mark", "Sniper's Mark"])
+def test_charged_mark_cuts_the_mains_hits_once(cut, mark, monkeypatch):
+    if mark not in models.MARKS:
+        pytest.skip(f"{mark} isn't in models.MARKS")
+    seen = {}
+    monkeypatch.setattr(models, "mark_activations",
+                        lambda skill, skills, stats, *a: (seen.setdefault("stats", stats), (1.0, "x"))[1])
+    shared = {"Speed": 2.0, "HitChance": 100.0, "_main_share": cut}  # (main_time_share: the cut in it already)
+    _mark_conditions(cut, mark).charged_mark(shared)
+    got = seen["stats"]
+    if mark == "Sniper's Mark":  # (crits_per_second reads Speed straight: at_paid, one cut)
+        assert models.hits_per_second(got) == pytest.approx(2.0 * cut)
+    else:  # (through at_main_share: the share's cut only)
+        assert models.hits_per_second(models.at_main_share(got, per_use=False)) == pytest.approx(2.0 * cut)
+    seen.clear()
+    _mark_conditions(cut, mark).charged_mark({"Speed": 2.0, "HitChance": 100.0})  # (no share: at_paid's one cut)
+    assert models.hits_per_second(models.at_main_share(seen["stats"], per_use=False)) == pytest.approx(2.0 * cut)
+
+
+def test_charged_shots_tags_the_mains_own_row():
+    rows = recovery.charged_shots_refund([("Lightning Arrow", 30.0, 2.0, "main"), ("Gas Arrow", 20.0, 0.5, "side")],
+                                         main="Lightning Arrow")
+    assert [r.main for r in rows] == [1.0, 0.0]
+    income = recovery.Income()
+    recovery.extra_income(income, rows)
+    assert income.main_hit.get("ManaExtraIncome") == pytest.approx(rows[0].per_second)
+    assert [r.main for r in recovery.charged_shots_refund([("Lightning Arrow", 30.0, 2.0, "main")])] == [0.0]
+
+
+def test_charged_shots_refunds_passes_the_main():
+    src = inspect.getsource(assumptions.charged_shots_refunds)
+    assert "main=main" in src
+
+
+def test_second_wind_splits_the_main_groups_part(monkeypatch):
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices: (0.25, "its cooldown", False))
+    build = Fake(objective=None, skills=[],
+                 group_list=[{"index": 1, "gems": [{"name": "Arc"}, {"name": assumptions.SECOND_WIND}]},
+                             {"index": 3, "gems": [{"name": "Frost Bomb"}, {"name": assumptions.SECOND_WIND}]}],
+                 rates={1: [{"index": 1, "cooldown": 2.0}], 3: [{"index": 3, "cooldown": 4.0}]})
+    hook = object.__new__(assumptions.Assumptions)
+    hook.build = build
+    total, how, own = hook.second_wind_life(1000.0, "Arc", 0.4, split=True)
+    main_part = 0.4 * 2.0 * assumptions.SECOND_WIND_PCT / 100 * 1000.0  # (min(0.4, 1 / 2 s) x 2 s x 1% x Life)
+    side_part = 0.25 * 4.0 * assumptions.SECOND_WIND_PCT / 100 * 1000.0
+    assert own == pytest.approx(main_part) and total == pytest.approx(main_part + side_part)
+    assert hook.second_wind_life(1000.0, "Arc", 0.4) == (total, how)  # (the old two-value reading unchanged)
+
+
+def test_life_income_tags_second_wind_and_devour():
+    src = inspect.getsource(assumptions.Assumptions)
+    assert 'income.add("LifeOnEventRecovery", life_s, wind_how, main=wind_main / life_s)' in src
+    assert "main=1.0 if main == recovery.DEVOUR else 0.0)" in src
+    income = recovery.Income()
+    income.add("LifeOnConsumeRecovery", 12.0, "Devour", main=1.0)
+    assert income.main_hit["LifeOnConsumeRecovery"] == pytest.approx(12.0)

@@ -5233,14 +5233,17 @@ CHARGED_SHOTS_DEFAULTS = {CHARGED_SHOTS_EVERY: 3.0, CHARGED_SHOTS_BACK: 100.0}
 
 
 def charged_shots_refund(supported: list[tuple[str, float, float, str]], every: float = 3.0,
-                         back: float = 100.0) -> list[ExtraIncome]:
+                         back: float = 100.0, main: str | None = None) -> list[ExtraIncome]:
     """(Charged Shots I's note) ExtraIncome rows (Mana) from (name, Mana cost a use, uses a second, how) of each Bow
     Attack it supports: `back`% of the cost on every `every`-th use."""
     if every <= 0 or back <= 0:
         return []
     return [ExtraIncome("Mana", cost * rate / every * back / 100, 1.0,
                         f"Charged Shots I: {back:g}% of {name}'s {cost:,.1f} Mana cost back every {every:g}th shot x "
-                        f"{rate:.3g} uses/s ({how})")
+                        f"{rate:.3g} uses/s ({how})",
+                        # (R10 MODEL19, A67-181: an OVERCOUNT where the cap binds) the main's own row moves with its
+                        # pace: tagged as Fluke's (MAIN_HIT_TAGS: the cap scales it, survival keeps its paid share)
+                        main=1.0 if main is not None and name == main else 0.0)
             for name, cost, rate, how in supported if cost > 0 and rate > 0]
 
 
