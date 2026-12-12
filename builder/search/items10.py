@@ -369,6 +369,12 @@ def rune_10(rune: dict) -> dict:
     0.5, or an augment not listed: as it is."""
     name = rune.get("name")
     flags, text = RUNE_FLAGS_10.get(name), RUNE_TEXT_10.get(name)
+    from builder.pob import data10
+
+    if text and data10.active():
+        # (PBEXPORT3, the manager 23:51) the 1.0 overlay's rune text is the game's: one owner (the bridge's
+        # setRuneOverrides stands down too; scratch/pbexport3/rune_overrides_vs_overlay.json lists every difference)
+        text = None
     if not (flags or text) or not rules10.on():
         return rune
     slots = {}

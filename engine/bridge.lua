@@ -360,6 +360,25 @@ do
 	end
 end
 
+-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
+-- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
+-- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
+-- Handed over as PoB's own two mods, only when PoB's parse leaves the line unread.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string" then
+			local n = line:match("^%+(%d+) to [Ss]tun and [Aa]ilment [Tt]hreshold$")
+			if n then
+				return { modLib.createMod("StunThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold"),
+					modLib.createMod("AilmentThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold") }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- The Fox Idol's 1.0 line (PBEXPORT2, BRIDGE_POB_DATA_10): the 1.0 overlay's ModRunes (game-27312575 ModRunes.lua 9702)
 -- reads "Other Idols socketed in this item gain the benefits of their Bonded modifiers" (PoB's 0.5 data: "Idols ...").
 -- PoB's parser has only the 0.5 wording (ModParser 3458: flag SocketedIdolsUseBondedModifiers) and its scan leaves
@@ -4733,7 +4752,12 @@ function BRIDGE_R10.setRuneOverrides(on, overrides)
 		end
 	end
 	BRIDGE_R10.runeSaved = { }
-	if not on then
+	-- (PBEXPORT3, the manager 11 Dec 23:51) over the 1.0 overlay its ModRunes ARE the game's 1.0 text: one owner, the game
+	-- data. Checked (scratch/pbexport3/rune_overrides_vs_overlay.json, game-27331740): 76 of the 83 override parts are
+	-- the overlay's text already, 2 more the same lines in another order (Idol of Thruldana, Legacy of Bristleboar); the
+	-- Stone Runes' joined "+N to Stun and Ailment Threshold" is read by the parse below; Rune of Acrobatics is 1.0's
+	-- Rune of Liberation (weapon: "+1 Charm Slot" only, the game's reading kept).
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, slots in pairs(overrides or { }) do

@@ -183,3 +183,35 @@ def test_a_crossbow_pays_its_mana_on_every_shot_over_the_overlay(engine):
         assert out.get("LedgerCrossbowShotCost") == 1
     else:
         assert not out.get("LedgerCrossbowShotCost")
+
+
+def test_rune_text_has_one_owner_over_the_overlay(monkeypatch):
+    """(PBEXPORT3, the manager 23:51) Over the 1.0 overlay the rune text is the game data's: items10.rune_10 doesn't
+    put RUNE_TEXT_10's lines on it (the flags stay); over PoB's 0.5 data, under 1.0 rules, it does as before."""
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    stone = {"name": "Stone Rune", "slots": {"armour": {"1": "+75 to Stun Threshold", "statOrder": [1]}}}
+    monkeypatch.setattr(data10, "active", lambda: True)
+    assert items10.rune_10(stone)["slots"]["armour"]["1"] == "+75 to Stun Threshold"
+    monkeypatch.setattr(data10, "active", lambda: False)
+    over = items10.rune_10(stone)["slots"]["armour"]
+    assert (over["1"], over["2"]) == ("+80 to Stun Threshold", "+80 to Ailment Threshold")
+
+
+def test_the_stone_runes_1_0_line_and_the_rune_text_on_real_pob(engine):
+    """(PBEXPORT3) Over the overlay PoB keeps the game's Stone Rune text (the bridge's override stands down) and reads its
+    joined 1.0 line as PoB's own two mods; over 0.5 data the override splits it as before (engine.sync_rules ran)."""
+    engine.call("newBuild")  # (sync_rules: the rune overrides as the rules say)
+    text = _run(engine, "local e = data.itemMods.Runes['Stone Rune'].armour return e[1] .. '|' .. tostring(e[2])", "stone")
+    parsed = _run(engine, """
+        local list, extra = modLib.parseMod("+80 to Stun and Ailment Threshold")
+        local out = { }
+        for _, m in ipairs(list or { }) do out[#out + 1] = m.name .. "/" .. m.type .. "/" .. tostring(m.value) end
+        return table.concat(out, ",") .. "|" .. tostring(extra)""", "stone_parse")
+    print(engine.kind, text, parsed)
+    if engine.kind == "overlay":
+        assert text == "+80 to Stun and Ailment Threshold|nil"
+        assert parsed == "StunThreshold/BASE/80,AilmentThreshold/BASE/80|nil"
+    else:
+        assert text == "+80 to Stun Threshold|+80 to Ailment Threshold"
+
