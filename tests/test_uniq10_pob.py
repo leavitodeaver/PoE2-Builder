@@ -113,3 +113,8 @@ def test_wildwood_gives_each_charms_bonus_once_and_lists_the_text_ones(engine, m
     assert with_["FireTakenHitMult"] < without["FireTakenHitMult"]
     assert ww["slots"] == 3 and [b["key"] for b in ww["bonuses"]] == ["Ruby Charm", "Breath of the Mountains"]
     assert {"source": "wildwood:Breath of the Mountains", "text": "Gain a Power Charge every 10 seconds"} in lines
+    # (A67-158) Pragmatism's "Cannot use Charms" reaches the build's lines, which Charges.of reads for charms_unusable
+    from builder.search import flasks
+
+    texts = [r["text"] for r in engine.call("sourceLines")["lines"]]
+    assert any(flasks.CHARMS_UNUSABLE.match(t.strip()) for t in texts)

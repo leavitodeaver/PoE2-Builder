@@ -14984,7 +14984,7 @@ class Assumptions:
             notes = notes + models.fox_idol_wisdom_row(cov75_body.raw, cov75_passives)
         from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment, a row per charm bonus)
 
-        notes = notes + wildwood10.notes(self.build)
+        notes = notes + wildwood10.notes(self.build, texts)
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses
@@ -16423,6 +16423,24 @@ class Assumptions:
         return recovery.cull_income(income, stats, carriers, culls, bosses.kills_per_second(boss)[1], can_cull,
                                     why_cull)
 
+    def charm_use_rows(self) -> list[tuple[str, str, float, str]]:
+        """(name, raw, uses a second, how) of each worn charm, for recovery.charm_income (life_mana_income's charm loop,
+        moved here unchanged by R10 UNIQ10 so A67-158's test can reach it): flasks.uses_per_second, 0 for every charm
+        when a line stops their use (flasks.charms_usable: Pragmatism, Oasis)."""
+        from builder.search import flasks
+
+        build = self.build
+        gain = flasks.Charges.of(build)
+        charms = []
+        for slot in flasks.CHARM_SLOTS:
+            option = (getattr(build, "equipped", {}) or {}).get(slot)
+            if option is None:
+                continue
+            info = build.call("flaskData", raws=[option.raw])["results"][0]
+            rate, why = flasks.uses_per_second(info or {}, gain, option.raw, None)
+            charms.append((option.name, option.raw, rate, why))
+        return charms
+
     def life_mana_income(self, skills: list[dict], main: str | None) -> list[dict]:
         """Life and Mana a second from the sources PoB gives per event or not at all (recovery.py; MECHC12, the user's rule
         of 12 Nov: every recovery source counts): kills, Remnants, charms, Warcries, Heavy Stuns, Ignites and Shocks, at
@@ -16512,16 +16530,7 @@ class Assumptions:
         if has(recovery.CHARM_ANY) or any(recovery.CHARM_OWN.match(line.strip()) for option in
                                           [(getattr(build, "equipped", {}) or {}).get(slot) for slot in flasks.CHARM_SLOTS]
                                           if option is not None for line in option.raw.splitlines()):
-            gain = flasks.Charges.of(build)
-            charms = []
-            for slot in flasks.CHARM_SLOTS:
-                option = (getattr(build, "equipped", {}) or {}).get(slot)
-                if option is None:
-                    continue
-                info = build.call("flaskData", raws=[option.raw])["results"][0]
-                rate, why = flasks.uses_per_second(info or {}, gain, option.raw, None)
-                charms.append((option.name, option.raw, rate, why))
-            recovery.charm_income(income, charms, stats, texts)
+            recovery.charm_income(income, self.charm_use_rows(), stats, texts)
         if has(recovery.MANA_FLASK_LIFE):  # (MECHC33: "Recover N% of maximum Life when you use a Mana Flask")
             option = (getattr(build, "equipped", {}) or {}).get("Flask 2")
             if option is None:

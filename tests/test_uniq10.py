@@ -4,6 +4,8 @@ Sword's Rally, Pragmatism's Wildwood Empowerment. Pure tests (no PoB); tests/tes
 
 from __future__ import annotations
 
+import pytest
+
 from builder import preview
 from builder.ledger import item_lines, translate
 from builder.ledger.coverage import preview_unique_gaps
@@ -147,3 +149,92 @@ def test_wildwood_notes_say_how_each_line_is_counted():
     assert "timed Power Charges" in values["Wildwood Empowerment (Charm 3: Breath of the Mountains)"]
     assert "UNVERIFIED" in values["Wildwood Empowerment (Charm 2: Golden Charm)"]
     assert "UNVERIFIED" in values["Wildwood Empowerment: what is not modelled"]
+
+
+# ---- AUDIT82 A67-158: Pragmatism's charms can't be used: no on-use effect in any of the four charm-use models ---------
+
+def _charm_build(raw: str, texts: list[str]):
+    from types import SimpleNamespace
+
+    def call(name, **_):
+        if name == "flaskData":
+            return {"results": [{"kind": "Charm"}]}
+        if name == "sourceLines":
+            return {"lines": [{"text": t} for t in texts]}
+        if name == "getConfig":
+            return {"input": {"conditionStationary": False}}
+        raise AssertionError(name)
+
+    charm = SimpleNamespace(name="Probe Charm", raw=raw)
+    return SimpleNamespace(call=call, equipped={"Charm 1": charm}, groups=lambda: [])
+
+
+def _hook(monkeypatch, build, unusable: bool):
+    from builder.search import assumptions, flasks
+
+    # a use every 4 s when usable (free_charm_uses answers after the shared check, so only the check can stop it)
+    monkeypatch.setattr(flasks, "free_charm_uses", lambda info, gain, raw: (0.25, "probe"))
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, b: flasks.Charges(charms_unusable=unusable)))
+    hook = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    hook.build = build
+    return hook
+
+
+def test_charms_unusable_comes_from_the_builds_line_in_either_wording():
+    from builder.search import flasks
+
+    assert flasks.CHARMS_UNUSABLE.match("Cannot use Charms") and flasks.CHARMS_UNUSABLE.match("Charms cannot be Used")
+    assert not flasks.CHARMS_UNUSABLE.match("Charms use no Charges")
+    assert flasks.uses_per_second({"kind": "Charm"}, flasks.Charges(charms_unusable=True), "", None)[0] == 0.0
+    assert flasks.charms_usable(flasks.Charges()) and not flasks.charms_usable(flasks.Charges(charms_unusable=True))
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_ward_on_charm_use_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    texts = ["Recover 20 Runic Ward when a Charm is used"]
+    hook = _hook(monkeypatch, _charm_build("Rarity: Normal\nRuby Charm", texts), unusable)
+    out = hook.ward_feeds(texts, None, [], [], [])
+    assert out["charm_uses"] == (0.0 if unusable else 0.25)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_charm_income_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    hook = _hook(monkeypatch, _charm_build("Rarity: Normal\nRuby Charm\nRecover 50 Life when Used", []), unusable)
+    (name, _raw, rate, how), = hook.charm_use_rows()
+    assert rate == (0.0 if unusable else 0.25) and (("can't be used" in how) == unusable)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_consecrated_ground_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    from builder.search import assumptions
+
+    monkeypatch.setattr(assumptions, "group_uses", lambda b, gem: None)
+    build = _charm_build("Rarity: Unique\nSanguis Heroum\nCreates Consecrated Ground on use", [])
+    mods, notes = _hook(monkeypatch, build, unusable).consecrated_ground()
+    if unusable:
+        assert mods == [] or all(m.get("scale", 0) == 0 for m in mods)
+    else:
+        assert mods and any(m.get("scale", 0) > 0 for m in mods)
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+def test_es_recharge_on_charm_use_counts_no_use_of_an_unusable_charm(monkeypatch, unusable):
+    from builder.search import flasks
+    from builder.search.recovery import Income
+
+    seen = {}
+    monkeypatch.setattr(flasks, "es_recharge_starts",
+                        lambda texts, charms, mana: (seen.setdefault("charms", charms), (0.0, ""))[1])
+    build = _charm_build("Rarity: Normal\nProbe\nEnergy Shield Recharge starts on use", [])
+    _hook(monkeypatch, build, unusable).es_flask_income(Income(), [], [])
+    assert [c[2] for c in seen["charms"]] == [0.0 if unusable else 0.25]
+
+
+def test_wildwood_notes_ask_the_bridge_only_when_the_build_has_the_line():
+    from builder.search import wildwood10
+
+    class Silent:
+        def call(self, method, **_):
+            raise KeyError(method)  # (a stand-in build: no bridge read)
+
+    assert wildwood10.notes(Silent(), ["+20% to Fire Resistance"]) == []

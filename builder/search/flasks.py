@@ -61,6 +61,11 @@ class _CharmSlots(Sequence):
 CHARM_SLOTS = _CharmSlots()
 RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRate"}  # pseudo-stats
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
+# (R10 UNIQ10, AUDIT82 A67-158) A line that stops every charm's use: PoB's "cannot use charms" (ModParser 5664, CharmLimit
+# OVERRIDE 0: the only pattern that sets it; ModCache 6879, Oasis) and the 1.0 game's wording of Pragmatism's line, "Charms
+# cannot be Used" (Mods 18088; items10 writes it in PoB's wording). With it a charm gives no on-use effect and spends no
+# charges (uses_per_second: 0); Pragmatism's charms still give their Wildwood Empowerment bonuses (wildwood10)
+CHARMS_UNUSABLE = re.compile(r"^(?:cannot use charms|charms cannot be used)$", re.I)
 
 
 
@@ -257,6 +262,9 @@ class Charges:
     life_used_more: float = 1.0
     life_gain_inc: float = 0.0
     mana_gain_inc: float = 0.0
+    # (R10 UNIQ10, A67-158: CHARMS_UNUSABLE's note) set by Charges.of from the build's lines; read by charms_usable().
+    # Last, with a default: from_bridge fills the earlier fields by position
+    charms_unusable: bool = False
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -281,6 +289,13 @@ class Charges:
         emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
                                empowered=(emp_inc, emp_share))
+        worn = getattr(build, "equipped", None) or {}
+        charm_texts = texts if texts is not None else (_texts(build) if any(worn.get(s) is not None for s in CHARM_SLOTS)
+                                                       else [])
+        if any(CHARMS_UNUSABLE.match(str(t).strip()) for t in charm_texts):  # (R10 UNIQ10, A67-158)
+            from dataclasses import replace
+
+            gain = replace(gain, charms_unusable=True)
         if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
             gain = own_off_readings(build, gain, data, kills, boss, stops)
         if (curses_on_you := getattr(build, "self_curses", None)) and _curse_num(curses_on_you[0]) > 0:
@@ -1873,10 +1888,19 @@ def pool_dips(gain: Charges, pool: str) -> tuple[float, str] | None:
     return hits + own, f"{hits:.2f} landed boss hits/s reach {pool}, {own:.2f} uses/s spend it"
 
 
+def charms_usable(gain: Charges) -> bool:
+    """(R10 UNIQ10, AUDIT82 A67-158) False when a line of the build stops every charm's use (CHARMS_UNUSABLE): Pragmatism's
+    charms sit in their slots for Wildwood Empowerment only. Every charm-use reader goes through uses_per_second, which
+    asks this first."""
+    return not getattr(gain, "charms_unusable", False)
+
+
 def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tuple[float, str]:
     """(uses per second, how) of one flask or charm against a boss: as often as its generated charges pay for a use,
     never again while its effect lasts (as charm_charges_used; a player feeding a "when you use a Flask" line uses it
     the moment it can be), and 0 when it waits for a kill or can't be used (MECH48: its "on use" lines were one per 4 s)."""
+    if info.get("kind") == "Charm" and not charms_usable(gain):  # (R10 UNIQ10, A67-158: the one shared check)
+        return 0.0, "charms can't be used (Cannot use Charms: Pragmatism, Oasis); only Wildwood bonuses, if any"
     used = charges_per_use(info, gain)
     if not info.get("kind") or info.get("constant") or KILL_TRIGGER in raw.lower():
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"

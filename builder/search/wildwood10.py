@@ -101,8 +101,11 @@ def charm_slots(build, charm_limit: int) -> int:
     return max(held, int(ww.get("slots") or 0)) if ww.get("active") else held
 
 
-def notes(build) -> list[dict]:
-    """The report's rows: each bonus the build's charms give and how the tool counts it."""
+def notes(build, texts=None) -> list[dict]:
+    """The report's rows: each bonus the build's charms give and how the tool counts it. With the build's lines
+    (`texts`), the bridge is asked only when one of them is the Wildwood line (most builds: no call)."""
+    if texts is not None and not any(str(t).strip().lower() == WILDWOOD_LINE.lower() for t in texts):
+        return []
     ww = state(build)
     if not ww.get("active"):
         return []
