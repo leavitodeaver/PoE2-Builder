@@ -1,0 +1,132 @@
+"""FINALIZE8 (AUDIT86 pass 382's NITs, the manager 12 Dec 06:08 (3)): the fresh re-score's dropped press choices are
+read; the optional steps' look-aheads owe the required re-settle; a hard-stopped step's kept state is settled and
+compared back before it is kept."""
+import inspect
+from types import SimpleNamespace
+
+from builder.search import inner
+from builder.search.state import OutOfTime
+
+
+class SettleBuild:
+    """A build whose settle moves its score to `settles_to` (None: settle changes nothing)."""
+
+    def __init__(self, settles_to=None):
+        self.score, self.state, self.stop_at, self.stopped, self.restored = 1.0, "start", None, False, []
+        self.settles_to = settles_to
+        self.objective = SimpleNamespace(deficits=lambda stats: [], _weight=lambda d: 0.0,
+                                         score=lambda stats: self.score)
+        self.stats = {}
+
+    def snapshot(self):
+        return {"score": self.score, "state": self.state}
+
+    def restore(self, snap):
+        self.score, self.state = snap["score"], snap["state"]
+        self.restored.append(snap["state"])
+
+
+def _search(build, raise_in_settle=False):
+    calls = []
+
+    def settle():
+        calls.append(build.stop_at)
+        if raise_in_settle:
+            raise OutOfTime()
+        if build.settles_to is None:
+            return False
+        build.score = build.settles_to
+        return True
+    return SimpleNamespace(build=build, step=lambda phase, fn, *a: fn(*a), settle=settle, calls=calls)
+
+
+def _cut_at(build, score):
+    def body():
+        build.state, build.score = "mid-trial", score
+        raise OutOfTime()
+    return body
+
+
+def test_a_kept_state_that_settles_below_the_start_gives_the_start_back(monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "shortfall_of", lambda build: 0.0)
+    build = SettleBuild(settles_to=0.9)  # (read 1.2 mid-trial, 0.9 once settled: below the start's 1.0)
+    search = _search(build)
+    assert inner.kept_stop(search, 50.0, "open sockets", _cut_at(build, 1.2)) == (None, True)
+    assert build.state == "start" and build.score == 1.0
+    assert search.calls and all(at is None for at in search.calls)  # (settled under the outer stop only, here none)
+    build2 = SettleBuild(settles_to=1.1)  # (still above the start once settled: kept, at its settled score)
+    inner.kept_stop(_search(build2), 50.0, "open sockets", _cut_at(build2, 1.2))
+    assert build2.state == "mid-trial" and build2.score == 1.1
+    build3 = SettleBuild(settles_to=0.9)
+    inner.kept_stop(_search(build3, raise_in_settle=True), 50.0, "open sockets", _cut_at(build3, 1.2))
+    assert build3.state == "start"  # (the outer stop firing mid-settle: the start comes back)
+    assert build3.stop_at is None and not build3.stopped
+
+
+def test_the_kept_settle_switch_keeps_the_old_behaviour(monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "shortfall_of", lambda build: 0.0)
+    monkeypatch.setattr(inner, "KEPT_SETTLE", False)
+    build = SettleBuild(settles_to=0.9)
+    search = _search(build)
+    inner.kept_stop(search, 50.0, "open sockets", _cut_at(build, 1.2))
+    assert build.state == "mid-trial" and not search.calls
+
+
+def test_the_optional_look_aheads_owe_the_required_re_settle():
+    src = inspect.getsource(inner.finalize_task)
+    assert 'audit_ahead += owed(light, "export")' in src
+    assert 'why_ahead += owed(light, "export")' in src
+    assert 'fresh_ahead += owed(light, "export")' in src
+    assert inner.owed({"why items": 9.0, "re-settle": 2.0}, "export") == 2.0
+    assert inner.owed({}, "export") == 0.0  # (no costs given: the gates, a quick retry)
+
+
+class _Drift:
+    def __init__(self):
+        self.build = SimpleNamespace(objective=SimpleNamespace(dps=lambda stats: 100.0), stats={})
+
+    def settle(self):
+        return False
+
+
+def test_the_fresh_scores_dropped_press_choices_are_read_and_said(monkeypatch):
+    out = {}
+
+    def fresh():
+        out["press_dropped"] = ["Gone Skill"]
+        return 100.0
+    drift = inner.reapply_drift(_Drift(), fresh, out)
+    assert drift["press_dropped"] == ["Gone Skill"]
+    assert "press_dropped" not in inner.reapply_drift(_Drift(), None, {})  # (no fresh score: nothing to say)
+    notes = []
+    monkeypatch.setattr(inner.unfinished, "note", lambda build, where, part, detail="": notes.append((part, detail)))
+    assert inner.press_dropped_note(object(), drift) and "Gone Skill" in notes[0][1]
+    assert not inner.press_dropped_note(object(), {"press_dropped": []})
+    src = inspect.getsource(inner.finalize_task)
+    assert "out=fresh_out" in src and "reapply_drift(search, fresh, fresh_out)" in src
+    assert "press_dropped_note(build, result[\"reapply_drift\"])" in src
+    assert 'out["press_dropped"] = list(fresh.press_dropped)' in inspect.getsource(inner.fresh_score)
+
+
+def test_main_cost_cut_calls_model10s_one_reader_on_the_builds_main_when_merged(monkeypatch):
+    # (AUDIT86 A67-183: a second copy missed the 0-totem case and matched by facts["mainSkill"] only)
+    from builder.search.assumptions import Assumptions
+
+    seen = []
+
+    def held(mods, main):
+        seen.append((list(mods), main))
+        return 0.0
+    monkeypatch.setattr(Assumptions, "held_cost_cut", staticmethod(held), raising=False)
+    mods = [{"tag": "TotemCount", "skill": "Ancestral Warrior Totem", "line": "1% more Damage"}]
+    search = SimpleNamespace(assumptions=SimpleNamespace(mods=mods),
+                             build=SimpleNamespace(main_cost_cut_of=("Ancestral Warrior Totem", 2)))
+    assert inner.main_cost_cut(search, "Ancestral Warrior Totem (named)") == 0.0
+    assert seen == [(mods, "Ancestral Warrior Totem")]  # (the main the build names, not the facts' label)
+    bare = SimpleNamespace(assumptions=SimpleNamespace(mods=[]), build=SimpleNamespace())
+    assert inner.main_cost_cut(bare, "Arc") == 0.0 and seen[-1] == ([], "Arc")  # (unset: the facts' main)
+    assert inner.main_cost_cut(bare, None) is None  # (no main at all)

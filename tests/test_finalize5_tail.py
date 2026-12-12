@@ -128,7 +128,8 @@ class StopBuild:
 
     def __init__(self):
         self.score, self.state, self.stop_at, self.stopped, self.restored = 1.0, "start", None, False, []
-        self.objective = SimpleNamespace(deficits=lambda stats: [], _weight=lambda d: 0.0)
+        self.objective = SimpleNamespace(deficits=lambda stats: [], _weight=lambda d: 0.0,
+                                         score=lambda stats: self.score)  # (FINALIZE8: kept_settles_back reads it)
         self.stats = {}
 
     def snapshot(self):
@@ -173,7 +174,7 @@ def test_the_late_gear_fill_stops_at_its_window_and_keeps_the_slots_it_decided(m
 
 
 def _stop_search(build):
-    return SimpleNamespace(build=build, step=lambda phase, fn, *a: fn(*a))
+    return SimpleNamespace(build=build, step=lambda phase, fn, *a: fn(*a), settle=lambda: False)  # (FINALIZE8)
 
 
 def test_a_required_step_cut_at_its_window_keeps_a_state_no_worse(monkeypatch):

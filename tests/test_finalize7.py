@@ -27,7 +27,10 @@ def _arc_final(cut):
                  "why": "deals its damage on its own"}]}}
 
 
-def test_main_cost_cut_reads_the_cap_line_pob_holds():
+def test_main_cost_cut_reads_the_cap_line_pob_holds(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    monkeypatch.delattr(Assumptions, "held_cost_cut", raising=False)  # (FINALIZE8: finalize-1's own reading, unmerged)
     mods = [{"kind": "Raw", "name": "DPS", "type": "MORE", "value": -100.0, "skill": "Arc", "tag": MANA_CAP_TAG},
             {"kind": "Raw", "name": "DPS", "type": "MORE", "value": -40.0, "skill": "Spark", "tag": MANA_CAP_TAG}]
     search = SimpleNamespace(assumptions=SimpleNamespace(mods=mods))
@@ -208,4 +211,4 @@ def test_the_plain_re_settle_is_a_required_reserved_step(monkeypatch, tmp_path):
     assert tail_costs.costs(1)["re-settle"] == 1.2
     src = inspect.getsource(inner.finalize_task)
     assert 'result["tail_costs"]["re-settle"] = settled' in src
-    assert 'fresh_ahead += float(light.get("re-settle", 0.0) or 0.0)' in src  # (the fresh cut leaves the re-settle room)
+    assert "fresh_ahead += owed(light, \"export\")" in src  # (the fresh cut leaves the re-settle room; FINALIZE8)
