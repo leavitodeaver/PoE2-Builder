@@ -143,7 +143,9 @@ def test_the_real_stat_maps_10_parse_and_name_1_0_stats():
     tables = ROOT.parent.parent.parent / "data" / "game-27331740" / "tables"
     text = (ROOT / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
     news = [ln[2:].split("|")[0].strip() for ln in text.splitlines() if ln.startswith("@@")]
-    assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news and len(news) == 13
+    assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news and len(news) == 11
+    # (PBEXPORT5, AUDIT87 A80-44) no Mysticism entry: MECHC103's recovery.mysticism_10 is the one owner of its MORE
+    assert "you_have_mysticism_while_on_full_energy_shield" not in news
     if (tables / "Stats.json").is_file():
         have = {r["Id"] for r in json.loads((tables / "Stats.json").read_text(encoding="utf-8"))}
         assert [n for n in news if n not in have] == []
@@ -214,3 +216,47 @@ def test_trapped_is_aliased_to_throwstrap_by_meaning_with_its_numbers(tmp_path):
     assert got["ThrowsTrap"]["label"] == "BEST JUDGMENT"
     # a build where Trapped still exists: no alias
     assert regen.meaning_aliases(old, old, {}) == {}
+
+
+def test_bridge_stat_renames_take_both_lists_by_the_builds_stats(tmp_path):
+    """(PBEXPORT5, AUDIT87 A80-45) Data/BridgeStatRenames10.lua: stat_renames.txt's pairs need the old id gone and the
+    new one present; reader_renames.txt's only the new one present; "= N" is written as the fixed value."""
+    pairs = tmp_path / "pairs.txt"
+    pairs.write_text("# c\nold_a -> new_a\nkept_b -> new_b\nold_c -> missing_c\n", encoding="utf-8")
+    readers = tmp_path / "readers.txt"
+    readers.write_text("kept_b -> new_b\nchance_% -> times_X = 100\nold_a -> new_z\n", encoding="utf-8")
+    tables = tmp_path / "t"
+    tables.mkdir()
+    (tables / "Stats.json").write_text(json.dumps([{"Id": i} for i in ("new_a", "kept_b", "new_b", "times_X",
+                                                                        "new_z")]))
+    src = tmp_path / "src"
+    written, skipped = regen.write_bridge_stat_renames(src, tables, pairs, readers)
+    assert written == ["old_a -> new_a", "kept_b -> new_b", "chance_% -> times_X = 100"]
+    assert len(skipped) == 3  # kept_b (strict: old present), old_c (new absent), old_a's second rename
+    lua = (src / "Data" / regen.BRIDGE_RENAMES_FILE).read_text(encoding="utf-8")
+    assert '\t["chance_%"] = { "times_X", 100 },' in lua and '\t["old_a"] = { "new_a" },' in lua
+    # no Stats table: an empty table, so a reused --work never keeps the last build's file
+    assert regen.write_bridge_stat_renames(src, None, pairs, readers)[0] == []
+    assert '"new_a"' not in (src / "Data" / regen.BRIDGE_RENAMES_FILE).read_text(encoding="utf-8")
+
+
+def test_the_real_reader_renames_cover_audit87s_nine_readers(tmp_path):
+    """A80-45's nine readers' 0.5 ids are each answered over the 27331740 build (when its tables are on disk)."""
+    tables = ROOT.parent.parent.parent / "data" / "game-27331740" / "tables"
+    if not (tables / "Stats.json").is_file():
+        import pytest
+        pytest.skip("no 27331740 tables")
+    written, skipped = regen.write_bridge_stat_renames(tmp_path, tables)
+    olds = {w.split(" -> ")[0] for w in written}
+    assert skipped == []
+    assert {"support_debilitate_hit_damage_max_poison_stacks",  # pobaudit1.ARAKAALI_MAX
+            "cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds",  # pobaudit1.RAPID_CASTING_STAT
+            "support_elemental_damage_+%_final_per_different_elemental_skill_used_recently",  # models.RISING_TEMPEST_STAT
+            "support_varied_troops_damage_+%_final_per_different_persistent_ominion",  # models.MUSTER_STAT
+            "companion_takes_%_damage_before_you_from_support",  # recovery.COMPANION_REDIRECT_STAT
+            "lose_x%_of_life_per_5_rage_on_supported_skill_use",  # models.MEDVED_STAT
+            "support_grants_X_life_flask_charges_on_using_corpse",  # flasks.GORGE_STATS
+            "support_grants_X_mana_flask_charges_on_using_corpse",
+            "ice_crystal_explosion_impale_chance_%",  # models.CRYSTAL_IMPALE_STAT
+            "incinerate_sustains_every_%_of_cast_time"} <= olds  # conditions.INCINERATE_SUSTAIN_STAT
+    assert "ice_crystal_explosion_impale_chance_% -> ice_crystal_explosion_impales_X_times_on_hit = 100" in written

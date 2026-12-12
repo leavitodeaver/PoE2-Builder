@@ -1,0 +1,35 @@
+# (PBEXPORT5, AUDIT87 A80-45) 0.5 stat ids OUR OWN readers ask the bridge for (activeSkills supportStats / levelStats)
+# whose stat the build renamed on the same skill. The regen writes these, with stat_renames.txt's pairs that applied,
+# into the overlay's Data/BridgeStatRenames10.lua; engine/data10.lua loads it with the overlay and bridge.lua answers a
+# 0.5 id a skill doesn't carry with its 1.0 id's value (pbexport2-flag, bridge.statRenamed10). So every model keeps its
+# own 0.5 ids, and over PoB's 0.5 data nothing changes. Nothing here touches PoB's templates (stat_renames.txt does).
+# A pair applies when its new id is in the build's Stats table (its old id may stay in the build on other carriers:
+# the alias only fills a skill that lacks it).
+#
+#   <old stat id> -> <new stat id>                  the old id reads the new id's value
+#   <old stat id> -> <new stat id> = <N>            the old id reads N where the new id is above 0 (a chance -> always)
+#
+# Checked by meaning for each (scratch/audit80/a87/triage.txt; the carriers' values in PoB 0.5's Data/Skills and the
+# 27331740 overlay's; both builds' stat_descriptions wording through scratch/audit80/a87/wording.py):
+# Rapid Casting III (pobaudit1.RAPID_CASTING_STAT): sup_int 10 -> 10; "Supported Skills have {0}% increased Cast Speed for
+# each different Spell you've Cast in the last eight seconds" both (1.0 keeps the old id for the item line without
+# "Supported Skills")
+cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds -> support_cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds
+# Rising Tempest (models.RISING_TEMPEST_STAT): 12 -> 12; "{0}% more Elemental Damage for each Elemental Type of Skills
+# used Recently" -> "... used in the past 8 seconds" (1.0.0 line 1339; the window change is REWORK1's)
+support_elemental_damage_+%_final_per_different_elemental_skill_used_recently -> support_elemental_damage_+%_final_per_different_elemental_skill_used_in_the_past_8_seconds
+# Medved's Felling (models.MEDVED_STAT): 1 -> 1; "Lose {0}% of Maximum Life per 5 Rage when you use Supported Skills" ->
+# "gain Medved's Felling if able to pay the cost of {0}% of maximum Life per 5 Rage" (1.0.0 line 1288; whether the cost is
+# still taken when it can't be paid is the model owner's question)
+lose_x%_of_life_per_5_rage_on_supported_skill_use -> support_medveds_felling_lose_x%_of_life_per_5_rage_on_skill_use
+# Gorge (flasks.GORGE_STATS): 10 / 10 -> 10 / 10; "Supported Skills grant {0} Life (Mana) Flask Charges for each Corpse
+# Consumed" both
+support_grants_X_life_flask_charges_on_using_corpse -> gain_X_life_flask_charges_on_using_corpse
+support_grants_X_mana_flask_charges_on_using_corpse -> gain_X_mana_flask_charges_on_using_corpse
+# Crystalline Shards (models.CRYSTAL_IMPALE_STAT): "have {0}% chance to Impale" 100 -> "Impale on Hit" (impales_X_times 1):
+# a 100% chance. The new count (Impale {0} times) has no reader of ours (UNVERIFIED whether any 1.0 carrier gives >1)
+ice_crystal_explosion_impale_chance_% -> ice_crystal_explosion_impales_X_times_on_hit = 100
+# Incinerate (conditions.INCINERATE_SUSTAIN_STAT): 500 -> 500 on IncineratePlayer (both sets); neither id has a
+# description in either build, so the meaning is the same value on the same skill and slot (the reader takes Incinerate's
+# row by name, so the id's other 1.0 carrier, Candlemaker's Incinerate, is not read)
+incinerate_sustains_every_%_of_cast_time -> main_channelling_action_sustains_every_%_of_cast_time

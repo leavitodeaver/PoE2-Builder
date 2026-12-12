@@ -13,7 +13,8 @@
 # out on purpose (other lanes count them over the overlay already, so an entry would count them twice; checked by
 # grepping t178b, gemmap-1 and pbexport2-flag for each new id): Uhtred's Rite (GAP6 flasks.py), Rakiata's Flow
 # (RECHECK5B conditions.py), the channel end (GAP3 models.channel_end_pct; PoB reads channelPercentOfAttackTime
-# nowhere), Decaying Hex's Decay (RECHECK4), Derange (bridge.lua, PBEXPORT2). The rest are listed in
+# nowhere), Decaying Hex's Decay (RECHECK4), Derange (bridge.lua, PBEXPORT2), Mysticism I / II (MECHC103
+# recovery.mysticism_10, keyed on the gem names: AUDIT87 A80-44, below). The rest are listed in
 # scratch/manager/workers/PBEXPORT4.report.md.
 
 # Rapid Casting III: 1.0 gives the support a support_ id (same text, 10); the old id stays in 1.0 (the Kurgal suffix)
@@ -62,13 +63,12 @@ mod("Damage", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "Buff" },
 # Mysticism I / II: 0.5's "{0}% increased Spell Damage while on full Energy Shield" -> 1.0's "You have Mysticism while on
 # full Energy Shield while a Supported Skill is active"; KeywordPopups Mysticism (27331740): "a Buff that grants: 15% more
 # Spell Damage; Spells have Mana costs Converted to Energy Shield costs". Mysticism II adds skill_mysticism_effect_+% 35
-# (its constant): 15 x 1.35 = 20.25. The cost conversion and the 250 ms linger are not modelled (labelled).
-@@ you_have_mysticism_while_on_full_energy_shield | skill:SupportMysticismPlayer
-mod("Damage", "MORE", nil, ModFlag.Spell, 0, { type = "Condition", var = "FullEnergyShield" }, { type = "GlobalEffect", effectType = "Buff", effectName = "Mysticism I" }),
-value = 15,
-@@ you_have_mysticism_while_on_full_energy_shield | skill:SupportMysticismPlayerTwo
-mod("Damage", "MORE", nil, ModFlag.Spell, 0, { type = "Condition", var = "FullEnergyShield" }, { type = "GlobalEffect", effectType = "Buff", effectName = "Mysticism II" }),
-value = 20.25,
+# (its constant): 15 x 1.35 = 20.25.
+# NO ENTRY (PBEXPORT5, AUDIT87 A80-44; the manager's ruling 12 Dec 01:34): our model is the one owner. MECHC103's
+# recovery.mysticism_10 adds the 15 / 20.25% more under the 1.0 rules on ANY data (keyed on the gem NAMES, not this
+# stat: a stat-id grep misses it) and also carries the Mana -> Energy Shield cost conversion and the refill cycle. An
+# entry here made PoB add the same MORE on the same FullEnergyShield condition: x1.3225 for 1.0's x1.15 (II: x1.4460
+# for x1.2025). Pinned by tests/test_pbexport3_regen.py and pbexport2-flag's real-PoB overlay test.
 
 # Charge Regulation: "{0}% more Critical Hit Chance while you have a Power Charge" -> "{0}% increased"
 @@ charge_mastery_crit_chance_+%_with_power_charges | skill:ChargeRegulationPlayer

@@ -422,6 +422,56 @@ def apply_stat_renames(src: Path, old_tables: Path | None, new_tables: Path | No
     return applied, skipped
 
 
+BRIDGE_RENAMES_FILE = "BridgeStatRenames10.lua"
+
+
+def write_bridge_stat_renames(src: Path, new_tables: Path | None, pairs_file: Path | None = None,
+                              readers_file: Path | None = None) -> tuple[list[str], list[str]]:
+    """(PBEXPORT5, AUDIT87 A80-45) write src/Data/BridgeStatRenames10.lua: every 0.5 stat id -> its 1.0 rename on the
+    same skill, for OUR readers (bridge.statRenamed10 answers a 0.5 id a skill lacks with the new id's value, only over
+    the overlay). The pairs: stat_renames.txt's (old absent from the build's Stats, new present: as apply_stat_renames)
+    and reader_renames.txt's (new present; "= N" reads N where the new id is above 0). Returns (written "old -> new",
+    skipped with the reason). The file is always written (empty without a Stats table) so a reused --work never keeps a
+    stale one."""
+    pairs_file = pairs_file or TOOLS / "stat_renames.txt"
+    readers_file = readers_file or TOOLS / "reader_renames.txt"
+    path = new_tables / "Stats.json" if new_tables else None
+    have = ({r.get("Id") for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+            if path and path.is_file() else set())
+    rows, written, skipped = {}, [], []
+    for f, strict in ((pairs_file, True), (readers_file, False)):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "->" not in line:
+                continue
+            old, new = (x.strip() for x in line.split("->", 1))
+            fixed = None
+            if "=" in new:
+                new, fixed = (x.strip() for x in new.rsplit("=", 1))
+                fixed = float(fixed)
+            if not have:
+                skipped.append(f"{old}: no Stats table for this build")
+            elif new not in have or (strict and old in have):
+                skipped.append(f"{old} -> {new}: old {'present' if old in have else 'absent'}, new "
+                               f"{'present' if new in have else 'absent'} in this build ({f.name})")
+            elif old in rows:
+                skipped.append(f"{old} -> {new}: {old} already renamed to {rows[old][0]}")
+            else:
+                rows[old] = (new, fixed)
+                written.append(f"{old} -> {new}" + (f" = {fixed:g}" if fixed is not None else ""))
+    out = ["-- (PBEXPORT5, AUDIT87 A80-45) written by tools/pbexport/regen_pob_data.py from stat_renames.txt and",
+           "-- reader_renames.txt: [0.5 id] = { 1.0 id [, the value the 0.5 id reads where the 1.0 id is above 0] }.",
+           "-- Loaded by the bridge's engine/data10.lua (BRIDGE_STAT_RENAMES_10); PoB itself never reads it.",
+           "return {"]
+    for old in sorted(rows):
+        new, fixed = rows[old]
+        out.append(f'\t["{old}"] = {{ "{new}"' + (f", {fixed:g}" if fixed is not None else "") + " },")
+    out.append("}")
+    (src / "Data").mkdir(parents=True, exist_ok=True)
+    (src / "Data" / BRIDGE_RENAMES_FILE).write_bytes(("\n".join(out) + "\n").encode("utf-8"))
+    return written, skipped
+
+
 def _entry_body(text: str, key: str) -> str | None:
     """The inside of PoB's statMap entry ["key"] = { ... } in `text` (a template section or SkillStatMap.lua), or None."""
     m = re.search(r'^([ \t]*)\["' + re.escape(key) + r'"\] = \{\r?\n(.*?)^\1\},?\r?$', text, re.S | re.M)
@@ -933,6 +983,10 @@ def main() -> int:
     print(f"PBEXPORT4 statMap entries added for the build's replacement stats: {len(stat_maps_added)}"
           + (" (" + "; ".join(stat_maps_added) + ")" if stat_maps_added else "")
           + (f"; skipped: {'; '.join(stat_maps_skipped)}" if stat_maps_skipped else ""), flush=True)
+    # (PBEXPORT5, AUDIT87 A80-45) the 0.5 -> 1.0 stat renames our own readers' 0.5 ids are answered with (bridge.lua)
+    bridge_renames, bridge_renames_skipped = write_bridge_stat_renames(src, new_bases.parent if new_bases else None)
+    print(f"PBEXPORT5 stat renames for our readers (Data/{BRIDGE_RENAMES_FILE}): {len(bridge_renames)}"
+          + (f"; skipped: {'; '.join(bridge_renames_skipped)}" if bridge_renames_skipped else ""), flush=True)
     result = 0
     absent = []  # (PBEXPORT2) files a script asks for that the game itself doesn't hold (PoB's own export can't have them)
     for rnd in range(1, a.rounds + 2):
@@ -1085,7 +1139,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "stat_maps_10": stat_maps_added, "stat_maps_10_skipped": stat_maps_skipped,"vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "stat_maps_10": stat_maps_added, "stat_maps_10_skipped": stat_maps_skipped, "bridge_stat_renames": bridge_renames, "bridge_stat_renames_skipped": bridge_renames_skipped,"vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
