@@ -107,6 +107,70 @@ PRESS_RATES = (0.0, 0.25, 0.5, 1.0, 2.0)
 DURATION_PRESS = os.environ.get("POE2_SEARCH_DURATION_PRESS", "1") != "0"
 
 
+@functools.cache
+def code_version() -> dict:
+    """(SEARCHB30) The builder's git commit and whether builder/ has uncommitted changes, read once a process (git with
+    no window). {"commit": None, ...} when git can't tell."""
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    flags = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    out = {"commit": None, "dirty": None}
+    try:
+        out["commit"] = subprocess.run(["git", "rev-parse", "--short=10", "HEAD"], cwd=root, capture_output=True,
+                                       text=True, timeout=10, **flags).stdout.strip() or None
+        status = subprocess.run(["git", "status", "--porcelain", "--", "builder"], cwd=root, capture_output=True,
+                                text=True, timeout=10, **flags)
+        out["dirty"] = bool(status.stdout.strip()) if status.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return out
+
+
+def made_with() -> dict:
+    """(SEARCHB30; the manager 12 Dec 10:26, THE USER reloads saved results) What made a result: the code version (git
+    commit, uncommitted changes), the rules (builder.rules10: "1.0" / "0.5"), the passive tree (1_0 when
+    tree10.wanted(), else PoB's own default; the POE2_TREE switch as read), the game data build (the newest game tables
+    folder the ledger reads, coverage.game_tables_dir) and PoB's data (PoB's pinned commit; the 1.0 data overlay when
+    active: its folder, stamp and game build). A reload whose code or data differ can say the result was made by an
+    older version (POE2T21043-21045: 11 Dec results reloaded at 0 DPS under a newer Mana model). Each part is None
+    when it can't be read: never fails a result."""
+    from builder import rules10
+    from builder.pob import data10, tree10
+
+    out: dict = {**code_version()}
+    try:
+        out["rules"] = "1.0" if rules10.on() else "0.5"
+    except Exception:  # noqa: BLE001 (a stamp must never fail a result)
+        out["rules"] = None
+    try:
+        from builder.data import tree_switch
+
+        out["tree"], out["tree_switch"] = ("1_0" if tree10.wanted() else "PoB default"), tree_switch()
+    except Exception:  # noqa: BLE001
+        out["tree"] = out["tree_switch"] = None
+    try:
+        from builder.ledger.coverage import game_tables_dir
+
+        folder = game_tables_dir()
+        out["game_data"] = folder.parent.name if folder is not None else None  # (data/game-<build>/tables)
+    except Exception:  # noqa: BLE001
+        out["game_data"] = None
+    try:
+        from builder.data import pin
+
+        overlay = data10.overlay_dir() if data10.active() else None
+        out["pob_data"] = {"pob_commit": (pin().get("commit") or "")[:10] or None, "overlay": overlay is not None,
+                           "overlay_folder": overlay.name if overlay is not None else None,
+                           "overlay_stamp": data10.stamp() if overlay is not None else None,
+                           "overlay_game_build": (data10.manifest(overlay).get("game_build") if overlay is not None
+                                                  else None)}
+    except Exception:  # noqa: BLE001
+        out["pob_data"] = None
+    return out
+
+
 def empty_slot_reasons(gear) -> dict[str, str]:
     """(SEARCH71; SEARCHB30) {slot: why it is left empty} for the result's "empty_slots" (run.py says each as a WARNING):
     the gear slots Gear.fill_empty / bare_fill couldn't fill (empty_left) and the flask / charm slots Gear.flask_fill
@@ -7706,6 +7770,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
         "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
         "empty_slots": empty_slot_reasons(search.gear),  # (SEARCH71 / SEARCHB30: a slot left empty, why)
+        "made_with": made_with(),  # (SEARCHB30: code version, rules, tree, game data, PoB data: a reload can tell)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
