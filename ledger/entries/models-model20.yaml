@@ -1,0 +1,55 @@
+# MODEL20 (12 Dec 2026): R10 model10 models (written by TRAIN179A at the TRAIN179c merge of model10 5ab3d4d8b:
+# tests/test_cov66.py::test_every_code_ban_id_has_a_ledger_entry failed there, on 5ab3d4d8b alone too: the three
+# *_ENTRY ids below had no ledger entry, so their bans could not be offered). The text is the code's own comments,
+# shortened; no new claim.
+
+- id: model-model20-swarm-break
+  title: "Ravenous Swarm's Armour Break: the swarm's RavenousSwarmAttack breaks the boss's Armour a hit (SWARM_BREAK_10 by its level), beside the build's other Breaks (models.swarm_breaks)"
+  kind: model
+  model: swarm_breaks
+  stats: []
+  confidence: LOW
+  notes: >-
+    MODEL20 (an UNDERCOUNT before: 0). apply_X_armour_break_on_hit by attack level (SWARM_BREAK_10, levels 1-40). Which
+    level the swarm's attack is at is UNVERIFIED (MonsterVarieties RavenousSwarmPlayerSummoned names the effect with no
+    level): taken the gem's level (127 at gem 20; the manager's reading); the note's rows give PoB's level 40 (500) and
+    the level whose ActorLevel fits the swarm's monster level (23). Hits on the boss: the side minion row's swarm x its
+    Speed x the swarms alive (the 1.0 cap, as repeat_interval_model), x0 where the boss stands beyond the swarm's 4 m
+    reach plus its hit radius. Read beside the build's other Breaks (conditions.beast_break_others, the Fully Broken
+    box). LOW (the level), MEDIUM otherwise. No stat claimed (stats: []), so none doubled.
+  sources: ["builder/search/models.py (SWARM_BREAK_ENTRY, SWARM_BREAK_10, swarm_break_at, swarm_breaks)"]
+  status: proposed
+
+- id: model-model20-bone-offering-explosion
+  title: "Bone Offering's explosion: a shielded minion's shield of bone explodes for Physical damage when a big hit is absorbed (models.bone_offering_explosion_model)"
+  kind: model
+  model: bone_offering_explosion_model
+  stats: []
+  confidence: LOW
+  notes: >-
+    MODEL20 (RECHECK6 (3): modelled nowhere before, nor in PoB, whose BoneOfferingPlayer has the Buff set alone).
+    GSBoneOfferingExplosionMinion (game 27335028, a spell the minion casts): PoB's effectiveness formula at the
+    exploding minion's level, each roll rounded as PoB does, through the boss's Armour and Physical reduction as
+    bodach_model. Rate: each shielded minion's shields lost a second (minion_boss_kills' absorbed big hits), one
+    explosion each; x0 for a ranged minion beyond the 2.4 m radius. NOT read (each an UNDERCOUNT, said in the note):
+    the minion's and your minion modifiers on the explosion, its 3 Impales, Area modifiers on its radius. MEDIUM-LOW.
+    Open (AUDIT89 A67-206 / A67-207): the rate reads _SHIELD_EXPLODED after kill_with_guard's variants, and the count
+    is the summon limit, not build.minion_alive. No stat claimed (stats: []).
+  sources: ["builder/search/models.py (BONE_EXPLOSION_ENTRY, bone_explosion_hit, bone_offering_explosion_model)"]
+  status: proposed
+
+- id: model-model20-ancestral-boost-supports
+  title: "Ngamahu's Fire / Ancestral Inferno: the supported spell's Ancestrally Boosted share gets Ancestral Boost's 30% more Damage and 25% increased Area (r10_models10.boost_support_mods)"
+  kind: model
+  model: boost_support_mods
+  stats: []
+  confidence: MEDIUM
+  notes: >-
+    MODEL20. PoB maps neither support's stat (the overlay's SkillStatMap and Skills/*.lua hold them on the two supports
+    only) and applies Ancestral Boost's 30% only through its own Fist of War uptime, so here the 30% more / 25% area
+    come at the supports' share alone. Ngamahu's Fire: an Endurance Charge consumed a boosted cast, the share = the
+    charges reaching the spell over its casts (conditions.charges_reaching; no charge source: 0, no flat rate).
+    Ancestral Inferno: one boosted cast every 6 s, min(1, 1 / (6 x casts a second)). A boosted cast also counts for
+    the 1.0 Boosted lines (main_boosted_share). MEDIUM (the reading of "if possible"). No stat claimed (stats: []).
+  sources: ["builder/search/r10_models10.py (BOOST_SUPPORT_ENTRY, boost_support_skill, boost_support_shares, boost_support_mods)"]
+  status: proposed

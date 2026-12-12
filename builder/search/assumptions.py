@@ -25592,7 +25592,7 @@ class Assumptions:
         main_group = build.main_group() or {}
         rate, det_how = self.detonator_rate(main_group.get("index"))
         main = self.main_skill()
-        if main and conditions_mod.DETONATOR in ((build.ctx.gems.get(main) or {}).get("skillTypes") or ()):
+        if main and conditions_mod.DETONATOR in skill_types_of(build.ctx, main):  # (SEARCH40: skill_types)
             rate += max(main_hits, 0.0)
             det_how = f"{main} (a Detonator) {main_hits:.2f} hits a second; {det_how}"
         boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
