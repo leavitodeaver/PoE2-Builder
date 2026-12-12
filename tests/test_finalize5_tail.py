@@ -5,7 +5,16 @@ from __future__ import annotations
 import inspect
 import json
 
+import pytest
+
 from builder.search import inner, tail_costs
+
+
+@pytest.fixture(autouse=True)
+def _one_finish_pass(monkeypatch):
+    """(FINALIZE9) these pin the reserve as the sum of STEPS: the confirm pass's second finish pass off (test_finalize9)"""
+    monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "0")
+    monkeypatch.setattr(inner, "FINISH_CONFIRM", False)
 
 
 def test_costs_default_then_follow_the_median_of_recent_runs(tmp_path, monkeypatch):

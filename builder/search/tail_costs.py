@@ -80,6 +80,13 @@ def on() -> bool:
     return os.environ.get("POE2_SEARCH_REQUIRED_TAIL", "1") != "0"
 
 
+def confirm_pass() -> bool:
+    """(FINALIZE9; inner.FINISH_CONFIRM) the reserve holds a SECOND finish pass, for the confirm pass a finish runs when the
+    hard end would end it after one move up (POE2_SEARCH_FINISH_CONFIRM=0: one pass, as before). Read when the plan is
+    made, as inner reads its switch at import."""
+    return os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
+
+
 def path() -> Path:
     override = os.environ.get("POE2_FINALIZE_COSTS", "").strip()
     if override:
@@ -147,7 +154,7 @@ def required_tail_seconds(workers: int, measured: bool = True, run_seconds: floa
     if not on():
         return 0.0
     c = costs(workers, measured)
-    total = sum(c[s] for s in STEPS)
+    total = sum(c[s] for s in STEPS) + (c["finish pass"] if confirm_pass() else 0.0)
     return total if run_seconds is None else min(total, RESERVE_SHARE * max(0.0, run_seconds))
 
 

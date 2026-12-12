@@ -3,7 +3,16 @@ from the full form's readings), never takes more than half the asked time, and a
 workable time says so under "Not finished". Pure: no PoB."""
 from __future__ import annotations
 
+import pytest
+
 from builder.search import inner, tail_costs, unfinished
+
+
+@pytest.fixture(autouse=True)
+def _one_finish_pass(monkeypatch):
+    """(FINALIZE9) these pin FINALIZE6's one-pass reserve and one-pass cut: the confirm pass off (test_finalize9 tests it)"""
+    monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "0")
+    monkeypatch.setattr(inner, "FINISH_CONFIRM", False)
 
 
 def test_a_step_that_started_past_the_hard_end_is_read_as_its_light_form():
@@ -147,7 +156,7 @@ def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
     src = inspect.getsource(inner.finalize_task)
     for step in ("gem levels", "open sockets", "press rates", "granted presses", "fillers"):
         assert f'owed(light, "{step}")' in src
-    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
+    assert 'ahead=one_pass + owed(light, "finish pass")' in src  # (FINALIZE9: one pass's light form)
     assert '"light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"],' in inspect.getsource(
         run_module.finalize_costs_args)  # (FINALIZE7: "why items" follows it)
 
@@ -181,7 +190,7 @@ def test_the_look_ahead_keeps_the_export_and_the_fillers_own_fallback(monkeypatc
     assert inner.owed(light, "finish pass") == 7.0 and inner.owed(light, "fillers") == 51.0
     src = inspect.getsource(inner.finalize_task)
     assert 'owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD' in src
-    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
+    assert 'ahead=one_pass + owed(light, "finish pass")' in src  # (FINALIZE9: one pass's light form)
 
 
 def test_the_coverage_audits_index_build_is_timed_and_cut_when_it_wont_end_in_time(tmp_path, monkeypatch):

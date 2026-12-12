@@ -490,6 +490,17 @@ FINISH_PASSES = 4
 # (SEARCH73: models.LEDGER_PIN's note) the finish compares the time ledger's contested orders; "0": off (as before)
 LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
+# (FINALIZE9; the manager 12 Dec 11:06, THE USER: DPS first) THE FINISH THAT DIDN'T SETTLE was mostly a finish CUT AFTER ONE
+# PASS OF ITS OWN: all 10 of FINALIZE8's unsettled A/B runs (bt11 / bt3, 300 s, 1 worker) read "passes 2, cap 4, cut by the
+# run's time limit" (the first reading is the earlier step's pass, done=1), so the lower-of-two guard saw ONE move, A -> B,
+# and put A back whenever B was higher: bt11 seed 4 delivered 2,413 where B read 6,738. The flip probe on that build
+# (POE2T24150 / 24151, scratch/finalize9/flip_bt11s4_*.json) shows B is no alternation: the pass turned on Ignited / Shocked
+# and Crossbow Shot's 0.5/s press (its reload model), then the build stayed at 6,732 for 5 more passes, on both bases. One
+# move is no evidence of a cycle. So a cut that would put the earlier state back after a single pass of its own first runs
+# ONE MORE pass (the confirm pass, its light form past the hard end: press_end holds the rates there): at rest -> the
+# settled state is delivered; still moving -> the lower of the last two, as before (the overcount guard holds). The plan
+# reserves one more finish pass for it (tail_costs.CONFIRM_PASS). POE2_SEARCH_FINISH_CONFIRM=0: as before.
+FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
 
 
 def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
@@ -514,9 +525,11 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     passes, readings, prev = done, [], None
     before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
     cut = False
+    confirm = False  # (FINALIZE9: the confirm pass is the next one)
+    search.finish_confirmed = None
     while passes < FINISH_PASSES:
         # (FINALIZE3; FINALIZE6: `ahead`, one pass's light cost: a pass that would end past the hard end is the last)
-        final = passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
+        final = confirm or passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
         if final and last is not None and hasattr(build, "snapshot"):
             before_last = build.snapshot()
         one_pass()
@@ -525,9 +538,19 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
         readings.append(now[1])
         if last is not None and abs(now[0] - last[0]) < FINISH_REST and abs(now[1] - last[1]) <= FINISH_REST * abs(last[1]):
             rested = True
+            if confirm:
+                search.finish_confirmed = "at rest"
             break
         prev, last = last, now
         if final and passes < FINISH_PASSES:
+            # (FINALIZE9) one pass of its own that moved the build UP: no cycle seen, so one more before the guard
+            moves = len(readings) - (0 if done else 1)  # (the moves this call has seen between two readings)
+            if (FINISH_CONFIRM and not confirm and moves < 2 and prev is not None
+                    and (prev[1], prev[0]) < (last[1], last[0])):
+                confirm = True
+                continue
+            if confirm:
+                search.finish_confirmed = "still moving"
             rested, cut = False, True
             break
     else:
@@ -7179,6 +7202,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
     light = dict(light or {})
+    # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it two passes' light forms (the confirm pass); the
+    # finish's own look-ahead reads one pass
+    one_pass = float(light.get("finish pass", 0.0) or 0.0)
+    if FINISH_CONFIRM and one_pass:
+        light["finish pass"] = 2 * one_pass
     grow_first = spend_points_on() and tree_spend_first(search, spend, hard.end, tail, fill_cost, opening)
     if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on() and not grow_first:
         # (FINALIZE5: unspent passive points first, inside the hard end; the ruling 11 Dec 23:25)
@@ -7407,7 +7435,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                   ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")
+                   ahead=one_pass + owed(light, "finish pass")
                    if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6: one pass and the export after it)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
@@ -7417,6 +7445,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                   + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
+    if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
+        trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
