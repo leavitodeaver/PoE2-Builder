@@ -527,11 +527,12 @@ def choose(tree: Any) -> bool:
     cheapest leaf (node_deltas' what-if, never a required or prerequisite node); kept when the build scores higher (ties
     keep the current state). A taken node is tried out the same way (its point back to PoB's round). Once per main skill
     and PoB allocation. True when it changed."""
-    from builder.search.tree import ASCENDANCY_POINTS, EPSILON
+    from builder.search.tree import EPSILON, level_ascendancy_points
 
     if not _rules_on() or _real_tree():  # (GGG1: on tree 1_0 the search's ascendancy round allocates the real nodes)
         return False
     build = tree.build
+    cap = level_ascendancy_points(build)  # (GGG6: the sets the character's level reached)
     facts = build.call("facts", fields=[])
     ascendancy = facts.get("ascendClassName")
     if ascendancy not in NEW_NODES:
@@ -566,7 +567,7 @@ def choose(tree: Any) -> bool:
             if node.requires and node.requires not in names:
                 continue
             removed = None
-            if len(current) + len(have) >= ASCENDANCY_POINTS:
+            if len(current) + len(have) >= cap:
                 leaves = _leaves(tree, start, adjacency, current, keep | ({names[node.requires]} if node.requires else set()))
                 if not leaves:
                     continue

@@ -19798,8 +19798,21 @@ class Conditions:
 
         build = self.build
         improved = False
-        for quest in build.call("questOptions")["quests"]:
+        got = build.call("questOptions")
+        # (GGG6; AFTER_LAUNCH, the manager 12 Dec 06:08 item 3) a reward counts once the character's level reaches the
+        # quest (engine/bridge.lua BRIDGE_QUEST: PoB's AreaLevel): an unreached fixed reward is unticked (a reached one
+        # ticked again), an unreached choice is None. At level 64 and up every campaign reward is reached.
+        for reward in got.get("fixed") or []:
+            if bool(reward.get("ticked")) != bool(reward.get("reached", True)):
+                build.set_config({reward["var"]: bool(reward.get("reached", True))})
+                improved = True
+        for quest in got["quests"]:
             current = quest.get("current") or "None"
+            if not quest.get("reached", True):
+                if current != "None":
+                    build.set_config({quest["var"]: "None"})
+                    improved = True
+                continue
             if rules10.on() and quest_gone_at_10(quest):
                 if current != "None":
                     build.set_config({quest["var"]: "None"})
@@ -19834,9 +19847,25 @@ class Conditions:
         for q in got["quests"]:
             if rules10.on() and quest_gone_at_10(q):
                 continue
-            out[quest_label_10(q) if rules10.on() else q["label"]] = config.get(q["var"]) or "None"
+            taken = config.get(q["var"]) or "None"
+            if not q.get("reached", True):  # (GGG6: by the character's level)
+                taken = f"None (area level {q.get('areaLevel')}: not reached at level {got.get('level')})"
+            out[quest_label_10(q) if rules10.on() else q["label"]] = taken
+        for reward in got.get("fixed") or []:
+            if not reward.get("reached", True):
+                out[reward["label"]] = (f"not counted (area level {reward.get('areaLevel')}: not reached at level "
+                                        f"{got.get('level')}): {reward.get('stat')}")
         for boon in got.get("boons") or []:
             out[f"{boon['name']} (endgame Expedition)"] = boon["text"]
+        if (rules10.on() and got.get("byLevel") and not got.get("boons")
+                and int(got.get("level") or 100) < int(got.get("endgameLevel") or 0)):
+            out["Endgame Expedition Boons"] = (f"not counted before level {got.get('endgameLevel')} (the Remnant "
+                                               "encounters are in maps: an assumption, MEDIUM)")
+        points = got.get("ascendancyPoints")
+        if isinstance(points, (int, float)) and points < 8:  # (GGG6 turn 2: the ascension sets by level)
+            sets = ", ".join(str(x) for x in got.get("ascendancySets") or [])
+            out["Ascendancy points"] = (f"{int(points)} of 8 at level {got.get('level')} (2 a trial; the 4 sets from "
+                                        f"area level {sets}; the third set's 1.0 level UNVERIFIED)")
         return out
 
 

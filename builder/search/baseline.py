@@ -22,11 +22,12 @@ REACH = 4
 
 def greedy_fill(search: Search, ascendancy: bool) -> None:
     build = search.build
-    key, limit = ("ascendancyAllocated", 8) if ascendancy else ("allocated", None)
+    key = "ascendancyAllocated" if ascendancy else "allocated"
     while True:
         budget = build.call("pointBudget")
         used = build.call("summary")[key]
-        left = (limit if ascendancy else budget["passives"]) - used
+        # (GGG6: the ascendancy points the character's level reached, engine/bridge.lua BRIDGE_QUEST; 8 at 65 and up)
+        left = (budget.get("ascendancy", 8) if ascendancy else budget["passives"]) - used
         if left <= 0:
             return
         frontier = build.call("frontier", maxDistance=min(REACH, left), ascendancy=ascendancy)["nodes"]

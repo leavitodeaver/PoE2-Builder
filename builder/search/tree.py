@@ -37,7 +37,21 @@ FAR_REACH = 9
 TOP_RECHECK = 8
 FULL_EVERY = 12
 PAIR_POOL = 10
-ASCENDANCY_POINTS = 8
+ASCENDANCY_POINTS = 8  # (all 4 sets; the build's own: level_ascendancy_points)
+
+
+def level_ascendancy_points(build) -> int:
+    """(GGG6 turn 2, the manager 07:53; an OVERCOUNT before for low-level requests) The ascendancy points the build's
+    character level has reached: engine/bridge.lua BRIDGE_QUEST.ascendancyPoints (2 a set, sets at area level 22 / 38 /
+    55 / 65) through pointBudget; ASCENDANCY_POINTS with no build or no answer."""
+    call = getattr(build, "call", None)
+    if not callable(call):
+        return ASCENDANCY_POINTS
+    try:
+        got = call("pointBudget").get("ascendancy")
+    except Exception:  # noqa: BLE001 (a fake build in a pure test)
+        return ASCENDANCY_POINTS
+    return int(got) if isinstance(got, (int, float)) else ASCENDANCY_POINTS
 # Meta skills ascendancy notables grant that the search fills (Tree.fill_granted): Deadeye's Called Shots (a Mark) and
 # Mirage Deadeye (a ranged Attack), Smith of Kitava's Fire Spell on Hit (a Fire spell, gems.granted_meta_round), Martial
 # Artist's Hollow Form (the main melee Attack moved into it, gems.hollow_round).
@@ -915,10 +929,12 @@ class Tree:
         holds (builder/preview/new_nodes.py: nodes 1.0 adds to an ascendancy PoB 0.5 has, a point each)."""
         from builder.preview import new_nodes
 
-        if not getattr(getattr(self, "build", None), "new_nodes", None):  # (a Tree with no build: all 8)
-            return ASCENDANCY_POINTS
+        build = getattr(self, "build", None)
+        total = level_ascendancy_points(build)  # (GGG6: the sets the character's level has reached)
+        if not getattr(build, "new_nodes", None):  # (a Tree with no build: all 8)
+            return total
         ascendancy = self.build.call("facts", fields=[]).get("ascendClassName")
-        return ASCENDANCY_POINTS - new_nodes.points(self.build, ascendancy)
+        return total - new_nodes.points(self.build, ascendancy)
 
     def unravelling_choice(self) -> bool:
         """(R10 TREE1; 1.0.0 lines 787-790, UNDER / NEW) Under 1.0 The Unravelling is "a multi-choice Passive with 4

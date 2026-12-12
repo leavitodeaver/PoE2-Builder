@@ -20,7 +20,25 @@ def weapon_set_points(request) -> int:
         return int(value)
     from builder import rules10
 
-    return 1 if rules10.on() else 0
+    if not rules10.on():
+        return 0
+    # (GGG6; AFTER_LAUNCH, quest rewards by request level) an endgame Boon: from QUEST_ENDGAME_LEVEL, as the other three
+    level = getattr(request, "level", None)
+    if quest_by_level() and level is not None and int(level) < QUEST_ENDGAME_LEVEL:
+        return 0
+    return 1
+
+
+# (GGG6) The level the endgame Expedition Boons count from (= engine/bridge.lua BRIDGE_QUEST.ENDGAME_LEVEL: maps start at
+# area level 65; a labelled assumption, MEDIUM), and the switch for counting quest rewards by the request's level
+# (POE2_QUEST_BY_LEVEL=0: every reward at any level, as before)
+QUEST_ENDGAME_LEVEL = 65
+
+
+def quest_by_level() -> bool:
+    import os
+
+    return os.environ.get("POE2_QUEST_BY_LEVEL", "1").strip() != "0"
 
 SCHEMA_VERSION = 1
 
