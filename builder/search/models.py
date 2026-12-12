@@ -59799,6 +59799,10 @@ ACIDIC_CLOUD_ENTRY_10 = "model-model20-acidic-cloud"
 ACIDIC_CLOUD_SET, ACIDIC_BLAST_SET = "Gas Cloud", "Explosion"
 ACIDIC_CLOUD_RADIUS = 1.5  # (metres: AcidicConcoctionCloudPlayer active_skill_base_secondary_area_of_effect_radius 15)
 ACIDIC_CLOUD_MORE_PER_POISON = 30.0  # (poisonous_concoction_damage_+%_final_per_active_poison_consumed)
+# (RECHECK6 (4): the 1.0.0 patch notes, line 1918, say "20% more damage and 30% more area of effect per poison removed";
+# the export's stat is 30 (games 27312575 / 27331740 / 27335028). Both written down: the game's 30 taken (game data wins
+# over notes for numbers, the manager's 07:21 (2)), the notes' 20 as a row.)
+ACIDIC_CLOUD_MORE_PER_POISON_NOTES = 20.0
 ACIDIC_CLOUD_SECONDS = 6.0  # (base_skill_effect_duration 6000, where PoB gives no Duration)
 
 
@@ -59835,10 +59839,10 @@ def acidic_cloud_10_model(throws: float, h: float, limit: float, duration: float
         regular = h * rise * rise / 2 + steady * (period - rise)
         return (regular + min(h * period, steady) * duration) / (period * steady)
 
-    def at(period: float, per_poison: bool = True) -> tuple[float, float, float, float, float]:
+    def at(period: float, per: float = ACIDIC_CLOUD_MORE_PER_POISON) -> tuple[float, float, float, float, float]:
         poisoned = 1.0 if period <= duration else 1.0 - math.exp(-h * period)
         n = min(h * period, steady)
-        more = 1.0 + ACIDIC_CLOUD_MORE_PER_POISON / 100.0 * n if per_poison else 1.0
+        more = 1.0 + per / 100.0 * n
         held = min(1.0, (on_boss + d_cloud) / period) * poisoned
         gas = one * more * held
         boom = hit * found * poisoned / period * min(max(stay_det, 0.0), 1.0)
@@ -59855,13 +59859,13 @@ def acidic_cloud_10_model(throws: float, h: float, limit: float, duration: float
         return 1.0, 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10,
                            "basis": "no cadence gains: never thrown at the boss", "play": ""}]
     period = k / throws
-    plain = at(period, per_poison=False)[2]
+    plain, notes = at(period, 0.0)[2], at(period, ACIDIC_CLOUD_MORE_PER_POISON_NOTES)[2]
     every = f"every {period:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)"
     basis = (f"1.0 (game 27335028): a throw that hits the Poisoned boss turns its regular Poisons Necrotic (x{factor:.3f} "
              f"on the main skill's {poison_dps:,.0f} Poison DPS) and leaves a {life:.1f} s cloud whose one Necrotic "
              f"Poison ({one:,.0f} DPS, PoB's Gas Cloud set, +30% for each of the {removed:.2f} Poisons it turned) is held "
              f"{min(1.0, (on_boss + d_cloud) / period):.0%} of the fight (inside {on_boss:.2f} s a cloud{stay_how}, then "
-             f"its {d_cloud:.1f} s): +{gas:,.1f} DPS (without the 30% a Poison: +{plain:,.1f}); "
+             f"its {d_cloud:.1f} s): +{gas:,.1f} DPS (without the 30% a Poison: +{plain:,.1f}; the 1.0.0 patch notes' 20% a Poison: +{notes:,.1f}); "
              + (f"the build's Detonators ({r:.2f} a second{': ' + det_how if det_how else ''}) blast {found:.0%} of the "
                 f"clouds for {hit:,.0f} Fire a hit (PoB's Explosion set) x{stay_det:.2f} still inside: +{boom:,.1f} DPS"
                 if r > 0 else "no Detonator in the build: the cloud never explodes")
