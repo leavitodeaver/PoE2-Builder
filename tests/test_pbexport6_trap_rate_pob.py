@@ -33,6 +33,9 @@ def engine10():
     faulthandler.disable()
     try:
         engine = PobEngine()
+        from builder.preview import traps
+
+        traps.install(engine)  # (PoB's trap weapon type and bases, as the search installs them under the 1.0 rules)
         try:
             yield engine
         finally:
