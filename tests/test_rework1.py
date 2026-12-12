@@ -368,3 +368,12 @@ def test_rising_tempest_8_seconds_under_1_0_rules_on_either_id(monkeypatch, stat
     monkeypatch.setenv("POE2_RULES", "0.5")
     mods, notes = models.rising_tempest_model([main, nova], stats, main, rows)
     assert mods[0]["value"] == pytest.approx(18.0)  # 0.5's 4 s: Cold half the time
+
+
+def test_rising_tempest_both_ids_answering_count_once(monkeypatch):
+    """AUDIT87 A80-46: over a regenerated overlay both ids can answer 12: still 12% a type, not 24%."""
+    both = Skill("Spark", 1, spell=True, support_stats={models.RISING_TEMPEST_STAT: 12, models.RISING_TEMPEST_STAT_10: 12})
+    assert models.tempest_per(both) == 12.0
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, _ = models.rising_tempest_model([both], {"Speed": 1.0}, both, {})
+    assert mods[0]["value"] == pytest.approx(12.0)  # Lightning only, its own type: 1 x 12

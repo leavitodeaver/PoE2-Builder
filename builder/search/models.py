@@ -11866,8 +11866,9 @@ ELEMENT_TYPES = ("Fire", "Cold", "Lightning")
 
 
 def tempest_per(s: "Skill") -> float:
-    """(REWORK1) Rising Tempest's % per type on a skill's supports: 0.5's id or 1.0's."""
-    return sum(number(s.support_stats.get(k)) for k in RISING_TEMPEST_STATS)
+    """(REWORK1) Rising Tempest's % per type on a skill's supports: 0.5's id or 1.0's (the first above 0)."""
+    # (AUDIT87 A80-46: the first id above 0, never both: a regenerated overlay answers both)
+    return next((v for k in RISING_TEMPEST_STATS if (v := number(s.support_stats.get(k))) > 0), 0.0)
 
 
 def tempest_window() -> float:
