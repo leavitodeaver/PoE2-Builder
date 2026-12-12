@@ -89,3 +89,21 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 2125-2135 (Hollow Palm's asThoughUsing)"]
   test_in_game: "With Dreadroar and a One Hand Mace, Maul can be used and shapeshifts you."
   status: proposed
+
+- id: items-ignite-faster-on-blinded
+  title: '"Ignites you inflict on Blinded targets deal Damage N% faster" (Solerai''s Radiance): PoB doesn''t parse it'
+  kind: pob_gap
+  match: '^Ignites you inflict on Blinded targets deal Damage (\d+(?:\.\d+)?|\(\d+-\d+\))% faster$'
+  replace: ['LedgerEnemyCond:Blinded Ignites you inflict deal Damage {1}% faster']
+  confidence: datamined
+  notes: >-
+    PoB parses the unconditional form, "Ignites you inflict deal Damage N% faster" -> IgniteFaster INC (ModCache
+    8270-8274), and has the enemy's Blinded condition ("against Blinded Enemies": ActorCondition enemy Blinded, ModParser
+    2134); the "on Blinded targets" form is in no ModCache line (a coverage gap row of Solerai's Radiance, ITEMS5). The
+    stand-in is that line tagged with the enemy's Blinded condition (the bridge's LedgerEnemyCond tagged-line form,
+    TREAD4), so it counts only where the build Blinds the boss (conditions' Blinded box, set from the build's own Blind
+    sources: MECH109): no flat rate.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8270-8274", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2134",
+            "scratch/research109/dl/trade/Solerai_s_Radiance.json (the live line)"]
+  test_in_game: "Against a Blinded enemy an Ignite's duration is shorter by 1 / (1 + N/100), its damage a second higher."
+  status: proposed

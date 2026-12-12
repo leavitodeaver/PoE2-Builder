@@ -90,3 +90,21 @@ def test_bonemeld_revive_slower_reaches_pob_as_a_ranged_raw_mod():
     entry, lines = translate("Minions Revive (30-50)% slower")
     assert entry.id == "items-minions-revive-slower"
     assert item_lines(lines) == ["mod:MinionRevivalSpeed INC (-30--50)"]
+
+
+def test_solerai_ignite_faster_on_blinded_stand_in():
+    from builder.ledger import item_lines, translate
+    from builder.ledger.coverage import tool_unique_gaps
+
+    line = "Ignites you inflict on Blinded targets deal Damage (80-100)% faster"
+    assert line in tool_unique_gaps()["Solerai's Radiance"]
+    entry, lines = translate(line)
+    assert entry.id == "items-ignite-faster-on-blinded"
+    assert item_lines(lines) == ["LedgerEnemyCond:Blinded Ignites you inflict deal Damage (80-100)% faster"]
+
+
+def test_feral_flag_stand_in():
+    from builder.ledger import item_lines, translate
+
+    entry, lines = translate("Feral")
+    assert entry.id == "items-feral-keystone" and item_lines(lines) == ["LedgerMod:Feral FLAG 1"]

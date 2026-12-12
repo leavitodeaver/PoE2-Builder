@@ -119,3 +119,10 @@ def test_feral_lets_shapeshift_skills_use_a_martial_melee_weapon(engine, monkeyp
     assert before and after
     assert all(d or w for _, d, w in before)  # (the raw text: Shred unusable off a Talisman)
     assert any(not d and not w for _, d, w in after)
+
+
+def test_solerai_stand_in_parses_with_the_blinded_condition(engine):
+    out = engine.call("parseLines", lines=["LedgerEnemyCond:Blinded Ignites you inflict deal Damage 90% faster"])["results"][0]
+    print("PROBE solerai", out, flush=True)
+    assert out["supported"] and [(m["name"], m["type"], m["value"]) for m in out["parsed"]] == [("IgniteFaster", "INC", 90)]
+    assert "ActorCondition:Blinded" in out["parsed"][0]["tags"]
