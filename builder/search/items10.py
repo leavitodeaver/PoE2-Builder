@@ -746,6 +746,20 @@ BASE_OVERRIDES_10 = {
     "Sturdy Crossbow": (1485, {"AttackRateBase": 1.45}),
     "Twin Crossbow": (1486, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
     "Varnished Crossbow": (1487, {"ReloadTimeBase": 0.6}),
+    # (RECHECK6, 11 Dec) GGG's 10 / 11 Dec note edits (hotfix-notes-1-0.md, "Bow stats" / "Spear stats"; line 0: no
+    # 1.0.0.md line), each checked against the 1.0 export's WeaponTypes (build 27312575: Speed 870 / 645 / 690 / 667 ms,
+    # Cultist Bow CritChance 650): Tribal 1.2 -> 1.15 and Striking / Helix / Bladed 1.6 -> 1.55 / 1.45 / 1.5 (OVERCOUNTS
+    # before), Artillery / Obliterator 1.1 -> 1.15 and Cultist Bow's crit 5 -> 6.5% (UNDERCOUNTS before). Bladed Spear is
+    # 0.5's Sword Spear (renamed): both names. These bases' DAMAGE changed too (not in the notes; scratch/recheck6/
+    # weapon_damage_diff.tsv, 235 of 351 bases): not here (RECHECK6's route).
+    "Tribal Bow": (0, {"AttackRateBase": 1.15}),
+    "Artillery Bow": (0, {"AttackRateBase": 1.15}),
+    "Obliterator Bow": (0, {"AttackRateBase": 1.15}),
+    "Cultist Bow": (0, {"CritChanceBase": 6.5}),
+    "Striking Spear": (0, {"AttackRateBase": 1.55}),
+    "Helix Spear": (0, {"AttackRateBase": 1.45}),
+    "Bladed Spear": (0, {"AttackRateBase": 1.5}),
+    "Sword Spear": (0, {"AttackRateBase": 1.5}),
 }
 
 
