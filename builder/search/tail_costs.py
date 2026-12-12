@@ -23,7 +23,9 @@ from pathlib import Path
 STEPS = ("finish pass", "fillers", "press rates",
          # (the manager 11 Dec 00:44: every step THE USER's rules require; each its form as it ran, an upper bound for
          # its light form: LOW)
-         "gem levels", "open sockets", "granted presses", "uptimes")
+         "gem levels", "open sockets", "granted presses", "uptimes",
+         # (FINALIZE6; the manager 12 Dec 01:19: the play guide, export, reload and checks' stats after the finish)
+         "export")
 # (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
 # fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
 DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
@@ -32,15 +34,22 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             "quick fill": 10.0, "opening": 15.0,
             # (LOW: the middle of POE2T20727 / 20728 / 20729: gem levels 8.1 / 5.7 / 5.7, open sockets 20.6 / 14.4 /
             # 40.4, granted presses 13.6 / 12.3 / 6.5, uptimes 8.9 / 8.1 / 7.5 s)
-            "gem levels": 6.0, "open sockets": 20.0, "granted presses": 12.0, "uptimes": 8.0}
-EXTRA = ("warm", "quick fill", "opening")  # (recorded and read, not part of the required tail's sum)
+            "gem levels": 6.0, "open sockets": 20.0, "granted presses": 12.0, "uptimes": 8.0,
+            # (FINALIZE6, LOW: POE2T20730 / 20731's sync / meta notes + play guide + export + reload check + checks'
+            # stats: 6.9 / 6.5 s; the fillers' fallback fill, Gear.fill_empty's "bare fill" part: ~17 s in 20731)
+            "export": 7.0, "bare fill": 17.0}
+EXTRA = ("warm", "quick fill", "opening", "bare fill")  # (recorded and read, not part of the required tail's sum)
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
 # STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
 # and under "<step> (light)". The finish pass is read per pass (one pass is its light form) and the uptime weigh has one
 # form only, so their readings are light as they stand.
 LIGHT = " (light)"
-ONE_FORM = ("finish pass", "uptimes")
+ONE_FORM = ("finish pass", "uptimes", "export")
+# (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
+# hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
+# median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
+WORST = ("finish pass", "bare fill")
 RECENT = 5
 MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
 
@@ -67,8 +76,11 @@ def _read() -> dict:
 
 
 def _median(runs: dict, key: str) -> float | None:
+    """The median of `key`'s last RECENT readings (its slowest for a WORST step), None with none."""
     values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
-    return statistics.median(values) if values else None
+    if not values:
+        return None
+    return max(values) if key in WORST else statistics.median(values)
 
 
 def costs(workers: int, measured: bool = True) -> dict[str, float]:
@@ -82,8 +94,11 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     runs = (_read().get(str(max(1, int(workers)))) or {})
     for step in STEPS:
         light, as_run = _median(runs, step + LIGHT), _median(runs, step)
+        bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
         if light is not None:
             out[step] = light
+        elif bare is not None:
+            out[step] = bare
         elif as_run is not None:
             out[step] = as_run if step in ONE_FORM else min(as_run, DEFAULTS[step])
     for step in EXTRA:

@@ -6468,7 +6468,11 @@ LIGHT_GRACE = 1.0
 # one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
-TAIL_ORDER = ("gem levels", "open sockets", "press rates", "granted presses", "uptimes", "fillers", "finish pass")
+TAIL_ORDER = ("gem levels", "open sockets", "press rates", "granted presses", "uptimes", "fillers", "finish pass",
+              "export")  # (FINALIZE6, the manager 12 Dec 01:19: the export / reload / checks after the finish too)
+
+
+EXPORT_ROWS = ("sync / meta notes", "play guide + export", "reload check", "recovery / checks' stats")
 
 
 def owed(light: dict, step: str) -> float:
@@ -6535,6 +6539,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             step = "press rates"
         elif row[0].startswith("fillers"):
             step = "fillers"
+            if (bare := re.search(r"\bbare fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE6: the fallback fill's part)
+                out["bare fill"] = float(bare.group(1))
         elif row[0].startswith("finish passes") and passes > 0:
             step, took = "finish pass", took / passes
         elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
@@ -6545,6 +6551,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["quick fill"] = took
         elif row[0] in ("full dps", "weighed"):  # (A67-180: the opening steps before the spend)
             out["opening"] = out.get("opening", 0.0) + took
+        elif row[0] in EXPORT_ROWS:  # (FINALIZE6: the steps after the finish, one form)
+            out["export"] = out.get("export", 0.0) + took
         if step is None:
             continue
         out[step] = took
@@ -7151,7 +7159,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
     # (FINALIZE3, F41: the trials end by the hard end too, and past their window bare_fill tries a short list)
     if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds,  # (FINALIZE6: the finish pass's light form kept)
-                              hard_end=None if hard.end is None else hard.before(owed(light, "fillers"))):
+                              # (FINALIZE6, 01:19: the trials also leave the fillers' own fallback fill, their light form)
+                              hard_end=None if hard.end is None else hard.before(
+                                  owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD
+                                                            else 0.0))):
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
         parts = getattr(search.gear, "fill_seconds", None) or {}  # (FINALIZE3: where the step's time went)
         trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
@@ -7198,7 +7209,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                   ahead=float(light.get("finish pass", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6)
+                   ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")
+                   if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6: one pass and the export after it)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "

@@ -146,5 +146,37 @@ def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
     src = inspect.getsource(inner.finalize_task)
     for step in ("gem levels", "open sockets", "press rates", "granted presses", "fillers"):
         assert f'owed(light, "{step}")' in src
-    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0' in src
+    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
     assert '"light": {k: c[k] for k in tail_costs.STEPS}' in inspect.getsource(run_module.finalize_costs_args)
+
+
+def test_the_fillers_fallback_fill_and_the_export_are_read_and_reserved(tmp_path, monkeypatch):
+    # (the manager 12 Dec 01:19; POE2T20731's rows)
+    trace = [["loaded", 0, 0.3, 0.3, 0],
+             ["fillers (trials' window ended: Boots got the bare fill) [late fill 27.3 s, trials 9.5 s, bare fill 16.7 s]",
+              0, 53.8, 53.8, 1],
+             ["finish passes 2", 0, 98.1, 98.1, 1], ["sync / meta notes", 0, 98.1, 98.1, 0],
+             ["play guide + export", 0, 104.2, 104.2, 0], ["reload check", 0, 104.6, 104.6, 0],
+             ["recovery / checks' stats", 0, 104.6, 104.6, 0], ["reapply check", 0, 104.9, 104.9, 0]]
+    out = inner.tail_costs(trace, 1)
+    assert out["bare fill"] == 16.7 and abs(out["export"] - 6.5) < 1e-9
+    assert "export" in tail_costs.STEPS and "export" in tail_costs.ONE_FORM and inner.TAIL_ORDER[-1] == "export"
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    for finish, bare in ((33.5, 12.0), (44.3, 16.7), (27.9, 9.0)):
+        tail_costs.record(1, {"finish pass": finish, "fillers": 80.0, "bare fill": bare, "export": 6.5})
+    c = tail_costs.costs(1)
+    assert c["finish pass"] == 44.3  # (the slowest recent pass, not the median 33.5)
+    assert c["fillers"] == 16.7  # (no light reading: the slowest fallback fill, their light form)
+    assert c["export"] == 6.5 and tail_costs.required_tail_seconds(1) == sum(c[s] for s in tail_costs.STEPS)
+    tail_costs.record(1, {"fillers (light)": 14.0})
+    assert tail_costs.costs(1)["fillers"] == 14.0  # (a light reading wins)
+
+
+def test_the_look_ahead_keeps_the_export_and_the_fillers_own_fallback(monkeypatch):
+    import inspect
+
+    light = {"fillers": 17.0, "finish pass": 44.0, "export": 7.0}
+    assert inner.owed(light, "finish pass") == 7.0 and inner.owed(light, "fillers") == 51.0
+    src = inspect.getsource(inner.finalize_task)
+    assert 'owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD' in src
+    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src

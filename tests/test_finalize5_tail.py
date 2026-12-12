@@ -16,8 +16,8 @@ def test_costs_default_then_follow_the_median_of_recent_runs(tmp_path, monkeypat
         tail_costs.record(1, {"finish pass": finish, "fillers": 5.0, "press rates": 1.0, "bogus": 3.0}, warm=2.0)
     data = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
     assert data["1"]["finish pass"] == [20.0, 30.0, 40.0, 50.0, 60.0] and "bogus" not in data["1"]
-    assert tail_costs.costs(1)["finish pass"] == 40.0 and tail_costs.costs(1)["warm"] == 2.0
-    assert tail_costs.required_tail_seconds(1) == 46.0 + sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS[3:])  # (FINALIZE5 00:44: the other required steps at their defaults)
+    assert tail_costs.costs(1)["finish pass"] == 60.0 and tail_costs.costs(1)["warm"] == 2.0  # (FINALIZE6, 01:19: the slowest recent finish pass)
+    assert tail_costs.required_tail_seconds(1) == 66.0 + sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS[3:])  # (FINALIZE5 00:44: the other required steps at their defaults)
     assert tail_costs.costs(3) == tail_costs.DEFAULTS  # (another worker count: its own record)
     assert tail_costs.required_tail_seconds(1, measured=False) == sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS)
 
