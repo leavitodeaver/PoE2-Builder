@@ -149,3 +149,36 @@ def test_the_play_guide_fresh_base_off_gives_the_old_drift_rows(monkeypatch):
     rows = _guide_rows(monkeypatch, fresh=False)
     labels = {r["label"] for r in rows}
     assert "(restore check)" in labels and any(r["var"] == "conditionBeenHitRecently" for r in rows)
+
+
+def test_a_dot_main_is_not_relabelled_by_pobs_pooled_dot_row(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "POOLED_SPLIT", True)
+    label = "Lich · Essence Drain · Wand + Focus"
+    final = {"dps": 7266.0, "dps_sources": [{"name": "Full DoT DPS", "dps": 7266.0, "share": 1.0}]}
+    assert run_module.damage_source(label, "Essence Drain", final) == (None, label)  # (BUILDTEST6 bt10)
+    final = {"dps": 1000.0, "dps_sources": [{"name": "Full DoT DPS", "dps": 900.0, "share": 0.9},
+                                            {"name": "Essence Drain", "dps": 100.0, "share": 0.1}]}
+    assert run_module.damage_source(label, "Essence Drain", final) == (None, label)  # (its own hit: all its DoT split in)
+
+
+def test_a_pooled_row_split_by_the_named_rows_still_relabels_a_main_that_deals_little(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "POOLED_SPLIT", True)
+    final = {"dps": 1000.0, "dps_sources": [{"name": "Full DoT DPS", "dps": 500.0, "share": 0.5},
+                                            {"name": "Contagion", "dps": 450.0, "share": 0.45},
+                                            {"name": "Arc", "dps": 50.0, "share": 0.05}]}
+    note, label = run_module.damage_source("Stormweaver · Arc", "Arc", final)
+    assert label == "Stormweaver · Arc · damage mostly from Contagion (90%)"  # (never "from Full DoT DPS")
+    assert "Arc (10%)" in note
+
+
+def test_pooled_split_off_gives_the_old_label(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "POOLED_SPLIT", False)
+    final = {"dps": 7266.0, "dps_sources": [{"name": "Full DoT DPS", "dps": 7266.0, "share": 1.0}]}
+    _, label = run_module.damage_source("Lich · Essence Drain", "Essence Drain", final)
+    assert label.endswith("damage mostly from Full DoT DPS (100%)")

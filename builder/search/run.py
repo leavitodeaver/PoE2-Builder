@@ -1895,6 +1895,13 @@ def named_main_short(named: str | None, failing: list[dict], final: dict) -> str
 
 
 MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled
+# (FINALIZE4; BUILDTEST6's bt10, POE2T20613: Lich, Essence Drain, labelled "damage mostly from Full DoT DPS (100%)" with a
+# WARNING that the main dealt 0%) PoB's combined Full DPS rows name no skill (involvement.POOLED: Calcs.lua puts every
+# skill's plain damage over time in one "Full DoT DPS" row, and "Full Impale DPS" / "Full Decay DPS" likewise), so the
+# name match gave a DoT main none of its own DoT. A pooled row is now split as the named rows are (the main's part of the
+# named rows; all of it when no named row deals damage), as the involvement check splits it (LOW), and is never named as
+# the build's "real source". POE2_SEARCH_POOLED_SPLIT=0: as before.
+POOLED_SPLIT = os.environ.get("POE2_SEARCH_POOLED_SPLIT", "1") != "0"
 
 
 def damage_source(label: str, main: str | None, final: dict, named_zero: str | None = None) -> tuple[str | None, str]:
@@ -1911,6 +1918,15 @@ def damage_source(label: str, main: str | None, final: dict, named_zero: str | N
     # summoning skill (Calcs.lua 373-380) and an ailment's "Best Bleed DPS (<source skill>)")
     ours = lambda name: main.lower() in name.lower()  # noqa: E731
     mine = sum(s["share"] for s in sources if ours(s["name"]))
+    if POOLED_SPLIT:  # (FINALIZE4: a pooled row split as the named rows are, never the "real source")
+        named = [s for s in sources if s["name"] not in involvement_mod.POOLED]
+        pooled = sum(s["share"] for s in sources if s["name"] in involvement_mod.POOLED)
+        named_total = sum(s["share"] for s in named)
+        split = mine / named_total if named_total > 0 else 1.0
+        mine += split * pooled
+        if not named:
+            return None, label
+        top = dict(named[0], share=named[0]["share"] * (1.0 + (pooled / named_total if named_total > 0 else 0.0)))
     if mine >= MAIN_SOURCE_SHARE or ours(top["name"]) or top["share"] < MAIN_SOURCE_SHARE:
         return None, label
     source = top["name"].replace(" (computed outside PoB)", "")
