@@ -5237,6 +5237,23 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
 # output already carries (the cap's line is on it: Gas Arrow's / Gas Grenade's cloud sets), and the recovery income
 # from the main's hits, which the cap's cost_pace scales with the pace itself (recovery.MAIN_HIT_TAGS: read at the
 # full pace, or the paid share would move with the held cut again, A67-178).
+# (SEARCHB29: objective.COST_CAP_GAP's note) the cut at or under which the main counts as held unpayable (x0; a cut of
+# x0.001 still leaves its DPS a slope of its own, but a float rounding of 0 must count as 0)
+PAYABLE_HELD = 1e-6
+PAYABLE_STEER = os.environ.get("POE2_SEARCH_PAYABLE_STEER", "1") != "0"
+
+
+def payable_gap(pools: dict) -> float:
+    """(SEARCHB29: objective.COST_CAP_GAP's note) The largest (spend - income) / spend over mana_cap's `pools` {pool:
+    (income a second, how, the main's cost a second)} with a spend, 0 with none or the switch off. The main's own cost
+    only: a triggered main's feeders (mana_cap_row's) add to the spend, not counted here (the slope's direction is the
+    same: more income or a lower cost lowers it)."""
+    if not PAYABLE_STEER:
+        return 0.0
+    gaps = [(spend - number(income)) / spend for income, _how, spend in pools.values() if number(spend) > 0]
+    return max([g for g in gaps if g > 0], default=0.0)
+
+
 def publish_cost_cut(build, mods) -> None:
     """(COST_CUT_READERS' note) build.main_cost_cut from the mods just installed in PoB (the main build.main_cost_cut_of
     names, set at each pass's start), so the readers see the cut PoB holds, not the last pass's."""
@@ -21456,6 +21473,7 @@ class Assumptions:
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
+        self.build.cost_cap_gap = 0.0  # (SEARCHB29: objective.COST_CAP_GAP, set below)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
@@ -21762,6 +21780,10 @@ class Assumptions:
         # (R10 MODEL16, A67-163) the share of the main's costs the build really pays, published for boss_recovery's
         # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
         self.build.cost_cap_paid = self.cost_scale
+        # (SEARCHB29: objective.COST_CAP_GAP's note) a NAMED main held at x0: how far its pools are from paying it
+        named_main = getattr(request, "main_skill", None)
+        self.build.cost_cap_gap = (payable_gap(pools) if named_main and named_main == main.name
+                                   and self.cost_scale <= PAYABLE_HELD else 0.0)
         self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
         if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)

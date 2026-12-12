@@ -1798,6 +1798,7 @@ class Search:
                     # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
+                    "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",

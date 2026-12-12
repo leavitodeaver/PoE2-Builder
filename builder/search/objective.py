@@ -912,6 +912,18 @@ TOTEM_PLACING_MANA = "TotemPlacingManaPerSecond"
 # cost_scale: its casts slowed to what its pools pay, a DPS MORE line, so PoB's cost fields stay at the full pace;
 # Build.added_stats publishes it below 1). Absent: 1.
 COST_CAP_PAID = "CostCapPaidShare"
+# (SEARCHB29; the manager 12 Dec 06:08, job 1: "when a NAMED main is held unpayable by the cost cap (x0; MODEL17-19's
+# held_cost_cut), steer the gear / passive / support search toward making it payable (Mana, cost reduction, recovery)
+# instead of delivering a failed request") The cost cap's GAP on a named main it holds at x0 (Assumptions.mana_cap,
+# assumptions.payable_gap: the binding pool's (spend - income) / spend, >= 1 there; Build.added_stats publishes it, absent
+# otherwise). Why: at x0 the cap's DPS line is "100% less", so every change that raises the pool's income or cuts the cost
+# but doesn't yet cover the whole spend scored the SAME (the main's DPS stays 0): the score was flat and no gear, passive
+# or support step could see a way toward paying the main. The gap gives that slope: a SOFT floor (hard None: it costs the
+# score as soft floors do, never makes a build infeasible, never counts in a shortfall), log1p(gap) so a -4,556/s income
+# (FINALIZE7's Arc under Mind over Matter) doesn't swamp every other floor. Gone once the main is paid at all (x > 0):
+# from there its own DPS is the slope. POE2_SEARCH_PAYABLE_STEER=0: off (no field published, no floor).
+COST_CAP_GAP = "CostCapGapShare"
+PAYABLE_LABEL = "Skill costs: the named main skill's pools pay none of its uses"
 # (R10 MODEL17, assumptions.COST_CUT_READERS) the part of each recovery field a second the main's own hits make
 # (build.recovery_main_hits, recovery.MAIN_HIT_TAGS: read at the full pace, which the cost cap's cost_pace needs), as
 # f"{MAIN_HIT_INCOME}:{field}", published only while the cap pays below 1: boss_recovery keeps only the paid share of it
@@ -1403,6 +1415,8 @@ class Objective:
         groups = number(stats.get(GEM_GROUPS)) if self.groups_enforced else number(stats.get(GEM_GROUPS_POB))
         if slots > 0 and groups > slots and getattr(self, "slots_hard", True):  # (SEARCH48: a seeded line by PoB's count)
             found.append(("Skill groups over the build's skill slots", groups - slots, True))
+        if (gap := number(stats.get(COST_CAP_GAP))) > 0:  # (SEARCHB29: COST_CAP_GAP's note)
+            found.append((PAYABLE_LABEL, math.log1p(gap), None))
         share, pool = sustain(stats)
         if share < SUSTAIN_FLOOR:
             found.append((f"Skill cost sustain: {pool}", (SUSTAIN_FLOOR - share) / SUSTAIN_FLOOR, False))
