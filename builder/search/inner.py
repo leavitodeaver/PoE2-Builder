@@ -7359,6 +7359,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # is cut when its measured build time, tail_costs' "audit index", the slowest recent, won't end by the hard end)
     index_ready = blind_spot_index_ready()
     audit_ahead = float(light.get("audit index", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    # (FINALIZE7; POE2T20737: an index CUT here was labelled "(index built)" and recorded as a 0.0 s build, so the slowest
+    # recent reading read 0 and the next run built it for 46.6 s from 13 s before the hard end, 35 s past it) the row
+    # says "(index built)" only when it was built here
+    index_built = False
     if hard.past(audit_ahead) and not index_ready:
         # (FINALIZE3, F41: POE2T20721's "blind spots" 107.8 s, the audit's one-time index build in this worker; a
         # disclosure, not a score check: past the hard end it is cut and said, PoB's own list above still given)
@@ -7370,10 +7374,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                          [g["name"] for group in groups for g in group["gems"] if g.get("name")],
                                          config_on=set(search.conditions.active),
                                          stats=build.call("stats", fields=GATED_FIELDS))
+        index_built = not index_ready
     # The tree as the exported code has it, checked against the game's allocation rules (bridge
     # treeCheck): every passive reachable from the class start or through a socketed jewel
     tree_check = reloaded["treeCheck"]
-    trace.append(["blind spots" + ("" if index_ready else " (index built)"), round(build.score, 4)])  # (FINALIZE3; FINALIZE6: its build timed)
+    trace.append(["blind spots" + (" (index built)" if index_built else ""), round(build.score, 4)])  # (FINALIZE3; FINALIZE6: its build timed)
     assumptions += search.jewels.radius_notes()  # the larger Time-Lost radius (custom model)
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)

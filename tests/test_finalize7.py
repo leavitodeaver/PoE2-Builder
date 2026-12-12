@@ -80,3 +80,26 @@ def test_the_wiring():
     assert "named_zero = named_unpaid or named_zero" in src  # (its WARNING goes first, in named_zero's place)
     assert src.index("named_zero = named_unpaid or named_zero") < src.index("self.notes.insert(0, named_zero or named_short)")
     assert '"main_cost_cut": main_cost_cut(search, facts.get("mainSkill"))' in inspect.getsource(inner)
+
+
+# (FINALIZE7; POE2T20737) the coverage audit's index: a cut index is never recorded as a build, and the ~0 s readings
+# recorded before this fix are read past, so the look-ahead cuts the audit again
+
+def test_a_cut_audit_index_is_no_reading_and_old_zero_readings_are_read_past(monkeypatch, tmp_path):
+    import json
+
+    from builder.search import tail_costs
+
+    record = tmp_path / "costs.json"
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(record))
+    monkeypatch.delenv("POE2_SEARCH_REQUIRED_TAIL", raising=False)
+    record.write_text(json.dumps({"1": {"audit index": [0.0]}}))  # (POE2T20733 / 20736's cut indexes, as recorded)
+    assert tail_costs.costs(1)["audit index"] == tail_costs.DEFAULTS["audit index"]  # (not 0: the default, LOW)
+    record.write_text(json.dumps({"1": {"audit index": [0.0, 46.6, 0.0]}}))
+    assert tail_costs.costs(1)["audit index"] == 46.6  # (the slowest real build)
+    src = inspect.getsource(inner.finalize_task)
+    assert 'trace.append(["blind spots" + (" (index built)" if index_built else ""), round(build.score, 4)])' in src
+    assert src.index("index_built = False") < src.index("index_built = not index_ready")  # (set only where it's built)
+    row = [["recovery / checks' stats", 1.0, 10.0, 10.0, 0], ["not-modeled list: cut by the run's time limit", 1.0, 10.0,
+                                                               10.0, 0], ["blind spots", 1.0, 10.1, 10.1, 0]]
+    assert "audit index" not in inner.tail_costs(row, 1)  # (a cut: no reading)

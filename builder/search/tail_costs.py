@@ -58,6 +58,9 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices")
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
 WORST = ("finish pass", "bare fill", "audit index")
 RECENT = 5
+# (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
+# it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
+FLOORED = {"audit index": 1.0}
 MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
 
 
@@ -84,7 +87,8 @@ def _read() -> dict:
 
 def _median(runs: dict, key: str) -> float | None:
     """The median of `key`'s last RECENT readings (its slowest for a WORST step), None with none."""
-    values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
+    values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0
+              and not (key in FLOORED and v < FLOORED[key])]
     if not values:
         return None
     return max(values) if key in WORST else statistics.median(values)
