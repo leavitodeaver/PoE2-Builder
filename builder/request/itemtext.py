@@ -48,7 +48,7 @@ PROPERTY_ORDER = ["Quality", "Charm Slots", "Spirit", "Block chance", "Block Cha
                   "Evasion Rating", "Evasion", "Energy Shield", "Runic Ward", "Ward", "Physical Damage", "Elemental Damage",
                   "Fire Damage", "Cold Damage", "Lightning Damage", "Chaos Damage", "Critical Hit Chance",
                   "Attacks per Second", "Reload Time", "Weapon Range", "Radius", "Limited to", "Limited To",
-                  "Recovers Life", "Recovers Mana", "Consumes", "Currently has", "Lasts", "Stack Size"]
+                  "Recovers Life", "Recovers Mana", "Consumes", "Currently has", "Lasts", "Effect", "Stack Size"]
 FLAGS = {"Corrupted": "corrupted", "Twice Corrupted": "corrupted", "Unidentified": "unidentified",
          "Mirrored": "mirrored", "Sanctified": "sanctified", "Split": "split", "Fractured Item": "fractured_item",
          "Desecrated Prefix": "desecrated_prefix", "Desecrated Suffix": "desecrated_suffix"}
@@ -59,7 +59,19 @@ _TAG = re.compile(r"\{([a-zA-Z]+)(?::([^}]*))?\}")
 _ROLL = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
 _AFFIX = re.compile(r"^\{\s*(.*?)\s*\}$")
 USAGE_STARTS = ("Right click", "Right-click", "Place into", "Place an item", "Can only be", "Used to", "Use this",
-                "Travel to", "Can be used", "Shift click", "Socket this", "Drag this", "Hold Alt")
+                "Travel to", "Can be used", "Shift click", "Socket this", "Drag this", "Hold Alt",
+                "Used automatically")  # (SLOTS2: a charm's "Used automatically when condition is met. ...")
+# (SLOTS2) A flask's or charm's property block in the game's copy (its grey lines, no "Name: value" form): each line ->
+# (property name, value). The block's other lines are a charm's buff ("Grants Immunity to Freeze", "+18% to Chaos
+# Resistance"): property "Effect". PoB works all of them out from the base and the mods, so none goes into the text PoB
+# is given (a buff line there would read as a permanent mod: ItemText.omit)
+FLASK_PROPERTIES = (
+    (re.compile(r"^Recovers (.+?) (Life|Mana) over (.+)$"), lambda m: (f"Recovers {m[2]}", f"{m[1]} over {m[3]}")),
+    (re.compile(r"^Recovers (.+?) (Life|Mana)$"), lambda m: (f"Recovers {m[2]}", m[1])),
+    (re.compile(r"^Consumes (.+) Charges? on use$"), lambda m: ("Consumes", f"{m[1]} Charges on use")),
+    (re.compile(r"^Currently has (.+) Charges?$"), lambda m: ("Currently has", f"{m[1]} Charges")),
+    (re.compile(r"^Lasts (.+)$"), lambda m: ("Lasts", m[1])),
+)
 
 
 def _spec(line: str) -> tuple[str, str] | None:
@@ -125,6 +137,7 @@ class ItemText:
     rarity_choices: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # what was worked out, in plain words
     error: str | None = None
+    omit: list[str] = field(default_factory=list)  # (SLOTS2) a flask's / charm's property lines: not in pob_text
 
     def card(self) -> dict:
         """What the page's item card draws (builder/web/static/itemcard.js)."""
@@ -140,10 +153,21 @@ class ItemText:
     def pob_text(self) -> str:
         """The text handed to Path of Building: the paste as it is, with a Rarity line put in when it had none
         (PoB reads a paste without one as a unique in its own unique-list format, so a pasted rare, magic or normal
-        item needs it). PoB's unique-list copy stays as it is: that is PoB's own format for it."""
+        item needs it). PoB's unique-list copy stays as it is: that is PoB's own format for it. (SLOTS2) A flask's or
+        charm's property lines (omit) are left out: PoB works them out from its base and mods."""
+        raw = self.raw
+        if self.omit:
+            left = list(self.omit)
+            kept = []
+            for line in raw.replace("\r", "").split("\n"):
+                if line.strip() in left:
+                    left.remove(line.strip())
+                    continue
+                kept.append(line)
+            raw = "\n".join(kept)
         if self.rarity_given or not self.rarity or (self.rarity == "UNIQUE" and self.format == "pob-unique-list"):
-            return self.raw
-        lines = self.raw.replace("\r", "").split("\n")
+            return raw
+        lines = raw.replace("\r", "").split("\n")
         at = 1 if lines and lines[0].strip().startswith("Item Class:") else 0
         return "\n".join(lines[:at] + [f"Rarity: {self.rarity}"] + lines[at:])
 
@@ -523,6 +547,16 @@ def _read_game(item: ItemText, rest: list[str]) -> None:
             continue
         if section[0].startswith(USAGE_STARTS):
             item.mods.extend(ModLine(line, "usage") for line in section)
+            continue
+        if any(rule.match(line) for line in section for rule, _ in FLASK_PROPERTIES):  # (SLOTS2) a flask / charm block
+            for line in section:
+                spec = _spec(line)
+                if spec and _read_meta(item, *spec):
+                    continue
+                found = next((make(m) for rule, make in FLASK_PROPERTIES if (m := rule.match(line))), None)
+                name, value = found or ("Effect", line)
+                item.properties.append({**_property(name, value), "name": name})
+                item.omit.append(line)
             continue
         plain = [line for line in section if not _AFFIX.match(line)]
         prose = all(not re.search(r"\d", line) and not _SUFFIX.search(line) for line in plain)

@@ -84,8 +84,17 @@ def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[s
         read.slots = ["Weapon 2"]
     elif read.type in data.weapon_types:
         read.slots = ["Weapon 1"] if read.two_handed else ["Weapon 1", "Weapon 2"]
-    else:
-        read.error = f"a {read.type} can't be an owned item yet (only weapons, off hands, armour and jewellery)"
+    elif read.type == "Flask":  # (SLOTS2) a Life flask in Flask 1, a Mana flask in Flask 2 (slot_picks.FLASK_SLOTS)
+        from builder.request.slot_picks import FLASK_SLOTS
+
+        read.slots = [s for s, pool in FLASK_SLOTS.items() if pool == read.sub_type]
+    elif read.type == "Charm":  # (SLOTS2) any charm slot (slot_picks.charm_slots: the belt decides how many count)
+        from builder.request.slot_picks import charm_slots
+
+        read.slots = charm_slots()
+    if not read.slots:
+        read.error = (f"a {read.type} can't be an owned item yet (only weapons, off hands, armour, jewellery, flasks "
+                      "and charms)")
         return read
     if slot:
         if slot not in read.slots:
@@ -94,6 +103,8 @@ def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[s
         read.slot = slot
     elif len(read.slots) == 1:
         read.slot = read.slots[0]
+    elif read.type == "Charm" and (free := [s for s in read.slots if s not in taken]):
+        read.slot = free[0]  # (SLOTS2) 'Auto' for a charm: the first charm slot none of the user's other items holds
     elif read.type == "Ring" and (free := [s for s in read.slots[:2] if s not in taken]):
         # (UI8; UIBREAK1 F21) 'Auto' for a ring: the first ring slot none of the user's other items holds (`taken`: the
         # slots they're in); Ring 3 only by choice (it needs Ritualist's '+1 Ring Slot')

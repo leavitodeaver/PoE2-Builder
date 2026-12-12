@@ -152,7 +152,9 @@ class PickMod(Model):
 
     group: str = Field(min_length=1)
     line: str = ""  # its text as the page shows it (display only)
-    min: float | None = None  # at least this value on the line's first number (not enforced yet: said in the result)
+    # at least this value on the line's first number (SLOTS2: Check request refuses one its best tier can't roll; the
+    # search builds the rare with the affix rolled up to it, Search.ensure_picks rebuilds one below it and says so)
+    min: float | None = None
 
 
 class SlotPick(Model):
