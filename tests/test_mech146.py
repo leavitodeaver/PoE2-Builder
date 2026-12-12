@@ -248,7 +248,8 @@ def test_a_unique_bosss_freeze_and_pin_take_3_consumes_under_1_0(monkeypatch):
     import math
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert models.consumes_to_remove("Freeze") == models.consumes_to_remove("Pin") == 3
-    assert models.consumes_to_remove("Electrocute") == 1
+    # (R10 MODEL19: KeywordPopups Electrocute, 1.0: "2 additional times from Unique enemies", as Freeze / Pin)
+    assert models.consumes_to_remove("Electrocute") == 3
     # E[min(3rd use, d)]: k = 1 is (1 - e^-rd) / r; large d gives k / r
     assert models.consumed_last(0.5, 4.0, 1) == pytest.approx((1 - math.exp(-2.0)) / 0.5)
     assert models.consumed_last(2.0, 1e6, 3) == pytest.approx(1.5)
@@ -454,9 +455,9 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
     assert c.consume_extras(lines + sapper[1:], hazard=True) == {"Freeze": 2, "Pin": 1, "Electrocute": 1}
     assert c.consume_extras(sapper) == {}  # (not a Hazard: nothing)
     assert models.hazard_skill({"tags": ["hazard"]}, "X") and not models.hazard_skill({}, "Spark")
-    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 0) == 1
-    assert models.consumes_to_remove("Electrocute", 1) == 2  # (RECHECK4: Specialty Sapper on a Hazard's Electrocute)
-    assert models.consumes_to_remove("Electrocute", {"_consume_extra": {"Electrocute": 1}}) == 2
+    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 0) == 3  # (R10 MODEL19)
+    assert models.consumes_to_remove("Electrocute", 1) == 4  # (RECHECK4: Specialty Sapper on a Hazard's Electrocute; MODEL19: on the 3)
+    assert models.consumes_to_remove("Electrocute", {"_consume_extra": {"Electrocute": 1}}) == 4
     freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50, "_consumes": {"Freeze": "X"}}
     assert "5th hit" in models.immobilised_share({**freeze, "_consume_extra": {"Freeze": 2}}, "Freeze")[1]
     _, notes = models.frostfire_10(50.0, 0.2, 4.0, "Spark", extra=1)

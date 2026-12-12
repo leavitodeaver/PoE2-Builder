@@ -366,6 +366,8 @@ def snap_found(stats: dict, snap_uses: float = 0.0) -> tuple[float, str]:
                 if key == "Ignited":
                     back = 1.0 - (1.0 - ground) * (1.0 - back)
                 took = found[key] / total * any_found if total > 0 else 0.0  # (one at random among those present)
+                if key == "Frozen":  # (R10 MODEL19: 1.0's Freeze takes CONSUMES_UNIQUE_10 Consumes on a Unique boss)
+                    took /= max(models.consumes_to_remove("Freeze", stats), 1.0)
                 new[key] = up * (1.0 - took * (1.0 - back))
             moved = max(abs(new[k] - found[k]) for k in new)
             found = {k: (found[k] + new[k]) / 2 for k in new}
@@ -408,7 +410,9 @@ def snap_second(stats: dict) -> tuple[float, str]:
 # "no flat rates": the search's press round chooses it, valuing the Remnants through the rescored models). Elsewhere (its
 # group the main's, not pressed, or no row) 0.5's one cast per cooldown x Cooldown Recovery stays, the LOWER reading, as
 # remnant_presses charges it. The Consume (snap_found) is read at that rate as before; 1.0's "can now Consume Freeze
-# multiple times on Rare and Unique Enemies" (line 944) is not read here (snap_found's Freeze share: unchanged).
+# multiple times on Rare and Unique Enemies" (line 944): read since R10 MODEL19 (snap_found: Snap's own Consume of
+# the Freeze removes it once every models.consumes_to_remove("Freeze") casts, 3 on a Unique boss: KeywordPopups Freeze;
+# an UNDERCOUNT of the Frozen share Snap finds before).
 SNAP_PRESS = "_press"
 
 

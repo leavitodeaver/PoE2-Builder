@@ -30494,8 +30494,14 @@ CONSUME_IMMUNE = 1.0
 # files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
 # Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
 # Electrocute isn't in the line: once, as before, + Specialty Sapper's +1 for a Hazard's Electrocute (RECHECK4).
+# (R10 MODEL19, an UNDERCOUNT for Electrocute's consumers) Electrocute IS in the 1.0 rule: KeywordPopups Electrocute
+# ("Electrocution"): "By default, Electrocution can be Consumed 1 additional time from Rare enemies before being removed,
+# or 2 additional times from Unique enemies" (checked: KeywordPopups.json of games 27312575, 27331740 and 27335028, the
+# same text; the rows carrying the line are Freeze, Electrocute, Pinned and EngulfedInDarkness, none for Shock or
+# Ignite). The 1.0.0 patch line 566 names Freeze and Pin only: both written down, the game's definition taken (MEDIUM).
+# Specialty Sapper's +1 for a Hazard's Electrocute stays an extra (conditions.consume_extras), on top of the 3.
 CONSUMES_UNIQUE_10 = 3
-CONSUMED_MANY_10 = ("Freeze", "Pin")
+CONSUMED_MANY_10 = ("Freeze", "Pin", "Electrocute")
 
 
 def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: float = 0.0) -> float:
@@ -30507,8 +30513,6 @@ def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: f
     floor). A number as the second argument is `extra` (RECHECK4's callers)."""
     if isinstance(stats, (int, float)):
         extra, stats = float(stats), None
-    if rules10.on() and ailment == "Electrocute":  # (RECHECK4: once by default; Specialty Sapper's Hazard +1)
-        return 1 + max(float(extra), 0.0) + (consume_extra(stats, ailment) if stats is not None else 0.0)
     if not (rules10.on() and ailment in CONSUMED_MANY_10):
         return 1
     many = CONSUMES_UNIQUE_10 + max(float(extra), 0.0)
