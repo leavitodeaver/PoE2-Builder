@@ -8716,6 +8716,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + rework1_inh_mods, hand_notes + rework1_inh_notes
         rework1_pin_mods, rework1_pin_notes = pin_ii_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_pin_mods, hand_notes + rework1_pin_notes
+        rework1_ia_mods, rework1_ia_notes = innocences_ambition_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_ia_mods, hand_notes + rework1_ia_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27173,3 +27175,35 @@ def pin_ii_10(build: object) -> tuple[list[dict], list[dict]]:
                   "imported copy. Other skills' hits on the enemy it Pinned: not counted (an UNDERCOUNT). POE2_RULES=0.5 "
                   "keeps 0.5's"),
         "confidence": "HIGH (the 1.0 export's text)"}]
+
+
+def innocences_ambition_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.FLAMEPIERCE_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, 1.0's 20-30
+    added Fire on the projectiles of each skill Flamepierce supports while the boss is Ignited; ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    low, high = models.FLAMEPIERCE_ADDED_10
+    mods, done = [], set()
+    for row in build.call("activeSkills", supportStats=[models.FLAMEPIERCE_STAT_05])["skills"]:
+        key = (row.get("name"), row.get("group"))
+        if number((row.get("supportStats") or {}).get(models.FLAMEPIERCE_STAT_05)) <= 0 or row.get("disabled") \
+                or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([
+            models.raw_mod(name, "BASE", value, skill=row["name"], tag=models.FLAMEPIERCE_TAG, enemy_condition="Ignited",
+                           mod_flags=["Projectile"]) for name, value in (("FireMin", low), ("FireMax", high))],
+            row.get("group"), {row["name"]})
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Innocence's Ambition (1.0, was Flamepierce): added Fire while piercing an Ignited boss*",
+        "value": ", ".join(sorted({k[0] for k in done})) + f": {low:g} to {high:g} added Fire Damage on its projectiles "
+                                                            "while the boss is Ignited",
+        "basis": ("The 1.0 Lineage Support: projectiles deal 20 to 30 added Fire Damage if they Pierce an Ignited enemy; "
+                  "the supported skill can't Ignite, so another skill must. Read as the piercing hit's own damage "
+                  "(UNVERIFIED); row: only the targets after it, 0 on a lone boss. POE2_RULES=0.5 keeps 0.5's none"),
+        "confidence": "MEDIUM-LOW (which hit gets it is UNVERIFIED)",
+        "play": "Innocence's Ambition: Ignite the boss with another skill; its projectiles then pierce it with added Fire"}]

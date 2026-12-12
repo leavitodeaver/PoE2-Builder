@@ -120,3 +120,13 @@ mod("Damage", "MORE", nil, 0, 0, { type = "MultiplierThreshold", varList = { "Fr
 # enemy it Pinned are not (an UNDERCOUNT, named). 1.0.0 lines 1300: Pin II "Can no longer be obtained" (an imported copy)
 @@ pinned_enemies_have_enemy_critical_strike_chance_+%_against_self | skill:SupportPinPlayerTwo
 mod("CritChance", "INC", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }),
+
+# (REWORK1) Innocence's Ambition (0.5's Flamepierce, a 1.0 Lineage Support: context.BACK_IN_1_0): "[Projectile|
+# Projectiles] from Supported Skills deal {0} to {1} added [Fire] Damage if they [Pierce] an [Ignite|Ignited] enemy" (20
+# to 30; gem_stat_descriptions 27331740); the supported skill can't Ignite (never_ignite), so another source must. Read
+# as the piercing hit's own damage (it damages the target it passes through: KeywordPopups Pierce), against the Ignited
+# boss: UNVERIFIED (the other reading, only the targets after it, gives 0 on a lone boss)
+@@ flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy | skill:SupportFlamepiercePlayer
+mod("FireMin", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
+@@ flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy | skill:SupportFlamepiercePlayer
+mod("FireMax", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),

@@ -255,3 +255,22 @@ def test_pin_ii_stat_maps_10_entry():
     text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
     assert ('@@ pinned_enemies_have_enemy_critical_strike_chance_+%_against_self | skill:SupportPinPlayerTwo\n'
             'mod("CritChance", "INC", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }),') in text
+
+
+# --- Innocence's Ambition (was Flamepierce) ----------------------------------------------------------------------
+
+class FakeFlameBuild:
+    def call(self, what, **kw):
+        return {"skills": [{"name": "Lightning Arrow", "group": 1, "supportStats": {models.FLAMEPIERCE_STAT_05: 100}},
+                           {"name": "Spark", "group": 2, "supportStats": {}}]}
+
+
+def test_innocences_ambition_added_fire_vs_ignited_over_0_5_data(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.innocences_ambition_10(FakeFlameBuild())
+    assert [(m["name"], m["value"], m["enemyCondition"], m["modFlags"], m["group"]) for m in mods] == [
+        ("FireMin", 20, "Ignited", ["Projectile"], 1), ("FireMax", 30, "Ignited", ["Projectile"], 1)]
+    assert "UNVERIFIED" in notes[0]["basis"]
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert assumptions.innocences_ambition_10(FakeFlameBuild()) == ([], [])

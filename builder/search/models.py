@@ -61561,3 +61561,13 @@ def charge_inhibitor_more_10(per_type_05: float, stats: dict) -> tuple[float, in
 PIN_II_STAT_05 = "critical_strike_chance_+%_vs_immobilised_enemies"
 PIN_II_CRIT_10 = 30.0  # (pinned_enemies_have_enemy_critical_strike_chance_+%_against_self, the 1.0 export)
 PIN_II_TAG = "REWORK1PinII"
+
+
+# (REWORK1) Innocence's Ambition (0.5's Flamepierce; stat_maps_10.txt's note): 20 to 30 added Fire damage on its
+# projectiles while they pierce an Ignited enemy (the boss Ignited by another source: the supported skill can't Ignite);
+# read as the piercing hit's (UNVERIFIED; the other reading gives 0 on a lone boss: a row). Over PoB's 0.5 data under the
+# 1.0 rules (0.5's Flamepierce: chance_to_pierce_ignited_enemy_% 100, never_ignite; no added damage) the same two mods
+# on each skill it supports, under PoB's enemy condition Ignited.
+FLAMEPIERCE_STAT_05 = "chance_to_pierce_ignited_enemy_%"
+FLAMEPIERCE_ADDED_10 = (20.0, 30.0)  # (the 1.0 export, 27331740)
+FLAMEPIERCE_TAG = "REWORK1InnocencesAmbition"

@@ -144,7 +144,8 @@ def test_the_real_stat_maps_10_parse_and_name_1_0_stats():
     text = (ROOT / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
     news = [ln[2:].split("|")[0].strip() for ln in text.splitlines() if ln.startswith("@@")]
     assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news
-    assert len(news) == 19  # (PBEXPORT4's 13 + REWORK1's Fresh Clip x2, Brutality x2, Charge Inhibitor, Pin II)
+    assert len(news) == 21  # (PBEXPORT4's 13 + REWORK1's Fresh Clip x2, Brutality x2, Charge Inhibitor, Pin II,
+    # Innocence's Ambition x2)
     if (tables / "Stats.json").is_file():
         have = {r["Id"] for r in json.loads((tables / "Stats.json").read_text(encoding="utf-8"))}
         assert [n for n in news if n not in have] == []
