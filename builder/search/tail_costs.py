@@ -23,7 +23,11 @@ from pathlib import Path
 STEPS = ("finish pass", "fillers", "press rates")
 # (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
 # fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
-DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0}
+DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
+            # (A67-180, LOW: the quick fill took 4 s twice, POE2T20727 / 20728; the opening steps 7-11 s there, 32 s on
+            # POE2T20723's slower worker)
+            "quick fill": 10.0, "opening": 15.0}
+EXTRA = ("warm", "quick fill", "opening")  # (recorded and read, not part of the required tail's sum)
 RECENT = 5
 MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
 
@@ -55,7 +59,7 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     if not measured:
         return out
     runs = (_read().get(str(max(1, int(workers)))) or {})
-    for step in (*STEPS, "warm"):
+    for step in (*STEPS, *EXTRA):
         values = [float(v) for v in (runs.get(step) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
         if values:
             out[step] = statistics.median(values)
@@ -83,7 +87,7 @@ def record(workers: int, measured: dict | None, warm: float | None = None) -> No
         if warm is not None:
             items["warm"] = warm
         for step, value in items.items():
-            if step not in (*STEPS, "warm") or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SECONDS:
+            if step not in (*STEPS, *EXTRA) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SECONDS:
                 continue
             runs[step] = ([*(runs.get(step) or []), round(float(value), 2)])[-RECENT:]
         p.parent.mkdir(parents=True, exist_ok=True)

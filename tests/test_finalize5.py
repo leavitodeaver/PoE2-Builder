@@ -298,3 +298,68 @@ def test_the_drawback_lines():
     for good in ("10% increased maximum Life", "8% reduced Mana Cost of Skills", "10% less Damage taken",
                  "15% reduced Damage taken from Hits", "+20 to Strength", "25% increased Spell Damage"):
         assert not costed(good), good
+
+
+# (FINALIZE5; AUDIT86 A67-180, the manager's revised ruling 11 Dec 23:59) the tree spend first while the measured time
+# allows, the quick fill as the closer; on a slow worker the fill alone, first
+
+def test_the_tree_spend_goes_first_only_when_the_measured_time_allows(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    search, _ = _slow_search(now, cost=0.0)
+    # (100 s to the hard end, 15 s opening, 77 s tail, 4 s fill: 4 s of room, under TREE_SPEND_MIN)
+    assert not inner.tree_spend_first(search, 45.0, now.t + 100.0, 77.0, 4.0, 15.0)
+    assert inner.tree_spend_first(search, 45.0, now.t + 200.0, 77.0, 4.0, 15.0)  # (104 s of room)
+    assert inner.tree_spend_first(search, 45.0, None, 77.0, 4.0, 15.0)  # (no hard end)
+    assert not inner.tree_spend_first(search, 0.0, None, 0.0, 0.0, 0.0)  # (no spend window planned)
+    monkeypatch.setattr(inner, "TREE_SPEND_FIRST", False)
+    assert not inner.tree_spend_first(search, 45.0, None, 77.0, 4.0, 15.0)
+
+
+def test_with_time_grow_spends_first_and_the_quick_fill_closes_inside_the_hard_end(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    monkeypatch.setattr(inner, "QUICK_FILL", True)
+    search, calls = _slow_search(now, cost=0.0)
+    order = []
+
+    def grow(s, seconds, trace, label="", weigh_first=True):  # (grow spends 4 of the 10 points in its window)
+        order.append(("grow", round(seconds, 1), weigh_first))
+        for node in (1, 2):
+            s.tree.build.allocate(add=[node])
+        now.t += seconds
+        s.points_stop = "time"
+    monkeypatch.setattr(inner, "tree_pass_round", grow)
+    trace = []
+    end = now.t + 60.0
+    inner.spend_points_round(search, 45.0, trace, borrow=10.0, room=30.0, closer_end=end)
+    assert order[0] == ("grow", 30.0, False)  # (its window cut to the room, the closer's and tail's time kept)
+    assert len(order) == 1  # (no borrow: the room was used up)
+    assert trace[-1][0].startswith("quick point fill") and search.tree.points_left() < 8  # (the closer spent more)
+    assert now.t <= end
+
+
+def test_with_no_time_the_fill_alone_runs_first_in_finalize():
+    src = inspect.getsource(inner.finalize_task)
+    decide = src.index("grow_first = spend_points_on() and tree_spend_first(")
+    early = src.index("quick_fill_round(search, hard.clamp(")
+    assert decide < early < src.index('search.step("press rates"')
+    assert "and not grow_first:" in src[decide:early]  # (the early fill only when grow has no room)
+    assert "room=tree_spend_room(hard.end, tail, fill_cost)" in src and "closer_end=hard.end" in src
+
+
+def test_the_closer_and_opening_costs_are_measured_and_passed(tmp_path, monkeypatch):
+    from builder.search import run as run_module
+    from builder.search import tail_costs
+
+    trace = [["loaded", 0, 0.2, 0.2, 0], ["quick point fill (4 s)", 0, 4.4, 4.4, 1], ["full dps", 0, 8.0, 8.0, 1],
+             ["weighed", 0, 11.1, 11.1, 1]]
+    out = inner.tail_costs(trace, 0)
+    assert abs(out["quick fill"] - 4.2) < 1e-9 and abs(out["opening"] - (11.1 - 4.4)) < 1e-9
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    tail_costs.record(1, out)
+    assert abs(tail_costs.costs(1)["quick fill"] - 4.2) < 1e-6
+    run = SimpleNamespace(workers=1, cpu_clock=False, required_tail_seconds=77.0)
+    args = run_module.finalize_costs_args(run, quick=False)
+    assert args["tail"] == 77.0 and abs(args["fill_cost"] - 4.2) < 1e-6 and args["opening"] == tail_costs.costs(1)["opening"]
+    assert run_module.finalize_costs_args(run, quick=True) == {}

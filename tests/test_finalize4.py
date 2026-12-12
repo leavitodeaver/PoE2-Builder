@@ -321,6 +321,7 @@ def test_the_spend_runs_the_quick_fill_first_without_the_extra_weigh(monkeypatch
     now = Now()
     monkeypatch.setattr(inner.clock, "now", now)
     monkeypatch.setattr(inner, "QUICK_FILL", True)
+    monkeypatch.setattr(inner, "TREE_SPEND_FIRST", False)  # (FINALIZE5, A67-180: FINALIZE4's order, its switch)
     t = _fill_tree()
     calls = []
     search = SimpleNamespace(tree=t, build=t.build, weigh_uptimes=lambda: calls.append("weigh"),

@@ -118,9 +118,8 @@ def test_unspent_points_are_spent_and_leave_no_row():
     s, trace = _search(_Tree(110)), []
     inner.spend_points_round(s, 30.0, trace)
     assert s.tree.left == 0 and s.tree.calls >= 1
-    # (FINALIZE4: the quick fill's row first; it spends nothing on this fake, grow does)
-    assert len(trace) == 2 and trace[0][0].startswith("quick point fill (")
-    assert trace[1][0].startswith("unspent points (") and "points left 110 -> 0" in trace[1][0]
+    # (FINALIZE5, A67-180: grow first in its window; it spent every point, so no closer row)
+    assert len(trace) == 1 and trace[0][0].startswith("unspent points (") and "points left 110 -> 0" in trace[0][0]
     assert inner.spent_points_row(s) is None
 
 

@@ -125,6 +125,16 @@ FINALIZE_GRACE_SHARE = 0.10
 FINALIZE_GRACE_MIN = 30.0
 
 
+def finalize_costs_args(run: "Run", quick: bool) -> dict:
+    """(FINALIZE5, A67-180) finalize_task's measured costs: `tail` (the plan's required tail), `fill_cost` (the quick
+    fill's) and `opening` (the steps before the spend), from tail_costs at the run's workers ({} for a quick retry, or
+    the switch off)."""
+    if quick or not tail_costs.on():
+        return {}
+    c = tail_costs.costs(getattr(run, "workers", 1) or 1, measured=not getattr(run, "cpu_clock", False))
+    return {"tail": getattr(run, "required_tail_seconds", 0.0), "fill_cost": c["quick fill"], "opening": c["opening"]}
+
+
 def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
     """(FINALIZE3, F41) The seconds finalize has left to its hard end, at dispatch (never below 0), or None (off)."""
     if cpu_clock or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0":
@@ -1221,6 +1231,7 @@ class Run:
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
                         **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
                         **({"hard_end": hard_end} if hard_end is not None else {}),
+                        **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)

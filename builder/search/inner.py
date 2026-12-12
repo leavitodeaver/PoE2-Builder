@@ -6471,6 +6471,10 @@ def tail_costs(trace: list, passes: int) -> dict[str, float]:
             out["fillers"] = took
         elif row[0].startswith("finish passes") and passes > 0:
             out["finish pass"] = took / passes
+        elif row[0].startswith("quick point fill"):  # (A67-180: the closer's cost)
+            out["quick fill"] = took
+        elif row[0] in ("full dps", "weighed"):  # (A67-180: the opening steps before the spend)
+            out["opening"] = out.get("opening", 0.0) + took
     return out
 
 
@@ -6568,6 +6572,30 @@ def spend_points_seconds(run_seconds: float, on: bool | None = None) -> float:
 # FINALIZE4 order (the fill inside the spend window, up to QUICK_FILL_CAP past the hard end). LOW: the fill ranks on the
 # loaded build's scoring (its uptimes not weighed again yet); grow re-ranks on the weighed build when it has time
 QUICK_FILL_FIRST = os.environ.get("POE2_SEARCH_QUICK_FILL_FIRST", "1") != "0"
+# (FINALIZE5; AUDIT86 A67-180, the manager REVISED 11 Dec 23:59) the better spend first while the time allows: when the
+# plan's measured time leaves the tree spend room before the hard end (tree_spend_room: the hard end less the opening
+# steps' measured cost, the required tail and the quick fill's own measured cost, at least TREE_SPEND_MIN), Tree.grow
+# spends the points in its window first and the quick fill is the CLOSER, run after it with its measured cost kept back,
+# so the points always get spent; with no such room (a slow worker), the quick fill alone runs first, as 60903738d (the
+# 23:25 priority holds there). POE2_SEARCH_TREE_SPEND_FIRST=0: the quick fill always first (60903738d). LOW: a time
+# budget
+TREE_SPEND_FIRST = os.environ.get("POE2_SEARCH_TREE_SPEND_FIRST", "1") != "0"
+TREE_SPEND_MIN = 5.0
+
+
+def tree_spend_room(hard_end: float | None, tail: float, fill_cost: float, opening: float = 0.0) -> float:
+    """(FINALIZE5, A67-180) The seconds the tree spend may take before the closer's and the tail's time (`hard_end` a
+    clock time; None: no hard end, unbounded)."""
+    if hard_end is None:
+        return float("inf")
+    return hard_end - clock.now() - max(0.0, opening) - max(0.0, tail) - max(0.0, fill_cost)
+
+
+def tree_spend_first(search: "Search", spend: float, hard_end: float | None, tail: float, fill_cost: float,
+                     opening: float) -> bool:
+    """(FINALIZE5, A67-180) True: Tree.grow first, the quick fill closing; False: the quick fill alone, first."""
+    return (TREE_SPEND_FIRST and spend > 1.0 and search.tree.points_left() > 0
+            and min(spend, tree_spend_room(hard_end, tail, fill_cost, opening)) >= TREE_SPEND_MIN)
 
 
 def quick_fill_round(search: "Search", end: float, trace: list) -> int | None:
@@ -6598,14 +6626,28 @@ def quick_fill_round(search: "Search", end: float, trace: list) -> int | None:
     return spent
 
 
-def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0) -> float:
+def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0,
+                       room: float = float("inf"), closer_end: float | None = None) -> float:
     """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent,
     then, with points still unspent and the window used up, up to `borrow` more seconds (taken from the polish's window:
     SPEND_POINTS_POLISH_SHARE). Returns the seconds it used (0 when nothing was left to spend: the caller gives the window
-    to the polish). (FINALIZE5) after finalize's first-step quick fill (search.quick_filled) it only refines."""
+    to the polish). (FINALIZE5) after finalize's first-step quick fill (search.quick_filled) it only refines.
+    (FINALIZE5, A67-180) with TREE_SPEND_FIRST and no quick fill yet: Tree.grow first within min(seconds, `room`) (the
+    borrow too), then the quick fill closes until `closer_end` (finalize: the hard end; None: QUICK_FILL_CAP from then)."""
     if (seconds <= 0 and not QUICK_FILL) or search.tree.points_left() <= 0:
         return 0.0
     started = clock.now()
+    if QUICK_FILL and TREE_SPEND_FIRST and not getattr(search, "quick_filled", False):  # (FINALIZE5, A67-180)
+        window = min(seconds, room)
+        if window > 1.0:
+            tree_pass_round(search, window, trace, label="unspent points", weigh_first=False)
+            more = min(borrow, room - (clock.now() - started))
+            if more > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
+                tree_pass_round(search, more, trace, label="unspent points, from the polish's time", weigh_first=False)
+        if search.tree.points_left() > 0:  # (the closer: the points always get spent)
+            quick_fill_round(search, clock.now() + QUICK_FILL_CAP if closer_end is None
+                             else min(closer_end, clock.now() + QUICK_FILL_CAP), trace)
+        return max(0.0, clock.now() - started)
     if QUICK_FILL and not getattr(search, "quick_filled", False):  # (FINALIZE4: the cheap greedy spend first, always)
         spent = quick_fill_round(search, started + QUICK_FILL_CAP, trace)
         if spent is None or search.tree.points_left() <= 0 or seconds - (clock.now() - started) <= 1.0:
@@ -6825,7 +6867,8 @@ def spent_jewels_row(search: "Search") -> dict | None:
 
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
-                  spend_fit: float | None = None, hard_end: float | None = None) -> dict:
+                  spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
+                  fill_cost: float = 0.0, opening: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6850,7 +6893,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
     search.include_in_full_dps()
-    if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on():
+    # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs)
+    grow_first = spend_points_on() and tree_spend_first(search, spend, hard.end, tail, fill_cost, opening)
+    if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on() and not grow_first:
         # (FINALIZE5: unspent passive points first, inside the hard end; the ruling 11 Dec 23:25)
         try:
             quick_fill_round(search, hard.clamp(clock.now() + QUICK_FILL_CAP), trace)
@@ -6875,7 +6920,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if spend > 0:  # (FINALIZE1: unspent passive points first, then unreserved Spirit with what is left of the window;
         window = clock.now() + spend  # the polish's deadline moved by the window: an unused part goes to the polish)
         try:
-            spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds)
+            spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds,
+                               room=tree_spend_room(hard.end, tail, fill_cost),  # (FINALIZE5, A67-180)
+                               closer_end=hard.end)
             spend_spirit_round(search, window - clock.now(), trace)
             spend_jewels_round(search, window - clock.now(), trace)
         except Cancelled:
