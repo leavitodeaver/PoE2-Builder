@@ -52,12 +52,14 @@ def test_late_fill_logs_its_window_and_order(monkeypatch, tmp_path):
     clean(monkeypatch)
     log = tmp_path / "slots.jsonl"
     monkeypatch.setenv(gear.SWITCH_SLOT_LOG, str(log))
-    times = iter([0.0, 1.0, 1.0, 5.0, 50.0, 50.0, 50.0, 50.0])
+    # (TRAIN179, with finalize-1: FINALIZE3's in_time reading is the second clock read; FINALIZE5's late_fill is the
+    # hard-stopped wrapper of _late_fill, whose log this checks)
+    times = iter([0.0, 0.5, 1.0, 1.0, 5.0, 50.0, 50.0, 50.0, 50.0])
     monkeypatch.setattr(gear.clock, "now", lambda: next(times))
     monkeypatch.setattr(gear.unfinished, "note", lambda *a, **k: None)
     g = SimpleNamespace(build=SimpleNamespace(score=1.0, equipped={}, snapshot=lambda: {}),
                         late_slots=lambda flasks=False: ["Amulet", "Belt"], late_order=lambda slots, until=None: list(slots))
-    assert gear.Gear.late_fill(g, 30.0) == []
+    assert gear.Gear._late_fill(g, 30.0) == []
     row = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
     assert row["late_fill"] and row["given"] == 30.0 and row["weigh"] == 1.0 and row["order"] == 4.0
     assert row["slots"] == ["Amulet", "Belt"]
