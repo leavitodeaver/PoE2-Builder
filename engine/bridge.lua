@@ -1363,6 +1363,73 @@ do
 	end
 end
 
+-- (PBEXPORT6, the manager 12 Dec 06:40, from RECHECK2B) PoB's 1.0 data splits each trap gem in two: the THROW
+-- (<X>TrapThrowPlayer, SkillType.ThrowsTrap: castTime, cost, cooldown, storedUses) and the damage the trap triggers
+-- (<X>TrapPlayer, TriggeredByTrap / InbuiltTrigger: no cooldown), the gem's additionalGrantedEffectId<n>. The damage
+-- skill is the main, and PoB read it at its own attack rate (Fire Trap L13: 1.75 a second, where the throw's 6 s
+-- cooldown allows 0.167: an OVERCOUNT x10 on every 1.0 trap main). Each trap goes off once a throw, so the damage
+-- skill's uses are the throw's: here, once at load and only over the overlay, every triggered effect a ThrowsTrap gem
+-- grants (none with a cooldown of its own) takes the throw's cooldown and stored uses at each level, and PoB's own
+-- cooldown cap (CalcOffence: Speed = min(Speed, 1 / Cooldown)) holds it to the throw rate, with the skill's cooldown
+-- recovery. The same rule as traps.throw_speed (RECHECK2B bfbed007e) for the trap weapons' granted skills.
+-- Multitrap ("Each Trap thrown spends a Cooldown use") moves no sustained rate under this rule. Freezing Trap's Ice
+-- Fragments (no TriggeredByTrap type, a projectile volley the trap's burst triggers) is capped the same way (MEDIUM:
+-- one volley a throw; RE-CHECK at 1.0 in game). Checked (27335028 overlay, Data/Gems.lua): 9 ThrowsTrap gems; 8 with
+-- a cooldown (Shrapnel 3 s / 4 uses, Poison 3 / 3, Fire 6 / 2, Concussive 6 / 3, Freezing 6 / 2, Electrocution 5 / 2,
+-- Null 5 / 1, Cluster 8 / 1); Weaver Trap's throw has none and grants a support, so it is untouched.
+do
+	if BRIDGE_DATA10 and data and data.gems then
+		local patched = { }
+		for _, gem in pairs(data.gems) do
+			local throw = type(gem) == "table" and gem.grantedEffect
+			if throw and throw.skillTypes and throw.skillTypes[SkillType.ThrowsTrap] and throw.levels then
+				for _, effect in ipairs(gem.additionalGrantedEffects or { }) do
+					local types = effect.skillTypes or { }
+					local own = false
+					for _, lvl in pairs(effect.levels or { }) do
+						if lvl.cooldown then own = true end
+					end
+					if not effect.support and not own and not patched[effect]
+							and (types[SkillType.TriggeredByTrap] or types[SkillType.InbuiltTrigger]) then
+						for k, lvl in pairs(effect.levels or { }) do
+							local src = throw.levels[k]
+							if src and src.cooldown then
+								lvl.cooldown, lvl.storedUses = src.cooldown, src.storedUses
+							end
+						end
+						patched[effect] = throw.id or true
+					end
+				end
+			end
+		end
+		BRIDGE_DATA10.trapThrowRate = patched
+		-- PoB gives a skill its Trap keyword only from skillFlags.trap (CalcActiveSkill 651), which no 1.0 trap skill
+		-- sets (the export's baseFlags: attack / area), so "increased Trap Damage" (jewels) and "increased Cooldown
+		-- Recovery Rate for throwing Traps" (trap weapons, jewels; ModParser: KeywordFlag.Trap) reached neither half
+		-- (an UNDERCOUNT; checked: the overlay's ModItem / ModJewel lines, no KeywordFlag.Trap set on any branch). Both
+		-- halves (ThrowsTrap, TriggeredByTrap, and the triggered effects patched above) take the keyword; skillFlags.trap
+		-- itself stays off (it would switch on PoB's PoE1 trap-throw path, whose own cooldown branch drops the cap above).
+		local calcs = require("Modules.CalcBase")
+		local original = calcs.buildActiveSkillModList
+		if original and KeywordFlag and KeywordFlag.Trap then
+			calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+				local results = { original(env, activeSkill, ...) }
+				local types = activeSkill and activeSkill.skillTypes or { }
+				local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				if types[SkillType.ThrowsTrap] or types[SkillType.TriggeredByTrap] or (effect and patched[effect]) then
+					for _, key in ipairs({ "skillCfg", "weapon1Cfg", "weapon2Cfg" }) do
+						local cfg = activeSkill[key]
+						if cfg then
+							cfg.keywordFlags = bit.bor(cfg.keywordFlags or 0, KeywordFlag.Trap)
+						end
+					end
+				end
+				return unpack(results)
+			end
+		end
+	end
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
