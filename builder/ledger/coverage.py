@@ -932,6 +932,27 @@ PROBED_PARSES = {
     'Grants Skill: Level # Blood Sacrifice': 'ExtraSkill LIST',  # Viper's Pledge: +Blood Sacrifice
     'Grants Skill: Level # Suspend in Time': 'ExtraSkill LIST',  # The Sands of Time: +Suspend in Time
     'Grants Skill: Level # Transience': 'ExtraSkill LIST',  # The Sands of Time (Chronal Sceptre's own): +Transience
+    # (ITEMS9: the reworked uniques' 1.0 lines, builder/search/unique_lines10.py; probe POE2T24106, scratch/items9/probe9.py,
+    # 1.0 overlay 27335028: each line with vs without on its unique; every grant adds its skill, the Regeneration line
+    # LifeRegen 0 -> 7.5 (the mid roll; Spark's casts make "cast a Spell Recently" true)). Under PoB 0.5 the grants find
+    # no skill (no 0.5 data): they move nothing there, as Beetlebite's Beetle Swarm.
+    'Grants Skill: Level # Guillotine': 'ExtraSkill LIST',  # Apron of Emiran
+    'Grants Skill: Level # Oaksworn Flame': 'ExtraSkill LIST',  # Ashrend
+    'Grants Skill: Level # Storm Caster': 'ExtraSkill LIST',  # Byrnabas
+    "Grants Skill: Level # Candlemaker's Incinerate": 'ExtraSkill LIST',  # Candlemaker
+    'Grants Skill: Level # Shadow Illusion': 'ExtraSkill LIST',  # Gloomform
+    'Grants Skill: Level # Arctic Tomb': 'ExtraSkill LIST',  # Icetomb
+    'Grants Skill: Level # Idle Hands': 'ExtraSkill LIST',  # Idle Hands
+    'Grants Skill: Level # Geyser': 'ExtraSkill LIST',  # Keelhaul
+    'Grants Skill: Level # Self Sacrifice': 'ExtraSkill LIST',  # Ligurium Talisman
+    "Grants Skill: Level # Siren's Scales": 'ExtraSkill LIST',  # Nightscale
+    'Grants Skill: Level # Bastion of Light': 'ExtraSkill LIST',  # Obern's Bastion
+    'Grants Skill: Level # Power Leylines': 'ExtraSkill LIST',  # Powertread
+    'Grants Skill: Level # Empower Medallion': 'ExtraSkill LIST',  # Rondel of Fragility
+    'Grants Skill: Level # Bonespear Field': 'ExtraSkill LIST',  # The Infinite Pursuit
+    'Grants Skill: Level # Anchor Drop': 'ExtraSkill LIST',  # Tidebreaker
+    'Grants Skill: Level # Stone Ward': 'ExtraSkill LIST',  # Titanrot Cataphract
+    'Regenerate # Life per second if you have cast a Spell Recently': 'LifeRegen BASE (CastSpellRecently)',  # Lifesprig
 }
 
 
@@ -955,6 +976,10 @@ def tool_unique_gaps() -> dict[str, frozenset[str]]:
             newer.append({"name": row["name"], "raw": "\n".join(
                 body[:2] + [line for line in body[2:] if tag.sub("", line).strip() not in old])})
     for name, lines in _unique_gaps_of(newer).items():
+        found[name] = found.get(name, frozenset()) | lines
+    from builder.search.unique_lines10 import ignored_lines  # (ITEMS9: the 1.0 lines added to PoB's own uniques)
+
+    for name, lines in ignored_lines().items():
         found[name] = found.get(name, frozenset()) | lines
     return found
 

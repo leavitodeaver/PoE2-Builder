@@ -21,4 +21,4 @@ def test_the_measured_applied_lines_stay_retired():
     assert "(83-97)% more Spell Damage" not in both.get("Screamcatcher", ())
     assert "Grants Skill: Level (1-20) Maul" not in both.get("Dreadroar", ())
     assert "Cannot be Frozen" not in both.get("Shiversting", ())
-    assert len(coverage.PROBED_PARSES) == 34 and len(coverage.MEASURED_NOT_APPLIED) == 3  # (ITEMS5 33 + ITEMS6 1 - 3 not applied + the 3 new grants, POE2T15240)
+    assert len(coverage.PROBED_PARSES) == 51 and len(coverage.MEASURED_NOT_APPLIED) == 3  # (ITEMS5 33 + ITEMS6 1 - 3 not applied + the 3 new grants, POE2T15240; + ITEMS9 17, POE2T24106)

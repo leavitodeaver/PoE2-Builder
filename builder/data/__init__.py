@@ -422,7 +422,9 @@ class GameData:
         for extra in extras:
             if extra["name"] not in names:
                 uniques.append({key: extra[key] for key in ("base", "key", "name", "raw", "type")})
-        return [unique_10(u) for u in uniques]
+        from builder.search.unique_lines10 import unique_lines_10  # (ITEMS9: the notes' grants / lines still missing)
+
+        return [unique_lines_10(unique_10(u)) for u in uniques]
 
     @property
     def runes(self) -> list[dict]:

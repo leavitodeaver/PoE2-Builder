@@ -193,7 +193,7 @@
    "base": "Goldcast Cuffs",
    "type": "Gloves",
    "key": "Blueflame Bracers, Goldcast Cuffs",
-   "raw": "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nQuality: 20\nLevelReq: 33\nImplicits: 0\nGrants Skill: Level (1-20) Frostflame\n134% increased Armour and Energy Shield\n100% of Fire Damage Converted to Cold Damage\n+23% to Fire Resistance\n+21% to Cold Resistance\nCold Damage from Hits also Contributes to Flammability and Ignite Magnitudes\n",
+   "raw": "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nQuality: 20\nLevelReq: 33\nImplicits: 0\nGrants Skill: Level (1-20) Frostflame\n(120-160)% increased Armour and Energy Shield\n100% of Fire Damage Converted to Cold Damage\n+(10-20) to Intelligence\n+(20-30)% to Fire Resistance\n+(20-30)% to Cold Resistance\nCold Damage from Hits also Contributes to Flammability and Ignite Magnitudes\n",
    "was": "0.5.5: +20 to maximum Energy Shield, +(10-20) to Intelligence, +(5-15)% to Fire and Cold Resistance, 100% of Fire Damage Converted to Cold Damage",
    "not_modelled": [
     "Frostflame (a granted skill with no data yet)",
@@ -201,7 +201,8 @@
    ],
    "sources": [
     "https://poe2db.tw/us/Blueflame_Bracers (read 23 Nov 2026: the top card; the 'Version 0.5.5' card is today's)",
-    "RESEARCH53 R53-1 F"
+    "RESEARCH53 R53-1 F",
+    "ITEMS9 (12 Dec 2026): the card's single rolls (134%, +23%, +21%) replaced by the 1.0.0 notes' ranges (lines 224 and 227: '120-160% increased Armour and Energy Shield', '20-30% Fire Resistance ... 20-30% Cold Resistance'); +(10-20) to Intelligence kept from 0.5.5 (the notes don't remove it; the uniques page's poe2db 1.0 card, read 11 Dec, has it)"
    ],
    "confidence": "MEDIUM"
   },
