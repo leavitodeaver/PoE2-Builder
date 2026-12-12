@@ -231,8 +231,12 @@ def _recipes(names_10: bool) -> tuple[dict, dict]:
         doc = {**doc, **{part: [{**r, "from": renames10.base_name_10(r["from"]), "to": renames10.base_name_10(r["to"])}
                                 for r in doc[part]] for part in ("unique_recipes", "base_recipes")}}
     unique: dict = {}
+    from builder.search.items10 import UNIQUE_NAMES_10
+
     for r in doc["unique_recipes"]:
         unique.setdefault((ascii_name(r["unique"]), r["to"]), []).append(r)
+        if r["unique"] in UNIQUE_NAMES_10:  # (ITEMS5) the same item under its 1.0 name (Horns of Brynden, Vow of Naoma)
+            unique.setdefault((ascii_name(UNIQUE_NAMES_10[r["unique"]]), r["to"]), []).append(r)
     base: dict = {}
     for r in doc["base_recipes"]:
         base.setdefault(r["to"], []).append(r)

@@ -2018,6 +2018,277 @@
     "live trade listing 11 Dec (one listing; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
    ]
+  },
+  {
+   "name": "Caged Mammoth",
+   "base": "Titan Mitts",
+   "type": "Gloves",
+   "key": "Caged Mammoth, Titan Mitts",
+   "only_1_0": true,
+   "raw": "Caged Mammoth\nTitan Mitts\nLevelReq: 54\nImplicits: 0\n(80-110)% increased Armour\nAdds 10 to 15 Physical Damage to Attacks\nAftershocks of Slam skills have (10-20)% chance to create Jagged Ground\n(20-30)% increased Glory generation\nMelee Skills have (25-75)% reduced Detonation Time\n10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 10 of 10 listings show all six lines; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111, 12 Dec 2026); 271 listings (the manager 12 Dec 05:14)",
+    "ITEMS4 (12 Dec 2026): a NEW 1.0 unique with no row in the game table the new-uniques list came from (the manager); base Titan Mitts (PoB 0.5 bases.json and the 1.0 export game-27327997 Bases/gloves.lua: level 54, 67 Str, 137 Armour, no implicit). Re-read from PoB's own 1.0 uniques when it ships them.",
+    "'Melee Skills have (25-75)% reduced Detonation Time': the listing data gives the roll as (-75--25) on the 'reduced' wording (a signed stat value); the page's own summary reads it '25-75% reduced'. 'Adds 10 to 15': the same fixed roll on every listing."
+   ]
+  },
+  {
+   "name": "Aegis Aurora",
+   "base": "Deified Crest Shield",
+   "type": "Shield",
+   "key": "Aegis Aurora, Deified Crest Shield",
+   "only_1_0": true,
+   "raw": "Aegis Aurora\nDeified Crest Shield\nLevelReq: 61\nImplicits: 1\nGrants Skill: Raise Shield\n(200-300)% increased Armour and Energy Shield\n+5% to Maximum Cold Resistance\n+(15-25)% to all Elemental Resistances\nRecover Energy Shield equal to 2% of Armour over 4 seconds when you Block\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 3 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Raise Shield: the Crest Shield's own skill (every listing's granted skill; 0.5's base implicit)"
+   ]
+  },
+  {
+   "name": "Bonemeld",
+   "base": "Gold Amulet",
+   "type": "Amulet",
+   "key": "Bonemeld, Gold Amulet",
+   "only_1_0": true,
+   "raw": "Bonemeld\nGold Amulet\nLevelReq: 45\nImplicits: 1\n(12-20)% increased Rarity of Items found\n+(1-2) to Level of all Minion Skills\n+(10-15) to all Attributes\n+1% Chance to Block per Undead Minion\nMinions Revive (30-50)% slower\n+50 to Armour per Undead Minion\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026: scratch/research109/dl/p1; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "no live listing on 11 Dec: the card's lines"
+   ]
+  },
+  {
+   "name": "Death's Hand",
+   "base": "Clasped Sceptre",
+   "type": "Sceptre",
+   "key": "Death's Hand, Clasped Sceptre",
+   "only_1_0": true,
+   "raw": "Death's Hand\nClasped Sceptre\nLevelReq: 52\nImplicits: 1\nGrants Skill: Level (1-20) Heart of Ice\n(30-50)% increased Spirit\nMinions have (15-30)% reduced maximum Life\nGain Unholy Might for 10 seconds when your Minions Revive\nYour Minions Gain Unholy Might for 10 seconds when they Revive\nMinions Revive (15-25)% faster\nAll Damage dealt by Minions Contributes to Freeze Buildup\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026: scratch/research109/dl/p1; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the card shows Heart of Ice three times: the base's 'Grants Skill: Heart of Ice', 'Grants Skill: Level 13 Heart of Ice' and the skill box's own header 'Grants Skill: Heart of Ice' after the lines; one skill (a second grant of the same skill adds nothing), written once as Clasped Sceptre's implicit, granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level 13",
+    "no live listing on 11 Dec: the card's lines"
+   ]
+  },
+  {
+   "name": "Dreadroar",
+   "base": "Bloodstone Amulet",
+   "type": "Amulet",
+   "key": "Dreadroar, Bloodstone Amulet",
+   "only_1_0": true,
+   "raw": "Dreadroar\nBloodstone Amulet\nLevelReq: 42\nImplicits: 1\n+(30-40) to maximum Life\nGrants Skill: Level (1-20) Maul\nAdds (8-13) to (17-22) Physical Damage to Attacks\n(30-40)% increased Armour\n+(60-80) to maximum Life\n(30-40)% increased Stun Buildup\nLose all Rage when you use a Warcry to empower 1 additional Attack per 15 Rage Lost\nRecover 1% of maximum Life per maximum Rage over 4 seconds when you Warcry while at maximum Rage\nFeral\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 4 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "two Life lines: the implicit +(30-40) (the base's, every listing's implicit) and an EXPLICIT +(60-80) (every listing's explicit domain, roll 60-80; the page tagged it a base line)",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level (11-13)"
+   ]
+  },
+  {
+   "name": "Duskblight",
+   "base": "Bold Sabatons",
+   "type": "Boots",
+   "key": "Duskblight, Bold Sabatons",
+   "only_1_0": true,
+   "raw": "Duskblight\nBold Sabatons\nLevelReq: 61\nImplicits: 0\nGrants Skill: Level (1-20) Impurity\n(20-25)% increased Movement Speed\n(120-150)% increased Armour and Evasion\n(20-30)% increased Light Radius\n+(40-50)% of Armour also applies to Chaos Damage\n(40-50)% of Evasion Rating also grants Chaos Damage reduction\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 2 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level 16"
+   ]
+  },
+  {
+   "name": "Fellflight",
+   "base": "Stellar Amulet",
+   "type": "Amulet",
+   "key": "Fellflight, Stellar Amulet",
+   "only_1_0": true,
+   "raw": "Fellflight\nStellar Amulet\nLevelReq: 42\nImplicits: 1\n+(5-7) to all Attributes\nGrants Skill: Level (1-20) Rend\nAdds (5-8) to (11-15) Fire damage to Attacks\nAdds 1 to (17-21) Lightning damage to Attacks\n(30-40)% increased Flammability Magnitude\n(20-30)% increased chance to Shock\nGain a Power Charge every 3 seconds while Sprinting\nGain 2 Rage per second while Sprinting\nFeral\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 10 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level (11-13)"
+   ]
+  },
+  {
+   "name": "Nighthowl",
+   "base": "Lunar Amulet",
+   "type": "Amulet",
+   "key": "Nighthowl, Lunar Amulet",
+   "only_1_0": true,
+   "raw": "Nighthowl\nLunar Amulet\nLevelReq: 42\nImplicits: 1\n+(20-30) to maximum Energy Shield\nGrants Skill: Level (1-20) Shred\nAdds (8-13) to (19-25) Cold damage to Attacks\n+(40-60) to maximum Life\n+(30-42)% to Cold Resistance\nHits that Freeze targets always inflict Bleeding\nEvery Rage also Grants 2% increased Freeze Buildup\n10% increased Movement Speed while Sprinting\nFeral\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 1 listing; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level 12"
+   ]
+  },
+  {
+   "name": "Pledge of Absolution",
+   "base": "Burnished Gauntlets",
+   "type": "Gloves",
+   "key": "Pledge of Absolution, Burnished Gauntlets",
+   "only_1_0": true,
+   "raw": "Pledge of Absolution\nBurnished Gauntlets\nLevelReq: 54\nImplicits: 0\n(80-120)% increased Armour and Evasion\n(8-14)% increased Attack Speed\nGain Deflection Rating equal to 100% of Missing Armour\n(80-100)% increased Armour Break Duration\nBreak your Armour equal to 1% of Physical Damage you deal with Hits\nYou have Divine Strikes while your Armour is Fully Broken\nHits against you Break Armour equal to (40-60)% of Physical Damage\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026: scratch/research109/dl/p1; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Aerisvane's Wings renamed and reworked (1.0.0 lines 190-194, renames_1_0.yaml): under the 1.0 rules this row takes the place of PoB's 0.5 Aerisvane's Wings (the trade site lists no Aerisvane's Wings; the card has the two lines items10.UNIQUE_TEXT_10's notes-only rework lacked)",
+    "no live listing on 11 Dec: the card's lines"
+   ],
+   "replaces_1_0": "Aerisvane's Wings"
+  },
+  {
+   "name": "Screamcatcher",
+   "base": "Roaring Staff",
+   "type": "Staff",
+   "key": "Screamcatcher, Roaring Staff",
+   "only_1_0": true,
+   "raw": "Screamcatcher\nRoaring Staff\nLevelReq: 49\nImplicits: 1\nGrants Skill: Level (1-20) Unleash\nGrants Skill: Level (1-20) Eternal Screams\n(83-97)% more Spell Damage\n+30 to Intelligence\n+3 to Level of all Physical Spell Skills\nDebuffs you inflict have (20-30)% increased Slow Magnitude\nDeal no Elemental Damage\nEnemies Pinned by you are Pacified\n50% increased Pin Buildup\nTrigger Eternal Screams when you Pin a target\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026: scratch/research109/dl/p1; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Unleash: Roaring Staff's own skill (the card's 'Grants Skill: Unleash')",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Eternal Screams Level 12",
+    "no live listing on 11 Dec: the card's lines"
+   ]
+  },
+  {
+   "name": "Shattered Moon",
+   "base": "Frigid Wand",
+   "type": "Wand",
+   "key": "Shattered Moon, Frigid Wand",
+   "only_1_0": true,
+   "raw": "Shattered Moon\nFrigid Wand\nLevelReq: 45\nImplicits: 0\nGrants Skill: Level (1-20) Arohongui's Bloodmoon\nGrants Skill: Level (1-20) Bloodmoon Crystals\nTrigger Blood Moon Crystals on Hitting a Bleeding and Frozen target\n(51-63)% more Spell Cold Damage\n(25-50)% chance to inflict Bleeding on Critical Hit with Spells\nCold Damage also Contributes to Bleeding Magnitude\nAggravate Bleeding on targets you Freeze\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 7 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "no implicit: the 7 listings grant only Arohongui's Bloodmoon and Bloodmoon Crystals (not the Frigid Wand's own Shard of Winter / 0.5 Chaos Bolt) and show no implicit line",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level (12-13)"
+   ]
+  },
+  {
+   "name": "Solerai's Radiance",
+   "base": "Plate Belt",
+   "type": "Belt",
+   "key": "Solerai's Radiance, Plate Belt",
+   "only_1_0": true,
+   "raw": "Solerai's Radiance\nPlate Belt\nLevelReq: 45\nImplicits: 2\n+(140-180) to Armour\nHas (1-2) Charm Slot\nGrants Skill: Level (1-20) Blazing Glare\n+(30-50)% to Fire Resistance\n(10-20)% increased Light Radius\nIgnites you inflict on Blinded targets deal Damage (80-100)% faster\nTargets Blinded by you cannot inflict Damaging Ailments\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 1 listing; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the Charm Slot implicit as the listing gives it (Has 2 Charm Slots, roll range 1-2; the 1.0 rules' belt-wide (1-2), items10.BASE_IMPLICITS_10, written in PoB's 'Has (1-2) Charm Slot' form)",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level 12"
+   ]
+  },
+  {
+   "name": "Sorrowshroud",
+   "base": "Ascetic Garb",
+   "type": "Body Armour",
+   "key": "Sorrowshroud, Ascetic Garb",
+   "only_1_0": true,
+   "raw": "Sorrowshroud\nAscetic Garb\nLevelReq: 51\nImplicits: 0\n(180-240)% increased Evasion and Energy Shield\n+(20-30) to Dexterity\n(30-50)% increased Critical Hit chance with Ambushing Skills\nShades cannot be damaged by enemies while you have no Equipped Helmet\nShade duration is infinite\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 3 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them."
+   ]
+  },
+  {
+   "name": "Spinehail",
+   "base": "Penetrating Quiver",
+   "type": "Quiver",
+   "key": "Spinehail, Penetrating Quiver",
+   "only_1_0": true,
+   "raw": "Spinehail\nPenetrating Quiver\nLevelReq: 55\nImplicits: 1\n+100% Surpassing chance to Pierce a target\nMinions Revive (60-80)% faster\n(40-60)% increased Reservation Efficiency of Minion Skills\nBow Attacks Sacrifice a random Reviving Minion to fire (2-3) additional Arrows\nBow Attacks that Sacrifice a Minion are Pinning\nBow Attacks that Sacrifice a Minion Gain (30-40)% of Damage as Extra Physical Damage\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 1 listing; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the implicit is Penetrating Quiver's 1.0 line as the listing shows it (0.5: 100% chance to Pierce an Enemy)"
+   ]
+  },
+  {
+   "name": "The Biting Gale",
+   "base": "Full Plate",
+   "type": "Body Armour",
+   "key": "The Biting Gale, Full Plate",
+   "only_1_0": true,
+   "raw": "The Biting Gale\nFull Plate\nLevelReq: 50\nImplicits: 0\n(70-100)% increased Armour\n+(60-100) to maximum Life\n+(10-15)% to all Elemental Resistances\nDeflect all Hits you take while you have Endurance Charges\n-10% to amount of Damage Prevented by Deflection\nLose 1 Endurance Charge when you take Damage from a Deflected Hit\n",
+   "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026: scratch/research109/dl/p1; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Kingsguard renamed and reworked (1.0.0 lines 278-280, renames_1_0.yaml; the card's art tag 'unique kingsguard endurance art variation'): under the 1.0 rules this row takes the place of PoB's 0.5 Kingsguard (the trade site lists no Kingsguard unique, only the Legacy of Kingsguard rune); conditions.BITING_GALE / recovery.BITING_GALE_DEFLECT read its lines",
+    "no live listing on 11 Dec: the card's lines"
+   ],
+   "replaces_1_0": "Kingsguard"
+  },
+  {
+   "name": "The Flame of Hope",
+   "base": "Tribal Bow",
+   "type": "Bow",
+   "key": "The Flame of Hope, Tribal Bow",
+   "only_1_0": true,
+   "raw": "The Flame of Hope\nTribal Bow\nLevelReq: 50\nImplicits: 1\nTargets can be affected by +1 of your Poisons at the same time\nGrants Skill: Level (1-20) Blazing Vortex\nAdds (152-195) to (449-517) Fire Damage\n(13-18)% increased Attack Speed\nIgnites inflicted with this Weapon Spread to other Enemies that stay within 2 metres for 0.5 seconds\nModifiers which make Ignite deal damage faster also affect how quickly it Spreads\nIgnites you inflict deal Damage (50-100)% faster\nAvatar of Fire\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 3 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the implicit is Tribal Bow's 1.0 line (every listing; 0.5's base has none)",
+    "the Spread line is one line the item text wraps ('... Spread to other / Enemies ...'): written whole",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level (12-14)"
+   ]
+  },
+  {
+   "name": "The Hallowed Monarch",
+   "base": "Lavish Crown",
+   "type": "Helmet",
+   "key": "The Hallowed Monarch, Lavish Crown",
+   "only_1_0": true,
+   "raw": "The Hallowed Monarch\nLavish Crown\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Holyflame Link\n(150-200)% increased Armour and Energy Shield\n+(10-15) to all Attributes\n+(10-15)% to all Elemental Resistances\n50% increased Light Radius\nOn Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 3 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level (13-14)"
+   ]
+  },
+  {
+   "name": "The Honoured Dead",
+   "base": "Closed Helm",
+   "type": "Helmet",
+   "key": "The Honoured Dead, Closed Helm",
+   "only_1_0": true,
+   "raw": "The Honoured Dead\nClosed Helm\nLevelReq: 45\nImplicits: 0\n10% increased Movement Speed\n(100-150)% increased Armour and Evasion\n+(115-155) to maximum Life\n+(11-17)% to Chaos Resistance\nTargets you Fully Armour Break count as on Full Life\nCritical Hits Break (500-750) Armour\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 1 listing; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them."
+   ]
+  },
+  {
+   "name": "The Thaumic Draw",
+   "base": "Volant Quiver",
+   "type": "Quiver",
+   "key": "The Thaumic Draw, Volant Quiver",
+   "only_1_0": true,
+   "raw": "The Thaumic Draw\nVolant Quiver\nLevelReq: 60\nImplicits: 1\n(20-30)% increased Arrow Speed\nGrants Skill: Level (1-20) Archmage\nGrants Skill: Level (1-20) Mana Tempest\n+(150-250) to maximum Mana\n(10-16)% increased Attack Speed\nLeeches (8-10)% of Physical Damage as Mana\n(80-100)% increased Mana Recovery from Flasks\nBenefits granted by Archmage also apply to Attacks\nMana Leech recovers based on Lightning Damage as well as Physical Damage\nBenefits granted by Mana Tempest also apply to Attacks\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 1 listing; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the listings / card show Level 14 (both)"
+   ]
+  },
+  {
+   "name": "Vile Communion",
+   "base": "Lapis Amulet",
+   "type": "Amulet",
+   "key": "Vile Communion, Lapis Amulet",
+   "only_1_0": true,
+   "raw": "Vile Communion\nLapis Amulet\nLevelReq: 53\nImplicits: 1\n+(10-15) to Intelligence\n+1 to Level of all Chaos Spell Skills\nMana Flasks gain 0.5 charges per Second\nWhen you cast a Spell, set a Mana Flask with greater than 50% of maximum Charges remaining to 50%\nThat Spell deals 2% more Chaos Damage over Time per Flask Charge removed this way\nConsume all Power Charges every 8 seconds to cause Mana Flasks to gain 20 Flask Charges per Power Charge Consumed\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 2 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the flask line is one two-line mod (one stat); written as its two lines, as PoB writes two-line mods",
+    "Feast of Entropy was its preview name (renames_1_0.yaml, unique_preview: never in a 0.5 game)"
+   ]
   }
  ]
 }

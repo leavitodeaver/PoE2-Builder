@@ -1247,6 +1247,36 @@ def sunsplinter_10(raw: str) -> str:
     return "\n".join(lines)
 
 
+# (ITEMS5, the manager 12 Dec 05:41) PoB 0.5 uniques whose 1.0 name differs while no 1.0 text for them is confirmed: under
+# the 1.0 rules the row takes the 1.0 name (so the 1.0 market's price, keyed by it, finds the row, and the result names
+# the item a 1.0 player can search for), text unchanged. Each pair is a renames_1_0.yaml row (renames10: lanes match
+# both names), in the game's spelling: GAP3's 06837eda0 (Words.Text2, REL2), which TRAIN179 brings with this lane.
+# - Horns of Bynden -> Horns of Brynden: the game's own 1.0 spelling (data/pob-data-1_0/game-27335028 ModRunes.lua
+#   "Legacy of Horns of Brynden"; 0.5's rune data and poe.ninja's 0.5 line say "Bynden") and the trade site's 1.0 unique
+#   list (scratch/research109/dl/trade/items.json: "Horns of Brynden", no "Bynden"); the notes don't list it. Its 1.0
+#   lines aren't confirmed (no live listing read; RESEARCH111's page: the 0.5 text): kept.
+# - The Dancing Mirage -> Vow of Naoma (1.0.0 lines 337-339; the notes spell it "Noama", the trade site's list "Naoma"):
+#   "Now grants the Dancing Mirages Skill" (line 338): no listing or card confirms its 1.0 text, so the 0.5 text is kept
+#   and the granted skill is missing (an UNDERCOUNT: a movement skill with Tailwind; no damage line).
+# Mjolner / Mjölner needs no rename: PoB drops the accent the trade site keeps, and the price payload keys every price
+# under its accent-free name too (context.make_payload, liveness.plain; base_variants.ascii_name for the recipes).
+UNIQUE_NAMES_10 = {"Horns of Bynden": "Horns of Brynden", "The Dancing Mirage": "Vow of Naoma"}
+
+
+def unique_name_10(unique: dict) -> dict:
+    """A PoB unique under its 1.0 name (UNIQUE_NAMES_10) under the 1.0 rules: its name, key and the raw text's name line;
+    0.5, or a unique not listed: as it is."""
+    from builder import rules10
+
+    new = UNIQUE_NAMES_10.get(unique.get("name"))
+    if new is None or not rules10.on():
+        return unique
+    old = unique["name"]
+    raw = "\n".join(new if line == old else line for line in unique.get("raw", "").split("\n"))
+    key = unique.get("key")
+    return {**unique, "name": new, "raw": raw, **({"key": new + key[len(old):]} if key and key.startswith(old) else {})}
+
+
 def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
     from builder import rules10
