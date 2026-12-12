@@ -21176,7 +21176,13 @@ class Assumptions:
         spend, parts = {}, []
         # (MECHBB5, A66-73 / 75) a summoner main's own cost IS its placement cost (Ancestral Warrior Totem's attacks cost
         # nothing): 1.0's placement cost (952: none; 963: x0.3) on it, so no per-use spend from a placement cost
-        own_k = models.totem_place_cost_1_0(main.name)[0] if self.totem_cut == "both" else 1.0
+        # (R10 MODEL16, AUDIT83 A80-37, an UNDERCOUNT x0.3 of the spend) NOT for a placer whose uses are its BUILT-IN skill
+        # (models.TOTEM_BUILT_IN: Shockwave Totem's Shockwave Slam, Dark Effigy's Vile Effusion, the Ballistae's bolts):
+        # their cost a use is TOTEM_USE_COST_1_0's factor on PoB's (uncut, 0.5) placer cost below (Shockwave Slam 30 =
+        # x0.3 of 103), and the placement itself is charged apart (mana_cap's placing spend); before, "both" multiplied
+        # the 1.0 placement cut in too: x0.3 x 0.3 = x0.09 a use, where "count" / "cap" read x0.3
+        own_k = (models.totem_place_cost_1_0(main.name)[0]
+                 if self.totem_cut == "both" and main.name not in models.TOTEM_BUILT_IN else 1.0)
         # (MODEL15; BUILDTEST9 F2, an OVERCOUNT x3.3 on bt30: models.TOTEM_USE_COST_1_0's note) PoB's 0.5 data reads a
         # totem's built-in skill at the placer's cost a use (Shockwave Slam 77.4 = Shockwave Totem's 0.5 cost); 1.0 gives
         # it its own (x0.3; Ballista Bolt / Artillery none), and Mortar Cannon's grenades cost 50% less. The base cost
