@@ -609,6 +609,22 @@ SWITCH_LATE_SCREEN_CAP = "POE2_SEARCH_LATE_SCREEN_CAP"
 LATE_SCREEN_SHARE = 0.25
 
 
+# (SEARCHB29; the manager 11 Dec 12:24 (SEARCHB28's Q2) and 12 Dec 06:08, job 3) THE LATE FILL'S WEIGH, ONE REWEIGH. Its
+# weigh() was reweigh, settle, reweigh (SEARCHB16's drift guard, POE2T10103), once at the start and once after each slot's
+# try; on short runs that ate the window: POE2T21015 (bt6) 22.7 of 26 s on the starting weigh alone, so no slot was tried;
+# POE2T21026 (bt3, 300 s, 1 engine) 8.1 s of 26. SEARCHB28's 09e9d926f logs both readings (slot log "late_weighs": [first
+# reading after one reweigh, full reading, seconds of each part]). With the switch, weigh() is the one reweigh: the
+# settle + second reweigh (~3.9 s a weigh in 21026) is skipped. The keep test, the rescore (flasks / charms) and every
+# other caller are unchanged. Evidence: LATE_WEIGH_ONCE's note in SEARCHB29.report.md (each logged pair and whether any
+# keep decision would flip). POE2_SEARCH_LATE_WEIGH_ONCE: "1" on, else off.
+SWITCH_LATE_WEIGH_ONCE = "POE2_SEARCH_LATE_WEIGH_ONCE"
+
+
+def late_weigh_once_on() -> bool:
+    """POE2_SEARCH_LATE_WEIGH_ONCE (read at call time; its default: the note above)."""
+    return os.environ.get(SWITCH_LATE_WEIGH_ONCE, "0").strip() == "1"
+
+
 def late_screen_cap_on() -> bool:
     """POE2_SEARCH_LATE_SCREEN_CAP (ON by default; read at call time)."""
     return os.environ.get(SWITCH_LATE_SCREEN_CAP, "1").strip() != "0"
@@ -4054,12 +4070,18 @@ class Gear:
         weighs: list[list] = []  # (SEARCHB28, the slot log: each weigh's first and full readings and their seconds)
         log_weighs = bool(os.environ.get(SWITCH_SLOT_LOG))
 
+        once = late_weigh_once_on()  # (SEARCHB29: LATE_WEIGH_ONCE's note)
+
         def weigh() -> None:  # (the cheap reading: one more settle and weigh past the drifting first one)
             if reweigh is not None:
                 t0 = clock.now() if log_weighs else 0.0
                 reweigh()
                 if log_weighs:
                     first, t1 = build.score, clock.now()
+                if once:
+                    if log_weighs:
+                        weighs.append([round(first, 6), None, round(t1 - t0, 2), 0.0])
+                    return
                 self.settle()
                 reweigh()
                 if log_weighs:
