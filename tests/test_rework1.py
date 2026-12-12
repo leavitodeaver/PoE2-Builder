@@ -1,6 +1,7 @@
 """REWORK1 (12 Dec 2026): the 1.0 gem reworks PoB's 1.0 data counts nothing for, or wrongly (models.py's REWORK1
 section). Pure: no PoB."""
 import math
+from pathlib import Path
 
 import pytest
 
@@ -377,3 +378,91 @@ def test_rising_tempest_both_ids_answering_count_once(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     mods, _ = models.rising_tempest_model([both], {"Speed": 1.0}, both, {})
     assert mods[0]["value"] == pytest.approx(12.0)  # Lightning only, its own type: 1 x 12
+
+
+# --- AUDIT87 pass 32: the readers of base_skill_effect_duration over the 1.0 overlay ----------------------------------
+
+_OVERLAY_27335028 = Path(__file__).resolve().parents[1].parent.parent.parent / "data" / "pob-data-1_0" / "game-27335028"
+# Each reader of base_skill_effect_duration (by meaning: the tool's code that reads it from a skill's level stats) and
+# the skill(s) it reads: all keep the id in 1.0 but Emergency Reload (renamed: base_osm_duration, reader_renames.txt's
+# alias) and Hammer of the Gods (1.0: unscalable, models.GLORY_UNSCALABLE_10).
+DURATION_READERS = {
+    "assumptions.rite_of_restoration": ["Rite of Restoration"],
+    "assumptions.glory_instances": ["Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught"],
+    "conditions.WITHERING_PRESENCE_STATS": ["Withering Presence"],
+    "conditions.SHOCKED_GROUND_DURATION_STAT": ["Vivid Stampede", "Gathering Storm", "Blade Conduit"],
+    "conditions (Arcane Surge's Unbound read)": ["Unbound Avatar"],
+    "models._lunar_blessing_times": ["Lunar Blessing"],
+    "models.TORNADO_DURATION_STAT": ["Tornado Shot"],
+    "recovery.BARKSKIN_DURATION_STAT": ["Barkskin"],
+}
+
+
+def _overlay_skills_by_name():
+    import re
+    out = {}
+    for f in (_OVERLAY_27335028 / "Data" / "Skills").glob("*.lua"):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for m in re.finditer(r'^skills\["([^"]+Player)"\] = \{\n\tname = "([^"]+)"(.*?)(?=^skills\[|\Z)', text, re.S | re.M):
+            out.setdefault(m.group(2), []).append(m.group(3))
+    return out
+
+
+def test_every_duration_reader_still_reads_its_skill_over_the_overlay():
+    if not (_OVERLAY_27335028 / "Data" / "Skills").is_dir():
+        pytest.skip("no 27335028 overlay")
+    skills = _overlay_skills_by_name()
+    for reader, names in DURATION_READERS.items():
+        for name in names:
+            assert any('"base_skill_effect_duration"' in b for b in skills[name]), (reader, name)
+    # the two that lost it: renamed (the alias answers it) / made unscalable (the reader skips it under 1.0)
+    assert not any('"base_skill_effect_duration"' in b for b in skills["Emergency Reload"])
+    assert any('{ "base_osm_duration", 6000 }' in b for b in skills["Emergency Reload"])
+    assert any('{ "skill_unscalable_fall_time_ms", 2500 }' in b for b in skills["Hammer of the Gods"])
+
+
+def test_the_regen_aliases_base_skill_effect_duration_to_base_osm_duration(tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "pbexport"))
+    import regen_pob_data as regen
+    tables = Path(__file__).resolve().parents[1].parent.parent.parent / "data" / "game-27335028" / "tables"
+    if not (tables / "Stats.json").is_file():
+        pytest.skip("no 27335028 tables")
+    written, skipped = regen.write_bridge_stat_renames(tmp_path, tables)
+    assert "base_skill_effect_duration -> base_osm_duration" in written and skipped == []
+
+
+def test_emergency_reload_reads_the_aliased_seconds():
+    """Over the overlay the bridge answers base_skill_effect_duration with base_osm_duration's value (6000 at every
+    level): the reader takes what it is given (4000 here, to tell it from its 6 s fallback); none: the 6 s."""
+    from builder.search.models import emergency_reload_clip
+    got = Skill("Emergency Reload", 2, level_stats={"base_skill_effect_duration": 4000})
+    assert "within 4 s" in emergency_reload_clip(got, {"Speed": 1.0})[2]
+    assert "within 6 s" in emergency_reload_clip(Skill("Emergency Reload", 2), {"Speed": 1.0})[2]
+
+
+class _GloryBuild:
+    def __init__(self):
+        self.glory_instances = None
+
+    def groups(self):
+        return [{"index": 1, "skills": [{"name": "Hammer of the Gods"}]},
+                {"index": 2, "skills": [{"name": "Walking Calamity"}]}]
+
+    def call(self, what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Hammer of the Gods", "group": 1,
+                                "levelStats": {"base_skill_effect_duration": 2500}},
+                               {"name": "Walking Calamity", "group": 2,
+                                "levelStats": {"base_skill_effect_duration": 10000}}]}
+        return {"rates": [{"duration": 3.75 if kw["indices"] == [1] else 15.0}]}  # the build's +50% duration
+
+
+def test_glory_instances_hammer_of_the_gods_unscalable_under_1_0(monkeypatch):
+    a = object.__new__(assumptions.Assumptions)
+    a.build = _GloryBuild()
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert a.glory_instances() == {"Walking Calamity": 15.0}  # Hammerfall: its base 2.5 s (GLORY_INSTANCE)
+    assert models.glory_instance("Hammer of the Gods", {"_glory_instances": a.glory_instances()}) == 2.5
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert a.glory_instances() == {"Hammer of the Gods": 3.75, "Walking Calamity": 15.0}

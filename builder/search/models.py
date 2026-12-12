@@ -9022,6 +9022,8 @@ def emergency_reload_share(skill: Skill, stats: dict, main: Skill | None = None,
 def emergency_reload_clip(skill: Skill, stats: dict, main: Skill | None = None) -> tuple[float, str, str]:
     """(more Damage %, how, play) of GEM10's reading (see above): one clip Empowered and one reload skipped a cooldown."""
     v = number(skill.level_stats.get("emergency_reload_damage_+%_final"))
+    # (REWORK1, AUDIT87 pass 32: 1.0 renamed it base_osm_duration, same value; over the overlay the bridge answers this id
+    # with it: tools/pbexport/reader_renames.txt)
     seconds = number(skill.level_stats.get("base_skill_effect_duration")) / 1000 or EMERGENCY_RELOAD_SECONDS
     period = max((skill.cooldown or EMERGENCY_RELOAD_COOLDOWN) / (skill.cooldown_recovery or 1.0), 0.1)
     play = ("Use Emergency Reload on cooldown when the main skill's clip is empty, and fire the Empowered clip within "
@@ -33682,6 +33684,12 @@ def glory_gains(events: float, uses: float) -> float:
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
                   "Spear of Solaris": SOLARIS_PULSE_SECONDS}
+# (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
+# is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
+# ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
+# 2.5 s, not the build's Skill Effect Duration (glory_instances skips it; over the overlay the base read found 0 and
+# skipped it already, the same answer; over PoB's 0.5 data under the 1.0 rules it had read PoB's scaled duration).
+GLORY_UNSCALABLE_10 = frozenset({"Hammer of the Gods"})
 GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods"})
 
 
@@ -61621,5 +61629,9 @@ OLROTH_TAG = "REWORK1OlrothsConviction"
 # 0.5's base_skill_effect_duration with the same value (a rename). Read as the Empowerment's duration (all eight Empower
 # the next skill use(s); UNVERIFIED: no stat description names it). PoB's 1.0 SkillStatMap has no row for it, so these
 # skills' PoB Duration is 0 over the overlay (their duration over 0.5 data); no model of the tool reads it (the MECH-B
-# Empower models count the Empowered uses, not an expiry; Emergency Reload falls back to its 6 s). Not mapped: whether
-# 1.0's Skill Effect Duration scales it is UNVERIFIED (r10/recheck/REWORK1.md).
+# Empower models count the Empowered uses, not an expiry; Emergency Reload falls back to its 6 s). SETTLED (AUDIT87
+# pass 32, the manager 02:52): a pure rename for our readers (same values on the same skills; poe2db 1.0 lists "base
+# osm duration" with them; no description names either id on these skills), so tools/pbexport/reader_renames.txt
+# aliases base_skill_effect_duration -> base_osm_duration for the bridge's reads (Emergency Reload's reader reads its
+# BASE seconds). PoB's own Duration for these skills is not mapped: whether 1.0's Skill Effect Duration scales it is
+# still UNVERIFIED (r10/recheck/REWORK1.md).

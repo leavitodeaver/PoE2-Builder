@@ -19574,6 +19574,8 @@ class Assumptions:
         out: dict[str, float] = {}
         for s in raw:
             name = s["name"]
+            if name in models.GLORY_UNSCALABLE_10 and rules10.on():
+                continue  # (REWORK1, models.GLORY_UNSCALABLE_10: 1.0's Hammerfall can't be scaled: its base instance)
             base = number((s.get("levelStats") or {}).get("base_skill_effect_duration")) / 1000
             if name in out or abs(base - models.GLORY_INSTANCE.get(name, -1.0)) > 1e-6:
                 continue
