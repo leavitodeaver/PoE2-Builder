@@ -16,6 +16,18 @@ BRIDGE_POB_DATA_10 = true
 
 local l_open, l_loadfile, l_dofile, l_lines = io.open, loadfile, dofile, io.lines
 
+-- (PBEXPORT5, AUDIT87 A80-45) the overlay's 0.5 -> 1.0 stat renames for OUR readers ([old] = { new [, fixed] }),
+-- written by the regen (tools/pbexport/regen_pob_data.py write_bridge_stat_renames). bridge.statRenamed10 reads it.
+-- An overlay made before it has none: an empty table (our 0.5-id readers then read 0 there, as before).
+do
+	local chunk = l_loadfile(dir .. "/Data/BridgeStatRenames10.lua")
+	local ok, renames = false, nil
+	if chunk then
+		ok, renames = pcall(chunk)
+	end
+	BRIDGE_STAT_RENAMES_10 = (ok and type(renames) == "table") and renames or { }
+end
+
 local function overlaid(path)
 	if type(path) ~= "string" then
 		return nil

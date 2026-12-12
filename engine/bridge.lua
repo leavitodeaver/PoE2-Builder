@@ -10170,6 +10170,50 @@ end
 -- Active skills of the current build with what an assumption needs about them: base cooldown,
 -- cooldown recovery, and whether they generate Remnants. `levelStats = {names}` adds those skills'
 -- stats at their current level and quality (e.g. Iron Ward's store, which PoB doesn't read).
+-- (PBEXPORT5, AUDIT87 A80-45; the manager's ruling 12 Dec 01:34: one central lookup) over the 1.0 overlay a 0.5 stat id
+-- our readers ask for (pobaudit1.ARAKAALI_MAX, models.MUSTER_STAT, flasks.GORGE_STATS ...) reads its 1.0 rename's value
+-- on the same skill, so every model keeps its own ids. The pairs are the overlay's own (Data/BridgeStatRenames10.lua,
+-- loaded by engine/data10.lua: the regen keeps only pairs whose new id is in that build). { new, fixed }: the old id
+-- reads `fixed` where the new id is above 0 (Crystalline Shards: a 100% Impale chance became "Impale on Hit"). Over
+-- PoB's 0.5 data (BRIDGE_POB_DATA_10 unset) nothing is renamed. A skill that carries the old id itself keeps its value.
+function bridge.statRenamed10(stats, old)
+	local rename = BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and BRIDGE_STAT_RENAMES_10[old]
+	local value = rename and stats and stats[rename[1]]
+	if type(value) ~= "number" then
+		return nil
+	end
+	if rename[2] then
+		return value > 0 and rename[2] or nil
+	end
+	return value
+end
+
+-- every renamed 0.5 id a built stats table lacks, added (levelStats rows)
+function bridge.addRenamed10(stats)
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and stats then
+		for old in pairs(BRIDGE_STAT_RENAMES_10) do
+			if stats[old] == nil then
+				stats[old] = bridge.statRenamed10(stats, old)
+			end
+		end
+	end
+	return stats
+end
+
+-- the 0.5 ids whose 1.0 rename is `new` ({ [old] = fixed or false }), or nil
+function bridge.renamedFrom10(new)
+	local olds
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 then
+		for old, rename in pairs(BRIDGE_STAT_RENAMES_10) do
+			if rename[1] == new then
+				olds = olds or { }
+				olds[old] = rename[2] or false
+			end
+		end
+	end
+	return olds
+end
+
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
@@ -10765,7 +10809,7 @@ function bridge.activeSkills(args)
 					end
 				end
 			end
-			skills[#skills].levelStats = stats
+			skills[#skills].levelStats = bridge.addRenamed10(stats)  -- (PBEXPORT5, A80-45: 0.5 ids read their 1.0 rename)
 		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)
@@ -10777,6 +10821,9 @@ function bridge.activeSkills(args)
 						altGemQuality())
 					for _, stat in ipairs(args.supportStats) do
 						local value = ok and built and built[stat]
+						if value == nil and ok and built then
+							value = bridge.statRenamed10(built, stat)  -- (PBEXPORT5, A80-45: its 1.0 rename over the overlay)
+						end
 						if type(value) == "number" then
 							stats[stat] = (stats[stat] or 0) + value
 						end
@@ -10799,11 +10846,25 @@ function bridge.activeSkills(args)
 							found = found or { }
 							found[pair[1]] = (found[pair[1]] or 0) + (pair[2] or 0)
 						end
+						-- (PBEXPORT5, A80-45) a 1.0 rename of a stat listed here counts under the listed 0.5 id
+						for old, fixed in pairs(bridge.renamedFrom10(pair[1]) or { }) do
+							if modelSupportStats[old] then
+								local v = pair[2] or 0
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed and (v > 0 and fixed or 0) or v)
+							end
+						end
 					end
 					for _, name in ipairs(set.stats or { }) do
 						if modelSupportStats[name] then
 							found = found or { }
 							found[name] = (found[name] or 0) + 1
+						end
+						for old, fixed in pairs(bridge.renamedFrom10(name) or { }) do
+							if modelSupportStats[old] then
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed or 1)
+							end
 						end
 					end
 				end
