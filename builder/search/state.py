@@ -1235,6 +1235,7 @@ class Build:
         # (MECHC37, the same hook: the boss's Ignites on you, objective.boss_ignite_taken; not PoB's degen)
         if (ignite := getattr(self, "boss_ignite", 0.0) or 0.0) > 0:
             own["BossIgnitePerSecond"] = ignite
+            own["BossIgnitedShare"] = getattr(self, "boss_ignited", 0.0) or 0.0  # (R10 MODEL21: recovery.mom_cost_drain)
         # (MECHC37: "N% increased Chance to be afflicted by Ailments when Hit", boss_hits.afflicted_scale)
         if (afflicted := getattr(self, "afflicted_inc", 0.0) or 0.0) != 0:
             own["SelfAilmentChanceInc"] = afflicted
