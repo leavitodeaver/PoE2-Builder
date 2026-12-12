@@ -1289,6 +1289,30 @@ do
 			end
 		end
 		BRIDGE_DATA10.trapThrowRate = patched
+		-- PoB gives a skill its Trap keyword only from skillFlags.trap (CalcActiveSkill 651), which no 1.0 trap skill
+		-- sets (the export's baseFlags: attack / area), so "increased Trap Damage" (jewels) and "increased Cooldown
+		-- Recovery Rate for throwing Traps" (trap weapons, jewels; ModParser: KeywordFlag.Trap) reached neither half
+		-- (an UNDERCOUNT; checked: the overlay's ModItem / ModJewel lines, no KeywordFlag.Trap set on any branch). Both
+		-- halves (ThrowsTrap, TriggeredByTrap, and the triggered effects patched above) take the keyword; skillFlags.trap
+		-- itself stays off (it would switch on PoB's PoE1 trap-throw path, whose own cooldown branch drops the cap above).
+		local calcs = require("Modules.CalcBase")
+		local original = calcs.buildActiveSkillModList
+		if original and KeywordFlag and KeywordFlag.Trap then
+			calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+				local results = { original(env, activeSkill, ...) }
+				local types = activeSkill and activeSkill.skillTypes or { }
+				local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				if types[SkillType.ThrowsTrap] or types[SkillType.TriggeredByTrap] or (effect and patched[effect]) then
+					for _, key in ipairs({ "skillCfg", "weapon1Cfg", "weapon2Cfg" }) do
+						local cfg = activeSkill[key]
+						if cfg then
+							cfg.keywordFlags = bit.bor(cfg.keywordFlags or 0, KeywordFlag.Trap)
+						end
+					end
+				end
+				return unpack(results)
+			end
+		end
 	end
 end
 

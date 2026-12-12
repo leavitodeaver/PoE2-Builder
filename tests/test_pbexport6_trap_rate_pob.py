@@ -85,3 +85,22 @@ def test_cooldown_recovery_speeds_the_trap_s_damage_too(engine10):
     print("RECOVERY", base, stats)
     assert float(stats["Speed"]) == pytest.approx(float(base[1]["speed"]) * 1.5, rel=0.03)
     assert group
+
+
+def _ring(engine, line):
+    engine.call("addItem", raw=f"Rarity: Rare\nTest Ring\nSapphire Ring\n--------\n{line}")
+    return engine.call("stats", fields=["Speed", "AverageHit", "TotalDPS"])
+
+
+def test_trap_damage_and_trap_cooldown_recovery_reach_a_1_0_trap(engine10):
+    # PoB's Trap keyword (KeywordFlag.Trap) comes only from skillFlags.trap, which no 1.0 trap skill sets: the bridge
+    # gives both halves the keyword over the overlay, so the two 1.0 trap lines count
+    _trap(engine10, "Fire Trap 13/0 1")
+    base = engine10.call("stats", fields=["Speed", "AverageHit", "TotalDPS"])
+    hit = _ring(engine10, "40% increased Trap Damage")
+    print("TRAP DAMAGE", base, hit)
+    assert float(hit["AverageHit"]) > float(base["AverageHit"]) * 1.05
+    _trap(engine10, "Fire Trap 13/0 1")
+    cdr = _ring(engine10, "50% increased Cooldown Recovery Rate for throwing Traps")
+    print("TRAP RECOVERY", base, cdr)
+    assert float(cdr["Speed"]) == pytest.approx(float(base["Speed"]) * 1.5, rel=0.03)
