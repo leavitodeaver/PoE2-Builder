@@ -235,3 +235,66 @@ def test_the_run_result_forwards_the_press_split():
     from builder.search import run as run_module
 
     assert '"press_choices": final.get("press_choices")' in inspect.getsource(run_module)  # (POE2T20727: dropped before)
+
+
+# (FINALIZE5; AUDIT86 A67-179) a Keystone, or a node with a drawback line, is kept by the quick fill only for a REAL gain
+
+class FlatBuild(FillBuild):
+    """Targets 1-6: 1 gains 0.1, 2 a Keystone gaining nothing, 4 a node with a drawback line gaining nothing, 5 a plain
+    node gaining nothing, 6 a Keystone gaining 0.2."""
+
+    GAIN = {1: 0.1, 2: 0.0, 4: 0.0, 5: 0.0, 6: 0.2}
+
+    def allocate(self, add=(), remove=(), attribute=None):
+        self.nodes |= set(add)
+        self.nodes -= set(remove)
+        self.score = 1.0 + sum(self.GAIN.get(n, 0.0) for n in self.nodes)
+
+
+def _flat_tree():
+    from builder.search import tree as tree_module
+
+    t = _fill_tree()
+    t.build = FlatBuild()
+    kinds = {2: "Keystone", 6: "Keystone"}
+    lines = {4: ("Energy Shield does not Recharge",), 5: ("10% increased maximum Life",), 1: ("8% reduced Mana Cost",)}
+    asked = []
+
+    def frontier(limit, lines_wanted=False, **kw):
+        asked.append(kw.get("lines", lines_wanted))
+        return [tree_module.Candidate(i, (i,), kind=kinds.get(i, "Notable"), lines=lines.get(i, ()))
+                for i in (1, 2, 4, 5, 6) if i not in t.build.nodes]
+    t.frontier = lambda limit, lines=False: frontier(limit, lines=lines)
+    t.asked = asked
+    return t
+
+
+def test_the_quick_fill_takes_a_keystone_or_a_drawback_only_for_a_real_gain(monkeypatch):
+    from builder.search import tree as tree_module
+
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    t = _flat_tree()
+    t.quick_fill(deadline=2000.0)
+    assert t.build.nodes == {1, 5, 6}  # (6: a Keystone with a real gain; 5: plain, gains nothing, still a point spent)
+    assert t.asked and all(t.asked)  # (the fill asks the frontier for the nodes' lines)
+    monkeypatch.setattr(tree_module, "QUICK_FILL_COSTED", False)
+    t2 = _flat_tree()
+    t2.quick_fill(deadline=2000.0)
+    assert t2.build.nodes == {1, 2, 4, 5, 6}  # (switch off: as before, any node that isn't a loss)
+
+
+def test_the_drawback_lines():
+    from builder.search.tree import Candidate, costed_node
+
+    def costed(line, kind="Notable"):
+        return costed_node(Candidate(1, (1,), kind=kind, lines=(line,)))
+
+    assert costed("", "Keystone")
+    for bad in ("Energy Shield does not Recharge", "You cannot Evade Attacks", "20% less Attack Speed",
+                "15% reduced Movement Speed", "10% increased Damage taken", "-10% to all Elemental Resistances",
+                "Life Recovery from Flasks instead applies to Energy Shield"):
+        assert costed(bad), bad
+    for good in ("10% increased maximum Life", "8% reduced Mana Cost of Skills", "10% less Damage taken",
+                 "15% reduced Damage taken from Hits", "+20 to Strength", "25% increased Spell Damage"):
+        assert not costed(good), good

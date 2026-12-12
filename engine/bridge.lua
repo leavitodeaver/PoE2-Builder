@@ -5805,6 +5805,8 @@ function bridge.frontier(args)
 			nodes[#nodes + 1] = {
 				id = id, name = node.dn, type = node.type, distance = distance,
 				path = path, modKey = node.modKey, unconnected = unconnected or nil,
+				-- (FINALIZE5, A67-179) the node's lines when asked (the quick fill's drawback check)
+				lines = args.lines and node.sd or nil,
 			}
 		end
 	end

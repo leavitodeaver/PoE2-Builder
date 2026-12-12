@@ -69,6 +69,26 @@ UNLOCK_SECONDS = 90.0
 TRAVELLER_OPTIONS = (4, 5, 6)
 
 
+# (FINALIZE5; AUDIT86 A67-179, the manager 11 Dec 23:59) the quick fill keeps a node that isn't a loss, and the score is
+# DPS and the floors only: a Keystone's trade-off or a node's drawback line costs it nothing there. Such a node is kept
+# only for a real gain (costed_node). Keystones by their type; other nodes by their lines (DRAWBACK): a cautious text
+# match, LOW (a false hit only makes the fill stricter: grow can still take the node on its score, and a point left is
+# named in "Not finished"). POE2_SEARCH_QUICK_FILL_COSTED=0: as before
+QUICK_FILL_COSTED = os.environ.get("POE2_SEARCH_QUICK_FILL_COSTED", "1") != "0"
+DRAWBACK = re.compile(r"\b(cannot|can't|does not|do not|no longer|never|lose|loses|instead|removed)\b"
+                      r"|\bless\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\breduced\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\bincreased\b.*\b(taken|cost|costs|reservation)\b"
+                      r"|(^|\s)-\d")
+
+
+def costed_node(candidate: "Candidate") -> bool:
+    """(FINALIZE5, A67-179) A Keystone, or a node one of whose lines reads as a drawback (DRAWBACK)."""
+    if candidate.kind == "Keystone":
+        return True
+    return any(DRAWBACK.search(line.lower()) for line in candidate.lines)
+
+
 @dataclass
 class Candidate:
     id: int
@@ -77,6 +97,8 @@ class Candidate:
     gain: float = -math.inf
     stamp: int = -1  # evaluation round; values from older rounds are stale
     socket: bool = False  # (JEWEL1) the target is an empty jewel socket: its what-if adds Tree.socket_value
+    kind: str = ""  # (FINALIZE5, A67-179) the node's type (frontier's): "Keystone", "Notable", ...
+    lines: tuple[str, ...] = ()  # (FINALIZE5) its lines, when the frontier was asked for them
 
     @property
     def cost(self) -> int:
@@ -251,7 +273,8 @@ class Tree:
             left = self.points_left()
             if left <= 0:
                 break
-            candidates = [c for c in self.frontier(left) if c.id not in rejected and not c.socket]
+            candidates = [c for c in self.frontier(left, lines=QUICK_FILL_COSTED)
+                          if c.id not in rejected and not c.socket]
             if self.enforce is not None and candidates:
                 restricting = set(self.restricting({c.id for c in candidates}))
                 candidates = [c for c in candidates if c.id not in restricting]
@@ -277,7 +300,11 @@ class Tree:
                 except OutOfTime:  # (FINALIZE5: committed and scored; stop_at is cleared, so the take-back runs)
                     self.quick_cut = True
                 self.round += 1
-                if self.build.worse(before):
+                # (FINALIZE5, A67-179) a Keystone, or a node with a drawback line, only for a REAL gain: the score
+                # reads no defence or play cost (Bulwark, Glancing Blows, Iron Reflexes, Energy Shield does not
+                # Recharge), so "not a loss" would take it for nothing
+                costed = QUICK_FILL_COSTED and costed_node(c)
+                if self.build.worse(before) or (costed and self.build.score <= before + EPSILON):
                     added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
                     self.build.allocate(remove=sorted(added))
                     rejected.add(c.id)
@@ -293,14 +320,14 @@ class Tree:
                 break
         return start - self.points_left()
 
-    def frontier(self, limit: int) -> list[Candidate]:
+    def frontier(self, limit: int, lines: bool = False) -> list[Candidate]:
         reach = min(FAR_REACH, limit)
         by_type = {"Notable": reach, "Keystone": reach}
         sockets = self.sockets_valued()
         if sockets:
             by_type["Socket"] = reach
         nodes = self.build.call("frontier", maxDistance=min(SMALL_REACH, limit), maxDistanceByType=by_type,
-                                **({"sockets": True} if sockets else {}))["nodes"]
+                                **({"sockets": True} if sockets else {}), **({"lines": True} if lines else {}))["nodes"]
         forbidden = self.forbidden
         current: dict[int, Candidate] = {}
         for node in nodes:
@@ -310,6 +337,9 @@ class Tree:
             known = self.candidates.get(node["id"])
             if known is None or known.path != path:
                 known = Candidate(node["id"], path, socket=sockets and node.get("type") == "Socket")
+            known.kind = str(node.get("type") or "")
+            if lines:
+                known.lines = tuple(str(x) for x in (node.get("lines") or ()))
             current[node["id"]] = known
         self.candidates = current
         return list(current.values())

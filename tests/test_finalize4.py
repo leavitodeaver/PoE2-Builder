@@ -293,7 +293,7 @@ def _fill_tree():
     t.build, t.attribute, t.round, t.enforce, t.checkpoint = FillBuild(), None, 0, None, None
     t.evaluated = []
 
-    def frontier(limit):
+    def frontier(limit, lines=False):
         return [tree_module.Candidate(i, (i,) if i != 7 else (7, 70)) for i in range(1, 8)
                 if i not in t.build.nodes]
     t.frontier = frontier
