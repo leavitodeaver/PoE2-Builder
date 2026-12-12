@@ -34,6 +34,8 @@ import os
 import time
 from typing import Any
 
+from builder.search import involvement  # (no import back: involvement imports only os, re, typing)
+
 ON = os.environ.get("POE2_SEARCH_ALT_ADVICE", "1") != "0"
 MARGIN = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_MARGIN", "0.25") or "0.25")
 CONFIDENCE = "LOW"  # (a mid-search reading, not finished or re-scored: see the module note)
@@ -68,7 +70,7 @@ def recorder(objective: Any) -> Recorder:
 
 def breaks_only_named_main(found: list[tuple[str, float, Any]]) -> bool:
     """Whether deficits [(label, amount, hard)] hold the named-main floor and no other game limit or request floor."""
-    from builder.search import involvement
+
 
     hit = False
     for label, amount, hard in found:
@@ -95,7 +97,7 @@ def note(objective: Any, stats: dict, value: float) -> None:
         dps = float(value) if goal == Goal.BOSS else float(objective.dps(stats))  # (value IS boss DPS on that goal)
         if not dps > 0 or (rec.best is not None and dps <= rec.best["dps"]):
             return
-        from builder.search import involvement
+
 
         rows = objective.involved_rows(stats)
         rep = involvement.report(rows) if rows else {"share": None, "sources": []}
@@ -223,7 +225,7 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
     if delivered <= 0 and not alt["dps"] > 0:
         return None
     diff = differences(alt.get("setup"), setup_of(final.get("groups") or [], final.get("gear") or {}))
-    from builder.search import involvement
+
 
     takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < 1.0]
     gain = alt["dps"] / delivered - 1.0 if delivered > 0 else None
