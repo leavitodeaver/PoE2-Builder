@@ -126,3 +126,51 @@ def test_the_guides_own_row_and_unchanged_choices_are_recorded():
     assert abs(out["export"] - 15.0) < 1e-9  # (0.5 + 12.0 + 0.5 + 1.0 + 1.0: the guide's row and the guard counted)
     src = inspect.getsource(inner.finalize_task)
     assert 'trace.append(["choices (unchanged)", round(build.score, 4)])' in src
+
+
+# (the manager's RULING 12 Dec 09:43: the reserve never takes the skeleton tries' time; POE2T20745 / 20746 probed 1-2 of
+# 6 skeletons with it, 5 of 6 without)
+
+def _run(seconds, workers=1):
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    request = {"schema_version": 1, "name": "f8", "level": 90, "main_skill": "Arc", "ascendancies": ["Stormweaver"],
+               "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+    return run_module.Run(BuildRequest(**request), seconds=seconds, workers=workers)
+
+
+def test_the_probe_round_is_planned_and_fitted_without_the_reserve(tmp_path, monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    run = _run(300.0)
+    probe, finalize = run.plan(6)
+    reserve = run.required_tail_seconds
+    assert reserve > 60.0  # (the light tail: most of the time a 300 s run on 1 worker has)
+    assert run.probe_finalize == finalize - reserve  # (the focus rounds and later stops still read the full finalize)
+    fit_first = run_module.probes_that_fit(run.remaining() - run.probe_finalize, run_module.MIN_PROBE, 1, 6)
+    fit_before = run_module.probes_that_fit(run.remaining() - finalize, run_module.MIN_PROBE, 1, 6)
+    assert fit_first > fit_before  # (more skeletons tried)
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)
+    old = _run(300.0)
+    old_probe, old_finalize = old.plan(6)
+    assert old.probe_finalize == old_finalize and old_probe <= probe  # (the switch off: as before)
+    src = inspect.getsource(run_module.Run)
+    assert 'self.remaining() - getattr(self, "probe_finalize", finalize), MIN_PROBE' in src  # (fit_probes)
+    assert 'self.remaining() < getattr(self, "probe_finalize", finalize) + 2 * probe' in src  # (the halving rounds)
+    assert "focus_seconds = self.remaining() - finalize - closing" in src  # (the reserve: from the improvement time)
+
+
+def test_the_hint_asks_for_the_time_that_holds_the_probe_share_and_the_reserve(tmp_path, monkeypatch):
+    from builder.search import run as run_module
+    from builder.search import tail_costs
+    from builder.search.inner import SPEND_POINTS_MIN
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    c, tail = tail_costs.costs(1), tail_costs.required_tail_seconds(1)
+    other = c["warm"] + run_module.FINALIZE_WRAP + 5.0 + SPEND_POINTS_MIN
+    first = tail_costs.shortest_seconds(1)
+    assert first >= other + tail / (1.0 - run_module.PROBE_FIT_SHARE) - 1e-9
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)
+    assert tail_costs.shortest_seconds(1) <= first

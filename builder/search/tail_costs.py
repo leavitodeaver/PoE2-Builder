@@ -184,8 +184,9 @@ def record(workers: int, measured: dict | None, warm: float | None = None) -> No
 def shortest_seconds(workers: int, measured: bool = True) -> float | None:
     """(the Run page's hint) The shortest run time that holds the required tail on this PC at `workers`: the warm-up, one
     wave of the shortest probes, finalize's least polish and point spend, and the whole required tail in its light forms
-    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped. None
-    with the switch off."""
+    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped.
+    (FINALIZE8) With run.PROBES_FIRST, never less than the time whose share after the probe round (1 - PROBE_FIT_SHARE
+    of it, less the warm-up, finalize's least polish and point spend) holds the tail. None with the switch off."""
     if not on():
         return None
     from builder.search import run as run_module
@@ -193,8 +194,13 @@ def shortest_seconds(workers: int, measured: bool = True) -> float | None:
 
     c = costs(workers, measured)
     tail = required_tail_seconds(workers, measured)
-    return max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + run_module.FINALIZE_WRAP + 5.0
-               + SPEND_POINTS_MIN + tail, tail / RESERVE_SHARE)
+    other = c["warm"] + run_module.FINALIZE_WRAP + 5.0 + SPEND_POINTS_MIN
+    shortest = max(other + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + tail, tail / RESERVE_SHARE)
+    if run_module.PROBES_FIRST:  # (FINALIZE8, the manager 12 Dec 09:43: the skeleton tries keep their share first)
+        # the probe round may take PROBE_FIT_SHARE of the time less finalize's other parts, so the reserve must fit in
+        # the rest: the shortest time that holds both
+        shortest = max(shortest, other + tail / max(1e-9, 1.0 - run_module.PROBE_FIT_SHARE))
+    return shortest
 
 
 def short_note(run_seconds: float, workers: int, measured: bool = True) -> str | None:

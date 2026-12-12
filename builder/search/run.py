@@ -318,6 +318,23 @@ PROBE_OVERRUN = 1.45
 WARM_NOTE_SECONDS = 10.0  # (FINALIZE5: a warm-up this long is said in the result's notes; LOW, a wording threshold)
 
 
+# (FINALIZE8; the manager's RULING 12 Dec 09:43, THE USER: DPS first, the search uses the full time) the reserve must
+# NEVER take the skeleton tries' time: the reserve's A/B (POE2T20745 / 20746, bt3 300 s on 1 worker, 4 seeds an arm)
+# probed 1-2 of 6 skeletons with it and 5 of 6 without, median 206 against 4,048 DPS. So the probe round's length, its
+# fit (fit_probes) and the halving rounds read the run's time less finalize's planned time WITHOUT the required tail's
+# reserve (tail_costs); the reserve comes out of the focus rounds' time only (they and every later stop read the full
+# finalize). When the asked time can't hold both, the required steps run in their light forms past the hard end (the
+# manager 12 Dec 00:51) and the Run page's hint (tail_costs.shortest_seconds) asks for the time that holds both.
+# POE2_SEARCH_PROBES_FIRST=0: the reserve comes out of the probe round's time too (before)
+PROBES_FIRST = os.environ.get("POE2_SEARCH_PROBES_FIRST", "1") != "0"
+
+
+def probe_finalize(finalize: float, reserve: float) -> float:
+    """(FINALIZE8) finalize's planned seconds as the skeleton tries read them: less the required tail's `reserve` with
+    PROBES_FIRST (never below 0), else all of it."""
+    return max(0.0, finalize - max(0.0, reserve)) if PROBES_FIRST else finalize
+
+
 def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
     """(FINALIZE2, F41) How many skeletons the first probe round can take in PROBE_FIT_SHARE of `search_seconds`, at
     least one wave of `workers`, at most `count`."""
@@ -1037,7 +1054,10 @@ class Run:
         # (SEARCH72: arm B, POE2_SEARCH_FINALIZE_FRACTION) the tail and the tree pass scaled together into the fraction
         self.tail_seconds, self.tree_pass_seconds, finalize = fit_finalize_fraction(
             self.seconds, finalize, self.tail_seconds, self.tree_pass_seconds)
-        search = max(self.remaining() - finalize, 10.0)
+        # (FINALIZE8, the manager 12 Dec 09:43: the skeleton tries first) the probe round is sized without the required
+        # tail's reserve (probe_finalize); the reserve comes out of the later improvement time
+        self.probe_finalize = probe_finalize(finalize, self.required_tail_seconds)
+        search = max(self.remaining() - self.probe_finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
         return probe, finalize
@@ -1053,7 +1073,8 @@ class Run:
         # (AUDIT79 A67-151 / A67-145: fitted at the MINIMUM probe, not the planned one: a probe round that fits at
         # MIN_PROBE is planned shorter, never cut; the planned probe (longer when time is plenty) cut a 600 s, 6-worker
         # run's 12 skeletons to 6)
-        fit = probes_that_fit(self.remaining() - finalize, MIN_PROBE, self.workers, len(skeletons))
+        fit = probes_that_fit(self.remaining() - getattr(self, "probe_finalize", finalize), MIN_PROBE, self.workers,
+                              len(skeletons))  # (FINALIZE8: without the required tail's reserve)
         if fit >= len(skeletons):
             return skeletons, probe, finalize
         kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
@@ -1143,7 +1164,8 @@ class Run:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
                 keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
-                if len(ranked) <= max(keep, self.workers) or self.remaining() < finalize + 2 * probe:
+                if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
+                        or self.remaining() < getattr(self, "probe_finalize", finalize) + 2 * probe):
                     alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
                     break
                 half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)

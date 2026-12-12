@@ -77,6 +77,7 @@ def test_the_hint_stays_the_whole_light_tail_not_the_capped_reserve(tmp_path, mo
 
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
     tail_costs.record(1, {"fillers (light)": 2.0})
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)  # (FINALIZE8: the formula before the skeleton tries first)
     c = tail_costs.costs(1)
     tail = tail_costs.required_tail_seconds(1)
     assert tail_costs.shortest_seconds(1) == max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN
