@@ -5827,7 +5827,10 @@ def boss_stats(request: Any) -> dict:
     from builder.search import recovery
 
     if recovery.MOM_MAPPING_PROFILE and str(getattr(request, "objective", "") or "") in ("mapping", "Objective.MAPPING"):
-        return {recovery.MAPPING_KEY: float(min(getattr(request, "level", 0) or 0, recovery.MAPPING_MAX_LEVEL))}
+        from builder.search import packs  # (R10 MAP1: the request's map juice, packs.JUICE)
+
+        return {recovery.MAPPING_KEY: float(min(getattr(request, "level", 0) or 0, recovery.MAPPING_MAX_LEVEL)),
+                packs.JUICE_KEY: packs.juice(getattr(request, "map_juice", None))[0]}
     return {}
 
 

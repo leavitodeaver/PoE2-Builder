@@ -38,6 +38,7 @@ def test_the_switch_and_the_request(monkeypatch):
     assert recovery.mom_hit_reading(stats)[4] != recovery.MAPPING_PRESET
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {}
     monkeypatch.setattr(recovery, "MOM_MAPPING_PROFILE", True)
-    assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {recovery.MAPPING_KEY: 80.0}
+    # (R10 MAP1 pass 2: the request's map juice rides beside the level, packs.JUICE_KEY)
+    assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95))[recovery.MAPPING_KEY] == 80.0
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="boss", level=95)) == {}
     assert inner.boss_stats(SimpleNamespace(boss="The Bodach", objective="mapping", level=95)) == {"_boss": "The Bodach"}

@@ -22,7 +22,8 @@ def test_the_constants_are_the_1_0_exports():
     assert packs.RARITY_LIFE == {"Normal": 1.0, "Magic": 2.48, "Rare": 8.0}  # (Mods MonsterMagic2 / MonsterRare2)
     assert sum(packs.RARITY_SHARES.values()) == pytest.approx(1.0)
     assert packs.PACK_MONSTERS == 5.0 and packs.MONSTER_HIT_EVERY == 1.44
-    mix = sum(packs.RARITY_SHARES[r] * packs.RARITY_LIFE[r] for r in packs.RARITY_SHARES)
+    shares = packs.mix()[0]  # (the default juice: a tier-15 Waystone + 3 tablets)
+    mix = sum(shares[r] * packs.RARITY_LIFE[r] for r in shares)
     assert packs.monster_life(80) == pytest.approx(packs._life_table(str(
         __import__("builder.pob.data10", fromlist=["x"]).pob_data_file("Misc.lua")))[79] * 1.20 * mix)
     assert packs.monster_life(95) == packs.monster_life(80)  # (the level cap: 1.0's top map level)
@@ -42,7 +43,7 @@ def test_every_type_in_one_hit_and_boss_taken_reads_the_packs():
     taken, landed, _ = objective.boss_taken(read)
     assert landed == pytest.approx(reading["landed"])
     given = boss_hits.mean_hits(boss_hits.boss_name(read))
-    hits = recovery.mapping_hits(80)
+    hits = {k: v * packs.JUICE[packs.DEFAULT_JUICE][3] for k, v in recovery.mapping_hits(80).items()}  # (juice damage)
     weights = boss_hits.taken_weights(read)
     shares = boss_hits.type_shares(boss_hits.boss_name(read))
     # (AUDIT91 A67-232: the whole hit is the SUM of the types, never their average)
@@ -60,7 +61,10 @@ def test_faster_clear_fewer_hits_more_kills():
     r = with_dps(2e5)[packs.APPLIED]
     share = r["fight"] / (r["fight"] + r["travel"])
     assert r["raw"] == pytest.approx(r["on_you"] / packs.MONSTER_HIT_EVERY * share)
-    assert r["on_you"] == pytest.approx((packs.PACK_MONSTERS + r["targets"]) / 2)
+    whole = packs.exposure(r["size"], r["targets"], r["fight"], 0.0)
+    late = packs.exposure(r["size"], r["targets"], r["fight"], packs.APPROACH_S)
+    assert r["on_you"] == pytest.approx((packs.RANGED_SHARE * whole + (1 - packs.RANGED_SHARE) * late) / r["fight"])
+    assert r["on_you"] < r["size"]  # (only a share of the pack hits at once: THE USER, 12 Dec)
 
 
 def test_evade_and_block_roll_as_pob_and_the_floors_see_it():
@@ -99,8 +103,13 @@ def test_the_survive_floor_is_one_map_monsters_hit():
     boss = SimpleNamespace(boss=None, objective="boss", level=90)
     floors = constraints.survive_floors(mapping)
     whole = sum(v for t, v in recovery.mapping_hits(80).items() if t != "Chaos")
-    assert floors[constraints.DamageType("fire")] == round(whole)
-    assert floors[constraints.DamageType("chaos")] == round(whole / 2.5)
+    n = packs.burst_count()
+    burst = (packs.RARE_HIT_MULT + n - 1) * whole * packs.JUICE[packs.DEFAULT_JUICE][3]
+    assert n >= 2  # (THE USER: "Several hits + Rare mods")
+    assert floors[constraints.DamageType("fire")] == round(burst)
+    assert floors[constraints.DamageType("chaos")] == round(burst / 2.5)
+    plain = constraints.survive_floors(SimpleNamespace(boss=None, objective="mapping", level=90, map_juice="plain"))
+    assert plain[constraints.DamageType("fire")] < floors[constraints.DamageType("fire")]
     assert constraints.survive_floors(boss) == {constraints.DamageType(t.lower()): round(h)
                                                 for t, h in boss_hits.hit_sizes(bosses.DEFAULT).items() if h > 0}
     assert constraints.survive_label(mapping, "fire") == "Survives a map monster's Fire hit"
@@ -138,3 +147,28 @@ def test_kill_stats_reads_the_build_clear_for_mapping_only():
     assert models.kills_note(kills)[0]["label"] == "Kills while mapping"
     note = packs.note(fast)
     assert note and note["label"].startswith("Mapping") and packs.note(plain) is None
+
+
+def test_juice_adds_density_and_rarity():
+    plain_shares, plain_size, plain_density = packs.mix({packs.JUICE_KEY: "plain"})
+    shares, size, density = packs.mix({packs.JUICE_KEY: "t15_3_tablets"})
+    assert plain_shares == pytest.approx(packs.RARITY_SHARES) and plain_size == packs.PACK_MONSTERS and plain_density == 1
+    assert size > plain_size and density > 1 and shares["Rare"] > plain_shares["Rare"]
+    assert packs.juice(None)[0] == packs.DEFAULT_JUICE and packs.juice("nonsense")[0] == packs.DEFAULT_JUICE
+    plain = with_dps(2e5, **{packs.JUICE_KEY: "plain"})[packs.APPLIED]
+    juiced = with_dps(2e5)[packs.APPLIED]
+    assert juiced["size"] > plain["size"] and juiced["travel"] < plain["travel"]
+    from builder.request.schema import BuildRequest
+    from builder.search import inner
+
+    req = BuildRequest(objective="mapping", level=90)
+    assert req.map_juice == "t15_3_tablets"
+    assert inner.boss_stats(req)[packs.JUICE_KEY] == "t15_3_tablets"
+
+
+def test_a_fast_clear_takes_no_melee_hits():
+    # (a pack dead before the melee members reach you: only the ranged share's hits)
+    r = with_dps(5e7, AreaOfEffectRadius=80, Speed=10.0)[packs.APPLIED]
+    assert r["fight"] < packs.APPROACH_S
+    assert r["on_you"] == pytest.approx(packs.RANGED_SHARE * packs.exposure(r["size"], r["targets"], r["fight"], 0)
+                                        / r["fight"])

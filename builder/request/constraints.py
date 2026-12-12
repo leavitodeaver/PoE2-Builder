@@ -156,7 +156,8 @@ def survive_floors(request: BuildRequest) -> dict[DamageType, float]:
     if mapping_packs(request):  # (R10 MAP1, THE USER 12 Dec: "Use the mapping profile": one map monster's hit)
         from builder.search import packs, recovery
 
-        sizes = packs.survive_hits(min(request.level or 0, recovery.MAPPING_MAX_LEVEL))
+        sizes = packs.survive_hits(min(request.level or 0, recovery.MAPPING_MAX_LEVEL),
+                                   getattr(request, "map_juice", None))
         return {DamageType(t.lower()): round(hit) for t, hit in sizes.items() if hit > 0}
     sizes = boss_hits.hit_sizes(request.boss or bosses.DEFAULT)
     return {DamageType(t.lower()): round(hit) for t, hit in sizes.items() if hit > 0}
@@ -876,10 +877,12 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         fails = [t for t, hit in sizes.items() if stat(f, f"{t}MaximumHitTaken") < hit]
         requested = "; ".join(f"{t} {fmt(hit)}" for t, hit in sizes.items())
         delivered = "; ".join(f"{t} {fmt(stat(f, f'{t}MaximumHitTaken'))}" for t in sizes)
-        note = ("One map monster's biggest ordinary hit of each type at the request's level (capped at 80, 1.0's top "
-                "map level): PoB's non-boss enemy from the game's monster damage table, the whole hit in that type; a "
-                "Rare's hit is a Normal one's (1.0 Mods: monster_rarity_damage_+%_final 0); a Rare's own damage "
-                "modifiers and map damage lines aren't read (MEDIUM-LOW; builder/search/packs.py)")
+        from builder.search import packs
+
+        note = (f"{packs.burst_count(getattr(request, 'map_juice', None))} map monsters' hits landing together at the "
+                "request's level (capped at 80, 1.0's top map level), one a Rare's with its damage modifiers (THE USER: "
+                "'Several hits + Rare mods'), each PoB's non-boss enemy's whole hit in that type, x the map juice's "
+                "monster damage (LOW-MEDIUM; builder/search/packs.py survive_hits)")
         warning = ""
         ok: bool | None = None  # (reported, not enforced, as the boss row)
         if floors.survive_boss_hits:
