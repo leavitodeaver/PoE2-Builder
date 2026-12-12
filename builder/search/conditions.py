@@ -13738,8 +13738,11 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
 # lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
-FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
-                           r"inverted$", re.I)
+FROZEN_INVERT = re.compile(r"^Hits (?:against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?|treats? Frozen (?:Enemy|Target) )"
+                           r"Monster Elemental Resistances? values as inverted$", re.I)
+# (R10 ITEMS3, 11 Dec 2026) the second form is the 1.0 game text: "Hits treat Frozen Enemy Monster Elemental Resistance
+# values as inverted" (The Pandemonius' 1.0 card, poe2db + game text read 11 Dec; THE USER's uniques page data,
+# scratch/manager/research/uniques-1-0.json); the first is the 1.0.0 notes' wording, kept for texts that carry it
 
 
 def frozen_invert_mods(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:

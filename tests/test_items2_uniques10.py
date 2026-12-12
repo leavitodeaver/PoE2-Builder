@@ -65,12 +65,13 @@ def test_the_texts_models_read(ten, five):
 
     pan = _lines(ten["The Pandemonius"])
     assert any(conditions.FROZEN_INVERT.match(t) for t in pan)
-    assert "Damage Penetrates 75% Cold Resistance" not in pan  # (MEDIUM: MECH147's reading, RE-CHECK)
+    # (ITEMS3, 11 Dec: the 1.0 card, poe2db + game text, KEEPS the Penetration; ITEMS2's "gone" reading was an UNDERCOUNT)
+    assert "Damage Penetrates 75% Cold Resistance" in pan
     assert "Damage Penetrates 75% Cold Resistance" in _lines(five["The Pandemonius"])  # (0.5 unchanged)
     import re
 
     top = [re.sub(r"\((\d+)-(\d+)\)", lambda m: m.group(2), t) for t in _lines(ten["Blood Price"])]  # (top roll)
-    assert r10_mechb3.life_cost_percent(top) == pytest.approx(33)
+    assert r10_mechb3.life_cost_percent(top) == pytest.approx(20)  # (ITEMS3: the 1.0 card's (15-20)%; the notes' 25-33)
     assert any(lowlife.COUNT_LOW_LIFE.match(t) for t in _lines(ten["Coward's Legacy"]))
     assert any(models.UNDEAD_UNKILLABLE.search(t) for t in _lines(ten["Umbilicus Immortalis"]))
     taming = " ".join(_lines(ten["The Taming"]))
@@ -106,7 +107,7 @@ def test_one_point_zero_only_lines_pob_ignores_are_listed():
     from builder.ledger.coverage import tool_unique_gaps
 
     gaps = tool_unique_gaps()
-    assert "Hits against Frozen Enemies treat Monster Elemental Resistances values as inverted" in gaps["The Pandemonius"]
+    assert "Hits treat Frozen Enemy Monster Elemental Resistance values as inverted" in gaps["The Pandemonius"]  # (ITEMS3)
     assert "Chaos Incarnate" in gaps["Benevolence"]
     # (COV75's 1.0 texts too: Blackflame's 1.0 line now gets its ledger stand-in under 1.0)
     assert any(line.startswith("Withered you inflict also increased Fire Hit") for line in gaps["Blackflame"])

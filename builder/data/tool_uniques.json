@@ -162,10 +162,13 @@
    "type": "One Hand Sword",
    "key": "Elysium, Sickle Sword",
    "only_1_0": true,
-   "raw": "Elysium\nSickle Sword\nLevelReq: 27\nImplicits: 0\nGrants Skill: Level (1-20) Siege of Sands\n25% increased Melee Strike Range with this weapon\nAdds 29 to 41 Physical Damage\n+239 to Accuracy Rating\n14% increased Attack Speed\n23% increased Area of Effect\nGain Sand-Ingrained after using a Skill from Ready Stance\nHits Break 102 Armour\n",
+   "raw": "Elysium\nSickle Sword\nLevelReq: 27\nImplicits: 1\n25% increased Melee Strike Range with this weapon\nGrants Skill: Level (1-20) Siege of Sands\nAdds (26-32) to (40-48) Physical Damage\n+(200-300) to Accuracy Rating\n(10-15)% increased Attack Speed\n(20-30)% increased Area of Effect\nGain Sand-Ingrained after using a Skill from Ready Stance\nBreaks (100-150) Armour on Hit\n",
    "sources": [
+    "live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Sickle Sword's 1.0 implicit (0.5's Sickle Sword has none)",
+    "the live items' Siege of Sands rolls Level (8-11) (the card's 20): written (1-20) by THE USER's rule",
     "poe2db https://poe2db.tw/us/Elysium (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line (no ranges)); 1.0.0 patch notes line 142 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Siege of Sands, Sand-Ingrained and Ready Stance (new 1.0 skill / keywords: NEWD's)",
     "THE USER's rule (8 Dec, R10_COMMON; the manager 09 Dec 00:04): item-granted skill levels roll up to 20, so the fixed 'Level 20' (poe2db's / the lane's reading) is written 'Level (1-20)' as PoB's data writes it, and the search models the level-20 roll under the 1.0 rules (granted_rolls.assumed_level). RE-CHECK at 1.0."
    ]
   },
@@ -175,10 +178,12 @@
    "type": "Sceptre",
    "key": "Hand of Weeping Black, Rattling Sceptre",
    "only_1_0": true,
-   "raw": "Hand of Weeping Black\nRattling Sceptre\nLevelReq: 26\nImplicits: 0\nHas No Spirit\nAllies in your Presence deal 10 to 14 added Attack Physical Damage\nRaise Zombie does not Consume a Corpse or Power Charge\nTake Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie\nRaised Zombies are always empowered\nRaised Zombies have infinite Duration\n",
+   "raw": "Hand of Weeping Black\nRattling Sceptre\nLevelReq: 26\nImplicits: 1\nGrants Skill: Level (1-20) Skeletal Warrior Minion\nHas No Spirit\nAllies in your Presence deal 10 to 14 added Attack Physical Damage\nRaise Zombie does not Consume a Corpse or Power Charge\nTake Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie\nRaised Zombies are always empowered\nRaised Zombies have infinite Duration\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/Hand_of_Weeping_Black (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's 'Grants Skill' line names no skill and is left out); 1.0.0 patch notes line 150 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the Raise Zombie lines (MECH-B's minions) and the self-damage on Raise"
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Skeletal Warrior Minion is Rattling Sceptre's own implicit (the base data's line), now in the text",
+    "poe2db https://poe2db.tw/us/Hand_of_Weeping_Black (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's 'Grants Skill' line names no skill and is left out); 1.0.0 patch notes line 150 ('New Unique items')"
    ]
   },
   {
@@ -187,10 +192,12 @@
    "type": "Boots",
    "key": "Kaom's Roots, Monument Greaves",
    "only_1_0": true,
-   "raw": "Kaom's Roots\nMonument Greaves\nLevelReq: 54\nImplicits: 0\nGrants Skill: Mountain's Wake\n+302 to maximum Life\nCannot be Knocked Back\nCannot be Light Stunned\nYour speed is unaffected by Slows\nGain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 10\nConsume 1 Crushing Pressure to Trigger Mountain's Wake every 0.20 seconds while moving\n",
+   "raw": "Kaom's Roots\nMonument Greaves\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Mountain's Wake\n+(200-350) to maximum Life\nCannot be Knocked Back\nCannot be Light Stunned\nYour speed is unaffected by Slows\nGain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 15\nConsume 1 Crushing Pressure to Trigger Mountain's Wake every 0.2 seconds while moving\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/Kaoms_Roots (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 154 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Mountain's Wake and its Crushing Pressure trigger (MECH-B's triggers)"
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "'up to a maximum of 15' is the game files' text (the card showed 10)",
+    "poe2db https://poe2db.tw/us/Kaoms_Roots (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 154 ('New Unique items')"
    ]
   },
   {
@@ -199,10 +206,12 @@
    "type": "Belt",
    "key": "Siegebreaker, Ornate Belt",
    "only_1_0": true,
-   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 0\nGrants Skill: Bunkerbuster\nHas (1-3) Charm Slots\n(10-15)% reduced Charm Charges used\n+84 to maximum Life\n+28 to Strength\nMinions have 25% increased maximum Life\nMinions Regenerate 1.2% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
+   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 2\nHas 1 Charm Slot\n(10-15)% reduced Charm Charges used\nGrants Skill: Level (1-20) Bunkerbuster\n+84 to maximum Life\n+28 to Strength\nMinions have 25% increased maximum Life\nMinions Regenerate (1-2)% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Bunkerbuster and the revival line tied to it"
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the charm-slot line: the game files give 'Has +1 Charm Slot' and 'Has 1 Charm Slot' (the card's (1-3) fits no 1.0 range); 'Has 1 Charm Slot' is used, the other reading (+1 on the base's own) written here (MEDIUM)",
+    "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')"
    ]
   },
   {
@@ -211,10 +220,11 @@
    "type": "Body Armour",
    "key": "The Leviathan, Chieftain Cuirass",
    "only_1_0": true,
-   "raw": "The Leviathan\nChieftain Cuirass\nLevelReq: 50\nImplicits: 0\n230% increased Armour\n+30 to Spirit\n+43% to Fire and Cold Resistances\nGain 1 Leviathan Scale every 4 seconds\nGain 3 Leviathan Scales for each Endurance Charge you consume\nYou have no Lightning Resistance\n",
+   "raw": "The Leviathan\nChieftain Cuirass\nLevelReq: 50\nImplicits: 0\n230% increased Armour\n+30 to Spirit\n+(35-50)% to Fire and Cold Resistances\nGain 1 Leviathan Scale every 4 seconds\nGain 3 Leviathan Scales for each Endurance Charge you consume\nYou have no Lightning Resistance\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/The_Leviathan (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 179 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): Leviathan Scales (a new 1.0 buff whose effect the card doesn't show)"
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "poe2db https://poe2db.tw/us/The_Leviathan (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 179 ('New Unique items')"
    ]
   },
   {
@@ -223,10 +233,11 @@
    "type": "Body Armour",
    "key": "The Wanderer, Leather Vest",
    "only_1_0": true,
-   "raw": "The Wanderer\nLeather Vest\nImplicits: 0\n+125 to Ailment Threshold\n20% increased Experience gain\n1% reduced Experience gained per 5 Player levels\nIgnore all Movement Penalties from Armour\nYou cannot increase the Rarity of Items found\n",
+   "raw": "The Wanderer\nLeather Vest\nImplicits: 0\n+(100-150) to Ailment Threshold\n20% increased Experience gain\n1% reduced Experience gained per 5 Player levels\nIgnore all Movement Penalties from Armour\nYou cannot increase the Rarity of Items found\nWayfarer\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/The_Wanderer (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's '[Wayfarer]' keyword (no effect text) left out); 1.0.0 patch notes line 183 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): Wayfarer (no text on the card)"
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "poe2db https://poe2db.tw/us/The_Wanderer (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's '[Wayfarer]' keyword (no effect text) left out); 1.0.0 patch notes line 183 ('New Unique items')"
    ]
   },
   {
@@ -235,10 +246,11 @@
    "type": "Dagger",
    "key": "Winter's Bite, Glass Shank",
    "only_1_0": true,
-   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nFreezes Enemies that are on Full Life\n",
+   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nFreezes targets with Opening Blows\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): 'Freezes Enemies that are on Full Life' (PoB 0.5 has no such line; on a boss: the first hit only)"
+    "1.0 card (poe2db, read 11 Dec 2026; the page's guess check STRONG): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')"
    ]
   },
   {
@@ -247,10 +259,12 @@
    "type": "One Hand Sword",
    "key": "Redbeak, Shortsword",
    "only_1_0": true,
-   "raw": "Redbeak\nShortsword\nImplicits: 0\nAdds (4-6) to (7-10) Physical Damage\n10% increased Attack Speed\nGain 3 Life per enemy killed\n100% increased Attack Damage while on Low Life\n",
+   "raw": "Redbeak\nShortsword\nImplicits: 0\nAdds (13-16) to (21-24) Physical Damage\n+5% to Critical Hit Chance\n10% increased Attack Speed\nYou count as on Low Life if you reached Low Life in the past 20 seconds\n100% increased Damage while on Low Life\n",
    "sources": [
-    "poe2db https://poe2db.tw/us/Redbeak (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 161 ('New Unique items')",
-    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): nothing new (every line is a 0.5 form)"
+    "live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the live items DIFFER from the 1.0 card (card: Adds (4-6) to (7-10), Gain 3 Life per enemy killed, 100% increased Attack Damage while on Low Life): the live text is used",
+    "poe2db https://poe2db.tw/us/Redbeak (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 161 ('New Unique items')"
    ]
   },
   {
@@ -1625,20 +1639,18 @@
    "type": "Amulet",
    "key": "The Pandemonius, Lapis Amulet",
    "replaces": true,
-   "stale": [
-    "Damage Penetrates 75% Cold Resistance"
-   ],
+   "stale": [],
    "raw": "The Pandemonius\nLapis Amulet\nSource: Drops from unique{Xesht, We That Are One} in normal{Twisted Domain}\nVariant: Pre 0.4.0\nVariant: Current\nRequires Level 52\nImplicits: 1\n{tags:attribute}+(10-15) to Intelligence\n{variant:1}{tags:cold}+(20-30)% to Cold Resistance\n{variant:2}{tags:cold}+(50-100)% to Cold Resistance\n{tags:cold}Damage Penetrates 75% Cold Resistance\nBlind Chilled enemies on Hit\n",
    "sources": [
     "game files build 26650308: UniqueStashLayout 257 (Words 836 'The Pandemonius')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "The Pandemonius\nLapis Amulet\nSource: Drops from unique{Xesht, We That Are One} in normal{Twisted Domain}\nVariant: Pre 0.4.0\nVariant: Current\nRequires Level 52\nImplicits: 1\n{tags:attribute}+(10-15) to Intelligence\nGrants Skill: Level (1-20) Heart of Ice\n{variant:1}{tags:cold}+(20-30)% to Cold Resistance\n{variant:2}{tags:cold}+(50-100)% to Cold Resistance\nBlind Chilled enemies on Hit\nHits against Frozen Enemies treat Monster Elemental Resistances values as inverted\n",
+   "raw_1_0": "The Pandemonius\nLapis Amulet\nSource: Drops from unique{Xesht, We That Are One} in normal{Twisted Domain}\nVariant: Pre 0.4.0\nVariant: Current\nRequires Level 52\nImplicits: 1\n{tags:attribute}+(10-15) to Intelligence\nGrants Skill: Level (1-20) Heart of Ice\n{variant:1}{tags:cold}+(20-30)% to Cold Resistance\n{variant:2}{tags:cold}+(50-100)% to Cold Resistance\n{tags:cold}Damage Penetrates 75% Cold Resistance\nBlind Chilled enemies on Hit\nHits treat Frozen Enemy Monster Elemental Resistance values as inverted\n",
    "sources_1_0": [
+    "ITEMS3 (11 Dec 2026): the 1.0 card (poe2db + game text, read 11 Dec) KEEPS 'Damage Penetrates 75% Cold Resistance' (ITEMS2's best judgment had it GONE: an UNDERCOUNT, fixed) and words the inverted line 'Hits treat Frozen Enemy Monster Elemental Resistance values as inverted' (conditions.FROZEN_INVERT reads both wordings, ITEMS3); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "1.0.0 patch notes lines 301-304: 'Now grants the Heart of Ice Skill, which chills enemies in your Presence. Now grants Hits against Frozen Enemies treat Monster Elemental Resistances values as inverted, Blind Chilled enemies on Hit, and 50-100% to Cold Resistance. Existing items are not affected by these changes.' (the notes call it Pandemonius)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "The note lists the item's full grant (it repeats the Blind and Cold Resistance lines 0.5 already has) and no Penetration: best judgment, 'Damage Penetrates 75% Cold Resistance' is GONE in 1.0 (MEDIUM; MECH147's reading, conditions.FROZEN_INVERT's note). The other reading (the Penetration kept) is an UNDERCOUNT here if true: RE-CHECK.",
     "PoB 0.5 doesn't read the inverted line (ModParser holds only the unconditional form): conditions.frozen_invert_mods models it from the boss's Frozen share (R10 MECH147).",
     "Heart of Ice HAS data: PoB 0.5's gem row HeartOfIcePlayer (The Whispering Ice grants it; data/pob-bb52d6b368/gems.json), and its Chill in your Presence is modelled (conditions.HEART_OF_ICE, R10 MECH105): the granted skill counts. Whether 1.0 changes its numbers: RE-CHECK."
    ]
@@ -1657,8 +1669,9 @@
     "game files build 26650308: UniqueStashLayout 300 (Words 1462 'Blood Price')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nBlood Price\nFierce Greathelm\nArmour: 624\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Fierce Greathelm\n{base:1}Fierce Greathelm\n{base:3}Runemastered Fierce Greathelm\nQuality: 20\nLevelReq: 51\nImplicits: 0\n{range:0.5}(80-100)% increased Armour\nEnemies in your Presence have at least 10% of Life Reserved\n+(180-220) to maximum Life\nAttacks gain added Physical Damage equal to (25-33)% of their Life Cost\nBlood Magic\n",
+   "raw_1_0": "Rarity: UNIQUE\nBlood Price\nFierce Greathelm\nArmour: 624\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Fierce Greathelm\n{base:1}Fierce Greathelm\n{base:3}Runemastered Fierce Greathelm\nQuality: 20\nLevelReq: 51\nImplicits: 0\n{range:0.5}(140-200)% increased Armour\nEnemies in your Presence have at least 10% of Life Reserved\n+(180-220) to maximum Life\nAttacks gain added Physical damage equal to (15-20)% of their Life Cost\nBlood Magic\n",
    "sources_1_0": [
+    "ITEMS3 (11 Dec 2026): the 1.0 card (poe2db + game text, read 11 Dec): (140-200)% Armour and (15-20)% of Life Cost (the 1.0.0 notes said 80-100% and 25-33%: the game's numbers are used); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "1.0.0 patch notes lines 218-220: 'Now provides 80-100% increased Armour, +180-220 to Maximum Life, and Enemies in your Presence have at least 10% of Life Reserved. It also now grants Attacks gain added Physical Damage equal to 25-33% of their Life Cost, and Blood Magic. Existing versions of this Unique are unaffected by these changes.'",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1763,8 +1776,9 @@
     "game files build 26650308: UniqueStashLayout 269 (Words 35 'Stone of Lazhwar')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Stone of Lazhwar\nLapis Amulet\nLeague: Dawn of the Hunt\nImplicits: 1\n{tags:attribute}+(10-15) to Intelligence\n{tags:mana}+(50-100) to maximum Mana\n{tags:caster,speed}(15-25)% increased Cast Speed\n(20-30)% increased Mana Cost Efficiency\n+5% to Block chance per 10% of maximum Mana you have\nLose 5% of maximum Mana when you Block\n",
+   "raw_1_0": "Stone of Lazhwar\nLapis Amulet\nLeague: Dawn of the Hunt\nImplicits: 1\n{tags:attribute}+(10-15) to Intelligence\n{tags:mana}+(50-100) to maximum Mana\n{tags:caster,speed}(15-25)% increased Cast Speed\n(20-30)% increased Mana Cost Efficiency\n+5% to Block chance per 10% of maximum Mana you have\nLose 10% of your maximum Mana when you Block\n",
    "sources_1_0": [
+    "ITEMS3 (11 Dec 2026): the 1.0 card (poe2db + game text, read 11 Dec): 'Lose 10% of your maximum Mana when you Block' (the notes said 5%); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "1.0.0 patch notes lines 328-331: 'Now grants 20-30% increased Mana Cost Efficiency, +5% chance to Block per 10% of Maximum Mana you have, and Lose 5% of Maximum Mana when you block. It no longer has +15-25% chance to Block while holding a Focus. These changes do not affect existing items.'",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1785,8 +1799,9 @@
     "game files build 26650308: UniqueStashLayout 182 (Words 1624 'Keelhaul')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Keelhaul\nLinen Belt\nVariant: Pre 0.1.1\nVariant: Current\nImplicits: 2\n(20-30)% increased Mana Recovery from Flasks\nHas (1-3) Charm Slot\n50% reduced Flask Life Recovery rate\n50% reduced Flask Mana Recovery rate\n{variant:1}Life Flasks gain (0-0.25) charges per Second\n{variant:2}Life Flasks gain (1-2) charges per Second\n{variant:1}Mana Flasks gain (0-0.25) charges per Second\n{variant:2}Mana Flasks gain (1-2) charges per Second\nTrigger Geyser on a nearby enemy when you use a Flask\n",
+   "raw_1_0": "Keelhaul\nLinen Belt\nVariant: Pre 0.1.1\nVariant: Current\nImplicits: 2\n(20-30)% increased Mana Recovery from Flasks\nHas (1-3) Charm Slot\n50% reduced Flask Life Recovery rate\n50% reduced Flask Mana Recovery rate\n{variant:1}Life Flasks gain (0-0.25) charges per Second\n{variant:2}Life Flasks gain (1-2) charges per Second\n{variant:1}Mana Flasks gain (0-0.25) charges per Second\n{variant:2}Mana Flasks gain (1-2) charges per Second\nTrigger Geyser Skill when you use a Flask\n",
    "sources_1_0": [
+    "ITEMS3 (11 Dec 2026): the 1.0 card (poe2db + game text, read 11 Dec) words the Geyser line 'Trigger Geyser Skill when you use a Flask'; THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "1.0.0 patch notes lines 274-276: 'Now grants Life Flasks gain 1-2 Charges Per Second (previously 0.25 charges per second), Mana Flasks gain charges 1-2 per second (previously 0.25 charges per second), 50% reduced Life Flask Recovery Rate, and 50% reduced Mana Flask Recovery Rate. It now has Trigger Geyser Skill on nearby enemy when using a Flask'",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1888,8 +1903,11 @@
    "type": "Helmet",
    "key": "Fidelio, Shaded Mask",
    "only_1_0": true,
-   "raw": "Fidelio\nShaded Mask\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Curtain Call\n116% increased Evasion and Energy Shield\n+17 to Dexterity and Intelligence\nChance to Deflect Hits is Lucky if Stealth has broken Recently\nSurprise enemies in your Presence when you lose Stealth\nTrigger Curtain Call when your Marks Activate\n",
+   "raw": "Fidelio\nShaded Mask\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Curtain Call\n116% increased Evasion and Energy Shield\n+17 to Dexterity and Intelligence\nChance to Deflect Hits is Lucky if Stealth has broken Recently\nSurprise enemies in your Presence when you break Stealth\nTrigger Curtain Call when your Marks Activate\n",
    "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "'when you break Stealth' is the game files' text (the card said 'lose')",
     "poe2db https://poe2db.tw/us/Fidelio (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1904,8 +1922,10 @@
    "type": "Boots",
    "key": "Nightwalker, Frayed Shoes",
    "only_1_0": true,
-   "raw": "Nightwalker\nFrayed Shoes\nLevelReq: 5\nImplicits: 0\nGrants Skill: Level (1-20) Shadowstep\n10% increased Movement Speed\n+23 to Evasion Rating\n+22 to maximum Energy Shield\n+2 to Shade Limit\n10% increased Movement Speed while in Stealth\n",
+   "raw": "Nightwalker\nFrayed Shoes\nLevelReq: 5\nImplicits: 0\nGrants Skill: Level (1-20) Shadowstep\n10% increased Movement Speed\n+23 to Evasion Rating\n+22 to maximum Energy Shield\n+(1-2) to Shade Limit\n10% increased Movement Speed while in Stealth\n",
    "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
     "poe2db https://poe2db.tw/us/Nightwalker (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1920,8 +1940,11 @@
    "type": "One Hand Sword",
    "key": "Benevolence, Commander Sword",
    "only_1_0": true,
-   "raw": "Benevolence\nCommander Sword\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Tear Through Reality\nRallies for 11% of Weapon Damage\n+10.74% to Critical Hit Chance\nAdds 144 to 295 Chaos damage\n212% increased Magnitude of Ignite inflicted with this weapon\nChaos Incarnate\n",
+   "raw": "Benevolence\nCommander Sword\nLevelReq: 54\nImplicits: 1\nRallies for (10-12)% of Weapon Damage\nGrants Skill: Level (1-20) Tear Through Reality\n+(10-15)% to Critical Hit Chance\nAdds (73-157) to (271-367) Chaos damage\n(200-300)% increased Magnitude of Ignite inflicted with this weapon\nChaos Incarnate\n",
    "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Commander Sword's 1.0 implicit (the base's own line; 0.5's Commander Sword has none)",
     "poe2db https://poe2db.tw/us/Benevolence (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
@@ -1939,12 +1962,78 @@
    "type": "Staff",
    "key": "Ako's Answer, Barrier Quarterstaff",
    "only_1_0": true,
-   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 0\n+1 to Level of all Melee Skills\n149% increased Physical Damage\nBell Strikes are Ancestrally Boosted\n+2 to Bell Limit\n",
+   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 1\n+15% to Block chance\n149% increased Physical Damage\n+1 to Level of all Melee Skills\n50% increased Stun Buildup\nStrike skills which create Bells are Ancestrally Boosted\nSkills which create Bells have +2 to Limit\nBells you create are Immune to Elemental Ailments\nHits with this weapon do not count towards the number of Hits Bells take to destroy\n",
    "sources": [
+    "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Barrier Quarterstaff's implicit at the card's roll (+15%; the base rolls +(12-18)%)",
     "poe2db https://poe2db.tw/us/Akos_Answer (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "NOT in the 1.0.0 notes (checked: grep of 1.0.0.md, RESEARCH106): poe2db's 1.0 list only. The lines are RESEARCH53's summary (23 Nov), not the card's verbatim text: wording PROVISIONAL; LevelReq is the base's (37), the card's unknown. PoB 0.5 doesn't read the Bell lines (not counted, named)."
+   ]
+  },
+  {
+   "name": "Bluetongue",
+   "base": "Shortsword",
+   "type": "One Hand Sword",
+   "key": "Bluetongue, Shortsword",
+   "only_1_0": true,
+   "raw": "Bluetongue\nShortsword\nLevelReq: 1\nImplicits: 0\nAdds (6-8) to (10-12) Physical Damage\n+10% to Critical Hit Chance\n10% increased Attack Speed\nInsufficient Mana doesn't prevent your Sword Skills\n100% increased Damage while on Low Mana\n",
+   "sources": [
+    "live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "the live items DIFFER from the 1.0 card: the live text is used"
+   ]
+  },
+  {
+   "name": "Seske's Spoon",
+   "base": "Crone Knife",
+   "type": "Dagger",
+   "key": "Seske's Spoon, Crone Knife",
+   "only_1_0": true,
+   "raw": "Seske's Spoon\nCrone Knife\nLevelReq: 5\nImplicits: 0\nAdds (6-9) to (11-16) Physical Damage\n+8% to Critical Hit Chance\n100% increased Critical Hit chance with Ambushing Skills\nHits Daze enemies that are on full life\nRecover (22-33) Mana when you Kill an Enemy with a Critical Hit\n",
+   "sources": [
+    "live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Crone Knife has no implicit in 1.0 (data/pob-data-1_0/game-27327997 Bases/dagger.lua; 0.5's base had a Mana Leech line)"
+   ]
+  },
+  {
+   "name": "Grasp of Undeath",
+   "base": "Galvanic Wand",
+   "type": "Wand",
+   "key": "Grasp of Undeath, Galvanic Wand",
+   "only_1_0": true,
+   "raw": "Grasp of Undeath\nGalvanic Wand\nLevelReq: 25\nImplicits: 1\nGrants Skill: Level (1-20) Galvanic Field\nGrants Skill: Level (1-20) Mana Drain\nGrants Skill: Level (1-20) Raise Husk\n+2 to Level of all Spell Skills\n15% increased Cast Speed\nMinions have 50% reduced maximum Life\nSpells you cast remove 100% of your maximum Life from a nearby Minion to deal (40-60)% more Damage\nTrigger Raise Husk if a Minion is killed this way\n",
+   "sources": [
+    "live trade listing 11 Dec (Conquerors of Wraeclast; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Galvanic Wand's implicit from the base data (the page lists none); the live granted levels roll (7-9): written (1-20) by THE USER's rule"
+   ]
+  },
+  {
+   "name": "Dreamer's Benediction",
+   "base": "Spiral Wraps",
+   "type": "Gloves",
+   "key": "Dreamer's Benediction, Spiral Wraps",
+   "only_1_0": true,
+   "raw": "Dreamer's Benediction\nSpiral Wraps\nLevelReq: 55\nImplicits: 0\nGrants Skill: Level (1-20) Chayula's Grasp\n+(40-70) to Evasion Rating\n+(30-50) to maximum Energy Shield\n100% increased Attribute Requirements\n(10-15)% increased Cast Speed\n(40-60)% increased Mana Cost Efficiency of Curses\nCurse Skills have (30-50)% increased Skill Effect Duration\n",
+   "sources": [
+    "live trade listing 11 Dec (one listing; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
+   ]
+  },
+  {
+   "name": "Torchoak Step",
+   "base": "Reefsteel Greaves",
+   "type": "Boots",
+   "key": "Torchoak Step, Reefsteel Greaves",
+   "only_1_0": true,
+   "raw": "Torchoak Step\nReefsteel Greaves\nLevelReq: 45\nImplicits: 0\n(15-20)% increased Movement Speed\n(60-80)% increased Armour\n+(15-25)% to Fire Resistance\n(20-30)% increased Totem Placement speed\nTotems gain Fire Thorns damage equal to (80-100)% of their maximum Life\nYour Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to 171% of their maximum Life\n",
+   "sources": [
+    "live trade listing 11 Dec (one listing; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
+    "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
    ]
   }
  ]
