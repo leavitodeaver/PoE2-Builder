@@ -106,6 +106,62 @@ def link_ggpk(src: Path, ggpk: Path) -> None:
                    capture_output=True)
 
 
+def raw_extract(raw: Path, out: Path, list_path: Path) -> int:
+    """(PBEXPORT5; RESILIENCE, the manager's ruling 12 Dec 02:46) extract_raw.mjs's stand-in over a SAVED raw copy of a
+    build (REL3's data/game-<build>/raw, RELEASE_DAY step 1): the same list (files; regex over roots, case-insensitive;
+    skipExisting) and the same <out>/extract-report.json ({ok, missing}), the bytes copied from <raw> instead of read
+    from the installed game's bundles. So a build stays regenerable after Steam moves on. Returns 0."""
+    import shutil
+
+    req = json.loads(Path(list_path).read_text(encoding="utf-8"))
+    by_lower: dict[str, Path] = {}
+    for f in raw.rglob("*"):
+        if f.is_file():
+            by_lower[f.relative_to(raw).as_posix().lower()] = f
+    wanted = list(dict.fromkeys(req.get("files") or []))
+    if req.get("regex"):
+        pats = [re.compile(r, re.I) for r in req["regex"]]
+        roots = [r.lower().rstrip("/") + "/" for r in (req.get("roots") or ["data/statdescriptions", "metadata/monsters",
+                                                                              "metadata/characters"])]
+        for low, f in sorted(by_lower.items()):
+            if any(low.startswith(r) for r in roots) and any(pt.search(low) for pt in pats):
+                wanted.append(f.relative_to(raw).as_posix())
+        wanted = list(dict.fromkeys(wanted))
+    ok, missing = 0, []
+    for rel in wanted:
+        target = out / rel
+        if req.get("skipExisting") and target.exists():
+            ok += 1
+            continue
+        src = by_lower.get(rel.lower())
+        if src is None:
+            missing.append(rel)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, target)
+        ok += 1
+    (out / "extract-report.json").write_text(json.dumps({"ok": ok, "missing": missing}, indent=1), encoding="utf-8")
+    print(f"extracted {ok} from the raw copy {raw}, missing {len(missing)}", flush=True)
+    return 0
+
+
+def extract(a: argparse.Namespace, out: Path, list_path: Path) -> int:
+    """the raw files a list asks for: from --raw when given, else from the installed game (extract_raw.mjs)"""
+    if a.raw:
+        return raw_extract(a.raw, out, list_path)
+    return run([NODE, TOOLS / "extract_raw.mjs", a.game, out, list_path])
+
+
+def the_build(a: argparse.Namespace) -> str:
+    """--build, else the raw copy's build.txt (with --raw), else the install's appmanifest"""
+    if getattr(a, "build", None):
+        return str(a.build)
+    if getattr(a, "raw", None):
+        f = Path(a.raw) / "build.txt"
+        return f.read_text(encoding="utf-8").strip() if f.is_file() else "?"
+    return game_build(a.game)
+
+
 def game_build(game: Path) -> str:
     manifest = game.parents[1] / "appmanifest_2694490.acf" if len(game.parents) > 1 else None
     if manifest and manifest.is_file():
@@ -887,6 +943,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True, type=Path)
     ap.add_argument("--game", type=Path, default=STEAM)
+    # (PBEXPORT5, RESILIENCE) a saved raw copy of the build (data/game-<build>/raw) instead of the install, and its id
+    ap.add_argument("--raw", type=Path, help="read the game's raw files from this saved copy, never from --game")
+    ap.add_argument("--build", help="the game build id (default: --raw's build.txt, else the install's appmanifest)")
     ap.add_argument("--label", help="overlay label (default: game-<Steam build id>)")
     ap.add_argument("--schema", type=Path, help="a dat-schema schema.min.json: fix PoB layouts that no longer fit")
     ap.add_argument("--align", type=Path, default=TOOLS / "spec_align_0_5.json")
@@ -913,7 +972,7 @@ def main() -> int:
     if not a.skip_base_extract:
         lst = work / "base_list.json"
         lst.write_text(json.dumps(needed_lists(src)))
-        if run([NODE, TOOLS / "extract_raw.mjs", a.game, ggpk, lst]):
+        if extract(a, ggpk, lst):
             return 2
     link_ggpk(src, ggpk)
 
@@ -929,7 +988,7 @@ def main() -> int:
         spec_args = ["--spec", work / "spec_fixed.lua"]
 
     # (PBEXPORT2) bases the new build renamed, rewritten in the work copy's unique templates (PoB keeps 0.5 names)
-    build_now = game_build(a.game)
+    build_now = the_build(a)
     new_bases = next((p for p in (ROOT / "data" / f"game-{build_now}" / "tables" / "BaseItemTypes.json",
                                   ROOT / "data" / f"snapshot-{build_now}" / "tables" / "BaseItemTypes.json") if p.is_file()),
                      None)
@@ -1000,7 +1059,7 @@ def main() -> int:
             break
         lst = work / f"missing_round{rnd}.json"
         lst.write_text(json.dumps({"files": miss, "skipExisting": True}))
-        if run([NODE, TOOLS / "extract_raw.mjs", a.game, ggpk, lst]):
+        if extract(a, ggpk, lst):
             return 2
         still = json.loads((ggpk / "extract-report.json").read_text())["missing"]
         if len(still) == len(miss):
@@ -1105,11 +1164,7 @@ def main() -> int:
         from builder.pob import data10
 
         label = a.label
-        build = "?"
-        manifest = a.game.parents[1] / "appmanifest_2694490.acf" if len(a.game.parents) > 1 else None
-        if manifest and manifest.is_file():
-            m = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(encoding="utf-8", errors="replace"))
-            build = m.group(1) if m else "?"
+        build = the_build(a)  # (PBEXPORT5: --build / --raw's build.txt / the install's appmanifest)
         label = label or f"game-{build}"
         # (PBEXPORT2, AUDIT78 A67-137) The search offers a stub-added gem only when data/game-<build>/live.json marks it
         # live (data10.stub_gems_not_live): with no live.json for THIS build every new gem stays out, silently. RELEASE_DAY
@@ -1137,7 +1192,7 @@ def main() -> int:
         pob_head = subprocess.run(["git", "-C", str(VENDOR_POB), "rev-parse", "--short", "HEAD"], capture_output=True,
                                   text=True, creationflags=NO_WINDOW).stdout.strip()
         out = data10.publish(src, label, {
-            "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
+            "game_build": build, "game": str(a.raw) if a.raw else str(a.game), "raw": bool(a.raw), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
             "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "stat_maps_10": stat_maps_added, "stat_maps_10_skipped": stat_maps_skipped, "bridge_stat_renames": bridge_renames, "bridge_stat_renames_skipped": bridge_renames_skipped,"vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check

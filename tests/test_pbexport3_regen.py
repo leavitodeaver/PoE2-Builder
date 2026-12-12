@@ -262,3 +262,29 @@ def test_the_real_reader_renames_cover_audit87s_nine_readers(tmp_path):
             "ice_crystal_explosion_impale_chance_%",  # models.CRYSTAL_IMPALE_STAT
             "incinerate_sustains_every_%_of_cast_time"} <= olds  # conditions.INCINERATE_SUSTAIN_STAT
     assert "ice_crystal_explosion_impale_chance_% -> ice_crystal_explosion_impales_X_times_on_hit = 100" in written
+
+
+def test_raw_extract_follows_the_list_like_extract_raw(tmp_path):
+    """(PBEXPORT5, RESILIENCE) --raw: files by path (any case), regex over roots, skipExisting, the same report."""
+    import argparse
+
+    raw = tmp_path / "raw"
+    for rel, body in (("Data/Balance/Stats.datc64", b"s"), ("Data/statdescriptions/gem.csd", b"g"),
+                      ("Data/statdescriptions/sub/x.csd", b"x"), ("Metadata/monsters/a.ot", b"m"), ("build.txt", b"27335028\n")):
+        (raw / rel).parent.mkdir(parents=True, exist_ok=True)
+        (raw / rel).write_bytes(body)
+    out = tmp_path / "ggpk"
+    out.mkdir()
+    lst = tmp_path / "list.json"
+    lst.write_text(json.dumps({"files": ["Data/Balance/stats.datc64", "Data/Balance/Gone.datc64"],
+                               "regex": [r"^Data/StatDescriptions/\w+.csd$"], "roots": ["data/statdescriptions"],
+                               "skipExisting": True}))
+    assert regen.raw_extract(raw, out, lst) == 0
+    report = json.loads((out / "extract-report.json").read_text())
+    assert report == {"ok": 2, "missing": ["Data/Balance/Gone.datc64"]}
+    assert (out / "Data/Balance/stats.datc64").read_bytes() == b"s" and (out / "Data/statdescriptions/gem.csd").is_file()
+    assert not (out / "Data/statdescriptions/sub/x.csd").exists() and not (out / "Metadata").exists()
+    a = argparse.Namespace(raw=raw, build=None, game=tmp_path / "nogame")
+    assert regen.the_build(a) == "27335028"
+    a.build = "1"
+    assert regen.the_build(a) == "1"
