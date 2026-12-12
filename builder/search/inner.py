@@ -6198,14 +6198,33 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
 def main_cost_cut(search: Any, main: str | None) -> float | None:
     """(FINALIZE7; POE2T20736, the manager 12 Dec 02:01 (2)) The cost cap's cut on the main skill as PoB holds it: the
     MANA_CAP_TAG DPS MORE line in the assumptions' mods (Assumptions.mana_cap: its casts slowed to what its pools pay),
-    1 + value / 100: x0 means its costs can't be paid at all. None with no such line (no cap, or no main)."""
+    1 + value / 100: x0 means its costs can't be paid at all. None with no such line (no cap, or no main).
+    (TRAIN179, AUDIT86 A67-183) Read through model10's shared Assumptions.held_cost_cut, the one reading every cost-cut
+    reader takes (build.main_cost_cut), so a totem main held at 0 totems up (its TOTEM_COUNT_TAG line, no cap line)
+    reads 0 here too. A main-name mismatch (the cut published for another skill than the named main,
+    build.main_cost_cut_of) is said loudly: search.main_cost_cut_mismatch and a printed line, and the cut PoB holds on
+    the build's main is returned, so the check can't pass silently on a name it doesn't find."""
+    from builder.search import models
     from builder.search.assumptions import MANA_CAP_TAG
 
     if not main:
         return None
-    line = next((m for m in getattr(getattr(search, "assumptions", None), "mods", None) or []
-                 if isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG and m.get("skill") == main), None)
-    return None if line is None else max(0.0, 1 + number(line.get("value")) / 100)
+    mods = getattr(getattr(search, "assumptions", None), "mods", None) or []
+    mine = [m for m in mods if isinstance(m, dict) and m.get("skill") == main
+            and m.get("tag") in (MANA_CAP_TAG, models.TOTEM_COUNT_TAG)]
+    build = getattr(search, "build", None)
+    of = (getattr(build, "main_cost_cut_of", None) or (None, None)) if build is not None else (None, None)
+    held = getattr(build, "main_cost_cut", None) if build is not None else None
+    if of[0] is not None and of[0] != main:
+        msg = (f"main_cost_cut: the cost cut is published for {of[0]!r}, not the named main {main!r} "
+               f"(held x{number(held) if held is not None else 1.0:.3f}); the check reads the build's main's cut")
+        search.main_cost_cut_mismatch = msg
+        print("WARNING " + msg, flush=True)
+        if not mine:
+            return None if held is None else max(0.0, number(held))
+    if not mine:
+        return None
+    return Assumptions.held_cost_cut(mods, main)
 
 
 def restore_drift(build: Build) -> dict:
