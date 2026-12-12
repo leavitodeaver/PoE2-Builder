@@ -9595,6 +9595,16 @@ class Assumptions:
                 xbow_mods, xbow_rows = recovery_mod.crossbow_shot_cost_10(
                     xbow, build.call("stats", fields=list(recovery_mod.CROSSBOW_COST_FIELDS)))
                 hand_mods, hand_notes = hand_mods + xbow_mods, hand_notes + xbow_rows
+        # (GAP6, 1.0.0 lines 881 / 1073: Parry / Raise Shield's 1.0 levels while PoB reads level 1; items10's note)
+        if rules10.on():
+            from builder.search import items10 as items10_mod
+
+            granted = [s for s in build.call("activeSkills")["skills"] if s.get("name") in items10_mod.SHIELD_SKILL_MULT_10]
+            if granted:
+                carriers = [o for o in (getattr(build, "equipped", None) or {}).values() if o is not None
+                            and (items10_mod.is_shield(o.type) or any(n in (o.raw or "") for n in ("Parry", "Raise Shield")))]
+                shield_mods, shield_rows = items10_mod.shield_skill_level_10(granted, any(o.unique for o in carriers))
+                hand_mods, hand_notes = hand_mods + shield_mods, hand_notes + shield_rows
         # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
         if any(flasks_mod.TRARTHAN.search(t) for t in texts):
