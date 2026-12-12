@@ -3876,14 +3876,17 @@ local function setImpale(env)
 			altGemQuality())
 		gem = ok and built or { }
 	end
+	-- (PBEXPORT4, AUDIT85 A80-43) 1.0's skills say how many: inflict_impale_X_times_on_hit ("Impale X times on Hit":
+	-- Impaling Blade III and Cluster Trap 3, the rest 1; the overlay maps it to ImpaleChance 100, tools/pbexport/
+	-- stat_maps_10.txt): X - 1 more Impales a hit, read below as additional ones. Absent from PoB's 0.5 data (checked:
+	-- vendor Data/Skills, 26744644 Stats), so 0.5 is unchanged.
+	gem["number_of_additional_impaled_debuffs_to_apply"] = num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, num(gem["inflict_impale_X_times_on_hit"]) - 1)
+
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
-	-- (PBEXPORT4, AUDIT85 A80-43) 1.0's skills say how many: inflict_impale_X_times_on_hit ("Impale X times on Hit":
-	-- Impaling Blade III and Cluster Trap 3, the rest 1; the overlay maps it to ImpaleChance 100, tools/pbexport/
-	-- stat_maps_10.txt). Absent from PoB's 0.5 data (checked: vendor Data/Skills, 26744644 Stats), so 0.5 is unchanged.
-	output.LedgerImpaleCount = math.max(1, num(gem["inflict_impale_X_times_on_hit"]))
-		+ num(gem["number_of_additional_impaled_debuffs_to_apply"])
+	output.LedgerImpaleCount = 1 + num(gem["number_of_additional_impaled_debuffs_to_apply"])
 end
 
 local function markShowAverage(env)
