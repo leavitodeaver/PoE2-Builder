@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import faulthandler
 import json
+import os
+from pathlib import Path
 
 import pytest
 
 from builder.pob import data10
 
-OVERLAY = data10.OUT_DIR / "game-27331740"
+# (a scratch copy can stand in: POE2_PBEXPORT5_OVERLAY=<folder>)
+OVERLAY = Path(os.environ.get("POE2_PBEXPORT5_OVERLAY") or data10.OUT_DIR / "game-27331740")
 
 # (reader, the support / skill carrying it in the 27331740 overlay, the 0.5 id the reader asks for, its 1.0 value)
 READERS = [
