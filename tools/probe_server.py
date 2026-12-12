@@ -226,6 +226,9 @@ def probe_env(base: dict[str, str], wanted: dict[str, str], slot_set: str) -> di
     env.update({k: v for k, v in wanted.items() if k.upper().startswith(FORWARDED)})
     env["PC_QUEUE_KIND"] = "test"
     env["POE2_SLOT_SET"] = slot_set
+    # (FINALIZE5; the manager 11 Dec 23:58) the run saves its compiled code: the Claude Code environment's
+    # PYTHONDONTWRITEBYTECODE=1 made every run compile builder/search/models.py (4.8 MB) from source
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
     return env
 
 

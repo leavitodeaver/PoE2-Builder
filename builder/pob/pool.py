@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib
 import multiprocessing as mp
 import os
+import sys
 import traceback
 from collections.abc import Callable
 from multiprocessing.connection import Connection, wait
@@ -89,7 +90,17 @@ def _run_task(conn: Connection, engine: Any, name: str, kwargs: dict) -> Any:
     return function(engine, report, **kwargs)
 
 
+def allow_bytecode() -> None:
+    """(FINALIZE5; the manager 11 Dec 23:58) A PoB worker saves the compiled code of what it imports. The Claude Code
+    environment sets PYTHONDONTWRITEBYTECODE=1 (not the project, not THE USER's launcher), the runs it starts inherit it,
+    and each spawned worker then compiled builder/search/models.py (4.8 MB) from source on its first task: 43.5 s self
+    time of `python -X importtime` here, 55-80 s of a run's clock on a busy PC (POE2T20723 / 20727). __pycache__ is
+    git-ignored and Python writes a .pyc atomically (a temporary file, then a rename), so parallel workers are safe."""
+    sys.dont_write_bytecode = False
+
+
 def _worker_main(conn: Connection, pob_dir: Path | None) -> None:
+    allow_bytecode()  # (FINALIZE5: first, before any import below)
     # Imported here so the parent process never boots an engine
     from builder.pob.engine import PobEngine
 
