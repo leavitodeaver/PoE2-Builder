@@ -6201,6 +6201,34 @@ def reapply_drift(search: Any, fresh: Callable[[], float] | None = None) -> dict
     return {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE}
 
 
+# (FINALIZE4; the manager's ruling 11 Dec 23:12: no guard that hides it, a VISIBLE note) POE2T20724 / 20726: the delivered
+# Spark build read 65.68, then 218.45 and 63.93 on two plain re-settles (the Mana sustain row flipping x0 <-> x1, MODEL16's
+# to fix at the root): the finish passes saw the same state each pass and called it at rest. When the reapply check's
+# FIRST plain re-settle moves the delivered DPS by more than SETTLE_NOTE_SHARE, "Not finished" says so with both numbers.
+# POE2_SEARCH_SETTLE_NOTE=0: no row (as before). 0.5%: the manager's.
+SETTLE_NOTE = os.environ.get("POE2_SEARCH_SETTLE_NOTE", "1") != "0"
+SETTLE_NOTE_SHARE = 0.005
+
+
+def settle_note(build: Any, drift: dict) -> bool:
+    """(FINALIZE4) A "Not finished" row on `build` when reapply_drift's first plain re-settle (drift["after"][0]) moved
+    the delivered DPS by more than SETTLE_NOTE_SHARE; True if one was written. The delivered numbers are left as they
+    are."""
+    if not SETTLE_NOTE or not isinstance(drift, dict):
+        return False
+    delivered, after = number(drift.get("delivered")), drift.get("after") or []
+    if delivered <= 0 or not after:
+        return False
+    first = number(after[0])
+    if abs(first / delivered - 1.0) <= SETTLE_NOTE_SHARE:
+        return False
+    unfinished.note(build, "finalize", "settled reading", detail=(
+        f"the delivered build is not at rest: its DPS reads {delivered:,.1f} as delivered and {first:,.1f} after one "
+        f"more plain settle ({first / delivered - 1.0:+.1%}) with nothing changed, so a model alternates between two "
+        "readings; which is right is UNVERIFIED (the delivered one is shown)"))
+    return True
+
+
 def uptime_drift(search: Any) -> dict:
     """(SEARCH55; the manager 1 Dec 22:01: "a reference can't end on an unsettled factor") The finished build's part-time
     uptime factor checked as reapply_drift checks a searched build: the build settled to rest (Search.settle, at most
@@ -7086,6 +7114,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                  "still checked)", trace)
         result["unfinished"] = unfinished.rows(build)
     result["reapply_drift"] = reapply_drift(search, fresh)
+    if settle_note(build, result["reapply_drift"]):  # (FINALIZE4: a delivered build that moves on one re-settle, said)
+        result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result

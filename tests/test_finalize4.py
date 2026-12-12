@@ -334,3 +334,16 @@ def test_the_spend_runs_the_quick_fill_first_without_the_extra_weigh(monkeypatch
                               step=lambda phase, fn, *a: fn(*a))
     inner.spend_points_round(search2, 0.0, [])  # (no window: the quick fill still runs)
     assert t2.points_left() == 3
+
+
+def test_a_build_that_moves_on_one_re_settle_says_so(monkeypatch):
+    monkeypatch.setattr(inner, "SETTLE_NOTE", True)
+    build = SimpleNamespace()
+    assert inner.settle_note(build, {"delivered": 65.68, "after": [218.45, 63.93]})  # (POE2T20726)
+    row = build.unfinished[0]
+    assert row["part"] == "settled reading" and "65.7" in row["detail"] and "218.4" in row["detail"]
+    quiet = SimpleNamespace()
+    assert not inner.settle_note(quiet, {"delivered": 100.0, "after": [100.4, 100.0]})  # (within 0.5%)
+    assert not getattr(quiet, "unfinished", None)
+    monkeypatch.setattr(inner, "SETTLE_NOTE", False)
+    assert not inner.settle_note(SimpleNamespace(), {"delivered": 65.68, "after": [218.45]})
