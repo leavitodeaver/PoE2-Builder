@@ -9592,6 +9592,8 @@ class Assumptions:
                 h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
                 if h_how:
                     on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
+                    if preset == recovery_mod.MAPPING_PRESET:  # (the burn at the profile's Fire hit)
+                        on_h = {**on_h, "ignite": on_h["ignite"] * recovery_mod.mapping_ignite_scale(seen)}
                     build.boss_ignite_headline[preset] = (build.boss_ignite - on_you["ignite"] + on_h["ignite"],
                                                           min(max(number(on_h.get("ignited")), 0.0), 1.0))
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
