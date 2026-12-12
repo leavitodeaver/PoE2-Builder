@@ -24,16 +24,23 @@ def engine10():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    engine = PobEngine()
-    yield engine
-    engine.close()
-    if enabled:
-        faulthandler.enable()
-    for k, v in keep.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
+    # (TRAIN176E) restore the three settings however the engine's start ends: in a no-PoB run PobEngine() is refused
+    # (a skip), and before this the 1.0 overlay stayed switched on for every later test in the process (gem43 / gem54 /
+    # gem57 failed looking for data\pob-<commit>-d10-<stamp>)
+    try:
+        engine = PobEngine()
+        try:
+            yield engine
+        finally:
+            engine.close()
+    finally:
+        if enabled:
+            faulthandler.enable()
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 @pytest.mark.parametrize("text, name", [
