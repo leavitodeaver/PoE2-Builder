@@ -21615,6 +21615,7 @@ class Assumptions:
         # (MODEL12, BUILDTEST5 bt28 (b): MAIN_PRESS_TAG's note) the main's own cost a second at the pace main_cap holds
         press = main_press_share(getattr(self, "mods", None), main.name)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
+        mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
             if pool in replaced:
@@ -21640,8 +21641,27 @@ class Assumptions:
             # from Mana come off the Mana that pays the costs
             mom_drain, mom_how = recovery_mod.mom_mana_drain(stats) if pool == "Mana" and stats else (0.0, "")
             if mom_drain > 0:
-                extra -= mom_drain
+                # (BLOCK178: recovery.mom_cost_drain's note) a hit takes only the Mana in the pool: at most one use's
+                # cost a landed hit, never more than comes in
+                if "ManaCost" in stats:
+                    mom_cost = number(stats.get("ManaCost"))
+                else:  # (not in the objective's fields: read from this PoB state; none read: the whole drain)
+                    try:
+                        mom_cost = number(self.build.call("stats", fields=["ManaCost"]).get("ManaCost"))
+                    except Exception:  # (a stand-in build with no PoB)
+                        mom_cost = 0.0
+                mom_hits = objective.boss_taken(stats)[1]
+                mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
+                charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
+                                                                 mom_hits, mom_steady)
+                extra -= charged
                 how += f", less {mom_how}"
+                if mom_bound:
+                    mom_spent_start = True
+                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: at most "
+                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; its "
+                            f"damage over time, {mom_steady:,.1f}/s, in full; "
+                            f"the rest goes to Life; no starting Mana kept for the fight)")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -21687,6 +21707,8 @@ class Assumptions:
 
         starts = {"Mana": number(stats.get("Mana")), "Life": number(stats.get("Life")),
                   "EnergyShield": number(stats.get("EnergyShield"))}
+        if mom_spent_start:  # (BLOCK178: recovery.mom_cost_drain's note) no starting Mana kept for the fight
+            starts["Mana"] = 0.0
         # (MECHB70, the manager's check of MECHB69's item 4) the fight's length is MECH-C's flasks.fight_length: the boss's
         # pool (all its Life bars) over the build's Full DPS with every flask and charm OFF (bridge noFlaskDps: the longer
         # fight, the lower reading), the build's scored share of PoB's Full DPS taken off. The pace's full-pace ratio: the
