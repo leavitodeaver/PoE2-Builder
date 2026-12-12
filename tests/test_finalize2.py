@@ -122,9 +122,8 @@ def test_the_extension_leaves_finalize_and_two_probes(seconds):
     run = make_run(seconds)
     until = run.screen_more_until()
     _, finalize = run.plan(1)
-    # (FINALIZE9, the manager 12 Dec 11:06 (3): the extension sets the skeleton, so it reads finalize less the reserve)
-    assert until == pytest.approx(seconds - run.probe_finalize - 2 * MIN_PROBE)
-    assert run.probe_finalize == pytest.approx(finalize - run.required_tail_seconds)
+    # (FINALIZE9, AUDIT90 390c / the manager 11:51: the FULL finalize, the reserve kept; only focus gives it up)
+    assert until == pytest.approx(seconds - finalize - 2 * MIN_PROBE)
 
 
 @pytest.mark.parametrize("seconds", [300.0])
