@@ -915,6 +915,25 @@ UNIQUE_TEXT_10 = {
         "Gain Deflection Rating equal to 100% of Missing Armour",
         "(80-100)% increased Armour Break Duration",
         "Break your Armour equal to 1% of Physical Damage you deal with Hits"]),
+    # (RECHECK6, GGG's 11 Dec note edits; values checked against the 1.0 export 27312575's unique mods) Sunsplinter
+    # "+2/+1/+1 to Fire/Cold/Lightning skills at random (previously +3/+2/+1)": UniqueAdditionalElementalGemLevels1-6 are
+    # the six orders of (2, 1, 1); each 0.5 variant holds one each of 1 / 2 / 3, so 3 -> 2, 2 -> 1, 1 -> 1 gives its 1.0
+    # order (an OVERCOUNT of 2 levels before)
+    "Sunsplinter": ("11 Dec edit", [
+        (f"+{old} to Level of all {kind} Skills", f"+{new} to Level of all {kind} Skills")
+        for kind in ("Fire", "Cold", "Lightning") for old, new in ((3, 2), (2, 1))], []),
+    # Fairgraves' Curse "200-300% increased Flammability Magnitude (previously 30-50%); 75-100% increased Ignite Magnitude
+    # (previously 10-20%)": UniqueIgniteChanceIncrease4 (ignite_chance_+% 200-300) / UniqueIgniteEffect3 (75-100) (an
+    # UNDERCOUNT before)
+    "Fairgraves' Curse": ("11 Dec edit", [
+        ("(30-50)% increased Flammability Magnitude", "(200-300)% increased Flammability Magnitude"),
+        ("(10-20)% increased Ignite Magnitude", "(75-100)% increased Ignite Magnitude")], []),
+    # Original Sin "Chaos Resistance of Enemies in your Presence is 0" (UniqueLoreweaveOriginalSin2,
+    # enemies_in_presence_have_no_chaos_resistance; the export's other Original Sin row is the conversion): it replaces the
+    # wearer's "Chaos Resistance is zero" (no such unique row in the export, checked: Mods with "OriginalSin" in the id).
+    # PoB parses no form of the new line (checked: vendor ModParser "in your presence"): FOR the ledger lane, a gap row
+    # (an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance)
+    "Original Sin": ("11 Dec edit", [("Chaos Resistance is zero", "Chaos Resistance of Enemies in your Presence is 0")], []),
     "Idle Hands": ("264-265", [
         ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
     "Nightscale": ("290-292", [
@@ -964,6 +983,11 @@ BASE_MOVE_IMPLICITS_10 = {
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 
+# (RECHECK6) an entry whose swaps chain (Sunsplinter's 3 -> 2, 2 -> 1) applies only to text still holding this 0.5 line, so
+# a unique text that is already 1.0's (a tool_uniques "replaces" copy, a later data dump) isn't cut twice
+UNIQUE_TEXT_10_IF = {"Sunsplinter": "+3 to Level of all"}
+
+
 def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
     from builder import rules10
@@ -972,6 +996,8 @@ def unique_10(unique: dict) -> dict:
     if not rules10.on() or not unique.get("raw"):
         return unique
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
+    if name in UNIQUE_TEXT_10_IF and UNIQUE_TEXT_10_IF[name] not in unique["raw"]:  # (RECHECK6: already 1.0's text)
+        swaps, added = [], []
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the

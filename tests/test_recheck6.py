@@ -129,3 +129,28 @@ def test_legacy_of_lifesprig_rune_is_the_overgrown_line_under_1_0(monkeypatch):
     assert "+2 to Level of all Spell Skills" not in [v for k, v in entry.items() if k.isdigit()]
     assert models.OVERGROW_MANA.match(entry["1"]).group(1) == "200"
     assert "Legacy of Lifesprig" in items10.RUNE_TEXT_10
+
+
+# ---- changed uniques (GGG's 11 Dec note edits; the 1.0 export's unique mods) ----
+def _unique(name):
+    from builder.data import GameData
+
+    return next(u for u in GameData().uniques if u.get("name") == name)
+
+
+def test_sunsplinter_fairgraves_original_sin_1_0_text(monkeypatch):
+    from builder.search import items10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    sun = _unique("Sunsplinter")["raw"]  # (GameData applies unique_10 once)
+    assert items10.unique_10(_unique("Sunsplinter"))["raw"] == sun  # (and again changes nothing: UNIQUE_TEXT_10_IF)
+    import re
+
+    levels = re.findall(r"\+(\d) to Level of all (?:Fire|Cold|Lightning) Skills", sun)
+    assert levels and set(levels) == {"1", "2"} and levels.count("2") * 2 == levels.count("1")  # (each order 2 / 1 / 1)
+    fair = _unique("Fairgraves' Curse")["raw"]
+    assert "(200-300)% increased Flammability Magnitude" in fair and "(75-100)% increased Ignite Magnitude" in fair
+    sin = _unique("Original Sin")["raw"]
+    assert "Chaos Resistance of Enemies in your Presence is 0" in sin and "Chaos Resistance is zero" not in sin
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "+3 to Level of all" in _unique("Sunsplinter")["raw"]
