@@ -768,12 +768,42 @@ BASE_IMPLICITS_10 = {
     # base that had none (added). Blackfire's new 6-36 Fire damage (line 1463) is a weapon-damage change: WAITS-1.0-DATA
     **{(n, "Crossbow"): [("Loads an additional bolt", "Rain Skills fire an additional Projectile")]
        for n in ("Dyad Crossbow", "Twin Crossbow", "Gemini Crossbow")},
+    # (RECHECK6, 11 Dec: GGG's 11 Dec note edit, checked against the 1.0 export 27312575 BaseItemTypes Implicit_Mods and
+    # PoB's 1.0 overlay Bases/crossbow.lua, whose wording is used) Construct / Desolate: Cooldown Recovery, NOT an extra
+    # bolt (an OVERCOUNT of a bolt a magazine before); Bleak: the export keeps "Loads an additional bolt"
+    # (CrossbowImplicitAdditionalAmmo1) though the notes list it with the Cooldown ones: the game data kept (UNVERIFIED
+    # against live listings); Varnished / Engraved: a bolt (new; an UNDERCOUNT before)
+    **{(n, "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate")]
+       for n in ("Construct Crossbow", "Desolate Crossbow")},
     **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
-       for n in ("Construct Crossbow", "Bleak Crossbow", "Desolate Crossbow")},
+       for n in ("Bleak Crossbow", "Varnished Crossbow", "Engraved Crossbow")},
+    ("Alloy Crossbow", "Crossbow"): [(None, "(10-15)% reduced Movement Speed Penalty from using Skills while moving")],
     **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce an additional Target")]
        for n in ("Piercing Crossbow", "Elegant Crossbow")},
-    ("Blackfire Crossbow", "Crossbow"): [(None, "(30-40)% increased Ignite Magnitude")],
-    ("Trarthan Cannon", "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6) Blackfire: "20% more Ignite duration" (the export's local_blackfire_implicit_ignite_duration_+%_final 20;
+    # its other stat, 35% of base damage as Fire, is the weapon's damage row), not 30-40% Ignite Magnitude (an OVERCOUNT
+    # before); Trarthan Cannon: 25-35% (was 15-25: an UNDERCOUNT)
+    ("Blackfire Crossbow", "Crossbow"): [(None, "20% more Ignite duration")],
+    ("Trarthan Cannon", "Crossbow"): [(None, "(25-35)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6; GGG's 11 Dec bow / quarterstaff / spear implicits, new items only: the export's rows in the overlay's
+    # wording; 0.5's lines replaced where there were any, PoB 0.5 Bases)
+    **{(n, "Bow"): [("50% reduced Projectile Range", "Bow Rain Skills fire 50% increased number of Projectiles")]
+       for n in ("Artillery Bow", "Obliterator Bow")},
+    ("Tribal Bow", "Bow"): [(None, "Targets can be affected by +1 of your Poisons at the same time")],
+    ("Double Limb Bow", "Bow"): [(None, "Repeatable Attacks have (20-25)% chance to Repeat an additional time")],
+    ("Heavy Bow", "Bow"): [(None, "Mark Skills have +1 to Limit")],
+    **{(n, "Staff"): [(None, "Freeze you inflict can be Consumed +1 times before being removed")]
+       for n in ("Crescent Quarterstaff", "Lunar Quarterstaff")},
+    **{(n, "Staff"): [(None, "Fissures Branch an additional time")] for n in ("Slicing Quarterstaff", "Razor Quarterstaff")},
+    **{(n, "Staff"): [(None, "50% increased Broken Stance Magnitude")]
+       for n in ("Smooth Quarterstaff", "Dreaming Quarterstaff")},
+    **{(n, "Spear"): [(None, "Final Strikes can be performed twice in succession")] for n in ("Forked Spear", "Pronged Spear")},
+    **{(n, "Spear"): [(None, "Strikes are Ancestrally Boosted, no more than once every 6 seconds")]
+       for n in ("Seaglass Spear", "Akoyan Spear")},
+    **{(n, "Spear"): [(None, "(15-20)% of Blood Loss on enemies Leeched as Life on Killing Blow")]
+       for n in ("Bladed Spear", "Sword Spear")},
+    ("Striking Spear", "Spear"): [(None, "+20 to Spirit")],
+    ("Helix Spear", "Spear"): [(None, "Physical Damage with Hits is Lucky")],
     # (lines 1496-1502, maces; 1497 is MECHB3's row, 1500-1501 MECH-A's: those lanes read the lines, the bases are here)
     **{(n, "One Hand Mace"): [(None, "25% increased Melee Strike Range with this weapon")]
        for n in ("Spiked Club", "Runeforged Spiked Club")},
