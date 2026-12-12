@@ -300,6 +300,16 @@ PRESS_PASSES = max(1, int(os.environ.get("POE2_SEARCH_PRESS_PASSES", "1") or "1"
 # pick was pressed again from its 2/s trial's state) each trial's state is saved and the pick's own saved state is the
 # one kept (the score the choice was made on): 1 = on; OFF (0) until gated
 PRESS_KEEP_TRIAL = os.environ.get("POE2_SEARCH_PRESS_KEEP_TRIAL", "0") == "1"
+# (FINALIZE4; MODEL15's bt32 finding, POE2T21256, the manager 11 Dec 15:43; THE USER 9 Dec: a NAMED main deals the
+# majority of the damage) bt32 (Pathfinder, Plague Bearer named, Poisonburst Arrow required) was delivered at 420 by a
+# press rate that gave Poisonburst Arrow all the player's time and the named main NONE (the ledger's "Plague Bearer
+# 0.0%"); the involvement floor is a soft deficit in the score, so the DPS outbid it, and a fresh score of the code
+# (default time share, Plague Bearer 71%) read 149.6. Now, with a main NAMED, a press rate above the lowest tried is not
+# kept when its trial leaves the named main no time of its own (the ledger's main share 0, the main not one that keeps its
+# whole rate without casts), nor when it takes the involved share under involvement.INVOLVED_SHARE where the lowest rate
+# held it. The lowest rate stays allowed (as PRESS_FIT's). POE2_SEARCH_NAMED_MAIN_TIME=0: as before.
+NAMED_MAIN_TIME = os.environ.get("POE2_SEARCH_NAMED_MAIN_TIME", "1") != "0"
+NAMED_MAIN_TIME_MIN = 1e-6  # (a share of the fight: "no time" within float noise)
 # (SEARCH61; the manager's approved fix (a), 4 Dec: SEARCH60's POE2T11248 / 11250) a build whose models cycle between two
 # states (5f4e2f03ca, Leap Slam 2/s: 58,076.9 / 57,637.8 each settle) or slide for several settles (69b25958d1: Leap Slam
 # 2/s's Rage cost reaches the cost check a settle later, 958 -> 124) reads whichever state a FIXED count of settles lands
@@ -2499,10 +2509,14 @@ class Search:
         saved: dict[float, dict] = {}
 
         overs: dict[float, float] = {}
+        starved: dict[float, bool] = {}  # (FINALIZE4, NAMED_MAIN_TIME: the named main left no time / under the floor)
+        named = NAMED_MAIN_TIME and bool(getattr(getattr(getattr(self, "ctx", None), "request", None), "main_skill", None))
 
         def trial(rate: float) -> tuple[float, float]:
             out = self._press(name, rate)
             overs[rate] = number(getattr(self, "last_press_over", 0.0))
+            if named:
+                starved[rate] = self.named_main_starved()
             if PRESS_KEEP_TRIAL:
                 saved[rate] = build.snapshot()  # (SEARCH60: the state this reading came from)
             return out
@@ -2523,6 +2537,12 @@ class Search:
         # make those presses, yet their effects would count at that rate (an OVERCOUNT; Objective.busy() holds the
         # charge to 1, so past it more presses cost the score nothing). The lowest rate is always allowed
         fits = {r for r in rates if not PRESS_FIT or overs.get(r, 0.0) <= 1e-6} | {rates[0]}
+        if named:  # (FINALIZE4, NAMED_MAIN_TIME) no rate that starves a named main the lowest rate didn't starve
+            low = starved.get(rates[0], (False, False))
+            out = {r for r in rates if r != rates[0] and ((starved[r][0] and not low[0]) or (starved[r][1] and not low[1]))}
+            if out:
+                fits -= out
+                self.press_rows[name]["starves_main"] = sorted(out)
         best = rates[0]
         for rate in rates[1:]:
             if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
@@ -2552,6 +2572,27 @@ class Search:
             else:
                 self._press(name, best)
         self.press_rows[name].update({"without": trials[rates[0]][1], "with": trials[kept][1]})
+
+    def named_main_starved(self) -> tuple[bool, bool]:
+        """(FINALIZE4, NAMED_MAIN_TIME) For the build as it stands: (the named main has no time of its own: the ledger's
+        main share at most NAMED_MAIN_TIME_MIN and the main not one that keeps its whole rate; its involved share is
+        under involvement.INVOLVED_SHARE). (False, False) where neither is read (no ledger note, no involvement rows)."""
+        from builder.search import involvement as involvement_mod
+
+        note = self.ledger_note()
+        shares = (note or {}).get("shares") or {}
+        no_time = (note is not None and "main" in shares and not shares.get("free")
+                   and number(shares.get("main")) <= NAMED_MAIN_TIME_MIN)
+        under = False
+        objective = self.build.objective
+        if getattr(objective, "involvement", None):
+            try:
+                rows = objective.involved_rows(self.build.stats)
+            except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
+                rows = None
+            s = involvement_mod.share(rows) if rows else None
+            under = s is not None and s <= involvement_mod.INVOLVED_SHARE
+        return no_time, under
 
     def _side_pool(self) -> tuple[dict[str, dict], list[dict]] | None:
         """(SEARCH56; SYNERGY1 split it out) {name: gem} of the skills the side presses step may add (not in the build, not

@@ -34579,6 +34579,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         "confidence": "MEDIUM (each consumer's own uses x its time a use)",
         "contested": contested, "pin": asks.pin,  # (SEARCH73: Search.ledger_compare reads them)
         "shares": {"lines": lines, "objective": objective, "main": main_share,
+                   "free": bool(free_main and not triggered_main),  # (FINALIZE4: the main keeps its whole rate)
                    "deducted": {what: granted[what] for what, _ in asks.deducted},
                    "charged": {what: granted[what] for what, _ in asks.charged},
                    "presses": {f"{g['rate']['name']} (group {g['rate'].get('index')})": g["time"] * g["fit"]

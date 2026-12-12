@@ -182,3 +182,58 @@ def test_pooled_split_off_gives_the_old_label(monkeypatch):
     final = {"dps": 7266.0, "dps_sources": [{"name": "Full DoT DPS", "dps": 7266.0, "share": 1.0}]}
     _, label = run_module.damage_source("Lich · Essence Drain", "Essence Drain", final)
     assert label.endswith("damage mostly from Full DoT DPS (100%)")
+
+
+class PressBuild:
+    """A build whose score rises with Poisonburst Arrow's press rate, the named main's time falling to 0 at rate 2."""
+
+    def __init__(self):
+        self.rate = 0.0
+        self.objective = SimpleNamespace(full=False, involvement=None)
+        self.stats = {}
+
+    @property
+    def score(self):
+        return 1.0 + self.rate
+
+    def groups(self):
+        return [{"index": 2, "fullDPS": True}]
+
+
+def _press_search(monkeypatch, named):
+    search = inner.Search.__new__(inner.Search)
+    build = PressBuild()
+    search.build = build
+    search.ctx = SimpleNamespace(request=SimpleNamespace(main_skill="Plague Bearer" if named else None))
+    search.press_rows = {"Poisonburst Arrow": {}}
+    search.last_press_over = 0.0
+    monkeypatch.setattr(inner, "press_trial_rates", lambda row, start: (0.0, 1.0, 2.0))
+    monkeypatch.setattr(inner, "duration_press_floor", lambda row: 0.0)
+
+    def press(self, name, rate):
+        build.rate = rate
+        return build.score, 100.0 * (1 + rate)
+    monkeypatch.setattr(inner.Search, "_press", press)
+    share = {0.0: 0.7, 1.0: 0.3, 2.0: 0.0}
+    monkeypatch.setattr(inner.Search, "ledger_note",
+                        lambda self: {"shares": {"main": share[build.rate], "free": False}})
+    return search, build
+
+
+def test_a_press_rate_that_leaves_a_named_main_no_time_is_not_kept(monkeypatch):
+    monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
+    search, build = _press_search(monkeypatch, named=True)
+    search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
+    assert build.rate == 1.0  # (2.0 scores higher but gives Plague Bearer 0% of the player's time: MODEL15's bt32)
+    assert search.press_rows["Poisonburst Arrow"]["starves_main"] == [2.0]
+
+
+def test_with_no_main_named_or_the_switch_off_the_best_rate_is_kept(monkeypatch):
+    monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
+    search, build = _press_search(monkeypatch, named=False)
+    search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
+    assert build.rate == 2.0
+    monkeypatch.setattr(inner, "NAMED_MAIN_TIME", False)
+    search, build = _press_search(monkeypatch, named=True)
+    search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
+    assert build.rate == 2.0
