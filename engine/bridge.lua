@@ -77,8 +77,10 @@ end
 -- line 26: their content moved elsewhere; Acts 5 and 6 are area level 54 .. 64): UNVERIFIED where each reward went.
 BRIDGE_QUEST.AREA_LEVEL_10 = {
 	["Keth"] = 21, ["Valley of the Titans"] = 21, ["Azak Bog"] = 40, ["Isle Of Kin"] = 46, ["Eye of Hinekora"] = 46,
-	["Halls Of The Dead"] = 47, ["Abandoned Prison"] = 46, ["Kingsmarch"] = 53,
+	["Halls Of The Dead"] = 47, ["Abandoned Prison"] = 46,
 }
+-- (Kingsmarch, 53 in 1.0, left out: its only reward, Siege Of Oriath, gives nothing under 1.0, BRIDGE_QUEST.GONE_10;
+-- AUDIT89 A67-201)
 
 function BRIDGE_QUEST.areaLevel(quest)
 	if rules10_on() and BRIDGE_QUEST.AREA_LEVEL_10[quest.Area or ""] then
@@ -109,14 +111,68 @@ function BRIDGE_QUEST.ascendancyPoints()
 	return points
 end
 
--- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them)
-function BRIDGE_QUEST.points()
-	if not BRIDGE_QUEST.on() then
-		return build.acts[build.maxActs].questPoints
-	end
-	local points = 0
+-- (GGG6 turns 3-5; the manager 08:11 / 09:56 / 10:31; AUDIT82's open "1.0 quest weapon-set point total") The quest
+-- passive / weapon-set points under the 1.0 rules. The game's own grants: QuestStaticRewards, one row a "<book>Used"
+-- quest flag giving 2 passive and 2 weapon-set points (columns _unnamed1 / _unnamed7). They are the SAME 12 book rows in
+-- 0.5 (snapshot-26744644) and 1.0 (snapshot-27335028), 24 points each, PoB's 12 rewards. 1.0 kept the four Interlude
+-- books' flag rows and gave them to new Act 5 / 6 bosses (QuestFlags, same rows, renamed):
+--   1001 InterludeFrozenPrisonerBossSkillBookUsed (PoB "Oswin", Interlude 1)    -> CyclopsBoss-InterludePart1SkillBookUsed
+--   1002 InterludePart2SkillBookUsed (PoB "Clearing The Way", Interlude 2)      -> DwarvenPipeBoss-InterludePart2SkillBookUsed
+--   1003 IceTusksSkillBookUsed (PoB "Abominable Yeti", Interlude 3)             -> Oriana-InterludePart3SkillBookUsed
+--   1004 InterludeFinalSkillBookUsed (PoB "Siege Of Oriath", Epilog)            -> BeastKilled-InterludeFinalSkillBookUsed
+-- (the 1.0 QuestRewardType BookOfSpecialisation4 / 5 / 6 point at flags 1002 / 1003 / 1004, 7 / 8 / 9 at the Cyclops',
+-- the Beast's and the Dwarven Pipe's own "Used" flags; 1.0.0.md line 1603 disables Clearing the Way, Howling Winds and
+-- Siege of Oriath, the quests of the old slots). Second source: poe2db's Book of Specialisation page lists the
+-- Cyclops', Dwarven Pipe's, Oriana's and the Beast's books, "Grants two Weapon Set Passive Skill Points" (no version
+-- marker; it still lists the Interlude items, as it keeps deprecated entries). So under 1.0:
+-- - GONE_10: PoB's four Interlude rewards, whose points moved (the manager's ruling 12 Dec 10:44, AUDIT89 A67-201:
+--   listed in questOptions.uncounted, "not counted: Interlude removed in 1.0"; their areas, Wolvenhold, Khari Bazaar,
+--   Howling Caves, are in no 1.0 WorldAreas, and the 1.0 QuestStaticRewards has no row for their own "Used" flags);
+-- - NEW_10: the four Act 5 / 6 books at their bosses' area levels (WorldAreas Bosses): Thrax, Cyclops of Trarthus in
+--   The Grand Arena 56 (G5_6), Armando, the Showman (DwarvenPipeBoss) in Den of Pleasure 59 (G5_4), the Countess in
+--   Oriana's Dream 63 (G6_5), the Beast in Nexus of Nightmare 64 (G6_6_2).
+-- Net on 1.0: 24, as PoB's 0.5. Not counted, in both builds alike (as before): LogbookQuestRune1Used 1 / 1 (an
+-- Expedition logbook) and G5_6_7_FishCaught 1 passive point (UNVERIFIED what they are).
+-- (`counted = false` on a NEW_10 row would list it in questOptions.uncounted, not counted: none now.)
+BRIDGE_QUEST.GONE_10 = {
+	["Oswin"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Thrax, Cyclops of Trarthus (quest flag 1001)",
+	["Clearing The Way"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Armando, the Showman (quest flag 1002)",
+	["Abominable Yeti"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Oriana (quest flag 1003)",
+	["Siege Of Oriath"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to the Beast (quest flag 1004)",
+}
+BRIDGE_QUEST.NEW_10 = {
+	{ Description = "Act 5", Area = "The Grand Arena", Info = "Book of Specialisation (Thrax, Cyclops of Trarthus)", AreaLevel = 56, questPoints = 2 },
+	{ Description = "Act 5", Area = "Den of Pleasure", Info = "Book of Specialisation (Armando, the Showman)", AreaLevel = 59, questPoints = 2 },
+	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (Oriana)", AreaLevel = 63, questPoints = 2 },
+	{ Description = "Act 6", Area = "Nexus of Nightmare", Info = "Book of Specialisation (the Beast)", AreaLevel = 64, questPoints = 2 },
+}
+
+-- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10's
+-- counted books (`uncounted`: true for the NEW_10 books not counted, listed for the result)
+function BRIDGE_QUEST.pointRewards(uncounted)
+	local list = { }
+	local on10 = rules10_on()
 	for _, quest in ipairs(data.questRewards) do
-		if quest.questPoints and BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
+		if quest.questPoints and not (on10 and BRIDGE_QUEST.GONE_10[quest.Info or ""]) then
+			list[#list + 1] = quest
+		end
+	end
+	if on10 then
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			if (quest.counted == false) == (uncounted == true) then
+				list[#list + 1] = quest
+			end
+		end
+	end
+	return list
+end
+
+-- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them). With
+-- POE2_QUEST_BY_LEVEL=0 every reward is reached: PoB's total under 0.5 (its acts table), the 1.0 list's under 1.0.
+function BRIDGE_QUEST.points()
+	local points = 0
+	for _, quest in ipairs(BRIDGE_QUEST.pointRewards()) do
+		if BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
 			points = points + quest.questPoints
 		end
 	end
@@ -12188,7 +12244,25 @@ function bridge.questOptions()
 	for _, boon in ipairs(BRIDGE_R10.endgameBoons(build.configTab.input)) do
 		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
 	end
-	return { quests = quests, boons = boons, fixed = fixed, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
+	-- (GGG6, the manager 12 Dec 09:56 / 10:44) the rewards listed but not counted under 1.0: PoB's Interlude rewards
+	-- (GONE_10) and any NEW_10 book marked `counted = false`: { label, points, why }
+	local uncounted = { }
+	if rules10_on() then
+		for _, quest in ipairs(data.questRewards) do
+			local why = quest.questPoints and BRIDGE_QUEST.GONE_10[quest.Info or ""]
+			if why then
+				uncounted[#uncounted + 1] = { label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+					points = quest.questPoints, why = why }
+			end
+		end
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			if quest.counted == false then
+				uncounted[#uncounted + 1] = { label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+					points = quest.questPoints, why = quest.why }
+			end
+		end
+	end
+	return { quests = quests, boons = boons, fixed = fixed, uncounted = uncounted, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
 		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points(),
 		ascendancyPoints = BRIDGE_QUEST.ascendancyPoints(), ascendancySets = BRIDGE_QUEST.ASCENDANCY_SETS }
 end

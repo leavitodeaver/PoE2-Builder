@@ -76,6 +76,9 @@ def test_the_search_reads_the_levels_ascendancy_points_from_the_budget():
     c = object.__new__(Conditions)
     c.build = FakeBuild({**GOT, "ascendancyPoints": 0, "ascendancySets": [22, 38, 55, 65]})
     assert c.quests()["Ascendancy points"].startswith("0 of 8 at level 20 (2 a trial; the 4 sets from area level 22, 38")
+    # (the manager 12 Dec 09:56) a 1.0 book listed but not counted is shown as such
+    c.build = FakeBuild({**GOT, "uncounted": [{"label": "Act 6: Oriana's Dream (Book)", "points": 2, "why": "no row"}]})
+    assert c.quests()["Act 6: Oriana's Dream (Book)"] == "+2 quest passive points no row"
 
 
 @pytest.fixture(scope="module")
@@ -122,6 +125,21 @@ def test_a_level_20_character_gets_the_quests_it_has_reached(engine, monkeypatch
     assert all(q["reached"] for q in full["quests"]) and all(r["reached"] for r in full["fixed"])
     budget90 = build.call("pointBudget")
     assert budget90["questPoints"] == full["questPoints"] > 0
+    # (GGG6 turns 3-5) 1.0 moved the four Interlude books' points to Act 5 / 6 bosses (QuestStaticRewards / QuestFlags
+    # 1001-1004, engine/bridge.lua BRIDGE_QUEST.GONE_10 / NEW_10): 24, as PoB's 24 under 0.5
+    assert full["questPoints"] == 24
+    # (the manager 12 Dec 10:44) the four Interlude rewards are listed, not counted
+    assert sorted(b["label"].split("(")[-1].rstrip(")") for b in full["uncounted"]) == [
+        "Abominable Yeti", "Clearing The Way", "Oswin", "Siege Of Oriath"]
+    assert all(b["points"] == 2 and b["why"].startswith("not counted: Interlude removed in 1.0") for b in full["uncounted"])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert build.call("pointBudget")["questPoints"] == 24
+    assert build.call("questOptions")["uncounted"] == []
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for level, points in ((55, 16), (56, 18), (58, 18), (59, 20), (62, 20), (63, 22), (64, 24)):  # (Acts 1-4: 16;
+        build.call("setLevel", level=level)  # Thrax 56, Armando 59, Oriana 63, the Beast 64)
+        assert build.call("pointBudget")["questPoints"] == points, level
+    build.call("setLevel", level=90)
     cold90, light90 = resist()
 
     build.call("setLevel", level=20)
