@@ -582,8 +582,14 @@ def inspect(body: InspectBody) -> dict:
 
 @app.get("/api/settings")
 def get_settings() -> dict:
-    return {"workers": settings.workers(), "max_workers": settings.max_workers(),
-            "recommended_workers": settings.recommended_workers(), "cpu_threads": os.cpu_count()}
+    # (FINALIZE5; the manager 11 Dec 23:58 (2)) the Run page's hint: the shortest search time that holds finalize's
+    # required tail on this PC at these workers (builder/search/tail_costs.py: its measured costs; None: the switch off)
+    from builder.search import tail_costs
+
+    workers = settings.workers()
+    return {"workers": workers, "max_workers": settings.max_workers(),
+            "recommended_workers": settings.recommended_workers(), "cpu_threads": os.cpu_count(),
+            "shortest_minutes": tail_costs.shortest_minutes(workers)}
 
 
 class SettingsBody(BaseModel):

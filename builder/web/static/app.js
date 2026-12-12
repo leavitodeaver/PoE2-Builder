@@ -759,6 +759,7 @@ function writeForm(request) {
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
+  effortHint();  // (FINALIZE5: a loaded request's time against the shortest workable)
   showIssues(null);
   scheduleCheck(); // (UI3)
   markFormSaved(); // (UI8; F12)
@@ -2033,8 +2034,27 @@ function describeWorkers(s) {
     + "come first. Changes apply to the next run.";
 }
 
+// (FINALIZE5; the manager 11 Dec 23:58 (2)) the shortest search time that holds the finishing steps on this PC at the
+// chosen workers (/api/settings' shortest_minutes, from their measured costs): a shorter time still runs, said here
+let shortestMinutes = null;
+
+function effortHint() {
+  const hint = $("effort-hint");
+  if (!hint) return;
+  const minutes = num("effort_minutes") ?? 10;
+  if (!shortestMinutes || minutes >= shortestMinutes) {
+    hint.hidden = true;
+    return;
+  }
+  hint.textContent = `With ${$("workers")?.value || "these"} worker(s), this PC needs about ${shortestMinutes} minute(s) `
+    + "to search and then finish the build (spend every point, fill every slot, set the press rates). A shorter time "
+    + "still runs, but its finishing steps run past the time asked, in their shortest form.";
+  hint.hidden = false;
+}
+
 async function loadSettings() {
   const s = await api("/api/settings");
+  shortestMinutes = s.shortest_minutes ?? null;
   const select = $("workers");
   select.replaceChildren();
   for (let count = 1; count <= s.max_workers; count++) {
@@ -2043,6 +2063,7 @@ async function loadSettings() {
   }
   select.value = s.workers;
   describeWorkers(s);
+  effortHint();
   let saved = s.workers; // (UI9; UIBREAK2 F30) what the server holds: the select goes back to it when a save fails
   select.addEventListener("change", async () => {
     const error = $("workers-error");
@@ -2051,6 +2072,8 @@ async function loadSettings() {
       saved = now.workers;
       error.hidden = true;
       describeWorkers(now);
+      shortestMinutes = now.shortest_minutes ?? null;  // (FINALIZE5: it depends on the workers)
+      effortHint();
     } catch (failure) {
       // the select, the hint and the rail badge kept three different stories: put the select back and say so
       select.value = saved;
@@ -2107,6 +2130,7 @@ async function start() {
   $("inspect").addEventListener("click", inspect);
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("effort_minutes").addEventListener("input", effortHint);  // (FINALIZE5: the shortest workable time)
   $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);
   $("refresh-prices").addEventListener("click", () => loadPrices(true));

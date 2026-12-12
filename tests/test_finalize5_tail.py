@@ -99,3 +99,21 @@ def test_the_run_records_its_costs_and_keeps_the_reserve_out_of_the_polish():
     src = inspect.getsource(run_module.Run.execute)
     assert 'tail_costs.record(self.workers, final.get("tail_costs")' in src and "not self.cpu_clock" in src
     assert 'getattr(self, "required_tail_seconds", 0.0)' in src
+
+
+def test_the_settings_api_gives_the_run_pages_shortest_time(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from builder.web import app
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    monkeypatch.setattr(app.settings, "workers", lambda: 2)
+    got = app.get_settings()
+    assert got["workers"] == 2 and got["shortest_minutes"] == tail_costs.shortest_minutes(2) >= 1
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")
+    assert app.get_settings()["shortest_minutes"] is None
+    static = Path(app.__file__).resolve().parent / "static"
+    html, js = (static / "index.html").read_text(encoding="utf-8"), (static / "app.js").read_text(encoding="utf-8")
+    assert 'id="effort-hint"' in html
+    assert "function effortHint()" in js and 'addEventListener("input", effortHint)' in js
+    assert "shortestMinutes = s.shortest_minutes" in js and "shortestMinutes = now.shortest_minutes" in js
