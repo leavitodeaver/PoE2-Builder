@@ -1882,6 +1882,8 @@ def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the curse's press and Annihilation's rate, at full use)
     build = search.build
     build.call("addSkillGroup", text="Despair 20/0 1\nHayoxi's Fulmination 1/0 1")
     group = build.groups()[-1]["index"]
