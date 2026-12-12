@@ -19,8 +19,9 @@ FIELDS = ["Minion.TotalDPS", "Minion.AverageDamage", "AverageDamage", "FullDPS"]
 def engine10():
     if OVERLAY is None or "DemonMagusPlayer" not in (OVERLAY / "stubs.tsv").read_text(encoding="utf-8"):
         pytest.skip("no 1.0 PoB data overlay with the Demon Magus")
-    keep = {k: os.environ.get(k) for k in ("POE2_RULES", "POE2_POB_DATA", "POE2_POB_DATA_DIR")}
+    keep = {k: os.environ.get(k) for k in ("POE2_RULES", "POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_TREE")}
     os.environ.pop("POE2_RULES", None)
+    os.environ["POE2_TREE"] = "1.0"  # (the Keeper / Shared Teachings nodes are 1.0's)
     os.environ["POE2_POB_DATA"] = "1.0"
     os.environ["POE2_POB_DATA_DIR"] = str(OVERLAY)
     from builder.pob.engine import PobEngine
@@ -85,3 +86,31 @@ def test_a_magus_group_counts_in_full_dps(engine10):
     engine10.call("setGroup", index=group["index"], gems=gems, main=True, fullDPS=True, fields=[])
     stats = engine10.call("stats", fields=FIELDS)
     assert stats["FullDPS"] == pytest.approx(stats["Minion.TotalDPS"], rel=0.01) and stats["FullDPS"] > 0
+
+
+def test_shared_teachings_reads_the_tree_granted_keepers_hits(engine10):
+    """Flame Training's inputs on real PoB: Order of the Keepers grants the Keeper group, Shared Teachings' text reaches
+    the models, the Keeper's hits a second are its group's useRates minionSpeed (probe POE2T24405: 1.94/s, 5 stacks)."""
+    from builder.search import models
+
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("setClass", className="Monk", ascendancy="Acolyte of Chayula")
+    engine10.call("allocate", add=[18826, 41076], fields=[])  # Order of the Keepers, Shared Teachings (1.0 tree)
+    staff = "Rarity: Rare\nProbe Staff\nWrapped Quarterstaff\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+    engine10.call("equip", slot="Weapon 1", raw=staff)
+    engine10.call("addSkillGroup", text="Falling Thunder 20/0 1", main=True)
+    keeper = next(g for g in engine10.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Keeper of the Flame")
+    assert keeper["fromItem"]  # a granted group the companion round fills
+    gems = [{"name": "Keeper of the Flame", "level": 20, "quality": 0}, {"name": "Ice Strike", "level": 20, "quality": 0}]
+    engine10.call("setGroup", index=keeper["index"], gems=gems, fullDPS=True, fields=[])
+    lines = [x["text"] for x in engine10.call("sourceLines")["lines"]]
+    assert any(models.SHARED_TEACHINGS.search(t.strip()) for t in lines)
+    rate = engine10.call("useRates", indices=[keeper["index"]])["rates"][0]
+    assert models.number(rate.get("minionSpeed")) > 0
+    main = models.Skill(name="Falling Thunder", attack=True, melee=True)
+    mods, _ = models.flame_training_model(lines, models.number(rate["minionSpeed"]), main)
+    before = engine10.call("stats", fields=["AverageDamage"])["AverageDamage"]
+    after = engine10.call("setAssumptions", mods=mods, fields=["AverageDamage"])["stats"]["AverageDamage"]
+    engine10.call("setAssumptions", mods=[])
+    assert mods and after > before
