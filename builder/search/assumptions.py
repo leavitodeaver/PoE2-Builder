@@ -4621,8 +4621,24 @@ def infernal_legion(build: Build, stats: dict) -> tuple[float, list[dict]]:
     build.legion_gate = note.get("gate")  # (MECHB69: for MECH-A's Ignited share, models.infernal_legion_ignited's gate)
     return added, [note]
 
+def shared_totems_up(skills: list[tuple[str, bool, float]], main_up: float) -> dict[str, float]:
+    """(ITEMS9, AUDIT90 A67-217) {totem skill: its totems up} under ONE shared Totem Limit (KeywordPopups Totem: "Totem
+    Limit is shared between different types of Totem by default"). `skills`: (name, is the main's, its Totem Limit as PoB
+    reports it); `main_up`: the main's totems up (totem_reach's reading; 0 unread: its limit). The main first, then each
+    other totem skill 1 (totem_deaths / totem_count_limit's convention) while the shared limit has room, the last the
+    remainder, then 0."""
+    left = max((max(number(limit), 1.0) for _, _, limit in skills), default=1.0)
+    ups: dict[str, float] = {}
+    for name, own, limit in sorted(skills, key=lambda r: not r[1]):
+        limit = max(number(limit), 1.0)
+        want = min(main_up or limit, limit) if own else 1.0
+        ups[name] = max(min(want, left), 0.0)
+        left -= ups[name]
+    return ups
+
+
 def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
-             up_notes: list[dict], strongest: float) -> tuple[float, float, list[dict]]:
+             up_notes: list[dict], strongest: float, legion: dict | None = None) -> tuple[float, float, list[dict]]:
     """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (models.torchoak_model, ITEMS8): each totem skill's
     useRates row (totemLife, totemDuration; totem_deaths' rows), its totems up (the main's: totem_reach's reading of the
     "Totems up" notes; another totem skill: its Totem Limit), the boss within the line's radius for bosses.stay_share of
@@ -4639,11 +4655,21 @@ def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None,
                     if str(n.get("label", "")).startswith(("Totems up (", "Spell Totems up"))), 0.0)
     radius = ignite_line[0] if ignite_line else 0.0
     totems = []
-    for name, row in (out.get("rows") or {}).items():
-        skill = next((s for s in found if s.name == name and s.totem_limit > 0), None)
-        own = main is not None and skill is not None and skill.group == main.group
-        limit = max(number(skill.totem_limit if skill else 1), 1.0)
-        up = (main_up or limit) if own else limit  # (the main's totems up as the Mana cap keeps them; else its limit)
+    rows = list((out.get("rows") or {}).items())
+    skills = {name: next((s for s in found if s.name == name and s.totem_limit > 0), None) for name, _ in rows}
+
+    def own_of(name: str) -> bool:
+        skill = skills.get(name)
+        return main is not None and skill is not None and skill.group == main.group
+    # (ITEMS9, AUDIT90 A67-217) the Totem Limit is SHARED between totem types (KeywordPopups Totem: "Totem Limit is
+    # shared between different types of Totem by default"): the main's totems up first (as the Mana cap keeps them, else
+    # the limit), then each other totem skill 1 (the codebase's convention: totem_deaths / totem_count_limit) while the
+    # shared limit has room, the last one the remainder, then 0. Before, each other skill counted its full limit (two side
+    # skills at limit 2 gave 4 Thorns totems where at most 2 stand: an OVERCOUNT)
+    ups = shared_totems_up([(name, own_of(name), number(skills[name].totem_limit) if skills.get(name) else 1.0)
+                            for name, _ in rows], main_up)
+    for name, row in rows:
+        up = ups[name]
         duration = number(row.get("totemDuration"))
         near, near_how = bosses.stay_share(stats, radius, duration) if radius > 0 and duration > 0 else (
             1.0, "no Duration read: the boss taken to stay (MEDIUM)")
@@ -4654,7 +4680,8 @@ def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None,
     resist = number(build.call("getConfig")["input"].get("enemyFireResist"))
     boss = (stats or {}).get("_boss") or getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
     melee = models.boss_melee_share(boss, gain=True)
-    ignite, thorn_dps, notes = models.torchoak_model(texts, totems, resist, strongest, no_hit_gate(build), melee)
+    ignite, thorn_dps, notes = models.torchoak_model(texts, totems, resist, strongest, no_hit_gate(build), melee,
+                                                     legion)
     return ignite, thorn_dps, notes
 
 
@@ -12167,9 +12194,11 @@ class Assumptions:
         hand_notes += burn_notes
         # (ITEMS8; BUILDTEST9 bt43 F19: Torchoak Step's totem Ignite and Fire Thorns; PoB 0) over the strongest Ignite
         # counted so far (PoB's own + the largest no-Hit one added above: only one Ignite counts on the boss)
+        # (ITEMS9, AUDIT90 A67-218) Infernal Legion's Ignite shares Torchoak's Flammability gate: its note goes in, so the
+        # pair is gated once (models.torchoak_model); the base is the Ignite counted outside that gate
         oak_ignite, oak_thorns, oak_notes = torchoak(
             build, found, main, stats, texts, totem_up_notes,
-            number(stats.get("IgniteDPS")) + max(legion, oil, burn))
+            number(stats.get("IgniteDPS")) + max(oil, burn), legion_notes[0] if legion_notes else None)
         hand_mods += [models.added_input("TorchoakIgnite", oak_ignite)] if oak_ignite > 0 else []
         hand_mods += [models.added_input("TorchoakThorns", oak_thorns)] if oak_thorns > 0 else []
         hand_notes += oak_notes
