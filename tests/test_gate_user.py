@@ -25,3 +25,20 @@ def test_a_waiting_request_still_validates():
 
     request = BuildRequest.model_validate(body)
     assert request.main_skill == "Kelari's Deception" and request.max_buttons == 2
+
+
+def test_a_request_needing_a_1_0_preview_unique_compiles(tmp_path, monkeypatch):
+    """SEARCHB30 (BUILDTEST10's F25): gate_user checks requests against the data the request sees, as the web form and
+    the search do, so a required 1.0 preview unique (Benevolence) is no longer 'Unknown unique'."""
+    import json
+
+    spec = importlib.util.spec_from_file_location("gate_user", ROOT / "benchmarks" / "gate_user.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    body = json.loads((ROOT / "benchmarks" / "user_requests" / "ice_shot_gemling.json").read_text(encoding="utf-8"))
+    body.setdefault("require", {}).setdefault("uniques", []).append("Benevolence")
+    (tmp_path / "needs_benevolence.json").write_text(json.dumps(body), encoding="utf-8")
+    monkeypatch.setattr(module, "REQUEST_DIR", tmp_path)
+    monkeypatch.delenv("POE2_RULES", raising=False)  # (the 1.0 rules: the preview content is on)
+    found = dict(module.load_requests([]))
+    assert "Benevolence" in found["needs_benevolence"].require.uniques

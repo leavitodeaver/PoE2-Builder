@@ -353,7 +353,7 @@ def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
     SPEND_POINTS_POLISH_SHARE of the polish's window; spent, or stopped for no gain, borrow nothing."""
     calls = []
 
-    def fake_round(search, seconds, trace, label="tree pass", weigh_first=True):  # (FINALIZE4: weigh_first)
+    def fake_round(search, seconds, trace, label="tree pass", weigh_first=True, room_end=None):  # (FINALIZE4: weigh_first; SEARCHB30: room_end)
         calls.append((round(seconds, 2), label))  # (FINALIZE4: the quick fill took a few microseconds first)
         search.tree.left = max(0, search.tree.left - 50)
         search.points_stop = "time"

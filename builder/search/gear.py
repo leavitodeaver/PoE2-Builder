@@ -599,6 +599,19 @@ FILLERS_RATIO = 1.0
 # POE2_SEARCH_BARE_SHORT=0: every candidate (before)
 BARE_SHORT = 6
 BARE_SHORT_FALLBACK = os.environ.get("POE2_SEARCH_BARE_SHORT_FALLBACK", "1") != "0"  # (FINALIZE4, A67-166: bare_fill)
+# (SEARCHB29; the manager 12 Dec 06:08, job 2: BUILDTEST6's "no flasks on any of 15 results" (btlaskcount.py: every result's
+# flasks []), and the manager 11 Dec 11:13: "the finishing pass that fills empty slots skips FLASK slots on purpose") After
+# bare_fill, each EMPTY flask slot and each empty charm slot the belt allows (late_slots' rule) gets the best-scoring
+# flask / charm it can afford (one what-if batch, price-adjusted), kept only when the weighed score doesn't fall, no game
+# limit is added, no floor gets further and the budget holds; else the next best, up to FLASK_FILL_TRIES. Why: finalize calls
+# fill_empty without late_fill's `rescore`, so late_slots(flasks=False) left the flask slots out, the filler pass and
+# bare_fill skip them, and only a gear round could fill them, which short runs never reach (SEARCHB28's slot logs). A
+# delivered build with no Life or Mana flask isn't a playable one. The keep test is the fillers' one-weigh reading, which
+# reads a flask's part-time effects a little high (POE2T10103: x1.04 there, x0.989 settled): a flask kept on it may cost
+# ~1% of the score where the settled reading would have refused it (MEDIUM-LOW; said in the filler row).
+# POE2_SEARCH_FLASK_FILL=0: off (before).
+FLASK_FILL = os.environ.get("POE2_SEARCH_FLASK_FILL", "1") != "0"
+FLASK_FILL_TRIES = 2  # (LOW, a search-effort setting: each try is a put, settle and weigh)
 
 
 def hard_count(deficits) -> int:
@@ -623,6 +636,24 @@ def bare_short_list(options: list) -> list:
 # default (the late fill did nothing in 3 of 3 short runs); "0" the old full screen.
 SWITCH_LATE_SCREEN_CAP = "POE2_SEARCH_LATE_SCREEN_CAP"
 LATE_SCREEN_SHARE = 0.25
+
+
+# (SEARCHB29; the manager 11 Dec 12:24 (SEARCHB28's Q2) and 12 Dec 06:08, job 3) THE LATE FILL'S WEIGH, ONE REWEIGH. Its
+# weigh() was reweigh, settle, reweigh (SEARCHB16's drift guard, POE2T10103), once at the start and once after each slot's
+# try; on short runs that ate the window: POE2T21015 (bt6) 22.7 of 26 s on the starting weigh alone, so no slot was tried;
+# POE2T21026 (bt3, 300 s, 1 engine) 8.1 s of 26. SEARCHB28's 09e9d926f logs both readings (slot log "late_weighs": [first
+# reading after one reweigh, full reading, seconds of each part]). With the switch, weigh() is the one reweigh: the
+# settle + second reweigh (~3.9 s a weigh in 21026) is skipped. The keep test, the rescore (flasks / charms) and every
+# other caller are unchanged. Evidence (SEARCHB29.report.md): 4 logged pairs on 2 builds (POE2T21026 bt3, 21028 bt6), the
+# first reading within 0.0024 of the full one (log-score units), no keep decision flipped; the skipped half took 3.9 /
+# 3.9 / 10.9 / 8.5 s (21028's starting weigh 17.6 s of its 26 s window). ON by default (a small sample, MEDIUM: the
+# full weigh stays one switch away). POE2_SEARCH_LATE_WEIGH_ONCE: "0" off (the full weigh), else on.
+SWITCH_LATE_WEIGH_ONCE = "POE2_SEARCH_LATE_WEIGH_ONCE"
+
+
+def late_weigh_once_on() -> bool:
+    """POE2_SEARCH_LATE_WEIGH_ONCE (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_WEIGH_ONCE, "1").strip() != "0"
 
 
 def late_screen_cap_on() -> bool:
@@ -4205,12 +4236,18 @@ class Gear:
         weighs: list[list] = []  # (SEARCHB28, the slot log: each weigh's first and full readings and their seconds)
         log_weighs = bool(os.environ.get(SWITCH_SLOT_LOG))
 
+        once = late_weigh_once_on()  # (SEARCHB29: LATE_WEIGH_ONCE's note)
+
         def weigh() -> None:  # (the cheap reading: one more settle and weigh past the drifting first one)
             if reweigh is not None:
                 t0 = clock.now() if log_weighs else 0.0
                 reweigh()
                 if log_weighs:
                     first, t1 = build.score, clock.now()
+                if once:
+                    if log_weighs:
+                        weighs.append([round(first, 6), None, round(t1 - t0, 2), 0.0])
+                    return
                 self.settle()
                 reweigh()
                 if log_weighs:
@@ -4382,6 +4419,10 @@ class Gear:
         if NO_EMPTY_SLOT:  # (FINALIZE3, F41 (b): past the trials' window, a short list)
             filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
             self.fill_seconds["bare fill"] = clock.now() - mark
+        if FLASK_FILL:
+            mark = clock.now()
+            filled += self.flask_fill(reweigh, stop)
+            self.fill_seconds["flask fill"] = clock.now() - mark  # (SEARCHB30, A67-195: in the "fillers" row)
         self.fillers = filled
         return filled
 
@@ -4473,6 +4514,62 @@ class Gear:
                 self.fill_seconds["bare reweigh"] = clock.now() - mark
         return out
 
+    def flask_fill(self, reweigh: Callable[[], None] | None = None, stop: float | None = None) -> list[dict]:
+        """(SEARCHB29, FLASK_FILL's note) Each empty flask slot and each empty charm slot the belt allows gets the
+        best-scoring flask / charm it can afford, kept on the fillers' checks (the score not lower, no game limit added, no
+        floor further, the budget held); filler rows with "flask": True. self.flask_left {slot: reason} for a slot left
+        empty. Past `stop` (fill_empty's trial window; SEARCHB30, AUDIT89 A67-195) each slot gets ONE try, not
+        FLASK_FILL_TRIES: bounded, never skipped (a skipped slot is BUILDTEST6's empty flasks again)."""
+        build, objective = self.build, self.build.objective
+        self.flask_left: dict[str, str] = {}
+        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]
+        out = []
+        for slot in allowed:
+            if slot not in self.slots or slot in build.locked_slots or build.equipped.get(slot) is not None:
+                continue
+            # (POE2T21028, bt6 with Waistgate: an Ultimate Mana Flask in BOTH flask slots, kept on an equal score: PoB
+            # keeps one buff per base, CalcPerform mergeFlasks, SEARCHB21's note, so the second adds nothing) a base
+            # another flask / charm slot already holds is not offered
+            worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
+                    if o is not None and s != slot and s in allowed}
+            options = [o for o in self.candidates(slot) if self.allowed(slot, o)
+                       and (getattr(o, "base", None) or o.name) not in worn]
+            if not options:
+                self.flask_left[slot] = (f"no flask or charm for it is within the budget left "
+                                         f"({self.left_for(slot):.2f} divine) and allowed by the request")
+                continue
+            before, base_stats, spent = build.score, dict(build.stats), build.spent()
+            hard = hard_count(objective.deficits(base_stats))
+            weight = objective._weight(objective.deficits(base_stats))
+            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
+                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+            kept = None
+            tries = 1 if stop is not None and clock.now() > stop else FLASK_FILL_TRIES
+            for *_, option in ranked[:tries]:
+                self.put(slot, option)
+                self.settle()
+                if reweigh is not None:
+                    reweigh()
+                if (build.score >= before - EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+                        and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+                        and build.spent() <= max(self.ctx.budget, spent) + 1e-9):
+                    kept = option
+                    break
+                self.put(slot, None)
+                self.settle()
+                if reweigh is not None:
+                    reweigh()
+            if kept is None:
+                self.flask_left[slot] = (f"none of the {min(len(ranked), tries)} best of its {len(options)} "
+                                         "flasks / charms kept the score, the floors and the budget" if ranked else
+                                         f"every one of its {len(options)} flasks / charms adds a game-limit shortfall")
+                continue
+            out.append({"slot": slot, "name": kept.name, "price": kept.price or 0.0, "tried": False,
+                        "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
+                        "dps_with": objective.dps(build.stats), "flask": True})
+        return out
+
     def filler_rows(self) -> list[dict]:
         """The play guide's row for each filler (fill_empty) and each white item the real tries left in (late_fill): what
         was tried there, never "no item raised the score" for a slot no real item was built for."""
@@ -4485,13 +4582,17 @@ class Gear:
             change = with_ / without - 1.0 if without > 0.0 else 0.0
             cheapest = (f"{f['name']} is the cheapest item ({f['price']:g} divine) that adds defence or movement speed, put "
                         f"in only because the score, every floor and the budget stay as they are: swap it for anything you like")
-            if f["raised"]:
+            if f.get("flask"):  # (SEARCHB29: flask_fill's)
+                play = (f"{f['name']} ({f['price']:g} divine) is the best-scoring flask or charm for a slot the search had "
+                        "left empty, kept because the score, every floor and the budget stay as they are or better (one "
+                        "weigh: a flask's part-time effects read a little high there, MEDIUM-LOW); no magic one was built")
+            elif f["raised"]:
                 play = f"{f['name']} ({f['price']:g} divine) raised the score in a slot the search had left empty"
             elif f["tried"]:
                 play = f"no item raised the score here (a rare was built, every base and unique scored); {cheapest}"
             else:
                 play = f"no plain base or unique raised the score here; {cheapest}"
-            if not f["tried"]:
+            if not f["tried"] and not f.get("flask"):
                 play += ". No rare was tried here on the finished build: this slot may have room for a better item"
             if f.get("short"):  # (FINALIZE3, F41 (b))
                 play += (f". The time ran out before this slot's full fill: only the {f['short']} highest-level items "

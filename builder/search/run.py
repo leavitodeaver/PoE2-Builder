@@ -232,6 +232,13 @@ def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
 
 
+def made_with_now() -> dict:
+    """(SEARCHB30) inner.made_with for a result whose finalize didn't record it."""
+    from builder.search.inner import made_with
+
+    return made_with()
+
+
 def spend_points_seconds(seconds: float) -> float:
     """(FINALIZE1) finalize's point-spend reserve for a run of `seconds` (inner.spend_points_seconds: none with the tree
     pass on, which spends them itself, or with POE2_SEARCH_SPEND_POINTS=0)."""
@@ -1749,6 +1756,8 @@ class Run:
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
             "corpse_pairs": final.get("corpse_pairs") or [],  # (SEARCH72: Sacrifice + undead minion trials)
+            # (SEARCHB30: code version, rules, tree, game data, PoB data, so a reload can say "made by an older version")
+            "made_with": final.get("made_with") or made_with_now(),
             "final_regrow": final.get("final_regrow") or [],  # (SEARCH35: Tree.final_regrow's tries, what it kept)
             "unfinished": unfinished_rows,  # (SEARCHD1: the "Not finished" section, unfinished.py)
             "floor": getattr(self, "floor_check", None),  # (SEARCHD1: a Continue / focus run against its seed)

@@ -107,6 +107,77 @@ PRESS_RATES = (0.0, 0.25, 0.5, 1.0, 2.0)
 DURATION_PRESS = os.environ.get("POE2_SEARCH_DURATION_PRESS", "1") != "0"
 
 
+@functools.cache
+def code_version() -> dict:
+    """(SEARCHB30) The builder's git commit and whether builder/ has uncommitted changes, read once a process (git with
+    no window). {"commit": None, ...} when git can't tell."""
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    flags = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    out = {"commit": None, "dirty": None}
+    try:
+        out["commit"] = subprocess.run(["git", "rev-parse", "--short=10", "HEAD"], cwd=root, capture_output=True,
+                                       text=True, timeout=10, **flags).stdout.strip() or None
+        status = subprocess.run(["git", "status", "--porcelain", "--", "builder"], cwd=root, capture_output=True,
+                                text=True, timeout=10, **flags)
+        out["dirty"] = bool(status.stdout.strip()) if status.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return out
+
+
+def made_with() -> dict:
+    """(SEARCHB30; the manager 12 Dec 10:26, THE USER reloads saved results) What made a result: the code version (git
+    commit, uncommitted changes), the rules (builder.rules10: "1.0" / "0.5"), the passive tree (1_0 when
+    tree10.wanted(), else PoB's own default; the POE2_TREE switch as read), the game data build (the newest game tables
+    folder the ledger reads, coverage.game_tables_dir) and PoB's data (PoB's pinned commit; the 1.0 data overlay when
+    active: its folder, stamp and game build). A reload whose code or data differ can say the result was made by an
+    older version (POE2T21043-21045: 11 Dec results reloaded at 0 DPS under a newer Mana model). Each part is None
+    when it can't be read: never fails a result."""
+    from builder import rules10
+    from builder.pob import data10, tree10
+
+    out: dict = {**code_version()}
+    try:
+        out["rules"] = "1.0" if rules10.on() else "0.5"
+    except Exception:  # noqa: BLE001 (a stamp must never fail a result)
+        out["rules"] = None
+    try:
+        from builder.data import tree_switch
+
+        out["tree"], out["tree_switch"] = ("1_0" if tree10.wanted() else "PoB default"), tree_switch()
+    except Exception:  # noqa: BLE001
+        out["tree"] = out["tree_switch"] = None
+    try:
+        from builder.ledger.coverage import game_tables_dir
+
+        folder = game_tables_dir()
+        out["game_data"] = folder.parent.name if folder is not None else None  # (data/game-<build>/tables)
+    except Exception:  # noqa: BLE001
+        out["game_data"] = None
+    try:
+        from builder.data import pin
+
+        overlay = data10.overlay_dir() if data10.active() else None
+        out["pob_data"] = {"pob_commit": (pin().get("commit") or "")[:10] or None, "overlay": overlay is not None,
+                           "overlay_folder": overlay.name if overlay is not None else None,
+                           "overlay_stamp": data10.stamp() if overlay is not None else None,
+                           "overlay_game_build": (data10.manifest(overlay).get("game_build") if overlay is not None
+                                                  else None)}
+    except Exception:  # noqa: BLE001
+        out["pob_data"] = None
+    return out
+
+
+def empty_slot_reasons(gear) -> dict[str, str]:
+    """(SEARCH71; SEARCHB30) {slot: why it is left empty} for the result's "empty_slots" (run.py says each as a WARNING):
+    the gear slots Gear.fill_empty / bare_fill couldn't fill (empty_left) and the flask / charm slots Gear.flask_fill
+    couldn't (flask_left). Before, only empty_left was read: POE2T21031's Flask 2 was empty with no reason given."""
+    return {**(getattr(gear, "empty_left", None) or {}), **(getattr(gear, "flask_left", None) or {})}
+
+
 def duration_press_floor(row: dict) -> float:
     """(SEARCH45) once per its duration, for a press-round candidate kept up by its duration (no cooldown); 0 for any
     other row (its trials are PRESS_RATES)."""
@@ -1937,6 +2008,7 @@ class Search:
                     # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
+                    "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
@@ -6812,22 +6884,85 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
     return number(scales[key]) if key in scales else None
 
 
+# (SEARCHB29; POE2T21029 bt6, 300 s, 1 engine: DELIVERED 0 DPS) Tree.grow judges each commit before the uptimes are weighed
+# again, and tree_pass_round weighs them only after the pass: 21029's "unspent points" pass spent 114 points and the
+# weighed score fell from -68.57 to -1,000,066 (no damage: "PoB calculates no damage for Poisonburst Arrow with any setup
+# tried"), kept to the end; 21026 / 21027 (bt3) fell the same way at that step (-80 -> -1,000,077 / -82 -> -1,000,039),
+# 21026 back only at its ascendancy step. With the guard, a pass whose weighed score ends below where it started puts the
+# build back as it was before the pass (its points then stay unspent: the "Not finished" row says why). Which passive
+# zeroes the damage is NOT known (UNVERIFIED: for the tree's / the models' owners). POE2_SEARCH_TREE_PASS_GUARD=0: off.
+TREE_PASS_GUARD = os.environ.get("POE2_SEARCH_TREE_PASS_GUARD", "1") != "0"
+
+
+TREE_PASS_HALF_TRIES = 4  # (SEARCHB29: tree_pass_halves; LOW, a search-effort setting: each try is a grow and a weigh)
+TREE_PASS_HALF_SECONDS = 20.0  # (SEARCHB29: the halves' window at least, past an undone pass that used the whole one; LOW)
+
+
+def tree_pass_halves(search: "Search", deadline: float) -> str:
+    """(SEARCHB29, TREE_PASS_GUARD) After an undone pass: spend a SHARE of the points left (half at first), the rest held
+    back from Tree.grow (its points_left read less them), keep it when the weighed score doesn't fall, else put it back and
+    try half that share; up to TREE_PASS_HALF_TRIES tries within the pass's deadline. 21030 (bt6) kept all 116 points
+    unspent after its undone pass: Life, resistances and attributes all short. Returns the trace's words."""
+    from builder.pob.pool import Cancelled
+
+    build, tree = search.build, search.tree
+    share, kept, tries = 0.5, 0, 0
+    own = "points_left" in tree.__dict__
+    plain = tree.points_left
+    try:
+        while tries < TREE_PASS_HALF_TRIES and deadline - clock.now() > 1.0:
+            left = plain()
+            spend = int(left * share)
+            if spend < 1:
+                break
+            tries += 1
+            before, snap, reserve = build.score, build.snapshot(), left - spend
+            tree.points_left = lambda: plain() - reserve
+            try:
+                search.step("tree pass", tree.grow, deadline)
+            except Cancelled:
+                pass
+            finally:
+                if own:
+                    tree.points_left = plain
+                else:
+                    del tree.points_left
+            search.weigh_uptimes()
+            if build.score < before - EPSILON:
+                build.restore(snap)
+                search.weigh_uptimes()
+                share /= 2
+            else:
+                kept += left - plain()
+    finally:
+        if own:
+            tree.points_left = plain
+        elif "points_left" in tree.__dict__:
+            del tree.points_left
+    return f"; then {kept} of them spent in parts ({tries} tr{'ies' if tries != 1 else 'y'})" if tries else ""
+
+
 def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass",
-                    weigh_first: bool = True) -> bool:
+                    weigh_first: bool = True, room_end: float | None = None) -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
     POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
     floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row.
     (FINALIZE1) `label` names the row (finalize's point spend uses it too); `search.points_stop` says why points stayed
-    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain"."""
+    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain".
+    (SEARCHB30, AUDIT89 A67-192) `room_end`: the clock time finalize's room ends (spend_points_round's `room`); an undone
+    pass's spend-in-parts never runs past it. search.tree_pass_undone is set when the guard undid a pass."""
     from builder.pob.pool import Cancelled
 
     build, tree = search.build, search.tree
     start, started, points = build.score, clock.now(), tree.points_left()
     deadline, passes, rows = started + seconds, 0, len(tree.__dict__.get("reclaim_rows", []))
+    guard = None  # (SEARCHB29: TREE_PASS_GUARD's note) the weighed build before the pass
     try:
         if weigh_first:  # (FINALIZE4: the point spend runs right after finalize's own weigh: not again)
             search.weigh_uptimes()
+        if TREE_PASS_GUARD and hasattr(build, "snapshot"):
+            guard = (build.score, build.snapshot())
         for _ in range(FINALIZE_TREE_PASSES):
             if deadline - clock.now() <= 1.0:
                 break
@@ -6838,10 +6973,25 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
     except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
         pass
     search.points_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"  # (FINALIZE1)
+    undone = ""
+    if guard is not None and build.score < guard[0] - EPSILON:  # (SEARCHB29: TREE_PASS_GUARD)
+        lost = build.score
+        build.restore(guard[1])
+        search.weigh_uptimes()
+        search.points_stop = "no gain"
+        undone = f"; UNDONE: the weighed score fell {guard[0]:.4f} -> {lost:.4f}"
+        search.tree_pass_undone = True  # (SEARCHB30, A67-194: the closer quick fill is guarded after this)
+        halves_end = max(deadline, clock.now() + TREE_PASS_HALF_SECONDS)
+        if room_end is not None:  # (SEARCHB30, A67-192: inside finalize's room, not 20 s past it)
+            halves_end = min(halves_end, room_end)
+        undone += tree_pass_halves(search, halves_end)
+        if tree.points_left() > 0 and halves_end - clock.now() <= 1.0:
+            search.points_stop = "time"  # (SEARCHB30, AUDIT89 A67-193: the halves stopped for time, not for no gain)
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
     trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "
-                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
+                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + undone + ")",
+                  round(build.score, 4)])
     return build.score > start + EPSILON
 
 
@@ -7146,6 +7296,30 @@ def quick_fill_round(search: "Search", end: float, trace: list) -> int | None:
     return spent
 
 
+def guarded_quick_fill(search: "Search", end: float, trace: list) -> int | None:
+    """(SEARCHB30, AUDIT89 A67-194) The closer quick fill after TREE_PASS_GUARD undid a tree pass: Tree.quick_fill judges
+    each commit unweighed (and has no MANA_BEFORE_LIFE judge), so it could spend the very points the guard just took back
+    for falling (POE2T21029's 0 DPS). The build is weighed after it and put back when the weighed score fell below where
+    it started (a weighed score: the undo and the halves weigh last). Only after an undo: the default path is unchanged."""
+    build = search.build
+    if not TREE_PASS_GUARD or not hasattr(build, "snapshot"):
+        return quick_fill_round(search, end, trace)
+    before, snap = build.score, build.snapshot()
+    spent = quick_fill_round(search, end, trace)
+    if not spent:
+        return spent
+    search.weigh_uptimes()
+    if build.score < before - EPSILON:
+        lost = build.score
+        build.restore(snap)
+        search.weigh_uptimes()
+        search.points_stop = "no gain"
+        trace.append([f"quick point fill UNDONE (after an undone tree pass): the weighed score fell {before:.4f} -> "
+                      f"{lost:.4f}; points left {search.tree.points_left()}", round(build.score, 4)])
+        return None
+    return spent
+
+
 def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0,
                        room: float = float("inf"), closer_end: float | None = None) -> float:
     """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent,
@@ -7159,14 +7333,20 @@ def spend_points_round(search: "Search", seconds: float, trace: list, borrow: fl
     started = clock.now()
     if QUICK_FILL and TREE_SPEND_FIRST and not getattr(search, "quick_filled", False):  # (FINALIZE5, A67-180)
         window = min(seconds, room)
+        room_end = started + room if room != float("inf") else None
         if window > 1.0:
-            tree_pass_round(search, window, trace, label="unspent points", weigh_first=False)
+            tree_pass_round(search, window, trace, label="unspent points", weigh_first=False, room_end=room_end)
             more = min(borrow, room - (clock.now() - started))
             if more > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
-                tree_pass_round(search, more, trace, label="unspent points, from the polish's time", weigh_first=False)
+                tree_pass_round(search, more, trace, label="unspent points, from the polish's time", weigh_first=False,
+                                room_end=room_end)
         if search.tree.points_left() > 0:  # (the closer: the points always get spent)
-            quick_fill_round(search, clock.now() + QUICK_FILL_CAP if closer_end is None
-                             else min(closer_end, clock.now() + QUICK_FILL_CAP), trace)
+            end = (clock.now() + QUICK_FILL_CAP if closer_end is None
+                   else min(closer_end, clock.now() + QUICK_FILL_CAP))
+            if getattr(search, "tree_pass_undone", False):
+                guarded_quick_fill(search, end, trace)
+            else:
+                quick_fill_round(search, end, trace)
         return max(0.0, clock.now() - started)
     if QUICK_FILL and not getattr(search, "quick_filled", False):  # (FINALIZE4: the cheap greedy spend first, always)
         spent = quick_fill_round(search, started + QUICK_FILL_CAP, trace)
@@ -7815,7 +7995,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
         "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
-        "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
+        "empty_slots": empty_slot_reasons(search.gear),  # (SEARCH71 / SEARCHB30: a slot left empty, why)
+        "made_with": made_with(),  # (SEARCHB30: code version, rules, tree, game data, PoB data: a reload can tell)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,

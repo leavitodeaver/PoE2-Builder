@@ -3436,11 +3436,12 @@ def test_electromagnetism_does_not_consume_a_lone_bosss_shock_on_every_hit():
     assert main_consumes(FakeBuild(), "Spark", {"Electromagnetism"}) == {}
 
 
-def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
+def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse(monkeypatch):
     """The user's answer (14 Nov, SEARCH22 item 3): a slot left empty gets the cheapest item that adds defence or
     movement speed; the score, every floor and the budget must never get worse, and the play guide calls it a filler."""
     import types
 
+    from builder.search import gear as gear_mod
     from builder.search.gear import Gear
 
     class Objective:
@@ -3497,6 +3498,7 @@ def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
             build.score = 5.0 + delta
 
     gear.put, gear.settle = put, lambda: None
+    monkeypatch.setattr(gear_mod, "FLASK_FILL", False)  # (SEARCHB29: the flask slots' own fill, test_searchb29_flask_fill)
     filled = gear.fill_empty()
     assert [(f["slot"], f["name"], f["price"]) for f in filled] == [("Boots", "Cheap ES", 0.5)]  # not Flask 1, nor the Helmet
     assert build.score == 5.0 and build.spent() <= 3.0 and not build.objective.deficits(build.stats)
