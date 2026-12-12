@@ -4397,7 +4397,9 @@ class Gear:
             filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
             self.fill_seconds["bare fill"] = clock.now() - mark
         if FLASK_FILL:
+            mark = clock.now()
             filled += self.flask_fill(reweigh, stop)
+            self.fill_seconds["flask fill"] = clock.now() - mark  # (SEARCHB30, A67-195: in the "fillers" row)
         self.fillers = filled
         return filled
 
