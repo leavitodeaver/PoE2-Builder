@@ -2035,6 +2035,19 @@
     "live trade listing 11 Dec (one listing; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
    ]
+  },
+  {
+   "name": "Caged Mammoth",
+   "base": "Titan Mitts",
+   "type": "Gloves",
+   "key": "Caged Mammoth, Titan Mitts",
+   "only_1_0": true,
+   "raw": "Caged Mammoth\nTitan Mitts\nLevelReq: 54\nImplicits: 0\n(80-110)% increased Armour\nAdds 10 to 15 Physical Damage to Attacks\nAftershocks of Slam skills have (10-20)% chance to create Jagged Ground\n(20-30)% increased Glory generation\nMelee Skills have (25-75)% reduced Detonation Time\n10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock\n",
+   "sources": [
+    "live trade listings 11 Dec (Conquerors of Wraeclast, 10 of 10 listings show all six lines; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111, 12 Dec 2026); 271 listings (the manager 12 Dec 05:14)",
+    "ITEMS4 (12 Dec 2026): a NEW 1.0 unique with no row in the game table the new-uniques list came from (the manager); base Titan Mitts (PoB 0.5 bases.json and the 1.0 export game-27327997 Bases/gloves.lua: level 54, 67 Str, 137 Armour, no implicit). Re-read from PoB's own 1.0 uniques when it ships them.",
+    "'Melee Skills have (25-75)% reduced Detonation Time': the listing data gives the roll as (-75--25) on the 'reduced' wording (a signed stat value); the page's own summary reads it '25-75% reduced'. 'Adds 10 to 15': the same fixed roll on every listing."
+   ]
   }
  ]
 }
