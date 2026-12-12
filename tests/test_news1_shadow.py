@@ -944,6 +944,10 @@ def test_a_trap_weapons_granted_skill_fires_at_the_builds_own_trap_triggers():
     mods, notes, added = traps.granted_model(build(), Main(), stats)
     assert added == pytest.approx(200 * 0.8) and mods and "0.800 uses a second" in notes[0]["basis"]
     assert "middle roll, LOW" in notes[0]["basis"] and "boss that moves off" in notes[0]["basis"]
+    # (A80-32) the rate is the trap skill's USES (one trap a throw), not its hits: a use landing 0.5 hits (the hit
+    # factor is capped at 1, so only a factor below 1 moved it) still triggers its trap once
+    _, _, per_hit = traps.granted_model(build(), Main(), {**stats, "_hits_per_use": 0.5})
+    assert per_hit == pytest.approx(added)
     _, notes, added = traps.granted_model(build(full=True), Main(), stats)
     assert added == 0 and notes[0]["value"] == "in Full DPS"  # (PoB counts it already: not twice)
 
@@ -977,3 +981,33 @@ def test_a_held_lead_or_clockwork_trap_labels_its_re_arm_and_stored_use_in_the_n
     clock = traps.held_base_notes(build("Mechanised Trap"), Main())
     assert len(clock) == 1 and clock[0]["confidence"] == "UNVERIFIED" and "one at a time" in clock[0]["basis"]
     assert traps.held_base_notes(build("Spike Trap"), Main()) == []
+
+
+def test_a_1_0_trap_s_granted_skill_rate_comes_from_its_throw_skill():
+    # (RECHECK2B, POE2T21070) on PoB's 1.0 data the main skill is the trap's damage (cast rate, no cooldown); the throw
+    # skill (<X>TrapThrowPlayer) holds the cooldown, so the triggers are its uses
+    from builder.preview import traps
+
+    class Main:
+        name = "Fire Trap"
+
+    groups = [{"index": 1, "main": True, "fromItem": False, "gems": [{"name": "Fire Trap"}],
+               "skills": [{"name": "Fire Trap", "id": "FireTrapThrowPlayer"}, {"name": "Fire Trap", "id": "FireTrapPlayer"}]},
+              {"index": 2, "main": False, "fromItem": True, "gems": [{"name": "Conduit", "level": 11}],
+               "skills": [{"name": "Conduit"}]}]
+
+    class B:
+        ctx = None
+
+        @staticmethod
+        def call(name, indices=None, actives=None, **_):
+            if name == "groups":
+                return {"groups": groups}
+            if indices == [1]:
+                assert actives == [1]
+                return {"rates": [{"name": "Fire Trap", "speed": 0.25}]}
+            return {"rates": [{"name": "Conduit", "speed": 1.0, "cooldown": 1.0, "totalDPS": 100.0}]}
+
+    assert traps.throw_speed(B(), groups) == 0.25
+    _, notes, added = traps.granted_model(B(), Main(), {"Speed": 1.75})
+    assert added == pytest.approx(100 * 0.25) and "0.250 throws a second" in notes[0]["basis"]

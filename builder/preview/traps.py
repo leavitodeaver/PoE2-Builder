@@ -242,11 +242,19 @@ if not PREVIEW_TRAPS_INSTALLED then
 	-- preview) or ThrowsTrap (the 1.0 data's own type, where the overlay defines it). TrapBaseNoBossEffect = parsed, a
 	-- FLAG nothing reads (no effect on a lone boss)
 	local holdsTrap = { type = "Condition", var = "UsingTrap" }
-	local trapSkill = { type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.ThrowsTrap } }
+	local trapSkill = { type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.ThrowsTrap, SkillType.TriggeredByTrap } }
+	-- (RECHECK2B, POE2T21070) the 1.0 data splits a trap into its throw (ThrowsTrap, Hazard) and the damage the trap
+	-- triggers (TriggeredByTrap): PoB applies HazardRearmChance only behind the CanCreateHazards flag (CalcOffence
+	-- 1647-1649), which the 1.0 export gives no trap skill (checked: grep of the 27335028 overlay's Data/Skills, one hit, a
+	-- Shard set in act_str; PoB 0.5 the same one); so the Rearm line also gives
+	-- the trap-triggered damage skill that flag (a trap that re-arms triggers its damage again). PoB 0.5 has no
+	-- TriggeredByTrap type: the list is empty there and its preview Fire Trap carries the flag already.
+	local trapDamage = { type = "SkillType", skillTypeList = { SkillType.TriggeredByTrap } }
 	local trapAttack = { type = "SkillType", skillType = SkillType.Attack }
 	local trapForms = {
 		{ "^Traps have (%%d+)%%%% Surpassing Chance to Rearm$", function(n)
-			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill) } end },
+			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill),
+				modLib.createMod("CanCreateHazards", "FLAG", true, "Trap base: Rearm", 0, 0, holdsTrap, trapDamage) } end },
 		{ "^Trap Rearm time is (%%d+) seconds$", function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
 		{ "^Skills which Throw Traps have %%+(%%d+) Cooldown Uses?$", function(n)
 			return { modLib.createMod("AdditionalCooldownUses", "BASE", tonumber(n), "Trap base: Cooldown Use", 0, 0, holdsTrap, trapSkill) } end },
@@ -433,6 +441,19 @@ def held_base_notes(build: Any, main: Any) -> list[dict]:
     return notes
 
 
+def throw_speed(build: Any, groups: list[dict]) -> float | None:
+    """The main group's trap THROW uses a second (PoB's 1.0 data: its <X>TrapThrowPlayer skill, useRates speed), or
+    None when the group has no separate throw skill (PoB 0.5's preview traps are one skill)."""
+    group = next((g for g in groups if g.get("main")), None)
+    if group is None:
+        return None
+    k = next((i for i, s in enumerate(group.get("skills") or [], 1) if "TrapThrow" in (s.get("id") or "")), None)
+    if k is None:
+        return None
+    rows = build.call("useRates", indices=[group["index"]], actives=[k])["rates"]
+    return float(rows[0].get("speed") or 0.0) if rows else None
+
+
 def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) for the skills the build's trap weapon grants (Conduit, Release Toxins)."""
     from builder.search import models
@@ -448,8 +469,15 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
            next((r for r in _preview_rows() if r.get("name") == main.name), {}))
     is_trap = TRAP_TYPE in (gem.get("weaponTypes") or []) or "ThrowsTrap" in (gem.get("skillTypes") or [])
-    share = models.at_main_share(stats)
+    share = models.at_main_share(stats, per_use=False)  # (A80-32: throws are USES, one trap each; not hits a use)
     throws = models.number(share.get("Speed")) if is_trap else 0.0
+    # (RECHECK2B, POE2T21070) on PoB's 1.0 data the main skill is the damage the trap triggers (FireTrapPlayer, read at
+    # its cast rate, no cooldown) and the THROW (<X>TrapThrowPlayer, every 1.0 ThrowsTrap skill's id) holds the
+    # cooldown: the throws are that skill's uses (its useRates speed), at the main skill's share of the fight
+    throw = throw_speed(build, groups) if is_trap else None
+    if throw is not None:
+        main_speed = models.number(stats.get("Speed"))
+        throws = throw * (models.number(share.get("Speed")) / main_speed if main_speed > 0 else 1.0)
     rearm = models.number(stats.get("HazardRearmChance"))
     mods, notes, added = [], list(base_notes), 0.0
     for group, name in granted:
