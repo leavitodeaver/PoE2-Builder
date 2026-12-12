@@ -48,6 +48,7 @@ from builder.search.context import SUPPORT_SLOTS  # (SEARCHD3: required mechanic
 REQUIRED_SOCKET_REACH = 40
 MECHANIC_TRIALS = 6  # (SEARCHD3) supports / active skills tried for a required mechanic (a search budget)
 from builder.search import flasks, play_guide
+from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
@@ -2764,8 +2765,11 @@ class Search:
         named = NAMED_MAIN_TIME and bool(getattr(getattr(getattr(self, "ctx", None), "request", None), "main_skill", None))
 
         def trial(rate: float) -> tuple[float, float]:
+            marked = advice.mark(build.objective) if named and advice.ON else None
             out = self._press(name, rate)
             overs[rate] = number(getattr(self, "last_press_over", 0.0))
+            if marked is not None and PRESS_FIT and overs[rate] > 1e-6:
+                advice.forget_since(build.objective, marked)  # (ADVICE1: presses past the fight can't be played)
             if named:
                 starved[rate] = self.named_main_starved()
             if PRESS_KEEP_TRIAL:
@@ -5992,6 +5996,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
                                  "score": objective.score(start["stats"]),
                                  "deficits": [label for label, _, _ in objective.deficits(start["stats"])],
                                  "notes": search.seed_notes}
+    summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
     return {**summary, "state": search.state()}
 
 
@@ -7765,6 +7770,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
+        "alt_advice": advice.task_field(build.objective),  # (ADVICE1: the best named-main rule-breaker it saw)
         "main_cost_cut": main_cost_cut(search, facts.get("mainSkill")),  # (FINALIZE7: run.named_main_unpaid)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
