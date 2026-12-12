@@ -72,6 +72,17 @@ UNLOCK_LINE = re.compile(r"Walk the Paths Not Taken|can be allocated without bei
 UNLOCK_SHARE = 0.25
 UNLOCK_SECONDS = 90.0
 TRAVELLER_OPTIONS = (4, 5, 6)
+# (BLOCK178, 12 Dec; TRAIN178's blocker, the hard-stop and jewel-unlock real-PoB tests) A passive that puts damage on Mana
+# before Life (the Mind over Matter keystone, 1.0 "All Damage is taken from Mana before Life"; the "N% of Damage is taken
+# from Mana before Life" notables; the per-type "N% of Lightning Damage ..." lines: PoB's DamageTakenFromManaBeforeLife /
+# {Type}DamageTakenFromManaBeforeLife, ModCache) moves the Mana cost cap (recovery.mom_mana_drain, MODEL13), and the
+# cap is re-read only at a resolve (Assumptions.mana_cap). So a grow commit read the passive's survival under the OLD cut:
+# the hard-stop test's Explosive Spear took the keystone (13,597/s of hits on Mana, 42.5 regen after its "50% less Mana
+# Recovery Rate", 1.76 hits/s against a 34 cost: no cast ever paid) at -85.3, and the next settle read it at NO damage
+# (-1,000,090.97, POE2T22783). Such a commit is resolved first and kept only if the resolved score doesn't lose (the
+# slot-restricting passives' rule above it), from a snapshot so the cut goes back with it.
+MANA_BEFORE_LIFE = re.compile(r"taken from Mana before Life", re.I)
+MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", "1") != "0"  # ("0": the old commit)
 
 
 @dataclass
@@ -159,6 +170,13 @@ class Tree:
         return {i: SLOT_RESTRICTIONS[line][0] for i in adjacency
                 for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or [])
                 if line in SLOT_RESTRICTIONS}
+
+    def mana_before_life(self, ids) -> set[int]:
+        """(BLOCK178: MANA_BEFORE_LIFE's note) the nodes here whose lines put damage on Mana before Life."""
+        nodes, conquered = self.ctx.nodes, self.conquered_lines()
+        return {i for i in ids
+                for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or [])
+                if MANA_BEFORE_LIFE.search(line or "")}
 
     def conquered_lines(self) -> dict[int, list[str]]:
         """The lines of the nodes a socketed Timeless jewel conquered (bridge conqueredNodes: PoB replaces a conquered
@@ -361,6 +379,12 @@ class Tree:
             restricting = (set(self.restricting({c.id for c in candidates} | set(self.conquered_lines()))) - allocated
                            if self.enforce is not None else set())  # (the frontier and conquered nodes: grow takes no ascendancy)
             snap = self.build.snapshot() if restricting else None
+            # (BLOCK178: MANA_BEFORE_LIFE's note) a passive on the way that moves the Mana cost cap: judged resolved
+            on_path = set(choice).union(*(self.candidates[i].path for i in choice if i in self.candidates))
+            mana_first = (self.mana_before_life(on_path - allocated)
+                          if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+            if mana_first and snap is None:
+                snap = self.build.snapshot()
             socket_ids = [c.id for c in fresh if c.socket and c.id in choice] if self.sockets_valued() else []
             socket_snap = self.build.snapshot() if socket_ids else None
             self.build.allocate(add=choice, attribute=self.attribute)
@@ -374,6 +398,15 @@ class Tree:
                 # (its real gain per point must also beat the next best candidate's what-if, which it was ranked over)
                 runner_up = max((c.value for c in fresh if c.id not in choice), default=EPSILON)
                 if self.build.worse(before) or (self.build.score - before) / max(len(added), 1) < runner_up:
+                    self.build.restore(snap)
+                    for node_id in choice:
+                        self.candidates.pop(node_id, None)
+                    rejected.update(choice)
+                    self.allocations_since_full = FULL_EVERY
+                    continue
+            elif mana_first:  # (BLOCK178: MANA_BEFORE_LIFE's note) the cost cap re-read; a loss goes back whole
+                self.resolve()
+                if self.build.worse(before):
                     self.build.restore(snap)
                     for node_id in choice:
                         self.candidates.pop(node_id, None)
@@ -536,7 +569,8 @@ class Tree:
         left = self.points_left()
         if left <= 0 or clock.now() > deadline:
             return False
-        candidates = self.frontier(left)
+        mana_lost = self.__dict__.setdefault("mana_first_lost", set())  # (BLOCK178: floor steps a resolve took back)
+        candidates = [c for c in self.frontier(left) if c.id not in mana_lost]
         if not candidates:
             return False
         objective = self.build.objective
@@ -549,9 +583,23 @@ class Tree:
                 best, best_value = candidate, value
         if best is None:
             return False
+        # (BLOCK178: MANA_BEFORE_LIFE's note) a passive that moves the Mana cost cap is judged resolved: kept only if
+        # the floors' penalty still falls and the build keeps some damage (a floor step may trade damage, never all)
+        allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+        mana_first = (self.mana_before_life(set(best.path) | {best.id}) - allocated
+                      if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+        snap = self.build.snapshot() if mana_first else None
+        had_damage = objective.value(self.build.stats) > 0.0
         self.build.allocate(add=[best.id], attribute=self.attribute)
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        if snap is not None:
+            self.resolve()
+            if (objective.penalty(self.build.stats) >= before - EPSILON
+                    or (had_damage and not objective.value(self.build.stats) > 0.0)):
+                self.build.restore(snap)
+                mana_lost.add(best.id)
+                return self.floor_step(deadline)  # (the next best, without it)
         return True
 
     def repair_floors(self, deadline: float, target: float, trades: int = 12) -> None:

@@ -59,3 +59,18 @@ def test_a_cost_above_what_a_hit_interval_brings_in_still_reads_unpaid():
     stats = _stats(ManaCost=200.0, ManaPerSecondCost=200.0)  # (85 a hit's second in, a 200 cost: never reached)
     mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
     assert mods and 1 + mods[0]["value"] / 100 == pytest.approx(0.0, abs=1e-9), (mods, notes)
+
+
+def test_the_tree_judges_every_mana_before_life_passive_resolved():
+    from types import SimpleNamespace
+
+    from builder.search import tree as tree_mod
+
+    lines = {1: ["All Damage is taken from Mana before Life", "50% less Mana Recovery Rate"],
+             2: ["10% of Damage is taken from Mana before Life"],
+             3: ["30% of Lightning Damage is taken from Mana before Life"],
+             4: ["+10 to maximum Mana"], 5: []}
+    fake = SimpleNamespace(ctx=SimpleNamespace(nodes={i: {"stats": v} for i, v in lines.items()}),
+                           conquered_lines=lambda: {5: ["8% of Damage is taken from Mana before Life"]})
+    assert tree_mod.Tree.mana_before_life(fake, [1, 2, 3, 4, 5, 6]) == {1, 2, 3, 5}
+    assert tree_mod.MANA_BEFORE_LIFE_JUDGED
