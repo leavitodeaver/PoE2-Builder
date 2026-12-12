@@ -400,3 +400,84 @@ def test_a_failed_run_says_why_on_the_run_page(tmp_path):
     assert phase == "The run failed: ValueError: no main skill fits", phase
     steps, phase = said["DONE"]
     assert all(s == ["done", "✓"] for s in steps) and phase == "Finished.", said
+
+
+def test_olroth_follows_the_level_and_saved_results_say_what_made_them(tmp_path):
+    # (UI12; GGG6 via the manager 12 Dec 07:53) a request with no Olroth value: the box is ticked from the endgame level
+    # under 1.0, unticked below, and follows the level until the user clicks it; a saved request's own value stays.
+    # (SEARCHB30 via the manager 12 Dec 12:02) a reloaded result says the DPS is the saved one, and that it was made by an
+    # older version when it has no stamp or its stamp differs from the server's (naming what differs)
+    import threading
+    import time
+
+    import uvicorn
+
+    from builder import rules10
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    box = "document.getElementById('olroth_boon').checked"
+    level = ("(() => { const l = document.getElementById('level'); l.value = '{v}'; l.dispatchEvent(new Event('input', {bubbles: true})); "
+             "return 'L' + l.value + ' ' + " + box + "; })()")
+    stamp = {"commit": "aaaa111111", "rules": "1.0", "tree": "1_0", "game_data": "game-27312575", "pob_data": None}
+    now = {**stamp, "commit": "bbbb222222", "game_data": "game-27339224"}
+    line = ("(() => { const r = (extra) => { const n = madeWithLine({saved_as: 'x.json', dps: {full: 4285}, ...extra}); "
+            "return n ? n.className + ' :: ' + n.textContent : null; }; return 'MADE ' + JSON.stringify(["
+            "r({}), r({made_with: " + json.dumps(stamp) + ", made_now: " + json.dumps(now) + "}), "
+            "r({made_with: " + json.dumps(stamp) + ", made_now: " + json.dumps(stamp) + "}), "
+            "madeWithLine({dps: {full: 1}})]); })()")
+    plan = {"url": f"http://127.0.0.1:{port}/#/build", "width": 1400, "height": 1100, "settle": 15000, "steps": [
+        {"eval": "(() => { writeForm({...structuredClone(options.defaults), level: 40, extra_weapon_set_points: null}); return 'A ' + " + box + "; })()"},
+        {"eval": level.replace("{v}", "80")},
+        {"eval": level.replace("{v}", "50")},
+        {"eval": level.replace("{v}", "70")},
+        {"click": "#olroth_boon"},
+        {"eval": level.replace("{v}", "90")},
+        {"eval": "'SENT ' + readForm().extra_weapon_set_points"},
+        {"eval": "(() => { writeForm({...structuredClone(options.defaults), level: 30, extra_weapon_set_points: 1}); return 'SAVED ' + " + box + "; })()"},
+        {"eval": line},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    assert not [x for x in out if isinstance(x, str) and x.startswith("no ")], out
+    on = rules10.on()
+    assert "A false" in out, out
+    assert f"L80 {str(on).lower()}" in out and "L50 false" in out and f"L70 {str(on).lower()}" in out, out
+    assert f"L90 {str(not on).lower()}" in out, "a click is the user's choice: the level no longer moves it"
+    assert f"SENT {0 if on else 1}" in out, out
+    assert "SAVED true" in out, "a saved request's own value stays"
+    made = json.loads(next(x for x in out if isinstance(x, str) and x.startswith("MADE "))[5:])
+    assert "older" in made[0] and "before results recorded" in made[0], made
+    assert "older" in made[1] and "code version aaaa111111 → bbbb222222" in made[1] and "game data game-27312575 → game-27339224" in made[1], made
+    assert "older" not in made[2].split(" :: ")[0] and "the version the tool runs now" in made[2], made
+    assert made[3] is None, "a fresh result says nothing"
+
+
+def test_a_reloaded_result_carries_the_servers_stamp():
+    from builder.web import app as web
+
+    names = sorted(p.name for p in web.RESULTS_DIR.glob("*.json")) if web.RESULTS_DIR.exists() else []
+    if not names:
+        pytest.skip("no saved result to reload")
+    got = web.get_result(names[-1])
+    assert "made_now" in got  # (None until SEARCHB30's inner.made_with rides; then its dict)
+    assert got["made_now"] is None or {"commit", "rules", "tree", "game_data"} <= set(got["made_now"])

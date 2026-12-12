@@ -30,7 +30,7 @@ from builder.pob import codes
 from builder.request import schema
 from builder import preview
 from builder import rules10
-from builder.request.constraints import FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
+from builder.request.constraints import ENDGAME_LEVEL, FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list, trade_link
@@ -244,6 +244,8 @@ def options() -> dict:
         "unique_types": {u["name"]: u.get("type") for u in shown.uniques},  # (UI12; A67-176: form_data)
         # (UI12, additive) the item classes that sit in a hand (weapons, Shield / Focus / Quiver: the search's
         # required_items._hand_types), for the 'may go in weapon swap' tick on required weapons / off-hands
+        # (UI12, additive) the endgame level (constraints.ENDGAME_LEVEL): the page ticks Olroth's Boon from it (GGG6)
+        "endgame_level": ENDGAME_LEVEL,
         "hand_classes": sorted(set(data.weapon_types) | set(shown.weapon_types) | set(OFF_HAND_ITEMS)),
         # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
         # (uniques and augments are all priced)
@@ -694,6 +696,19 @@ def inspect(body: InspectBody) -> dict:
     return result
 
 
+def made_now() -> dict | None:
+    """(UI12) inner.made_with() for this server (code version, rules, tree, game data, PoB data), or None when the
+    search has no made_with (before SEARCHB30 rides) or it fails."""
+    try:
+        from builder.search.inner import made_with
+    except ImportError:
+        return None
+    try:
+        return made_with()
+    except Exception:  # noqa: BLE001 (a stamp must never fail a reload)
+        return None
+
+
 def saved_request_of(match: dict | None) -> dict | None:
     """(UI10; F44) The request a saved result was searched with (its file's "request"), or None."""
     if not match:
@@ -923,6 +938,10 @@ def get_result(name: str) -> dict:
         raise HTTPException(404, "no such result")
     result = json.loads(path.read_text(encoding="utf-8"))
     result["saved_as"] = name  # (SEARCHD1: the page's Continue / Optimize-one-part buttons name the result by it)
+    # (UI12; SEARCHB30 via the manager 12 Dec 10:26 / 12:02, additive) what the tool runs NOW, in the same shape as the
+    # result's own result["made_with"] (searchb-r10-t179 12af4d1a9: inner.made_with), so the page can say a reloaded
+    # result was made by an older version and name what differs; None when this build has no made_with yet
+    result["made_now"] = made_now()
     # (UI10; UIBREAK3 F42) a choose-one option taken names its parent, so the header can say which was chosen
     if result.get("ascendancy_nodes"):
         result["ascendancy_nodes"] = with_choice_parents(result["ascendancy_nodes"])
