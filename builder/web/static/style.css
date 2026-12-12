@@ -460,6 +460,8 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .step-done { color: var(--text); }
 .step-done .step-dot { color: var(--ok); border-color: #2e5a3c; background: var(--chip-require); }
 .step-now { color: var(--heading); font-weight: 600; }
+.step-failed .step-dot { color: #f0a0a0; border-color: #7a3030; background: #3a1818; } /* (UI12) */
+.step-stopped .step-dot { opacity: 0.8; }
 .step-now .step-dot { color: var(--accent-text); background: var(--accent); border-color: #e2b170; animation: pulse 1.6s ease-in-out infinite; }
 .run-phase { margin: 0 0 6px; font-size: 0.95rem; color: var(--text); min-height: 1.4em; }
 .run-clock { display: flex; justify-content: flex-end; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -611,9 +613,10 @@ select { max-width: 100%; }
 .inv-set-note { margin: 0; }
 .inv-swap-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.9em; margin: 0.3em 0; font-size: 0.85rem; } /* (UI12) */
 .inv-swap-ticks .swap-tick { display: inline-flex; align-items: center; gap: 0.35em; }
-.inv-mod-min { display: inline-flex; align-items: center; gap: 0.3em; font-size: 0.8rem; } /* (UI12) */
+.inv-mod-min { display: inline-flex; flex-direction: row; align-items: center; gap: 0.3em; font-size: 0.8rem; } /* (UI12) */
 .inv-mod-min .inv-min { width: 5em; }
-.inv-swap-ticks .own { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; }
+.inv-swap-ticks .own { display: inline-flex; flex-direction: row; align-items: center; gap: 3px; font-size: 0.8rem; cursor: pointer; }
+.inv-swap-ticks .own input { width: 12px; height: 12px; margin: 0; }
 .inv-grid { display: grid; gap: 6px; max-width: 640px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-template-areas:

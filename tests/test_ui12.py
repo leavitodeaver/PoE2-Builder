@@ -132,6 +132,8 @@ def test_a_must_have_mods_minimum_with_real_input(tmp_path):
         {"eval": f"'AFTERLOAD ' + {picks}"},
         {"click": "#inventory [data-slot='Boots']"}, {"wait": 1500},
         {"eval": "'BOX ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-min')].map(b => b.value))"},
+        {"eval": "'TOP ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-min')].map(b => [b.max, b.placeholder]))"},
+        {"eval": "'HINT ' + JSON.stringify(document.querySelector('#inventory .inv-editor, #inventory').innerText.includes(\"doesn't hold\"))"},
     ]}
     try:
         for _ in range(300):
@@ -151,6 +153,12 @@ def test_a_must_have_mods_minimum_with_real_input(tmp_path):
     assert json.loads(said["PICKED"]) == [["Boots", [20]]], said
     assert json.loads(said["AFTERLOAD"]) == [["Boots", [20]]], said
     assert json.loads(said["BOX"]) == ["20"], said
+    # (A67-177: SLOTS2 enforces the minimum) the box shows the best tier's top roll; no 'not held to it' text is left
+    from builder.web import app as web
+
+    top = next(m["top"] for m in web.slots_options("Boots")["mods"] if m["group"] == "MovementVelocity")
+    assert json.loads(said["TOP"]) == [[f"{top:g}", f"≤ {top:g}"]], said
+    assert json.loads(said["HINT"]) is False, said
 
 
 def test_the_request_takes_a_mods_minimum():
@@ -232,8 +240,11 @@ def test_benevolence_picked_on_the_page_with_real_input(tmp_path, monkeypatch):
         {"click": row}, {"wait": 2000},
         {"eval": "'REQUIRED ' + JSON.stringify(readForm().require.uniques)"},
         {"eval": "'TICK ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-swap-ticks input')].map(b => b.getAttribute('aria-label')))"},
-        {"click": "#inventory [data-slot='Weapon 2']"}, {"wait": 1200},
-        {"click": "#inventory .inv-unique"}, {"type": "Benevolence"}, {"wait": 1200},
+        {"click": "#inventory [data-slot='Weapon 2']"},
+        # (the slot's list loads from the server: on a busy PC a fixed wait was too short; wait for it, up to 20 s)
+        {"eval": "new Promise((done) => { const t0 = Date.now(); const look = () => document.querySelector('#inventory .inv-unique') "
+                 "|| Date.now() - t0 > 20000 ? done('LOADED') : setTimeout(look, 200); look(); })"},
+        {"click": "#inventory .inv-unique"}, {"type": "Benevolence"}, {"wait": 2500},
         {"eval": f"'SLOTLIST ' + JSON.stringify({visible})"},
     ]}
     try:
@@ -255,3 +266,137 @@ def test_benevolence_picked_on_the_page_with_real_input(tmp_path, monkeypatch):
     assert json.loads(said["REQUIRED"]) == ["Benevolence"], said
     assert json.loads(said["TICK"]) == ["Benevolence may go in weapon swap"], said
     assert any("Benevolence" in r for r in json.loads(said["SLOTLIST"])), said
+
+
+def test_pasted_flasks_and_charms_read_into_their_slots():
+    # (SLOTS2 e5bbc7ab2, the manager 12 Dec 06:09) a Life flask reads into Flask 1 (Flask 2 refuses it, naming where it
+    # goes), a charm into any charm slot, each card with its properties; a weapon pasted in a swap slot reads as its
+    # set 1 twin (A67-156)
+    import sys
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_slots1_slot_picks import CHARM_PASTE, FLASK_PASTE
+    from builder.web import app as web
+
+    flask = FLASK_PASTE.replace("{line}", "")
+    got = web.slots_card(web.SlotCardBody(slot="Flask 1", text=flask))
+    assert got["error"] is None and got["slots"] == ["Flask 1"], got
+    assert {"Recovers Life", "Consumes", "Currently has"} <= {p["name"] for p in got["card"]["properties"]}
+    assert "Flask 1" in web.slots_card(web.SlotCardBody(slot="Flask 2", text=flask))["error"]
+    got = web.slots_card(web.SlotCardBody(slot="Charm 3", text=CHARM_PASTE))
+    assert got["error"] is None and "Charm 3" in got["slots"], got
+    assert {"Lasts", "Effect"} <= {p["name"] for p in got["card"]["properties"]}
+    sword = web.slots_options("Weapon 1")["bases"][0]["name"]
+    got = web.slots_card(web.SlotCardBody(slot="Weapon 1 Swap", text="\n".join(["Item Class: X", "Rarity: Normal", sword])))
+    assert got["error"] is None and "Weapon 1" in got["slots"], got
+
+
+def test_a_pasted_charm_with_real_input(tmp_path):
+    # the Charm 1 editor says what a charm paste reads; a pasted charm is read ('Read: ...' names its effect) and put in
+    # the slot as an owned paste
+    import sys
+    import threading
+    import time
+
+    import uvicorn
+
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_slots1_slot_picks import CHARM_PASTE
+
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    plan = {"url": f"http://127.0.0.1:{port}/#/build", "width": 1400, "height": 1100, "settle": 15000, "steps": [
+        {"click": "#inventory [data-slot='Charm 1']"}, {"wait": 1000},
+        {"click": "#inventory .inv-kinds button", "text": "Paste from the game"}, {"wait": 800},
+        {"eval": "'WHAT ' + JSON.stringify(document.querySelector('#inventory .inv-paste-what')?.textContent)"},
+        {"eval": "(() => { const a = document.querySelector('#inventory .inv-paste'); a.value = " + json.dumps(CHARM_PASTE)
+                 + "; a.dispatchEvent(new Event('input', {bubbles: true})); return 'PASTED'; })()"},
+        {"click": "#inventory .inv-read"}, {"wait": 2000},
+        {"eval": "'READ ' + JSON.stringify(document.querySelector('#inventory .inv-paste-readline')?.textContent || document.querySelector('#inventory .inv-paste-read')?.textContent)"},
+        {"click": "#inventory .inv-use"}, {"wait": 1500},
+        {"eval": "'PICKS ' + JSON.stringify(readForm().slot_picks.map(p => [p.slot, !!p.text, p.owned]))"},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    said = {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in out if isinstance(line, str) and " " in line}
+    assert not [line for line in out if isinstance(line, str) and line.startswith("no ")], out
+    assert "A charm. Read:" in json.loads(said["WHAT"]), said
+    read = json.loads(said["READ"])
+    assert read.startswith("Read: ") and "Effect +18% to Chaos Resistance" in read, said
+    assert json.loads(said["PICKS"]) == [["Charm 1", True, True]], said
+
+
+def test_a_failed_run_says_why_on_the_run_page(tmp_path):
+    # (UI12; the live check 12 Dec: a default search failed in its first second; the Run page showed every step ticked
+    # and 'The run failed.' with no reason, the reason only on the Result page) the steps it got through are ticked, the
+    # one it ended in is crossed, the rest untouched; the phase line names the error's last line
+    import threading
+    import time
+
+    import uvicorn
+
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    run = {"id": 991, "status": "error", "error": "Traceback (most recent call last):\n  File x\nValueError: no main skill fits", "started": 0,
+           "seconds": 120, "next": 2}
+    events = [{"kind": "status", "message": "Starting 2 PoB workers"}, {"kind": "status", "message": "screening 40 skills"}]
+    shown = ("'STEPS ' + JSON.stringify([...document.querySelectorAll('#run-steps li')].map(l => [l.className.replace('step step-', ''), "
+             "l.querySelector('.step-dot').textContent])) + ' | PHASE ' + document.getElementById('run-phase').textContent")
+    plan = {"url": f"http://127.0.0.1:{port}/#/run", "width": 1200, "height": 900, "settle": 12000, "steps": [
+        {"eval": f"(() => {{ const run = {json.dumps(run)}; run.started = Date.now() / 1000 - 1; showSteps(run, {json.dumps(events)}); return 'ok'; }})()"},
+        {"eval": shown},
+        {"eval": f"(() => {{ const run = {json.dumps({**run, 'id': 992, 'status': 'done', 'error': None})}; run.started = Date.now() / 1000 - 1; showSteps(run, []); return 'ok'; }})()"},
+        {"eval": shown.replace("'STEPS ", "'DONE ").replace("' | PHASE ", "' | DPHASE ")},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    said = {}
+    for line in out:
+        if isinstance(line, str) and line.startswith(("STEPS ", "DONE ")):
+            head, phase = line.split(" | ", 1)
+            said[head.split(" ", 1)[0]] = (json.loads(head.split(" ", 1)[1]), phase.split(" ", 1)[1])
+    steps, phase = said["STEPS"]
+    assert steps == [["done", "✓"], ["failed", "✗"], ["todo", "3"], ["todo", "4"], ["todo", "5"]], steps
+    assert phase == "The run failed: ValueError: no main skill fits", phase
+    steps, phase = said["DONE"]
+    assert all(s == ["done", "✓"] for s in steps) and phase == "Finished.", said

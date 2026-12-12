@@ -1305,7 +1305,7 @@ async function pollRun(runId, since = 0) {
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
   else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
-    $("run-status").textContent = run.status === "error" ? "The run failed." : "Finished.";
+    $("run-status").textContent = run.status === "error" ? (globalThis.runFailure ? runFailure(run) : "The run failed.") : "Finished.";
   }
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
