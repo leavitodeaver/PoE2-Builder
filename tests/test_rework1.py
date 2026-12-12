@@ -265,15 +265,26 @@ class FakeFlameBuild:
                            {"name": "Spark", "group": 2, "supportStats": {}}]}
 
 
-def test_innocences_ambition_added_fire_vs_ignited_over_0_5_data(monkeypatch):
+def test_innocences_ambition_headline_0_on_a_lone_boss_the_piercing_hit_a_row(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
-    monkeypatch.setattr(models, "POB_DATA_05", True)
-    mods, notes = assumptions.innocences_ambition_10(FakeFlameBuild())
-    assert [(m["name"], m["value"], m["enemyCondition"], m["modFlags"], m["group"]) for m in mods] == [
-        ("FireMin", 20, "Ignited", ["Projectile"], 1), ("FireMax", 30, "Ignited", ["Projectile"], 1)]
-    assert "UNVERIFIED" in notes[0]["basis"]
-    monkeypatch.setattr(models, "POB_DATA_05", False)
+    for data05, build in ((True, FakeFlameBuild()), (False, FakeFlameBuild10())):
+        monkeypatch.setattr(models, "POB_DATA_05", data05)
+        mods, notes = assumptions.innocences_ambition_10(build)
+        assert mods == [] and "Lightning Arrow: 0 against a lone boss" in notes[0]["value"]
+        assert "+20 to 30 added Fire" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.innocences_ambition_10(FakeFlameBuild()) == ([], [])
+
+
+class FakeFlameBuild10:
+    def call(self, what, **kw):
+        return {"skills": [{"name": "Lightning Arrow", "group": 1, "supportStats": {models.FLAMEPIERCE_STAT_10: 20}}]}
+
+
+def test_innocences_ambition_not_in_stat_maps_10():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert "@@ flamepierce_" not in text
 
 
 # --- Olroth's Conviction ---------------------------------------------------------------------------------------

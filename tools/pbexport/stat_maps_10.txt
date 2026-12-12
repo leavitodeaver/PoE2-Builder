@@ -121,15 +121,11 @@ mod("Damage", "MORE", nil, 0, 0, { type = "MultiplierThreshold", varList = { "Fr
 @@ pinned_enemies_have_enemy_critical_strike_chance_+%_against_self | skill:SupportPinPlayerTwo
 mod("CritChance", "INC", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }),
 
-# (REWORK1) Innocence's Ambition (0.5's Flamepierce, a 1.0 Lineage Support: context.BACK_IN_1_0): "[Projectile|
-# Projectiles] from Supported Skills deal {0} to {1} added [Fire] Damage if they [Pierce] an [Ignite|Ignited] enemy" (20
-# to 30; gem_stat_descriptions 27331740); the supported skill can't Ignite (never_ignite), so another source must. Read
-# as the piercing hit's own damage (it damages the target it passes through: KeywordPopups Pierce), against the Ignited
-# boss: UNVERIFIED (the other reading, only the targets after it, gives 0 on a lone boss)
-@@ flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy | skill:SupportFlamepiercePlayer
-mod("FireMin", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
-@@ flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy | skill:SupportFlamepiercePlayer
-mod("FireMax", "BASE", nil, ModFlag.Projectile, 0, { type = "ActorCondition", actor = "enemy", var = "Ignited" }),
+# (REWORK1) Innocence's Ambition (0.5's Flamepierce, a 1.0 Lineage Support: context.BACK_IN_1_0): "Projectiles from
+# Supported Skills deal {0} to {1} added Fire Damage if they Pierce an Ignited enemy" (20 to 30; gem_stat_descriptions
+# 27331740). NOT mapped (the manager, 12 Dec 02:08): the headline reads the added Fire on the projectile's hits AFTER it
+# has pierced an Ignited enemy, 0 against a lone boss; the piercing hit's own reading is a row
+# (assumptions.innocences_ambition_10). Re-check: r10/recheck/REWORK1.md.
 
 # (REWORK1) Olroth's Conviction, 1.0: "Supported Skills Cost {0} Runic Ward" (base_ward_cost_+ 500; 1.0.0 Support Gem
 # Changes: "Now has Supported Skills Cost +500 Runic Ward, instead of ... 100% of Life and Mana Cost as Extra Runic Ward

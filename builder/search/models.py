@@ -61584,11 +61584,13 @@ PIN_II_TAG = "REWORK1PinII"
 
 
 # (REWORK1) Innocence's Ambition (0.5's Flamepierce; stat_maps_10.txt's note): 20 to 30 added Fire damage on its
-# projectiles while they pierce an Ignited enemy (the boss Ignited by another source: the supported skill can't Ignite);
-# read as the piercing hit's (UNVERIFIED; the other reading gives 0 on a lone boss: a row). Over PoB's 0.5 data under the
-# 1.0 rules (0.5's Flamepierce: chance_to_pierce_ignited_enemy_% 100, never_ignite; no added damage) the same two mods
-# on each skill it supports, under PoB's enemy condition Ignited.
+# projectiles "if they Pierce an Ignited enemy" (the supported skill can't Ignite: another source must). HEADLINE (the
+# manager, 12 Dec 02:08): on the projectile's hits after the pierce, so 0 against a lone boss on both data paths (no
+# stat_maps entry; a returning or chaining projectile that hits the boss again would get it: not modelled, an
+# UNDERCOUNT there, UNVERIFIED). ROW: the piercing hit's own reading, +20 to 30 added Fire on its projectiles while
+# the boss is Ignited. Which reading is right: UNVERIFIED (r10/recheck/REWORK1.md).
 FLAMEPIERCE_STAT_05 = "chance_to_pierce_ignited_enemy_%"
+FLAMEPIERCE_STAT_10 = "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy"
 FLAMEPIERCE_ADDED_10 = (20.0, 30.0)  # (the 1.0 export, 27331740)
 FLAMEPIERCE_TAG = "REWORK1InnocencesAmbition"
 
@@ -61604,3 +61606,13 @@ FLAMEPIERCE_TAG = "REWORK1InnocencesAmbition"
 OLROTH_WARD_PCT_05 = 100.0  # (base_skill_ward_cost_as_%_of_life_and_mana_cost on PoB 0.5's SupportOlrothsConvictionPlayer)
 OLROTH_WARD_COST_10 = 500.0  # (base_ward_cost_+, the 1.0 export)
 OLROTH_TAG = "REWORK1OlrothsConviction"
+
+
+# (REWORK1; the manager, 12 Dec 02:08: left as is, labelled) base_osm_duration, 1.0: on BarragePlayer 5000,
+# IceTippedArrowsPlayer 20000, ViperStrikePlayer 12000, MantraOfDestructionPlayer 8000, UnleashPlayer 4000,
+# EmergencyReloadPlayer 6000, EchoingStrikesPlayer 10000, TriskelionCascadePlayer 4000 (the overlay's Data/Skills), each
+# 0.5's base_skill_effect_duration with the same value (a rename). Read as the Empowerment's duration (all eight Empower
+# the next skill use(s); UNVERIFIED: no stat description names it). PoB's 1.0 SkillStatMap has no row for it, so these
+# skills' PoB Duration is 0 over the overlay (their duration over 0.5 data); no model of the tool reads it (the MECH-B
+# Empower models count the Empowered uses, not an expiry; Emergency Reload falls back to its 6 s). Not mapped: whether
+# 1.0's Skill Effect Duration scales it is UNVERIFIED (r10/recheck/REWORK1.md).

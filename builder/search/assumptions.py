@@ -27183,35 +27183,34 @@ def pin_ii_10(build: object) -> tuple[list[dict], list[dict]]:
 
 
 def innocences_ambition_10(build: object) -> tuple[list[dict], list[dict]]:
-    """(REWORK1, models.FLAMEPIERCE_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, 1.0's 20-30
-    added Fire on the projectiles of each skill Flamepierce supports while the boss is Ignited; ([], []) otherwise."""
+    """(REWORK1, models.FLAMEPIERCE_STAT_05's note) (mods, notes): under the 1.0 rules, on either data path, no mods (the
+    headline: the added Fire is on hits after the pierce, 0 on a lone boss) and a row with the piercing hit's reading for
+    each skill Innocence's Ambition (0.5's Flamepierce) supports; ([], []) under the 0.5 rules or without it."""
     from builder import rules10
 
-    if not rules10.on() or not models.pob_data_05():
+    if not rules10.on():
         return [], []
     low, high = models.FLAMEPIERCE_ADDED_10
-    mods, done = [], set()
-    for row in build.call("activeSkills", supportStats=[models.FLAMEPIERCE_STAT_05])["skills"]:
-        key = (row.get("name"), row.get("group"))
-        if number((row.get("supportStats") or {}).get(models.FLAMEPIERCE_STAT_05)) <= 0 or row.get("disabled") \
-                or key in done:
+    stats = [models.FLAMEPIERCE_STAT_05, models.FLAMEPIERCE_STAT_10]
+    done = set()
+    for row in build.call("activeSkills", supportStats=stats)["skills"]:
+        if row.get("disabled") or not any(number((row.get("supportStats") or {}).get(s)) > 0 for s in stats):
             continue
-        done.add(key)
-        mods += models.in_group([
-            models.raw_mod(name, "BASE", value, skill=row["name"], tag=models.FLAMEPIERCE_TAG, enemy_condition="Ignited",
-                           mod_flags=["Projectile"]) for name, value in (("FireMin", low), ("FireMax", high))],
-            row.get("group"), {row["name"]})
-    if not mods:
+        done.add(row.get("name"))
+    if not done:
         return [], []
-    return mods, [{
-        "label": "Innocence's Ambition (1.0, was Flamepierce): added Fire while piercing an Ignited boss*",
-        "value": ", ".join(sorted({k[0] for k in done})) + f": {low:g} to {high:g} added Fire Damage on its projectiles "
-                                                            "while the boss is Ignited",
-        "basis": ("The 1.0 Lineage Support: projectiles deal 20 to 30 added Fire Damage if they Pierce an Ignited enemy; "
-                  "the supported skill can't Ignite, so another skill must. Read as the piercing hit's own damage "
-                  "(UNVERIFIED); row: only the targets after it, 0 on a lone boss. POE2_RULES=0.5 keeps 0.5's none"),
-        "confidence": "MEDIUM-LOW (which hit gets it is UNVERIFIED)",
-        "play": "Innocence's Ambition: Ignite the boss with another skill; its projectiles then pierce it with added Fire"}]
+    return [], [{
+        "label": "Innocence's Ambition (1.0, was Flamepierce): added Fire after piercing an Ignited enemy",
+        "value": ", ".join(sorted(done)) + ": 0 against a lone boss (the added Fire is on hits after the pierce)",
+        "basis": ("The 1.0 Lineage Support: 'Projectiles from Supported Skills deal 20 to 30 added Fire Damage if they "
+                  "Pierce an Ignited enemy'; the supported skill can't Ignite, so another skill must. Headline: read as "
+                  "the projectile's hits after it has pierced (another target behind the boss, or a returning / "
+                  "chaining projectile hitting again: not modelled), so 0 against a lone boss. Row (not counted): if the "
+                  f"piercing hit itself got it, +{low:g} to {high:g} added Fire Damage on its projectiles while the boss "
+                  "is Ignited. Which is right: UNVERIFIED (to re-check in game). POE2_RULES=0.5 keeps 0.5's none"),
+        "confidence": "MEDIUM-LOW (the reading is UNVERIFIED)",
+        "play": ("Innocence's Ambition: counted at 0 on a lone boss; it pays where its projectiles pierce an Ignited enemy "
+                 "and go on to hit another")}]
 
 
 def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
