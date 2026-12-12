@@ -8714,6 +8714,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + rework1_brut_mods, hand_notes + rework1_brut_notes
         rework1_inh_mods, rework1_inh_notes = charge_inhibitor_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_inh_mods, hand_notes + rework1_inh_notes
+        rework1_pin_mods, rework1_pin_notes = pin_ii_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_pin_mods, hand_notes + rework1_pin_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27136,3 +27138,38 @@ def charge_inhibitor_10(build: object) -> tuple[list[dict], list[dict]]:
                   "charges are the build's own (the tool's charge model). POE2_RULES=0.5 keeps 0.5's"),
         "confidence": "HIGH (1.0 notes and export)",
         "play": "Charge Inhibitor: keep at least one Endurance, Frenzy or Power Charge up; without one: +0"}]
+
+
+def pin_ii_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.PIN_II_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, Pin II's crit
+    bonus moved from Immobilised enemies (50%) to Pinned ones (30%) on each skill it supports; ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    groups = {g["index"] for g in build.groups() if g.get("enabled", True) and any(
+        n.get("name") == "Pin II" and n.get("enabled", True) for n in g.get("gems") or [])}
+    if not groups:
+        return [], []
+    mods, done = [], set()
+    for row in build.call("activeSkills", supportStats=[models.PIN_II_STAT_05])["skills"]:
+        v = number((row.get("supportStats") or {}).get(models.PIN_II_STAT_05))
+        key = (row.get("name"), row.get("group"))
+        if v <= 0 or row.get("disabled") or row.get("group") not in groups or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([
+            models.raw_mod("CritChance", "INC", -v, skill=row["name"], tag=models.PIN_II_TAG, enemy_condition="Immobilised"),
+            models.raw_mod("CritChance", "INC", models.PIN_II_CRIT_10, skill=row["name"], tag=models.PIN_II_TAG,
+                           enemy_condition="Pinned")], row.get("group"), {row["name"]})
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Pin II (1.0): increased Critical Hit Chance against Pinned enemies*",
+        "value": ", ".join(sorted({k[0] for k in done})) + f": +{models.PIN_II_CRIT_10:g}% while the boss is Pinned "
+                                                            "(0.5's +50% against Immobilised taken back)",
+        "basis": ("1.0's Pin II: hits against enemies Pinned by the supported skill have 30% increased Critical Hit "
+                  "Chance (0.5: 50% against Immobilised enemies). Pin II can no longer be obtained in 1.0 (line 1300): an "
+                  "imported copy. Other skills' hits on the enemy it Pinned: not counted (an UNDERCOUNT). POE2_RULES=0.5 "
+                  "keeps 0.5's"),
+        "confidence": "HIGH (the 1.0 export's text)"}]

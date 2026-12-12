@@ -61551,3 +61551,13 @@ def charge_inhibitor_more_10(per_type_05: float, stats: dict) -> tuple[float, in
     if per_type_05 <= 0 or held == 0:
         return 0.0, held
     return 100.0 * ((1 + CHARGE_INHIBITOR_MORE_10 / 100) / (1 + per_type_05 / 100) ** held - 1), held
+
+
+# (REWORK1) Pin II, 1.0 (stat_maps_10.txt's note): 30% increased Critical Hit Chance for hits against enemies Pinned by
+# the supported skill (0.5: 50% against Immobilised: Pinned, Frozen, Electrocuted, ... in PoB's boxes). Over PoB's 0.5
+# data under the 1.0 rules: on each supported skill, CritChance INC -50 while the enemy is Immobilised and +30 while it is
+# Pinned (PoB's enemy conditions, as the boxes / the tool's ailment uptimes set them). 1.0.0 line 1300: "Can no longer be
+# obtained" (the search doesn't offer it under 1.0: context.GONE_GEMS); an imported copy keeps working.
+PIN_II_STAT_05 = "critical_strike_chance_+%_vs_immobilised_enemies"
+PIN_II_CRIT_10 = 30.0  # (pinned_enemies_have_enemy_critical_strike_chance_+%_against_self, the 1.0 export)
+PIN_II_TAG = "REWORK1PinII"

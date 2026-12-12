@@ -226,3 +226,32 @@ def test_charge_inhibitor_stat_maps_10_entry():
     assert ('@@ support_charge_inhibitor_damage_+%_final_if_you_have_charge | skill:SupportChargeInhibitionPlayer\n'
             'mod("Damage", "MORE", nil, 0, 0, { type = "MultiplierThreshold", varList = { "FrenzyCharge", "PowerCharge", '
             '"EnduranceCharge" }, threshold = 1 }),') in text
+
+
+# --- Pin II ----------------------------------------------------------------------------------------------------------
+
+class FakePinBuild:
+    def call(self, what, **kw):
+        return {"skills": [{"name": "Lightning Spear", "group": 2, "supportStats": {models.PIN_II_STAT_05: 50}},
+                           {"name": "Spark", "group": 4, "supportStats": {models.PIN_II_STAT_05: 50}}]}
+
+    def groups(self):
+        return [{"index": 2, "gems": [{"name": "Lightning Spear"}, {"name": "Pin II", "support": True}]},
+                {"index": 4, "gems": [{"name": "Spark"}]}]
+
+
+def test_pin_ii_moves_from_immobilised_to_pinned_over_0_5_data(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.pin_ii_10(FakePinBuild())
+    assert [(m["value"], m["enemyCondition"], m["group"]) for m in mods] == [(-50, "Immobilised", 2), (30, "Pinned", 2)]
+    assert notes[0]["value"].startswith("Lightning Spear: +30%")
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert assumptions.pin_ii_10(FakePinBuild()) == ([], [])
+
+
+def test_pin_ii_stat_maps_10_entry():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert ('@@ pinned_enemies_have_enemy_critical_strike_chance_+%_against_self | skill:SupportPinPlayerTwo\n'
+            'mod("CritChance", "INC", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }),') in text
