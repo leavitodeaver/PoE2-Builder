@@ -13875,8 +13875,11 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # UniqueColdResistancePenetration1 "Damage Penetrates 75% Cold Resistance" (the files map no unique to its mods), and
 # poe2db's 1.0 page still lists it: the better reading is that it STAYS; the r10-items overlay that dropped it was
 # reverted by TRAIN177, so on this base PoB's own text keeps it.)
-FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
-                           r"inverted$", re.I)
+FROZEN_INVERT = re.compile(r"^Hits (?:against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?|treats? Frozen (?:Enemy|Target) )"
+                           r"Monster Elemental Resistances? values as inverted$", re.I)
+# (R10 ITEMS3, 11 Dec 2026) the second form is the 1.0 game text: "Hits treat Frozen Enemy Monster Elemental Resistance
+# values as inverted" (The Pandemonius' 1.0 card, poe2db + game text read 11 Dec; THE USER's uniques page data,
+# scratch/manager/research/uniques-1-0.json); the first is the 1.0.0 notes' wording, kept for texts that carry it
 
 
 def frozen_invert_mods(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:

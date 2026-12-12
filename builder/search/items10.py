@@ -916,7 +916,10 @@ RALLY_STANDIN_10 = "Allies in your Presence gain added Attack Damage equal to (1
 # unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
 # PoB's engine has 3: FOR MECHC103 / the engine)
 BASE_IMPLICITS_10 = {
-    ("*", "Belt"): [("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")],
+    # (ITEMS3, the manager's 11 Dec 18:25 ruling: GAME DATA WINS for numbers) no belt-wide Charm Slot cut: the 1.0 export's
+    # belts keep "Has (1-3) Charm Slot" (data/pob-data-1_0/game-27327997 Bases/belt.lua, 17 belts; 4 new Genesis bases
+    # "Has 1 Charm Slot"); the other reading, note line 1534's (1-2), was the swap here until 11 Dec (ITEMS1). RESEARCH110
+    # confirms with a live listing (a belt with 3 Charm Slots).
     ("Fine Belt", "Belt"): [("Flasks gain 0.17 charges per Second", "Flasks gain (0.25-0.33) charges per Second")],
     ("Rawhide Belt", "Belt"): [("(20-30)% increased Life Recovery from Flasks", "(30-40)% increased Life Recovery from Flasks")],
     ("Linen Belt", "Belt"): [("(20-30)% increased Mana Recovery from Flasks", "(30-40)% increased Mana Recovery from Flasks")],
@@ -1079,10 +1082,13 @@ BASE_MOVES_10 = {
     # (line 459; the manager 23:24: mine) "Is now found on the Linen Belt base item type" (its other lines are COV75's
     # text). Belts carry no level requirement in the data: None (no LevelReq line to change)
     "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
+    # (ITEMS2, line 356) "It is now found on the Rawhide Belt base item type" (its other lines: tool_uniques.json raw_1_0)
+    "Umbilicus Immortalis": ({"Linen Belt": "Rawhide Belt"}, None),
 }
 # A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
 BASE_MOVE_IMPLICITS_10 = {
     "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
+    "Umbilicus Immortalis": [("(20-30)% increased Mana Recovery from Flasks", "(20-30)% increased Life Recovery from Flasks")],
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 

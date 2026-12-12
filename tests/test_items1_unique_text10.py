@@ -74,8 +74,8 @@ def test_base_moves(monkeypatch, rules):
         # (line 459) Midnight Braid on Linen Belt with the Linen Belt's 1.0 implicit and belts' 1-2 Charm Slots
         braid = by["Midnight Braid"]["raw"].split("\n")
         assert by["Midnight Braid"]["base"] == "Linen Belt" and "Linen Belt" in braid
-        assert "(30-40)% increased Mana Recovery from Flasks" in braid and "Has (1-2) Charm Slot" in braid
-        assert not any("Life Recovery from Flasks" in x or "(1-3) Charm" in x for x in braid)
+        assert "(30-40)% increased Mana Recovery from Flasks" in braid and "Has (1-3) Charm Slot" in braid  # (ITEMS3: the 1.0 game data's belts keep 'Has (1-3) Charm Slot' (data/pob-data-1_0/game-27327997 Bases/belt.lua: 17 belts; THE USER's uniques page shows (1-3) too); the manager's 11 Dec 18:25 ruling: game data wins over the notes for numbers)
+        assert not any("Life Recovery from Flasks" in x or "(1-2) Charm" in x for x in braid)
         assert "After spending 200 Mana your next plant skill will be Overgrown" in by["Lifesprig"]["raw"].split("\n")
     else:
         assert by["Midnight Braid"]["base"] == "Rawhide Belt" and "Has (1-3) Charm Slot" in by["Midnight Braid"]["raw"]
@@ -94,7 +94,7 @@ def test_an_added_line_already_held_is_not_added_again(monkeypatch):
 
 
 @pytest.mark.parametrize("rules, slots, minimum", [
-    ("1.0", "Has (1-2) Charm Slot", "30% less minimum Physical Attack Damage"),
+    ("1.0", "Has (1-3) Charm Slot", "30% less minimum Physical Attack Damage"),  # (ITEMS3: the 1.0 game data's belts keep 'Has (1-3) Charm Slot' (data/pob-data-1_0/game-27327997 Bases/belt.lua: 17 belts; THE USER's uniques page shows (1-3) too); the manager's 11 Dec 18:25 ruling: game data wins over the notes for numbers)
     ("0.5", "Has (1-3) Charm Slot", "(30-40)% less minimum Physical Attack Damage"),
 ])
 def test_ryslathas_coil_charm_slots(monkeypatch, rules, slots, minimum):
