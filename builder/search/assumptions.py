@@ -8481,8 +8481,8 @@ class Assumptions:
                             min(1.0, number(covp1_presses[models.RAISE_SHIELD][0]) * recovery_mod.RAISED_TAP_SECONDS)
                             if models.RAISE_SHIELD in covp1_presses else 0.0)
             covp1_mods, covp1_notes = models.towering_shield_model(
-                texts, covp1_raised, covp1_bosses.benefit_skill_time(
-                    {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss}),
+                texts, covp1_raised, covp1_bosses.benefit_skill_time(packs_mod.when_hit_view(  # (R10 MAP3)
+                    build, {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss})),
                 forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.MAGNUM_LINE.match(t.strip()) for t in texts):  # (COVP1: models.MAGNUM_LINE's note)
@@ -12257,6 +12257,7 @@ class Assumptions:
 
             got = {**stats, **build.call("stats", fields=list(dict.fromkeys(
                 models.MELEE_REFLECT_FIELDS + list(models.MODEL_FIELDS))))}
+            got = packs_mod.when_hit_view(build, got)  # (R10 MAP3: the packs' hits on a mapping request)
             boss_name = bosses.of(got).name
             reflect, reflect_notes = models.melee_reflect_model(
                 [e["text"] for e in source_lines], got, boss_name, bosses.benefit_skill_time(got),
@@ -16250,7 +16251,8 @@ class Assumptions:
         income, parts, unread = models.ward_income(
             regen, pool, texts, kalguur=kalguur, stuns=stuns, stuns_how=stuns_how,
             kills=(number(kills[0]), number(kills[1])), on_block=number(pools.get("WardOnBlock")),
-            block=number(pools.get("EffectiveBlockChance")), every=bosses.benefit_skill_time(pools),  # (a "when hit" benefit, MECHD4)
+            block=number(pools.get("EffectiveBlockChance")),
+            every=bosses.benefit_skill_time(packs_mod.when_hit_view(build, pools)),  # ("when hit", MECHD4; R10 MAP3)
             rage_reaches=getattr(build, "rage_max_reaches", None),  # (MECHB48: MECHC47's reaches of Maximum Rage)
             **feeds)
         animus_ward, animus_how = self.animus_exchange_ward(skills, budget)  # (MECHC93: models.ANIMUS_EXCHANGE's note)
@@ -22454,7 +22456,7 @@ class Assumptions:
         request = getattr(getattr(build, "ctx", None), "request", None)
         if getattr(request, "boss", None):
             read["_boss"] = request.boss
-        every = bosses.benefit_skill_time(read)
+        every = bosses.benefit_skill_time(packs_mod.when_hit_view(build, read))  # (R10 MAP3: the packs' pace)
         return (1.0 / every if every > 0 else 0.0), (
             f"the boss's damaging uses, one every {every:.2f} s (bosses.benefit_skill_time, LOW), each taken to reach it "
             "(LOW: a Frozen Locus crystal at its feet, a Shield Wall between you)")

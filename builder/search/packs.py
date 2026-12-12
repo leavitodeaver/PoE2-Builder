@@ -305,6 +305,15 @@ def taken_view(build, seen: dict) -> dict:
     return read if read.get(APPLIED) else seen
 
 
+def when_hit_view(build, seen: dict) -> dict:
+    """(R10 MAP3; the manager 17:20 (2)) taken_view for a "when hit" reader (bosses.benefit_skill_time's callers that
+    read PoB's own stats): on a mapping build the request's DEFAULT boss a caller put in `_boss` (a mapping request names
+    no boss: `request.boss or DEFAULT`) is taken out first, so the packs' pace is read. Unchanged otherwise."""
+    if is_mapping_build(build) and (seen or {}).get("_boss"):
+        seen = {k: v for k, v in seen.items() if k != "_boss"}
+    return taken_view(build, seen)
+
+
 def on_you_view(build, seen: dict) -> dict:
     """(R10 MAP2; the manager's 16:33: "the remaining pinnacle readers on mapping requests read the packs") `seen` (the
     Assumptions pass's own stats for the readers of what the enemy does to you: its Ignites / Shock / Poison / Bleed

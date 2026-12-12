@@ -118,3 +118,27 @@ def test_dazed_stats_carry_the_mapping_keys(monkeypatch):
     assert got[recovery.MAPPING_KEY] == 80.0 and got[packs.JUICE_KEY] == "t15_3_tablets"
     B.boss_stats = {"_boss": bosses.DEFAULT}
     assert recovery.MAPPING_KEY not in assumptions.models.dazed_stats(B())
+
+
+# --- (the manager 17:20 (2)) "when hit" reads on mapping requests: the packs' pace
+from tests.test_map2_enemy import SEEN  # noqa: E402
+
+
+def test_benefit_time_reads_the_packs_when_the_stats_carry_the_mapping_key():
+    mapped = {**SEEN, **MAPPING}
+    want = packs.with_map_packs(mapped)["enemySkillTime"]
+    assert bosses.benefit_skill_time(mapped) == pytest.approx(want) and want != SEEN["enemySkillTime"]
+    assert bosses.benefit_skill_time(dict(SEEN)) >= SEEN["enemySkillTime"]  # (no key: the pinnacle's, as before)
+
+
+def test_when_hit_view_drops_the_requests_default_boss_on_mapping():
+    class B:
+        boss_stats = dict(MAPPING)
+
+        def call(self, *_a, **_k):
+            return {}
+    got = packs.when_hit_view(B(), {**SEEN, "_boss": bosses.DEFAULT})
+    assert got.get(packs.APPLIED) and "_boss" not in got
+    B.boss_stats = {"_boss": bosses.DEFAULT}
+    same = {**SEEN, "_boss": bosses.DEFAULT}
+    assert packs.when_hit_view(B(), same) is same
