@@ -10924,6 +10924,12 @@ class Assumptions:
             # (COV76-V6: the boss's Frozen share, as MECH98 reads an ailment for kills of the adds; None if unread)
             spite_frozen = (getattr(build, "ailment_uptimes", None) or {}).get("Frozen")
             spite_cold = number(getattr(bosses.of({"_boss": spite_boss}), "cold", 0))  # (the boss's Cold resistance)
+            if (spite_map := packs_mod.near_kills(build)) is not None:  # (R10 MAP3: a mapping request's packs: the
+                # kills beside a living pack member, an average map monster's Life, the map monsters' Cold resistance;
+                # the Frozen share the map enemy's own, as PoB reads it against the map monster)
+                spite_adds = (spite_map[0], 1.0, spite_map[2])
+                spite_life = (spite_map[1], "an average map monster")
+                spite_cold = packs_mod.enemy_resist(build, "cold", spite_cold)
             hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], spite_frozen,
                                                                 f"{spite_adds[2]}; {spite_life[1]}", spite_cold)
             # (COV76 A67-45: the headline is scored, a damage source of its own beside PoB's)
@@ -13783,6 +13789,11 @@ class Assumptions:
         split = build.call("cullSplit") or {}
         notes = []
         hit_gain = 0.0  # (the hit Cull's gain over base, as counted)
+        # (R10 MAP3: a mapping request's map monsters, each its own Cull window: packs.cull_target)
+        target = packs_mod.cull_target(build)
+        pool_c = target["pool"] if target else conditions_mod.boss_pool(boss)
+        bars_c = target["bars"] if target else conditions_mod.life_bars(boss)
+        against = target["name"] if target else boss
         if unticked is not None:
             m, own = unticked
             if full <= 0:  # (no group in Full DPS: the objective scores the main skill alone)
@@ -13791,14 +13802,14 @@ class Assumptions:
                                             **models.dazed_stats(build)})[0] if split.get("heavyOnly") else 0.0
             empowered = self.empowered_uses(stats) if split.get("empowerOnly") else None
             scale, how, confidence = conditions_mod.cull_window_scale(
-                m, m, conditions_mod.boss_pool(boss), own["dps"] / m, own["hits"], own["hit"], own["dot"], split, heavy,
-                empowered, None, bars=conditions_mod.life_bars(boss))
+                m, m, pool_c, own["dps"] / m, own["hits"], own["hit"], own["dot"], split, heavy,
+                empowered, None, bars=bars_c)
             hit_gain = (m - 1.0) * scale if full <= 0 else 0.0
             if scale < 1.0 or how:
                 build.objective.cull_scale = scale
-                notes.append({"label": f"Culling Strike against {boss}: the time a Cull saves*",
+                notes.append({"label": f"Culling Strike against {against}: the time a Cull saves*",
                               "value": f"x{scale:.3f} of PoB's",
-                              "basis": how + "; the main skill isn't in Full DPS, so its own CullMultiplier (x"
+                              "basis": how + (("; " + target["how"]) if target else "") + "; the main skill isn't in Full DPS, so its own CullMultiplier (x"
                                        f"{m:.3f}) is the one rescaled", "confidence": confidence})
         if entry is not None:
             mult = 1.0 + culled / max(base, 1e-9)
@@ -13810,15 +13821,15 @@ class Assumptions:
             main_mult = number(stats.get("CullMultiplier"))
             other = self.other_culler(mult) if main_mult < mult - 1e-6 else None
             scale, how, confidence = conditions_mod.cull_window_scale(
-                mult, main_mult, conditions_mod.boss_pool(boss), base,
+                mult, main_mult, pool_c, base,
                 number(stats.get("Speed")) * models.hit_fraction(stats),
                 number(stats.get("TotalDPS")), number(stats.get("TotalDotDPS")), split, heavy, empowered, other,
-                bars=conditions_mod.life_bars(boss))  # (MECHC31: the Cull on the last Life bar only, R26-64)
+                bars=bars_c)  # (MECHC31: the Cull on the last Life bar only, R26-64; R10 MAP3: one bar a map monster)
             hit_gain = (mult - 1.0) * scale
             if scale < 1.0 or how:
                 build.objective.cull_scale = scale
-                notes.append({"label": f"Culling Strike against {boss}: the time a Cull saves*", "value": f"x{scale:.3f} of PoB's",
-                              "basis": how, "confidence": confidence})
+                notes.append({"label": f"Culling Strike against {against}: the time a Cull saves*", "value": f"x{scale:.3f} of PoB's",
+                              "basis": how + (("; " + target["how"]) if target else ""), "confidence": confidence})
         if murderous and not any(r.get("source") == "Skill:SupportEmpoweredCullPlayer" for r in split.get("rows") or []):
             notes += self.empowered_cull(boss, stats, base, hit_gain, split)
             hit_gain = max(hit_gain, build.objective.whole_scales.get(models.MURDEROUS_INTENT, 1.0) * (1.0 + hit_gain) - 1.0)
@@ -13833,13 +13844,19 @@ class Assumptions:
         from builder.search import bosses
         build = self.build
         inc = number(split.get("inc")) or 1.0
-        threshold = bosses.cull_threshold(boss) / 100.0 * inc
+        target = packs_mod.cull_target(build)  # (R10 MAP3: map monsters on a mapping request)
+        threshold = (target["threshold"] if target else bosses.cull_threshold(boss) / 100.0) * inc
         rate, rate_how = self.empowered_uses(stats)  # (R10 MODEL18: stats at the main's paid uses already, the caller's)
-        share, how = conditions_mod.empowered_cull_saving(threshold / conditions_mod.life_bars(boss),
-                                                          conditions_mod.boss_pool(boss), base, rate)  # (MECHC31)
+        share, how = conditions_mod.empowered_cull_saving(
+            threshold / (target["bars"] if target else conditions_mod.life_bars(boss)),
+            target["pool"] if target else conditions_mod.boss_pool(boss), base, rate)  # (MECHC31)
+        if target:
+            boss, how = target["name"], how.replace("fight", "fight per monster") + "; " + target["how"]
         gain = share / (1.0 - share) if share < 1.0 else 0.0
         label = f"Murderous Intent's Cull on Empowered uses against {boss}*"
-        play = "Use the skill Murderous Intent supports as the boss gets low: the Empowered hit under the threshold Culls it."
+        play = ("Use the skill Murderous Intent supports as the boss gets low: the Empowered hit under the threshold Culls it."
+                if not target else "Use the skill Murderous Intent supports on packs: the Empowered hit Culls every "
+                "monster it reaches that's under the threshold.")
         basis = (f"{how}; {rate_how}; threshold {threshold:.2%} of Life + ES (x{inc:.2f} increased Culling Strike "
                  "Threshold, MEDIUM); PoB gives this skill no Cull")
         if gain <= hit_gain:
@@ -13877,9 +13894,16 @@ class Assumptions:
             hit_gain = (unticked[0] - 1.0) * build.objective.cull_scale
         existing = (1.0 + hit_gain) * build.objective.whole() - 1.0
         inc = number((build.call("cullSplit") or {}).get("inc")) or 1.0
-        factor, note = models.mist_raven_cull_gain(bosses.cull_threshold(boss) / 100.0 * inc,
-                                                   conditions_mod.life_bars(boss), conditions_mod.boss_pool(boss),
-                                                   base, rate, existing, boss)
+        target = packs_mod.cull_target(build)  # (R10 MAP3: map monsters on a mapping request)
+        if target:
+            factor, note = models.mist_raven_cull_gain(target["threshold"] * inc, target["bars"], target["pool"],
+                                                       base, rate, existing, target["name"])
+            note = {**note, "basis": note["basis"].replace("fight", "fight per monster") + "; " + target["how"]
+                    + " (the raven's drive-by taken to reach each monster, MEDIUM-LOW)"}
+        else:
+            factor, note = models.mist_raven_cull_gain(bosses.cull_threshold(boss) / 100.0 * inc,
+                                                       conditions_mod.life_bars(boss), conditions_mod.boss_pool(boss),
+                                                       base, rate, existing, boss)
         if factor > 1.0:
             build.objective.whole_scales[models.MIST_RAVEN_CULL_KEY] = factor
         return [note]
@@ -14181,11 +14205,19 @@ class Assumptions:
         from builder.search import bosses, boss_hits
         build = self.build
         inc = number(split.get("inc")) or 1.0
-        threshold = bosses.cull_threshold(boss) / 100.0 * inc
-        every = bosses.benefit_skill_time(stats)
+        target = packs_mod.cull_target(build)  # (R10 MAP3: map monsters on a mapping request)
+        threshold = (target["threshold"] if target else bosses.cull_threshold(boss) / 100.0) * inc
+        # (R10 MAP3) on a map the Block Culls the monster whose hit it Blocked, so a monster's window waits on ITS
+        # hits (one every packs.MONSTER_HIT_EVERY s while it attacks you), not the whole pack's
+        every = target["hit_every"] if target else bosses.benefit_skill_time(stats)
         blocks = boss_hits.block_share(stats) / every if every > 0 else 0.0
-        share, how = conditions_mod.block_cull_saving(threshold / conditions_mod.life_bars(boss),
-                                                      conditions_mod.boss_pool(boss), base, blocks)  # (MECHC31)
+        share, how = conditions_mod.block_cull_saving(
+            threshold / (target["bars"] if target else conditions_mod.life_bars(boss)),
+            target["pool"] if target else conditions_mod.boss_pool(boss), base, blocks)  # (MECHC31)
+        if target:
+            boss, how = target["name"], (how.replace("the boss is", "each monster is").replace("its hits", "ITS hits")
+                                         + "; " + target["how"] + "; every monster taken to attack you through its "
+                                         "window (an upper side: monsters out of reach don't, LOW-MEDIUM)")
         gain = share / (1.0 - share) if share < 1.0 else 0.0
         label = f"Enemies are Culled on Block (Doomgate) against {boss}*"
         play = "Block the boss's hits once it is low: a Block under the threshold Culls it."
@@ -14197,7 +14229,8 @@ class Assumptions:
         build.objective.whole_scales["Enemies are Culled on Block"] = (1.0 + gain) / (1.0 + max(hit_gain, 0.0))
         return [{"label": label, "value": f"+{gain:.2%} DPS",
                  "basis": (f"{how}; blockable hits Blocked {boss_hits.block_share(stats):.0%}, one boss hit every "
-                           f"{every:.2f} s (the 'when hit' benefit pace, LOW); threshold {threshold:.2%} of Life + ES "
+                           f"{every:.2f} s (" + ("one map monster's own pace, MEDIUM" if target else "the 'when hit' benefit pace, LOW")
+                           + f"); threshold {threshold:.2%} of Life + ES "
                            f"(x{inc:.2f} increased Culling Strike Threshold, MEDIUM); counted on all of the build's "
                            "damage, main-skill scoring too (PoB ignores the line)"),
                  "confidence": "LOW", "play": play}]

@@ -5486,6 +5486,12 @@ def low_life_share(build: Any) -> tuple[float, str]:
 
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     life = bosses.life_share_of_pool(boss)
+    from builder.search import packs
+
+    if packs.MAP_ENEMY and packs.is_mapping_build(build):  # (R10 MAP3: the map monster PoB scores carries no Energy
+        # Shield (packs.map_enemy_config, not a boss); map monsters' own ES not read (some have it: an overcount of the
+        # Low Life share there, LOW-MEDIUM); the map's higher Cull, in PoB's CullMultiplier, is taken off below)
+        life, boss = 1.0, "a map monster"
     mult = number((getattr(build, "stats", None) or {}).get("CullMultiplier"))  # (the objective's base fields carry it)
     cull = min(max(1.0 - 1.0 / mult, 0.0), 0.99) if mult > 1.0 else 0.0
     share = max(LOW_LIFE_SHARE * life - cull, 0.0) / (1.0 - cull)

@@ -1140,6 +1140,10 @@ def of(stats: dict | None = None) -> Boss:
 def threshold_scale(stats: dict | None = None) -> float:
     """PoB's Heavy Stun / Freeze / Electrocute / Pin buildup x this = the buildup against the boss (938 / its poise);
     938 / 100 under the 'Poise x6 only' reading (POISE_X6_ONLY's note)."""
+    from builder.search import packs  # (R10 MAP3: a mapping request's map monsters, packs.poise_scale)
+
+    if (mapped := packs.poise_scale(stats)) is not None:
+        return mapped
     return POB_POISE / (100 if poise_x6_only(stats) else of(stats).poise)
 
 

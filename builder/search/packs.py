@@ -202,6 +202,61 @@ def map_cull(juice_value: object = None) -> float:
     return round(100 * (1 - sum(s * RARITY_LIFE[r] * (1 - CULL[r] / 100) for r, s in shares.items()) / life), 4)
 
 
+# (R10 MAP3) Map monsters' Poise (their Heavy Stun / Freeze / Electrocute / Pin threshold, as a % of the level's base):
+# PoB scores a mapping request's map enemy as not a boss (map_enemy_config: enemyIsBoss None, PoB's own 100%), while
+# bosses.threshold_scale rescaled PoB's buildup by 938 / the pinnacle's Poise as if PoB scored its Pinnacle enemy.
+# POISE_COLUMN: the pack members' MonsterVarieties.PoiseThreshold column, weighted by the pack entries x the members'
+# Life, harmonic (the bar's fill time), over every ordinary pack: 105.7% (mean 110.4; the 34 packs naming a real map:
+# 108.1 / 113.4; 24% of the Life at the plain 100) (1.0 export snapshot-27340507: scratch/map3/poise_members.py, MEDIUM:
+# the same weighting as MONSTER_LIFE_MULT). POISE_RARITY: the 1.0 Mods' poise_threshold_+%_final_from_rarity, MonsterMagic2
+# +26 / MonsterRare2 +125 (Unique +500, RareMonsterPack +70 not read: a Rare's pack-mates' line, UNVERIFIED which
+# monsters carry it) (checked: every Mods row holding that stat, scratch/map3/poise_rarity.py; HIGH). A Rare's own
+# monster mods that raise Poise not read (a low side of the threshold).
+POISE_COLUMN = 105.7
+POISE_RARITY = {"Normal": 1.0, "Magic": 1.26, "Rare": 2.25}
+
+
+def map_poise(juice_value: object = None) -> float:
+    """The map monsters' Poise % over the juice's rarity mix, weighted by Life, harmonic (the note above)."""
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
+    return sum(life.values()) / sum(w / (POISE_COLUMN * POISE_RARITY[r]) for r, w in life.items())
+
+
+def poise_scale(stats: dict | None) -> float | None:
+    """bosses.threshold_scale on a mapping request's stats (MAPPING_KEY set, as dazed_stats carries it) with the map
+    enemy on: PoB's 100% (not a boss) / map_poise; None otherwise (the boss preset's)."""
+    if not (MAP_ENEMY and active(stats or {})):
+        return None
+    return 100.0 / map_poise((stats or {}).get(JUICE_KEY))
+
+
+def cull_target(build) -> dict | None:
+    """(R10 MAP3; the manager 17:20 (1)) What the Culling models (Murderous Intent's Empowered Cull, the Mist Raven's
+    Cull, Culled on Block, Lightning Warp's Shocked Ground window) read on a mapping build with the map enemy on, in
+    place of the boss preset's threshold / Life bars / pool: {"threshold": map_cull's Life-weighted share (the one PoB's
+    CullMultiplier is given, map_enemy_config), "bars": 1.0 (a map monster dies once: EVERY monster gets its own Cull
+    window, so the saving is per monster, at its own fight time pool / DPS: an area skill's DPS lands on each monster it
+    hits, MEDIUM), "pool": an average map monster's Life (monster_life, the juice's rarity mix: one average monster, not
+    each rarity apart, LOW-MEDIUM), "hit_every": one monster's seconds between hits on you (MONSTER_HIT_EVERY), "name",
+    "how"}. None when not mapping (the boss preset's, unchanged)."""
+    from builder.search import recovery
+
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        return None
+    stats = build.boss_stats
+    level = _num(stats.get(recovery.MAPPING_KEY))
+    life = monster_life(level, stats)
+    if life <= 0:
+        return None
+    t = map_cull(stats.get(JUICE_KEY))
+    return {"threshold": t / 100.0, "bars": 1.0, "pool": life, "hit_every": MONSTER_HIT_EVERY, "name": "map monsters",
+            "how": (f"map monsters (a mapping request): each its own Cull window at {t:.1f}% (Normal 35% / Magic 20% / "
+                    f"Rare 10% over the pack's Life), an average monster's {life:,.0f} Life at level "
+                    f"{int(min(max(round(level), 1), recovery.MAPPING_MAX_LEVEL))} ({juice(stats.get(JUICE_KEY))[0]} "
+                    f"juice), not the pinnacle's last bar (LOW-MEDIUM: one average monster)")}
+
+
 @functools.lru_cache(maxsize=8)
 def _table(path: str, name: str) -> tuple[float, ...]:
     text = Path(path).read_text(encoding="utf-8")
@@ -592,12 +647,36 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     rate, how = kill_rate(stats)
     cycle = clear_cycle(stats)
     out = {bosses.KILLS_STAT: rate, bosses.CULLS_STAT: rate, bosses.ADD_LIFE_STAT: cycle["life"] if cycle else 0.0,
-           "_map_kills_how": how}
+           "_map_kills_how": how, "_map_targets": cycle["targets"] if cycle else 0.0,
+           "_map_size": cycle["size"] if cycle else 0.0}
     try:
         setattr(build, KILLS_CACHE, out)
     except Exception:
         pass
     return {**base, **out}
+
+
+def near_kills(build) -> tuple[float, float, str] | None:
+    """(R10 MAP3; the manager 17:20 (1): Frozen Spite, and any "% of the slain enemy's Life" source that hits the
+    monsters next to the one slain) (kills a second whose dying monster still has a living pack member next to it, an
+    average slain monster's Life, how) on a mapping build; None otherwise (the boss preset's adds, unchanged). The pack
+    dies in batches of the build's `targets` (clear_cycle): every batch but the last leaves living members beside the
+    slain, so that share of the kills is 1 - targets / pack size (0 where one use reaches the whole pack). A pack's
+    members stand within a few metres of each other (taken as within Frozen Spite's 1.5 m blast of where a fragment
+    lands: LOW-MEDIUM, the upper side; MonsterPacks gives no spacing). The slain monster's Life is the kills' average
+    (Normal / Magic / Rare at the juice's count shares x their Life: monster_life)."""
+    from builder.search import bosses
+
+    if not is_mapping_build(build):
+        return None
+    kills = kill_stats(build)
+    rate, life = _num(kills.get(bosses.KILLS_STAT)), _num(kills.get(bosses.ADD_LIFE_STAT))
+    size, targets = _num(kills.get("_map_size")), _num(kills.get("_map_targets"))
+    share = max(0.0, 1.0 - targets / size) if size > 0 else 0.0
+    return rate * share, life, (f"map packs: {rate:.2f} kills/s, {share:.0%} of them with a pack member still alive "
+                                f"beside the slain (batches of {targets:.1f} of {size:.1f} a pack; the pack's spacing "
+                                f"taken as within the blast, LOW-MEDIUM); an average slain monster's {life:,.0f} Life "
+                                f"({kills.get('_map_kills_how') or ''})")
 
 
 def note(build) -> dict | None:

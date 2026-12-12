@@ -17882,6 +17882,13 @@ class Conditions:
         that make it, "how"} for Storm Lance (Frenzy Charges gained) and Gathering Storm (Tempest Bells to explode)."""
         kind = SHOCKED_GROUND_GATED.get(self.main_skill)
         if kind == "cull":
+            from builder.search import packs
+            target = packs.cull_target(self.build)  # (R10 MAP3: map monsters on a mapping request)
+            if target:
+                t = target["threshold"]
+                return {"share": t, "how": f"each map monster under its Cull threshold, the last {t:.1%} of its Life "
+                                           f"(an upper bound as for a boss; the walk between packs not taken off: "
+                                           f"there's no monster to warp to there, LOW-MEDIUM); " + target["how"]}
             boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
             t = bosses.cull_threshold(boss) / 100
             return {"share": t, "how": f"the boss under the Cull threshold, the last {t:.1%} of its pool (an upper "
