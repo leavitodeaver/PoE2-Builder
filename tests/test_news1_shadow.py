@@ -981,3 +981,33 @@ def test_a_held_lead_or_clockwork_trap_labels_its_re_arm_and_stored_use_in_the_n
     clock = traps.held_base_notes(build("Mechanised Trap"), Main())
     assert len(clock) == 1 and clock[0]["confidence"] == "UNVERIFIED" and "one at a time" in clock[0]["basis"]
     assert traps.held_base_notes(build("Spike Trap"), Main()) == []
+
+
+def test_a_1_0_trap_s_granted_skill_rate_comes_from_its_throw_skill():
+    # (RECHECK2B, POE2T21070) on PoB's 1.0 data the main skill is the trap's damage (cast rate, no cooldown); the throw
+    # skill (<X>TrapThrowPlayer) holds the cooldown, so the triggers are its uses
+    from builder.preview import traps
+
+    class Main:
+        name = "Fire Trap"
+
+    groups = [{"index": 1, "main": True, "fromItem": False, "gems": [{"name": "Fire Trap"}],
+               "skills": [{"name": "Fire Trap", "id": "FireTrapThrowPlayer"}, {"name": "Fire Trap", "id": "FireTrapPlayer"}]},
+              {"index": 2, "main": False, "fromItem": True, "gems": [{"name": "Conduit", "level": 11}],
+               "skills": [{"name": "Conduit"}]}]
+
+    class B:
+        ctx = None
+
+        @staticmethod
+        def call(name, indices=None, actives=None, **_):
+            if name == "groups":
+                return {"groups": groups}
+            if indices == [1]:
+                assert actives == [1]
+                return {"rates": [{"name": "Fire Trap", "speed": 0.25}]}
+            return {"rates": [{"name": "Conduit", "speed": 1.0, "cooldown": 1.0, "totalDPS": 100.0}]}
+
+    assert traps.throw_speed(B(), groups) == 0.25
+    _, notes, added = traps.granted_model(B(), Main(), {"Speed": 1.75})
+    assert added == pytest.approx(100 * 0.25) and "0.250 throws a second" in notes[0]["basis"]

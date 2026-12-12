@@ -335,5 +335,7 @@ def test_pob_fires_conduit_trap_s_conduit_at_the_trap_skill_s_triggers(engine):
     mods, notes, added = traps.granted_model(Build(), Main(), stats)
     print("CONDUIT", row, stats, [n.get("basis") for n in notes])
     per_use = (row.get("combinedDPS") or row["totalDPS"]) / row["speed"]
-    assert added == pytest.approx(per_use * min(stats["Speed"], 1 / (row.get("cooldown") or 1.0)), rel=1e-6), notes
+    throws = traps.throw_speed(Build(), engine.call("groups")["groups"])  # (1.0: the throw skill's uses)
+    throws = stats["Speed"] if throws is None else throws
+    assert added == pytest.approx(per_use * min(throws, 1 / (row.get("cooldown") or 1.0)), rel=1e-6), notes
     assert added > 0 and mods
