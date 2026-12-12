@@ -4030,6 +4030,16 @@ REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)
 # recover_4_life_per_x_life_regeneration_per_minute_every_4_seconds = 12 per minute = 0.2 a second. The notes' "0.5" is
 # not the game's: 4 per 0.2 (x4 the 0.5 burst; the notes' reading was x1.6, an UNDERCOUNT). Data wins for numbers.)
 REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
+# (RECHECK7; GGG's 1.0.0 Hotfix 5, 12 Dec 2:31 AM, post 2941; an OVERCOUNT before) "Igniferis now once again recovers 1
+# Life for every 0.2 Life Recovery per second from Regeneration every 4 seconds ... intended to be 4 Life every 0.5
+# seconds, but was actually 4 Life every 0.2 seconds. This is a temporary change until we can correct both values."
+# The live game reads 1 per 0.2 again, whatever the copy's text or the export says (the newest export, 27335028 of
+# 12 Dec 02:10, predates the hotfix and still has recover_4_life_per_x_..., 4 per 0.2: the notes are newer). TEMPORARY:
+# when GGG ships the corrected values (4 per 0.5, or new ones), set this to them or to None (None: the copy's own
+# numbers, with REGEN_BURST_10's remap above). The line comes from one mod only, UniqueRecoverLifeBasedOnRegen1
+# (checked: every 27335028 table row whose stat columns name the stat, PassiveSkills included: Mods only; Mods.json of
+# 27312575; PoB's ModItemExclusive / Uniques, 0.5 and the 1.0 overlay: Igniferis only; second source: GGG's notes).
+REGEN_BURST_LIVE_10: tuple[float, float] | None = (1.0, 0.2)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
@@ -4041,6 +4051,8 @@ def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None
             every, amount, per = float(m.group(1)), float(m.group(2)), float(m.group(3))
             if rules10.on() and (amount, per) == REGEN_BURST_05:
                 amount, per = REGEN_BURST_10  # (1.0.0 line 267: existing copies change too)
+            if rules10.on() and REGEN_BURST_LIVE_10:
+                amount, per = REGEN_BURST_LIVE_10  # (RECHECK7: Hotfix 5's TEMPORARY live value, every copy)
             if every > 0 and per > 0:
                 income.add("LifeOnEventRecovery", regen / per * amount / every,
                            f"Recover {amount:g} Life every {every:g} s per {per:g} Life Regeneration ({regen:,.1f}/s, "

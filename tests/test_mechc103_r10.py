@@ -193,7 +193,9 @@ def test_briskwrap_consumes_spare_corpses_for_flask_charges(monkeypatch):
 
 def test_igniferis_1_0_reads_4_life_per_0_2_regeneration_on_old_copies_too(monkeypatch):
     """1.0.0 line 267 ("affects existing versions"), the numbers from the 1.0 export (RECHECK1:
-    UniqueRecoverLifeBasedOnRegen1, 4 Life per 0.2 regeneration every 4 s; the notes said 0.5)."""
+    UniqueRecoverLifeBasedOnRegen1, 4 Life per 0.2 regeneration every 4 s; the notes said 0.5). Without Hotfix 5's
+    temporary live value (RECHECK7: tests/test_recheck7.py holds the live reading)."""
+    monkeypatch.setattr(recovery, "REGEN_BURST_LIVE_10", None)
     monkeypatch.delenv("POE2_RULES", raising=False)
     for line in ("Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from Regeneration",
                  "Every 4 seconds, Recover 4 Life for every 0.2 Life Recovery per second from Regeneration"):
