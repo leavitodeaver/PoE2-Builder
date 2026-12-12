@@ -141,11 +141,20 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
 
 
 def confirm_cost(runs: dict) -> float:
-    """(FINALIZE9) The confirm pass's reserve: the MEDIAN of the recent finish-pass readings (the first pass reads the
-    slowest, WORST; the confirm pass runs only when a cut finish moved up once, so its slowest reading would double the
-    worst case: 115 s here made the 1-worker hint 643 s), DEFAULTS' finish pass with none. LOW, a time budget."""
-    values = [float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
-    return statistics.median(values) if values else DEFAULTS["finish pass"]
+    """(FINALIZE9; the manager 12 Dec 11:51 on AUDIT90's A67-219) The confirm pass's reserve and its fit test: a SLOW
+    pass, CONFIRM_QUANTILE (~90th percentile, linear between the recent finish-pass readings), not the median (812f99b7d:
+    about half the passes overran it) nor the slowest (0ba0ef3e6: 115 s made the 1-worker hint 643 s); DEFAULTS' finish
+    pass with none. The pass runs only if this much still ends by the hard end (inner.finish_to_rest). LOW, a time budget."""
+    values = sorted(float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0)
+    if not values:
+        return DEFAULTS["finish pass"]
+    at = CONFIRM_QUANTILE * (len(values) - 1)
+    low = int(at)
+    high = min(low + 1, len(values) - 1)
+    return values[low] + (at - low) * (values[high] - values[low])
+
+
+CONFIRM_QUANTILE = 0.9  # (the manager 12 Dec 11:51: "the ~90th percentile of recent pass times"; LOW)
 
 
 def as_run_costs(workers: int) -> dict[str, float]:

@@ -504,7 +504,7 @@ FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
 
 
 def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
-                   ahead: float = 0.0) -> list[float]:
+                   ahead: float = 0.0, confirm_ahead: float | None = None) -> list[float]:
     """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
     by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
     the start). search.finish_passes gets the count; returns the DPS after each pass run here.
@@ -516,8 +516,16 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
 
     (FINALIZE3, F41) `hard`: finalize's hard end. Past it, the next pass is the capped last one (at least one pass runs
     here, and the lower-of-two rule above holds as at the cap: the guard is never skipped); search.finish_cut is True when
-    the hard end, not the cap, ended passes that hadn't come to rest."""
+    the hard end, not the cap, ended passes that hadn't come to rest.
+
+    (FINALIZE9; AUDIT90 A67-219, the manager 12 Dec 11:51) the confirm pass runs only when `confirm_ahead` (a SLOW pass,
+    tail_costs.confirm_cost's ~90th percentile, + the export after it; default `ahead`) still ends by the hard end;
+    otherwise the guard below decides on the readings it has. (A67-216) Not at rest after the confirm pass, the LOWEST
+    of the three readings is delivered (the pre-move state put back when it is the lowest), so a 3-cycle or a slide
+    reads no higher than before the confirm pass did."""
     build = search.build
+    if confirm_ahead is None:
+        confirm_ahead = ahead
     def reading() -> tuple[float, float]:
         return getattr(build, "score", 0.0), build.objective.dps(build.stats)
 
@@ -526,6 +534,7 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
     cut = False
     confirm = False  # (FINALIZE9: the confirm pass is the next one)
+    first = None  # (FINALIZE9, A67-216: the pre-move reading and its state, kept through the confirm pass)
     search.finish_confirmed = None
     while passes < FINISH_PASSES:
         # (FINALIZE3; FINALIZE6: `ahead`, one pass's light cost: a pass that would end past the hard end is the last)
@@ -547,9 +556,12 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
             moves = len(readings) - (0 if done else 1)  # (the moves this call has seen between two readings)
             if (FINISH_CONFIRM and not confirm and moves < 2 and prev is not None
                     and (prev[1], prev[0]) < (last[1], last[0])):
-                confirm = True
-                continue
-            if confirm:
+                if hard is None or not hard.past(confirm_ahead):  # (A67-219: only when a slow pass fits)
+                    first = (prev, before_last)
+                    confirm = True
+                    continue
+                search.finish_confirmed = "did not fit"
+            elif confirm:
                 search.finish_confirmed = "still moving"
             rested, cut = False, True
             break
@@ -560,15 +572,22 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     # the result says so rather than call the last pass a settled reading)
     note = None
     if not rested and prev is not None:
-        if (prev[1], prev[0]) < (last[1], last[0]) and before_last is not None:
-            build.restore(before_last)
-            shown, other = prev, last
+        # (FINALIZE9, A67-216: with the confirm pass, the pre-move state is a candidate too) the lowest reading's state
+        current = object()
+        candidates = ([first] if first is not None else []) + [(prev, before_last), (last, current)]
+        low_reading, low_state = min(candidates, key=lambda c: (c[0][1], c[0][0]))
+        if low_state is current or low_state is None:
+            shown = last
         else:
-            shown, other = last, prev
-        lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
-        note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
-                f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES}"
-                + (", cut by the run's time limit" if cut else "") + ")")
+            build.restore(low_state)
+            shown = low_reading
+        others = [r for r, _ in candidates if r is not shown]
+        many = len(candidates) > 2
+        lower = (("the lowest" if many else "the lower") if all(shown[1] <= r[1] for r in others)
+                 else "the LAST (the lower could not be put back)")
+        note = (f"the finish did not settle: {'three' if many else 'two'} states, {lower} shown (DPS {shown[1]:,.0f} "
+                f"shown; the other state{'s' if many else ''} read " + " and ".join(f"{r[1]:,.0f}" for r in others)
+                + f"; passes {passes}, cap {FINISH_PASSES}" + (", cut by the run's time limit" if cut else "") + ")")
     # (SEARCH73: models.LEDGER_PIN's note) the time ledger's contested order chosen by the score, then one more pass in
     # the chosen order so the finished-state steps read it (it counts against no cap: a reading, not a settle)
     compare = getattr(search, "ledger_compare", None)
@@ -7435,8 +7454,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                   ahead=one_pass + owed(light, "finish pass")
-                   if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6: one pass and the export after it)
+                   ahead=(one_pass + owed(light, "finish pass")
+                          if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
+                   # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
+                   confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
+                                  if TAIL_LOOKAHEAD else 0.0))
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "

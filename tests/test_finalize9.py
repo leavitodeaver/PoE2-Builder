@@ -29,13 +29,16 @@ def test_reload_values_keeps_both_numbers():
 
 
 # (FINALIZE9: FINISH_CONFIRM) the finish cut after one pass of its own that moved the build up runs one confirm pass
-def _finish(monkeypatch, readings, confirm=True):
+def _finish(monkeypatch, readings, confirm=True, fits=True):
+    """A finish after one done pass: the hard end at 1100, each pass 40 s; the look-ahead before pass 1 (its slowest
+    pass + the export, 150 s) makes pass 1 the last; after it (1040) a slow confirm pass + the export (`fits`: 50 s,
+    else 70 s) does or doesn't end by the hard end (AUDIT90 A67-219)."""
     from types import SimpleNamespace
 
     monkeypatch.setattr(inner, "FINISH_CONFIRM", confirm)
     now = [1000.0]
     monkeypatch.setattr(inner.clock, "now", lambda: now[0])
-    hard = inner.FinalizeClock(30.0)  # (the hard end at 1030; a pass costs 40 s: the first pass here is the last)
+    hard = inner.FinalizeClock(100.0)
     values = iter(readings)
 
     class Objective:
@@ -53,7 +56,7 @@ def _finish(monkeypatch, readings, confirm=True):
         build.stats = {"dps": next(values)}
         build.score = build.stats["dps"] / 1000
 
-    inner.finish_to_rest(search, one_pass, done=1, hard=hard, ahead=40.0)
+    inner.finish_to_rest(search, one_pass, done=1, hard=hard, ahead=150.0, confirm_ahead=50.0 if fits else 70.0)
     return search, build, states
 
 
@@ -64,14 +67,26 @@ def test_one_move_up_then_at_rest_delivers_the_settled_state(monkeypatch):
     assert build.stats["dps"] == 6738.5 and not states and search.finish_confirmed == "at rest"
 
 
-def test_still_moving_after_the_confirm_pass_keeps_the_lower_of_the_last_two(monkeypatch):
-    # (a cycle: 2,413 -> 6,738 -> 2,413: the confirm pass's reading is the lower, kept; the guard holds)
-    search, build, _ = _finish(monkeypatch, [6738.0, 2413.0])
-    assert search.finish_passes == 3 and search.finish_cut and build.stats["dps"] == 2413.0
-    assert search.finish_confirmed == "still moving" and "the lower shown" in search.finish_note
-    # (a slide up: 2,413 -> 6,738 -> 9,000: the confirm pass's higher reading is put back to 6,738, the lower of the two)
-    search, build, states = _finish(monkeypatch, [6738.0, 9000.0])
-    assert build.stats["dps"] == 6738.0 and states and "6,738 shown" in search.finish_note
+def test_still_moving_after_the_confirm_pass_delivers_the_lowest_of_the_three(monkeypatch):
+    # (AUDIT90 A67-216: a 3-cycle 2,413 -> 6,738 -> 4,000 delivers 2,413, the pre-move state put back, as before the
+    # confirm pass; never the 4,000 the last two would give)
+    search, build, states = _finish(monkeypatch, [6738.0, 4000.0])
+    assert search.finish_passes == 3 and search.finish_cut and build.stats["dps"] == 2413.0 and states
+    assert search.finish_confirmed == "still moving" and "three states, the lowest shown" in search.finish_note
+    assert "6,738 and 4,000" in search.finish_note
+    # (a slide up: 2,413 -> 6,738 -> 9,000: the lowest, 2,413, as before)
+    search, build, _ = _finish(monkeypatch, [6738.0, 9000.0])
+    assert build.stats["dps"] == 2413.0
+    # (back down below the start: 2,413 -> 6,738 -> 1,000: the latest, nothing put back)
+    search, build, states = _finish(monkeypatch, [6738.0, 1000.0])
+    assert build.stats["dps"] == 1000.0 and not states
+
+
+def test_a_confirm_pass_that_would_end_past_the_hard_end_does_not_run(monkeypatch):
+    # (AUDIT90 A67-219, the manager 12 Dec 11:51: only if a slow pass fits; else the lower of the two, as before)
+    search, build, states = _finish(monkeypatch, [6738.0, 6738.5], fits=False)
+    assert search.finish_passes == 2 and search.finish_cut and build.stats["dps"] == 2413.0 and states
+    assert search.finish_confirmed == "did not fit" and "two states, the lower shown" in search.finish_note
 
 
 def test_one_move_down_needs_no_confirm_pass(monkeypatch):
@@ -86,7 +101,7 @@ def test_the_switch_off_is_the_one_pass_cut(monkeypatch):
     assert search.finish_passes == 2 and search.finish_cut and build.stats["dps"] == 2413.0 and states
 
 
-def test_the_reserve_holds_a_second_finish_pass(monkeypatch, tmp_path):
+def test_the_confirm_pass_is_budgeted_on_a_slow_pass(monkeypatch, tmp_path):
     from builder.search import tail_costs
 
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
@@ -98,14 +113,17 @@ def test_the_reserve_holds_a_second_finish_pass(monkeypatch, tmp_path):
     for v in (29.1, 54.9, 115.0, 27.3, 43.1):  # (this PC's readings, costs_ab1.json)
         tail_costs.record(1, {"finish pass": v})
     c = tail_costs.costs(1)
-    assert c["finish pass"] == 115.0 and c["confirm pass"] == 43.1  # (the first pass its slowest, the confirm its median)
+    # (the first pass its slowest; the confirm pass the ~90th percentile: 54.9 + 0.6 x (115 - 54.9) = 90.96)
+    assert c["finish pass"] == 115.0 and abs(c["confirm pass"] - 90.96) < 1e-6
 
 
-def test_finalize_leaves_the_finish_two_passes_and_looks_ahead_one():
+def test_finalize_leaves_the_finish_two_passes_and_tests_the_confirm_pass_fit():
     import inspect
 
     source = inspect.getsource(inner.finalize_task)
-    assert 'light["finish pass"] = one_pass + float(light.get("confirm pass", one_pass) or 0.0)' in source and "ahead=one_pass + owed(light, \"finish pass\")" in source
+    assert 'light["finish pass"] = one_pass + float(light.get("confirm pass", one_pass) or 0.0)' in source
+    assert 'ahead=(one_pass + owed(light, "finish pass")' in source
+    assert 'confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")' in source
 
 
 # (FINALIZE9; AUDIT90's HOLD A67-211, the manager 12 Dec 11:28) the halving rounds never run into the reserve --------------
@@ -180,3 +198,18 @@ def test_the_halving_stop_switch_off_is_the_old_one(monkeypatch):
 
     monkeypatch.setattr(run_module, "PROBES_FIRST", False)
     assert run_module.halving_stop(100.0, 100.0, 20.0, 3, 1, True) == 140.0
+
+
+def test_the_screens_extension_leaves_finalize_its_whole_time_on_one_worker(monkeypatch, tmp_path):
+    # (AUDIT90 pass 390c, the manager 12 Dec 11:51, A67-211 wider: it stops on the FULL finalize, the reserve kept)
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    request = {"schema_version": 1, "name": "f9", "level": 90, "main_skill": "Arc", "ascendancies": ["Stormweaver"],
+               "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+    run = run_module.Run(BuildRequest(**request), seconds=300.0, workers=1)
+    until = run.screen_more_until()
+    _, finalize = run.plan(1)
+    assert run.required_tail_seconds > 0 and run.probe_finalize < finalize
+    assert run.seconds - until == finalize + 2 * run_module.MIN_PROBE  # (the reserve inside what it leaves)
