@@ -91,3 +91,16 @@ mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPast
 # BoltCount x 4 / cycle; PoB floors a Multiplier's count either way, ModStore 530). On average 2% x B8 / 2 = 0.5's 1% x B8
 @@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_4_seconds | skill:SupportFreshClipPlayerTwo
 mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds", div = 2 }),
+
+# (REWORK1) Brutality I / II, 1.0 (1.0.0 Support Gem Changes: "Now grants Gain 25% (II: 30%) of Damage as Extra Physical
+# Damage, and Deal 50% less Elemental Damage (previously Deal 25% More Physical Damage, Deal no Elemental Damage, and
+# Deal no Chaos Damage)"; gem_stat_descriptions 27331740: non_skill_base_all_damage_%_to_gain_as_physical "Supported
+# Skills [Gain] {0}% of Damage as Extra [Physical] Damage", support_steel_infusion_elemental_damage_+%_final "Supported
+# Skills deal {0}% less [ElementalDamage|Elemental] Damage"). PoB maps the active_skill_ twin and the non_skill_ fire /
+# cold / lightning / chaos gains, not this one. The "steel infusion" stat sits on Brutality I / II only (checked: the
+# overlay's Skills; 27331740 Mods.json / PassiveSkills.json: none); the gain stat also on Furious Slam's quality
+# (FuriousSlamPlayer, 1 a point: counted by the same entry, by its meaning)
+@@ non_skill_base_all_damage_%_to_gain_as_physical | SkillStatMap
+mod("DamageGainAsPhysical", "BASE", nil),
+@@ support_steel_infusion_elemental_damage_+%_final | SkillStatMap
+mod("ElementalDamage", "MORE", nil),

@@ -159,3 +159,36 @@ def test_fresh_clip_stat_maps_10_entries():
     assert ("@@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_4_seconds | skill:SupportFreshClipPlayerTwo\n"
             'mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds", div = 2 }),'
             ) in text
+
+
+# --- Brutality I / II / III ------------------------------------------------------------------------------------------
+
+def test_brutality_stat_maps_10_entries():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert ('@@ non_skill_base_all_damage_%_to_gain_as_physical | SkillStatMap\n'
+            'mod("DamageGainAsPhysical", "BASE", nil),') in text
+    assert ('@@ support_steel_infusion_elemental_damage_+%_final | SkillStatMap\n'
+            'mod("ElementalDamage", "MORE", nil),') in text
+
+
+class FakeBrutalityBuild:
+    def call(self, what, **kw):
+        assert what == "activeSkills"
+        return {"skills": [{"name": "Boneshatter", "group": 1, "supportStats": {models.BRUTALITY_IGNORE_STAT_05: 20}},
+                           {"name": "Boneshatter", "group": 1, "supportStats": {models.BRUTALITY_IGNORE_STAT_05: 20}},
+                           {"name": "Spark", "group": 2, "supportStats": {}}]}
+
+
+def test_brutality_iii_chance_taken_back_over_0_5_data_only(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.brutality_10(FakeBrutalityBuild())
+    assert mods == [{**models.raw_mod("ChanceToIgnoreEnemyPhysicalDamageReduction", "BASE", -20, skill="Boneshatter",
+                                      tag=models.BRUTALITY_TAG), "group": 1}]
+    assert "Boneshatter: -20%" in notes[0]["value"]
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert assumptions.brutality_10(FakeBrutalityBuild()) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.brutality_10(FakeBrutalityBuild()) == ([], [])

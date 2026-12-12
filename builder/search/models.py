@@ -61516,3 +61516,19 @@ def fresh_clip_i_more_10(per_bolt: float, stats: dict) -> tuple[float, str]:
     return more, (f"{number(stats.get('BoltCount')):g} bolts a clip, {number(stats.get('TotalFiringTime')):.2f} s firing + "
                   f"{number(stats.get('EffectiveReloadTime')):.2f} s reload: {eight:g} bolts in 8 s (0.5's 6 s: {six:g}), "
                   f"{per_bolt:g}% a bolt")
+
+
+# (REWORK1) Brutality I / II / III ("Pure Brutality"), 1.0 (1.0.0 Support Gem Changes; tools/pbexport/stat_maps_10.txt's
+# note): I / II gain 25 / 30% of Damage as Extra Physical and deal 50% less Elemental damage (no more "deal no Elemental /
+# Chaos"); III keeps 30% more Physical and no Elemental / Chaos, and "no longer grants Hits with Supported Skills have 20%
+# chance to ignore Enemy Physical Damage reduction". Over the overlay: the stat map counts I / II; III's chance is gone
+# from the data. Over PoB's 0.5 data under the 1.0 rules:
+#   - III's 20% (hits_ignore_enemy_monster_physical_damage_reduction_%_chance, PoB's ChanceToIgnoreEnemyPhysicalDamage-
+#     Reduction BASE; Brutality III its one 0.5 gem carrier, checked: vendor Data/Skills) is taken back: an OVERCOUNT
+#     against an armoured boss before;
+#   - I / II stay PoB 0.5's: 25 / 30% more Physical equals 1.0's gain as Physical for a pure Physical skill; a skill with
+#     Elemental or Chaos damage keeps 0.5's none (1.0: Elemental halved, Chaos kept, and both feeding the gain): an
+#     UNDERCOUNT, labelled, not fixable from here (PoB's DealNo* flags can't be taken back by a mod: ModDB:Flag is true
+#     on any flag mod; a bridge change, FOR the manager).
+BRUTALITY_IGNORE_STAT_05 = "hits_ignore_enemy_monster_physical_damage_reduction_%_chance"
+BRUTALITY_TAG = "REWORK1Brutality"

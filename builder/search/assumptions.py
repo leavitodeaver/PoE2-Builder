@@ -8710,6 +8710,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + rework1_trig_mods, hand_notes + rework1_trig_notes
         rework1_clip_mods, rework1_clip_notes = fresh_clip_10(self.build, main)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_clip_mods, hand_notes + rework1_clip_notes
+        rework1_brut_mods, rework1_brut_notes = brutality_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_brut_mods, hand_notes + rework1_brut_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27069,3 +27071,32 @@ def fresh_clip_10(build: object, main: "models.Skill | None") -> tuple[list[dict
         "confidence": "HIGH (1.0 notes; PoB's bolt count)",
         "play": "Fresh Clip I: keep firing and reloading the supported crossbow skill; its bonus is the bolts reloaded in "
                 "the last 8 s"}]
+
+
+def brutality_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.BRUTALITY_IGNORE_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, Brutality
+    III's removed 20% chance to ignore Physical Damage Reduction taken back on each skill it supports; ([], [])
+    otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    mods, parts, done = [], [], set()
+    for row in build.call("activeSkills", supportStats=[models.BRUTALITY_IGNORE_STAT_05])["skills"]:
+        v = number((row.get("supportStats") or {}).get(models.BRUTALITY_IGNORE_STAT_05))
+        key = (row.get("name"), row.get("group"))
+        if v <= 0 or row.get("disabled") or key in done:
+            continue
+        done.add(key)
+        mods += models.in_group([models.raw_mod("ChanceToIgnoreEnemyPhysicalDamageReduction", "BASE", -v,
+                                                skill=row["name"], tag=models.BRUTALITY_TAG)], row.get("group"), {row["name"]})
+        parts.append(f"{row['name']}: -{v:g}%")
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Pure Brutality (1.0): no chance to ignore Physical Damage Reduction*",
+        "value": "; ".join(parts),
+        "basis": ("1.0.0 Support Gem Changes: Brutality III, renamed Pure Brutality, no longer grants Hits a 20% chance to "
+                  "ignore enemy Physical Damage Reduction; PoB's 0.5 data still gives it, taken back here. POE2_RULES=0.5 "
+                  "keeps it"),
+        "confidence": "HIGH (1.0 notes; the 1.0 gem has no such stat)"}]
