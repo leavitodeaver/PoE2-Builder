@@ -7,6 +7,13 @@ import pytest
 from builder.search import models, objective, recovery
 
 
+@pytest.fixture(autouse=True)
+def _defence_cadence(monkeypatch):
+    """(R10 MODEL22) these figures are the drain's mechanics at the defence cadence (objective.boss_taken); the cap's
+    headline landed hits (recovery.mom_hit_reading) are tests/test_model22_mom_headline_hits.py's."""
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+
+
 def _stats(mom: float, **extra) -> dict:
     stats = {"ManaPerSecondCost": 1000.0, "ManaRegenRecovery": 1500.0, "sharedMindOverMatter": mom,
              "enemySkillTime": 1.0, "PhysicalTakenHit": 400.0, "Life": 1000.0, "Mana": 2000.0}

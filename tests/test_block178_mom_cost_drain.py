@@ -14,6 +14,13 @@ import pytest
 from builder.search import models, objective, recovery
 
 
+@pytest.fixture(autouse=True)
+def _defence_cadence(monkeypatch):
+    """(R10 MODEL22) these figures are the drain's mechanics at the defence cadence (objective.boss_taken); the cap's
+    headline landed hits (recovery.mom_hit_reading) are tests/test_model22_mom_headline_hits.py's."""
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+
+
 def _renewal(income, cost, hits):
     """(R10 MODEL21) the casts' Mana a second when every landed hit (random in time) empties the pool."""
     return cost * hits / math.expm1(hits * cost / income)

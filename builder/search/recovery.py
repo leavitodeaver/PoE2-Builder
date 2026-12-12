@@ -1912,6 +1912,84 @@ def mom_cost_drain(drain: float, income: float, cost: float, hits: float, steady
     return (bound + steady, True) if bound < drain else (drain + steady, False)
 
 
+# (R10 MODEL22; the manager 12 Dec 11:56 (2): RE-CHECK THE BOSS'S LANDED-HIT RATE, THE USER's no-flat-rates rule) The
+# cost cap read the Mind over Matter drain at objective.boss_taken's DEFENCE cadence: PoB's scored enemySkillTime (on the
+# worst-case pinnacle 0.51 s, the Red Queen's every-strike pace, bosses.HITS_EVERY, mixed with the pooled worst hits),
+# every strike landing but for evade / block, no dodging, red-flash hits landing: 1.70-1.96 landed hits a second ALL
+# FIGHT on bt2 / bt8 / bt16 / bt17 (POE2T21301), ~110 a minute, against the ~6 a minute (4.5-9.5) of the 8 pinnacle fight
+# videos (RESEARCH41 R41-1). That cadence is the upper bound the DEFENCE floors keep on purpose (the user's MECHD4 rule:
+# defences at the fast rate); the cost cap is a DPS reading, and the cautious bound there zeroed every Mind over Matter
+# main. The model's HEADLINE hits on you (boss_hits.ailment_hits, the reading Chill / Freeze on you and the Light Stuns
+# already use) are: each real preset at its OWN cadence (bosses.HITS_EVERY for strikes, USE_EVERY for uses, the build's
+# Slows on the boss in it), evaded / blocked / avoided whole as PoB rolls it, red-flash hits AVOIDED by moving out (THE
+# USER'S RULING 21 Nov 04:32, its time cost taken off the main elsewhere: red_flash_time_share) and 2 in 3 of the rest
+# dodged by movement (THE USER'S RATE 21 Nov 05:20, boss_hits.ON_YOU_DODGE, from 8 fight videos: LOW-MEDIUM; not a flat
+# guess of ours). Deflection doesn't stop a hit landing (KeywordPopups Deflect: it prevents a share of the hit's damage):
+# it stays in the hit's size (objective.boss_taken's deflect factor). So the cap now reads that headline: the drain at the
+# landed STRIKES a second (each strike deals its damage), the per-hit bound (mom_cast_mana) at the landed USES a second
+# (a use's strikes land within ~1 s, so a pool emptied by its first strike can't refill before the next: one emptying
+# event a use, its strikes' Mana together), by one factor on the boss's cadence (the type mix the preset's damage
+# weights, as before; the per-type landed shares differ a little: LOW). On the worst-case pinnacle the real preset whose
+# hits drain the most Mana (real_readings: its own hits, shares and cadence), as chill_and_freeze_on_you resolves it.
+# A preset with no cadence table (a custom boss): the defence cadence, unchanged. The defence cadence is the row. The
+# survivability side (objective's boss_recovery, the flask overflow, the reset refunds) keeps the defence cadence (the
+# defence floor: the user's rule). POE2_MOM_HEADLINE_HITS=0: the defence cadence, as before.
+# The boss's Ignites on you (boss_hits.boss_ailments_on_you, the cap's steady part) were read at the same defence cadence;
+# for the cap they are read again at the chosen preset's headline hits (Assumptions' ailments pass, build.
+# boss_ignite_headline, per preset: mom_ignite_presets), the defence reading kept for survival.
+MOM_HEADLINE_HITS = os.environ.get("POE2_MOM_HEADLINE_HITS", "1") != "0"
+
+
+def mom_hit_reading(stats: dict, preset: str | None = None) -> tuple[dict, float, float, str, str | None]:
+    """(R10 MODEL22, the note above) (stats whose objective.boss_taken lands the headline STRIKES a second, the landed
+    USES a second, the defence cadence's landed hits a second, how, the preset read); (stats, defence, defence, "", None)
+    where the headline doesn't apply. `preset`: read that real preset only (the worst case's candidates)."""
+    from builder.search import bosses, boss_hits, objective
+
+    defence = objective.boss_taken(stats)[1]
+    if not MOM_HEADLINE_HITS or defence <= 0 or _num(stats.get("enemySkillTime")) <= 0:
+        return stats, defence, defence, "", None
+    name = boss_hits.boss_name(stats)
+    worst = boss_hits._worst()
+    reads = boss_hits.real_readings(stats) if worst is not None and name == worst else [(name, stats)]
+    best = None
+    for preset_name, read in reads:
+        if preset is not None and preset_name != preset:
+            continue
+        if preset_name not in bosses.HIT_EVERY or _num(read.get("enemySkillTime")) <= 0:
+            continue
+        on = {**read, "_onyou_source": True}
+        strikes = sum(boss_hits.ailment_hits({**on, "_onyou_cadence": "strike"}, t)[0]
+                      for t in objective.RECOVERY_DAMAGE_TYPES)
+        uses = sum(boss_hits.ailment_hits({**on, "_onyou_cadence": "use"}, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES)
+        landed = objective.boss_taken(read)[1]
+        if landed <= 0:
+            continue
+        scale = strikes / landed
+        scaled = {**read, "enemySkillTime": _num(read["enemySkillTime"]) / scale if scale > 0 else 1e12}
+        key = (mom_drain_parts(scaled)[0], uses)
+        if best is None or key > best[0]:
+            best = (key, preset_name, scaled, strikes, uses)
+    if best is None:
+        return stats, defence, defence, "", None
+    _, preset, scaled, strikes, uses = best
+    return scaled, min(uses, strikes), defence, (
+        f"{'the worst real preset for it, ' if len(reads) > 1 else ''}{preset}: {strikes:.2f} landed strikes/s in "
+        f"{min(uses, strikes):.2f} landed uses/s (its own cadence, red-flash hits avoided by moving out and 2 in 3 of the "
+        f"rest dodged: the user's rulings 21 Nov, boss_hits.ailment_hits, LOW-MEDIUM; the defence cadence's "
+        f"{defence:.2f} landed hits/s, every strike undodged, is the row)"), preset
+
+
+def mom_ignite_presets(stats: dict) -> list[str]:
+    """(R10 MODEL22) the presets mom_hit_reading may pick for `stats` (the worst case: every real one)."""
+    from builder.search import bosses, boss_hits
+
+    name = boss_hits.boss_name(stats)
+    worst = boss_hits._worst()
+    names = list(bosses.REAL) if worst is not None and name == worst else [name]
+    return [n for n in names if n in bosses.HIT_EVERY]
+
+
 def es_hit_loss(stats: dict) -> float:
     """(MECHC95: BARKSKIN's note) the Energy Shield the boss's landed hits take a second (life_flows' Energy Shield part:
     each type's landed damage less its Energy Shield bypass), 0 without Energy Shield."""

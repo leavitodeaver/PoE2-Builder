@@ -9495,6 +9495,7 @@ class Assumptions:
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
         build.boss_ignited = 0.0  # (R10 MODEL21: the share of the fight you're Ignited, objective.BOSS_IGNITED_SHARE)
+        build.boss_ignite_headline = {}  # (R10 MODEL22: the same at each preset's headline hits, set below)
         # (MECHC37) one read for the boss's ailments on you: its own, for every build (boss_hits.boss_ailments_on_you, the
         # manager's 17 Nov ruling), and the extra your items' "+N% chance to be ..." lines bring (self_ailments)
         from builder.search import objective
@@ -9581,6 +9582,18 @@ class Assumptions:
             build.commiserate_cut = {}
         build.boss_ignite += on_you["ignite"]
         build.boss_ignited = min(max(number(on_you.get("ignited")), 0.0), 1.0)  # (R10 MODEL21: the Ignited share)
+        # (R10 MODEL22: recovery.mom_hit_reading's note) for the cost cap's Mind over Matter drain only: the same Ignites
+        # at each preset's HEADLINE landed hits ({preset: (Fire a second, Ignited share)}); survival keeps on_you's
+        build.boss_ignite_headline = {}
+        if (recovery_mod.MOM_HEADLINE_HITS and on_you["ignite"] > 0
+                and number((getattr(build, "stats", None) or {}).get("sharedMindOverMatter")) > 0):
+            shocked_box = bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround"))
+            for preset in recovery_mod.mom_ignite_presets(seen):
+                h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
+                if h_how:
+                    on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
+                    build.boss_ignite_headline[preset] = (build.boss_ignite - on_you["ignite"] + on_h["ignite"],
+                                                          min(max(number(on_h.get("ignited")), 0.0), 1.0))
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
         # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
         dots = boss_hits.pop_dot_uptimes(hand_notes)
@@ -21622,6 +21635,22 @@ class Assumptions:
             # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
             # from Mana come off the Mana that pays the costs
             mom_drain, mom_how = recovery_mod.mom_mana_drain(stats) if pool == "Mana" and stats else (0.0, "")
+            mom_read, mom_uses, mom_defence, mom_hits_how = stats, 0.0, 0.0, ""  # (R10 MODEL22)
+            if mom_drain > 0:
+                # (R10 MODEL22: recovery.mom_hit_reading's note) the boss's HEADLINE landed hits, not the defence cadence
+                mom_read, mom_uses, mom_defence, mom_hits_how, mom_preset = recovery_mod.mom_hit_reading(stats)
+                if mom_hits_how:
+                    ignite_h = (getattr(self.build, "boss_ignite_headline", None) or {}).get(mom_preset)
+                    if ignite_h is not None and objective.BOSS_IGNITE_PER_SECOND in mom_read:
+                        mom_read = {**mom_read, objective.BOSS_IGNITE_PER_SECOND: ignite_h[0],
+                                    objective.BOSS_IGNITED_SHARE: ignite_h[1]}
+                        mom_hits_how += (f"; the boss's Ignites on you at those hits: Ignited {ignite_h[1]:.0%} of the "
+                                         f"fight (the defence cadence's {number(stats.get(objective.BOSS_IGNITED_SHARE)):.0%}"
+                                         " is the row)")
+                    mom_drain, mom_how = recovery_mod.mom_mana_drain(mom_read)
+                    # (the Mana recouped from those hits reads the same hits: AUDIT25 A25-60)
+                    extra += (objective.recoup(mom_read, objective.boss_taken(mom_read)[0], "Mana")
+                              - objective.recoup(stats, objective.boss_taken(stats)[0], "Mana"))
             if mom_drain > 0:
                 # (BLOCK178: recovery.mom_cost_drain's note) a hit takes only the Mana in the pool: at most one use's
                 # cost a landed hit, never more than comes in
@@ -21632,21 +21661,34 @@ class Assumptions:
                         mom_cost = number(self.build.call("stats", fields=["ManaCost"]).get("ManaCost"))
                     except Exception:  # (a stand-in build with no PoB)
                         mom_cost = 0.0
-                mom_hits = objective.boss_taken(stats)[1]
-                mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
+                mom_hits = mom_uses if mom_hits_how else objective.boss_taken(stats)[1]
+                mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(mom_read)  # (pass 3, A67-185: DoT in full)
                 # (R10 MODEL21; the manager 10:32 (1): the DoT's source and uptime) the boss's Ignites on you are the DoT
                 # here (boss_hits.boss_ailments_on_you: the boss's Fire hits' Ignite chance, its length, your avoidance;
                 # an average over the fight, Ignited `ignited` of it, not all fight): their part of the steady drain
                 # burns only while you're Ignited, at its full strength then, and the casts get the whole income between
                 # (recovery.mom_cost_drain's burst)
                 mom_burst = None
-                ignite_dot = objective.boss_ignite_taken(stats)
-                ignited = min(max(number(stats.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+                ignite_dot = objective.boss_ignite_taken(mom_read)  # (R10 MODEL22: at the headline hits)
+                ignited = min(max(number(mom_read.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
                 if mom_steady > 0 and ignite_dot > 0 and 0 < ignited < 1:
-                    own_dot = objective.own_nonhit_loss(stats)
+                    own_dot = objective.own_nonhit_loss(mom_read)
                     mom_burst = (mom_steady * ignite_dot / (ignite_dot + own_dot), ignited)
                 charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
                                                                  mom_hits, mom_steady, burst=mom_burst)
+                if mom_hits_how:  # (R10 MODEL22) the defence cadence's reading, the row
+                    d_hit, d_steady = recovery_mod.mom_drain_parts(stats)
+                    d_extra = extra - (objective.recoup(mom_read, objective.boss_taken(mom_read)[0], "Mana")
+                                       - objective.recoup(stats, objective.boss_taken(stats)[0], "Mana"))
+                    d_ignite = objective.boss_ignite_taken(stats)
+                    d_ignited = min(max(number(stats.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+                    d_burst = None
+                    if d_steady > 0 and d_ignite > 0 and 0 < d_ignited < 1:
+                        d_own = objective.own_nonhit_loss(stats)
+                        d_burst = (d_steady * d_ignite / (d_ignite + d_own), d_ignited)
+                    d_charged = recovery_mod.mom_cost_drain(d_hit, sum(got.values()) + d_extra, mom_cost, mom_defence,
+                                                            d_steady, burst=d_burst)[0]
+                    mom_row = (sum(got.values()) + d_extra - d_charged, sum(got.values()) + extra - charged)
                 mom_start = (sum(got.values()) + extra, mom_hit_part, mom_steady)  # (R10 MODEL21: the starting pool)
                 extra -= charged
                 how += f", less {mom_how}"
@@ -21657,6 +21699,9 @@ class Assumptions:
                             f"refilled from 0 to one cost, {mom_cost:,.1f}, between them: recovery.mom_cast_mana, "
                             f"LOW-MEDIUM; hits like a clock would leave the casts nothing where a hit interval brings in "
                             f"under one cost; its damage over time, {mom_steady:,.1f}/s, in full)")
+                if mom_hits_how:  # (R10 MODEL22: the boss's hits read, and the defence cadence's row)
+                    how += (f"; the boss's hits: {mom_hits_how}; at the defence cadence's row the casts would keep "
+                            f"{mom_row[0]:,.1f} Mana/s (here {mom_row[1]:,.1f})")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
