@@ -58,7 +58,8 @@ def test_pustule_1_0_table_reads_the_export():
     assert models.PUSTULE_LEVELS_1_0["Toxic Domain"][13] == (1915, 3260, 1900)
     assert models.PUSTULE_LEVELS_1_0["Poison Spores"][20] == (17605, 11650, 10355)
     assert models.PUSTULE_LEVELS_1_0["Toxic Growth"][20] == (2071, 3521, 11650)
-    assert set(models.PUSTULE_LEVELS_1_0) == set(models.PUSTULE_SKILLS)
+    # (R10 MODEL19: 1.0's Poison Pustule reads the Spores' table, PUSTULE_TABLE_OF)
+    assert set(models.PUSTULE_LEVELS_1_0) == {models.PUSTULE_TABLE_OF.get(n, n) for n in models.PUSTULE_SKILLS}
 
 
 def test_pustule_rows_take_1_0_stats_by_gem_level(monkeypatch):

@@ -43601,8 +43601,19 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
 # upper bound, labelled). Not counted, as for the Spores: stored Poison's sooner / harder burst (an undercount), and the
 # Pustules set's own impacts (5 a cast; PoB counts one: an undercount, not touched here).
 PUSTULE_SKILL, PUSTULE_SET, PUSTULE_FUSE = "Poison Spores", "Pustule Explosion", 15.0
-PUSTULE_SKILLS = (PUSTULE_SKILL, "Toxic Domain", "Toxic Growth")
-PUSTULE_SETS = {"Toxic Growth": "Explosion"}  # (the others: PUSTULE_SET)
+# (R10 MODEL19; GAP5's FOR-the-manager 1, an OVERCOUNT over PoB's 1.0 data: x15 at the base fuse without Poison) 1.0
+# REWORKS Poison Spores: "Supports Plant Skills which Hit, making them Trigger Poison Pustule", the Pustule its own
+# skill (TriggeredPoisonSporesPustulePlayer, "Poison Pustule", its one set "Poison Pustule", cooldown 1 s, 1 stored use,
+# base_skill_detonation_time 15000: PoB's 1.0 sup_dex.lua, game 27335028). PoB scores it at its trigger rate (0.98/s on
+# the real bridge, POE2T21265), while the game still says "Each enemy can have up to 1 Pustule attached" (checked: game
+# 27335028 poison_spore_support.csd, the Pustule's own set; 0.5's line the same), so on a lone boss the 0.5 rule holds:
+# one burst a fuse, the fuse shortened by the Poison damage the boss takes (1.0's "Pustules Detonate 1% faster per {0}
+# damage target has taken from Poison", RECHECK3E's table PUSTULE_LEVELS_1_0 by the supported gem's level). Over the
+# 0.5 PoB data the bridge still names it Poison Spores / Pustule Explosion (PUSTULE_SKILL), so both names are read.
+PUSTULE_SKILL_1_0 = "Poison Pustule"
+PUSTULE_SKILLS = (PUSTULE_SKILL, PUSTULE_SKILL_1_0, "Toxic Domain", "Toxic Growth")
+PUSTULE_SETS = {"Toxic Growth": "Explosion", PUSTULE_SKILL_1_0: "Poison Pustule"}  # (the others: PUSTULE_SET)
+PUSTULE_TABLE_OF = {PUSTULE_SKILL_1_0: PUSTULE_SKILL}  # (1.0's Pustule reads the Spores' level table)
 PUSTULE_LIMIT = {"Toxic Growth": 5}  # (base, when the bridge gives no pustuleLimit; the others: one per enemy)
 # 1.0 (R10 MECHBB1; 1.0.0 line 903: "Toxic Growth: Now fires 4 Pustules (previously 5) with a limit of 12 (previously
 # 5) ... Quality now grants 0-20% more magnitude of Poisons inflicted (Fires +0-1 Pustule and Limit +0-1 Pustule)":
@@ -43881,7 +43892,7 @@ def pustule_row_1_0(row: dict, name: str, level: int | None) -> dict:
     """(RECHECK3E) a bridge useRates row for Pustule skill `name` with 1.0's stored-Poison stats at gem `level` (the note
     above) in the fields pustule_cap / pustule_growth_model read; level None or out of the table: 20 (said in the row's
     "_level10" note). Unchanged under 0.5 or for a name without a 1.0 table."""
-    levels = PUSTULE_LEVELS_1_0.get(name)
+    levels = PUSTULE_LEVELS_1_0.get(PUSTULE_TABLE_OF.get(name, name))  # (R10 MODEL19: 1.0's Poison Pustule)
     if not rules10.on() or not levels:
         return row
     gem = int(level) if level and int(level) in levels else max(levels)
@@ -43898,13 +43909,13 @@ def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: 
     """(RECHECK3E) useRates rows (one per index of `indices`, in order) with 1.0's Pustule stats (pustule_row_1_0) at the
     level of the gem named `name` in each group (`groups`: build.groups() by index; Poison Spores is a support, its own
     gem level; 1.0.0 line 1304 gives it gem levels 1-20)."""
-    if not rules10.on() or name not in PUSTULE_LEVELS_1_0:
+    if not rules10.on() or PUSTULE_TABLE_OF.get(name, name) not in PUSTULE_LEVELS_1_0:
         return rates
     out = []
     for i, row in enumerate(rates):
         index = row.get("index", indices[i] if i < len(indices) else None)
         gems = (groups.get(index) or {}).get("gems") or []
-        if name == PUSTULE_SKILL:
+        if name in (PUSTULE_SKILL, PUSTULE_SKILL_1_0):
             # Poison Spores: PoB's data gives the support one level (1; the 1.0 overlay's SupportPoisonSporesPlayer too),
             # while its Pustule set has levels 1-40 and 1.0.0 line 1304 speaks of "gem levels 1-20". Which level the
             # triggered Pustule takes: the supported skill's gem level (MECHB16: poe2db's "copy the Level of the Gem it
