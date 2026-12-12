@@ -150,6 +150,12 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
             mod["hitOnly"] = True
     elif enemy_condition:  # (R10 MECH147: a player mod under the ENEMY's condition: PoB's ActorCondition enemy tag)
         mod["enemyCondition"] = enemy_condition
+    if hit_only and not enemy:
+        # (PBEXPORT5, REWORK1's note via the manager 12 Dec 02:08) a PLAYER mod's hit_only was dropped, so it also
+        # scaled the skill's own damage over time: it rides the mod-flag path as PoB's ModFlag.Hit (bridge.lua's
+        # modFlags branch), as an enemy mod's hitOnly does. Ailments still follow the hit's final damage (PoB PoE2
+        # builds them from it, CalcOffence 5022-5033). Callers: GEM77's Chain take-back, Rolling Magma's bounce MORE.
+        mod_flags = list(mod_flags or []) + (["Hit"] if "Hit" not in (mod_flags or []) else [])
     if minion:  # (BEAST2: a mod on the minions, as PoB's MinionModifier lines; for what no "Minions ..." line parses)
         mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
