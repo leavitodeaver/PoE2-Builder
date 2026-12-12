@@ -53,19 +53,21 @@ def test_a_chaos_inoculation_build_keeps_its_ailment_threshold(engine):
     what-if without it), x its increases."""
     from builder import ROOT
     from builder.pob import codes
+    from builder.search import boss_hits
     from builder.search.assumptions import Assumptions
     from builder.search.objective import Objective
     from builder.search.state import Build
 
     xml = codes.decode((ROOT / "benchmarks" / "reference" / "2b75c.txt").read_text(encoding="utf-8").strip())
     engine.call("loadXml", xml=xml)
-    bare = engine.call("stats", fields=["AilmentThreshold", "Life"])
+    bare = engine.call("stats", fields=["AilmentThreshold", "Life", "StunThreshold"])
     ci = next(p for p in engine.call("facts", fields=[])["passives"] if p["name"] == "Chaos Inoculation")
     life = engine.call("nodeDeltas", cases=[{"remove": [ci["id"]]}], fields=["Life"], fullDPS=False)["results"][0]["Life"]
     ctx = Context(make_payload(BuildRequest(class_name="Huntress", main_skill="Explosive Spear")))
     build = Build(engine, ctx, Objective(ctx, full=True))
     build.refresh()
-    Assumptions(build).apply()
+    assumptions = Assumptions(build)
+    assumptions.apply()
     after = engine.call("stats", fields=["AilmentThreshold"])["AilmentThreshold"]
     print(bare, life, after)
     assert bare["Life"] == 1 and life > 100
@@ -75,7 +77,17 @@ def test_a_chaos_inoculation_build_keeps_its_ailment_threshold(engine):
     stun = engine.call("stats", fields=["StunThreshold"])["StunThreshold"]
     stun_without = engine.call("nodeDeltas", cases=[{"remove": [ci["id"]]}], fields=["StunThreshold"],
                                fullDPS=False)["results"][0]["StunThreshold"]
-    print(bare, stun, stun_without)
+    # (GGG6, TRAIN178's fail6 POE2T19140; probe POE2T20482) the what-if without the keystone still carries the CI build's
+    # own fix (the installed CIStunThreshold MORE), which a build without CI would never get: divided out, so the check
+    # compares with PoB's threshold without the keystone. PoB's base Life before CI (its BASE Life sum) leaves out the
+    # Life increases, so the fix is 0 on a build with none: 2b75c had none until GGG5's Medved's Boon (5% increased
+    # maximum Life, the 1.0 rules) gave it 5%; then the MORE is +2.25% and the undivided what-if read 2.8% high.
+    ci_more = sum(m["value"] for m in assumptions.mods or [] if m.get("tag") == boss_hits.CI_STUN_TAG)
+    stun_without /= 1 + ci_more / 100
+    print(bare, stun, stun_without, ci_more)
+    if ci_more >= 1:  # (the MORE reached PoB's threshold; PoB rounds a MORE product to 2 decimals, ModDB.lua 246:
+        # 0.5's +0.034% on this build (POE2T20486) moves nothing)
+        assert stun > bare["StunThreshold"] * (1 + ci_more / 200)
     assert stun == pytest.approx(stun_without, rel=0.01)
 
 
