@@ -54902,14 +54902,24 @@ _SHIELD_EXPLODED = [0.0]  # (R10 MODEL20: the last shielded minion_boss_kills' s
 # Impales and correctly scales with Area modifiers". Its effect GSBoneOfferingExplosionMinion (game 27335028, a spell the
 # MINION casts): baseEffectiveness 5.62, incremental 0.25, DamageIncrementalEffectiveness 0.0415, spell Physical 0.8-1.2
 # (17-26 at level 1), radius 24 (2.4 m), inflict_impale_X_times_on_hit 3 (checked: its GrantedEffectStatSets row,
-# scratch/model20/dumpset.py). Damage: PoB's own effectiveness formula (CalcTools 190, a stat set of under 5 levels at
-# the actor's level) at the exploding minion's level (useRates minionLevel), each roll rounded as PoB does; through the
+# scratch/model20/dumpset.py). WHO CASTS IT (R10 MODEL21, the manager 10:22 (1)): the SPIKE, itself a Minion ("The bone
+# spike is itself a [Minion]", bone_offering's description): MonsterVarieties 1914 Metadata/Monsters/OfferingSpike/
+# BoneOfferingSpike holds GrantedEffects [4056] = GSBoneOfferingExplosionMinion (1915, the Sanguine spike, 4057), and no
+# other monster or skill holds either (checked: every 27335028 table row naming 4056 / 4057 or "BoneOffering", scratch/
+# model21). So its level is the spike's minion level, PoB's data.minionLevelTable[Bone Offering's gem level] (2 x the gem
+# level), not the shielded minion's (MODEL20 read the shielded minion's: Skeletal Warriors at their level). Second
+# source: poe2db's 0.3.0 line "The explosion now deals 256-917 to 385-1375 Physical Damage at gem levels 11-20" = this
+# formula's 256-385 at level 22 and 917-1375 at level 40, exactly (gem 11 / 20 x 2). Your minion modifiers: the spike
+# is your minion, so your "Minions deal ..." lines and Bone Offering's supports' minion lines would reach its hit (the
+# bridge's minionHitMore: the skill's MinionModifier lines, Damage / PhysicalDamage on a Physical area spell hit; UNVERIFIED
+# that the game applies them to the spike's granted skill: no source names it either way): a row, the base hit the
+# headline (the manager's ruling). Damage: PoB's own effectiveness formula (CalcTools 190, a stat set of under 5 levels
+# at the actor's level) at the spike's level, each roll rounded as PoB does; through the
 # boss's Armour (A / (A + 10 x hit)) and Physical reduction as bodach_model. Rate: each shielded minion's shields lost a
 # second (minion_boss_kills' absorbed big hits, (1 - e^(-bT)) / T, x its shielded share): one explosion each. Reach: a
 # melee minion stands at the boss (inside the 2.4 m); a ranged one at its attack range, x0 beyond 2.4 m (LOW: the boss's
-# own radius not added, the lower reading). NOT read (said in the note, each an UNDERCOUNT): the minion's own damage
-# modifiers and your minion modifiers on the explosion (UNVERIFIED which apply: the base hit only), the 3 Impales, Area
-# modifiers on its radius. MEDIUM-LOW.
+# own radius not added, the lower reading). NOT read (said in the note, each an UNDERCOUNT): the 3 Impales, Area modifiers
+# on its radius. MEDIUM-LOW.
 BONE_EXPLOSION_ENTRY = "model-model20-bone-offering-explosion"
 BONE_EXPLOSION_INPUT = "BoneOfferingExplosion"
 BONE_EXPLOSION_EFFECTIVENESS = (5.62, 0.25, 0.0415)  # (base, incremental, DamageIncrementalEffectiveness)
@@ -54918,8 +54928,17 @@ BONE_EXPLOSION_RADIUS = 2.4
 BONE_EXPLOSION_IMPALES = 3
 
 
+def spike_minion_level(gem_level) -> float | None:
+    """(R10 MODEL21) Bone Offering's spike's minion level: PoB's data.minionLevelTable[gem level] (2, 4 ... 80 for gem
+    levels 1-40; PoB gives 1 past the table), or None with no gem level."""
+    lv = int(number(gem_level) or 0)
+    if lv <= 0:
+        return None
+    return float(2 * lv) if lv <= 40 else 1.0
+
+
 def bone_explosion_hit(level: float) -> float:
-    """One Bone Offering explosion's mean base Physical hit at the exploding minion's `level` (see above)."""
+    """One Bone Offering explosion's mean base Physical hit at the spike's minion `level` (see above)."""
     lv = max(int(number(level) or 1), 1)
     base, inc, dmg = BONE_EXPLOSION_EFFECTIVENESS
     eff = SKILL_BASE_EFFECTIVENESS * base * (1 + inc * (lv - 1)) * (1 + dmg) ** (lv - 1)
@@ -54930,23 +54949,35 @@ def bone_explosion_hit(level: float) -> float:
 def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: float,
                                   forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Bone Offering's explosions (see above). `rows`: one a shielded minion copy, {"name",
-    "count" (minions of it), "rate" (one minion's explosions a second), "level" (its minion level), "melee", "range"
-    (metres)}; `armour` / `phys_resist` the boss's."""
+    "count" (minions of it), "rate" (one minion's explosions a second), "level" (the spike's minion level), "more"
+    (your minion modifiers on its hit, a multiplier, or None), "melee", "range" (metres)}; `armour` / `phys_resist` the
+    boss's."""
     if BONE_EXPLOSION_ENTRY in forbidden:
         return 0.0, [], []
-    total, parts = 0.0, []
+    resist = 1 - min(max(number(phys_resist), 0.0), 100.0) / 100
+
+    def taken_of(hit):
+        cut = armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0
+        return hit * (1 - cut) * resist
+
+    total, modified, parts, more_seen = 0.0, 0.0, [], None
     for row in rows:
         count, rate = max(number(row.get("count")), 0.0), max(number(row.get("rate")), 0.0)
         if count <= 0 or rate <= 0:
             continue
         hit = bone_explosion_hit(row.get("level"))
-        cut = armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0
-        taken = hit * (1 - cut) * (1 - min(max(number(phys_resist), 0.0), 100.0) / 100)
+        taken = taken_of(hit)
         reach = 1.0 if row.get("melee") or number(row.get("range")) <= BONE_EXPLOSION_RADIUS else 0.0
         dps = count * rate * taken * reach
         total += dps
-        parts.append(f"{row.get('name')}: {count:g} x {rate:.3f} explosions/s x {hit:,.0f} Physical at minion level "
-                     f"{number(row.get('level')):g} ({taken:,.0f} after the boss's Armour {armour:,.0f}"
+        more = number(row.get("more")) if row.get("more") is not None else None
+        if more is not None and more > 0:
+            more_seen = more
+            modified += count * rate * taken_of(hit * more) * reach
+        else:
+            modified += dps
+        parts.append(f"{row.get('name')}: {count:g} x {rate:.3f} explosions/s x {hit:,.0f} Physical at the spike's "
+                     f"minion level {number(row.get('level')):g} ({taken:,.0f} after the boss's Armour {armour:,.0f}"
                      + (f" and {number(phys_resist):g}% Physical reduction" if number(phys_resist) else "") + ")"
                      + ("" if reach else f", x0: it stands {number(row.get('range')):.1f} m off, beyond the "
                         f"{BONE_EXPLOSION_RADIUS:g} m blast") + f" = {dps:,.1f}")
@@ -54956,10 +54987,18 @@ def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: 
             "value": f"+{total:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": BONE_EXPLOSION_ENTRY,
             "basis": ("a shielded minion's shield absorbs the first boss hit over its threshold, then explodes "
                       "(GSBoneOfferingExplosionMinion, game 27335028; PoB has no explosion): " + "; ".join(parts)
-                      + f". Not read (each an UNDERCOUNT): the minion's and your minion modifiers on it (UNVERIFIED "
-                      f"which apply: the base hit), its {BONE_EXPLOSION_IMPALES} Impales, Area modifiers on its radius"),
+                      + ". The spike casts it (a Minion; game: BoneOfferingSpike holds the explosion), at its "
+                      "minion level, 2 x Bone Offering's gem level"
+                      + (f". Row, with your minion modifiers on its hit (x{more_seen:.2f}, UNVERIFIED that they reach "
+                         f"the spike's explosion): +{modified:,.1f} DPS" if more_seen is not None
+                         and abs(modified - total) > 1e-9 else "")
+                      + f". Not read (each an UNDERCOUNT): its {BONE_EXPLOSION_IMPALES} Impales, Area modifiers on "
+                      "its radius"),
             "play": "Keep Bone Offering's spike up while your minions take the boss's hits: each shield that breaks "
-                    "explodes on the boss"}
+                    "explodes on the boss; a higher Bone Offering gem level raises the explosion steeply"}
+    if more_seen is not None:
+        note["rows"] = [f"with your minion modifiers on the explosion (x{more_seen:.2f}, UNVERIFIED): "
+                        f"+{modified:,.1f} DPS"]
     return total, ([added_input(BONE_EXPLOSION_INPUT, total)] if total > 0 else []), [note]
 
 

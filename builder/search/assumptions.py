@@ -2907,7 +2907,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
         if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
             build.bone_explosions.append({
-                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0], "level": row.get("minionLevel"),
+                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0],
+                # (R10 MODEL21) the SPIKE casts the explosion (MonsterVarieties BoneOfferingSpike holds
+                # GSBoneOfferingExplosionMinion): its level and your minion modifiers, not the shielded minion's
+                "level": (getattr(build, "bone_spike", None) or {}).get("level") or row.get("minionLevel"),
+                "more": (getattr(build, "bone_spike", None) or {}).get("more"),
                 "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
                                and s.summon), 1.0) or 1.0,
                 "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
@@ -3176,8 +3180,12 @@ def bone_offering_stats(build: Build, found: list[models.Skill]) -> tuple[dict, 
     bone = next((s for s in found if s.name == models.BONE_OFFERING and s.group is not None), None)
     if bone is None:
         return None
-    level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.BONE_OFFERING])["skills"]
-                  if r.get("name") == models.BONE_OFFERING and not r.get("disabled")), {})
+    row = next((r for r in build.call("activeSkills", levelStats=[models.BONE_OFFERING])["skills"]
+                if r.get("name") == models.BONE_OFFERING and not r.get("disabled")), {})
+    level = row.get("levelStats") or {}
+    # (R10 MODEL21) the spike's explosion (models.bone_offering_explosion_model): the spike's minion level from the gem's
+    # level, and your minion modifiers on its hit (the bridge's minionHitMore)
+    build.bone_spike = {"level": models.spike_minion_level(row.get("gemLevel")), "more": row.get("minionHitMore")}
     rows = build.call("useRates", indices=[bone.group])["rates"]
     lasts = next((models.number(r.get("duration")) for r in rows if r.get("name") == models.BONE_OFFERING
                   and models.number(r.get("duration")) > 0), 0.0) or models.OFFERING_SECONDS[models.BONE_OFFERING]

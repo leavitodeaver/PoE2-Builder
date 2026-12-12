@@ -10897,6 +10897,21 @@ function bridge.activeSkills(args)
 				end
 			end
 			skills[#skills].levelStats = stats
+			-- (R10 MODEL21) your minion modifiers on a Physical area spell hit the skill's own minion casts (Bone
+			-- Offering's spike: its explosion, models.bone_offering_explosion_model's row): the skill's MinionModifier
+			-- lines (yours and its supports', as the Wardbound block below) in a fresh list, calcLib.mod of Damage and
+			-- PhysicalDamage (INC and MORE). PoB has no minion for the spike, so nothing else reads them.
+			local ok, more = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				local minionMods = new("ModList")
+				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
+					minionMods:AddMod(value.mod)
+				end
+				return calcLib.mod(minionMods, { flags = bit.bor(ModFlag.Spell, ModFlag.Hit, ModFlag.Area),
+					keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Hit, KeywordFlag.Physical) },
+					"Damage", "PhysicalDamage")
+			end)
+			skills[#skills].minionHitMore = ok and type(more) == "number" and more or nil
 		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)
