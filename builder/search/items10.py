@@ -756,10 +756,14 @@ def base_overrides_10() -> dict[str, dict[str, float]]:
 # unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
 # PoB's engine has 3: FOR MECHC103 / the engine)
 BASE_IMPLICITS_10 = {
-    # (ITEMS3, the manager's 11 Dec 18:25 ruling: GAME DATA WINS for numbers) no belt-wide Charm Slot cut: the 1.0 export's
-    # belts keep "Has (1-3) Charm Slot" (data/pob-data-1_0/game-27327997 Bases/belt.lua, 17 belts; 4 new Genesis bases
-    # "Has 1 Charm Slot"); the other reading, note line 1534's (1-2), was the swap here until 11 Dec (ITEMS1). RESEARCH110
-    # confirms with a live listing (a belt with 3 Charm Slots).
+    # (ITEMS4, the manager's 11 Dec 18:55 ruling, revised on live evidence: THE LIVE GAME OUTRANKS THE EXPORT here) the
+    # headline is note line 1534's (1-2): RESEARCH110 (18:44) fetched 340 live 1.0 belts, 0 show 3 Charm Slots (all fetched
+    # say "Has 2 Charm Slots"), and the trade site's own stat data gives the line's range as 1-2. The 1.0 export's
+    # "Has (1-3) Charm Slot" (data/pob-data-1_0/game-27327997 Bases/belt.lua, 17 belts; 4 new Genesis bases "Has 1 Charm
+    # Slot") is the other reading, a labelled row (CHARM_SLOTS_OTHER_10, _charm_slot_rows): possible on higher-level
+    # bases, UNVERIFIED (0 of 340 listings, item level <= 53, 5 of 17 belt types seen). (ITEMS3's d18b9e9c8 had made the
+    # export's (1-3) the headline at the 18:25 ruling.)
+    ("*", "Belt"): [("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")],
     ("Fine Belt", "Belt"): [("Flasks gain 0.17 charges per Second", "Flasks gain (0.25-0.33) charges per Second")],
     ("Rawhide Belt", "Belt"): [("(20-30)% increased Life Recovery from Flasks", "(30-40)% increased Life Recovery from Flasks")],
     ("Linen Belt", "Belt"): [("(20-30)% increased Mana Recovery from Flasks", "(30-40)% increased Mana Recovery from Flasks")],
@@ -988,6 +992,25 @@ def unique_10(unique: dict) -> dict:
     return moved
 
 
+CHARM_SLOTS_OTHER_10 = ("possible on higher-level bases, UNVERIFIED: 0 of 340 listings, item level <= 53, 5 of 17 belt "
+                        "types seen")
+
+
+def _charm_slot_rows(equipped: dict) -> list[dict]:
+    """(ITEMS4, the manager's 11 Dec 18:55 ruling) The 1.0 export's belt Charm Slots "Has (1-3) Charm Slot" as a labelled
+    row beside the headline's (1-2) (BASE_IMPLICITS_10's belt swap: the live game's range). Not scored: the row says so."""
+    belt = equipped.get("Belt")
+    raw = getattr(belt, "raw", "") if belt is not None else ""
+    if not raw or "Has (1-2) Charm Slot" not in raw.split("\n"):
+        return []  # (a belt with a fixed Charm Slot line, e.g. "Has 1 Charm Slot", has no other reading)
+    return [{"label": "Belt Charm Slots (1.0): 3 under the game export's reading",
+             "value": "up to +1 Charm Slot under the other reading (not scored)",
+             "basis": ("Headline: 'Has (1-2) Charm Slot' (1.0.0 note line 1534; the live game: RESEARCH110, 11 Dec, 0 of "
+                       "340 live 1.0 belts show 3, the trade site's stat range is 1-2). Other reading: the 1.0 export's "
+                       "'Has (1-3) Charm Slot' (game-27327997 Bases/belt.lua), " + CHARM_SLOTS_OTHER_10 + "."),
+             "confidence": "LOW"}]
+
+
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
     Fists of Stone's PROVISIONAL lines (stonefist.provisional_10), and for each staff / wand / focus holding an increased
@@ -997,7 +1020,7 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
 
     if not rules10.on():
         return []
-    rows = []
+    rows = _charm_slot_rows(equipped)  # (ITEMS4: the export's belt Charm Slots, a labelled row)
     gloves = equipped.get("Gloves")
     if gloves is not None and getattr(gloves, "raw", "") and build._has_stonefist():
         from builder.search import stonefist
