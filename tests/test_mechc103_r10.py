@@ -407,18 +407,49 @@ def test_toxic_domain_1_0_bloom_regeneration_on_the_1_0_range(monkeypatch):
 
 def test_indomitable_will_moves_energy_shield_threshold_lines_to_mana(monkeypatch):
     """1.0.0 line 831: with the keystone, "N% of maximum Energy Shield as additional Stun / Ailment Threshold" adds N%
-    of maximum Mana instead; without it or under 0.5 rules: nothing."""
+    of maximum Mana instead; without it or under 0.5 rules: nothing. (GAP6, A80-33: the keystone's REAL 1.0 text, from
+    1.0 passive_skill_stat_descriptions.csd / the 1.0 tree; the old test pinned an invented shorter one.)"""
     monkeypatch.delenv("POE2_RULES", raising=False)
     key = ("Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage "
-           "of maximum Mana instead")
+           "of maximum Mana to your Stun or Ailment Threshold instead")
     texts = [key, "Gain 20% of maximum Energy Shield as additional Stun Threshold",
              "Gain additional Ailment Threshold equal to 10% of maximum Energy Shield"]
     mods, rows = recovery.indomitable_will(texts, {"EnergyShield": 1000.0, "Mana": 3000.0})
     got = {m["name"]: m["value"] for m in mods}
     assert got == {"StunThreshold": pytest.approx(400.0), "AilmentThreshold": pytest.approx(200.0)}
+    assert rows[0]["label"] == "Indomitable Will (1.0)*"
     assert recovery.indomitable_will(texts[1:], {"EnergyShield": 1000.0, "Mana": 3000.0}) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.indomitable_will(texts, {"EnergyShield": 1000.0, "Mana": 3000.0}) == ([], [])
+
+
+def test_es_threshold_lines_in_1_0_wording_count_on_es_or_on_mana_with_indomitable_will(monkeypatch):
+    """GAP6 (A80-33): 1.0 words the lines "Add N% of maximum Energy Shield to your Stun / Ailment Threshold" (the 1.0
+    tree's Dampening Shield, Hallowed ...), which PoB doesn't read: given as N% of Energy Shield, or N% of Mana with the
+    keystone (no Energy Shield part to take back). The keystone line from the build's own lines is found too."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    key = ("Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage "
+           "of maximum Mana to your Stun or Ailment Threshold instead")
+    lines = ["Add 12% of maximum Energy Shield to your Stun Threshold",
+             "Add 12% of maximum Energy Shield to your Ailment Threshold",
+             "Add 20% of maximum Energy Shield to your Stun Threshold",
+             "Add 15% of maximum Energy Shield to your Freeze Threshold",
+             "Small Passive Skills in Radius also grant Add 2% of maximum Energy Shield to your Stun Threshold"]
+    stats = {"EnergyShield": 1000.0, "Mana": 3000.0}
+    assert recovery.es_threshold_texts(lines) and recovery.es_threshold_texts([key])
+    assert not recovery.es_threshold_texts(lines[3:])
+    mods, rows = recovery.indomitable_will(lines, stats)
+    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(320.0),
+                                                      "AilmentThreshold": pytest.approx(120.0)}
+    assert rows[0]["label"] == "Energy Shield to Stun / Ailment Threshold (1.0)*"
+    mods, rows = recovery.indomitable_will([key, *lines, "Gain 10% of maximum Energy Shield as additional Stun Threshold"],
+                                           stats)
+    # 32% of Mana for the 1.0 lines; PoB's own 10% moved from Energy Shield to Mana: 960 + 200
+    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(1160.0),
+                                                      "AilmentThreshold": pytest.approx(360.0)}
+    assert rows[0]["label"] == "Indomitable Will (1.0)*"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.indomitable_will([key, *lines], stats) == ([], [])
 
 
 def test_trarthan_ingenuity_caps_a_grenade_at_its_mana_flask_charges(monkeypatch):
