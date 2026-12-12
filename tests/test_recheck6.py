@@ -121,15 +121,23 @@ def test_sunsplinter_fairgraves_original_sin_1_0_text(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     sun = _unique("Sunsplinter")["raw"]  # (GameData applies unique_10 once)
-    assert items10.unique_10(_unique("Sunsplinter"))["raw"] == sun  # (and again changes nothing: UNIQUE_TEXT_10_IF)
+    assert items10.unique_10(_unique("Sunsplinter"))["raw"] == sun  # (and again changes nothing: set, not shifted)
     import re
 
     levels = re.findall(r"\+(\d) to Level of all (?:Fire|Cold|Lightning) Skills", sun)
     assert levels and set(levels) == {"1", "2"} and levels.count("2") * 2 == levels.count("1")  # (each order 2 / 1 / 1)
+    # (AUDIT85's nit) each level variant 7-12 reads the export's row at its number, and its label says so
+    for n, (fire, cold, light) in items10.SUNSPLINTER_LEVELS_10.items():
+        for kind, value in (("Fire", fire), ("Cold", cold), ("Lightning", light)):
+            assert f"{{variant:{n}}}+{value} to Level of all {kind} Skills" in sun
+    labels = [line for line in sun.split("\n") if line.startswith("Variant: Level: ")]
+    assert labels[2] == "Variant: Level: 1 Cold, 2 Fire, 1 Lightning" and labels[5] == "Variant: Level: 1 Cold, 1 Fire, 2 Lightning"
     fair = _unique("Fairgraves' Curse")["raw"]
     assert "(200-300)% increased Flammability Magnitude" in fair and "(75-100)% increased Ignite Magnitude" in fair
     sin = _unique("Original Sin")["raw"]
-    assert "Chaos Resistance of Enemies in your Presence is 0" in sin and "Chaos Resistance is zero" not in sin
+    # (A80-38) added untagged, so the current ring has it; the Pre 0.1.1 variant's own line kept
+    assert "\n{tags:chaos}Chaos Resistance of Enemies in your Presence is 0" in sin
+    assert "{variant:1}{tags:chaos}Chaos Resistance is zero" in sin
     red = _unique("Redblade Banner")["raw"]  # (the 10 Dec rework's block; the overlay's Armour)
     assert "(10-15)% increased Block chance" not in red and "(80-120)% increased Armour" in red
     assert "double Power" in red  # (kept: the 1.0 export keeps a doubled-Power row, UniqueEnemiesInPresenceMonsterPowerDoubled1)
@@ -146,11 +154,11 @@ def test_flesh_crucible_keystones_under_1_0_drop_dance_with_death(rules10):
     index = next(o for o in cultivated.outcomes("Flesh Crucible", offered=False) if o["mod"] in cultivated.KEYSTONE_OUTCOMES)
     keystones = cultivated._keystones(index)
     assert len(keystones) == 38 and all(o["share"] == pytest.approx(1 / 38) for o in keystones)
-    trarthan = next(o for o in keystones if o["lines"] == ["Trarthan Rebellion Technique"])
-    assert not trarthan["pob_reads"] and trarthan["pob_unread_lines"] == ["Trarthan Rebellion Technique"]
-    # offered: the 37 PoB reads (Trarthan's line waits for a stand-in, like every unread outcome)
+    # row 36 by its node's name (A80-39: the display text "Trarthan Rebellion Technique" is no node)
+    assert table[36] == "Trarthan Ingenuity" and "Trarthan Rebellion Technique" not in table
+    assert all(o["pob_reads"] for o in keystones)
     offered = [o for o in cultivated.outcomes("Flesh Crucible") if o["mod"].startswith(index["mod"] + ":")]
-    assert len(offered) == 37 and ["Withering Disintegration"] in [o["lines"] for o in offered]
+    assert len(offered) == 38 and ["Withering Disintegration"] in [o["lines"] for o in offered]
 
 
 def test_flesh_crucible_keystones_05_unchanged(rules05):

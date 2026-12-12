@@ -59,10 +59,8 @@ def test_the_search_is_offered_only_outcomes_pob_scores_and_the_rest_stay_listed
     assert "not_offered" in keystone and keystone not in cultivated.outcomes("Flesh Crucible")
     # ... offered instead as one outcome per keystone of the game's PassiveKeystoneList (CULT5)
     keystones = [o for o in cultivated.outcomes("Flesh Crucible") if o["mod"].startswith(keystone["mod"] + ":")]
-    # 0.5's 33 rows, or 1.0's 38 under the 1.0 rules less the one PoB has no node for (RECHECK6)
-    table = cultivated.keystone_table()
-    read = [k for k in table if table is cultivated.KEYSTONE_TABLE or k not in cultivated.KEYSTONE_NO_NODE_10]
-    assert [o["lines"] for o in keystones] == [[k] for k in read] and len(table) in (33, 38)
+    table = cultivated.keystone_table()  # 0.5's 33 rows, or 1.0's 38 under the 1.0 rules (RECHECK6)
+    assert [o["lines"] for o in keystones] == [[k] for k in table] and len(table) in (33, 38)
     assert all(o["share"] == pytest.approx(1 / len(table)) for o in keystones)
     assert all(cultivated.outcome_lines(o) is not None for name in cultivated.uniques() for o in cultivated.outcomes(name))
 

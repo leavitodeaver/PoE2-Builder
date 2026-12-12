@@ -53,12 +53,12 @@ KEYSTONE_OUTCOMES = {"UniqueMutatedVaalRandomKeystoneFromTable"}
 # game-27312575). Dance with Death is on neither the 1.0 tree nor the 1.0 list (checked: tree-1_0-73854d1/tree.json, 0
 # hits; the list above). Even odds over 1-38 stay UNVERIFIED, as for 0.5.
 KEYSTONE_TABLE_10 = KEYSTONE_TABLE[:16] + ("Withering Disintegration",) + KEYSTONE_TABLE[17:] + (
-    "Indomitable Will", "Arcane Archery", "Embrace the Night", "Trarthan Rebellion Technique", "Emergency Aid",
+    "Indomitable Will", "Arcane Archery", "Embrace the Night", "Trarthan Ingenuity", "Emergency Aid",
 )
-# Of the 38, Trarthan Rebellion Technique is no node of the 1.0 tree (checked: tree-1_0-73854d1/tree.json has only its
-# icon, TrarthanRebellionTechnique.png), so PoB has no node to grant by name: its line counts as unread (UNVERIFIED
-# that PoB can't read it some other way; the cautious side).
-KEYSTONE_NO_NODE_10 = {"Trarthan Rebellion Technique"}
+# Each row by its NODE's name (PassiveSkills Name of the row's Passive), which PoB grants by: they equal the display text
+# but for row 36, displayed "Trarthan Rebellion Technique" and named "Trarthan Ingenuity" (passive_keystone_trarthan_
+# rebellion_technique, PassiveSkillGraphId 33420: the 1.0 tree's keystone node 33420) (checked: all 38 rows compared;
+# AUDIT85 A80-39: RECHECK6 first read it as no node, unread: an UNDERCOUNT).
 
 
 def keystone_table() -> tuple[str, ...]:
@@ -196,9 +196,8 @@ def _keystones(o: dict) -> list[dict]:
     table = keystone_table()
     for name in table:
         k = {key: v for key, v in o.items() if key != "not_offered"}
-        unread = name in KEYSTONE_NO_NODE_10 and table is KEYSTONE_TABLE_10
-        k.update({"mod": f"{o['mod']}:{name}", "lines": [name], "pob_reads": not unread,
-                  "pob_unread_lines": [name] if unread else [], "share": 1.0 / len(table)})
+        k.update({"mod": f"{o['mod']}:{name}", "lines": [name], "pob_reads": True, "pob_unread_lines": [],
+                  "share": 1.0 / len(table)})
         out.append(k)
     return out
 
