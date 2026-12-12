@@ -1494,7 +1494,25 @@ class Run:
 
     # Results -----------------------------------------------------------------------------------
 
+    def named_warning_first(self) -> None:
+        """(TRAIN179, the manager 12 Dec 04:33, at the recheck-7 x finalize-1 merge) RECHECK7's named-main WARNING
+        (skeletons.NAMED_MAIN_WARNINGS: Hotfix 4's Shroud, TEMPORARY) is ALWAYS the first note: skeletons() puts it
+        first, but later first-place notes (finalize-1's named-main failure, the infeasible line, the swap tick's,
+        the involvement read error) are inserted in front of it. Every result passes through _base, so it is moved back
+        to the top here, once."""
+        main = getattr(getattr(self, "request", None), "main_skill", None)
+        if not main:
+            return
+        from builder.search.skeletons import NAMED_MAIN_WARNINGS
+
+        warning = NAMED_MAIN_WARNINGS.get(main)
+        note = f"WARNING: {warning}." if warning else None
+        if note and note in self.notes and self.notes[0] != note:
+            self.notes.remove(note)
+            self.notes.insert(0, note)
+
     def _base(self, status: str) -> dict:
+        self.named_warning_first()
         elapsed = self.elapsed()
         return {
             "status": status, "request": self.request.model_dump(mode="json"), "notes": self.notes,
