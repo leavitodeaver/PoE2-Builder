@@ -9399,9 +9399,12 @@ class Assumptions:
         defiler_mods, defiler_notes = models.dark_defiler_model(texts, found, main, stats)  # (MECHB38)
         # (JEWEL18, R93-26: His Grave Command's Bound Undead is an Undead Minion too; read only with the keystone's line)
         loyal_bound = (models.soul_crystal_groups(build.groups())
-                       if any(models.SACRIFICE_OF_LOYALTY.match(t.strip()) for t in texts) else [])
+                       if any(p.match(t.strip()) for t in texts
+                              for p in (models.SACRIFICE_OF_LOYALTY, *(u[0] for u in models.UNDEAD_PER_MINION))) else [])
         loyal_mods, loyal_notes = models.sacrifice_of_loyalty_model(texts, found, main, stats, loyal_bound)  # (JEWEL16)
         defiler_mods, defiler_notes = defiler_mods + loyal_mods, defiler_notes + loyal_notes
+        per_mods, per_notes = models.undead_per_minion_model(texts, found, main, stats, loyal_bound)  # (PARSE1)
+        defiler_mods, defiler_notes = defiler_mods + per_mods, defiler_notes + per_notes
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
@@ -18426,6 +18429,14 @@ class Assumptions:
         texts = [line["text"].strip() for line in source["lines"]]
         gate = texts + [str(o.get("text") or "").strip() for o in source.get("overrides") or []]  # (COV77: the gate
         # only; hit_income takes each override line at its share, models.weighted_texts)
+        if any(recovery.FIRE_PREVENTED_LIFE.match(t) for t in gate):  # (PARSE1: recovery.FIRE_PREVENTED_LIFE's note)
+            more = build.call("stats", fields=["FireEnemyDamage", "FireTakenHit"])
+            _, _, deflect = objective.boss_taken(hit)
+            share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Fire", 0.0)
+            raw, kept = number(more.get("FireEnemyDamage")), max(number(more.get("FireTakenHit")), 0.0)
+            out["fire_prevented"] = max(raw - kept * deflect, 0.0) * share * landed
+            out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+                               f"Deflection, x {share:.0%} of its hits Fire x {landed:.3f} landing/s")
         if any(p.search(t) for p in (recovery.PREVENTED_ES, recovery.PREVENTED_LIFE, recovery.PREVENTED_LIFE_TRIBUTE)
                for t in gate):
             # (MECHC21) Physical damage the build's Armour and flat reduction prevent a second: the boss's Physical hit
