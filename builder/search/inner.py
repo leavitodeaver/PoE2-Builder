@@ -1095,7 +1095,7 @@ class Search:
         base / rare pick whose slot holds another item, or lacks a picked mod group, gets its rare built again
         (Gear.build_rare keeps the base and the groups). Returns what went back; a pick that can't be built (the budget,
         or no base rolls every group) is said in the problems."""
-        from builder.request.slot_picks import has_group
+        from builder.request.slot_picks import meets_pick
         from builder.search.gear import owned_option
 
         ctx, gear, build = self.ctx, self.gear, self.build
@@ -1112,13 +1112,15 @@ class Search:
             if slot not in gear.slots:
                 continue
             worn = build.equipped.get(slot)
-            if worn is not None and not worn.unique and (not rare.get("base") or worn.base == rare["base"])                     and all(has_group(ctx, worn.raw, g) for g in rare.get("groups") or ()):
+            if worn is not None and not worn.unique and (not rare.get("base") or worn.base == rare["base"])                     and meets_pick(ctx, worn.raw, rare):  # (SLOTS2: each picked mod at its minimum too)
                 continue
             built = gear.build_rare(slot, clock.now() + PICK_REBUILD_SECONDS)
             what = f"your {rare.get('base') or 'rare'} pick for {slot}"
             if built is None:
-                note = (f"{what} couldn't be built: no base of it rolls every picked mod within the budget and the "
-                        "gear tier; the slot keeps the best item the search found")
+                mins = rare.get("mins") or {}
+                note = (f"{what} couldn't be built: no base of it rolls every picked mod"
+                        + (" at your minimum (" + ", ".join(f"{g} {v:g}" for g, v in mins.items()) + ")" if mins else "")
+                        + " within the budget and the gear tier; the slot keeps the best item the search found")
                 if note not in self.problems:
                     self.problems.append(note)
                 continue
@@ -7460,6 +7462,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.gear.sync_flasks()
         search.weigh_uptimes()
         trace.append(["required charm moved to a counted slot", round(build.score, 4)])
+    if emptied := search.gear.empty_charm_trials():  # (SLOTS1: Sacred Flow / Magnum Opus value an empty charm slot)
+        search.seed_notes.extend(emptied)  # (a charm only a build code put there: what was taken out of it, and why)
+        trace.append(["charms off for empty-slot value", round(build.score, 4)])
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)

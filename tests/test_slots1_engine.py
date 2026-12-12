@@ -65,3 +65,33 @@ def test_a_ring_3_pick_makes_the_build_ritualist_with_unfurled_finger(engine):  
     assert search.skeleton.ascendancy == "Ritualist" and "Ring 3" in search.gear.slots
     search.require_ring_passive()
     assert "Unfurled Finger" in search.tree.required_names
+
+
+def test_an_unowned_pasted_pick_is_priced_and_an_owned_one_is_free(engine):  # noqa: F811
+    ring = "\n".join(("Rarity: RARE", "Woe Loop", "Amethyst Ring", "Item Level: 80", "+30% to Cold Resistance"))
+    free = search_for(engine, **SPARK, slot_picks=[{"slot": "Ring 1", "text": ring}])
+    assert free.build.equipped["Ring 1"].price == 0.0 and "Ring 1" in free.build.locked_slots
+    bought = search_for(engine, **SPARK, slot_picks=[{"slot": "Ring 1", "text": ring, "owned": False}])
+    option = bought.build.equipped["Ring 1"]
+    print(option.price, option.confidence)
+    assert option.price > 0 and "rare price model (1 affixes read)" in option.confidence
+
+
+def test_empty_charm_trials_run_only_with_an_empty_slot_line_and_keep_a_charm_that_pays(engine, monkeypatch):  # noqa: F811
+    """(SLOTS1) Sacred Flow / Magnum Opus: a seeded charm is tried off for real; kept off only if the score rises. Here
+    the line is faked (no Sacred Flow allocated), so taking the charm off gains nothing and it goes back on."""
+    search = search_for(engine, **SPARK)
+    gear, build = search.gear, search.build
+    charm = gear.options("Charm 1")[0]
+    gear.put("Charm 1", charm)
+    gear.settle()
+    assert gear.empty_charm_trials() == []  # (no empty-slot line on the build: not tried)
+    texts = build._build_texts()
+    monkeypatch.setattr(build, "_build_texts", lambda: [*texts, "+40 to Spirit for each of your empty Charm slots"])
+    before = build.score
+    notes = gear.empty_charm_trials()
+    print(notes, before, build.score)
+    if notes:  # (the score rose without it: then it stays off, as the rule says)
+        assert build.equipped.get("Charm 1") is None and build.score > before
+    else:
+        assert build.equipped["Charm 1"].name == charm.name and abs(build.score - before) < 1e-6

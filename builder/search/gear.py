@@ -164,6 +164,8 @@ def affix_limits(base: dict, limits: dict[str, int] = AFFIX_LIMIT) -> dict[str, 
     return limits
 
 
+# (SLOTS1) a line that pays for EMPTY charm slots: Sacred Flow (Shaman), Magnum Opus (anoint); PoB's EmptyCharms
+EMPTY_CHARM_LINE = re.compile(r"empty Charm slot", re.I)
 CAPPED_FLASKS = "capped_flasks"  # (SEARCH44: build attribute {slot: raw}: a damage flask switched off for the button cap)
 
 
@@ -1045,6 +1047,7 @@ class Gear:
         self.reweigh: Callable[[], None] | None = None  # (the polish's part-time reweigh while it runs: Gear.confirmed)
         self.confirm_rows: list[dict] = []  # (SEARCHB11) one row per confirmed anoint step: for probes and tests
         self.pick_groups: dict[str, tuple[str, ...]] = {}  # (SLOTS1) slot -> the mod groups its picked rare must carry
+        self.pick_mins: dict[str, dict[str, float]] = {}  # (SLOTS2) slot -> {group: its minimum} (PickMod.min)
         self.apply_picks()
 
     def apply_picks(self) -> None:
@@ -1062,10 +1065,34 @@ class Gear:
             self._options.pop(slot, None)
             if rare.get("groups"):
                 self.pick_groups[slot] = tuple(rare["groups"])
+                self.pick_mins[slot] = dict(rare.get("mins") or {})
 
     def pick_rules(self, slot: str) -> list[Callable[[Affix], bool]]:
-        """(SLOTS1) One build_rare rule per picked mod group of this slot."""
-        return [lambda a, g=rares.exclusion_group(group): a.group == g for group in self.pick_groups.get(slot, ())]
+        """(SLOTS1) One build_rare rule per picked mod group of this slot. (SLOTS2) A group with a minimum (PickMod.min)
+        takes only an affix whose range reaches it on its first number; the rule's `lift` then rolls that number up to
+        the minimum (an affix rolled below it isn't the user's item)."""
+        from builder.request.slot_picks import lift_line, lines_value, mod_by_id, mod_top
+
+        rules = []
+        for group in self.pick_groups.get(slot, ()):
+            g, low = rares.exclusion_group(group), self.pick_mins.get(slot, {}).get(group)
+            if low is None:
+                rules.append(lambda a, g=g: a.group == g)
+                continue
+
+            def reaches(a: Affix, g=g, low=low) -> bool:
+                mod = mod_by_id(self.ctx.data, a.id)
+                top = mod_top(mod) if mod is not None else lines_value(a.lines)
+                return a.group == g and top is not None and top >= low - 1e-9
+
+            def lift(a: Affix, low=low) -> Affix:
+                at = next((i for i, line in enumerate(a.lines) if lines_value([line]) is not None), None)
+                if at is None or lines_value(a.lines) >= low - 1e-9:
+                    return a
+                return dataclasses.replace(a, lines=(*a.lines[:at], lift_line(a.lines[at], low), *a.lines[at + 1:]))
+            reaches.lift = lift
+            rules.append(reaches)
+        return rules
 
     fill_granted = None  # fills an item's granted meta group with a spell (gems.granted_meta_round); set by the search
     refill_main = None  # refills the main group's supports (gems.refill_main_supports); set by the search
@@ -1160,6 +1187,11 @@ class Gear:
             if build.equipped.get(s) is not None:
                 pasted[build.equipped[s].name] = pasted.get(build.equipped[s].name, 0) + 1
         owned = dict(owned_counts(self.ctx))
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, name in (picks.get("uniques") or {}).items():  # (SLOTS2, AUDIT82 A67-155) an owned pick worn free
+            worn = build.equipped.get(slot)  # spends one owned copy, so a second required copy is priced
+            if (picks.get("owned") or {}).get(slot) and worn is not None and worn.name == name and owned.get(name, 0) > 0:
+                owned[name] -= 1
         for name in dict.fromkeys(wanted):
             option = self.ctx.unique_option(name)
             if option is not None and option.type == "Jewel":
@@ -1220,11 +1252,66 @@ class Gear:
                 problems.append(f"your {read.name} ({read.type}) doesn't fit this skeleton's {read.slot} "
                                 f"({' / '.join(spec.types)})")
                 continue
-            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, 0.0, OWNED,
+            price, confidence = 0.0, OWNED
+            picks = getattr(self.ctx.compiled, "picks", None) or {}
+            if getattr(read, "picked", False) and not (picks.get("owned") or {}).get(read.slot, True):
+                price, confidence = self.paste_price(read)  # (SLOTS1: the 'owned' box unticked: priced from the market)
+                if confidence.startswith("unpriced"):
+                    problems.append(f"your pasted {read.name or read.base} ({read.slot}) has no market price: counted free")
+            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
                                 read.level, rare=read.rarity in ("RARE", "MAGIC"))
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems
+
+    def paste_price(self, read) -> tuple[float, str]:
+        """(SLOTS1; THE USER 11 Dec 15:16) A pasted item the user doesn't own, priced from the market: a unique at its
+        market price; a rare by the rare price model (a magic item by the magic one) from its affixes as read against its
+        base's pool (slot_picks.paste_affixes); a Normal item 0. (price, confidence)."""
+        from builder.request.slot_picks import mods_by_id, paste_affixes
+
+        if read.unique:
+            found = self.ctx.unique_price(read.name) or (None, "no market entry")
+            return (found[0], f"market ({found[1]})") if found[0] is not None else (0.0, f"unpriced: {found[1]}")
+        rarity = str(read.rarity or "").upper()
+        if rarity not in ("RARE", "MAGIC") or read.base not in self.ctx.bases_by_name:
+            return 0.0, "a Normal item (priced 0)" if rarity not in ("RARE", "MAGIC") else "unpriced: base unknown"
+        pools = self.magic_pools.get(read.type, self.pools)  # (SLOTS2: a pasted flask / charm reads its own pool)
+        affixes = paste_affixes(pools.pool(read.base), read.text,
+                                mods_by_id(self.ctx.data, read.type if read.type in self.magic_pools else "Item"))
+        if rarity == "MAGIC":
+            return magic_price(read.slot, affixes), f"the magic price model ({len(affixes)} affixes read)"
+        return rare_price(read.slot, affixes), f"the rare price model ({len(affixes)} affixes read)"
+
+    def empty_charm_trials(self) -> list[str]:
+        """(SLOTS1; the manager 11 Dec 15:16: the end must compare 'leave the slot empty' where an empty slot has value)
+        Sacred Flow ("+40 to Spirit for each of your empty Charm slots") and Magnum Opus ("... increased Effect per empty
+        Charm slot") pay for EMPTY charm slots (PoB: EmptyCharms). The gear round never offers 'empty' (it takes a charm
+        only over the slot's current score, so it never fills one at a loss), but a charm a build code seeded stays. With
+        such a line on the build, each unlocked charm (last slot first) is taken off for real and kept off when the score
+        rises with no new hard shortfall; else put back. Returns what it took off."""
+        build = self.build
+        if not any(EMPTY_CHARM_LINE.search(t) for t in build._build_texts()):
+            return []
+        notes = []
+        picked = set((getattr(self.ctx.compiled, "picks", None) or {}).get("rares") or {})
+        for slot in reversed(CHARM_SLOTS):
+            current = build.equipped.get(slot)
+            if current is None or slot in build.locked_slots or slot in picked:  # (SLOTS2, A67-171: a base / mods
+                continue  # charm pick isn't locked, but it is the user's choice: never taken off)
+            before, hard = build.score, hard_count(build.objective.deficits(build.stats))
+            self.put(slot, None)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+            if build.score > before + EPSILON and hard_count(build.objective.deficits(build.stats)) <= hard:
+                notes.append(f"{slot}: {current.name} off (the empty charm slot is worth more)")
+                continue
+            self.put(slot, current)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+        return notes
 
     def slot_for(self, option: ItemOption) -> str | None:
         for slot, spec in self.slots.items():
@@ -1615,6 +1702,11 @@ class Gear:
                    base_name: str | None = None, variant: int | None = None) -> ItemOption | None:
         """_build_rare's item, with Perfect Flux on its granted skill when that pays (SEARCHC4, OFF by default)."""
         option = self._build_rare(slot, deadline, required, base_name, variant)
+        if option is not None and self.pick_mins.get(slot):  # (SLOTS2) a trial that dropped a picked mod or its minimum
+            from builder.request.slot_picks import meets_pick  # (a flux, an element transform) isn't the user's item
+
+            if not meets_pick(self.ctx, option.raw, {"groups": self.pick_groups[slot], "mins": self.pick_mins.get(slot)}):
+                return None
         if option is None or not perfect_flux_enabled():
             return option
         return self.perfect_flux_trial(slot, option, deadline) or option
@@ -1705,8 +1797,10 @@ class Gear:
                            and counts.get(a.type, 0) < limits.get(a.type, 0)), None)
             if forced is None:
                 return None
-            if price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None:
-                forced = forced.lower
+            if price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None and rule(forced.lower):
+                forced = forced.lower  # (SLOTS2: the cheaper tier only while it passes the rule: a pick's minimum)
+            if getattr(rule, "lift", None) is not None:
+                forced = rule.lift(forced)  # (SLOTS2: a picked mod's first number rolled up to the user's minimum)
             if price_of(slot, chosen + [forced]) > left + 1e-9:
                 return None
             chosen.append(forced)
