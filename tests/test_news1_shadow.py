@@ -944,6 +944,10 @@ def test_a_trap_weapons_granted_skill_fires_at_the_builds_own_trap_triggers():
     mods, notes, added = traps.granted_model(build(), Main(), stats)
     assert added == pytest.approx(200 * 0.8) and mods and "0.800 uses a second" in notes[0]["basis"]
     assert "middle roll, LOW" in notes[0]["basis"] and "boss that moves off" in notes[0]["basis"]
+    # (A80-32) the rate is the trap skill's USES (one trap a throw), not its hits: a use landing 0.5 hits (the hit
+    # factor is capped at 1, so only a factor below 1 moved it) still triggers its trap once
+    _, _, per_hit = traps.granted_model(build(), Main(), {**stats, "_hits_per_use": 0.5})
+    assert per_hit == pytest.approx(added)
     _, notes, added = traps.granted_model(build(full=True), Main(), stats)
     assert added == 0 and notes[0]["value"] == "in Full DPS"  # (PoB counts it already: not twice)
 

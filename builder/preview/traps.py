@@ -448,7 +448,7 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
            next((r for r in _preview_rows() if r.get("name") == main.name), {}))
     is_trap = TRAP_TYPE in (gem.get("weaponTypes") or []) or "ThrowsTrap" in (gem.get("skillTypes") or [])
-    share = models.at_main_share(stats)
+    share = models.at_main_share(stats, per_use=False)  # (A80-32: throws are USES, one trap each; not hits a use)
     throws = models.number(share.get("Speed")) if is_trap else 0.0
     rearm = models.number(stats.get("HazardRearmChance"))
     mods, notes, added = [], list(base_notes), 0.0
