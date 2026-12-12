@@ -70,3 +70,27 @@ def test_the_gap_is_carried_with_the_state_and_published():
     from builder.search import state
 
     assert state.COST_CAP_GAP == objective.COST_CAP_GAP
+
+
+def _published(**fields):
+    from builder.search.state import Build
+
+    build = SimpleNamespace(recovery_sources={}, extra_stats={}, boss_stats={}, equipped=None, **fields)
+    return Build.added_stats(build)
+
+
+@pytest.mark.parametrize("capped, gap", [(0.4, 0.0), (0.0, 1.5), (0.0, 0.0)])
+def test_every_capped_main_publishes_its_hit_income_gap_or_not(capped, gap):
+    """SEARCHB30, AUDIT89 A67-191: the MainHitIncome loop belongs to every capped main (0 <= x < 1), named or not,
+    gap or none; the gap is published beside it only when set (a named main at x0)."""
+    stats = _published(cost_cap_paid=capped, cost_cap_gap=gap, recovery_main_hits={"Life": 12.0, "Mana": 3.0})
+    assert stats[objective.COST_CAP_PAID] == capped
+    assert stats[f"{objective.MAIN_HIT_INCOME}:Life"] == 12.0
+    assert stats[f"{objective.MAIN_HIT_INCOME}:Mana"] == 3.0
+    assert (objective.COST_CAP_GAP in stats) == (gap > 0)
+
+
+def test_a_paid_main_publishes_neither():
+    stats = _published(cost_cap_paid=1.0, cost_cap_gap=0.0, recovery_main_hits={"Life": 12.0})
+    assert not any(k.startswith(objective.MAIN_HIT_INCOME) for k in stats)
+    assert objective.COST_CAP_PAID not in stats and objective.COST_CAP_GAP not in stats

@@ -1257,11 +1257,13 @@ class Build:
         # (R10 MODEL16, A67-163: the share of the main's costs the Mana cost cap lets it pay, objective.COST_CAP_PAID)
         if (capped := getattr(self, "cost_cap_paid", 1.0)) is not None and capped < 1.0:
             own[COST_CAP_PAID] = capped
-        if (gap := getattr(self, "cost_cap_gap", 0.0) or 0.0) > 0:  # (SEARCHB29: objective.COST_CAP_GAP)
-            own[COST_CAP_GAP] = float(gap)
             # (R10 MODEL17: objective.MAIN_HIT_INCOME, the main's own hits' recovery, of which only the paid share is made)
             for name, amount in (getattr(self, "recovery_main_hits", None) or {}).items():
                 own[f"{MAIN_HIT_INCOME}:{name}"] = float(amount)
+        # (SEARCHB29: objective.COST_CAP_GAP; SEARCHB30, A67-191: AFTER the MainHitIncome loop, which belongs to every
+        # capped main, not only the x0 named one the gap is published for)
+        if (gap := getattr(self, "cost_cap_gap", 0.0) or 0.0) > 0:
+            own[COST_CAP_GAP] = float(gap)
         if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
             own[TOTEM_PLACING_MANA] = placing
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
