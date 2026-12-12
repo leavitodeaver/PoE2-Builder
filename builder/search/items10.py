@@ -1086,6 +1086,24 @@ BASE_MOVE_IMPLICITS_10 = {
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
+# (GAP4) The 1.0 files rename the base Zerphi's Serape moves to (1.0.0 line 65 "Torment Jacket"): BaseItemTypes
+# FourBodyDexInt11 is "Torment Jacket" in 26744644 and "Reckoner Jacket" in 27312575 (its Runeforged copy likewise), and
+# 1.0 adds "Runemastered Torment Jacket" (FourBodyDexInt11VerisiumUnique1). Over PoB's 1.0 data (models.pob_data_05()
+# False) a move names the base as that data does, else PoB finds no such base; over 0.5 data the notes' names stay.
+# Not a general base alias: 1.0 also swaps names (Enlightened Robe <-> Arcane Raiment, FourBodyInt14 / 15) and gives two
+# bases one name (Montante, Studded Boots), so only the moves listed here are renamed.
+POB_BASE_NAMES_10 = {"Torment Jacket": "Reckoner Jacket", "Runeforged Torment Jacket": "Runeforged Reckoner Jacket"}
+POB_RUNEMASTERED_10 = {("Runemastered Scalper's Jacket", "Torment Jacket"): "Runemastered Torment Jacket"}
+
+
+def pob_base_names_10(moves: dict[str, str]) -> dict[str, str]:
+    """`moves` ({old base: new base}) with each new base named as PoB's data holds it (note above)."""
+    from builder.search import models
+
+    if not moves or models.pob_data_05():
+        return moves
+    return {old: POB_RUNEMASTERED_10.get((old, new), POB_BASE_NAMES_10.get(new, new)) for old, new in moves.items()}
+
 
 def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
@@ -1097,6 +1115,7 @@ def unique_10(unique: dict) -> dict:
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
+    moves = pob_base_names_10(moves)  # (GAP4: the base names PoB's data holds)
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the
     # moved base's own lines first (BASE_MOVE_IMPLICITS_10), then BASE_IMPLICITS_10's swaps for the (new) base and its
     # type, in order (belts' "+1-2 Charm Slots" on every unique belt: best judgment, the note says "Implicit Modifiers on

@@ -146,7 +146,8 @@ def test_the_charm_path_reads_the_empowered_threshold_too(monkeypatch):
 
 def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     """(AUDIT66 A66-56; 1.0.0 lines 1191-1192) the reworked Bounty: no "more", 5 + 10 charges per add kill in each of the
-    Life Flask, Mana Flask and Charm pools; Bounty II nothing; under 0.5 the old more stands."""
+    Life Flask, Mana Flask and Charm pools, counted ONCE (GAP4: bounty_charges adds them, bounty_kill_more only takes the
+    more away); Bounty II not reworked (the 1.0 files keep its 100% more, GAP4); under 0.5 the old more stands."""
     from dataclasses import replace
 
     from builder.search import flasks
@@ -170,6 +171,9 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
                 == pytest.approx(0.2 * 15.0)), pool
     # (RECHECK4: the 1.0 data keeps Bounty II's 100% more from killing blows, PoB's own path; no flat charges)
     assert flasks.bounty_10(fake("Bounty II")) == (None, 0.0)
+    assert flasks.bounty_charges(fake("Bounty II"), base) is base  # (GAP4's: no flat charges for Bounty II)
+    assert flasks.charges_per_second({"kind": "Charm"}, both, None) == pytest.approx(  # (GAP4's: pool None too)
+        flasks.charges_per_second({"kind": "Charm"}, none, None) + 0.2 * 15.0)
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)

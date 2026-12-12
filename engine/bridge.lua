@@ -1230,6 +1230,25 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	end
 end
 
+-- (R10 GAP5) PoB's 1.0 data (the overlay, engine/data10.lua) names a support's triggered skill with the game's context
+-- template: "Mana Flare (<<support_context_spell>>)", "Fan the Flames (<<support_context_attack>>)", "Static Shocks
+-- (...)", "Coursing Current (...)", "Accelerated Growth (...)", "Shocking Rift (...)" (Data/Skills sup_*.lua /
+-- act_*.lua; 0.5's data: "Mana Flare", "Fan the Flames", ...). PoB's Data.lua runs sanitiseText over each name, which
+-- drops the <<...>> tag and leaves "Mana Flare ()" / "Mana Flare()" (checked on real PoB over the overlay: GAP5
+-- POE2T21210, scratch/gap5/names_probe.py). Every name lookup in the tool (models' MANA_FLARE, FAN_THE_FLAMES,
+-- STATIC_SHOCKS, the ledger's skill lists) then missed it: the triggered skill's models never ran (an UNDERCOUNT).
+-- The empty "()" is stripped here, once at load and only over the overlay, so the names are 0.5's again; a filled
+-- context ("(Attack)") is never touched.
+do
+	if BRIDGE_DATA10 and data and data.skills then
+		for _, effect in pairs(data.skills) do
+			if type(effect) == "table" and type(effect.name) == "string" then
+				effect.name = effect.name:gsub("%s*%(%s*%)%s*$", "")
+			end
+		end
+	end
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or

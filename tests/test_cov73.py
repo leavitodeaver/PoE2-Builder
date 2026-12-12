@@ -130,8 +130,10 @@ def test_a_concoction_throw_at_the_ignited_boss_sends_one_mini_flask_at_its_leve
     assert any(e.id == models.MINI_FLASK_ENTRY for e in entries())
 
 
-def test_the_mini_flask_hook_reads_the_main_flask_and_the_ignite_share():
+def test_the_mini_flask_hook_reads_the_main_flask_and_the_ignite_share(monkeypatch):
     from builder.search import assumptions
+
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: 0.5's 1.45 / 1.85; 1.0's ratio in test_gap3)
 
     class Fake:
         objective = None

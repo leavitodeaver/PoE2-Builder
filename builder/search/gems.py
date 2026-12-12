@@ -4188,11 +4188,13 @@ class Gems:
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = self.budget_left(), self.usage_stats()
         deadeye = next((g for g in groups if any(x["name"] == "Mirage Deadeye" for x in g["gems"])), None)
+        # (R10 GAP5) the gem as the active data names it: 1.0's "Projected Mirage" (models.MIRAGE_ARCHER_NAMES)
+        archer = next((n for n in models.MIRAGE_ARCHER_NAMES if n in self.ctx.gems), models.MIRAGE_ARCHER_NAMES[0])
         if deadeye is None and (len([g for g in build.groups() if not g["fromItem"]]) >= gem_group_limit(self.build)
-                                or "Mirage Archer" in present or not self._offered("Mirage Archer", left, usage)
-                                or self.usable_level("Mirage Archer") is None):
+                                or present & set(models.MIRAGE_ARCHER_NAMES) or not self._offered(archer, left, usage)
+                                or self.usable_level(archer) is None):
             return False
-        meta = "Mirage Deadeye" if deadeye is not None else "Mirage Archer"
+        meta = "Mirage Deadeye" if deadeye is not None else archer
         attacks = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
                    and "Attack" in gem["skillTypes"] and ({"RangedAttack", "CrossbowAmmoSkill"} & set(gem["skillTypes"]))
                    and not {"Meta", "Persistent", "Triggered"} & set(gem["skillTypes"]) and self._offered(n, left, usage)]

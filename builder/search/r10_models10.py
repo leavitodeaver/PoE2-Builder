@@ -730,6 +730,52 @@ def life_flask_poison_scale(lines: Iterable[str], flask_rates, length: float) ->
                    f"lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
 
 
+
+# "Remove all Damaging Ailments on you when you place a Banner" (GAP4; 1.0 Reinforced Rallying, node banners12, which
+# 1.0 reworked: PoB's 1.0 tree leaves the line unmatched, statmap_tree10_special; no entry read it: an UNDERCOUNT of the
+# defence). Each placement of one of the build's Banners (conditions.Conditions.banner_placements: the same placements
+# the Banner buffs and the Knight's Standards read, from the build's own Glory) ends the Damaging Ailments on you
+# (KeywordPopups Damaging Ailment: Ignite, Bleed, Poison). Read where the tool has an ailment on you: the boss's Ignite
+# (boss_hits.boss_ailments_on_you's removals, as the Warcry / Command / Mana Flask removals: banner_removals) and the
+# build's own Poison on itself (build.self_poison, with the Life Flask removal's maths: banner_poison_scale). Bleed on you:
+# no reader in the tool (no boss preset Bleeds you; UNVERIFIED for every preset: nothing to cut). No Banner: 0, said.
+BANNER_AILMENTS = re.compile(r"^Remove all Damaging Ailments on you when you place a Banner$", re.I)
+
+
+def _banner_uses(banner_rates) -> tuple[float, str]:
+    try:
+        uses, how = banner_rates()
+    except Exception as error:  # (a stand-in build without groups)
+        uses, how = 0.0, f"the Banner placements not read ({type(error).__name__})"
+    return max(_num(uses), 0.0), how
+
+
+def banner_removals(removals: dict, lines: Iterable[str], banner_rates) -> dict:
+    """`removals` ({ailment: (events a second, how)}) with BANNER_AILMENTS' Ignite removal added at the build's Banner
+    placements (`banner_rates`: a callable giving (placements a second, how), read only when the line is there)."""
+    if banner_rates is None or not any(BANNER_AILMENTS.match((t or "").strip()) for t in lines):
+        return removals
+    uses, how = _banner_uses(banner_rates)
+    out = dict(removals)
+    rate, before = out.get("Ignite", (0.0, ""))
+    mine = f"your next Banner placed ({uses:.3f} a second: {how}; {PREVIEW})"
+    out["Ignite"] = (rate + uses, f"{before} or {mine}" if before else mine)
+    return out
+
+
+def banner_poison_scale(lines: Iterable[str], banner_rates, length: float) -> tuple[float, str]:
+    """(the factor on the Poison you take, how) for BANNER_AILMENTS at the build's Banner placements, the Life Flask
+    removal's maths (life_flask_poison_scale); (1.0, "") without the line."""
+    if banner_rates is None or not any(BANNER_AILMENTS.match((t or "").strip()) for t in lines):
+        return 1.0, ""
+    f, how = _banner_uses(banner_rates)
+    length = max(_num(length), 0.0)
+    if f <= 0 or length <= 0:
+        return 1.0, f"Poison on you removed when you place a Banner: no Banner placed ({how}), x1 ({PREVIEW})"
+    scale = (1.0 - math.exp(-f * length)) / (f * length)
+    return scale, (f"Poison on you removed each time you place a Banner ({f:.3f} a second: {how}): each {length:g} s "
+                   f"Poison lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
+
 # "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed" (1 node,
 # Rhythm of Ice, TREAD4 CLAIMS 497; no PoB parse, no reader before: an UNDERCOUNT). 1.0.0 line 566: a Unique's Freeze
 # takes 3 Consumes to remove (models.CONSUMES_UNIQUE_10; "There are also methods available for increasing the number":

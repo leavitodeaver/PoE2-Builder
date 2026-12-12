@@ -1753,7 +1753,7 @@ def self_ignite_uptime(stats: dict) -> tuple[float, str]:
     stats = {**stats, "enemySkillTime": benefit_skill_time(stats)}
     land = boss_hits.landing_hits(stats)
     chance, how = boss_hits.ignite_chance(stats, land)
-    seconds = boss_hits.IGNITE_SECONDS * (num("SelfIgniteDuration") / 100 if "SelfIgniteDuration" in stats else 1.0)
+    seconds = boss_hits.ignite_seconds() * (num("SelfIgniteDuration") / 100 if "SelfIgniteDuration" in stats else 1.0)
     rate = land * fire * chance * (1 - avoid)
     share = 1 - math.exp(-rate * seconds)
     return share, (f"the boss Ignites you {rate * 60:.1f} times a minute ({land:.2f} landed hits/s, {fire:.0%} Fire; "

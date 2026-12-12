@@ -409,7 +409,7 @@ def test_mark_for_death_under_1_0_raises_every_break_on_the_marked_boss(monkeypa
     from builder.search import conditions as c
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert c.MARK_BREAK_TAKEN_10 == {"Mark for Death": 30.0, "Mark for Death II": 40.0}
+    assert c.MARK_BREAK_TAKEN_10 == {"Mark for Death": 30.0, "Mark for Death I": 30.0, "Mark for Death II": 40.0}  # (GAP4: 1.0 name)
     lines = ["Break Armour equal to 10% of Physical Damage dealt"]
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 12000,
              "PhysicalHitAverage": 2000.0}

@@ -164,7 +164,7 @@
   model: djinn_commands_model
   stats: ["djinn_knife_throw_number_of_knives_created", "sand_djinn_hand_slam_maximum_number_of_stages",
           "living_bomb_base_number_of_bombs_allowed"]
-  skill: ["Kelari's Brutality", "Kelari's Judgment", "Ruzhan's Brand"]
+  skill: ["Kelari's Brutality", "Kelari's Judgment", "Kelari's Judgement", "Ruzhan's Brand"]
   confidence: MEDIUM
   notes: >-
     Minion-skill stats (COVU4's family 1: PoB's Minions.lua djinns). PoB's skill data (Data/Skills): KnifeThrowSandDjinn
@@ -185,7 +185,7 @@
   kind: model
   model: critical_weakness
   stats: ["apply_X_stacks_of_critical_weakness_on_hit"]
-  skill: ["Kelari's Brutality", "Kelari's Deception", "Kelari's Judgment", "Sandblast"]
+  skill: ["Kelari's Brutality", "Kelari's Deception", "Kelari's Judgment", "Kelari's Judgement", "Sandblast"]
   confidence: MEDIUM
   notes: >-
     PoB's skill data: SummonSandDjinnPlayer 1 (Kelari's hits), ExplosiveTeleportSandDjinn 2, HandSlamSandDjinn 4,

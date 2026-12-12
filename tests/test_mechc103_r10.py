@@ -307,7 +307,7 @@ def test_unwavering_stance_1_0_lets_you_sprint_at_half_the_bonus(monkeypatch):
     assert "can't sprint" in recovery.sprint_row(lines + ["Cannot Dodge Roll or Sprint"], {}, "The Bodach")["value"]
 
 
-def test_vanguard_1_0_guard_by_the_parent_gems_level():
+def test_vanguard_1_0_guard_by_the_parent_gems_level(monkeypatch):
     """1.0.0 lines 1369-1370: 10-66 Guard on a Stun, 10-200 (I) / 15-300 (II) more on a Heavy Stun, by the parent gem's
     level. (RECHECK3C) the 1.0 export's table: Stun +2 a level to 30 at 11, then +4 (146 at 40); Heavy 10 / 15 x level."""
     assert recovery.vanguard_10_amounts("Vanguard I", 1) == (10.0, 10.0)

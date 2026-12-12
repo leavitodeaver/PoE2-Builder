@@ -117,6 +117,17 @@ REMNANT_DEFAULTS = {LIFE_EVERY: 3000.0, LIFE_ON_KILL: 25.0, MANA_EVERY: 2000.0, 
 NUM = r"(\d+(?:\.\d+)?)"
 PRESENCE_DEATH = re.compile(rf"recover {NUM}% of your maximum (life|mana) when (?:an enemy|a target) dies in your presence", re.I)
 REMNANT_PICKUP = re.compile(rf"recover {NUM}% of maximum (life|mana) when you collect a remnant", re.I)
+# (GAP4, 1.0 Arcane Remnants / Vigorous Remnants, an UNDERCOUNT before: no entry read the reworked nodes' 1.0 line, and
+# PoB's 1.0 tree leaves it unmatched: statmap_tree10_special node:remnant9 / remnant10) "Regenerate 2% of maximum Mana /
+# Life per second if you have collected a Remnant Recently": N% of the pool a second for the share of the fight a Remnant
+# was collected in the past 4 s ("Recently", KeywordPopups), at the build's own collected Remnants a second (the same
+# supply as REMNANT_PICKUP: its Life / Mana Remnants and its other Remnant sources, remnant_income). The share as
+# 1 - exp(-4 x rate) (Remnants at random times; evenly spaced ones give min(1, 4 x rate), shown as a row: MEDIUM).
+# Into the pool's RemnantRecovery field, so PoB's Life / Mana Regeneration rate modifiers are not applied (an
+# undercount where the build has them, said). No Remnant source: 0, with the note.
+REMNANT_RECENT_REGEN = re.compile(
+    rf"regenerate {NUM}% of maximum (life|mana) per second if you have collected a remnant recently", re.I)
+RECENTLY_S = 4.0
 CHARM_OWN = re.compile(rf"^recover {NUM} (life|mana) when used$", re.I)
 CHARM_ANY = re.compile(rf"recover {NUM}% of maximum mana when a charm is used", re.I)
 WARCRY_BOTH = re.compile(rf"recover {NUM}% of maximum life and mana when you use a warcry", re.I)
@@ -688,6 +699,20 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
                        + ("; " if count and other else "")
                        + (f"other Remnants {other:.3f}/s{times}: {others[1]}" if other else "")
                        + "; each taken as collected)", made / (count + other))
+        regen = _sum(REMNANT_RECENT_REGEN, texts, pool)
+        if regen > 0:
+            got = count + other
+            share = 1.0 - math.exp(-RECENTLY_S * got) if got > 0 else 0.0
+            even = min(1.0, RECENTLY_S * got)
+            if share > 0:
+                income.add(f"{pool}RemnantRecovery", regen / 100 * _num(stats.get(pool)) * share,
+                           f"Regenerate {regen:g}% of maximum {pool} a second while a Remnant was collected in the past "
+                           f"{RECENTLY_S:g} s: {share:.0%} of the fight at {got:.3f} Remnants collected/s (at random "
+                           f"times; evenly spaced: {even:.0%}; PoB's {pool} Regeneration rate modifiers not applied, "
+                           "an undercount where the build has them; MEDIUM)", made / got)
+            else:
+                income.parts.append(f"Regenerate {regen:g}% of maximum {pool} a second if a Remnant was collected "
+                                    "Recently: 0, the build makes no Remnant")
 
 
 def charm_income(income: Income, charms: list[tuple[str, str, float, str]], stats: dict, texts: list[str]) -> None:
@@ -3761,6 +3786,9 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # the wording rule's "Base X": MEDIUM); the other reading (8% of maximum Divinity) is a row. A pool reduced to nothing
 # (50% reduced per Corrupted item in 1.0) stores no cost: nothing paid. The 1.0 KeywordPopups text replaces this at the
 # 11 Dec export (the 0.5 export says "inherently Regenerates at a rate of 25% per second").
+# (GAP3, GAP2 numbers.tsv row DIVINITY_REGEN: checked) the installed 1.0 (27312575) KeywordPopups Divinity: "Divinity
+# inherently Regenerates at a rate of 8% per second": the 8% confirmed; it names neither base nor maximum Divinity, so the
+# base headline (the note's "of Base Divinity") and the maximum row stay as they are.
 DIVINITY_REGEN_10 = 0.08
 # (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
 # no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item
@@ -3941,6 +3969,14 @@ def _vanguard_stun_10(level: int) -> float:
 
 
 VANGUARD_HEAVY_PER_LEVEL_10 = {"Vanguard I": 10.0, "Vanguard II": 15.0}
+
+
+# (GAP4, 11 Dec; GAP2's VANGUARD rows) the 1.0 game files hold the per-level table (27312575 GrantedEffectStatSetsPer-
+# Level, SupportVanguardPlayer / Two: gain_X_guard_on_stun 10 / 18 / 28 / 46 / 66 at levels 1 / 5 / 10 / 15 / 20, 146 at
+# 40; gain_X_guard_on_heavy_stun 10 a level for I (200 at 20, 400 at 40), 15 a level for II (300 / 600)): read from the
+# newest export at the gem's level (support10_data.support_level_stats), and ABOVE 20 too (the file goes on growing: the
+# 20 hold was an UNDERCOUNT; the linear 1-20 guess overstated the Stun amount mid-range, e.g. 38 for the file's 28 at 10).
+# VANGUARD_10's ends stay only as the fallback where the export lacks the 1.0 stats (a 0.5 export).
 
 
 def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
@@ -5608,8 +5644,13 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
     if not rules10.on() or not main or not have:
         return [], []
     best = max(have, key=lambda g: MYSTICISM_10[g])
+    # (GAP4, 11 Dec) the 0.5 increased is cancelled only while PoB's data is 0.5's (models.pob_data_05): the 1.0 PoB data
+    # overlay's Mysticism I / II carry no support_spell_damage_spirit_cost_spell_damage_+%_on_full_energy_shield (checked:
+    # data/pob-data-1_0/game-27312575/Data/Skills/sup_int.lua, skill_mysticism_effect_+% / _lingers_x_ms instead), so the
+    # cancel would take off 30-40% increased that PoB never applied there (an UNDERCOUNT)
+    old05 = models.pob_data_05()
     mods = [models.line("1% increased Spell Damage while on Full Energy Shield", -MYSTICISM_INC_05[g], tag="Mysticism10")
-            for g in have]
+            for g in have if old05]
     mods.append(models.line("1% more Spell Damage while on Full Energy Shield", MYSTICISM_10[best], tag="Mysticism10"))
     mana_cost = max(_num(stats.get("ManaCost")), 0.0)
     if mana_cost > 0:
@@ -5617,9 +5658,10 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                  models.raw_mod("ESCostNoMult", "BASE", mana_cost, main, tag="Mysticism10", condition="FullEnergyShield")]
     return mods, [{"label": f"{best} (1.0)*", "value": f"{MYSTICISM_10[best]:g}% more Spell Damage and Mana costs "
                    f"({mana_cost:,.1f} a use) paid from Energy Shield, while on Full Energy Shield",
-                   "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
+                   "basis": ("1.0.0 lines 1289-1290; " + ("PoB's 0.5 reading (" + ", ".join(
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
-                             "replaced; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
+                             "replaced" if old05 else "PoB's 1.0 data has no 0.5 increased to replace")
+                             + "; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
                    "confidence": ("MEDIUM; an Energy Shield cost restarts Recharge's delay (RESEARCH101 "
                                   "R101-37, MEDIUM-HIGH) (RE-CHECK at 1.0)"),
                    "play": "Stay on full Energy Shield: each spell's cost comes off it"}]

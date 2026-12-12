@@ -3377,7 +3377,7 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
     speed = number(row.get("speed"))
     use = 1 / speed if speed > 0 else 0.0
     if name in RELEASE_SKILLS:
-        end = number(level.get(models.CHANNEL_END_STAT)) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
+        end = models.channel_end_pct(level) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
         at = use / end if end > 0 else use
         return at, f"released at its payoff (the perfect window / the shot ready): one attack time, {at:.2f} s", "MEDIUM"
     for stat in STAGE_MAX_STATS:
@@ -3433,7 +3433,7 @@ def _release_end_share(build, name: str) -> tuple[float, str]:
     except Exception:  # (a stand-in build in a unit test)
         return 0.0, ""
     level = next((r.get("levelStats") or {} for r in rows if r.get("name") == name and r.get("levelStats")), {})
-    end = number(level.get(models.CHANNEL_END_STAT)) / 100
+    end = models.channel_end_pct(level) / 100
     mult = number(level.get(models.CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     share = end * mult
     return share, (f"channelling only before its end: x1 / (1 + {share:.0%} of the attack time), R44-1" if share > 0 else "")
@@ -10753,7 +10753,9 @@ MARK_BREAK_LINE = "Break Armour equal to {}% of Physical Damage dealt"
 # the old Break goes and every Break of the build on the boss takes that much more while it is Marked: the build's
 # Armour broken a second x (1 + pct x the Marked share), the Marked times taken as spread through the fight (MEDIUM).
 # The supports are found by name (the 1.0 stat id isn't held); two Mark for Death supports: the larger.
-MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death II": 40.0}
+# (GAP4) "Mark for Death I": the same gem under its 1.0 name (renames_1_0.yaml; SupportGemSingleOut), as PoB's 1.0 data
+# names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
+MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death I": 30.0, "Mark for Death II": 40.0}
 # Brittle Armour (MECH89, an UNDERCOUNT before: no reader): "Hits against targets Frozen by Supported Skills Break Armour
 # equal to {0}% of Physical damage dealt" (gem_stat_descriptions; SupportBrittleArmourPlayer, PoB sup_int.lua; it
 # supports Attacks, Damage skills and crossbow ammo). Counted when it supports the main skill: every hit of yours (the
@@ -12209,6 +12211,12 @@ CREEPING_CRYSTALS = RulesTable({"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wal
 CREEPING_CHILL_RADIUS = 1.2  # m (active_skill_base_area_of_effect_radius 12)
 CREEPING_CHILL_GROWTH = 0.5  # RADIUS +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
 CREEPING_CHILL_GROWTH_MAX = 3.0  # to +300% (..._per_second_max 300)
+# (GAP3, GAP2 numbers.tsv rows CREEPING_CHILL_GROWTH(_MAX): LOOKUP FAILED = a rename, checked) the installed 1.0 (27312575)
+# TriggeredCreepingChillPlayer holds active_skill_ground_effect_radius_+%_final_per_second 50 / _max 300 (the 0.5 ids said
+# "area_of_effect"; 1.0 names them radius: MECHBB5's radius reading confirmed), base radius 12, duration 6000: unchanged.
+# Not this row (FOR its owner): 1.0.0 line 1221, its damage now 9.7-469.6 Cold a second by the supported skill's level
+# (base_cold_damage_to_deal_per_minute 28174 at 20) beside the crystal-Life share (support_creeping_chill_cold_damage_
+# equal_to_%_ice_crystal_maximum_life 100).
 # (MECHBB5, an UNDERCOUNT before; the manager 09 Dec 15:54, the gas clouds' fix, models.CLOUD_GROWTH_MODE) The stat reads
 # "Gains {0:+d}% more Radius per second, up to a maximum of {1:+d}%" (skill_stat_descriptions, 26650308), while the
 # support_ / virtual_ forms of the same stat in that file read "more Area of Effect per second": the game tells radius
@@ -13634,7 +13642,9 @@ JAGGED_GROUND_SECONDS = 4.0
 # the support's own patches only, the other sources keep 4 s) and "Jagged Ground II: Has been renamed to Tectonic Ground"
 # (line 1280: both names match)
 JAGGED_I_SECONDS_10 = 8.0
-JAGGED_I_NAMES = ("Jagged Ground I",)
+# (GAP4) "Jagged Ground": Jagged Ground I under its 1.0 name (renames_1_0.yaml; SupportGemJaggedGround), as PoB's 1.0
+# data names it; no 0.5 gem holds that name (checked: vendor Gems.lua)
+JAGGED_I_NAMES = ("Jagged Ground I", "Jagged Ground")
 JAGGED_II_NAMES = ("Jagged Ground II", "Tectonic Ground")
 JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
 

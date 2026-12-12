@@ -912,9 +912,10 @@ def catalyst_quality(base: dict) -> int:
 def implicit_tags(base_name: str) -> tuple[tuple[str, ...], ...]:
     """(SEARCHC3) The modifier tags of a Ring / Amulet base's implicit, per line, from PoB's own base files (GameData's
     bases don't carry implicitModTypes). Empty for a base with none."""
-    root = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases"
+    from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+
     for name in ("ring.lua", "amulet.lua"):
-        path = root / name
+        path = data10.pob_data_file(f"Bases/{name}")
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         found = re.search(r'itemBases\["' + re.escape(base_name) + r'"\] = \{(.*?)\n\}', text, re.S)
         if found:
