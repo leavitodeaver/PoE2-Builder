@@ -205,7 +205,8 @@ def test_sacrifice_makes_corpses_by_name(monkeypatch):
     assert complements.builds(sac, {"Corpse"})["Corpse"][0] == complements.EXPLICIT
 
 
-def _persistent_stub(monkeypatch, scores: dict[str, float], *, floor=0, unreserved=60.0, kept_score=None):
+def _persistent_stub(monkeypatch, scores: dict[str, float], *, floor=0, unreserved=60.0, kept_score=None,
+                     pairs=None, pair_spirit=60.0, supplied=True):
     from types import SimpleNamespace
     from builder.search import inner
     _profile(monkeypatch, {})
@@ -223,8 +224,16 @@ def _persistent_stub(monkeypatch, scores: dict[str, float], *, floor=0, unreserv
                             set_group=set_group)
     gems = SimpleNamespace(budget_left=lambda: 1.0, allowed=lambda n: True, affordable=lambda n, f, l: True,
                            usable=lambda n: True, trial_new_group=lambda n: scores[n],
-                           persistent_gem=lambda n: [{"name": n}], resolve=None)
-    ctx = SimpleNamespace(persistent_candidates=list(known), any_gems=known,
+                           persistent_gem=lambda n: [{"name": n}], resolve=None,
+                           corpse_offered=lambda present: supplied, usage_stats=lambda: {},
+                           _offered=lambda n, l, u: True, usable_level=lambda n: 20,
+                           trial_corpse_pair=lambda a, b: ((pairs or {})[b], pair_spirit),
+                           commit_corpse_pair=lambda pair, before, snap: (state["added"].extend(
+                               (n, inner.PERSISTENT_LABEL) for n in pair), state.update(score=(pairs or {})[pair[1]]),
+                               True)[-1])
+    minions = {n: {"name": n, "support": False, "skillTypes": ["Minion", "CreatesUndeadMinion", "Persistent"]}
+               for n in (pairs or {})}
+    ctx = SimpleNamespace(persistent_candidates=list(known), any_gems=known, gems=minions,
                           request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=floor)))
 
     class B(SimpleNamespace):
@@ -302,3 +311,25 @@ def test_the_starved_round_does_nothing_for_a_fed_main(monkeypatch):
     search, inner = _starved_stub(monkeypatch, short=0.0, others=("Corpse Maker",), flow={"Power": (0.4, "x")})
     monkeypatch.setattr(inner.Search, "starved_persistent", lambda *a: (_ for _ in ()).throw(AssertionError("ran")))
     assert inner.Search.starved_round(search, inner.clock.now() + 60) is False
+
+
+def test_a_starved_corpse_state_also_tries_sacrifice_with_an_undead_minion(monkeypatch):
+    # (queue run POE2T20409: no Undead Reviving minion in the build, so Sacrifice alone makes no corpse; SEARCH72's pair
+    # is never offered a Raise Zombie main, models.CORPSE_OPTIONAL)
+    search, inner, state = _persistent_stub(monkeypatch, {"Sacrifice": 1.0, "Purity of Fire": 9.0},
+                                            pairs={"Skeletal Warrior": 4.0, "Skeletal Sniper": 2.5}, supplied=False)
+    row = inner.Search.starved_persistent(search, {"Corpse": "Raise Zombie"}, inner.clock.now() + 60)
+    assert row["tried"] == {"Sacrifice": 1.0, "Sacrifice + Skeletal Warrior": 4.0, "Sacrifice + Skeletal Sniper": 2.5}
+    assert row["kept"] == "Sacrifice + Skeletal Warrior"
+    assert state["added"] == [("Sacrifice", inner.PERSISTENT_LABEL), ("Skeletal Warrior", inner.PERSISTENT_LABEL)]
+
+
+@pytest.mark.parametrize("change", [dict(supplied=True), dict(pair_spirit=10.0, floor=50),
+                                    dict(states={"Power Charges": "Raise Zombie"})])
+def test_no_corpse_pair_when_corpses_come_already_or_it_breaks_the_spirit_floor_or_corpses_arent_starved(
+        monkeypatch, change):
+    states = change.pop("states", {"Corpse": "Raise Zombie"})
+    search, inner, state = _persistent_stub(monkeypatch, {"Sacrifice": 0.5, "Purity of Fire": 9.0},
+                                            pairs={"Skeletal Warrior": 4.0}, **{"supplied": False, **change})
+    row = inner.Search.starved_persistent(search, states, inner.clock.now() + 60)
+    assert not any(" + " in name for name in (row.get("tried") or {}))

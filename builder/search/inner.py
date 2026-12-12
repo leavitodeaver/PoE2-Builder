@@ -3614,25 +3614,61 @@ class Search:
                  if n not in present and n in known and gems.allowed(n) and gems.affordable(n, 0.0, left)
                  and gems.usable(n)
                  and any(w == complements.EXPLICIT for w, _ in complements.builds(known[n], set(states)).values())]
-        if not names:
+        pairs = Search._starved_corpse_pairs(self, states, present, left)
+        if not names and not pairs:
             return {}
         before, tried = build.score, {}
+        floor = max(0, self.ctx.request.floors.spare_spirit or 0)
         for name in names:
             if clock.now() > deadline:
                 break
             tried[name] = gems.trial_new_group(name)
+        for pair in pairs:  # (SEARCH72's own real trial; a pair under the spare Spirit floor isn't offered)
+            if clock.now() > deadline:
+                break
+            score, spirit = gems.trial_corpse_pair(*pair)
+            if spirit is not None and number(spirit) >= floor:
+                tried[" + ".join(pair)] = score
         best = max(tried, key=tried.get, default=None)
         if best is None or tried[best] <= before + EPSILON:
             return {"tried": tried, "kept": None}
         snap = build.snapshot()
+        if " + " in best:
+            kept = gems.commit_corpse_pair(tuple(best.split(" + ")), before, snap)
+            return {"tried": tried, "kept": best if kept else None}
         build.set_group(gems=gems.persistent_gem(best), label=PERSISTENT_LABEL)
         if gems.resolve is not None:
             gems.resolve()
-        floor = max(0, self.ctx.request.floors.spare_spirit or 0)
         if build.score <= before + EPSILON or number(build.stats.get("SpiritUnreserved")) < floor:
             build.restore(snap)
             return {"tried": tried, "kept": None, "why": "below the spare Spirit floor or no gain once kept"}
         return {"tried": tried, "kept": best}
+
+    def _starved_corpse_pairs(self, states: dict[str, str], present: set[str], left: float) -> list[tuple[str, str]]:
+        """(SYNERGY8; queue run POE2T20409, bt7 on 8977ab6e1: the search built no Undead Reviving minion, so Sacrifice
+        alone made no corpse and the step kept nothing, Raise Zombie 0 zombies, the build carried by Guided Meteor) For a
+        starved Corpse state, SEARCH72's pair (Gems.corpse_pair_option: Sacrifice + a persistent undead minion, useless
+        apart) as candidates, which that option never offers a Raise Zombie main (models.CORPSE_OPTIONAL: it can use a
+        Power Charge instead; here none reaches it either). The same filter: Sacrifice not in the build and no corpse
+        supply (corpse_offered), two groups' room, each offered and usable; the minions in what-if Full DPS order,
+        gems.CORPSE_PAIR_TRIALS of them. [] otherwise."""
+        build, gems = self.build, self.gems
+        from builder.search.models import SACRIFICE as sacrifice
+        if ("Corpse" not in states or sacrifice in present or gems.corpse_offered(present)
+                or len([g for g in build.groups() if not g["fromItem"]]) + 2 > gem_group_limit(build)):
+            return []
+        usage = gems.usage_stats()
+        if not (gems._offered(sacrifice, left, usage) and gems.usable_level(sacrifice)):
+            return []
+        minions = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
+                   and {"CreatesUndeadMinion", "Persistent"} <= set(gem.get("skillTypes") or ())
+                   and gems._offered(n, left, usage) and gems.usable_level(n)]
+        if len(minions) > gems_module.CORPSE_PAIR_TRIALS:
+            scored = build.gem_deltas([{"newGroup": [n], "level": gems.usable_level(n), "quality": GEM_QUALITY}
+                                       for n in minions], skip_ehp=True)
+            minions = [n for _, n in sorted(zip([sc for sc, _ in scored], minions),
+                                            reverse=True)[:gems_module.CORPSE_PAIR_TRIALS]]
+        return [(sacrifice, n) for n in minions]
 
     def side_press_round(self, deadline: float) -> bool:
         """The side presses step: the set-2 boost trials (SYNERGY3, SWAP_COMPLEMENTS: swap_boost_round), then the side
