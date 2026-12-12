@@ -74,3 +74,62 @@ def test_the_tree_judges_every_mana_before_life_passive_resolved():
                            conquered_lines=lambda: {5: ["8% of Damage is taken from Mana before Life"]})
     assert tree_mod.Tree.mana_before_life(fake, [1, 2, 3, 4, 5, 6]) == {1, 2, 3, 5}
     assert tree_mod.MANA_BEFORE_LIFE_JUDGED
+
+
+def test_damage_over_time_through_mind_over_matter_is_charged_in_full():
+    """(AUDIT89 A67-185) A 300 Mana/s degen, 1 hit/s, cost 20, income 100: the steady part comes off first, the hits get
+    what is left (nothing): the casts get nothing. Pass 1 bounded it all at one cost a hit (pace 0.8)."""
+    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 300.0) == (300.0, True)
+    assert recovery.mom_cost_drain(50.0, 100.0, 20.0, 1.0, 30.0) == (pytest.approx(50.0), True)  # (20 + 30)
+    assert recovery.mom_cost_drain(0.0, 100.0, 20.0, 1.0, 300.0) == (300.0, False)
+    assert recovery.mom_cost_drain(50.0, 100.0, 0.0, 1.0, 300.0) == (350.0, False)
+
+
+def test_the_cost_cap_charges_the_degen_part_in_full(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    main = models.Skill("Explosive Spear", group=1, triggered=True)
+    stats = _stats(ManaRegenRecovery=100.0, ManaCost=20.0, ManaPerSecondCost=50.0)
+    monkeypatch.setattr(recovery, "mom_mana_drain", lambda s: (350.0, "350 Mana/s through Mind over Matter"))
+    monkeypatch.setattr(recovery, "mom_drain_parts", lambda s: (50.0, 300.0))
+    monkeypatch.setattr(objective, "boss_taken", lambda s, every=None: ({t: 0.0 for t in objective.RECOVERY_DAMAGE_TYPES}, 1.0, 1.0))
+    mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
+    assert mods and 1 + mods[0]["value"] / 100 == pytest.approx(0.0, abs=1e-9), (mods, notes)
+
+
+def test_the_drain_parts_add_up(monkeypatch):
+    stats = _stats()
+    hits, steady = recovery.mom_drain_parts(stats)
+    assert hits + steady == pytest.approx(recovery.mom_mana_drain(stats)[0]) and steady >= 0
+    monkeypatch.setattr(objective, "own_nonhit_loss", lambda s: 500.0)
+    hits2, steady2 = recovery.mom_drain_parts(stats)
+    assert hits2 == pytest.approx(hits) and steady2 > steady
+    assert recovery.mom_drain_parts(_stats(sharedMindOverMatter=0)) == (0.0, 0.0)
+
+
+def test_a_removal_that_takes_out_a_mana_before_life_passive_re_reads_the_cap():
+    """(the manager 08:35) remove_branch / kick / reset resolve when a removed passive put damage on Mana first."""
+    import random
+
+    from builder.search import tree as tree_mod
+
+    resolved, removed = [], []
+    lines = {1: ["10% of Damage is taken from Mana before Life"], 2: ["+10 to maximum Mana"]}
+    build = SimpleNamespace(allocate=lambda remove=(), **kw: removed.append(list(remove)))
+    tree = tree_mod.Tree.__new__(tree_mod.Tree)
+    tree.build, tree.ctx, tree.round, tree.allocations_since_full = build, SimpleNamespace(
+        nodes={i: {"stats": v} for i, v in lines.items()}), 0, 0
+    tree.conquered_lines = lambda: {}
+    tree.resolve = lambda: resolved.append(1)
+    tree.remove_branch(frozenset({2}))
+    assert removed == [[2]] and resolved == []
+    tree.remove_branch(frozenset({1, 2}))
+    assert resolved == [1]
+    tree.sources, tree.rng, tree.candidates = set(), random.Random(0), {}
+    branches = [[frozenset({1})], []]
+    tree.branches = lambda: branches.pop(0) if branches else []
+    tree.reset()
+    assert resolved == [1, 1]
+    tree.branches = lambda: [frozenset({2})]
+    tree.kick(5)
+    assert resolved == [1, 1]

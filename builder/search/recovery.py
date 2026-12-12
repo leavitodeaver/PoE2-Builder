@@ -1837,16 +1837,34 @@ def mom_mana_drain(stats: dict) -> tuple[float, str]:
 # remainder a hit finds is read at its top (one whole cost; its mean is about half): the drain on the HIGH side, LOW-
 # MEDIUM. Where the bound binds, the hits outrun the income, so no starting pool is kept for the fight (Assumptions.
 # mana_cap spreads none: the low side).
-def mom_cost_drain(drain: float, income: float, cost: float, hits: float) -> tuple[float, bool]:
-    """(the Mana a second Mind over Matter's hits take from the casts, whether the bound binds) (the note above). With
-    no per-use cost or hit rate read: the whole drain (the steady flow, the low side for the casts)."""
-    drain = max(drain, 0.0)
+# (BLOCK178 pass 3; AUDIT89 A67-185, an OVERCOUNT pass 1 brought in) Only the HITS land one at a time. Damage over time
+# taken through Mind over Matter (the build's own degen and Bleed, the boss's Ignites: objective.nonhit_split, the
+# non-hit part mom_mana_drain holds since MODEL16) comes off Mana regeneration as a steady flow (PoB: CalcDefence
+# 3968-4002, the degens' takenFromMana against ManaRegen), so it is charged in full, first; the per-hit bound applies to
+# the hits' part, out of the Mana the steady part leaves (e.g. a 300 Mana/s degen, 1 hit/s, cost 20, income 100: the
+# casts get nothing, pace 0; pass 1 read 0.8).
+def mom_drain_parts(stats: dict) -> tuple[float, float]:
+    """(the hits' part, the damage over time's part) of mom_mana_drain (Mana a second); (0, 0) without Mind over Matter.
+    The hits' part is the drain with no non-hit loss (past_energy_shield's default); the rest is the steady part."""
+    total = mom_mana_drain(stats)[0]
+    if total <= 0:
+        return 0.0, 0.0
+    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    hits = min(sum(past_energy_shield(stats)) * mom, total)
+    return hits, max(total - hits, 0.0)
+
+
+def mom_cost_drain(drain: float, income: float, cost: float, hits: float, steady: float = 0.0) -> tuple[float, bool]:
+    """(the Mana a second Mind over Matter takes from the casts, whether the per-hit bound binds) (the notes above):
+    `drain` the hits' part, `steady` the damage over time's part (charged in full). With no per-use cost or hit rate
+    read: the whole drain (the steady flow, the low side for the casts)."""
+    drain, steady = max(drain, 0.0), max(steady, 0.0)
     if drain <= 0:
-        return 0.0, False
+        return steady, False
     if cost <= 0 or hits <= 0:
-        return drain, False
-    bound = min(max(income, 0.0), cost * hits)
-    return (bound, True) if bound < drain else (drain, False)
+        return drain + steady, False
+    bound = min(max(income - steady, 0.0), cost * hits)
+    return (bound + steady, True) if bound < drain else (drain + steady, False)
 
 
 def es_hit_loss(stats: dict) -> float:

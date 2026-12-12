@@ -21583,14 +21583,16 @@ class Assumptions:
                     except Exception:  # (a stand-in build with no PoB)
                         mom_cost = 0.0
                 mom_hits = objective.boss_taken(stats)[1]
-                charged, mom_bound = recovery_mod.mom_cost_drain(mom_drain, sum(got.values()) + extra, mom_cost,
-                                                                 mom_hits)
+                mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
+                charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
+                                                                 mom_hits, mom_steady)
                 extra -= charged
                 how += f", less {mom_how}"
                 if mom_bound:
                     mom_spent_start = True
                     how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: at most "
-                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; "
+                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; its "
+                            f"damage over time, {mom_steady:,.1f}/s, in full; "
                             f"the rest goes to Life; no starting Mana kept for the fight)")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",

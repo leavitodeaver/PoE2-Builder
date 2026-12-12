@@ -523,23 +523,37 @@ class Tree:
         self.build.allocate(remove=sorted(branch))
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(branch)
+
+    def recap_removed(self, removed) -> None:
+        """(BLOCK178 pass 3, the manager 08:35 after AUDIT89 pass 385: MANA_BEFORE_LIFE's note) a removal that took out
+        a "taken from Mana before Life" passive moved the Mana cost cap, which is re-read only at a resolve: resolved
+        here, so whatever judges the removal next (a regrow's keep rule, a jewel unlock's, trim_to_budget's next
+        what-ifs, the next grow's `before`) reads the cut the build now has, not the one it had with the passive."""
+        if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED and removed and self.mana_before_life(removed):
+            self.resolve()
 
     def reset(self) -> None:
         """Clear every passive that can go (required ones and their paths stay), to regrow."""
         self.sources.clear()
+        cleared: set[int] = set()
         while True:
             branches = self.branches()
             if not branches:
                 break
-            self.build.allocate(remove=sorted(max(branches, key=len)))
+            gone = max(branches, key=len)
+            self.build.allocate(remove=sorted(gone))
+            cleared |= gone
         self.round += 1
         self.candidates.clear()
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(cleared)  # (BLOCK178 pass 3: recap_removed's note)
 
     def kick(self, size: int) -> None:
         """Remove random branches worth about `size` points (iterated local search)."""
         self.sources.clear()
         removed = 0
+        kicked: set[int] = set()
         branches = self.branches()
         self.rng.shuffle(branches)
         for branch in branches:
@@ -548,9 +562,11 @@ class Tree:
             if len(branch) <= size - removed + 3:
                 self.build.allocate(remove=sorted(branch))
                 removed += len(branch)
+                kicked |= branch
                 branches = [b for b in branches if not (b & branch)]
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(kicked)  # (BLOCK178 pass 3: recap_removed's note)
 
     # Final regrow on the finished gear (SEARCHB2) -------------------------------------------------
 
