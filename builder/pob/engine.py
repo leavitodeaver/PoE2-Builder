@@ -135,6 +135,30 @@ def read_cache_active() -> bool:
     raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
 
 
+# (R10 MODEL19, the manager 06:09 (1): "cache the busiest probe readings per PoB state") POE2_READ_CACHE_RATES:
+# useRates' rows kept PER GROUP. The setConfig profile by call site (POE2T21264: 2b75b seeded 30 s + finalize 30 s on
+# model10 d7bb1f10b) put useRates first by far: 18,589 asks, 619 s of PoB time (setConfig 332 calls, 117 s, no no-ops),
+# and FASTA3's whole-call repeats are 0 (each caller asks its own list of groups). bridge.useRates calculates each
+# asked group in an environment of its own (calcs.initEnv "CALCULATOR" per index, its mainSocketGroup / config put
+# back: engine/bridge.lua 8783-9452), so a row depends on that group's (index, active, stat set) and the call's other
+# arguments (config, ailmentThreshold ...) only: kept under that key while only reads run (the same rule as the
+# CACHED_READS: dropped at any other call), the missing groups asked in one call, the rows mapped back by position
+# (an answer that doesn't map one row per asked group, e.g. a failed calculation, is passed through uncached).
+# POE2_READ_CACHE=check asks every group again and compares. Off unless "1" until the check run proves it.
+READ_CACHE_RATES_VARIABLE = "POE2_READ_CACHE_RATES"
+RATE_SPLIT = ("indices", "actives", "statSets")
+
+
+def read_cache_rates() -> bool:
+    """POE2_READ_CACHE_RATES (MODEL19): "1" keeps useRates' rows per group; unset or "0" off."""
+    text = os.environ.get(READ_CACHE_RATES_VARIABLE, "").strip().lower()
+    if text in ("", "0", "off"):
+        return False
+    if text in ("1", "on"):
+        return True
+    raise PobError(f"{READ_CACHE_RATES_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
+
+
 def read_cache() -> str:
     """How this process's engines answer a repeated read (PERF13, 13 Nov 2026): "on" (the default), "off"
     (POE2_READ_CACHE=0: every call goes to PoB, as before) or "check" (POE2_READ_CACHE=check: a repeat is answered
@@ -279,6 +303,8 @@ class PobEngine:
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
+        self._cache_rates = read_cache_rates()  # (MODEL19: useRates per group)
+        self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
 
     def _boot(self, pob_dir: Path, src: Path, calcs: str) -> LuaState:
@@ -343,6 +369,10 @@ class PobEngine:
         cached = self._cached_reads
         if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
+        if method == "useRates" and self._cache_rates:
+            got = self._use_rates(args)
+            if got is not None:
+                return got
         if method not in cached:
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
@@ -360,6 +390,47 @@ class PobEngine:
                                    f"cached: {payload[:2000]!r}; PoB's: {real[:2000]!r}")
         self._reads_at = self.lua.calls
         return json.loads(payload)
+
+    def _use_rates(self, args: dict) -> Any:
+        """(MODEL19, READ_CACHE_RATES_VARIABLE's note) useRates answered per group from the rows kept since the last
+        write; None to take the plain path (arguments it can't split: a short or null actives / statSets list)."""
+        indices = args.get("indices")
+        if not isinstance(indices, list) or not indices:
+            return None
+        lists = {k: args.get(k) for k in RATE_SPLIT[1:] if k in args}
+        if any(not isinstance(v, list) or len(v) < len(indices) or any(x is None for x in v[:len(indices)])
+               for v in lists.values()):
+            return None
+        base = json.dumps({k: v for k, v in args.items() if k not in RATE_SPLIT}, sort_keys=True)
+        keys = [("useRates#", base, json.dumps([index] + [lists[k][n] for k in RATE_SPLIT[1:] if k in lists]))
+                for n, index in enumerate(indices)]
+        self.rate_asks += len(keys)
+        kept = [self._reads.get(key) for key in keys]
+        ask = [n for n, row in enumerate(kept) if row is None]
+        if self._read_cache == "check" and len(ask) < len(keys):
+            ask = list(range(len(keys)))
+        if ask:
+            sub = {**{k: v for k, v in args.items() if k not in RATE_SPLIT}, "indices": [indices[n] for n in ask],
+                   **{k: [v[n] for n in ask] for k, v in lists.items()}}
+            payload = self._dispatch("useRates", json.dumps(sub))
+            self._reads_at = self.lua.calls
+            answer = json.loads(payload)
+            rows = answer.get("rates") if isinstance(answer, dict) and set(answer) == {"rates"} else None
+            if not isinstance(rows, list) or len(rows) != len(ask) or any(
+                    not isinstance(row, dict) or row.get("index") != indices[n] for row, n in zip(rows, ask)):
+                if len(ask) == len(keys):
+                    return answer  # (it doesn't map one row a group: as PoB gave it, nothing kept)
+                payload = self._dispatch("useRates", json.dumps(args))
+                self._reads_at = self.lua.calls
+                return json.loads(payload)
+            for row, n in zip(rows, ask):
+                text = json.dumps(row)
+                if kept[n] is not None and json.loads(kept[n]) != row:
+                    raise PobError(f"useRates: the per-group cache's row for group {indices[n]} differs from PoB's "
+                                   f"({READ_CACHE_VARIABLE}=check); cached: {kept[n][:2000]!r}; PoB's: {text[:2000]!r}")
+                self._reads[keys[n]] = text  # type: ignore[assignment]
+        self.rate_hits += len(keys) - len([n for n in ask if kept[n] is None])
+        return {"rates": [json.loads(self._reads[key]) for key in keys]}
 
     def _dispatch(self, method: str, text: str) -> bytes:
         try:
