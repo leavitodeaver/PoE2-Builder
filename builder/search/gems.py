@@ -2862,20 +2862,25 @@ class Gems:
                 self.resolve()
         return best
 
-    def relevel_added(self, every: bool | None = None) -> bool:
+    def relevel_added(self, every: bool | None = None, main_first: bool = False) -> bool:
         """(`every`: GEM64's every-gem payable mode, RELEVEL_ALL when None; SEARCH65: the finished build's relevel asks
         for it, inner.RELEVEL_FINISH) Raise every skill and meta gem the search added (persistent skills, Blasphemy and its Curse, meta gems and their
         spells, Marks, Mirages, the roar, a totem meta in the main group) to the highest gem level the attributes and
         character level allow now: each went in at the level usable then, and a Ferocious Roar added at level 5 on a bare
         build was too weak to break the boss's Armour. Supports keep theirs. One group at a time, kept if the build
-        scores no worse and the spare Spirit floor still holds."""
+        scores no worse and the spare Spirit floor still holds.
+        (FINALIZE4, A67-167) `main_first`: the main group's gems first, then the rest in their order (finalize's relevel
+        past the run's hard time limit: the main's level lands first)."""
         from builder.search import models
 
         build = self.build
         spare_floor = max(0, self.ctx.request.floors.spare_spirit or 0)
         improved = False
         every = RELEVEL_ALL if every is None else every
-        for group in build.groups():
+        groups = build.groups()
+        if main_first:
+            groups = [g for g in groups if g.get("main")] + [g for g in groups if not g.get("main")]
+        for group in groups:
             if group["fromItem"]:
                 if not (group["gems"] and (group["gems"][0]["name"] in GRANTED_METAS
                                            or group["gems"][0]["name"] in models.META_GEMS)):

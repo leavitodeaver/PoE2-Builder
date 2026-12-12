@@ -72,7 +72,7 @@ def test_the_finish_pass_runs_after_the_gear_polish_and_before_the_open_socket_f
     # (SEARCH65 / GEM74: moved before the fill, so the fill's supports are tried on the delivered levels)
     source = inspect.getsource(inner.finalize_task)
     polish, relevel, fill, play, finish = _order(source, "polish_finished(search, seconds, trace)",
-                                                 'relevel_all(search, "finish")', '"open sockets"',
+                                                 "finish_relevel(search, hard, trace)", '"open sockets"',
                                                  "    search.choose_play()\n", "finish_to_rest(search, finished_pass")
     assert polish < relevel < fill < play < finish
 
@@ -111,7 +111,8 @@ def test_both_switches_off_runs_and_weighs_nothing(monkeypatch):
     called = []
     search = SimpleNamespace(gems=SimpleNamespace(relevel_added=lambda **k: called.append(1) or True, relevel_notes=[]))
     assert inner.relevel_all(search, "finish") is False and called == []
-    assert "if RELEVEL_FINISH or gems_module.RELEVEL_ALL:" in inspect.getsource(inner.finalize_task)
+    # (FINALIZE4: the finished build's relevel moved to finish_relevel, which finalize_task calls)
+    assert "if not (RELEVEL_FINISH or gems_module.RELEVEL_ALL):" in inspect.getsource(inner.finish_relevel)
 
 
 def test_without_every_the_persistent_step_keeps_its_old_reach(monkeypatch):
@@ -185,6 +186,6 @@ def test_a_cancel_in_the_bisection_also_puts_the_group_back(monkeypatch):
 
 
 def test_the_gem_levels_row_carries_the_pass_time_whether_or_not_a_level_rose():
-    source = inspect.getsource(inner.finalize_task)
+    source = inspect.getsource(inner.finish_relevel)  # (FINALIZE4: moved out of finalize_task)
     assert "f\"gem levels ({'raised' if raised else 'none raised'}; \"" in source
     assert "s work, {time.perf_counter() - relevel_wall:.1f} s wall)" in source

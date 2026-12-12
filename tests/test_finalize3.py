@@ -189,7 +189,7 @@ def test_finalize_task_is_wired_to_the_hard_end():
     source = inspect.getsource(inner.finalize_task)
     for wired in ("hard = FinalizeClock(hard_end)", "hard.past()", "hard.clamp(clock.now() + fill_seconds)",
                   "hard_end=hard.end", "finish_to_rest(search, finished_pass, done=1, hard=hard)",
-                  'hard.cut(build, "reapply check"', 'hard.cut(build, "gem levels"'):
+                  'hard.cut(build, "reapply check"', "finish_relevel(search, hard, trace)"):
         assert wired in source, wired
     assert '**({"hard_end": hard_end} if hard_end is not None else {})' in inspect.getsource(run_module.Run)
 

@@ -6214,7 +6214,7 @@ def why_items_safe(gear: Any) -> tuple[dict, str | None]:
 RELEVEL_FINISH = os.environ.get("POE2_SEARCH_RELEVEL_FINISH", "1") != "0"
 
 
-def relevel_all(search: "Search", where: str) -> bool:
+def relevel_all(search: "Search", where: str, main_first: bool = False) -> bool:
     """(SEARCH64; GEM69's finding via the manager 5 Dec 18:11; THE USER 4 Dec ~12:20: "it should use the highest skill
     level that can be paid for, whether that cost is in mana, attributes, rage, whatever") With POE2_SEARCH_RELEVEL_ALL=1
     (gems.RELEVEL_ALL, OFF until gated) GEM64's relevel step (Gems.relevel_added -> Gems._relevel_paid: every skill gem in
@@ -6231,11 +6231,50 @@ def relevel_all(search: "Search", where: str) -> bool:
     gems = search.gems
     first = len(getattr(gems, "relevel_notes", []))
     try:
-        raised = bool(gems.relevel_added(every=True))
+        raised = bool(gems.relevel_added(every=True, main_first=True) if main_first
+                      else gems.relevel_added(every=True))
     finally:
         for note in getattr(gems, "relevel_notes", [])[first:]:
             note.setdefault("where", where)
     return raised
+
+
+# (FINALIZE4, A67-167; the manager 11 Dec 22:14; THE USER's rule 4 Dec: every gem at the highest level the build can pay
+# for) The finished build's relevel is NEVER cut by finalize's hard end (FINALIZE3's F41 cut it in every live run,
+# POE2T20720-20722). Past the hard end it runs its least form: the main group's gems first, and without the uptime weigh
+# before it (27-70 s on a loaded 1-worker server, FINALIZE3's traces; the trials still compare scores, on the uptimes
+# weighed last, and the finish passes reweigh after). Its own cost was 3.6-39.5 s in those traces (one evaluation per gem
+# with a higher usable level, a bisection only when that level can't be paid). POE2_SEARCH_RELEVEL_ALWAYS=0: the old cut.
+RELEVEL_ALWAYS = os.environ.get("POE2_SEARCH_RELEVEL_ALWAYS", "1") != "0"
+
+
+def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list) -> None:
+    """(SEARCH65 / GEM74; FINALIZE4) finalize's relevel of the finished build (RELEVEL_FINISH / RELEVEL_ALL), with its
+    trace row (its own work and wall time). Past `hard`'s end it still runs (RELEVEL_ALWAYS), main group first, with no
+    weigh before it, and its row says so; with RELEVEL_ALWAYS off it is cut there and said ("Not finished")."""
+    from builder.pob.pool import Cancelled
+
+    if not (RELEVEL_FINISH or gems_module.RELEVEL_ALL):  # (both off: nothing runs, nothing weighed)
+        return
+    build = search.build
+    late = hard.past()
+    if late and not RELEVEL_ALWAYS:  # (FINALIZE3, F41: the old cut)
+        hard.cut(build, "gem levels", "the run's time limit came before the finished build's gems were raised to "
+                 "their highest payable level: each keeps the level the search gave it", trace)
+        return
+    try:
+        relevel_work, relevel_wall = clock.now(), time.perf_counter()
+        if not late:
+            search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
+        raised = relevel_all(search, "finish", main_first=late)
+        # (SEARCH65; the manager 6 Dec 00:13) the row whether or not a level rose, with the pass's own time (it has no
+        # deadline of its own): its cost shows in every finalize trace
+        trace.append([f"gem levels ({'raised' if raised else 'none raised'}; "
+                      + ("past the time limit: main first, not reweighed; " if late else "")
+                      + f"{clock.now() - relevel_work:.1f} s work, {time.perf_counter() - relevel_wall:.1f} s wall)",
+                      round(build.score, 4)])
+    except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
+        pass
 
 
 def ledger_granted_uses(objective: Any, name: str) -> float | None:
@@ -6705,21 +6744,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
         tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
-    try:  # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill)
-        if (RELEVEL_FINISH or gems_module.RELEVEL_ALL) and hard.past():  # (FINALIZE3, F41: a gain step, cut)
-            hard.cut(build, "gem levels", "the run's time limit came before the finished build's gems were raised to "
-                     "their highest payable level: each keeps the level the search gave it", trace)
-        elif RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)
-            relevel_work, relevel_wall = clock.now(), time.perf_counter()
-            search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
-            raised = relevel_all(search, "finish")
-            # (SEARCH65; the manager 6 Dec 00:13) the row whether or not a level rose, with the pass's own time (it has
-            # no deadline of its own): its cost shows in every finalize trace
-            trace.append([f"gem levels ({'raised' if raised else 'none raised'}; "
-                          f"{clock.now() - relevel_work:.1f} s work, {time.perf_counter() - relevel_wall:.1f} s wall)",
-                          round(build.score, 4)])
-    except Cancelled:  # (a trial cut mid-way puts its group back first: Gems._relevel_paid / Gems._quiet)
-        pass
+    # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
+    # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
+    finish_relevel(search, hard, trace)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
