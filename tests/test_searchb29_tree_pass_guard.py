@@ -84,3 +84,14 @@ def test_after_an_undone_pass_the_points_are_spent_in_parts_that_weigh_no_worse(
     spent = 114 - build.points
     assert 0 < spent <= 40 and build.score > -68.57 and "spent in parts" in trace[0][0]
     assert tree.points_left() == build.points  # (the reserve gone again)
+
+
+def test_halves_cut_by_time_say_time(monkeypatch):
+    """SEARCHB30 (AUDIT89 A67-193): an undone pass whose halves end for time, points still left, says "time"."""
+    monkeypatch.setattr(inner, "TREE_PASS_GUARD", True)
+    monkeypatch.setattr(inner, "tree_pass_halves", lambda search, deadline: "")
+    now = iter([0.0, 0.0, 0.0, 0.0, 0.0] + [10_000.0] * 50)
+    monkeypatch.setattr(inner.clock, "now", lambda: next(now))
+    s, _ = _search(-60.0, -1000066.0)
+    inner.tree_pass_round(s, 60.0, [], label="unspent points")
+    assert s.build.points == 114 and s.points_stop == "time"

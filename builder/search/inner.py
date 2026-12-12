@@ -6709,7 +6709,10 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
         search.weigh_uptimes()
         search.points_stop = "no gain"
         undone = f"; UNDONE: the weighed score fell {guard[0]:.4f} -> {lost:.4f}"
-        undone += tree_pass_halves(search, max(deadline, clock.now() + TREE_PASS_HALF_SECONDS))
+        halves_end = max(deadline, clock.now() + TREE_PASS_HALF_SECONDS)
+        undone += tree_pass_halves(search, halves_end)
+        if tree.points_left() > 0 and halves_end - clock.now() <= 1.0:
+            search.points_stop = "time"  # (SEARCHB30, AUDIT89 A67-193: the halves stopped for time, not for no gain)
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
     trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "
