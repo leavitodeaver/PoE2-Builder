@@ -1599,7 +1599,11 @@ class Search:
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
-                    "main_totem_place")  # (TIME5: main_totem_place)
+                    "main_totem_place",  # (TIME5: main_totem_place)
+                    # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
+                    # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
+                    # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
+                    "cost_cap_paid", "main_cost_share", "totem_placing_spend")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
