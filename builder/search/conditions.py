@@ -19744,8 +19744,16 @@ class Conditions:
                                          "evidence": old.get("evidence", "restored")}
         self.active = active
         metres = number(config.get("enemyDistance")) / 10
+        natural = natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0])
         if self.distance and metres != self.distance[0]:  # (a restored build stands where its code says)
-            self.distance = None if metres == natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0]) or not metres else (metres, "restored")
+            self.distance = None if metres == natural or not metres else (metres, "restored")
+        elif not self.distance and metres and metres != natural:
+            # (R10 MODEL16, the manager 23:12; FINALIZE4's POE2T20726, MODEL16's POE2T21258 trace) the other way too: a
+            # restored state whose config holds the play choice's distance (2 m) while the choice was left None by the
+            # last trial (choose_distance's natural candidate) kept None, so the next settle's enemyDistance condition
+            # wrote the natural 5 m over it (inner.settle -> conditions.resolve -> set_config): the restored build now
+            # stands where its code says in both directions
+            self.distance = (metres, "restored")
 
     def describe(self) -> list[dict]:
         return [{"var": var, **info} for var, info in sorted(self.active.items())]

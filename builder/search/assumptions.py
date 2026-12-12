@@ -21504,13 +21504,26 @@ class Assumptions:
         request = getattr(getattr(self.build, "ctx", None), "request", None)
         named = getattr(request, "boss", None)
         boss = bosses_mod.of({"_boss": named}).name
+        # (R10 MODEL16, the manager 23:12: flasks.FULL_PACE's note) the fight read at the FULL pace, whatever cut this
+        # PoB state holds: the other skills' DPS as they are + the main's / the cut held, or PoB's reading with the cap
+        # line out where the main reads 0 under it. Before, the length read under the held cut was divided by that cut
+        # (as if it scaled all of Full DPS and the 30-minute cap never bound): x0 / x1 on every settle (FINALIZE4)
+        build = self.build
+
+        def uncut():
+            kept = [m for m in self.mods or [] if m is not installed]
+            build.call("setAssumptions", mods=kept, fields=[])
+            try:
+                return build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"])
+            finally:
+                build.call("setAssumptions", mods=self.mods or [], fields=[])
+
         try:
-            seconds, fight_how = flasks_mod.fight_length(self.build, named, stats=stats)
+            seconds, fight_how = flasks_mod.fight_length(self.build, named, stats=stats, main_cut=min(cut_held, 1.0),
+                                                         uncut=uncut if installed is not None else None)
         except Exception as exc:  # (no PoB behind the build: the steady state)
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
-        last = max(cut_held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
-        fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
-                                                                      else "")
+        fight = ((1.0 / seconds, f"{boss}: {fight_how}"
                   # (MODEL15, SEARCHB28's question: the flasks are off for the fight's LENGTH only; a flask's Mana
                   # recovery at the rate its charges pay is in the income above, FlaskManaRecoveryRate)
                   + " (flasks off for the fight's length only: their recovery is in the income)") if seconds > 0 else None)

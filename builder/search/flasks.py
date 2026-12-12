@@ -1332,6 +1332,12 @@ def banner_flask(build, data: dict) -> dict:
     own = float(data.get("flask") or 0.0) - (banner if data.get("bannerOn") else 0.0)
     return {**data, "flask": max(own, 0.0) + min(max(float(share), 0.0), 1.0) * banner}
 FIGHT_CAP = 1800.0  # (seconds: assumptions' Soul Eater fight cap, the same 30 minutes)
+# (R10 MODEL16; FINALIZE4's POE2T20726 flip, the manager 23:12: FULL_PACE) The Mana cost cap's fight is read at the FULL
+# pace: fight_length(main_cut=...). Before, Assumptions.mana_cap divided the fight length read under its own held cut
+# by that cut, as if the cut scaled ALL of Full DPS and the 30-minute cap didn't bind: on a Spark build with an
+# uncapped Elemental Storm (65.7 DPS) and the cut held at x0, 1,800 s / 1e-6 read a 1.8 ms fight, the starting
+# pool paid everything (x1); at x1 held the true 1,800 s fight paid nothing (x0): x0 / x1 on every settle. Now
+# the answer doesn't depend on the cut held (a fixed point: two settles in a row give the same share).
 
 
 def stock_charges(info: dict, gain: Charges) -> float:
@@ -1455,12 +1461,17 @@ def fight_key(build, stats: dict | None = None) -> tuple | None:
                  if k in FIGHT_KEY_FIELDS or "DPS" in k)
 
 
-def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False) -> tuple[float, str]:
+def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False,
+                 main_cut: float = 1.0, uncut=None) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
     no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build). `stats` (MECHD30):
     the stats of the PoB state being scored, for the cache key and the scored-share scale; None: Build.stats (the last
     commit's, which a trial's equip(fields=[]) leaves a change behind). `plain` (SEARCHB26: STOCK_EMPTY's note): no flask
-    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before)."""
+    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before).
+    `main_cut` (R10 MODEL16, FINALIZE4's flip: FULL_PACE's note): the cut the Mana cost cap holds on the MAIN skill's DPS in
+    this PoB state; below 1 the fight is read at the FULL pace: the rest of Full DPS as it is + the main's CombinedDPS /
+    main_cut, or, where the main reads 0 under the cut, `uncut()` (PoB's no-flask {FullDPS, CombinedDPS} with the cap
+    line out); without it, the rest of Full DPS alone (the longer fight, the lower reading, said)."""
     from builder.search import bosses
     from builder.search import conditions as conditions_mod
 
@@ -1485,6 +1496,21 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
                 cache.pop(next(iter(cache)))
             cache[key] = got
     dps = float(got.get("FullDPS") or 0.0) or float(got.get("CombinedDPS") or 0.0)
+    pace_how = ""
+    if main_cut < 1.0:  # (R10 MODEL16: FULL_PACE's note) the fight at the FULL pace, from this state's own reading
+        main_now = max(float(got.get("CombinedDPS") or 0.0), 0.0)
+        rest = max(float(got.get("FullDPS") or 0.0) - main_now, 0.0)
+        if main_now > 0 and main_cut > 0:
+            dps, pace_how = rest + main_now / main_cut, (f" (at the full pace: {rest:,.0f} DPS of the other skills + the "
+                                                       f"main's {main_now:,.0f} / its x{main_cut:.3f} cut)")
+        elif callable(uncut) and (full := (cache.get((key, "full")) if key[0] is not None else None) or uncut()):
+            if key[0] is not None:  # (the same PoB state's full-pace reading: once)
+                cache[(key, "full")] = full
+            dps = float(full.get("FullDPS") or 0.0) or float(full.get("CombinedDPS") or 0.0)
+            pace_how = " (at the full pace: PoB's reading with the cost cap's line out)"
+        else:
+            dps, pace_how = rest, (" (the main's DPS at the full pace not read under its x0 cut: the other skills' "
+                                   f"{rest:,.0f} DPS alone, the longer fight, the lower reading)")
     # the build's own reading of its DPS where the objective sets it below PoB's Full DPS (its uptime and life factors,
     # the whole-fight scales): the same share taken off the DPS without flasks (only ever lower: the longer fight)
     scale, scale_how = 1.0, ""
@@ -1504,7 +1530,7 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
     else:
         fight = min(pool / dps, FIGHT_CAP)
         out = (fight, f"the boss's {pool:,.0f} Life and Energy Shield / {dps:,.0f} DPS with every flask and charm off"
-                      f"{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
+                      f"{pace_how}{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
     return out
 
 
