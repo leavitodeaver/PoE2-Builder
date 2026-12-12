@@ -51,6 +51,9 @@ def _sources(gem_names, lines, monkeypatch):
     me = SimpleNamespace(build=_Build(gem_names, lines, log), ctx=SimpleNamespace(all_gems=gems, gems=gems),
                          conditions=SimpleNamespace(active={}), possible=lambda c: True)
     me.charges_used = lambda: Sources.charges_used(me)
+    # (TRAIN179e, with model10 8d28fb4ff: MODEL21's starved-charge what-if answers None = not starved, so the use gate
+    # in front of SEARCHB30's no-source what-if is the one checked)
+    me.starved_charge_gain = lambda *a: None
     # (only the charge conditions)
     monkeypatch.setattr(sources, "CONDITIONS", [c for c in sources.CONDITIONS if c.var in sources.CHARGE_OVERRIDES])
     return me, log
