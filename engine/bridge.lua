@@ -3085,80 +3085,118 @@ local function isPlayerStore(store)
 	end
 	return false
 end
--- (GEM40; the manager's ruling 24 Nov 14:09 on GEM39's proposal) PoB rounds each mod layer's product of "DPS" MORE
--- mods to two decimals (ModDB / ModList MoreInternal: round(product, 2), per layer; PoB PR #4641, 2022, from PoE1
--- tooltip screenshots of one flask, "as done ingame"; unsettled for PoE2 damage: RESEARCH R59). Our models' "DPS" MORE
--- lines (source "Assumption...") are computed factors, so rounding them moves a build by up to 0.005 / the layer's
--- product (GEM39's probe POE2T7330: Hailstorm Rounds' x0.22494 read as 0.22, +2.24% when exact; Shield Wall's x0.45642
--- as 0.46, -0.78%). So, for "DPS" only, each layer's PoB-own mods keep PoB's rounding (or its highPrecisionMods floor)
--- and ours multiply in exact: round(own, 2) x ours. Other names go to PoB's own MoreInternal untouched.
+-- (GEM40; the manager's ruling 24 Nov 14:09 on GEM39's proposal; widened to EVERY name by MODEL20, the manager's ruling
+-- 12 Dec 07:30 on RECHECK2 turn 6) PoB rounds each mod layer's product of MORE mods to two decimals (ModDB / ModList
+-- MoreInternal and MoreInternalMulti: round(product, 2) a name, per layer, or its highPrecisionMods floor; PoB PR #4641,
+-- 2022, from PoE1 tooltip screenshots of one flask, "as done ingame"; unsettled for PoE2 damage: RESEARCH R59). Our
+-- models' MORE lines (source "Assumption...") are computed factors, so rounding them moves a build by up to 0.005 / the
+-- layer's product: under 0.5% vanishes, 0.5%+ becomes 1% (GEM39's probe POE2T7330: Hailstorm Rounds' x0.22494 read as
+-- 0.22, +2.24% when exact; GGG6's CI Stun Threshold; RECHECK2's close calls). GEM40 kept "DPS" exact only; Damage (read
+-- through MoreInternalMulti with its type names), Speed, Duration, StunThreshold, ... stayed rounded. Now, on any name,
+-- a layer holding one of our MORE lines keeps PoB's own mods' rounding exactly as PoB does it (per name, the precision
+-- carried across names as MoreInternalMulti does) and multiplies ours in exact; a layer with none of ours goes to PoB's
+-- own function untouched (the same answer, and the fast path).
 local moreRoundInstalled = false
 local function installExactDpsMore()
 	if moreRoundInstalled or not common or not common.classes then
 		return
 	end
-	local function layer(isDB, self, context, cfg, flags, keywordFlags, source, modName)
-		local own, ours, ownPrecision, globalLimits = 1, 1, nil, nil
-		local function take(mod)
-			if mod.type == "MORE" and AND64(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
-					and (not source or mod.source:match("[^:]+") == source) then
-				local value
-				if mod[1] then
-					if isDB then
-						globalLimits = globalLimits or { }
-						value = context:EvalMod(mod, cfg, globalLimits) or 0
-					else
-						value = context:EvalMod(mod, cfg) or 0
-					end
-				else
-					value = mod.value or 0
-				end
-				if type(mod.source) == "string" and mod.source:sub(1, 10) == "Assumption" then
-					ours = ours * (1 + value / 100)
-				else
-					own = own * (1 + value / 100)
-					local precision = data.highPrecisionMods[mod.name] and data.highPrecisionMods[mod.name][mod.type]
-					if precision then
-						ownPrecision = ownPrecision and math.max(ownPrecision, precision) or precision
-					end
-				end
-			end
-		end
+	local function ours(mod)
+		return mod.type == "MORE" and type(mod.source) == "string" and mod.source:sub(1, 10) == "Assumption"
+	end
+	local function holdsOurs(isDB, self, modName)
 		if isDB then
 			local modList = self.mods[modName]
 			for i = 1, modList and #modList or 0 do
-				take(modList[i])
-			end
-		else
-			for i = 1, #self do
-				if self[i].name == modName then
-					take(self[i])
+				if ours(modList[i]) then
+					return true
 				end
 			end
+			return false
 		end
-		local result
-		if ownPrecision then
-			local power = 10 ^ ownPrecision
-			result = math.floor(own * power) / power
-		else
-			result = round(own, 2)
+		for i = 1, #self do
+			local mod = self[i]
+			if mod.name == modName and ours(mod) then
+				return true
+			end
 		end
-		result = result * ours
-		if self.parent then
-			result = result * self.parent:MoreInternal(context, cfg, flags, keywordFlags, source, modName)
+		return false
+	end
+	local function value(isDB, mod, context, cfg, limits)
+		if mod[1] then
+			if isDB then
+				return context:EvalMod(mod, cfg, limits) or 0
+			end
+			return context:EvalMod(mod, cfg) or 0
 		end
-		return result
+		return mod.value or 0
+	end
+	local function layer(isDB, self, context, cfg, flags, keywordFlags, source, names, count)
+		local result, exact, precision, limits = 1, 1, nil, isDB and { } or nil
+		for k = 1, count do
+			local modName, own = names[k], 1
+			local modList = isDB and self.mods[modName] or self
+			for i = 1, modList and #modList or 0 do
+				local mod = modList[i]
+				if (isDB or mod.name == modName) and mod.type == "MORE" and AND64(flags, mod.flags) == mod.flags
+						and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
+						and (not source or mod.source:match("[^:]+") == source) then
+					local v = value(isDB, mod, context, cfg, limits)
+					if ours(mod) then
+						exact = exact * (1 + v / 100)
+					else
+						own = own * (1 + v / 100)
+						local p = data.highPrecisionMods[mod.name] and data.highPrecisionMods[mod.name][mod.type]
+						if precision then
+							precision = math.max(precision, p or precision)
+						else
+							precision = p
+						end
+					end
+				end
+			end
+			if precision then
+				local power = 10 ^ precision
+				result = math.floor(result * own * power) / power
+			else
+				result = result * round(own, 2)
+			end
+		end
+		return result * exact
 	end
 	for _, className in ipairs({ "ModList", "ModDB" }) do
 		local class = common.classes[className]
-		if class and class.MoreInternal then
-			local original = class.MoreInternal
+		if class and class.MoreInternal and class.MoreInternalMulti then
+			local single, multi = class.MoreInternal, class.MoreInternalMulti
 			local isDB = className == "ModDB"
 			class.MoreInternal = function(self, context, cfg, flags, keywordFlags, source, modName)
-				if modName ~= "DPS" then
-					return original(self, context, cfg, flags, keywordFlags, source, modName)
+				if not holdsOurs(isDB, self, modName) then
+					return single(self, context, cfg, flags, keywordFlags, source, modName)
 				end
-				return layer(isDB, self, context, cfg, flags, keywordFlags, source, modName)
+				local result = layer(isDB, self, context, cfg, flags, keywordFlags, source, { modName }, 1)
+				if self.parent then
+					result = result * self.parent:MoreInternal(context, cfg, flags, keywordFlags, source, modName)
+				end
+				return result
+			end
+			class.MoreInternalMulti = function(self, context, cfg, flags, keywordFlags, source, argCount, n1, n2, n3, n4, n5, n6, n7, n8)
+				local names = { n1, n2, n3, n4, n5, n6, n7, n8 }
+				local held = false
+				for k = 1, argCount do
+					if holdsOurs(isDB, self, names[k]) then
+						held = true
+						break
+					end
+				end
+				if not held then
+					return multi(self, context, cfg, flags, keywordFlags, source, argCount, n1, n2, n3, n4, n5, n6, n7, n8)
+				end
+				local result = layer(isDB, self, context, cfg, flags, keywordFlags, source, names, argCount)
+				if self.parent then
+					result = result * self.parent:MoreInternalMulti(context, cfg, flags, keywordFlags, source, argCount,
+						n1, n2, n3, n4, n5, n6, n7, n8)
+				end
+				return result
 			end
 		end
 	end

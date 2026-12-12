@@ -15515,8 +15515,16 @@ STAT_SET_NEEDS = [
 # Arrow's "Poison Burst", which carry the same flags (UNVERIFIED whether PoB scores them as Hits). Tornado Shot's
 # "Tornado" and Vine Arrow's "Vines" score the arrow's own impact (the same Hit as their Impact set) plus their DoT:
 # the whole skill, left a choice
+# (R10 MODEL20) Acidic Concoction's 1.0 "Gas Cloud" (AcidicConcoctionCloudPlayer, engine/data10_patch.lua's set): a gas
+# cloud's fake hit (display_fake_attack_hit_gas_poison; the game's text: "a cloud of flammable Poisonous gas"), which PoB
+# scores as a 6.53x Attack hit (1,782 DPS on POE2T21269 at level 20): never scored; its Poison is
+# models.acidic_cloud_10_model's, beside the Flask set. (The game set doesn't carry display_statset_no_hit_damage as
+# Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
+# display_statset_no_hit_damage; the manager 12 Dec 08:52 (3)) are blocked too: their cloud's Poison is added beside the
+# scored set and their Explosion counted at the share Detonated (models.DETONATED_SETS' note, NO_HIT_PLAIN).
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
-                    "Poison Cloud": {"Gas Arrow"}}
+                    "Poison Cloud": {"Gas Arrow"},
+                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"}}
 
 
 def stat_set_needs(label: str | None) -> list[str | None]:
@@ -16504,6 +16512,11 @@ class Conditions:
 
             out += models.minion_hit_breaks(rows, self.build.call("groups")["groups"], hit_of,
                                             getattr(self.build, "monster_skill_index", None))
+            # (R10 MODEL20: models.swarm_breaks) Ravenous Swarm's 1.0 "Hits Break X Armour", at its swarms alive
+            if any(models.RAVENOUS_SWARM in str(r.get("name") or "") for r in rows):
+                found, main, minion_stats = self._minion_inputs()
+                config = (self.build.call("getConfig") or {}).get("input") or {}
+                out += models.swarm_breaks(rows, found, main, {**minion_stats, **(stats or {})}, config)
         return out
 
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:
@@ -17409,6 +17422,23 @@ class Conditions:
                     found.append(n)
         return found
 
+    def _ngamahu_skills(self, gem_types: dict) -> list[str]:
+        """(R10 MODEL20) The Fire Spells an enabled Ngamahu's Fire supports: those sharing its enabled group that it can
+        support (r10_models10.boost_support_skill: Hit AND Spell AND Fire, not Triggered / Persistent / used by proxy)."""
+        from builder.search import r10_models10
+
+        found = []
+        for g in self.build.call("groups")["groups"]:
+            if g.get("enabled") is False:
+                continue
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            if r10_models10.NGAMAHUS_FIRE not in names:
+                continue
+            for n in names:
+                if r10_models10.boost_support_skill(gem_types.get(n) or ()) and n not in found:
+                    found.append(n)
+        return found
+
     def _creeping_chill_skills(self) -> list[str]:
         """(MECH93) The Ice Crystal skills sharing an enabled group with an enabled Creeping Chill support
         (CREEPING_CHILL_MAKERS), Midnight Zenith left out (CREEPING_CHILL's note)."""
@@ -18093,6 +18123,11 @@ class Conditions:
             if name not in (consumers.get("Power") or {}):
                 consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                            if name == self.main_skill else None)
+        for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
+            # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
+            if name not in (consumers.get("Endurance") or {}):
+                consumers.setdefault("Endurance", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                               if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems

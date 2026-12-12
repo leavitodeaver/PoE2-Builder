@@ -10829,6 +10829,74 @@ def swarm_cap_1_0(level: float | None) -> float:
     return 3.0 + (at - 1) // 8
 
 
+# (R10 MODEL20; the manager 12 Dec 07:21; MODEL19's open item) Ravenous Swarm's 1.0 Armour Break: RavenousSwarmAttack, the
+# swarm's own attack, carries apply_X_armour_break_on_hit in 1.0 (PoB 1.0 minion.lua, from the game; 0.5's carried
+# global_poison_on_hit alone: new in 1.0), "Hits Break X Armour" (conditions.BREAK_STATS), by the attack's level: 1 at
+# level 1 to 500 at 40 (SWARM_BREAK_10). Which level the swarm's attack is at is UNVERIFIED (checked: the game's
+# MonsterVarieties RavenousSwarmPlayerSummoned names the effect with no level; GrantedEffectsPerLevel's rows give each
+# level an ActorLevel, 97.7 at 20). Taken: the gem's level (127 at gem 20; the manager's reading). Rows in the note: PoB's
+# level 40 (every level's requirement is 0, so PoB takes the last: probe POE2T21274, "RavenousSwarmAttack level 40") =
+# 500, and the level whose ActorLevel fits the swarm's monster level (minionLevelTable[gem level], 40 at gem 20: level 10)
+# = 23. Hits on the boss: the side minion row's (PoB's one swarm x its Speed, 1.43 a second at 20: POE2T21274) x the
+# swarms alive (repeat_interval_model's reading: the 1.0 cap, swarm_cap_1_0 / ravenous_swarm_maximum_swarm_count), x0
+# where the boss stands beyond their reach (the swarm's 4 m + its hit radius from you, as repeat_interval_model). Beside
+# the build's other Breaks (conditions.beast_break_others -> the Fully Broken box). An UNDERCOUNT before (0). LOW (the
+# level), MEDIUM otherwise.
+SWARM_BREAK_STAT = "apply_X_armour_break_on_hit"
+SWARM_BREAK_10 = (1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127, 135, 144, 154, 164, 174,
+                  185, 197, 210, 223, 238, 253, 269, 286, 304, 322, 341, 372, 405, 445, 500)  # (levels 1-40)
+SWARM_ACTOR_LEVELS = (1, 3.5, 6.8, 10.3, 14.1, 18.1, 22.3, 26.7, 31.4, 36.3, 41.4, 46.8, 52.3, 58.1, 64.2, 70.4, 76.9,
+                      83.6, 90.5, 97.7, 105.1, 112.7, 120.5, 128.6, 136.9, 145.4, 154.1, 163.1, 172.3, 181.7, 191.3, 201.2,
+                      211.3, 221.6, 232.2, 242.9, 253.9, 265.2, 276.6, 288.3)  # (GrantedEffectsPerLevel ActorLevel 1-40)
+SWARM_REACH_METRES = 4.0  # (RavenousSwarmPlayer active_skill_base_area_of_effect_radius 40, 1.0 and 0.5)
+SWARM_BREAK_ENTRY = "model-model20-swarm-break"
+
+
+def swarm_break_at(level: float) -> float:
+    """RavenousSwarmAttack's Armour Break a hit at attack level `level` (1-40, SWARM_BREAK_10)."""
+    return float(SWARM_BREAK_10[int(min(max(number(level) or 20.0, 1.0), 40.0)) - 1])
+
+
+def swarm_breaks(side_rows: list[dict], skills: list[Skill], main: Skill | None, stats: dict,
+                 config: dict | None = None) -> list[tuple[str, float, str]]:
+    """[(name, Armour broken a second, how)] for Ravenous Swarm's 1.0 swarms (above), from the side minion rows."""
+    from builder.search import conditions
+    from builder.search.conditions import MELEE_DISTANCE, RANGED_DISTANCE
+
+    if not rules10.on():
+        return []
+    out = []
+    for row in side_rows or ():
+        if str(row.get("name") or "").removesuffix(conditions.SIDE_MINION_LABEL) != RAVENOUS_SWARM:
+            continue
+        index = row.get("index")
+        group = index[0] if isinstance(index, tuple) else index
+        skill = next((s for s in skills if s.name == RAVENOUS_SWARM and s.group == group), None)
+        hits = number(row.get("hits") or row.get("speed"))
+        if skill is None or hits <= 0:
+            continue
+        hits /= max(number((skill.summon or {}).get("limit")), 1.0)  # (the row counts PoB's limit of swarms: one's hits)
+        level = skill.gem_level or 20.0
+        per = swarm_break_at(level)
+        duration = number((skill.summon or {}).get("duration"))
+        cap = swarm_cap_1_0(level) if duration > 0 else (number(skill.level_stats.get(SWARM_MAX_STAT))
+                                                          or swarm_cap_1_0(level))
+        units = number((config or {}).get("enemyDistance"))
+        metres = units / 10 if units > 0 else (MELEE_DISTANCE if main is not None and main.melee else RANGED_DISTANCE)
+        reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10 or SWARM_REACH_METRES
+        near = metres <= reach + bosses.hit_radius(stats)[0]
+        rate = per * hits * cap if near else 0.0
+        monster = 2 * int(min(max(level, 1), 40))  # (minionLevelTable: 2 x the gem level)
+        fit = next((n for n in range(40, 0, -1) if SWARM_ACTOR_LEVELS[n - 1] <= monster), 1)
+        out.append((f"{RAVENOUS_SWARM}'s swarms", rate,
+                    f"{RAVENOUS_SWARM}: {cap:g} swarms x {hits:.2f} hits a second each (PoB's one swarm's) x {per:g} "
+                    f"Armour a hit (Hits Break X Armour, RavenousSwarmAttack at the gem's level {level:g}: UNVERIFIED; "
+                    f"rows: PoB's level 40 = {swarm_break_at(40):g}, the level fitting the swarm's monster level {monster} "
+                    f"= {swarm_break_at(fit):g}) = {rate:,.0f} Armour broken a second ({SWARM_BREAK_ENTRY})"
+                    + ("" if near else f"; the boss is {metres:g} m away, beyond their {reach:g} m: none reaches it")))
+    return out
+
+
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Ravenous Swarm's swarms alive and Hollow Focus's bells a second at their repeat interval (see above)."""
@@ -16472,6 +16540,25 @@ DETONATED_SETS = {
     # under the cloud with nothing Burning (LOW-MEDIUM, R48-5); the Ignite's size scaling the explosion (UNVERIFIED: the Explosion set's own damage kept). The
     # plain part is PoB's best plain set (the cloud's DoT or the impact).
     "Gas Grenade": (("Impact", "Poison Cloud"), "Explosion", 6, 6.0, "model-gem35-gas-grenade-cloud-explosion"),
+    # (R10 MODEL20; the manager 12 Dec 08:52 (3)) 1.0's three other gas clouds, which PoB scores as Attack hits the game
+    # never deals (their "Gas Cloud" set: display_statset_no_hit_damage, display_fake_attack_hit_gas_poison,
+    # display_skill_poisons_without_hit; overlay game-27335028 act_dex.lua / other.lua) and which explode only when a
+    # Detonator hits them (the 1.0 descriptions: Release Toxins "Releases a cloud of Poisonous gas when a Trap is
+    # Triggered. The cloud will explode if hit by a Detonator Skill, creating a fiery blast"; Pestilent Volley "Knives
+    # lodged in a Poisoned enemy create a Gas Cloud ... The cloud will explode if hit by a Detonator Skill"; Poison Trap's
+    # sets the same: a Gas Cloud and an Explosion). So, as Gas Grenade's (NO_HIT_PLAIN): the cloud set is never the
+    # scored hit (conditions.NO_HIT_STAT_SETS["Gas Cloud"]), its Poison (the fake hit's, which engine/data10_patch.lua maps
+    # to PoisonChance 100 as 0.5's display_fake_attack_hit_poison) is added beside the scored set, and the Explosion
+    # counts at the share the build's Detonators set off. Poison Trap's and Release Toxins' only plain set IS the cloud, so
+    # their plain hit is 0 (detonated_set_model's cloud-only case). The clouds' seconds: base_skill_effect_duration
+    # (Poison Trap 8 s, Release Toxins 4 s, Pestilent Volley 8 s). Their cloud count: no number_of_..._allowed stat on the
+    # sets (UNVERIFIED: these three sets' stats only; GAS_CLOUD_10_LIMIT, a number no fight reaches, as the lower reading
+    # of a cap is none). Not read (said in the note): a cloud's re-application of its Poison while it lasts (one a cloud:
+    # the lower reading), its growth, Pestilent Volley's spread of the strongest Poison as Necrotic.
+    "Poison Trap": (("Gas Cloud",), "Explosion", 1000, 8.0, "model-model20-poison-trap-cloud"),
+    "Release Toxins": (("Gas Cloud",), "Explosion", 1000, 4.0, "model-model20-release-toxins-cloud"),
+    "Pestilent Volley": (("Projectiles", "Hidden", "Gas Cloud"), "Gas Explosion", 1000, 8.0,
+                         "model-model20-pestilent-volley-cloud"),
     # (MECHB48) Forge Hammer: "Hurl a fiery hammer that Slams into the ground and lodges there. While the hammer is
     # lodged in the ground, reusing this Skill recalls the hammer and resets the Skill's cooldown. Alternatively, using a
     # Warcry near the lodged hammer causes it to shatter, releasing a number of Molten Fissures in a spiral" (ActiveSkills
@@ -16506,8 +16593,20 @@ GAS_GRENADE_FUSE = 2.0  # (GEM76: s, the Impact set's base_skill_detonation_time
 # (done), the Skeletal Sniper's cloud (MECHB66's sniper_gas_arrow_model), Poisonburst Arrow's "Poison Burst" (GEM73's
 # probe POE2T12326 pending: not changed here) and monster sets (checked: GrantedEffectStatSets rows holding the stat's
 # index, game 26650308: 7, three of them RogueExile monster sets).
-NO_HIT_PLAIN = {"Gas Grenade": "Poison Cloud"}
+NO_HIT_PLAIN = {"Gas Grenade": "Poison Cloud", "Poison Trap": "Gas Cloud", "Release Toxins": "Gas Cloud",
+                "Pestilent Volley": "Gas Cloud"}  # (R10 MODEL20: DETONATED_SETS' note on the three 1.0 clouds)
+GAS_CLOUD_10 = ("Poison Trap", "Release Toxins", "Pestilent Volley")
+GAS_CLOUD_10_POISONED = {"Pestilent Volley"}  # (its cloud needs the boss already Poisoned: its knives cannot_poison)
+# (R10 MODEL20) Pestilent Volley's knives each hit AND explode after their 0.6 s delay (base_skill_detonation_time 600):
+# the game's PestilentVolleyPlayer (PoB "Projectiles") and PestilentVolleyExplodePlayer (PoB "Hidden": is_area_damage,
+# no multiplier of its own, the knife's) both happen every throw, so its plain part is their sum, not the larger one.
+# Its PestilentVolleyGasExplosionPlayer (PoB "Gas Explosion": 100% Physical to Fire, x8.98 at 20, x5.5 near 13 = the
+# poe2db card's "Explosion 548%") is the cloud's "fiery blast" when a Detonator hits it (the 1.0 description), not the
+# knives' own explosion (NEWS1's preview read it as theirs: an OVERCOUNT where no Detonator plays) (checked: the four
+# GrantedEffectStatSets rows of game 27335028, scratch/model20/dumpset.py; MEDIUM: which explosion the card's 548% is).
+PLAIN_SUM = {"Pestilent Volley": ("Projectiles", "Hidden")}
 GAS_GRENADE_CLOUD_INPUT = "GasGrenadeCloud"  # (its added Poison: the bridge's LedgerAddedDPS name, Added<this>)
+GAS_CLOUD_10_INPUT = "GasCloud10"  # (R10 MODEL20: the three 1.0 gas clouds' added Poison, the same way)
 # (GEM39, COV55's fixed-Limit list; probe POE2T7318, level 90) The table's limit / seconds above are the base stats; the
 # build's own come from PoB (Assumptions.set_limit_and_duration: the bridge's instanceLimit, the stat + "+N to Limit" /
 # Overabundance's base_limit_+, and useRates' duration, with Overabundance's less Skill Effect Duration and the build's
@@ -16648,7 +16747,11 @@ RAPID_ASSAULT_LIMIT_STAT = "rapid_assault_attached_spear_limit"
 DETONATED_TEXT = {"Gas Grenade": ("the boss is Ignited or Burning inside the cloud or a Detonator skill hits it",
                                   "an Ignite on the boss in the cloud (a Fire skill that Ignites) or a Detonator skill "
                                   "(Explosive Grenade, Explosive Shot, ...)")}
-DETONATED_WORD = {"Stormblast Bolts": "bolts", "Earthshatter": "spikes", "Forge Hammer": "hammers", "Gas Grenade": "clouds"}
+DETONATED_WORD = {"Stormblast Bolts": "bolts", "Earthshatter": "spikes", "Forge Hammer": "hammers", "Gas Grenade": "clouds",
+                  "Poison Trap": "clouds", "Release Toxins": "clouds", "Pestilent Volley": "clouds"}
+DETONATED_TEXT.update({name: ("a Detonator skill hits the cloud",
+                              "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")
+                       for name in ("Poison Trap", "Release Toxins", "Pestilent Volley")})
 # (GEM20) Earthshatter's quality stat earthshatter_damage_+%_final_per_spike, "{0}% more Damage with [Hit|Hits] for each
 # Spike" (0.3% a quality, GrantedEffectQualityStats 90; came in 0.3.0 in place of "+0-3 to maximum Spikes"; PoB doesn't
 # read it: act_str.lua's qualityStats, no SkillStatMap entry). RESEARCH30 R30-5 (2), UNVERIFIED, best reading
@@ -16830,7 +16933,16 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     no_hit = NO_HIT_PLAIN.get(main.name)  # (GEM73: a set PoB scores as Hits the game doesn't deal: never the plain part)
     plain_label = max(tuple(k for k in plain_labels if k != no_hit) or plain_labels, key=lambda k: dps.get(k, 0.0))
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
-    if plain <= 0:
+    if main.name in PLAIN_SUM:  # (R10 MODEL20: PLAIN_SUM's note, every part happens each use)
+        plain = sum(dps.get(k, 0.0) for k in PLAIN_SUM[main.name])
+    # (R10 MODEL20) the cloud-only skills (Poison Trap, Release Toxins): no plain hit at all, the cloud's Poison added
+    # below; the cloud itself is never the scored set (conditions.NO_HIT_STAT_SETS: the search moves off it)
+    cloud_only = bool(no_hit) and all(k == no_hit for k in plain_labels)
+    if cloud_only:
+        if scored == no_hit or det <= 0:
+            return [], []
+        plain = 0.0
+    elif plain <= 0:
         return [], []
     per_use = max(number(per_use), 1.0)  # (GEM69: Rapid Assault's spearheads a use, spearheads_a_use)
     s = (detonated_share(main.name, number(uses), number(detonations), limit, seconds, per_use) if share is None
@@ -16848,7 +16960,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     still_total = (plain + det_own * s) * spikes_more  # (GEM47: the boss standing still, the old reading: a row)
     total = (plain * zap + det_own * s * there) * spikes_more
     factor = total / dps[scored]
-    steer = scored == det_label and s <= 0
+    steer = scored == det_label and s <= 0 and not cloud_only
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     # (steered: "Damage" rather than "DPS", so the ailments PoB derives from the detonation's hit shrink with it: probe
@@ -16890,6 +17002,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                  f"{plain * (1.0 + per_spike / 100.0 * spike_standing(main.name, number(uses), 0.0, limit, seconds) if per_spike > 0 else plain):,.0f}; with "
                  f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}
     if no_hit:  # (GEM73: NO_HIT_PLAIN's note: the cloud's Hits out, its Poison in, as gas_arrow_model's)
+        cloud_input = GAS_CLOUD_10_INPUT if main.name in GAS_CLOUD_10 else GAS_GRENADE_CLOUD_INPUT
         cloud_set = next((x for x in sets if x.get("label") == no_hit), {})
         applied, time_share = cloud if cloud is not None else (1.0, 1.0)
         time_share = min(max(number(time_share), 0.0), 1.0)
@@ -16901,8 +17014,14 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         if scored == no_hit and abs(scale - 1.0) > 1e-9:
             mods.append(raw_mod("AilmentMagnitude", "MORE", 100 * (max(scale, 0.0) - 1), main.name))
         if added > 0:
-            mods.append(added_input(GAS_GRENADE_CLOUD_INPUT, added))
-        note["poison_pool"] = (f"Added{GAS_GRENADE_CLOUD_INPUT}", one, added / one if one > 0 else 0.0)  # (MECH115)
+            mods.append(added_input(cloud_input, added))
+        note["poison_pool"] = (f"Added{cloud_input}", one, added / one if one > 0 else 0.0)  # (MECH115)
+        if cloud_only or main.name in GAS_CLOUD_10:  # (R10 MODEL20: DETONATED_SETS' note on the three 1.0 clouds)
+            note["basis"] += (". 1.0 gas cloud (MODEL20): " + ("no plain hit, the cloud's Poison and the Detonated "
+                              "Explosion only; " if cloud_only else "")
+                              + "one Poison application a cloud (its re-application while it lasts, its growth"
+                              + (", the spread of the strongest Poison as Necrotic" if main.name == "Pestilent Volley"
+                                 else "") + " not read: the lower reading)")
         note["poison_limit"] = limit
         note["basis"] += (
             f". Its {no_hit} set is a Hit only in PoB ({dps.get(no_hit, 0.0):,.0f} DPS as a Hit; the game: no Hit, its "
@@ -24921,7 +25040,8 @@ def block_poison_model(texts: list[str], stats: dict, chaos_resist: float, own_p
 POISON_POOL_ENTRY = "model-mech115-poison-limit-pool"
 POISON_POOL_NAMES = {"AddedGasArrowCloud": "Gas Arrow's cloud", "AddedBlockPoison": "Lycosidae's Block Poison",
                      "AddedHeraldOfPlague": "Herald of Plague's spread", "AddedSniperGasArrow": "the Skeletal Sniper's cloud",
-                     "AddedGasGrenadeCloud": "Gas Grenade's cloud"}  # (GEM73: NO_HIT_PLAIN's note)
+                     "AddedGasGrenadeCloud": "Gas Grenade's cloud",  # (GEM73: NO_HIT_PLAIN's note)
+                     "AddedGasCloud10": "the gas cloud"}  # (R10 MODEL20: Poison Trap / Release Toxins / Pestilent Volley)
 POISON_POOL_MINIONS = {"AddedSniperGasArrow"}
 # (MECH115; MECHB71's find, probe POE2T9101: PoB's Full DPS keeps 3,090,274 of b11's 3,379,472 Poison sum, its "max"
 # dropping Chayula's Will's and Toxic Growth's) At a RAISED limit the N strongest act across sources, so where the
@@ -54957,6 +55077,75 @@ def bone_offering_after_seconds() -> float:
 
     return BONE_OFFERING_AFTER_SECONDS_10 if rules10.on() else BONE_OFFERING_AFTER_SECONDS
 _SHIELD_LOSSES = [0.0]  # (COV81: the last shielded walk's absorbed hits a second, the worst preset's)
+_SHIELD_EXPLODED = [0.0]  # (R10 MODEL20: the last shielded minion_boss_kills' shields lost a second x its shielded share)
+
+
+# Bone Offering's explosion (R10 MODEL20; RECHECK6 (3): not modelled on any branch, nor in PoB, whose BoneOfferingPlayer
+# has the "Buff" set alone). The game: ActiveSkills bone_offering_explosion "The minion's shield of bone explodes, dealing
+# physical damage to nearby enemies"; bone_offering's "Taking a Hit that deals damage above a certain threshold will cause
+# that Minion's shield to absorb all damage from that Hit, then explode"; 1.0.0 line 1929 "The Explosion now inflicts 3
+# Impales and correctly scales with Area modifiers". Its effect GSBoneOfferingExplosionMinion (game 27335028, a spell the
+# MINION casts): baseEffectiveness 5.62, incremental 0.25, DamageIncrementalEffectiveness 0.0415, spell Physical 0.8-1.2
+# (17-26 at level 1), radius 24 (2.4 m), inflict_impale_X_times_on_hit 3 (checked: its GrantedEffectStatSets row,
+# scratch/model20/dumpset.py). Damage: PoB's own effectiveness formula (CalcTools 190, a stat set of under 5 levels at
+# the actor's level) at the exploding minion's level (useRates minionLevel), each roll rounded as PoB does; through the
+# boss's Armour (A / (A + 10 x hit)) and Physical reduction as bodach_model. Rate: each shielded minion's shields lost a
+# second (minion_boss_kills' absorbed big hits, (1 - e^(-bT)) / T, x its shielded share): one explosion each. Reach: a
+# melee minion stands at the boss (inside the 2.4 m); a ranged one at its attack range, x0 beyond 2.4 m (LOW: the boss's
+# own radius not added, the lower reading). NOT read (said in the note, each an UNDERCOUNT): the minion's own damage
+# modifiers and your minion modifiers on the explosion (UNVERIFIED which apply: the base hit only), the 3 Impales, Area
+# modifiers on its radius. MEDIUM-LOW.
+BONE_EXPLOSION_ENTRY = "model-model20-bone-offering-explosion"
+BONE_EXPLOSION_INPUT = "BoneOfferingExplosion"
+BONE_EXPLOSION_EFFECTIVENESS = (5.62, 0.25, 0.0415)  # (base, incremental, DamageIncrementalEffectiveness)
+BONE_EXPLOSION_ROLL = (0.8, 1.2)
+BONE_EXPLOSION_RADIUS = 2.4
+BONE_EXPLOSION_IMPALES = 3
+
+
+def bone_explosion_hit(level: float) -> float:
+    """One Bone Offering explosion's mean base Physical hit at the exploding minion's `level` (see above)."""
+    lv = max(int(number(level) or 1), 1)
+    base, inc, dmg = BONE_EXPLOSION_EFFECTIVENESS
+    eff = SKILL_BASE_EFFECTIVENESS * base * (1 + inc * (lv - 1)) * (1 + dmg) ** (lv - 1)
+    low, high = (round(eff * r) for r in BONE_EXPLOSION_ROLL)
+    return (low + high) / 2
+
+
+def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: float,
+                                  forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for Bone Offering's explosions (see above). `rows`: one a shielded minion copy, {"name",
+    "count" (minions of it), "rate" (one minion's explosions a second), "level" (its minion level), "melee", "range"
+    (metres)}; `armour` / `phys_resist` the boss's."""
+    if BONE_EXPLOSION_ENTRY in forbidden:
+        return 0.0, [], []
+    total, parts = 0.0, []
+    for row in rows:
+        count, rate = max(number(row.get("count")), 0.0), max(number(row.get("rate")), 0.0)
+        if count <= 0 or rate <= 0:
+            continue
+        hit = bone_explosion_hit(row.get("level"))
+        cut = armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0
+        taken = hit * (1 - cut) * (1 - min(max(number(phys_resist), 0.0), 100.0) / 100)
+        reach = 1.0 if row.get("melee") or number(row.get("range")) <= BONE_EXPLOSION_RADIUS else 0.0
+        dps = count * rate * taken * reach
+        total += dps
+        parts.append(f"{row.get('name')}: {count:g} x {rate:.3f} explosions/s x {hit:,.0f} Physical at minion level "
+                     f"{number(row.get('level')):g} ({taken:,.0f} after the boss's Armour {armour:,.0f}"
+                     + (f" and {number(phys_resist):g}% Physical reduction" if number(phys_resist) else "") + ")"
+                     + ("" if reach else f", x0: it stands {number(row.get('range')):.1f} m off, beyond the "
+                        f"{BONE_EXPLOSION_RADIUS:g} m blast") + f" = {dps:,.1f}")
+    if not parts:
+        return 0.0, [], []
+    note = {"label": "Bone Offering's shields exploding on the boss (added to the boss DPS)*",
+            "value": f"+{total:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": BONE_EXPLOSION_ENTRY,
+            "basis": ("a shielded minion's shield absorbs the first boss hit over its threshold, then explodes "
+                      "(GSBoneOfferingExplosionMinion, game 27335028; PoB has no explosion): " + "; ".join(parts)
+                      + f". Not read (each an UNDERCOUNT): the minion's and your minion modifiers on it (UNVERIFIED "
+                      f"which apply: the base hit), its {BONE_EXPLOSION_IMPALES} Impales, Area modifiers on its radius"),
+            "play": "Keep Bone Offering's spike up while your minions take the boss's hits: each shield that breaks "
+                    "explodes on the boss"}
+    return total, ([added_input(BONE_EXPLOSION_INPUT, total)] if total > 0 else []), [note]
 
 
 # Guard your minions get from you (MECHB111; the manager's held notes 5 Dec 16:11 / 16:23 / 16:42 / 16:44 / 16:50, from
@@ -55353,6 +55542,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             after_how = (f"; {losses:.3f} shields lost a second, each followed by {seconds:g} s of "
                          f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
         rate = up * guarded + (1 - up) * plain
+        _SHIELD_EXPLODED[0] = up * max(losses, 0.0)  # (R10 MODEL20: bone_offering_explosion_model's rate)
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
                       f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s"
                       f"{after_how}): {guarded:.3f} deaths/s shielded, {rate:.3f} over the fight")
@@ -59857,7 +60047,8 @@ def acidic_necrotic_model(throws: float, h: float, limit: float, duration: float
     """(the factor on the main skill's Poison DPS, note) for 1.0's Acidic Concoction (above) at the best cadence."""
     steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
     gap = ("Not counted (a GAP, an UNDERCOUNT): its Poisonous cloud (6 s, its own Necrotic Poison, 30% more per Poison) "
-           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only")
+           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only (with engine/data10_patch.lua's "
+           "sets: acidic_cloud_10_model counts them)")
     if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0:
         why = "no throws (no Mana Flask charge generation)" if throws <= 0 else "the main skill lays no Poison"
         return 1.0, {"label": "Acidic Concoction (1.0): Necrotic Poison", "value": "x1.000", "confidence": "MEDIUM",
@@ -59894,6 +60085,112 @@ def acidic_burst_mods(factor: float, burst: float) -> list[dict]:
     if burst > 0:
         mods.append(added_input("AcidicBurst", burst))
     return mods
+
+
+# (R10 MODEL20; the manager 12 Dec 07:21: "Acidic Concoction's cloud + Detonator") 1.0's Acidic Concoction cloud and its
+# Detonator explosion, on the sets engine/data10_patch.lua gives PoB's 1.0 data from the game files (engine/
+# data10_sets.lua: AcidicConcoctionCloudPlayer "Gas Cloud", BaseMultiplier x6.53 at 20, base_skill_effect_duration 6000,
+# poisonous_concoction_damage_+%_final_per_active_poison_consumed 30; AcidicConcoctionCloudExplosionPlayer "Explosion",
+# x7.35 at 20, 100% Physical to Fire; game 27335028, the same in 27312575 / 27331740). The game (ActiveSkills
+# acidic_concoction): a throw "creat[es] a cloud of flammable Poisonous gas if hitting a target that is Poisoned. The cloud
+# will explode if hit by a [Detonator] Skill, creating a fiery blast". Per throw that makes a cloud:
+# - the cloud's Poison: a gas cloud's single Necrotic Poison, held while the boss is inside and running its duration D
+#   after (GEM77's 1.0 rule, necrotic_cloud_poisons, NECROTIC_CLOUD_CAP_10: the clouds together hold ONE on the boss),
+#   at PoB's per-Poison DPS of the Gas Cloud set (its PoisonDPS over its stacks, min(PoisonStackPotential x
+#   PoisonStacksMax, PoisonStacksMax), as cloud_poison_scale reads them), x (1 + 30% x n): n the regular Poisons the
+#   throw turns Necrotic (acidic_necrotic_model's min(h P, steady)), the stat's "per active poison consumed" read as those
+#   (poe2db: "per poison removed from the target with the most poisons"; the game's text says transformed: MEDIUM-LOW,
+#   the row without it given). Periodic throws every P s hold it min(1, (L' s + D) / P) of the fight: L' the cloud's life
+#   on the boss (its Duration, cut short by Detonations: (1 - e^(-r L)) / r at the build's Detonator uses r a second,
+#   detonator_rate), s the share of it the boss stays inside (bosses.stay_share at ACIDIC_CLOUD_RADIUS);
+# - the explosion: PoB's Explosion set AverageDamage (a Fire hit) each time a Detonator use finds the cloud, 1 - e^(-r L)
+#   of the clouds, x the share the boss is still inside at the Detonator's wait (the caller's stay).
+# The cadence: every k-th throw the flask allows (k = 1..ACIDIC_MAX_SKIP) or never, whichever gives the most with the
+# Necrotic transform (acidic_necrotic_model's cycle) and these together (CLAUDE.md's play strategy). A cloud needs the
+# boss Poisoned when the throw lands: by the main skill's Poisons (h a second; after a throw the transformed ones are
+# Necrotic Poisons and still Poison him for D), 1 - e^(-h P) where P > D; with no Poisoning main skill, none (a GAP: the
+# flask's own Poisons and other groups' are not read). Not read (named in the note): the cloud's growth (+20% area a second
+# to +80%: the lower reading), the throws' own time (as before: the side presses' ledger), a throw's miss chance.
+ACIDIC_CLOUD_ENTRY_10 = "model-model20-acidic-cloud"
+ACIDIC_CLOUD_SET, ACIDIC_BLAST_SET = "Gas Cloud", "Explosion"
+ACIDIC_CLOUD_RADIUS = 1.5  # (metres: AcidicConcoctionCloudPlayer active_skill_base_secondary_area_of_effect_radius 15)
+ACIDIC_CLOUD_MORE_PER_POISON = 30.0  # (poisonous_concoction_damage_+%_final_per_active_poison_consumed)
+# (RECHECK6 (4): the 1.0.0 patch notes, line 1918, say "20% more damage and 30% more area of effect per poison removed";
+# the export's stat is 30 (games 27312575 / 27331740 / 27335028). Both written down: the game's 30 taken (game data wins
+# over notes for numbers, the manager's 07:21 (2)), the notes' 20 as a row.)
+ACIDIC_CLOUD_MORE_PER_POISON_NOTES = 20.0
+ACIDIC_CLOUD_SECONDS = 6.0  # (base_skill_effect_duration 6000, where PoB gives no Duration)
+
+
+def acidic_cloud_poison(cloud: dict) -> tuple[float, float]:
+    """(PoB's per-Poison DPS of the Gas Cloud set, its Poison duration D) from its setRates row."""
+    dps = number(cloud.get("PoisonDPS"))
+    limit, potential = number(cloud.get("PoisonStacksMax")), number(cloud.get("PoisonStackPotential"))
+    stacks = min(potential * limit, limit) if limit > 0 and potential > 0 else 1.0
+    return (dps / stacks if stacks > 0 else dps), number(cloud.get("PoisonDuration")) or GAS_POISON_EVERY
+
+
+def acidic_cloud_10_model(throws: float, h: float, limit: float, duration: float, poison_dps: float, cloud: dict,
+                          blast: dict, det_rate: float, stay_cloud: float, stay_det: float, throws_how: str = "",
+                          det_how: str = "", stay_how: str = "") -> tuple[float, float, list[dict]]:
+    """(the factor on the main skill's Poison DPS, the cloud's and explosion's added DPS, notes) for 1.0's Acidic
+    Concoction with its cloud (above), at the best cadence."""
+    steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
+    one, d_cloud = acidic_cloud_poison(cloud)
+    life = number(cloud.get("Duration")) or ACIDIC_CLOUD_SECONDS
+    hit = number(blast.get("AverageDamage"))
+    r = max(number(det_rate), 0.0)
+    found = 1.0 - math.exp(-r * life) if r > 0 else 0.0
+    on_boss = (found / r if r > 0 else life) * min(max(stay_cloud, 0.0), 1.0)
+    label = "Acidic Concoction (1.0): its Poisonous cloud and Detonated blast*"
+    if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0 or (one <= 0 and hit <= 0):
+        why = ("no throws (no Mana Flask charge generation)" if throws <= 0 else
+               "the main skill lays no Poison: no throw finds the boss Poisoned, so no cloud" if steady <= 0 else
+               "PoB gives the Gas Cloud / Explosion sets no damage (no 1.0 data patch: engine/data10_patch.lua)")
+        return 1.0, 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10,
+                           "basis": why, "play": ""}]
+
+    def cycle(period: float) -> float:  # (acidic_necrotic_model's)
+        rise = min(period, steady / h)
+        regular = h * rise * rise / 2 + steady * (period - rise)
+        return (regular + min(h * period, steady) * duration) / (period * steady)
+
+    def at(period: float, per: float = ACIDIC_CLOUD_MORE_PER_POISON) -> tuple[float, float, float, float, float]:
+        poisoned = 1.0 if period <= duration else 1.0 - math.exp(-h * period)
+        n = min(h * period, steady)
+        more = 1.0 + per / 100.0 * n
+        held = min(1.0, (on_boss + d_cloud) / period) * poisoned
+        gas = one * more * held
+        boom = hit * found * poisoned / period * min(max(stay_det, 0.0), 1.0)
+        factor = cycle(period)
+        return poison_dps * (factor - 1.0) + gas + boom, factor, gas, boom, n
+
+    best, k = (0.0, 1.0, 0.0, 0.0, 0.0), 0
+    for n in range(1, ACIDIC_MAX_SKIP + 1):
+        got = at(n / throws)
+        if got[0] > best[0] + 1e-9:
+            best, k = got, n
+    gain, factor, gas, boom, removed = best
+    if k == 0:
+        return 1.0, 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10,
+                           "basis": "no cadence gains: never thrown at the boss", "play": ""}]
+    period = k / throws
+    plain, notes = at(period, 0.0)[2], at(period, ACIDIC_CLOUD_MORE_PER_POISON_NOTES)[2]
+    every = f"every {period:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)"
+    basis = (f"1.0 (game 27335028): a throw that hits the Poisoned boss turns its regular Poisons Necrotic (x{factor:.3f} "
+             f"on the main skill's {poison_dps:,.0f} Poison DPS) and leaves a {life:.1f} s cloud whose one Necrotic "
+             f"Poison ({one:,.0f} DPS, PoB's Gas Cloud set, +30% for each of the {removed:.2f} Poisons it turned) is held "
+             f"{min(1.0, (on_boss + d_cloud) / period):.0%} of the fight (inside {on_boss:.2f} s a cloud{stay_how}, then "
+             f"its {d_cloud:.1f} s): +{gas:,.1f} DPS (without the 30% a Poison: +{plain:,.1f}; the 1.0.0 patch notes' 20% a Poison: +{notes:,.1f}); "
+             + (f"the build's Detonators ({r:.2f} a second{': ' + det_how if det_how else ''}) blast {found:.0%} of the "
+                f"clouds for {hit:,.0f} Fire a hit (PoB's Explosion set) x{stay_det:.2f} still inside: +{boom:,.1f} DPS"
+                if r > 0 else "no Detonator in the build: the cloud never explodes")
+             + f". Best cadence: {every}" + (f"; throws: {throws_how}" if throws_how else "")
+             + ". Not read: the cloud's growth (the lower reading), the throws' own time, a throw's miss chance")
+    play = (f"Throw Acidic Concoction at the Poisoned boss {every}: its Poisons turn Necrotic and it leaves a Poisonous "
+            f"cloud under him" + ("; set the cloud off with your Detonator" if r > 0 else ""))
+    return factor, gas + boom, [{"label": label, "value": f"+{gas + boom:,.1f} DPS (Poison x{factor:.3f})",
+                                 "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10, "basis": basis, "play": play}]
 
 
 # (BEAST11; AUDIT62 A62-40, the manager 03:38: BEAST10's 03:17 'RE-VERIFIED 0' for hinder_chance_%_on_spreading_poioson

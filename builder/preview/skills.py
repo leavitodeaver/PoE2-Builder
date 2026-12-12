@@ -173,7 +173,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                     f"{ENGULF_EXPLOSION_OVER_EXTRACTION:.2f} of Shadow Extraction's hit ({hit:,.0f}): the "
                                     f"explosion's 102% against its 187%, both at level 20 (LOW: the explosion takes the "
                                     f"Engulfing gem's level). Row without it: 0{ASTERISK}")})
-    elif main.name == PESTILENT_VOLLEY:  # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit
+    elif main.name == PESTILENT_VOLLEY and getattr(main, "stat_set", None) not in (
+            models.PLAIN_SUM[PESTILENT_VOLLEY] + models.DETONATED_SETS[PESTILENT_VOLLEY][0]
+            + (models.DETONATED_SETS[PESTILENT_VOLLEY][1],)):
+        # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit. (R10 MODEL20: the preview gem
+        # only; on the real 1.0 gem's sets, models.detonated_set_model reads its knives, their explosion and the
+        # Detonated cloud blast: models.PLAIN_SUM's note)
         k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))
         notes.append({"label": f"Pestilent Volley's projectile and explosion{ASTERISK}", "value": f"x{k:.2f}",

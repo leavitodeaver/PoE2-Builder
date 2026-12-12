@@ -2810,8 +2810,13 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
     if key not in _BOSS_KILLS:
         if len(_BOSS_KILLS) >= 2048:
             _BOSS_KILLS.clear()
-        _BOSS_KILLS[key] = models.minion_boss_kills(*args, **kwargs)
-    return _BOSS_KILLS[key]
+        models._SHIELD_EXPLODED[0] = 0.0
+        answer = models.minion_boss_kills(*args, **kwargs)
+        # (R10 MODEL20: the shielded walk's shields lost a second kept with its answer, so a cached call gives it back
+        # to bone_offering_explosion_model's reader too)
+        _BOSS_KILLS[key] = (answer, models._SHIELD_EXPLODED[0])
+    answer, models._SHIELD_EXPLODED[0] = _BOSS_KILLS[key]
+    return answer
 
 
 def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
@@ -2847,6 +2852,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # (MECHB94, MECHB93's measurement) each copy (skill, socket group) by its own row: same-named copies (PoB's shared
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
+    build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
@@ -2907,7 +2913,14 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         kill_with_guard = guarded_kills(boss_kills, segs)  # (MECHB111: your Guard on it, in the headline and every row)
         iced, iced_how = ices.get(copy, (0.0, ""))
         kill_with_guard = iced_kills(kill_with_guard, iced)  # (MECHB112: Ice Armour, the headline and every row)
+        models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
+        if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
+            build.bone_explosions.append({
+                "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0], "level": row.get("minionLevel"),
+                "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
+                               and s.summon), 1.0) or 1.0,
+                "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         if segs:
             how += guard_how
         if iced > 0:
@@ -8353,6 +8366,12 @@ class Assumptions:
         r10fr_mods, r10fr_notes = r10_models10.fragment_mods(line_texts, found)  # (R10 MODEL13: 1.0 Fragment Skills lines)
         stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
         build.boosted_share = None  # (R10 MODEL13: 1.0 Boosted Skills lines at the main's Boosted share; r10_models10)
+        r10bs_shares = (r10_models10.boost_support_shares(build, main.name, number(stats.get("Speed")))
+                        if main is not None else [])  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno)
+        if r10bs_shares:
+            r10bs_mods, r10bs_notes = r10_models10.boost_support_mods(main.name, r10bs_shares, forbidden)
+            stat_mods, stat_notes = stat_mods + r10bs_mods, stat_notes + r10bs_notes
+            build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
         if main is not None and r10_models10.boosted_lines(line_texts):
             # (R10 MODEL16, A67-173: r10_models10.main_boosted_share, the one Boosted-share function)
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
@@ -11691,6 +11710,13 @@ class Assumptions:
                                                                  "detonationTime")) or models.GAS_GRENADE_FUSE)
                 # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
                 det_cloud = (det_poisons, main_time_share(build, main, cost=False))  # (MODEL17: PoB's cap line cuts the cloud)
+            elif main.name in models.GAS_CLOUD_10:  # (R10 MODEL20: DETONATED_SETS' note on 1.0's three gas clouds)
+                # (one Poison application a cloud, the lower reading; Pestilent Volley's cloud forms only on a boss
+                # already Poisoned, its knives cannot_poison: the Poisoned box the resolver sets from the build's sources)
+                poisoned = 1.0
+                if main.name in models.GAS_CLOUD_10_POISONED:
+                    poisoned = 1.0 if build.call("getConfig")["input"].get("conditionEnemyPoisoned") else 0.0
+                det_cloud = (1.0, main_time_share(build, main, cost=False) * poisoned)
             fh_row = None
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
                 fh_row = next(iter(build.call("useRates", indices=[group["index"]],
@@ -12286,6 +12312,12 @@ class Assumptions:
                 number(bosses.defence_vars(boss_name)["enemyArmour"]), number(config.get("enemyPhysicalReduction")),
                 inside, f"the boss at {metres:g} m, your Presence {presence:.1f} m: {'inside' if inside else 'outside'}")
             hand_mods, hand_notes = hand_mods + bodach_mods, hand_notes + bodach_notes
+        if getattr(build, "bone_explosions", None):  # (R10 MODEL20: models.bone_offering_explosion_model's note)
+            bone_boss = bosses.of(stats).name
+            _, bone_mods, bone_notes = models.bone_offering_explosion_model(
+                build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
+                number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
+            hand_mods, hand_notes = hand_mods + bone_mods, hand_notes + bone_notes
         hand_mods += [models.added_input("MeleeReflect", reflect)] if reflect > 0 else []
         hand_notes += reflect_notes
         hand_mods += [models.added_input("Thorns", thorn)] if thorn > 0 else []
@@ -12942,6 +12974,10 @@ class Assumptions:
                                    "Briarpatch": briar, "Ice-Tipped Fragments": frost, "Oil Ground": oil,
                                    "Ignited Ground's Ignite": burn, "Djinn Commands": djinn,
                                    "Explosive Demise": demise,
+                                   # (R10 MODEL20: models.bone_offering_explosion_model)
+                                   "Bone Offering's explosions": sum(
+                                       number(m.get("value")) / 100 for m in hand_mods
+                                       if m.get("name") == "Added" + models.BONE_EXPLOSION_INPUT),
                                    "Meteors (side group)": side_meteors,
                                    "1.0 preview supports and skills*": preview_added,
                                    # (GEM21: Gas Arrow's cloud Poison beside its Arrow / Explosion set, gas_arrow_model)
@@ -12950,6 +12986,9 @@ class Assumptions:
                                    # (GEM73: Gas Grenade's cloud Poison beside its Impact / Explosion, models.NO_HIT_PLAIN)
                                    "Gas Grenade's cloud Poison": sum(number(m.get("value")) / 100 for m in hand_mods
                                                                      if m.get("name") == "Added" + models.GAS_GRENADE_CLOUD_INPUT),
+                                   # (R10 MODEL20: 1.0's Poison Trap / Release Toxins / Pestilent Volley clouds, the same)
+                                   "1.0 gas clouds' Poison": sum(number(m.get("value")) / 100 for m in hand_mods
+                                                                 if m.get("name") == "Added" + models.GAS_CLOUD_10_INPUT),
                                    # (BEAST6, the manager's item 2 of 2 Dec: the beasts' own novas, grounds and Beacons
                                    # (beast_damage_line) were in the score (LedgerAddedDPS) but not in this list)
                                    "Tamed beasts' novas, grounds and Beacons": sum(
@@ -22953,6 +22992,22 @@ class Assumptions:
                     if str(r.get("name") or "").startswith(skill.name)), None)
         presses, why = (conditions_mod.skill_use_rate(row, models.press_choices(build))[:2] if row
                         else (0.0, "no use rate"))
+        # (R10 MODEL20; SYNERGY8 bt7, the manager 12 Dec 07:42 / 08:52: an UNDERCOUNT of every Raise Zombie main) the
+        # press model's once-a-duration refresh (0.05/s at 20 s) is a side skill's rate. As the MAIN skill the player
+        # raises whenever a corpse or a Power Charge is there (THE USER's play-to-feed-it rule): up to one cast's rate
+        # (PoB's castRate, before any cooldown) x the share of the fight the main gets (main_time_share, its cost cut
+        # in); zombie_alive_count then pays each raise from the supply (a Power Charge first, else a corpse), so the
+        # corpses and charges, not the casts, set how many zombies stand. Raises with nothing to pay make nothing (the
+        # cast's own time spent on them: not read, the time share is the main's whole share)
+        main_index = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
+        if row and skill.group is not None and skill.group == main_index:
+            cast = conditions_mod.one_use_rate(row)
+            share = main_time_share(build, skill) if getattr(build, "objective", None) is not None else 1.0
+            if cast * share > presses:
+                why = (f"the main skill, raised whenever a corpse or Power Charge is there: up to its {cast:.2f} casts/s x "
+                       f"{share:.0%} of the fight = {cast * share:.3f}/s (SYNERGY8; the press model's {presses:.3f}/s, "
+                       f"{why}, a row)")
+                presses = cast * share
         charges, charge_how = conditions_mod.charges_reaching(build, "Power", skill.name)
         stats = stats or {}
         present = {x.name for x in found}
@@ -25476,6 +25531,15 @@ class Assumptions:
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
         last = getattr(self, "acidic_factor", 1.0) or 1.0
         if rules10.on():  # (MODEL15, GAP3: 1.0's rework, models.acidic_necrotic_model; the 0.5 burst is gone)
+            cloud = self.acidic_cloud_inputs(number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0,
+                                                                              100.0) / 100)
+            if cloud is not None:  # (MODEL20: its cloud + Detonated blast, on the 1.0 data patch's sets)
+                factor, added, notes = models.acidic_cloud_10_model(
+                    throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
+                    number(stats.get("PoisonDPS")) / last, *cloud[:5], throws_how=how, det_how=cloud[5],
+                    stay_how=cloud[6])
+                self.acidic_factor = factor
+                return models.acidic_burst_mods(factor, added), notes
             factor, note = models.acidic_necrotic_model(
                 throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
                 number(stats.get("PoisonDPS")) / last, how)
@@ -25486,6 +25550,37 @@ class Assumptions:
             number(stats.get("PoisonDPS")) / last, how)
         self.acidic_factor = factor
         return models.acidic_burst_mods(factor, burst), [note]
+
+    def acidic_cloud_inputs(self, main_hits: float) -> tuple | None:
+        """(R10 MODEL20, models.acidic_cloud_10_model) (Gas Cloud row, Explosion row, Detonations a second, the share of a
+        cloud's life the boss stays inside, the share still inside at a Detonator's wait, how the Detonations, how the
+        stay) for the first enabled Acidic Concoction group, from setRates; None where PoB's data has no Gas Cloud set
+        (no 1.0 data patch: the Necrotic transform alone, acidic_necrotic_model). Detonations: the other groups' Detonator
+        uses (detonator_rate) + the main skill's own hits `main_hits` a second when its gem is a Detonator (PoB's type)."""
+        from builder.search import bosses
+        build = self.build
+        spot = next(((g["index"], n) for g in build.groups() if g.get("enabled", True)
+                     for n, x in enumerate(g.get("skills") or [], 1) if x.get("name") == models.ACIDIC_CONCOCTION), None)
+        if spot is None:
+            return None
+        sets = {x.get("label"): x for x in (build.call("setRates", index=spot[0], active=spot[1]).get("sets") or [])}
+        if models.ACIDIC_CLOUD_SET not in sets:
+            return None
+        cloud, blast = sets[models.ACIDIC_CLOUD_SET], sets.get(models.ACIDIC_BLAST_SET) or {}
+        main_group = build.main_group() or {}
+        rate, det_how = self.detonator_rate(main_group.get("index"))
+        main = self.main_skill()
+        if main and conditions_mod.DETONATOR in ((build.ctx.gems.get(main) or {}).get("skillTypes") or ()):
+            rate += max(main_hits, 0.0)
+            det_how = f"{main} (a Detonator) {main_hits:.2f} hits a second; {det_how}"
+        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+                bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        life = number(cloud.get("Duration")) or models.ACIDIC_CLOUD_SECONDS
+        stay, stay_how = bosses.stay_share(boss, models.ACIDIC_CLOUD_RADIUS, life)
+        wait = models.detonated_wait(rate, life) if rate > 0 else 0.0
+        stay_det = bosses.stay_share(boss, models.ACIDIC_CLOUD_RADIUS, wait)[0] if wait > 0 else 1.0
+        return (cloud, blast, rate, stay, stay_det, det_how,
+                f" (the boss inside {stay:.0%} of its life: {stay_how})" if stay_how else "")
 
     def bear_slam_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST10; models.bear_slam_model) Wild Protector's bear's Slam, PoB scoring its Maul only: the bridge's
