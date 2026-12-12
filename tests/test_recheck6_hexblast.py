@@ -1,0 +1,76 @@
+"""RECHECK6 (11 Dec): Hexblast under 1.0 as the 1.0 game files build it (HexblastPlayer, build 27312575; PoB's 1.0
+overlay act_int.lua the same): a CUT base hit (baseEffectiveness 2.75, was 7.8) and 200% more (+2.5% a 1% quality)
+once half the curse has expired (GGG's 11 Dec note edit: "Quality: 50% more damage if over half the duration has
+expired, at 20% quality"). PoB reads neither 1.0 stat, so our shares are of whichever hit PoB scored. Pure."""
+import pytest
+
+from builder.search import models
+
+SCALE = 2.75 / 7.8
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
+
+@pytest.fixture
+def rules05(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+@pytest.fixture
+def pob05(monkeypatch):
+    monkeypatch.setattr("builder.pob.data10.active", lambda: False)
+
+
+def _curse(by_hand=False, duration=9.0):
+    return models.CurseUse("Vulnerability", 1.0, "x", by_hand, duration, hexblast=True, delay=1.5)
+
+
+def test_shares_on_pobs_1_0_data_read_the_waited_stat_with_its_quality():
+    # the 1.0 constant 200 + 2.5 x 20 quality = 250, as PoB's buildSkillInstanceStats hands it over
+    assert models.hexblast_shares_10({models.HEXBLAST_WAITED_STAT: 250.0}) == (1.0, pytest.approx(3.5))
+
+
+def test_shares_on_pobs_0_5_data_scale_the_0_5_hit_and_read_the_quality_off_the_0_5_stat():
+    early, waited = models.hexblast_shares_10({models.HEXBLAST_REMAINING_STAT: 10.0})  # (20% quality on 0.5 data)
+    assert early == pytest.approx(SCALE) and waited == pytest.approx(SCALE * 3.5)
+    assert models.hexblast_shares_10({}) == (pytest.approx(SCALE), pytest.approx(SCALE * 3))
+
+
+def test_no_stats_follow_whether_pobs_1_0_data_is_active(monkeypatch):
+    monkeypatch.setattr("builder.pob.data10.active", lambda: True)
+    assert models.hexblast_shares_10(None) == (1.0, pytest.approx(3.0))
+    monkeypatch.setattr("builder.pob.data10.active", lambda: False)
+    assert models.hexblast_shares_10(None) == (pytest.approx(SCALE), pytest.approx(SCALE * 3))
+
+
+def test_on_1_0_data_a_waited_play_is_3_5x_pobs_hit_not_pobs_hit(rules10):
+    # was: waited = PoB's hit (the cut 1.0 base) and no quality: an UNDERCOUNT x3.5
+    main = models.Skill("Hexblast", group=1, spell=True)
+    stats = {models.HEXBLAST_WAITED_STAT: 250.0, models.HEXBLAST_MAX_STAT: 10.0}
+    # a 2 s curse put back by itself: waited 3.5 / 2.5 = 1.4 a second, early 1 / 1.5 = 0.667: waits; 0.4 casts a second
+    mods, notes = models.hexblast_model([main], [_curse(duration=2.0)], {"Speed": 0.4}, main, stats)
+    more = [m["scale"] for m in mods if m["line"] == "1% more Damage"]
+    assert more == [pytest.approx(250.0)] and not [m for m in mods if m["line"] == "1% less Damage"]
+    assert "x3.500" == notes[0]["value"] and "200% more" in notes[0]["basis"]
+
+
+def test_on_0_5_data_the_0_5_per_second_quality_bonus_is_gone(rules10):
+    # was: early 0.35 of the 0.5 hit, then 10% more a second left on the curse (quality 20): up to x1.8 on top
+    main = models.Skill("Hexblast", group=1, spell=True)
+    stats = {models.HEXBLAST_REMAINING_STAT: 10.0, models.HEXBLAST_MAX_STAT: 10.0}
+    mods, notes = models.hexblast_model([main], [_curse()], {"Speed": 2.0}, main, stats)
+    # early: 1 / 1.5 s at 0.353 against waiting 1.234 / 6 = 0.206 a second; 0.667 / 2 x 0.353 = 0.1175 of PoB's hit
+    less = [m["scale"] for m in mods if m["line"] == "1% less Damage"]
+    assert less == [pytest.approx(100 * (1 - SCALE / 3), abs=1e-3)]
+    assert not [m for m in mods if m["line"] == "1% more Damage"]
+
+
+def test_0_5_rules_unchanged(rules05):
+    main = models.Skill("Hexblast", group=1, spell=True)
+    stats = {models.HEXBLAST_REMAINING_STAT: 10.0, models.HEXBLAST_MAX_STAT: 10.0}
+    mods, _ = models.hexblast_model([main], [_curse(by_hand=True, duration=7.4)], {"Speed": 1.0}, main, stats)
+    assert models.hexblast_play(_curse(), 0.0) == (pytest.approx(6.0), 1.0, False)
+    assert [m["scale"] for m in mods if m["line"] == "1% more Damage"] == [pytest.approx(37.0)]
