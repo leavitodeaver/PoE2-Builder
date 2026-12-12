@@ -9072,7 +9072,14 @@ class Assumptions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):  # (it counts you within 6 m of the boss)
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        mark_stats = models.at_cost_cut(stats, main_use_cut(build))  # (R10 MODEL17: COST_CUT_READERS)
+        # (R10 MODEL19; AUDIT89 pass 383's note, the manager 06:09) the Marks read the main's hits / crits at its share
+        # of the fight (main_time_share, which holds the cost cut: one cut), as Conditions' Mark readers do; before,
+        # the whole fight's (Sniper's: more crits, so a lower "share of crits it adds damage to", an UNDERCOUNT of the
+        # buff; the Freeze / Electrocute buffs: faster buildup, an OVERCOUNT of their uptime). Without an objective (a
+        # stand-in build) the cut alone, as before. The paid key goes: the share has the cut.
+        shared = with_main_share(build, stats, main)
+        mark_stats = ({**shared, models.MAIN_PAID_KEY: None} if shared.get("_main_share") is not None
+                      else models.at_cost_cut(stats, main_use_cut(build)))  # (R10 MODEL17: COST_CUT_READERS)
         if any(s.name == models.SNIPERS_MARK for s in found):  # (MECHB79: any skill's crit on the boss consumes it)
             mark_stats = {**mark_stats, "_side_crits": self.side_crits()}
         mark_mods, mark_notes = models.mark_model(
@@ -16497,7 +16504,8 @@ class Assumptions:
         Each supported skill's uses a second (the main skill at its speed, any other at its group's rate:
         conditions.skill_use_rate, never past one per cooldown) x its cooldown (PoB's, after the build's Cooldown
         Recovery) x 1% of Life. Uses by totems or clones (which 0.5.1 lets it support) aren't counted (an undercount,
-        labelled). `split` (R10 MODEL19, A67-181): (total, how, the main group's part) for MAIN_HIT_TAGS."""
+        labelled). `split` (R10 MODEL19, A67-181): (total, how, the main group's part that moves with its pace) for
+        MAIN_HIT_TAGS: none of it while the cooldown binds (A67-184)."""
         build = self.build
         choices = models.press_choices(build)
         groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
@@ -16517,7 +16525,11 @@ class Assumptions:
             each = uses * cooldown * SECOND_WIND_PCT / 100 * life
             if each > 0:
                 total += each
-                own += each if row.get("index") == main_index and main else 0.0
+                # (R10 MODEL19, A67-184: a small UNDERCOUNT before) the tag is d(income)/d(pace): all of it while the
+                # main's uses are below one per cooldown, 0 while the cooldown binds (its Life a second doesn't fall
+                # with the pace). Where the cap's cut takes the pace under one use per cooldown, the untagged part
+                # holds a little high (a small OVERCOUNT, bounded by the drop below the cooldown's rate; LOW, said)
+                own += each if row.get("index") == main_index and main and speed < 1 / cooldown else 0.0
                 parts.append(f"group {row.get('index')}: {uses:.3f} uses/s ({why}) x {cooldown:.2f} s cooldown x "
                              f"{SECOND_WIND_PCT:g}% of {life:,.0f} Life = {each:.1f}/s")
         how = "Second Wind III: " + ("; ".join(parts) or "no supported skill with a cooldown")

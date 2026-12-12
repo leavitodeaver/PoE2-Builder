@@ -588,6 +588,12 @@ def mark_crits(stats: dict) -> float:
     return crits_per_second(at_main_share(stats, per_use=False))
 
 
+def mark_hits(stats: dict) -> float:
+    """(R10 MODEL19) The main skill's hits a second at its share of the fight, as mark_crits (Cross Slash consuming
+    Predator's Mark)."""
+    return hits_per_second(at_main_share(stats, per_use=False))
+
+
 # Elemental Archon --------------------------------------------------------------------------------
 # https://poe2db.tw/us/Elemental_Archon: 25% more Elemental Damage with Spells, no non-elemental
 # damage from Spells; "By default, each Archon Buff lasts 10 seconds"; no Archon Buff can be gained
@@ -4665,8 +4671,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
         held, consumed_by = dur, "Bloodhound's Mark's consumption on a Heavy Stun isn't rated (held its full duration)"
         if mark.name == PREDATORS_MARK:
             held, consumed_by = dur, "not consumed on a boss (only its death or Cross Slash consume it)"
-            if main is not None and main.name == "Cross Slash" and hits_per_second(stats):
-                held = min(1 / hits_per_second(stats), dur)
+            if main is not None and main.name == "Cross Slash" and mark_hits(stats):  # (R10 MODEL19: its share)
+                held = min(1 / mark_hits(stats), dur)
                 # (Pounce recast once consumed, cooldown allowing: MECH36, it went under the cooldown before)
                 period = max(period - dur + held, held, every)
                 consumed_by = "each Cross Slash that lands both gouges consumes it (assumed: every hit)"
