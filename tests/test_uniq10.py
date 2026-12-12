@@ -72,7 +72,7 @@ def test_each_line_pob_ignores_on_benevolence_has_its_stand_in():
     assert found["(200-300)% increased Magnitude of Ignite inflicted with this weapon"] == \
         "uniq10-ignite-magnitude-this-weapon"
     assert translate("(200-300)% increased Magnitude of Ignite inflicted with this weapon")[1] == \
-        ["LedgerSkillType:Attack (200-300)% increased Magnitude of Ignite"]
+        ["Attacks with this Weapon have (200-300)% increased Magnitude of Ignite"]  # (A67-160: its own hand only)
 
 
 def test_rally_is_pobs_main_hand_weapon_damage_aura_for_allies():

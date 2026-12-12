@@ -49,19 +49,26 @@
   title: '"N% increased Magnitude of Ignite inflicted with this weapon" (Benevolence): on its attacks'' Ignites'
   kind: pob_gap
   match: '^(\d+)% increased Magnitude of Ignite inflicted with this weapon$'
-  replace: ["LedgerSkillType:Attack {1}% increased Magnitude of Ignite"]
-  confidence: theory
+  replace: ["Attacks with this Weapon have {1}% increased Magnitude of Ignite"]
+  confidence: "HIGH (PoB's own per-hand line; probe POE2T21162)"
   notes: >-
     PoB parses the line (ModParser 797 "magnitude of ignite" + 1724 "inflicted with this weapon": AilmentMagnitude INC N,
-    KeywordFlag.Ignite, ModFlag.Weapon, Condition {Hand}Attack) but never applies it: an Ignite's calculation (CalcOffence
-    5206-5214, its cfg) carries neither ModFlag.Weapon nor the hand's attack condition. Probe POE2T21151: a mace attack
-    with Chaos Incarnate's lines, IgniteDPS 0.2292 with and without "250% increased Magnitude of Ignite inflicted with this
-    weapon" (an UNDERCOUNT of up to x4 on Benevolence's Ignite). A line in PoB's ModCache (an older unique's) isn't a gap
-    row, so this applies only where the audit finds the line ignored (Benevolence: coverage.preview_unique_gaps).
-    Stand-in: the magnitude on Attack Ignites (SkillType Attack). LABELLED: a second weapon's attacks in the off hand
-    (dual wielding) get it too, an OVERCOUNT there (PoB's off-hand Ignite has its own cfg, but no tag the bridge can add
-    tells the two hands apart: UNVERIFIED how often such a build exists; with Chaos Incarnate's sword in the main hand).
-  sources: ["probe POE2T21151 (scratch/uniq10/probe2.py)", "PoB ModParser.lua 797, 1724; CalcOffence.lua 5206-5214"]
+    KeywordFlag.Ignite, ModFlag.Weapon, Condition {Hand}Attack) but never applies it: an Ignite's cfg (CalcOffence
+    5206-5214) keeps only the WeaponMask bits of the hit's flags, and ModFlag.Weapon (0x2000) is outside WeaponMask
+    (Global.lua 246 / 268). Probe POE2T21151: IgniteDPS 0.2292 with and without "250% increased Magnitude of Ignite
+    inflicted with this weapon" (an UNDERCOUNT of up to x4 on Benevolence's Ignite). A line in PoB's ModCache (an older
+    unique's) isn't a gap row, so this applies only where the audit finds the line ignored (Benevolence:
+    coverage.preview_unique_gaps).
+    Stand-in: PoB's own "Attacks with this Weapon have ..." (ModParser 1291): the same AilmentMagnitude INC N, Ignite,
+    with Condition {Hand}Attack + SkillType Attack and NO ModFlag.Weapon. Item.lua 2473 turns {Hand} into the item's own
+    hand (MainHand in Weapon 1, OffHand in Weapon 2), and the Ignite's cfg reads that hand's condition (CalcOffence 5191
+    critMetatable: the pass cfg's skillCond, CalcActiveSkill 707 / 712). So it reaches the Ignites of the hits of the
+    hand that holds the item and no other (AUDIT82 A67-160: the former "LedgerSkillType:Attack" stand-in reached both
+    hands'). Probe POE2T21162 (scratch/uniq10/probe4.py, 250%, Boneshatter): one mace x3.5 (0.0307 -> 0.1076); dual
+    wielding, the line on the main hand: main-hand Ignite x3.5, off-hand unchanged (0.0300); on the off hand: the
+    off-hand x3.5, main hand unchanged; the former stand-in on the off hand raised both.
+  sources: ["probes POE2T21151 (scratch/uniq10/probe2.py), POE2T21162 (probe4.py)",
+            "PoB ModParser.lua 797, 1291, 1724; Item.lua 2473; CalcOffence.lua 5191, 5206-5214; CalcActiveSkill.lua 707, 712"]
   status: proposed
 
 - id: uniq10-rally

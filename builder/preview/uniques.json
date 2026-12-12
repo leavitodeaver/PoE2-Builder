@@ -167,7 +167,7 @@
    "modelled": [
     "Chaos Incarnate: the ledger entry uniq10-chaos-incarnate (ledger/entries/uniq10-1-0-uniques.yaml): attacks' Physical / Lightning / Cold / Fire converted to Chaos, Chaos from attacks ignites, attack Ignites deal Chaos (against Chaos resistance)",
     "Rallies: the ledger entry uniq10-rally (allies in your Presence, i.e. minions: added attack damage of N% of the main-hand weapon's damage; the wielder gains nothing)",
-    "the (200-300)% Ignite magnitude with this weapon: the ledger entry uniq10-ignite-magnitude-this-weapon (PoB parses the line, ModParser 797 / 1724, but no Ignite reads it: probe POE2T21151; stood in as Ignite magnitude on Attacks, an OVERCOUNT for a second weapon's off-hand Ignites, said)"
+    "the (200-300)% Ignite magnitude with this weapon: the ledger entry uniq10-ignite-magnitude-this-weapon (PoB parses the line, ModParser 797 / 1724, but no Ignite reads it: probe POE2T21151; stood in as PoB's 'Attacks with this Weapon have ...', which reaches only the hand holding Benevolence: probe POE2T21162)"
    ],
    "sources": [
     "game build 27312575 (data/game-27312575): KeywordPopups 593 KeystoneChaosIncarnate, 1096 RallyAura; Mods 5166 UniqueKeeperOfTheFlame1 (keystone_chaos_incarnate), 1829 / 1830 SwordImplictRallyAura1 / 2",

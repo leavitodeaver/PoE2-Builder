@@ -66,6 +66,26 @@ def test_the_weapon_ignite_magnitude_line_needs_its_stand_in(engine):
     assert stood_in["TotalDPS"] == pytest.approx(without["TotalDPS"])  # (the hit is unchanged)
 
 
+def test_the_weapon_ignite_stand_in_reaches_only_its_own_hand(engine):
+    """(AUDIT82 A67-160; probe POE2T21162) Dual wielding, the line on the off-hand weapon: the off hand's Ignite x3.5,
+    the main hand's unchanged (the former "LedgerSkillType:Attack" stand-in raised both)."""
+    line = "250% increased Magnitude of Ignite inflicted with this weapon"
+    fields = ["MainHand.IgniteDPS", "OffHand.IgniteDPS"]
+
+    def dual(off_extra: list[str]) -> dict:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
+        engine.call("equip", slot="Weapon 1", raw=_mace())
+        return engine.call("equip", slot="Weapon 2", raw=_mace(*off_extra), fields=fields)["stats"]
+
+    plain = dual([])
+    stood_in = dual([line, *_stand_ins(line)])
+    assert plain["OffHand.IgniteDPS"] > 0
+    assert stood_in["MainHand.IgniteDPS"] == pytest.approx(plain["MainHand.IgniteDPS"])
+    assert stood_in["OffHand.IgniteDPS"] == pytest.approx(3.5 * plain["OffHand.IgniteDPS"], rel=0.02)
+
+
 def test_rally_raises_the_minions_attacks_only(engine):
     sword = "Rarity: Rare\nProbe\nCommander Sword\nImplicits: 0\nAdds 100 to 200 Physical Damage\n"
     rally = "\n".join(_stand_ins("Rallies for 12% of Weapon Damage")) + "\n"
