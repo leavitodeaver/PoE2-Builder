@@ -93,14 +93,19 @@ def test_the_reserve_holds_a_second_finish_pass(monkeypatch, tmp_path):
     monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "0")
     one = tail_costs.required_tail_seconds(1)
     monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "1")
-    assert tail_costs.required_tail_seconds(1) == one + tail_costs.costs(1)["finish pass"]
+    assert tail_costs.required_tail_seconds(1) == one + tail_costs.costs(1)["confirm pass"]
+    assert tail_costs.costs(1)["confirm pass"] == tail_costs.DEFAULTS["finish pass"]  # (nothing recorded)
+    for v in (29.1, 54.9, 115.0, 27.3, 43.1):  # (this PC's readings, costs_ab1.json)
+        tail_costs.record(1, {"finish pass": v})
+    c = tail_costs.costs(1)
+    assert c["finish pass"] == 115.0 and c["confirm pass"] == 43.1  # (the first pass its slowest, the confirm its median)
 
 
 def test_finalize_leaves_the_finish_two_passes_and_looks_ahead_one():
     import inspect
 
     source = inspect.getsource(inner.finalize_task)
-    assert 'light["finish pass"] = 2 * one_pass' in source and "ahead=one_pass + owed(light, \"finish pass\")" in source
+    assert 'light["finish pass"] = one_pass + float(light.get("confirm pass", one_pass) or 0.0)' in source and "ahead=one_pass + owed(light, \"finish pass\")" in source
 
 
 # (FINALIZE9; AUDIT90's HOLD A67-211, the manager 12 Dec 11:28) the halving rounds never run into the reserve --------------

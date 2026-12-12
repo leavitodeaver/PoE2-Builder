@@ -7202,11 +7202,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
     light = dict(light or {})
-    # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it two passes' light forms (the confirm pass); the
-    # finish's own look-ahead reads one pass
+    # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it one pass (its slowest reading) and the confirm pass
+    # (tail_costs.confirm_cost: the median); the finish's own look-ahead reads one pass
     one_pass = float(light.get("finish pass", 0.0) or 0.0)
     if FINISH_CONFIRM and one_pass:
-        light["finish pass"] = 2 * one_pass
+        light["finish pass"] = one_pass + float(light.get("confirm pass", one_pass) or 0.0)
     grow_first = spend_points_on() and tree_spend_first(search, spend, hard.end, tail, fill_cost, opening)
     if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on() and not grow_first:
         # (FINALIZE5: unspent passive points first, inside the hard end; the ruling 11 Dec 23:25)

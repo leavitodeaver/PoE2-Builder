@@ -56,7 +56,9 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             "play": 6.0, "choices": 11.0,
             # (FINALIZE7, LOW: the reapply check's rows where the fresh score was cut, so the plain re-settles alone:
             # 0.8 / 1.2 / 1.0 s in POE2T20737 / 20738 / 20740)
-            "re-settle": 2.0}
+            "re-settle": 2.0,
+            # (FINALIZE9, LOW: the finish's confirm pass, its median reading (confirm_cost); with none, one finish pass)
+            "confirm pass": 34.0}
 EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
@@ -134,7 +136,16 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     for step in EXTRA:
         if (as_run := _median(runs, step)) is not None:
             out[step] = as_run
+    out["confirm pass"] = confirm_cost(runs)
     return out
+
+
+def confirm_cost(runs: dict) -> float:
+    """(FINALIZE9) The confirm pass's reserve: the MEDIAN of the recent finish-pass readings (the first pass reads the
+    slowest, WORST; the confirm pass runs only when a cut finish moved up once, so its slowest reading would double the
+    worst case: 115 s here made the 1-worker hint 643 s), DEFAULTS' finish pass with none. LOW, a time budget."""
+    values = [float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
+    return statistics.median(values) if values else DEFAULTS["finish pass"]
 
 
 def as_run_costs(workers: int) -> dict[str, float]:
@@ -154,7 +165,7 @@ def required_tail_seconds(workers: int, measured: bool = True, run_seconds: floa
     if not on():
         return 0.0
     c = costs(workers, measured)
-    total = sum(c[s] for s in STEPS) + (c["finish pass"] if confirm_pass() else 0.0)
+    total = sum(c[s] for s in STEPS) + (c["confirm pass"] if confirm_pass() else 0.0)
     return total if run_seconds is None else min(total, RESERVE_SHARE * max(0.0, run_seconds))
 
 
