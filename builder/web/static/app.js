@@ -260,6 +260,49 @@ function ownBox(key, name, entry) {
     "owned");
 }
 
+// (UI12; AUDIT82 A67-169, SLOTS1 befaa556a / 1bb74e936) A required weapon or off-hand goes in WEAPON SET 1 (THE USER
+// 11 Dec: a required Benevolence went to weapon swap "instead of the primary"); its 'may go in weapon swap' tick
+// (request.weapon_swap_items: the unique's name or the item class) lets the search put it in weapon set 2 (or Master at
+// Arms' set 3) instead, where it does nothing for the main skill. Default off. One tick per NAME (the field lists names):
+// it sits on a name's first entry. Check request blocks (rule hands_set1) when the unticked ones can't fit set 1
+let swapOk = new Set();
+function isHandItem(key, name) {
+  const hands = options.hand_classes || [];
+  if (key === "uniques") return hands.includes(options.unique_types?.[name]);
+  if (key === "item_classes") return hands.includes(name);
+  return false;
+}
+/** The request's weapon_swap_items: the ticked names still required as a hand item, none when swap is 'never'. */
+function swapList() {
+  if ($("weapon_swap").value === "never") return [];
+  const listed = (key) => [...new Set(choices.require[key])].filter((name) => isHandItem(key, name) && swapOk.has(name));
+  return [...listed("uniques"), ...listed("item_classes")];
+}
+function swapBox(key, name) {
+  if (!isHandItem(key, name)) return null;
+  const never = $("weapon_swap").value === "never";
+  return el("label", { class: "own swap-ok", title: never ? "Weapon swap is set to 'never': every required weapon goes in weapon set 1"
+    : `Ticked: the search may put ${name} in weapon set 2 (or a third set), where it does nothing for the main skill. `
+      + "Unticked: it goes in weapon set 1, with the main skill" },
+  el("input", { type: "checkbox", checked: swapOk.has(name) && !never, disabled: never, "aria-label": `${name} may go in weapon swap`,
+    onchange: (event) => setSwapOk(name, event.target.checked) }),
+  "may go in weapon swap");
+}
+function setSwapOk(name, on) {
+  if (on) swapOk.add(name); else swapOk.delete(name);
+  drawChips("require", "uniques");
+  drawChips("require", "item_classes");
+  formChanged();
+}
+/** (UI12) The inventory screen's row of the same ticks: one per required weapon / off-hand (inventory.js). */
+function swapTicks() {
+  const names = [...new Set(choices.require.uniques)].filter((n) => isHandItem("uniques", n)).map((n) => ["uniques", n])
+    .concat([...new Set(choices.require.item_classes)].filter((n) => isHandItem("item_classes", n)).map((n) => ["item_classes", n]));
+  return names.map(([key, name]) => el("span", { class: "swap-tick" },
+    el("span", { class: "thing" }, key === "item_classes" ? `a ${name}` : name), swapBox(key, name)));
+}
+globalThis.swapTicks = swapTicks;
+
 /** The little Require / Ban switch; onFlip moves the entry to the other side. */
 function modeToggle(mode, name, onFlip, note = "") {
   const req = mode === "require";
@@ -320,6 +363,7 @@ function choiceChip(mode, key, name, at = null) {
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
     key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
+    mode === "require" && !nth ? swapBox(key, name) : null, // (UI12) the 'may go in weapon swap' tick
     mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
       parkedHint(parkedCopies[`${key}|${name}`])) : null,
     nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
@@ -690,6 +734,10 @@ function readForm() {
     owned_gems: ownedLists().gems,
     owned_augments: ownedLists().augments,
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
+    // (UI11) the inventory screen's per-slot picks (inventory.js; SLOTS1's schema.SlotPick)
+    slot_picks: globalThis.Inventory ? Inventory.list() : [],
+    // (UI12; A67-169) the 'may go in weapon swap' ticks on required weapons / off-hands (swapList)
+    weapon_swap_items: swapList(),
     offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
@@ -738,13 +786,16 @@ function writeForm(request) {
   }
   legacyWeapons(request);
   writeOwnedBoxes(request);
+  swapOk = new Set(request.weapon_swap_items ?? []); // (UI12)
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
+  globalThis.Inventory?.load(request.slot_picks ?? []); // (UI11)
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
   // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
   for (const picker of singlePickers) picker.settle();
   set("weapon_swap", request.weapon_swap);
+  drawChips("require", "uniques"); drawChips("require", "item_classes"); // (UI12: the swap ticks follow 'never')
   set("defence", request.defence);
   for (const key of FLOORS) set(`floor-${key}`, request.floors[key]);
   for (const type of options.enums.damage) {
@@ -760,6 +811,7 @@ function writeForm(request) {
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
+  effortHint();  // (FINALIZE5: a loaded request's time against the shortest workable)
   showIssues(null);
   scheduleCheck(); // (UI3)
   markFormSaved(); // (UI8; F12)
@@ -2109,8 +2161,27 @@ function describeWorkers(s) {
     + "come first. Changes apply to the next run.";
 }
 
+// (FINALIZE5; the manager 11 Dec 23:58 (2)) the shortest search time that holds the finishing steps on this PC at the
+// chosen workers (/api/settings' shortest_minutes, from their measured costs): a shorter time still runs, said here
+let shortestMinutes = null;
+
+function effortHint() {
+  const hint = $("effort-hint");
+  if (!hint) return;
+  const minutes = num("effort_minutes") ?? 10;
+  if (!shortestMinutes || minutes >= shortestMinutes) {
+    hint.hidden = true;
+    return;
+  }
+  hint.textContent = `With ${$("workers")?.value || "these"} worker(s), this PC needs about ${shortestMinutes} minute(s) `
+    + "to search and then finish the build (spend every point, fill every slot, set the press rates). A shorter time "
+    + "still runs, but its finishing steps run past the time asked, in their shortest form.";
+  hint.hidden = false;
+}
+
 async function loadSettings() {
   const s = await api("/api/settings");
+  shortestMinutes = s.shortest_minutes ?? null;
   const select = $("workers");
   select.replaceChildren();
   for (let count = 1; count <= s.max_workers; count++) {
@@ -2119,6 +2190,7 @@ async function loadSettings() {
   }
   select.value = s.workers;
   describeWorkers(s);
+  effortHint();
   let saved = s.workers; // (UI9; UIBREAK2 F30) what the server holds: the select goes back to it when a save fails
   select.addEventListener("change", async () => {
     const error = $("workers-error");
@@ -2127,6 +2199,8 @@ async function loadSettings() {
       saved = now.workers;
       error.hidden = true;
       describeWorkers(now);
+      shortestMinutes = now.shortest_minutes ?? null;  // (FINALIZE5: it depends on the workers)
+      effortHint();
     } catch (failure) {
       // the select, the hint and the rail badge kept three different stories: put the select back and say so
       select.value = saved;
@@ -2180,6 +2254,8 @@ async function start() {
   }
   renderDamageInputs();
   setupOwned();
+  globalThis.Inventory?.setup(); // (UI11) the inventory screen
+  $("weapon_swap").addEventListener("change", () => { drawChips("require", "uniques"); drawChips("require", "item_classes"); }); // (UI12)
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
@@ -2189,6 +2265,7 @@ async function start() {
   $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("effort_minutes").addEventListener("input", effortHint);  // (FINALIZE5: the shortest workable time)
   $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);
   $("refresh-prices").addEventListener("click", () => loadPrices(true));

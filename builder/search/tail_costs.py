@@ -1,0 +1,215 @@
+"""(FINALIZE5; the manager's ruling 11 Dec 23:58 (2)) finalize's REQUIRED TAIL, sized from what it measurably costs on this
+PC at this worker count, reserved in every run's plan (run.Run.plan), and the Run page's shortest workable time.
+
+The required tail is the steps finalize never skips (FINALIZE3's overcount guards and THE USER's rules): one finish pass,
+the filler fill (no empty slot) and the press rates (the main's share of the player's time). POE2T20727 (bt3, 120 s, 1
+loaded worker) ran them 44.5 + 29.3 + 16.4 s, all past its hard end, because no plan held time for them.
+
+Each finished run records what they cost (finalize's `tail_costs`: wall seconds per step, the finish per pass) with its
+worker count in data/finalize_costs.json (POE2_FINALIZE_COSTS=<path>: another file, the tests' own); the plan reads the
+median of the last RECENT runs at that worker count, or DEFAULTS when none is recorded. Under the gates' CPU clock the
+plan reads DEFAULTS only and nothing is recorded (a gate pair's plan must not move with the PC's wall times).
+POE2_SEARCH_REQUIRED_TAIL=0: no reserve and no hint (before). Time budgets (LOW), not game numbers.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import statistics
+import tempfile
+from pathlib import Path
+
+STEPS = ("finish pass", "fillers", "press rates",
+         # (the manager 11 Dec 00:44: every step THE USER's rules require; each its form as it ran, an upper bound for
+         # its light form: LOW)
+         "gem levels", "open sockets", "granted presses", "uptimes",
+         # (FINALIZE6; the manager 12 Dec 01:19: the play guide, export, reload and checks' stats after the finish)
+         "export",
+         # (FINALIZE6; the manager 12 Dec 01:41 (3): the two short untimed steps between the fills)
+         "play", "choices",
+         # (FINALIZE7; the manager 12 Dec 02:48 (3): the reapply check's PLAIN re-settle comparison is REQUIRED: it is
+         # what proves "delivered = re-settle"; the fresh load stays optional, "reapply fresh")
+         "re-settle")
+# (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
+# fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
+DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
+            # (A67-180, LOW: the quick fill took 4 s twice, POE2T20727 / 20728; the opening steps 7-11 s there, 32 s on
+            # POE2T20723's slower worker)
+            "quick fill": 10.0, "opening": 15.0,
+            # (LOW: the middle of POE2T20727 / 20728 / 20729: gem levels 8.1 / 5.7 / 5.7, open sockets 20.6 / 14.4 /
+            # 40.4, granted presses 13.6 / 12.3 / 6.5, uptimes 8.9 / 8.1 / 7.5 s)
+            "gem levels": 6.0, "open sockets": 20.0, "granted presses": 12.0, "uptimes": 8.0,
+            # (FINALIZE6, LOW: POE2T20730 / 20731's sync / meta notes + play guide + export + reload check + checks'
+            # stats: 6.9 / 6.5 s; the fillers' fallback fill, Gear.fill_empty's "bare fill" part: ~17 s in 20731)
+            "export": 7.0, "bare fill": 17.0,
+            # (FINALIZE6, LOW: the coverage audit's one-time index build, not a required step: cut when it won't end by
+            # the hard end; 107.8 s in POE2T20721, 41.3 s in POE2T20732)
+            "audit index": 45.0,
+            # (FINALIZE7, LOW: the per-item explanations, not a required step: cut when they won't end by the hard end;
+            # 8.1 s in POE2T20738)
+            "why items": 10.0,
+            # (FINALIZE7, LOW: the reapply check's fresh load and score of the exported code, a check, not a required
+            # step: cut when it won't end by the hard end (said in Not finished); 32.8 s in POE2T20739)
+            "reapply fresh": 35.0,
+            # (FINALIZE6, LOW: POE2T20731 / 20733: play + resolve (+ weapon sets) 5.3 / 5.0 s, choices 11.2 / 11.2 s)
+            "play": 6.0, "choices": 11.0,
+            # (FINALIZE7, LOW: the reapply check's rows where the fresh score was cut, so the plain re-settles alone:
+            # 0.8 / 1.2 / 1.0 s in POE2T20737 / 20738 / 20740)
+            "re-settle": 2.0}
+EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
+# (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
+# reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
+# STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
+# and under "<step> (light)". The finish pass is read per pass (one pass is its light form) and the uptime weigh has one
+# form only, so their readings are light as they stand.
+LIGHT = " (light)"
+ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
+# (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
+# hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
+# median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh")
+RECENT = 5
+# (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
+# it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
+FLOORED = {"audit index": 1.0}
+MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
+
+
+def on() -> bool:
+    return os.environ.get("POE2_SEARCH_REQUIRED_TAIL", "1") != "0"
+
+
+def path() -> Path:
+    override = os.environ.get("POE2_FINALIZE_COSTS", "").strip()
+    if override:
+        return Path(override)
+    from builder.data import DATA_ROOT
+
+    return DATA_ROOT / "finalize_costs.json"
+
+
+def _read() -> dict:
+    try:
+        data = json.loads(path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _median(runs: dict, key: str) -> float | None:
+    """The median of `key`'s last RECENT readings (its slowest for a WORST step), None with none."""
+    values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0
+              and not (key in FLOORED and v < FLOORED[key])]
+    if not values:
+        return None
+    return max(values) if key in WORST else statistics.median(values)
+
+
+def costs(workers: int, measured: bool = True) -> dict[str, float]:
+    """{step: seconds} for `workers` (`measured`; else DEFAULTS). A required step (STEPS) reads its LIGHT form
+    (FINALIZE6): the median of its last RECENT light readings; with none yet, the lower of its as-run median (an upper
+    bound: a full form costs at least its light form) and its DEFAULT (LOW); a one-form step its as-run median. The
+    other rows (EXTRA): their as-run median, else DEFAULTS."""
+    out = dict(DEFAULTS)
+    if not measured:
+        return out
+    runs = (_read().get(str(max(1, int(workers)))) or {})
+    for step in STEPS:
+        light, as_run = _median(runs, step + LIGHT), _median(runs, step)
+        bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
+        if light is not None:
+            out[step] = light
+        elif bare is not None:
+            out[step] = bare
+        elif as_run is not None:
+            out[step] = as_run if step in ONE_FORM else min(as_run, DEFAULTS[step])
+    for step in EXTRA:
+        if (as_run := _median(runs, step)) is not None:
+            out[step] = as_run
+    return out
+
+
+def as_run_costs(workers: int) -> dict[str, float]:
+    """(FINALIZE6, for the record) each step's as-run median (full and light forms mixed), else DEFAULTS."""
+    out = dict(DEFAULTS)
+    runs = (_read().get(str(max(1, int(workers)))) or {})
+    for step in (*STEPS, *EXTRA):
+        if (value := _median(runs, step)) is not None:
+            out[step] = value
+    return out
+
+
+def required_tail_seconds(workers: int, measured: bool = True, run_seconds: float | None = None) -> float:
+    """The seconds the plan keeps for finalize's required tail, each step's light form (0 with the switch off). With
+    `run_seconds` (the asked time) at most RESERVE_SHARE of it (FINALIZE6; the manager 12 Dec 00:51, answer 2: on a short
+    run the steps beyond the reserve run in their light forms past the hard end, and the result says so: short_note)."""
+    if not on():
+        return 0.0
+    c = costs(workers, measured)
+    total = sum(c[s] for s in STEPS)
+    return total if run_seconds is None else min(total, RESERVE_SHARE * max(0.0, run_seconds))
+
+
+# (FINALIZE6; the manager 12 Dec 00:51, answer 2) the reserve never takes more than half the asked time. LOW: the
+# manager's number, a time budget, not a game number
+RESERVE_SHARE = 0.5
+
+
+def record(workers: int, measured: dict | None, warm: float | None = None) -> None:
+    """Add a finished run's step costs (finalize's tail_costs) and its warm-up seconds to the file; never raises (a
+    check's bookkeeping is never a reason to lose a result). Written atomically (a temporary file, then a rename)."""
+    if not on():
+        return
+    try:
+        p = path()
+        data = _read()
+        runs = data.setdefault(str(max(1, int(workers))), {})
+        items = dict(measured or {})
+        if warm is not None:
+            items["warm"] = warm
+        for step, value in items.items():
+            if step not in (*STEPS, *EXTRA, *(x + LIGHT for x in STEPS)) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SECONDS:
+                continue
+            runs[step] = ([*(runs.get(step) or []), round(float(value), 2)])[-RECENT:]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=p.name, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=1, sort_keys=True)
+        os.replace(tmp, p)
+    except Exception:
+        return
+
+
+def shortest_seconds(workers: int, measured: bool = True) -> float | None:
+    """(the Run page's hint) The shortest run time that holds the required tail on this PC at `workers`: the warm-up, one
+    wave of the shortest probes, finalize's least polish and point spend, and the whole required tail in its light forms
+    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped. None
+    with the switch off."""
+    if not on():
+        return None
+    from builder.search import run as run_module
+    from builder.search.inner import SPEND_POINTS_MIN
+
+    c = costs(workers, measured)
+    tail = required_tail_seconds(workers, measured)
+    return max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + run_module.FINALIZE_WRAP + 5.0
+               + SPEND_POINTS_MIN + tail, tail / RESERVE_SHARE)
+
+
+def short_note(run_seconds: float, workers: int, measured: bool = True) -> str | None:
+    """(FINALIZE6) The 'Not finished' detail when the asked time is below the shortest workable time, else None."""
+    shortest = shortest_seconds(workers, measured)
+    if shortest is None or run_seconds >= shortest:
+        return None
+    tail = required_tail_seconds(workers, measured)
+    reserved = required_tail_seconds(workers, measured, run_seconds)
+    return (f"asked {run_seconds:.0f} s; the shortest workable time on {max(1, int(workers))} worker(s) is "
+            f"{math.ceil(shortest):.0f} s: finalize's required steps were reserved {reserved:.0f} of the {tail:.0f} s "
+            "their light forms take on this PC (at most half the asked time), and what didn't fit ran past the time "
+            "limit in its light form")
+
+
+def shortest_minutes(workers: int) -> int | None:
+    seconds = shortest_seconds(workers)
+    return None if seconds is None else max(1, math.ceil(seconds / 60.0))

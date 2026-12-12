@@ -263,6 +263,20 @@ class _Checked:
         return late
 
 
+def base_overrides_lua(rules: bool) -> str:
+    """(R10 ITEMS1) The Lua PobEngine.sync_rules runs for the rules in force: BRIDGE_RULES10 and BRIDGE_R10.setBaseOverrides
+    with the one 1.0 base table (items10.base_overrides_10: GameData.bases reads it too; RECHECK1B: each base's whole 1.0
+    weapon row, absolute, in place of the flat two-hand damage factor, so the call has two arguments: TRAIN179, AUDIT83
+    A80-26 / A80-42). (PBEXPORT2) The bridge applies none of it while BRIDGE_POB_DATA_10 (the 1.0 data overlay loaded:
+    its bases are 1.0's)."""
+    from builder.search.items10 import base_overrides_10
+
+    table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
+                      for name, over in base_overrides_10().items())
+    flag = "true" if rules else "false"
+    return f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})"
+
+
 class PobEngine:
     def __init__(self, pob_dir: Path = POB_DIR) -> None:
         slots.take()  # inside the PC queue: one of PoE2's 6 LuaJIT slots for this process, or PoolFull
@@ -318,20 +332,22 @@ class PobEngine:
         from builder import rules10
 
         if (rules := rules10.on()) != self._rules10:
-            # (the one 1.0 base table: GameData.bases reads it too; RECHECK1B: each base's whole 1.0 weapon row, absolute,
-            # in place of the flat two-hand damage factor)
-            from builder.search.items10 import base_overrides_10
-
-            table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
-                              for name, over in base_overrides_10().items())
             flag = "true" if rules else "false"
-            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})", "rules10")
+            self.lua.run(base_overrides_lua(rules), "rules10")
             # (POBA3F sweep, 1.0.0 lines 1399-1429) 1.0's augment text (items10.RUNE_TEXT_10) into PoB's data.itemMods.Runes
             from builder.data import GameData
             from builder.search.items10 import lua_rune_overrides
 
-            runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
-            self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            # (PBEXPORT3) the dump this reads is the one `builder.data dump` is MAKING when a new overlay's first dump
+            # runs (data_dir is -d10-<stamp>, absent until then): every dump of a regenerated overlay failed here
+            # (FileNotFoundError, 27331740). With no dump yet the rune text is left as PoB's data has it (the dump
+            # records PoB's own rows); an engine started once the dump exists applies it as before.
+            try:
+                runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
+            except FileNotFoundError:
+                runes = None
+            if runes is not None:
+                self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
             from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
 
             self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")

@@ -23,9 +23,11 @@ def test_the_low_life_factor_is_measured_again_after_each_finished_state_press_r
 
     for fn in (inner.fresh_score, inner.finalize_task, gate4._finish_pass):  # (SEARCH45: the finish's pass)
         src = inspect.getsource(fn)
-        assert _order(src, 'press_round(float("inf"))', "weigh_life()"), fn.__name__
+        # (FINALIZE5: finalize's late rounds end their trials by the hard end, press_round(press_end(hard)))
+        call = 'press_round(press_end(hard))' if fn is inner.finalize_task else 'press_round(float("inf"))'
+        assert _order(src, call, "weigh_life()"), fn.__name__
         # (and before the uptimes are weighed on it)
-        tail = src[src.rfind('press_round(float("inf"))'):]
+        tail = src[src.rfind(call):]
         assert tail.find("weigh_life()") < tail.find("weigh_uptimes()"), fn.__name__
     final = inspect.getsource(inner.Search.final_choices)
     assert _order(final, "self.choose_distance()", "self.weigh_life()")
