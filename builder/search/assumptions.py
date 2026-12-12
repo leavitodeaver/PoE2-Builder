@@ -16109,7 +16109,9 @@ class Assumptions:
             out.append(mod)
         for u in uses:
             if u.kind in ("main", "full"):
-                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name))
+                # (R10 MODEL22, the manager 13:04: bt17's untagged -91.4%, Runic Infusion's 563 Ward a use against 62.8
+                # Ward/s: the Ward cap, tagged so a reader of the mods can name it)
+                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag="WardCap"))
             elif u.kind == "pressed":  # (its Full DPS entry and its ailments' entries, a lower bound for the stacks)
                 for key in [k for k in scales if k == u.name or k.endswith(f" from {u.name}")]:
                     scales[key] *= share / (ward_keys.pop(key, None) or 1.0)  # (MECHB104: not held twice)
