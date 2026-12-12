@@ -6519,8 +6519,13 @@ LIGHT_GRACE = 1.0
 # one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
-TAIL_ORDER = ("gem levels", "open sockets", "press rates", "granted presses", "uptimes", "fillers", "finish pass",
-              "export")  # (FINALIZE6, the manager 12 Dec 01:19: the export / reload / checks after the finish too)
+TAIL_ORDER = ("gem levels", "open sockets", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
+              "finish pass", "export")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play, choices too)
+# (FINALIZE6; the manager 12 Dec 01:41 (2): the cheap fallback is acceptable AT the minimum workable time, but a longer run
+# must give the fillers' full trials their time) the steps before the fillers also leave the trials' minimum
+# (gear.FILLERS_MIN_SECONDS) before the hard end; light_end still gives each its own light window, so at the minimum
+# workable time the trials are what gives way, as ruled
+TRIALS_BEFORE = TAIL_ORDER[:TAIL_ORDER.index("fillers")]
 
 
 EXPORT_ROWS = ("sync / meta notes", "play guide + export", "reload check", "recovery / checks' stats")
@@ -6531,7 +6536,9 @@ def owed(light: dict, step: str) -> float:
     or no costs given: a quick retry, the gates)."""
     if not TAIL_LOOKAHEAD or step not in TAIL_ORDER:
         return 0.0
-    return sum(float(light.get(s, 0.0) or 0.0) for s in TAIL_ORDER[TAIL_ORDER.index(step) + 1:])
+    rest = sum(float(light.get(s, 0.0) or 0.0) for s in TAIL_ORDER[TAIL_ORDER.index(step) + 1:])
+    # (FINALIZE6 (2): the fillers' trials' minimum, owed by the steps before them, when costs are given)
+    return rest + (gear_module.FILLERS_MIN_SECONDS if light and step in TRIALS_BEFORE else 0.0)
 
 
 def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
@@ -6604,6 +6611,10 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["opening"] = out.get("opening", 0.0) + took
         elif row[0] == "blind spots (index built)":  # (FINALIZE6: the coverage audit's one-time index build)
             out["audit index"] = took
+        elif row[0] in ("play", "resolve") or row[0].startswith("weapon sets"):  # (FINALIZE6 (3): one form)
+            out["play"] = out.get("play", 0.0) + took
+        elif row[0] == "choices":  # (FINALIZE6 (3): final_choices, one form)
+            out["choices"] = took
         elif row[0] in EXPORT_ROWS:  # (FINALIZE6: the steps after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
         if step is None:

@@ -93,7 +93,7 @@ def test_a_full_form_leaves_the_later_steps_light_forms_before_the_hard_end(monk
     light = {"gem levels": 5.0, "open sockets": 20.0, "press rates": 1.0, "granted presses": 6.0, "uptimes": 6.0,
              "fillers": 30.0, "finish pass": 40.0}
     assert inner.owed(light, "fillers") == 40.0 and inner.owed(light, "finish pass") == 0.0
-    assert inner.owed(light, "open sockets") == 1.0 + 6.0 + 6.0 + 30.0 + 40.0
+    assert inner.owed(light, "open sockets") == 1.0 + 6.0 + 6.0 + 30.0 + 40.0 + inner.gear_module.FILLERS_MIN_SECONDS  # (FINALIZE6 (2): the trials' minimum)
     hard = inner.FinalizeClock(200.0)  # (the hard end at 1200)
     owe = inner.owed(light, "open sockets")
     assert inner.light_end(hard, 1500.0, 20.0, owe) == 1200.0 - owe  # (the full form ends before the rest's light forms)
@@ -271,3 +271,53 @@ def test_finalize_reads_the_guide_on_the_delivered_state():
     assert "play, open_sockets = guide_on_delivered(search, trace)" in inspect.getsource(inner.finalize_task)
     assert "play_guide.guide(search)" not in inspect.getsource(inner.finalize_task)
     assert "fresh_base_on() if fresh_base is None else fresh_base" in inspect.getsource(play_guide.guide)
+
+
+def _timeline(run_seconds, monkeypatch, tmp_path):
+    """(the manager 12 Dec 01:41 (2)) finalize's required steps on a model clock: the run planned at `run_seconds` on 1
+    worker with this PC's defaults, the search ending on plan, the non-required steps taking their planned share, then
+    each required step its FULL form's as-run cost (open sockets its whole FILL_SECONDS window, LOW: the slowest case)
+    within light_end; returns the fillers' trials' window (their stop less their start)."""
+    from builder.search import gems as gems_module
+    from builder.search import run as run_module
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    run = _run(run_seconds)
+    _, finalize = run.plan(1)
+    light = run_module.finalize_costs_args(run, quick=False)["light"]
+    grace = max(run_module.FINALIZE_GRACE_MIN, run_module.FINALIZE_GRACE_SHARE * run_seconds)
+    now = [0.0]
+    monkeypatch.setattr(inner.clock, "now", lambda: now[0])
+    hard = inner.FinalizeClock(finalize + grace)
+    now[0] = finalize - run.required_tail_seconds  # (the planned non-required steps)
+    full = {"gem levels": 14.0, "press rates": 1.0, "granted presses": 6.0, "uptimes": 7.0, "play": 5.0,
+            "choices": 11.0}  # (as run, POE2T20731-20733; gem levels with its weigh)
+    for step in inner.TAIL_ORDER[:inner.TAIL_ORDER.index("fillers")]:
+        if step == "open sockets":
+            end = inner.light_end(hard, now[0] + gems_module.FILL_SECONDS, light["open sockets"],
+                                  inner.owed(light, "open sockets"))
+            now[0] = end
+        else:
+            now[0] += full[step]
+    stop = hard.before(inner.owed(light, "fillers") + light["fillers"])
+    return stop - now[0]
+
+
+def test_a_run_twice_the_hint_gives_the_fillers_trials_their_time(monkeypatch, tmp_path):
+    from builder.search import gear
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    hint = tail_costs.shortest_seconds(1)
+    assert _timeline(2 * hint, monkeypatch, tmp_path) >= gear.FILLERS_MIN_SECONDS - 1e-6
+    monkeypatch.setattr(inner, "TRIALS_BEFORE", ())  # (without the trials' share: the open-socket fill takes them)
+    assert _timeline(2 * hint, monkeypatch, tmp_path) < gear.FILLERS_MIN_SECONDS
+
+
+def test_play_and_choices_are_read_and_reserved():
+    trace = [["loaded", 0, 0.0, 0.0, 0], ["play", 0, 5.0, 5.0, 0], ["resolve", 0, 5.5, 5.5, 0],
+             ["press rates", 0, 6.0, 6.0, 0], ["uptimes", 0, 12.0, 12.0, 0], ["choices", 0, 23.2, 23.2, 0]]
+    out = inner.tail_costs(trace, 0)
+    assert out["play"] == 5.5 and abs(out["choices"] - 11.2) < 1e-9
+    assert {"play", "choices"} <= set(tail_costs.STEPS) and {"play", "choices"} <= set(tail_costs.ONE_FORM)
+    assert inner.TAIL_ORDER.index("open sockets") < inner.TAIL_ORDER.index("play") < inner.TAIL_ORDER.index("press rates")
+    assert inner.TAIL_ORDER.index("uptimes") < inner.TAIL_ORDER.index("choices") < inner.TAIL_ORDER.index("fillers")
