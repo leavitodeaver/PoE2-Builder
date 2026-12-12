@@ -229,6 +229,25 @@ def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
 
 
+# (FINALIZE9; BUILDTEST6 bt14 via the manager 12 Dec 11:14 / 12:06: "scale it with the run") the main group's open-socket
+# fill had a FIXED gems.FILL_SECONDS (90 s) whatever the run's length: bt14 (Deadeye Lightning Arrow, 950 s, 3 workers)
+# left 2 of the main's 5 sockets empty, "the fill's 90 s ran out". A longer run now gives it MAIN_FILL_SHARE of the asked
+# time, at most MAIN_FILL_MAX; the seconds past FILL_SECONDS are planned like the point spend's (out of the search's time,
+# so the run still ends near the seconds asked) and handed to finalize_task (`fill`). 600 s and under: no change (90 s).
+# LOW, time budgets. POE2_SEARCH_MAIN_FILL_SCALE=0: the fixed 90 s (before)
+MAIN_FILL_SHARE = 0.15
+MAIN_FILL_MAX = 300.0
+
+
+def main_fill_extra_seconds(seconds: float) -> float:
+    """(FINALIZE9) The main fill's seconds past gems.FILL_SECONDS for a run of `seconds` (0 with the switch off)."""
+    if os.environ.get("POE2_SEARCH_MAIN_FILL_SCALE", "1") == "0":
+        return 0.0
+    from builder.search.gems import FILL_SECONDS
+
+    return max(0.0, min(MAIN_FILL_MAX, MAIN_FILL_SHARE * max(0.0, seconds)) - FILL_SECONDS)
+
+
 def spend_points_seconds(seconds: float) -> float:
     """(FINALIZE1) finalize's point-spend reserve for a run of `seconds` (inner.spend_points_seconds: none with the tree
     pass on, which spends them itself, or with POE2_SEARCH_SPEND_POINTS=0)."""
@@ -1055,6 +1074,8 @@ class Run:
         # to the polish in finalize_task, so the polish's window leaves it out too)
         self.spend_seconds = spend_points_seconds(self.seconds)
         finalize += self.spend_seconds
+        self.fill_extra_seconds = main_fill_extra_seconds(self.seconds)  # (FINALIZE9: bt14's main fill, scaled)
+        finalize += self.fill_extra_seconds
         # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
         # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
         # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
@@ -1251,7 +1272,8 @@ class Run:
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
                 spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0))  # (FINALIZE5)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0)  # (FINALIZE5)
+                        - getattr(self, "fill_extra_seconds", 0.0))  # (FINALIZE9: the main fill's extra)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -1287,6 +1309,8 @@ class Run:
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
                         **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
+                        **({"fill": self.fill_extra_seconds}  # (FINALIZE9: the main fill's planned extra)
+                           if not quick and getattr(self, "fill_extra_seconds", 0.0) > 0 else {}),
                         **({"hard_end": hard_end} if hard_end is not None else {}),
                         **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})

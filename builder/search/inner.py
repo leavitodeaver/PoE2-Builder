@@ -7193,7 +7193,8 @@ def spent_jewels_row(search: "Search") -> dict | None:
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
-                  fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None) -> dict:
+                  fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None,
+                  fill: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -7202,6 +7203,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
+    fill_seconds += max(0.0, float(fill or 0.0))  # (FINALIZE9: bt14, the main fill's planned extra, run.main_fill_extra_seconds)
     deadline = clock.now() + polish_seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)

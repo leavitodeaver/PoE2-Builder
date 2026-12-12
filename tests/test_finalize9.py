@@ -213,3 +213,35 @@ def test_the_screens_extension_leaves_finalize_its_whole_time_on_one_worker(monk
     _, finalize = run.plan(1)
     assert run.required_tail_seconds > 0 and run.probe_finalize < finalize
     assert run.seconds - until == finalize + 2 * run_module.MIN_PROBE  # (the reserve inside what it leaves)
+
+
+# (FINALIZE9; BUILDTEST6 bt14, the manager 12 Dec 12:06) the main's open-socket fill scales with the run ---------------------
+def test_the_main_fill_gets_more_time_on_a_longer_run(monkeypatch):
+    from builder.search import gems
+    from builder.search import run as run_module
+
+    assert run_module.main_fill_extra_seconds(600.0) == 0.0  # (600 s and under: the fixed 90 s, as before)
+    assert run_module.main_fill_extra_seconds(950.0) == 0.15 * 950.0 - gems.FILL_SECONDS  # (bt14: 142.5 s in all)
+    assert run_module.main_fill_extra_seconds(5000.0) == run_module.MAIN_FILL_MAX - gems.FILL_SECONDS
+    monkeypatch.setenv("POE2_SEARCH_MAIN_FILL_SCALE", "0")
+    assert run_module.main_fill_extra_seconds(950.0) == 0.0
+
+
+def test_the_main_fills_extra_is_planned_and_handed_to_finalize(monkeypatch, tmp_path):
+    import inspect
+
+    from builder.request.schema import BuildRequest
+    from builder.search import run as run_module
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    request = {"schema_version": 1, "name": "f9", "level": 90, "main_skill": "Arc", "ascendancies": ["Stormweaver"],
+               "floors": {"resists": {}, "max_hit": {}, "movement_speed": None, "survive_boss_hits": False}}
+    long_run = run_module.Run(BuildRequest(**request), seconds=950.0, workers=3)
+    _, finalize = long_run.plan(3)
+    monkeypatch.setenv("POE2_SEARCH_MAIN_FILL_SCALE", "0")
+    old = run_module.Run(BuildRequest(**request), seconds=950.0, workers=3)
+    _, old_finalize = old.plan(3)
+    assert long_run.fill_extra_seconds == 52.5 and finalize == old_finalize + 52.5  # (out of the search's time)
+    src = inspect.getsource(run_module.Run)
+    assert '"fill": self.fill_extra_seconds' in src and '- getattr(self, "fill_extra_seconds", 0.0))' in src
+    assert "fill_seconds += max(0.0, float(fill or 0.0))" in inspect.getsource(inner.finalize_task)
