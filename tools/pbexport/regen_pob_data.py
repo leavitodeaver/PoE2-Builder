@@ -666,6 +666,13 @@ def main() -> int:
                   flush=True)
         # (AUDIT78 A67-136) a failed stub classification fails the export check: the borrowed statMaps are missing
         export_ok = export_check(result, not a.no_stubs, mapped)
+        # (PBEXPORT2, 11 Dec 18:06: Steam moved the install to 27327997 before RELEASE_DAY step 1 ran for it) without this
+        # build's tables every table-based step above is skipped (base renames, trap rule, display-skill grants, Added
+        # Attack Times, skill-type aliases, popup constants): the overlay is PoB's export alone, so the export check fails
+        if new_bases is None:
+            export_ok = False
+            print(f"PBEXPORT2 ERROR: no data/game-{build_now}/tables (RELEASE_DAY step 1 for this build): the table-based "
+                  "steps were skipped; checks.export = failed", flush=True)
         # (PBEXPORT2, AUDIT80 A80-13 (b)) the columns spec_from_schema kept at PoB's own type (a same-size type change
         # would be read the 0.5 way): listed so each can be checked (1.0: SkillTotem, StatInterpolations, ObjectSize)
         try:
