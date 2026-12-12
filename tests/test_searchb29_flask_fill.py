@@ -1,0 +1,90 @@
+"""(SEARCHB29, gear.FLASK_FILL's note) finalize's filler pass fills each empty flask slot and each empty charm slot the
+belt allows with the best-scoring flask / charm that keeps the score, the floors and the budget. Pure."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from builder.search import gear as gear_mod
+from builder.search.gear import Gear
+
+
+class FakeObjective:
+    def deficits(self, stats):
+        out = [("Str requirement", 0.5, True)] if stats.get("short_str") else []
+        return out + ([("Life", stats["life_short"], False)] if stats.get("life_short") else [])
+
+    def _weight(self, deficits):
+        return sum(a for _, a, _ in deficits)
+
+    def dps(self, stats):
+        return stats.get("dps", 100.0)
+
+
+def make(options, monkeypatch, charm_limit=1, slots=("Helmet", "Flask 1", "Flask 2", "Charm 1", "Charm 2"),
+         equipped=None, spent=1.0):
+    monkeypatch.setattr(gear_mod.wildwood10, "charm_slots", lambda build, limit: limit)
+    build = SimpleNamespace(equipped=dict(equipped or {"Helmet": "worn"}), locked_slots=set(), score=1.0,
+                            stats={"dps": 100.0}, spent=lambda: spent, objective=FakeObjective())
+    puts = []
+
+    def put(slot, option):
+        puts.append((slot, option and option.name))
+        if option is None:
+            build.equipped.pop(slot, None)
+            build.stats, build.score = {"dps": 100.0}, 1.0
+        else:
+            build.equipped[slot] = option
+            build.stats, build.score = dict(option.stats), option.real
+
+    g = SimpleNamespace(build=build, slots=list(slots), ctx=SimpleNamespace(budget=10.0),
+                        charges=SimpleNamespace(charm_limit=charm_limit), candidates=lambda slot: list(options),
+                        allowed=lambda slot, o: True, left_for=lambda slot: 0.0,
+                        deltas=lambda slot, raws: [(o.score, o.stats) for o in options],
+                        adjusted=lambda score, o: score, put=put, settle=lambda: None)
+    return g, puts
+
+
+def opt(name, score, real=None, price=0.0, **stats):
+    return SimpleNamespace(name=name, score=score, real=score if real is None else real, price=price, raw=name,
+                           stats={"dps": 100.0, **stats})
+
+
+def test_each_empty_flask_and_allowed_charm_slot_gets_the_best_flask(monkeypatch):
+    g, puts = make([opt("Lesser Mana Flask", 1.01), opt("Ultimate Mana Flask", 1.02)], monkeypatch)
+    rows = Gear.flask_fill(g)
+    assert [r["slot"] for r in rows] == ["Flask 1", "Flask 2", "Charm 1"]  # (Charm 2: past the belt's 1 charm)
+    assert all(r["flask"] and r["name"] == "Ultimate Mana Flask" for r in rows)
+    assert "Charm 2" not in g.build.equipped and g.flask_left == {}
+
+
+def test_a_flask_that_lowers_the_score_or_a_floor_is_taken_off_and_the_next_tried(monkeypatch):
+    worse = opt("Ultimate Life Flask", 1.05, real=0.98)  # (the what-if read high; the weighed score fell)
+    floor = opt("Gold Flask", 1.04, life_short=0.2)
+    fine = opt("Lesser Life Flask", 1.01)
+    g, _ = make([worse, floor, fine], monkeypatch, slots=("Flask 1",), equipped={})
+    rows = Gear.flask_fill(g)
+    assert rows == [] and "Flask 1" not in g.build.equipped  # (only FLASK_FILL_TRIES = 2 tried: both refused)
+    assert "none of the 2 best" in g.flask_left["Flask 1"]
+    monkeypatch.setattr(gear_mod, "FLASK_FILL_TRIES", 3)
+    g, _ = make([worse, floor, fine], monkeypatch, slots=("Flask 1",), equipped={})
+    assert [r["name"] for r in Gear.flask_fill(g)] == ["Lesser Life Flask"]
+
+
+def test_a_game_limit_flask_is_never_put_and_a_filled_or_locked_slot_is_left(monkeypatch):
+    g, puts = make([opt("Heavy Flask", 1.2, short_str=True)], monkeypatch, slots=("Flask 1",), equipped={})
+    assert Gear.flask_fill(g) == [] and puts == [] and "game-limit" in g.flask_left["Flask 1"]
+    g, puts = make([opt("Lesser Mana Flask", 1.01)], monkeypatch, slots=("Flask 1", "Flask 2"),
+                   equipped={"Flask 1": "worn"})
+    g.build.locked_slots = {"Flask 2"}
+    assert Gear.flask_fill(g) == [] and puts == []
+
+
+def test_the_filler_row_says_flask(monkeypatch):
+    g, _ = make([opt("Lesser Mana Flask", 1.01)], monkeypatch, slots=("Flask 2",), equipped={})
+    g.fillers, g.late_rows = Gear.flask_fill(g), []
+    rows = Gear.filler_rows(g)
+    assert len(rows) == 1 and "flask or charm" in rows[0]["play"] and "No rare" not in rows[0]["play"]
+
+
+def test_the_switch_default():
+    assert gear_mod.FLASK_FILL is True
