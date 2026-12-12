@@ -72,16 +72,16 @@ def test_implicits(pools, monkeypatch):
     _, bases = pools
     by = {b["name"]: b for b in bases}
     monkeypatch.delenv("POE2_RULES", raising=False)
-    # (ITEMS3: no Wide Belt Charm Slot cut: the 1.0 game data's belts keep 'Has (1-3) Charm Slot' (data/pob-data-1_0/game-27327997 Bases/belt.lua: 17 belts; THE USER's uniques page shows (1-3) too); the manager's 11 Dec 18:25 ruling: game data wins over the notes for numbers)
-    assert "Has (1-3) Charm Slot" in items10.base_10(by["Wide Belt"])["implicit"]
-    for name, (old, new) in [("Fine Belt", ("0.17 charges", "(0.25-0.33) charges")),
+    # (ITEMS4: Wide Belt's (1-3) -> (1-2) again: the manager's 11 Dec 18:55 ruling, revised on live evidence: the live game outranks the export: RESEARCH110, 0 of 340 live 1.0 belts show 3 Charm Slots, the trade site's stat range is 1-2; the export's (1-3) is a labelled row, items10._charm_slot_rows)
+    for name, (old, new) in [("Wide Belt", ("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")),
+                             ("Fine Belt", ("0.17 charges", "(0.25-0.33) charges")),
                              ("Rawhide Belt", ("(20-30)% increased Life", "(30-40)% increased Life")),
                              ("Serrated Quiver", ("chance to cause Bleeding", "chance to Maim on Hit")),
                              ("Toxic Quiver", ("chance to Poison", "Magnitude of Poison"))]:
         assert old in by[name]["implicit"], name  # (0.5's text is what the table names)
         assert new in items10.base_10(by[name])["implicit"] and old not in items10.base_10(by[name])["implicit"], name
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert items10.base_10(by["Fine Belt"]) == by["Fine Belt"]
+    assert items10.base_10(by["Wide Belt"]) == by["Wide Belt"] and items10.base_10(by["Fine Belt"]) == by["Fine Belt"]
 
 
 def test_weapon_implicits(pools, monkeypatch):
