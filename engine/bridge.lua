@@ -45,6 +45,44 @@ function rules10_on(value)
 	return (value or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
 end
 
+-- (GGG6; AFTER_LAUNCH "quest rewards by request level", the manager 12 Dec 06:08 item 3) A quest reward counts once the
+-- character's level reaches the quest: PoB's own AreaLevel for each campaign reward (Data/QuestRewards.lua: 2 .. 64),
+-- ENDGAME_LEVEL for the endgame Expedition Boons (Remnant encounters are in maps; maps start at area level 65: a
+-- labelled assumption, MEDIUM). Before, every reward counted at any level (GGG5's finding, 11 Dec): a campaign / leveling
+-- request got the whole campaign's quest points, choice rewards, fixed rewards and the Boons (an OVERCOUNT below level
+-- 64; no change at 64 and up, the request's default 95). The AreaLevels are PoB 0.5's: the 1.0 campaign's own levels
+-- are UNVERIFIED (the 1.0 game's QuestRewards table is the second source to read). Readers: the passive budget
+-- (pointsOver, pointBudget: quest points; weapon-set points), BRIDGE_R10.endgameBoons, bridge.questOptions (its
+-- `reached` flags: conditions.choose_quests sets an unreached reward to None / unticked). POE2_QUEST_BY_LEVEL=0: as before.
+BRIDGE_QUEST = BRIDGE_QUEST or { }
+BRIDGE_QUEST.ENDGAME_LEVEL = 65
+
+function BRIDGE_QUEST.on()
+	return (bridge_env("POE2_QUEST_BY_LEVEL") or "1"):match("^%s*(.-)%s*$") ~= "0"
+end
+
+function BRIDGE_QUEST.reached(areaLevel)
+	if not BRIDGE_QUEST.on() then
+		return true
+	end
+	local level = build and build.characterLevel or 100
+	return (areaLevel or 0) <= level
+end
+
+-- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them)
+function BRIDGE_QUEST.points()
+	if not BRIDGE_QUEST.on() then
+		return build.acts[build.maxActs].questPoints
+	end
+	local points = 0
+	for _, quest in ipairs(data.questRewards) do
+		if quest.questPoints and BRIDGE_QUEST.reached(quest.AreaLevel) then
+			points = points + quest.questPoints
+		end
+	end
+	return points
+end
+
 -- Correction to PoB's copyTableSafe (Modules/Common.lua), installed at runtime; no PoB file is
 -- edited. PoB gives the copy its metatable before filling it in. Class objects keep parent-class
 -- proxies that are their own metatables with __newindex pointing at the object, so deep-copying
@@ -3188,8 +3226,11 @@ local function pointsOver(allocNodes, output, granted)
 		end
 	end
 	output = output or { }
-	local passives = math.max(build.characterLevel - 1, 0) + build.acts[build.maxActs].questPoints + extraPassivePoints
-	local setPoints = (build.maxWeaponSets or 0) + (output.PassivePointsToWeaponSetPoints or 0) + extraWeaponSetPoints
+	-- (GGG6) the quests this character's level has reached (BRIDGE_QUEST.points; PoB's maxWeaponSets is the same total
+	-- over every quest)
+	local questPoints = BRIDGE_QUEST.points()
+	local passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints
+	local setPoints = questPoints + (output.PassivePointsToWeaponSetPoints or 0) + extraWeaponSetPoints
 	local over = math.max(used - math.min(set1, set2) - passives - (output.ExtraPoints or 0), 0)
 	over = over + math.max(set1 - setPoints, 0) + math.max(set2 - setPoints, 0)
 	return over, math.max(ascUsed - 8, 0)
@@ -4749,8 +4790,8 @@ end
 -- The boons this build takes now: { name, lines } in table order (none when the rules don't give them)
 function BRIDGE_R10.endgameBoons(input)
 	local taken = { }
-	if not BRIDGE_R10.endgameBoonsOn() then
-		return taken
+	if not BRIDGE_R10.endgameBoonsOn() or not BRIDGE_QUEST.reached(BRIDGE_QUEST.ENDGAME_LEVEL) then
+		return taken  -- (GGG6: none before the endgame's level)
 	end
 	for _, boon in ipairs(BRIDGE_R10.ENDGAME_BOONS) do
 		if not (input and input["questEndgameSkip" .. boon.name] == true) then
@@ -11326,17 +11367,32 @@ function bridge.unsupportedInBuild()
 	return { lines = found }
 end
 
--- Campaign quest rewards that are a choice (Configuration tab lists), as PoB names them
+-- Campaign quest rewards that are a choice (Configuration tab lists), as PoB names them. (GGG6) Each with its area level
+-- and whether this character's level has reached it (BRIDGE_QUEST.reached); `fixed`: the rewards that are a checkbox
+-- (PoB's defaultState true), the same way, for conditions.choose_quests to untick the unreached ones.
 function bridge.questOptions()
-	local quests = { }
+	local quests, fixed = { }, { }
 	for _, quest in ipairs(data.questRewards) do
+		local var = "quest" .. quest.Description .. quest.Area .. quest.Info
 		if quest.useConfig ~= false and quest.Options then
 			quests[#quests + 1] = {
-				var = "quest" .. quest.Description .. quest.Area .. quest.Info,
+				var = var,
 				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
 				info = quest.Info,
 				options = quest.Options,
-				current = build.configTab.input["quest" .. quest.Description .. quest.Area .. quest.Info],
+				current = build.configTab.input[var],
+				areaLevel = quest.AreaLevel,
+				reached = BRIDGE_QUEST.reached(quest.AreaLevel),
+			}
+		elseif quest.useConfig ~= false and quest.Stat then
+			local current = build.configTab.input[var]
+			fixed[#fixed + 1] = {
+				var = var,
+				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+				stat = quest.Stat,
+				areaLevel = quest.AreaLevel,
+				reached = BRIDGE_QUEST.reached(quest.AreaLevel),
+				ticked = current == true or (current == nil and (build.configTab.defaultState or { })[var] == true),
 			}
 		end
 	end
@@ -11345,7 +11401,8 @@ function bridge.questOptions()
 	for _, boon in ipairs(BRIDGE_R10.endgameBoons(build.configTab.input)) do
 		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
 	end
-	return { quests = quests, boons = boons }
+	return { quests = quests, boons = boons, fixed = fixed, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
+		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points() }
 end
 
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a
@@ -11715,7 +11772,7 @@ function bridge.freeNodes()
 end
 
 function bridge.pointBudget()
-	local questPoints = build.acts[build.maxActs].questPoints
+	local questPoints = BRIDGE_QUEST.points()  -- (GGG6: by the character's level)
 	local used, ascUsed = countAllocated()
 	-- (SEARCHD5) plus the points the build's own lines grant ("Grants 1 Passive Skill Point": the tree's Passive Point
 	-- nodes; PoB's output.ExtraPoints, which pointsOver already credits): example build 19 holds one and read 2 over here
