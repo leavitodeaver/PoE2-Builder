@@ -348,12 +348,12 @@ const Inventory = (() => {
     const baseInput = el("input", { class: "inv-rare-base", value: draft.base, placeholder: "Any base (optional)", "aria-label": `${slot}: rare's base` });
     const modInput = el("input", { class: "inv-mod", placeholder: "Find a mod (e.g. maximum life)", "aria-label": `${slot}: must-have mod` });
     // (UI12; the manager 11 Dec 22:14, item 2) each chosen mod's MINIMUM-VALUE box: at least this on the line's first
-    // number (its first '#'). Sent as PickMod.min. The search accepts it but doesn't hold the item to it yet (SLOTS1's
-    // schema.PickMod: "not enforced yet"; checked: no builder/search or builder/request code reads a pick mod's min,
-    // grep 11 Dec), so the box says so
+    // number (its first '#'). Sent as PickMod.min. (TRAIN179, AUDIT84 A67-177) SLOTS2 enforces it: Check request
+    // refuses a minimum the mod's best tier can't roll, and the search rolls the affix up to it (Search.ensure_picks
+    // rebuilds one below it and says so), so the box says so
     const chosen = el("ul", { class: "inv-mods" }, draft.mods.map((m, i) => el("li", {}, m.line || m.group, " ",
-      el("label", { class: "inv-mod-min", title: "At least this value on the mod's first number (#). Noted with the pick; "
-        + "the search doesn't hold the item to it yet" }, "at least ",
+      el("label", { class: "inv-mod-min", title: "At least this value on the mod's first number (#). The search rolls the mod at least this high; "
+        + "Check request refuses a value its best tier can't reach" }, "at least ",
       el("input", { type: "number", step: "any", class: "inv-min", value: m.min ?? "", placeholder: "#",
         "aria-label": `${m.line || m.group}: at least`, oninput: (event) => { m.min = event.target.value; } })),
       " ",
@@ -364,7 +364,7 @@ const Inventory = (() => {
         mods: draft.mods.map((m) => ({ group: m.group, line: m.line, ...(minOf(m) != null ? { min: minOf(m) } : {}) })) }) },
     "Use this rare");
     body.append(el("p", { class: "hint" }, "A rare with these mods; the optimizer picks their tiers and fills the rest. "
-      + "'At least' is noted with the pick; the search doesn't hold the item to it yet."),
+      + "'At least' is held: the search rolls that mod at least this high, and Check request says if no tier can."),
       el("label", {}, "Base ", baseInput), chosen, el("label", {}, "Must-have mod ", modInput), el("p", {}, use));
     Picker.attach(baseInput, { items: () => opts.bases?.map((b) => ({ name: b.name, note: b.type })) ?? [], kind: null, single: true,
       ariaLabel: `${slot}: rare's base`, onPick: (name) => { draft.base = name; draft.mods = []; draw(); } });
