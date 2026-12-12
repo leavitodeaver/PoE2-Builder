@@ -10884,19 +10884,7 @@ function bridge.activeSkills(args)
 				skills[#skills].summon = summon
 			end
 		end
-		if wantStats[effect.name] and effect.statSets and effect.statSets[1] then
-			-- every stat set's stats (the first set's value wins where two share a stat); ledger
-			-- gem_stat entries read stats of any set
-			local stats = setmetatable({ }, { __jsontype = "object" })
-			for _, set in ipairs(effect.statSets) do
-				local ok, built = pcall(calcLib.buildSkillInstanceStats, activeSkill.activeEffect, effect, set, altGemQuality())
-				for stat, value in pairs(ok and built or { }) do
-					if type(value) == "number" and stats[stat] == nil then
-						stats[stat] = value
-					end
-				end
-			end
-			skills[#skills].levelStats = stats
+		if wantStats[effect.name] then
 			-- (R10 MODEL21) your minion modifiers on a Physical area spell hit the skill's own minion casts (Bone
 			-- Offering's spike: its explosion, models.bone_offering_explosion_model's row): the skill's MinionModifier
 			-- lines (yours and its supports', as the Wardbound block below) in a fresh list, calcLib.mod of Damage and
@@ -10912,6 +10900,20 @@ function bridge.activeSkills(args)
 					"Damage", "PhysicalDamage")
 			end)
 			skills[#skills].minionHitMore = ok and type(more) == "number" and more or nil
+		end
+		if wantStats[effect.name] and effect.statSets and effect.statSets[1] then
+			-- every stat set's stats (the first set's value wins where two share a stat); ledger
+			-- gem_stat entries read stats of any set
+			local stats = setmetatable({ }, { __jsontype = "object" })
+			for _, set in ipairs(effect.statSets) do
+				local ok, built = pcall(calcLib.buildSkillInstanceStats, activeSkill.activeEffect, effect, set, altGemQuality())
+				for stat, value in pairs(ok and built or { }) do
+					if type(value) == "number" and stats[stat] == nil then
+						stats[stat] = value
+					end
+				end
+			end
+			skills[#skills].levelStats = stats
 		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)

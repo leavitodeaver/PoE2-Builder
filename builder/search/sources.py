@@ -22,12 +22,11 @@ committed build. Passives kept this way are protected from pruning (Tree.sources
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import clock
-import os
-
 from builder.search.conditions import (CHARGE_OVERRIDES, CONDITIONS, EVIDENCE_FIELDS, STAT_SET_NEEDS, Condition, Conditions,
                                        charges_reaching)
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, gem_group_limit
@@ -43,14 +42,6 @@ CONDITIONS_PER_ROUND = 3  # the most valuable conditions looked for per round
 PASSIVE_REACH = 12  # farthest main-tree node (in points) considered as a source
 STAT_SCREEN = 12  # nearest candidates screened with PoB's numbers, for conditions decided by them
 NEEDED_BY_STAT_SETS = {var for _, var in STAT_SET_NEEDS if var}
-# (R10 MODEL21; SEARCHB30's routed note, the manager 10:01 / 10:22) A charge a MODEL consumes through the charge model's
-# flow (conditions.charges_reaching: Raise Zombie's Power Charges, Ngamahu's Fire's and Potential's) never moved in
-# worth()'s what-if, which changes PoB's count and re-scores without re-running the models, so a gear / passive source of
-# a charge such a consumer is starved of never looked worth a trial (an UNDERCOUNT of the source). Where a consumer gets
-# less than it asks, the what-if is: every consumer fed (build.charge_fed), the "use" box on and the count at its
-# maximum, resolved, scored, and the state put back from a snapshot (Sources.find's own pattern). One resolve per starved
-# charge kind a round (rare: only builds with such a consumer). POE2_SEARCH_STARVED_CHARGE_WORTH=0: off.
-STARVED_CHARGE_WORTH = os.environ.get("POE2_SEARCH_STARVED_CHARGE_WORTH", "1") != "0"
 
 
 @dataclass
@@ -334,3 +325,13 @@ class Sources:
                 break
             improved = self.find(condition, deadline) or improved
         return improved
+
+
+# (R10 MODEL21; SEARCHB30's routed note, the manager 10:01 / 10:22) A charge a MODEL consumes through the charge model's
+# flow (conditions.charges_reaching: Raise Zombie's Power Charges, Ngamahu's Fire's and Potential's) never moved in
+# worth()'s what-if, which changes PoB's count and re-scores without re-running the models, so a gear / passive source of
+# a charge such a consumer is starved of never looked worth a trial (an UNDERCOUNT of the source). Where a consumer gets
+# less than it asks, the what-if is: every consumer fed (build.charge_fed), the "use" box on and the count at its
+# maximum, resolved, scored, and the state put back from a snapshot (Sources.find's own pattern). One resolve per starved
+# charge kind a round (rare: only builds with such a consumer). POE2_SEARCH_STARVED_CHARGE_WORTH=0: off.
+STARVED_CHARGE_WORTH = os.environ.get("POE2_SEARCH_STARVED_CHARGE_WORTH", "1") != "0"
