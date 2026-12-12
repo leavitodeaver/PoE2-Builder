@@ -19,9 +19,11 @@ def rows_for(stats):
     return stats["rows"]
 
 
-def stand_in(found_by_stats=None):
+def stand_in(full=True):
     """A real Objective's score / deficits with the heavy parts replaced (value, _deficits, involved_rows)."""
     o = object.__new__(Objective)
+    o.base_full, o.extra = full, False  # (Objective.full: base_full or extra)
+    o.points_slack = 0.0
     o.goal = Goal.BOSS
     o.involvement = {"main": "Spark", "weights": {}, "main_gems": ()}
     o.floor_deltas = []
@@ -151,3 +153,67 @@ def test_advice_fires_only_past_the_margin():
 def test_advice_without_a_read_setup_says_so():
     out = advice.advise("Spark", alt_pool(5000.0), FINAL)
     assert out["changes"]["read"] is False and "weren't recorded" in out["text"]
+
+
+# (AUDIT91 pass 400d: A67-243 / 244 / 245 and the nits)
+
+def test_points_slack_screen_is_not_watched_a67_245():
+    """jewels.py's unlock screen sets points_slack = inf (an over-budget build passes the deficits): no reading kept."""
+    o = stand_in()
+    o.points_slack = float("inf")
+    o.score(reading(9000.0, [INV]))
+    assert getattr(o, "alt_recorder", None) is None
+    o.points_slack = 0.0
+    o.score(reading(3000.0, [INV]))
+    assert o.alt_recorder.best["dps"] == 3000.0
+
+
+def test_modes_kept_apart_a67_244():
+    """A main-group reading (full=False) never competes with a Full-DPS one; advise prefers Full DPS, else labels."""
+    m = stand_in(full=False)
+    m.score(reading(9000.0, [INV]))
+    assert m.alt_recorder.best is None and m.alt_recorder.best_main["mode"] == "main"
+    f = stand_in(full=True)
+    f.score(reading(2000.0, [INV]))
+    assert f.alt_recorder.best["mode"] == "full" and f.alt_recorder.best_main is None
+    pooled = advice.better(advice.task_field(m), advice.task_field(f))
+    assert pooled["best"]["dps"] == 2000.0 and pooled["best_main"]["dps"] == 9000.0
+    out = advice.advise("Spark", pooled, FINAL)
+    assert out["dps"] == 2000.0 and out["mode"] == "full" and "main group's DPS only" not in out["text"]
+    only_main = advice.better(None, advice.task_field(m))
+    out = advice.advise("Spark", only_main, FINAL)
+    assert out["mode"] == "main" and "main group's DPS only" in out["text"]
+    # the press round's forget restores both modes
+    marked = advice.mark(m)
+    m.score(reading(12000.0, [INV]))
+    advice.forget_since(m, marked)
+    assert m.alt_recorder.best_main["dps"] == 9000.0
+
+
+def test_commit_reads_the_setup_of_its_own_mode():
+    o = stand_in(full=False)
+    s = reading(3000.0, [INV])
+    o.score(s)
+    build = SimpleNamespace(objective=o, stats=s, equipped={}, groups=lambda: [
+        {"gems": [{"name": "Comet", "support": False}]}])
+    advice.on_commit(build)
+    assert o.alt_recorder.best_main["setup"]["groups"][0]["skill"] == "Comet"
+
+
+def test_wording_and_delivered_rule_nits():
+    weak = {"best": {"dps": 5000.0, "share": 0.45, "setup": None, "mode": "full",
+                     "sources": [{"name": "Spark", "dps": 2750.0, "share": 0.55, "involved": 0.8, "why": ""},
+                                 {"name": "Comet", "dps": 2250.0, "share": 0.45, "involved": 0.0, "why": ""}]}}
+    out = advice.advise("Spark", weak, {**FINAL, "involvement": {"share": 0.7}})
+    assert "Its damage outside the main comes from Comet (45%)" in out["text"]
+    assert "Most of its damage" not in out["text"] and out["delivered_meets_rule"] is True
+    assert advice.advise("Spark", weak, FINAL)["delivered_meets_rule"] is None
+
+
+def test_result_page_never_prints_null_a67_243():
+    """replaceChildren prints a null child as the word 'null': the block is spread in only when there is advice."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : [])," in js
+    assert "\n  alternativeAdvice(result.alternative_advice)," not in js

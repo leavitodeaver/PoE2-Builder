@@ -45,10 +45,14 @@ TOP_SOURCES = 5
 class Recorder:
     """The best rule-breaking reading one search task saw (on Objective.alt_recorder)."""
 
-    __slots__ = ("best", "seq", "pending", "seen", "snapshots", "snapshot_seconds", "dropped")
+    __slots__ = ("best", "best_main", "seq", "pending", "seen", "snapshots", "snapshot_seconds", "dropped")
 
     def __init__(self) -> None:
+        # (AUDIT91 A67-244) one best per scoring mode: "best" from Full-DPS objectives (finalize, FULL_LAST / FOCUS_FULL
+        # focus rounds: the same DPS the delivered build is read in), "best_main" from main-group objectives (full=False:
+        # the PoB main group + the added sources, where the share weighs the main row whole), never compared together
         self.best: dict | None = None
+        self.best_main: dict | None = None
         self.seq = 0  # bumped at each new best (mark / forget_since)
         self.pending: dict | None = None  # the stats dict of the last new best, until on_commit reads its setup
         self.seen = 0  # rule-breaking readings seen (any DPS)
@@ -70,8 +74,6 @@ def recorder(objective: Any) -> Recorder:
 
 def breaks_only_named_main(found: list[tuple[str, float, Any]]) -> bool:
     """Whether deficits [(label, amount, hard)] hold the named-main floor and no other game limit or request floor."""
-
-
     hit = False
     for label, amount, hard in found:
         if label == involvement.LABEL:
@@ -89,20 +91,24 @@ def note(objective: Any, stats: dict, value: float) -> None:
             return  # (a penalty that never read the deficits: nothing to tell from)
         if not breaks_only_named_main(cached[1]):
             return
+        if number_of(getattr(objective, "points_slack", 0.0)) > 0:
+            return  # (AUDIT91 A67-245: a screen lifted the points limit (jewels' unlock screen): over budget is no setup)
         rec = recorder(objective)
         rec.seen += 1
         from builder.request.schema import Objective as Goal
 
         goal = getattr(objective, "goal", Goal.BOSS)
         dps = float(value) if goal == Goal.BOSS else float(objective.dps(stats))  # (value IS boss DPS on that goal)
-        if not dps > 0 or (rec.best is not None and dps <= rec.best["dps"]):
+        full = bool(getattr(objective, "full", False))
+        slot = "best" if full else "best_main"
+        kept = getattr(rec, slot)
+        if not dps > 0 or (kept is not None and dps <= kept["dps"]):
             return
-
-
         rows = objective.involved_rows(stats)
         rep = involvement.report(rows) if rows else {"share": None, "sources": []}
-        rec.best = {"dps": round(dps, 1), "value": round(float(value), 4), "share": rep.get("share"),
-                    "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None}
+        setattr(rec, slot, {"dps": round(dps, 1), "value": round(float(value), 4), "share": rep.get("share"),
+                            "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None,
+                            "mode": "full" if full else "main"})
         rec.seq += 1
         rec.pending = stats
     except Exception:  # noqa: BLE001 (a watch, never a reason to lose a score)
@@ -114,11 +120,14 @@ def on_commit(build: Any) -> None:
     setup (one groups() call). Never raises."""
     try:
         rec = getattr(build.objective, "alt_recorder", None)
-        if rec is None or rec.pending is None or rec.pending is not build.stats or rec.best is None:
+        if rec is None or rec.pending is None or rec.pending is not build.stats:
             return
+        best = rec.best if bool(getattr(build.objective, "full", False)) else rec.best_main
         rec.pending = None
+        if best is None:
+            return
         start = time.perf_counter()
-        rec.best["setup"] = setup_of(build.groups(), getattr(build, "equipped", None) or {})
+        best["setup"] = setup_of(build.groups(), getattr(build, "equipped", None) or {})
         rec.snapshots += 1
         rec.snapshot_seconds += time.perf_counter() - start
     except Exception:  # noqa: BLE001
@@ -145,17 +154,24 @@ def setup_of(groups: list[dict], equipped: dict) -> dict:
     return {"groups": out, "gear": gear}
 
 
-def mark(objective: Any) -> tuple[int, dict | None]:
+def number_of(x: Any) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def mark(objective: Any) -> tuple[int, dict | None, dict | None]:
     rec = recorder(objective)
-    return rec.seq, rec.best
+    return rec.seq, rec.best, rec.best_main
 
 
-def forget_since(objective: Any, marked: tuple[int, dict | None]) -> None:
+def forget_since(objective: Any, marked: tuple[int, dict | None, dict | None]) -> None:
     """Undo the new bests since mark() (a press trial whose rate ran past the fight: not a setup the player can play)."""
     rec = getattr(objective, "alt_recorder", None)
     if rec is None or rec.seq == marked[0]:
         return
-    rec.best = marked[1]
+    rec.best, rec.best_main = marked[1], marked[2]
     rec.seq = marked[0]
     rec.pending = None
     rec.dropped += 1
@@ -166,19 +182,22 @@ def task_field(objective: Any) -> dict | None:
     rec = getattr(objective, "alt_recorder", None)
     if not ON or rec is None:
         return None
-    return {"best": rec.best, "seen": rec.seen, "snapshots": rec.snapshots,
+    return {"best": rec.best, "best_main": rec.best_main, "seen": rec.seen, "snapshots": rec.snapshots,
             "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped}
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:
-    """The run's pool over tasks: the higher-DPS best, the watch's costs summed."""
+    """The run's pool over tasks: the higher-DPS best of each mode, the watch's costs summed."""
     if not field:
         return kept
     if not kept:
         return {**field}
-    a, b = kept.get("best"), field.get("best")
-    best = b if a is None or (b is not None and b["dps"] > a["dps"]) else a
-    return {"best": best, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4)
+
+    def top(a: dict | None, b: dict | None) -> dict | None:
+        return b if a is None or (b is not None and b["dps"] > a["dps"]) else a
+
+    return {"best": top(kept.get("best"), field.get("best")),
+            "best_main": top(kept.get("best_main"), field.get("best_main")), **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4)
                              for k in ("seen", "snapshots", "snapshot_seconds", "dropped")}}
 
 
@@ -215,28 +234,41 @@ def differences(alt_setup: dict | None, delivered: dict) -> dict:
 
 def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
     """The result's "alternative_advice" (None when it doesn't fire): the best rule-breaking reading the run saw, when
-    its boss DPS beats the delivered build's by MARGIN or more."""
-    if not ON or not named or not pooled or not pooled.get("best"):
+    its boss DPS beats the delivered build's by MARGIN or more. (AUDIT91 A67-244) The Full-DPS reading (the delivered
+    build's own measure) is used when the run made one; else the main-group reading, labelled (its DPS leaves out the
+    build's other groups, so it errs low; its share is the main group's)."""
+    if not ON or not named or not pooled:
         return None
-    alt = pooled["best"]
+    alt = pooled.get("best") or pooled.get("best_main")
+    if not alt:
+        return None
     delivered = float(final.get("dps") or 0.0)
     if delivered > 0 and alt["dps"] < delivered * (1.0 + MARGIN):
         return None
     if delivered <= 0 and not alt["dps"] > 0:
         return None
     diff = differences(alt.get("setup"), setup_of(final.get("groups") or [], final.get("gear") or {}))
-
-
-    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < 1.0]
+    # (AUDIT91 nit) the sources that take over: those the named main is involved in under half (a partly involved row,
+    # e.g. a trigger it mostly feeds, is still the main's, not a skill to name instead)
+    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < involvement.INVOLVED_SHARE]
     gain = alt["dps"] / delivered - 1.0 if delivered > 0 else None
     return {"dps": alt["dps"], "delivered_dps": round(delivered, 1), "gain": None if gain is None else round(gain, 4),
             "named_main": named, "named_share": alt.get("share"), "required_share": involvement.INVOLVED_SHARE,
             "sources": alt.get("sources") or [], "takes_over": [s["name"] for s in takers[:3]],
             "changes": diff, "margin": MARGIN, "confidence": CONFIDENCE,
+            # (AUDIT91 A67-244) "full": read in Full DPS like the delivered build; "main": main-group DPS only
+            "mode": alt.get("mode", "full"),
+            # (AUDIT91 nit) whether the DELIVERED build meets the rule itself (None: not read)
+            "delivered_meets_rule": delivered_meets_rule(final),
             "breaks": f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
                       f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build",
             "text": advice_text(named, alt, delivered, gain, takers, diff),
-            "watch": {k: pooled.get(k) for k in ("seen", "snapshots", "snapshot_seconds", "dropped")}}
+            "watch": watch(pooled)}
+
+
+def delivered_meets_rule(final: dict) -> bool | None:
+    share = (final.get("involvement") or {}).get("share")
+    return None if share is None else float(share) > involvement.INVOLVED_SHARE
 
 
 def _pct(share: Any) -> str:
@@ -248,10 +280,14 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
     head = (f"Alternative advice: the search also saw a setup with {alt['dps']:,.0f} boss DPS"
             + (f", {gain:.0%} more than this build's {delivered:,.0f}" if gain is not None else "")
             + f", but {named} is involved in only {_pct(alt.get('share'))} of its damage, so it breaks your "
-            f"named-main rule and wasn't delivered.")
+            f"named-main rule and wasn't delivered."
+            + (" (Read as the main group's DPS only: the search's mid-run scoring, so it errs low.)"
+               if alt.get("mode") == "main" else ""))
     parts = []
     if takers:
-        parts.append("Most of its damage comes from " + ", ".join(
+        outside = sum(float(t.get("share") or 0.0) for t in takers)
+        parts.append(("Most of its damage comes from " if outside > 0.5 else "Its damage outside the main comes from ")
+                     + ", ".join(
             f"{t['name']} ({float(t.get('share') or 0.0):.0%})" for t in takers[:3]))
     if diff.get("read"):
         for s in diff["skills_added"][:3]:

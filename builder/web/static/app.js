@@ -1568,7 +1568,9 @@ function resultHeader(result) {
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
   verdict,
-  alternativeAdvice(result.alternative_advice),  // (ADVICE1: a much higher-DPS setup the named-main rule kept out)
+  // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
+  // null into replaceChildren, which prints it as the word "null")
+  ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []),
   el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
     el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
 }
@@ -1590,7 +1592,8 @@ function alternativeAdvice(a) {
   return el("details", { class: "alt-advice" },
     el("summary", {}, `Alternative advice: ${formatNumber(a.dps)} DPS`
       + (typeof a.gain === "number" ? ` (+${Math.round(a.gain * 100)}%)` : "") + `, but it breaks your ${a.named_main} rule`),
-    el("p", { class: "hint" }, a.breaks + `. Confidence ${a.confidence}: a mid-search reading, not a finished build.`),
+    el("p", { class: "hint" }, a.breaks + `. Confidence ${a.confidence}: a mid-search reading, not a finished build.`
+      + (a.mode === "main" ? " Read as the main group's DPS only (the search's mid-run scoring), so it errs low." : "")),
     sources ? el("p", { class: "hint" }, `Its damage: ${sources}`) : null,
     rows.length ? el("ul", {}, rows.map((r) => el("li", {}, r))) : null);
 }
