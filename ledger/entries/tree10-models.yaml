@@ -472,8 +472,9 @@
     1.0 (27312575): boosted_skills_%_chance_to_intimidate_on_hit 25 / 50 (3 nodes). The conditions resolver's generic
     debuff reader took it as N% on every main-skill hit (an OVERCOUNT); r10_models10.boosted_debuff_text now hands it N x b%
     (b: build.boosted_share, a round behind). Its partner "N% increased effect of Intimidate inflicted by Boosted Skills"
-    is not read (an UNDERCOUNT, small).
-  sources: ["builder/search/r10_models10.py (boosted_debuff_text)", "builder/search/conditions.py (_debuff_source)"]
+    is not read (an UNDERCOUNT, small). (TRAIN178) The reading is main's MECHD34 conditions.BOOSTED_SUBJECT (the line
+    rolled on the Boosted share of the main skill's hits); boosted_debuff_text is no longer applied (both cut it twice).
+  sources: ["builder/search/conditions.py (BOOSTED_SUBJECT, MECHD34)", "builder/search/r10_models10.py (boosted_debuff_text)", "builder/search/conditions.py (_debuff_source)"]
   status: proposed
 
 - id: tree10-models-readied

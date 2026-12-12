@@ -6805,9 +6805,9 @@ def boosted_share(pob: dict, kalguur: dict | None, main: str | None) -> tuple[fl
 def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
     """(uptime, how) of one line for this debuff, or None if it isn't a source of it."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
-    from builder.search import r10_models10  # (R10 MODEL13: "Boosted Skills have a N% chance to ..." at the Boosted share)
-
-    text = r10_models10.boosted_debuff_text(text, stats)
+    # (TRAIN178) MODEL13's r10_models10.boosted_debuff_text (the chance x the Boosted share) is NOT applied here: main's
+    # MECHD34 (BOOSTED_SUBJECT below) already rolls the line on the Boosted share of the hits; both cut it twice (an
+    # UNDERCOUNT: test_mechd34_boosted_intimidate / test_mechd35_ancestral_call_boosted on the merged tree)
     m = _debuff_pattern(var).search(text)
     if not m or DEBUFF_NOT_SOURCE.search(text) or ENTERS_PRESENCE.search(text):  # (MECHC63: ENTERS_PRESENCE's note)
         return None
