@@ -26,12 +26,13 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 51
+    assert len(GONE_GEMS_10) == 50
     new_10 = {"Frantic Rapid Attacks"}  # (a 1.0 name, line 1321: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
-    # kept offered on purpose: no line names it gone (Branching Fissures II); Rapid Attacks III goes (R101-7)
-    assert not {"Branching Fissures II", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
+    # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable
+    assert "Branching Fissures II" in GONE_GEMS_10
+    assert not {"Alignment I", "Alignment II", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
     assert {"Rapid Attacks III", "Frantic Rapid Attacks"} <= set(GONE_GEMS_10)
 
 
@@ -43,7 +44,8 @@ def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
         assert name not in ctx.gems and not ctx.allowed_gem(name)
         assert name in ctx.any_gems  # an imported copy is still read
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
-    assert {"Bounty I", "Pin I", "Branching Fissures II", "Leylines"} <= set(ctx.gems)
+    assert {"Bounty I", "Pin I", "Alignment I", "Leylines"} <= set(ctx.gems)
+    assert "Branching Fissures II" not in ctx.gems  # (RECHECK1: no crafting type in the 1.0 export)
 
 
 def test_0_5_rules_keep_0_5s_offers(monkeypatch):
@@ -71,9 +73,42 @@ def test_1_0_rules_remove_the_volatility_buff_with_a_labelled_row(monkeypatch):
     assert "Gain 1 Volatility on inflicting an Elemental Ailment" in notes[0]["basis"]
     mods, notes = models.volatility_model([], FOUR, support_crit=100.0)
     assert mods == [] and "the Volatility support" in notes[0]["basis"]
-    mods, notes = models.volatility_model(["40% chance to gain Volatility on Kill"], FOUR, kills=(1.0, 1.0, "test"))
-    assert mods == [] and notes[0]["value"] == "+0"
+    # (the manager 11 Dec 10:57) the gloves' Volatility on Kill is still in the 1.0 tables: it WORKS, labelled
+    # OBTAINABILITY UNVERIFIED, scored as under 0.5 on its own line; the gone sources beside it stay 0
+    kill_line = ["40% chance to gain Volatility on Kill"]
+    mods, notes = models.volatility_model(kill_line, FOUR, kills=(1.0, 1.0, "test"))
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old_mods, _ = models.volatility_model(kill_line, FOUR, kills=(1.0, 1.0, "test"))
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert mods == old_mods and mods and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
+    mods, notes = models.volatility_model(kill_line + TURMOIL, FOUR, kills=(1.0, 1.0, "test"))
+    assert mods == old_mods and any(n["value"] == "+0" and "removed in 1.0" in n["label"] for n in notes)
+    # Kurgal's / Volatile Power's lines: no model yet, a labelled GAP row, never a silent zero
+    mods, notes = models.volatility_model(["Gain 1 Volatility when you kill an enemy affected by Abyssal Wasting"], FOUR)
+    assert mods == [] and "GAP" in notes[0]["value"] and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
     assert models.volatility_model(["Gain 1% of Damage as Extra Chaos Damage"], FOUR) == ([], [])
+
+
+def test_a80_21_the_vaal_mutated_volatility_lines_work_in_1_0(monkeypatch):
+    """(RECHECK3C, AUDIT81 A80-21) UniqueMutatedVaalVolatilityOnCritChance ('(30-50)% chance to grant Volatility on
+    Critical Hit') and ...DamageTakenAsColdPercent are still in the 1.0 Mods table: the crit line runs the 0.5 cycle,
+    labelled OBTAINABILITY UNVERIFIED, with the Cold line beside it; the Volatility support's own chance stays gone."""
+    from builder.search import models
+
+    crits = {"Speed": 10.0, "HitChance": 100.0, "CritChance": 50.0, "Life": 5001.0, "ColdResist": 75.0}
+    lines = ["40% chance to grant Volatility on Critical Hit", "75% of Volatility Physical Damage Taken as Cold Damage"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = models.volatility_model(lines, crits)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.volatility_model(lines, crits)
+    assert mods == old[0] and mods and "OBTAINABILITY UNVERIFIED" in notes[0]["basis"]
+    assert "2.00 Volatility a second" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    assert "UniqueMutatedVaalVolatilityOnCritChance" in models.VOLATILITY_GONE_EVIDENCE_10
+    # the support's chance beside it: not counted (its 0 row), the line's cycle only
+    with_support = models.volatility_model(lines, crits, support_crit=100.0)
+    assert with_support[0] == mods and any("the Volatility support" in n["basis"] for n in with_support[1])
+    # the Cold line alone gains nothing: no row
+    assert models.volatility_model(lines[1:], crits) == ([], [])
 
 
 def test_0_5_rules_keep_the_volatility_cycle(monkeypatch):

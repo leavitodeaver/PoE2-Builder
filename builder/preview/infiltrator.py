@@ -9,7 +9,8 @@ it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py). Each mod
 build has (allocated: the virtual allocation, else facts' passives whose ascendancy is "Infiltrator", a 1.0 PoB tree);
 a choice node's option also by its granted skill or item in the build. Lines PoB parses (pob_text, POE2T15129) go
 to PoB as assumption lines (shadow.shadow_model); these models cover what PoB can't:
-- Expert Planning: +1 Cooldown Use: one more throw a Contingency Plan refresh (contingency.py);
+- Expert Planning: +1 Cooldown Use (extra_cooldown_uses; RECHECK2 P3: 1.0's Contingency Plan refreshes nothing, so it adds
+  no sustained throw there: a stored use is a burst only);
 - Leave No Trace: non-Persistent Area Fire skills are Detonators, and what Detonators set off deals 20% more
   (leave_no_trace_model);
 - Maligaro's Workshop: Spectral Impale's 60% explosion and Neurotoxin (spectral_model), with The Grand Heist's
@@ -35,10 +36,16 @@ HERE = Path(__file__).parent
 INFILTRATOR = "Infiltrator"
 EXPERT_PLANNING = "Expert Planning"
 LORDS_LABYRINTH = "The Lord's Labyrinth"
-# Dart Traps (poe2db 1.0, read 8 Dec 2026, provisional: level 18, Attack, 120% Attack Damage, cooldown 0.40 s with 5
-# uses, 4 projectiles in a circle, Poison and Maim)
-DART_PCT = 120.0
-DART_COOLDOWN = 0.40
+# Dart Traps (RECHECK2 P3, 11 Dec: the installed 1.0 files, build 27312575; was poe2db's 8 Dec card: 120%, 0.40 s, 5
+# uses): GrantedEffects ReleaseDartsPlayer (ActiveSkills release_darts): base_number_of_projectiles 4, projectiles_nova,
+# skill_is_triggered_when_your_hazard_triggers, global_maim_on_hit, global_poison_on_hit; GrantedEffectsPerLevel:
+# StoredUses 6, Cooldown 300 ms at every level; damage (GrantedEffectStatSetsPerLevel) L1 40%, L10 75%, L18 107%, L19
+# 111%, L20 116%. Taken at level 20 (LOW: the level the node grants it at isn't read here): 120% was an OVERCOUNT of 3%;
+# the 0.30 s cooldown raises the cap (an UNDERCOUNT before). Its ActiveSkillTypes hold no Hazard (it is Triggered by
+# Hazards, not one: the comment below).
+DART_PCT = 116.0
+DART_COOLDOWN = 0.30
+DART_STORED_USES = 6
 DART_PROJECTILES = 4
 DART_ON_BOSS = 1  # (the Projectile group rule: one of a group hits one target unless the skill says otherwise; row: 4)
 LEAVE_NO_TRACE = "Leave No Trace"
@@ -58,7 +65,7 @@ IZARO_PULSE = 2.5
 # the same card: "Detonated Hazards deal 30% less Damage" (new in the export: the screenshot reading OVERCOUNTED)
 IZARO_DETONATED_LESS = 0.30
 IZARO_TOTEM_SECONDS = 10.0  # ("Totem duration is 10 seconds": one cast per duration to keep it up)
-IZARO_CAST_FALLBACK = 0.5  # (s; the card shows no cast time: LOW, a flat fallback only when PoB gives none; RE-CHECK)
+IZARO_CAST_FALLBACK = 0.6  # (s; RECHECK2 P3: GrantedEffects IzarosPrototypePlayer CastTime 600, 27312575; used only when PoB gives none)
 NOT_SCORED: tuple[str, ...] = ()  # (R10 NEWS4: Cadigan's Forge and Stolen Sight scored since; see their models below)
 CADIGANS_FORGE = "Cadigan's Forge"
 STOLEN_SIGHT = "Stolen Sight"
@@ -131,7 +138,9 @@ def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
 
 
 SHADE_LIFE = 1433.0  # (the Scapegoat card, level 18: "Shades have 1433 maximum Life"; Perfect Crime's line names no
-# other Shade Life, so every Shade is taken to have it: LOW)
+# other Shade Life, so every Shade is taken to have it: LOW). (RECHECK2 P3, 11 Dec: the installed 1.0 files give
+# Scapegoat's skill_shade_base_maximum_life by level: 1433 is its L18 value, 1747 at L20; the level the node grants it at
+# isn't read here, so L18 stays, documented)
 # (R10 NEWD4) the small 60377 on Perfect Crime's only route (GGG's tree export 73854d1: in from Stolen Sight through it):
 # "Shades have 20% increased maximum Life", so with Perfect Crime every Shade has 1433 x 1.2
 SHADE_LIFE_SMALL = 0.20  # (R10 NEWS4: no longer added here; read by meaning with every other Shade Life line below)
@@ -176,7 +185,8 @@ def perfect_crime_share(hit_every: float, cooldown: float, kill: int, seconds: f
                         span: float = 240.0) -> float:
     """(R10 NEWS4) The share of the boss's landing Hits a Scapegoat Shade takes 20% of: a Hit every `hit_every` s makes a
     Shade when Scapegoat is ready (`cooldown` s; made after that Hit, so it doesn't soak it), each later Hit wears the
-    newest living Shade down, which dies after `kill` Hits or `seconds`; at most `limit` held."""
+    nearest living Shade down (RECHECK2 P3: shade_takes_%_damage_before_you's text "taken from your nearest Shade's Life";
+    was 'newest'), which dies after `kill` Hits or `seconds`; at most `limit` held."""
     if hit_every <= 0 or kill <= 0:
         return 0.0
     ready, alive, soaked, hits = 0.0, [], 0, 0
@@ -241,7 +251,9 @@ def stolen_sight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
         blinded = False
     mods = [models.line(text, 1.0, tag=INFILTRATOR) for text in shadow.STOLEN_SIGHT_LINES] if blinded else []
     return mods, [{"label": f"Stolen Sight{ASTERISK}", "value": "on" if blinded else 0, "confidence": "MEDIUM",
-                   "basis": ("Stolen Sight: 20% more Accuracy and Evasion Rating while a Blinded enemy is in your Presence: "
+                   "basis": ("Stolen Sight: 20% more Accuracy and Evasion Rating and 30% increased Critical Hit Chance (the 1.0 "
+                             "game files' popup) while a Blinded enemy is in your Presence; your Blind Magnitude "
+                             "modifiers would raise them (not applied: an UNDERCOUNT): "
                              + ("the boss is Blinded by the build (its Blinded box): applied" if blinded else
                                 "the build doesn't Blind the boss (its Blinded box off): 0")
                              + f"; 'Enemies Blinded by you have 30% reduced Critical Hit Chance' PoB's{ASTERISK}"),
@@ -291,7 +303,11 @@ def extra_cooldown_uses(build: Any) -> int:
 # 1323-1324 / 1727; AUDIT68's search.) The 1.0 trap skills: every trap card on poe2db 1.0 carries the Hazard tag (re-read
 # 9 Dec: Fire, Electrocution, Freezing, Null, Cluster, Concussive, Shrapnel Trap and Dart Traps; Fire Trap a Detonator
 # too), so builder/preview/gems.json's trap rows carry PoB's Hazard skill type (Hazard supports link to them); the
-# TrapTool test stays for a trap row without it.
+# TrapTool test stays for a trap row without it. (RECHECK2 P3, the installed 1.0 files 27312575: ActiveSkillType
+# 'Hazard' is on the 9 trap throws (Shrapnel, Poison, Fire, Concussive, Freezing, Electrocution, Null, Cluster, Weaver's
+# Trap) and on Spearfield, Bonespear Field, Ice Shards, Fungal Terrain, Caltrops, Brambles' patch, Ruzhan's Gambit,
+# Conductive Runes, Runemark and Chayula's Grasp; Dart Traps (release_darts) does NOT carry it: it is triggered by
+# Hazards. models.HAZARD_SKILLS carries the ones PoB 0.5 lacks.)
 # Rearm (1.0.0 lines 1323-1324: Rearm I 25%, Rearm II 35% chance to rearm after a trigger; 0.5's 20 / 30): one more
 # detonation at that chance (a rearmed Hazard taken to rearm once: the lower reading; row: again and again, 1 / (1 - p)).
 # (A67-51: the Rearm numbers and every other rearm source live in models.hazard_rearm)
@@ -339,7 +355,7 @@ def recovery_ratio(build: Any, groups: list[dict]) -> tuple[float, str]:
 
 def darts_per_use(uses: float, detonations: float, darts_on_boss: int = DART_ON_BOSS, recovery: float = 1.0) -> float:
     """Darts hitting the boss a main-skill use: one Dart Traps trigger a Hazard detonation, capped by Dart Traps' own
-    0.4 s cooldown sped by the build's recovery (5 uses recovering one at a time: UNVERIFIED for 1.0)."""
+    0.30 s cooldown sped by the build's recovery (6 stored uses, the 1.0 files; recovering one at a time: UNVERIFIED)."""
     if uses <= 0:
         return 0.0
     triggers = min(max(0.0, detonations), max(1.0, recovery) / DART_COOLDOWN)
@@ -698,7 +714,7 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts)],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
               "basis": (f"each detonation of the build's Hazards ({'; '.join(parts)}: {total:.3f}/s) Triggers Dart "
-                        f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its 0.4 s cooldown x {recovery:.2f} "
+                        f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its {DART_COOLDOWN:g} s cooldown x {recovery:.2f} "
                         f"recovery: {rec_how}): {darts:.2f} dart(s) on the boss a {main.name} use, one of its 4 (the "
                         f"Projectile group rule), each {DART_PCT:g}% against {main.name}'s {own:g}% (the same weapon and "
                         f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "

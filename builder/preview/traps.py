@@ -33,16 +33,30 @@ from builder.preview import ASTERISK
 
 TRAP_TYPE = "TrapTool"  # (PoB 0.5's item type for the 13 trap bases)
 # (poe2db 1.0, 8 Dec 2026, provisional) the trap bases with published weapon numbers, from their unique's card
-SPIKE_TRAP_PHYS = (19, 32)
+# (RECHECK2 P3, 11 Dec: the installed 1.0 build 27312575, snapshot-27312575) WeaponTypes row 440 (BaseItemTypes 2264
+# FourTrap7 'Spike Trap'): DamageMin 21 / DamageMax 43, CritChance 1000, Speed 588 ms; implicit Mods 1923
+# (local_impaling_hits_impales_inflicted_+ 1: "Impaling Hits with this Weapon Impale +1 time") + 1999 (a display row).
+# Was 19-32 (Rune Gear's card less its lines): an UNDERCOUNT of the base. The implicit isn't installed on the base (PoB's
+# uniques carry their own implicit lines; a rare Spike Trap's +1 Impale is an UNDERCOUNT named in the note).
+SPIKE_TRAP_PHYS = (21, 43)
 SPIKE_TRAP_CRIT = 10.0
 SPIKE_TRAP_SPEED = 1.70  # (Rune Gear's card APS: not the throw rate, R101-31; kept as shown)
-BRAZIER_TRAP_PHYS = (14, 19)
+# (RECHECK2 P3) WeaponTypes row 438 (BaseItemTypes 2262 FourTrap5 'Brazier Trap', a normal drop base, DropLevel 21):
+# DamageMin 22 / DamageMax 37, CritChance 1000, Speed 606 ms; implicit 1922 TrapImplicitFireDamageAndSpread1 =
+# local_weapon_implicit_hidden_%_base_damage_is_fire 35 (+ ignite_proliferation_radius 15). Read: 35% of the base's
+# 22-37 is Fire instead of Physical (LOW: how the game splits the hidden 35% isn't in the files): Physical 14.3-24.05,
+# Fire 7.7-12.95. Was 14-19 Physical + 7-10 Fire (the card less its lines; R101-33): an UNDERCOUNT.
+BRAZIER_TRAP_BASE = (22, 37)
+BRAZIER_TRAP_FIRE_SHARE = 0.35
+BRAZIER_TRAP_PHYS = tuple(round(x * (1 - BRAZIER_TRAP_FIRE_SHARE), 2) for x in BRAZIER_TRAP_BASE)
 BRAZIER_TRAP_CRIT = 10.0
 BRAZIER_TRAP_SPEED = 1.65  # (Miracle Apparatus's 1.85 less its 12%: not the throw rate, R101-31; kept as shown)
 TRAP_THROW_TIME = 0.80  # (R101-31, MEDIUM: poe2db Traps page, 8 Dec: every listed base but Clay Trap's 0.75 s)
 TRAP_THROW_RATE = 1 / TRAP_THROW_TIME  # (PoB's AttackRateBase for a trap: throws a second before cooldowns)
-BRAZIER_TRAP_FIRE = (7, 10)  # (R101-33, MEDIUM: Miracle Apparatus's Fire 7-10, its base's own; RE-CHECK at 1.0)
-BRAZIER_TRAP_REQ = {"level": 53, "dex": 23, "int": 23}
+BRAZIER_TRAP_FIRE = tuple(round(x * BRAZIER_TRAP_FIRE_SHARE, 2) for x in BRAZIER_TRAP_BASE)  # (RECHECK2 P3, LOW split)
+# (RECHECK2 P3) AttributeRequirements 1770: Dex 23 / Int 23; level = BaseItemTypes DropLevel 21 (was 53, Miracle
+# Apparatus's card: the unique's level, not the base's)
+BRAZIER_TRAP_REQ = {"level": 21, "dex": 23, "int": 23}
 TRAP_BASES = {
     "Spike Trap": {"PhysicalMin": SPIKE_TRAP_PHYS[0], "PhysicalMax": SPIKE_TRAP_PHYS[1],
                    "CritChanceBase": SPIKE_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
@@ -51,7 +65,8 @@ TRAP_BASES = {
                      "CritChanceBase": BRAZIER_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
 }
 NEW_BASES = {"Brazier Trap": "Spike Trap"}  # (a base PoB's trap file lacks: a copy of the named one)
-SPIKE_TRAP_REQ = {"level": 43, "dex": 34, "int": 34}  # (Rune Gear's card; the plain Spike Trap page: level 38, LOW)
+# (RECHECK2 P3) AttributeRequirements 1772: Dex 34 / Int 34; level = BaseItemTypes DropLevel 33 (was 43, Rune Gear's card)
+SPIKE_TRAP_REQ = {"level": 33, "dex": 34, "int": 34}
 # PoB has no ModFlag for traps; the free bit between Talisman (0x40000000) and WeaponMelee (0x100000000), so trap
 # weapons get their own weapon flag ("with Traps" lines) and match no other weapon's lines
 TRAP_FLAG_BIT = 0x80000000
@@ -135,11 +150,13 @@ def add_bases(data: Any) -> Any:
 
 
 def note() -> str:
-    return (f"Trap weapons{ASTERISK}: only Rune Gear (Spike Trap: 19-32 Physical, 10% crit) and Miracle Apparatus "
-            f"(Brazier Trap: 14-19 Physical + its own 7-10 Fire (R101-33), 10% crit) have weapon numbers (checked: "
-            f"poe2db 1.0's Traps page and both cards, 8 Dec, provisional, inferred from the cards); a trap skill throws "
+    return (f"Trap weapons{ASTERISK}: Spike Trap ({SPIKE_TRAP_PHYS[0]}-{SPIKE_TRAP_PHYS[1]} Physical, 10% crit; its "
+            f"'Impale +1 time' implicit not counted on a rare: an UNDERCOUNT) and Brazier Trap ({BRAZIER_TRAP_BASE[0]}-"
+            f"{BRAZIER_TRAP_BASE[1]} with 35% of it as Fire (the split LOW), 10% crit) carry weapon numbers (the 1.0 "
+            f"game files' WeaponTypes rows 440 / 438, build 27312575); a trap skill throws "
             f"at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per Second, and its "
-            f"cooldown binds first; the other trap bases wait for the 1.0 game files")
+            f"cooldown binds first; the other trap bases' 1.0 WeaponTypes rows aren't installed yet (they stay off "
+            f"the search's list)")
 
 
 # (NEWS1, 9 Dec) Scrap Collector, a 30-Spirit Persistent buff (1.0.0 line 105; poe2db 1.0, 8 Dec 2026, provisional): "58%
@@ -149,7 +166,18 @@ def note() -> str:
 # Ordnance = one more throw past the cooldown, which detonates too (its own parts): throws x 1 / (1 - 0.58 / 4) when the
 # skill's cooldown is what holds it back. No cooldown, or not a trap / grenade: 0, with a note.
 SCRAP_COLLECTOR = "Scrap Collector"
-SCRAP_PART_CHANCE = 0.58
+SCRAP_PART_CHANCE = 0.58  # (L6-7's; the default when no gem level is read)
+# (RECHECK2 P3, 11 Dec: the installed 1.0 files) GrantedEffectStatSetsPerLevel ScrapCollectorPlayer
+# surpassing_chance_%_to_gain_x_scrap_part_remnants_on_grenade_or_trap_detonation: 45 + 2 x level (L1 47 .. L20 85), +1 a
+# level past 20; skill_buff_grants_maximum_ordnance_+ 1 from L11 (the Ordnance cap isn't what binds here).
+
+
+def scrap_part_chance(level: float | None) -> float:
+    """Scrap Collector's Surpassing chance of a Scrap Part a detonation at gem `level`, as a fraction."""
+    if not level:
+        return SCRAP_PART_CHANCE
+    n = max(1, int(round(level)))
+    return (45 + 2 * n if n <= 20 else 85 + (n - 20)) / 100
 SCRAP_PARTS_PER_ORDNANCE = 4
 
 
@@ -182,12 +210,14 @@ def scrap_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         return [], [{"label": label, "value": 0, "confidence": "LOW",
                      "basis": (f"an Ordnance bypasses the cooldown, and {main.name} has none here (no cooldown read): "
                                f"0{ASTERISK}")}]
-    k = scrap_more()
+    chance = scrap_part_chance(next((float(gem.get("level") or 0) for g in groups for gem in g.get("gems") or []
+                                     if gem.get("name") == SCRAP_COLLECTOR), None))
+    k = scrap_more(chance)
     return ([models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name)],
             [{"label": label, "value": f"x{k:.3f} throws", "confidence": "LOW",
-              "basis": (f"each detonation of {main.name} (one a throw) has a {SCRAP_PART_CHANCE:.0%} chance of a Scrap "
+              "basis": (f"each detonation of {main.name} (one a throw) has a {chance:.0%} chance of a Scrap "
                         f"Part; {SCRAP_PARTS_PER_ORDNANCE} make an Ordnance, a throw past its {cooldown:g} s cooldown, "
-                        f"which detonates too: x{k:.3f} throws (poe2db 1.0, 8 Dec, provisional). Every part taken as "
+                        f"which detonates too: x{k:.3f} throws (the chance at the gem's level, the 1.0 files). Every part taken as "
                         f"picked up within its 8 s (LOW). Rows: parts left on the ground x1.000; side traps' "
                         f"detonations not counted (an UNDERCOUNT). RE-CHECK at 1.0: one detonation a throw, an Ordnance "
                         f"= one throw{ASTERISK}"),

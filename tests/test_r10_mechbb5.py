@@ -93,7 +93,9 @@ def test_a66_73_75_totem_place_costs_under_1_0(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "1.0")
     assert models.totem_place_cost_1_0("Ancestral Warrior Totem")[0] == 0.0
     assert models.totem_place_cost_1_0("Shockwave Totem")[0] == pytest.approx(0.3)
-    assert models.totem_place_cost_1_0("Spell Totem") == (1.0, "")
+    assert models.totem_place_cost_1_0("Spell Totem")[0] == 0.0  # (RECHECK3D: the 1.0 export, no cost to place)
+    assert models.totem_place_cost_1_0("Summon Ballista Totem")[0] == 0.0
+    assert models.totem_place_cost_1_0("Siege Ballista") == (1.0, "")  # (its own cost in 1.0: UNVERIFIED which, unchanged)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.totem_place_cost_1_0("Ancestral Warrior Totem") == (1.0, "")
 

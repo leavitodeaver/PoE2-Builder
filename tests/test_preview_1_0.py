@@ -77,7 +77,11 @@ def test_the_1_0_rules_turn_the_1_0_content_on_without_the_option(monkeypatch):
 def test_every_preview_row_carries_its_source_confidence_and_what_is_left_out():
     for row in preview.gem_rows():
         assert row["sources"] and row["confidence"] and "not_modelled" in row, row["name"]
-        assert row["id"].startswith("Metadata/Items/Gems/Preview/") and row["grantedEffectId"].startswith("Preview")
+        # (RECHECK2) GEMB1's rows read straight from the 1.0 export (support10_data.preview_row) carry "Export" where the
+        # hand-written ones carry "Preview": either keeps them off PoB's real gem ids
+        prefix = "Export" if row["id"].startswith("Metadata/Items/Gems/Export/") else "Preview"
+        assert row["id"].startswith(f"Metadata/Items/Gems/{prefix}/") and row["grantedEffectId"].startswith(prefix)
+        assert prefix == "Preview" or any("game export" in s for s in row["sources"]), row["name"]
         note = preview.note(row["name"])
         assert preview.ASTERISK in note
     # Elemental Penetration shares the single-element supports' families: never stacked with one of them
@@ -717,7 +721,7 @@ def test_duplicity_and_engulf_darkness_readings():
     assert dup.engulf_uptime("Viper Strike", 0.5)[0] == 1.0 and dup.engulf_uptime("Viper Strike", 0.0)[0] == 0.0
     # Blade of Night hitting 2/s at 50% Impale, 0.1 explosions/s: 0.5 + 1 Darkness a second
     gain, how = dup.darkness_gain({"Speed": 2.0, "HitChance": 100, "LedgerImpaleChance": 50}, "Blade of Night", 0.0, 0.1)
-    assert gain == pytest.approx(0.1 * 5 + 1.0) and "Remnants" in how
+    assert gain == pytest.approx(0.1 * 3 + 1.0) and "Remnants" in how  # (RECHECK2 P3: 3 a Remnant, the 1.0 files)
     assert dup.darkness_gain({"Speed": 2.0, "LedgerImpaleChance": 100}, "Viper Strike", 0.0, 0.0)[0] == 0.0
     # (PREVIEW6) the idle line's arithmetic: 0.5 presses/s at 2 a second take 25% of the time; +10% from Ambushes nets
     # 1.10 x 0.75 - 1 = -17.5%

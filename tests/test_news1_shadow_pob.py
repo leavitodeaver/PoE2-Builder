@@ -86,12 +86,14 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     brazier = trap(MIRACLE_APPARATUS, "Fire Trap 13/0 1")
     # Miracle Apparatus: its 14-19 base plus 18-35 added hits harder than Rune Gear's 19-32
     assert brazier["TotalDPS"] > 0 and brazier["MainHand.AverageHit"] > rune["MainHand.AverageHit"]
-    # R101-33: the Brazier Trap base carries its own local Fire 7-10 in PoB (Miracle Apparatus has no Fire line)
+    # (RECHECK2 P3; was R101-33's 7-10) the Brazier Trap base's 22-37 with 35% of it as Fire (WeaponTypes row 438 and
+    # implicit 1922 of the installed 1.0 files; the split LOW)
     fire = engine.lua.run('local w = data.itemBases["Brazier Trap"].weapon return tostring(w.FireMin) .. "-" .. '
                           'tostring(w.FireMax) .. "/" .. tostring(data.itemBases["Spike Trap"].weapon.FireMin)', "r101_33")
-    assert fire[0] == b"7-10/nil"
+    assert fire[0] == b"7.7-12.95/nil"
     # R101-31: the trap's throw rate is 1 / 0.80 s before its cooldown: the 6 s cooldown still binds (above)
-    # R101-32: Contingency Plan beside a Trap, cast from set 2's Dagger, at its 50 s / 1.36 cooldown
+    # (RECHECK2 P3; was R101-32's set-2 Dagger and 36% own Cooldown Recovery) Contingency Plan is cast with the Trap
+    # (ActiveSkills contingency_plan WeaponRequirements 'Trap'), at its plain 50 s cooldown
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("addItem", raw=RUNE_GEAR)
@@ -104,12 +106,10 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     from builder.preview import contingency
 
     bridge = SimpleNamespace(call=engine.call)
-    assert contingency.swap_dagger(bridge) is None  # (AUDIT67 A67-33: no Dagger in set 2, the model scores 0)
-    engine.call("equip", slot="Weapon 1 Swap", fields=[], raw=DAGGER)
-    assert contingency.swap_dagger(bridge) is not None  # (a Dagger in set 2: cast from there)
+    assert contingency.swap_dagger(bridge) is None  # (no weapon set 2 needed any more)
     plan = next(r for r in engine.call("useRates", indices=[group["index"]])["rates"]
                 if r.get("name") == "Contingency Plan")
-    assert plan["cooldown"] == pytest.approx(50 / 1.36, rel=0.01)
+    assert plan["cooldown"] == pytest.approx(50, rel=0.01)
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
     assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")

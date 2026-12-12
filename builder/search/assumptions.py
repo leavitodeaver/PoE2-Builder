@@ -727,6 +727,12 @@ OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in y
 # notes, LOW, until the 11 Dec export's PerLevel). Its Pustule damage (89-138%) isn't in this lane (named in the report).
 TOXIC_HEAL_05 = (27.27, 41.67)  # (1.0.0 line 902: "previously", Life a second at levels 13 / 20)
 TOXIC_HEAL_10 = (52.87, 81.67)  # (1.0.0 line 902)
+# (RECHECK3B, 11 Dec; RECHECK3's MECHC103 902 verdict: the range mapping read ~14% over at level 1) THE 1.0 EXPORT
+# (data/snapshot-27312575 vs data/game-26650308, ToxicDomainPlayer): the constant toxic_domain_healing_per_minute_+ 100
+# unchanged; the per-level part exactly doubled at all 40 levels (240 -> 480 at 1, 1536 -> 3072 at 13, 2400 -> 4800 at
+# 20). So 1.0's Life a second = (100 + 2 x (0.5's per second x 60 - 100)) / 60 = 2 x 0.5's - 100 / 60 (the notes' 52.87 /
+# 81.67 at 13 / 20 to the digit).
+TOXIC_HEAL_BASE_PER_MINUTE = 100.0
 
 
 def toxic_heal_10(per_second: float) -> float:
@@ -735,12 +741,7 @@ def toxic_heal_10(per_second: float) -> float:
 
     if not rules10.on() or per_second <= 0:
         return per_second
-    (lo5, hi5), (lo10, hi10) = TOXIC_HEAL_05, TOXIC_HEAL_10
-    if per_second <= lo5:
-        return per_second * lo10 / lo5
-    if per_second >= hi5:
-        return per_second * hi10 / hi5
-    return lo10 + (per_second - lo5) * (hi10 - lo10) / (hi5 - lo5)
+    return max(2 * per_second - TOXIC_HEAL_BASE_PER_MINUTE / 60, 0.0)
 
 
 TOXIC_DOMAIN = "Toxic Domain"
@@ -5167,7 +5168,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
                    None) or {}
-        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence)
+        supported = each["skills"][spot - 1]["name"]  # (RECHECK3B: 1.0 scales the hit with this gem's level)
+        level = next((g.get("level") for g in each.get("gems") or () if g.get("name") == supported
+                      and not g.get("support")), None)
+        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence,
+                                                         int(models.number(level)) or None)
         how = "; ".join(x for x in (up_how, int_how) if x)
         dps, these = models.elemental_discharge_model(
             element_hits, spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
@@ -6313,7 +6318,8 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         notes += decay_notes
     if pacts and rules10.on():  # (R10 MECH147, 1.0.0 line 544: Corrupted Blood a pool, no DoT; models.twisted_pact_10)
         tp_cry = next((models.number(n.get("cb_inflict")) for n in stat_notes if n.get("entry") == models.CRY_ENTRY), 0.0)
-        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden)
+        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden,
+                                                            models.anaemia_10(texts, stats)[0])  # (RECHECK4)
         mods += tp_mods + ([models.added_input("TwistedPact", added)] if abs(added) > 1e-9 else [])
         notes += pact_notes
     elif pacts:
@@ -8877,6 +8883,25 @@ class Assumptions:
                         if c.get("atziri")} if reflecting and not self_reflect else set())
         # (MECHC102: Soul Mantle's totem deaths read HERE, before the first Charges.of below; added later in models(),
         # the charm readers between saw only the reflected part, and this line reset it every pass)
+        if rules10.on() and main is not None:  # (RECHECK5B: 1.0's Rakiata's Flow inverts on Empowered uses only)
+            rk_row = next((s for s in build.call("activeSkills", supportStats=[
+                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"]
+                if s.get("name") == main.name and not s.get("disabled")), {})
+            rk_old = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.INVERT_STAT))
+            rk_new = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.RAKIATA_10_STAT))
+            if rk_old > 0 or rk_new > 0:
+                rk_uses, rk_how = self.empowered_uses(stats, None)
+                rk_speed = models.number(stats.get("Speed"))
+                rk_share = min(1.0, rk_uses / rk_speed) if rk_speed > 0 else 0.0
+                boost, boost_how = conditions_mod.boosted_share(
+                    build.call("stats", fields=list(conditions_mod.BOOSTED_FIELDS)),
+                    getattr(build, "kalguur_boosted", None), main.name)
+                if boost > rk_share:
+                    rk_share, rk_how = boost, f"{boost_how} (Boosted skills count as Empowered in 1.0)"
+                rk_mods, rk_notes = conditions_mod.rakiata_empowered_mods(rk_old, rk_new, rk_share, rk_how, main.name)
+                hand_mods, hand_notes = hand_mods + rk_mods, hand_notes + rk_notes
+                build.inverted_main = conditions_mod.inverted_chance(  # (the curse notes' R90-5 row below reads it)
+                    (rk_new or rk_old) * rk_share, [e["text"] for e in source_lines])
         soul_deaths = (totem_deaths(build, found, main, stats, texts)[0]
                        if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts) else 0.0)
         build.self_curses = flasks_mod.self_curse_events(
@@ -9178,7 +9203,7 @@ class Assumptions:
             hs = {hs_objective.HEARTSTOPPER_LESS: heart_less, hs_objective.HEARTSTOPPER_MORE: heart_more}
             hs_rows = ", ".join(f"{what} {hs_objective.heartstopper_scale(hs, sec):.2f}x" for what, sec in (
                 ("a Bleed", hs_hits.BLEED_SECONDS), ("an Ignite", hs_hits.IGNITE_SECONDS),
-                ("a Poison", hs_hits.POISON_SECONDS)))
+                ("a Poison", hs_hits.poison_seconds())))
             hand_notes = hand_notes + [{
                 "label": "Heartstopper: damage over time taken, less in its first second, more after*",
                 "value": hs_rows, "confidence": "MEDIUM-LOW",
@@ -9259,7 +9284,7 @@ class Assumptions:
             hand_notes = hand_notes + reflect_notes
         if getattr(build, "self_poison", 0.0) and any(r10_models10.LIFE_FLASK_POISON.match(t.strip()) for t in texts):
             # (R10 MODEL12: 1.0's "Remove Poison on you when you use a Life Flask" at the build's Life Flask uses)
-            length = boss_hits.POISON_SECONDS * (number(seen.get("SelfPoisonDuration")) / 100
+            length = boss_hits.poison_seconds() * (number(seen.get("SelfPoisonDuration")) / 100
                                                  if "SelfPoisonDuration" in seen else 1.0)
             poison_cut, poison_cut_how = r10_models10.life_flask_poison_scale(
                 texts, lambda: passive_models.flask_uses(build), length)
@@ -9505,9 +9530,11 @@ class Assumptions:
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
             # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
             # your Presence feed valour.honourbound_held)
-            valour_failed = ""
+            valour_failed, valour_metres = "", None
             try:
-                valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
+                valour_moves_all = fight_moves(build, 0.0)
+                valour_moves = max(number(valour_moves_all[0]), 0.0)
+                valour_metres = number((valour_moves_all[1] or {}).get("metres")) or None  # (RECHECK3B: a move's roll)
             except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
                 valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
             valour_strikes, valour_inside, valour_stats = 0.0, True, None
@@ -9524,7 +9551,7 @@ class Assumptions:
 
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes,
                                                                valour_knight.glory_consumed(build, name, valour_stats),
-                                                               valour_inside)  # (A67-74: this pass's spend)
+                                                               valour_inside, valour_metres)  # (A67-74: this pass's spend)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
@@ -9541,7 +9568,8 @@ class Assumptions:
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
                 texts, number(pyro10_seen.get("Mana")), pyro10_income,
                 number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
-                "Spell" in pyro10_types and "Channel" not in pyro10_types, name)
+                "Spell" in pyro10_types and "Channel" not in pyro10_types, name,
+                int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only
@@ -12226,7 +12254,11 @@ class Assumptions:
                 ff_mods, ff_notes = models.frostfire_10(
                     ff_more, models.number(build.freeze_rate[0]),
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
-                    forbidden)
+                    forbidden, extra=conditions_mod.consume_extras(  # (RECHECK4: 1.0's Freeze consume raisers)
+                        [e["text"] for e in source_lines], hazard=models.hazard_skill(
+                            (getattr(build.ctx, "gems", {}) or {}).get(main.name), main.name)).get("Freeze", 0)
+                    + r10_models10.freeze_extra_consumes(  # (+ the Surpassing line, its one owner: the 12:55 ruling)
+                        [e["text"] for e in source_lines], stats)[0])
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
         # (COV77, 9 Dec 2026) Deep Venom's line (MECH114's deep_venom_model) is no longer handed to PoB here: its only
         # carrier is Undying Hate's Historic override notable, and the bridge's overrideNode now gives PoB its bare
@@ -12534,7 +12566,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + group_mods, hand_notes + group_notes
         limit, limit_how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
         hand_mods, necro_notes, necro_limit = models.necrotic_poison_model(  # (R10 MECH147, 1.0.0 lines 538 / 548)
-            hand_mods, [e["text"] for e in source_lines], forbidden)
+            hand_mods, [e["text"] for e in source_lines], forbidden,
+            main_attack=getattr(main, "attack", None))  # (RECHECK4: Splinter's 1.0 line is weapon-local)
         if necro_limit is not None:
             limit, limit_how = necro_limit, "none: every Poison you inflict is Necrotic (Splinter of Lorrata, 1.0)"
         hand_notes += necro_notes
@@ -16152,7 +16185,7 @@ class Assumptions:
         from builder.search import boss_hits, flasks, objective, recovery
 
         build, out = self.build, []
-        stripped = [t.strip() for t in texts]
+        stripped = [t.strip() for t in models.join_split_lines(list(texts))]  # (RECHECK3D: Olroth's 1.0 two-line mod)
         life = number(stats.get("Life"))
         # (MECHC42, RESEARCH33 R33-6: "Maximum amount of Guard is based on maximum Energy Shield instead" caps EVERY Guard
         # source at 200% of maximum Energy Shield, not of Life: MEDIUM; before, only Decree of Flight's own Guard read it)
@@ -16208,9 +16241,9 @@ class Assumptions:
                 vanguard_level = max((number(g.get("level")) for g in (vanguard_group or {}).get("gems") or []
                                       if not g.get("support")), default=1.0)
                 light_amt, extra_amt = recovery.vanguard_10_amounts(name, vanguard_level)
-                # (AUDIT66 A66-25: 1.0's text drops 0.5's "additional": a Heavy Stun grants the Heavy amount alone, the
-                # lower reading for a defence line, the headline; the sum is a row)
-                heavy_amt = extra_amt
+                # (RECHECK3C: the 1.0 game file keeps "additional": a Heavy Stun grants both; AUDIT66 A66-25's Heavy
+                # amount alone, from the notes' wording, is the row)
+                heavy_amt = light_amt + extra_amt
             if vanguard:
                 hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
@@ -16224,10 +16257,11 @@ class Assumptions:
                                          False, expiry)
             out.append(recovery.event_guard(
                 name, amount, rate, recovery.VANGUARD_SECONDS, texts, guard_pool,
-                (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the note's ends read "
-                 f"linearly, LOW; RE-CHECK at 1.0): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount alone: "
-                 f"1.0 drops \"additional\", the lower reading, A66-25; ROW, the two added: "
-                 f"{light_amt + heavy_amt:,.0f} a Heavy Stun)" if vanguard_rules.on() else
+                (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the 1.0 export's "
+                 f"SupportVanguardPlayer table): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the "
+                 f"Stun amount plus the additional {heavy_amt - light_amt:,.0f}: the 1.0 text's \"additional\"; ROW, the "
+                 f"Heavy amount alone, the notes' wording, A66-25: {heavy_amt - light_amt:,.0f} a Heavy Stun)"
+                 if vanguard_rules.on() else
                  f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
                  f"{strength:,.0f} Strength: {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the game's "
                  f"'additional', MEDIUM-HIGH)") + f"; Heavy Stuns {hrate:.3f}/s ({hhow}); Light Stuns {lrate:.3f}/s ({lhow}); a "
@@ -19130,6 +19164,10 @@ class Assumptions:
                               for name, text in zip(actives, texts) if re.search(condition["skill_text"], text, re.I))
             # skill_types: the main skill has every one of these PoB skill types (e.g. Spell and Multicastable: it can Repeat)
             by_type = condition.get("skill_types") and set(condition["skill_types"]) <= main_types
+            # (RECHECK2) skill_types_any: the main skill has ANY of these types (1.0 renamed RequiresShield to ShieldSkill);
+            # main_skills: a regex on the main skill's own name (1.0 members PoB's 0.5 data doesn't type yet)
+            by_type = by_type or bool(set(condition.get("skill_types_any") or []) & main_types) or bool(
+                condition.get("main_skills") and main and re.search(condition["main_skills"], main, re.I))
             # not_skill_types / not_triggered: the main skill must also lack these types and not be Triggered in PoB's
             # calculation (a meta gem or trigger support adds Triggered; e.g. "Triggered skills, Instant skills, and
             # Channelling skills cannot Repeat", KeywordPopups Repeat)
@@ -19488,7 +19526,8 @@ class Assumptions:
                        f"{number(flask.get('chargesMax')):g}) of {main}'s {speed:.2f}: {share:.1%} of its attacks deal "
                        "the added damage")
 
-    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None) -> tuple[float, str]:
+    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None,
+                       exact: set[str] | frozenset[str] = frozenset()) -> tuple[float, str]:
         """(uses a second, how) of the build's Detonator skills outside the main group (GEM17, models.detonated_set_model):
         each enabled group holding a gem of PoB's "Detonator" skill type (as conditions' Oil lighters). A group the press
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
@@ -19505,8 +19544,9 @@ class Assumptions:
         gems = build.ctx.gems
 
         def sets_off(x: dict) -> bool:
-            if names is not None:
-                return any(n in str(x.get("name") or "") for n in names)
+            if names is not None:  # (RECHECK3C: a name in `exact` matches the whole gem name only: "Arc", not "Arctic")
+                return any((n == str(x.get("name") or "")) if n in exact else (n in str(x.get("name") or ""))
+                           for n in names)
             return conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
                    and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
@@ -20384,7 +20424,8 @@ class Assumptions:
         boss = getattr(getattr(build.ctx, "request", None), "boss", None)
         seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": boss} if boss else {})}
         mods, notes = models.arctic_armour_model(seen, number(row.get("cooldown")), level,
-                                                 set(build.ctx.request.forbid_ledger_entries))
+                                                 set(build.ctx.request.forbid_ledger_entries),
+                                                 gem_level=armour.gem_level)
         live = any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods)
         return mods, notes, ({armour.group} if live else set())
 
@@ -21037,7 +21078,14 @@ class Assumptions:
             if summoner_cost > 0 or summoner_skill is not None and summoner_skill.name != main.name:
                 # (the main isn't the summoner: its own cost stays PoB's, at the replacement rate where PoB charges it a
                 # placement; the placements' cost is added to the spend)
-                if main_placed and duration > 0:
+                free_place = (rules10.on() and summoner_skill is not None  # (RECHECK3D: models.TOTEM_PLACE_COST_1_0)
+                              and models.totem_place_cost_1_0(summoner_skill.name)[0] == 0)
+                if main_placed and free_place:
+                    placed_share = 0.0
+                    how += (f"; {main.name}'s own cost, which PoB 0.5 charges a placement, isn't charged: "
+                            f"{summoner_skill.name} places for no cost in 1.0 (the 1.0 export) and {main.name}'s cost "
+                            "is paid at each use (line 868)")
+                elif main_placed and duration > 0:
                     placed_share = models.totem_cost_share(main_rate, placements)
                     how += (f"; {main.name}'s own cost, which PoB charges a placement ({number(own.get('ManaCost')):,.0f} "
                             f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (PoB's reading, likely not "
@@ -21632,7 +21680,8 @@ class Assumptions:
             number(stats.get("AreaOfEffectMod")) or 1.0, breaks, breaks_how, limit or 20.0, seconds or 10.0, made,
             forbidden, at_boss, shatter, shatter_radius, bool(got.get("byTotem")))
         # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, the main's own group)
-        gp10_mods, gp10_notes = models.grim_pillars_1_0_mods(main.name, main.stat_set, read, group["index"])
+        gp10_mods, gp10_notes = models.grim_pillars_1_0_mods(main.name, main.stat_set, read, group["index"],
+                                                             main.gem_level)  # (RECHECK3C: its level's ratio)
         return gp_mods + gp10_mods, gp_notes + gp10_notes
 
     def side_grim_pillars(self, main_group: dict | None, stats: dict, forbidden: set[str]
@@ -21675,14 +21724,14 @@ class Assumptions:
                            "read": number((gp_row.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create")),
                            "field": number(pillars.get("AreaOfEffectRadius")) / 10,
                            "erupt": number(pillars.get("AreaOfEffectRadiusSecondary")) / 10,
-                           "at_boss": bool(why), "where": why})
+                           "at_boss": bool(why), "where": why, "level": gp_row.get("gemLevel")})
         config = build.call("getConfig") or {}
         config = config.get("input", config) if isinstance(config, dict) else {}
         side_mods, side_notes = models.side_grim_pillars_model(copies, number(config.get("enemyDistance")) / 10 or None,
                                                                bosses.hit_radius(stats)[0], forbidden)
         for copy in copies:  # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, each copy's own set)
             copy_mods, copy_notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, copy["scored"], copy["read"],
-                                                                 copy["group"])
+                                                                 copy["group"], copy.get("level"))
             side_mods, side_notes = side_mods + copy_mods, side_notes + copy_notes
         return side_mods, side_notes
 
@@ -21972,7 +22021,7 @@ class Assumptions:
                 det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
                            f"1736: limit modifiers now reach it; {base_limit:g} without)")
         if main.name == models.STORMBLAST:
-            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources())
+            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources(), exact=models.BEAM_SOURCES_1_0)
             share, more, sb_how = models.stormblast_1_0(uses, det_rate, arcs, det_limit, det_seconds, main.gem_level)
             det_how = f"{det_how}; arcing shots: {arcs_how}" + (f"; {sb_how}" if sb_how else "")
         if main.name == "Earthshatter":
@@ -26072,6 +26121,14 @@ class Assumptions:
 # Fissures have a N% chance to create an additional Fissure": four Mods, the passive area_attacks40_) and
 # fissure_skills_limit_+ (physical70_), both on skills that already create them; PoB's Data/Uniques: no Fissure line.
 # So no item, passive or soul core makes another Slam create Fissures; poe2db not checked.)
+# (RECHECK2, 11 Dec, installed 1.0 build 27312575) CreatesFissure keeps its id and gains Earthrend, Blade Plunge and
+# Entangling Fissures (checked: ActiveSkills carrying CreatesFissure, snapshot-27312575 vs 26744644); PoB's 0.5 gem data
+# has none of the three, so they count by name (FISSURE_SKILLS_10) until PoB's data is 1.0's. 1.0 also adds an item mod
+# that Triggers a separate Crater skill on Slam landing (Mods ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlam
+# Landing1, "Spend an Endurance Charge if able when you Slam to Trigger Crater"; TriggeredCraterFromEnduranceChargePlayer
+# is CreatesFissure): whether that makes the Slam one "that creates Fissures" for Mountain Splitter is UNVERIFIED, so
+# not read here (the Slam keeps Mountain Splitter: a possible OVERCOUNT on such an item, LOW).
+FISSURE_SKILLS_10 = frozenset({"Earthrend", "Blade Plunge", "Entangling Fissures"})
 CRATER = "Crater"
 
 
@@ -26088,7 +26145,7 @@ def mountain_splitter_slam(main: str | None, main_types: set[str], main_info: di
         return False, "no main skill: 0"
     if "Slam" not in main_types or not main_info.get("attack", "Attack" in main_types):
         return False, f"{main} is not a Slam Attack: 0"
-    if "CreatesFissure" in main_types:
+    if "CreatesFissure" in main_types or main in FISSURE_SKILLS_10:
         return False, f"{main} creates Fissures (the game's CreatesFissure type): 0"
     gems = (main_group or {}).get("gems") or []
     if any(g.get("name") == CRATER and g.get("enabled", True) for g in gems):

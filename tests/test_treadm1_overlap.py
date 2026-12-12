@@ -131,6 +131,12 @@ def test_one_owner_per_1_0_tree_line():
 READER_WITH_POB = {
     "r10_tread_b.CHARGE_8S": "charge_8s_model adds only (window share - PoB's stopgap share) on the tread-b stopgaps",
     "models.AFTERSHOCK_LINES[0]": "aftershock_chance feeds Jagged Ground's uptime (assumptions.py's Jagged II), not DPS",
+    # (RECHECK2: 1.0's Mace / any-Slam words drop "additional" (27312575 stat_descriptions.csd); aftershock_model's DPS
+    # "more" brings the hits to 1 + A AGAINST the ledger's tread3-aftershock-*-surpassing "more DPS" (ledger_slam_mores),
+    # as it does for 0.5's aftershock-chance-mace / -any: one count, plus the ailment / delay corrections)
+    "models.AFTERSHOCK_LINES[2]": "aftershock_model replaces the ledger's more DPS (ledger_slam_mores), not on top",
+    "models.AFTERSHOCK_LINES[4]": "aftershock_model replaces the ledger's more DPS (ledger_slam_mores), not on top",
+    "models.AFTERSHOCK_LINES[5]": "aftershock_model replaces the ledger's more DPS (ledger_slam_mores), not on top",
     "models.HAZARD_REARM_LINE": "hazard_rearm counts Hazard triggers (hazard_sources); 0 for the Permafrost cone",
     "models.REPEAT_LINE": "repeat_echo_model's Repeat / Echo interaction correction (REPEAT_ECHO_ENTRIES names it)",
 }

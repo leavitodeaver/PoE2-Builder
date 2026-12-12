@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -45,14 +46,17 @@ def test_trap_skills_are_scored_on_published_trap_weapons_or_held_with_a_reason(
     assert not preview.TRAP_SKILLS & preview.names()
 
 
-def test_the_trap_weapons_numbers_are_the_unique_cards_less_their_own_lines():
+def test_the_trap_weapons_numbers_are_the_1_0_weapon_rows():
+    """(RECHECK2 P3; was the unique cards less their lines) WeaponTypes rows 440 / 438 of the installed 1.0 build 27312575:
+    Spike Trap 21-43; Brazier Trap 22-37 with its implicit's hidden 35% as Fire (the split LOW)."""
     from builder.preview import traps
 
-    assert traps.TRAP_BASES["Spike Trap"]["PhysicalMin"] == 19 and traps.TRAP_BASES["Spike Trap"]["PhysicalMax"] == 32
-    assert traps.TRAP_BASES["Brazier Trap"]["PhysicalMin"] == 32 - 18 and traps.TRAP_BASES["Brazier Trap"]["PhysicalMax"] == 54 - 35
+    assert traps.TRAP_BASES["Spike Trap"]["PhysicalMin"] == 21 and traps.TRAP_BASES["Spike Trap"]["PhysicalMax"] == 43
+    brazier = traps.TRAP_BASES["Brazier Trap"]
+    assert (brazier["PhysicalMin"], brazier["PhysicalMax"]) == pytest.approx((14.3, 24.05))
+    assert (brazier["FireMin"], brazier["FireMax"]) == pytest.approx((7.7, 12.95))
     assert traps.BRAZIER_TRAP_SPEED == pytest.approx(1.85 / 1.12, abs=0.01)
-    # R101-33 (MEDIUM): Miracle Apparatus's Fire 7-10 has no line on its card: the Brazier Trap base's own local Fire
-    assert (traps.TRAP_BASES["Brazier Trap"]["FireMin"], traps.TRAP_BASES["Brazier Trap"]["FireMax"]) == (7, 10)
+    assert traps.SPIKE_TRAP_REQ["level"] == 33 and traps.BRAZIER_TRAP_REQ["level"] == 21
     assert "FireMin" not in traps.TRAP_BASES["Spike Trap"]  # (Rune Gear's card shows no Fire)
     assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
     assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
@@ -76,7 +80,11 @@ def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
 def test_grim_bargain_fills_darkness_from_the_builds_own_crits():
     # 1.0.0 line 99; poe2db 8 Dec (provisional): 5 Darkness a Critical Hit; Darkness consumed counts 10% more.
     assert stealth.grim_bargain_darkness(0.0, 3.0) == 0  # no crits: no Darkness from it (no flat rate)
-    assert stealth.grim_bargain_darkness(1.5, 2.0) == pytest.approx(15.0)
+    # (RECHECK2 P3, the 1.0 files) 3 Darkness a second while you have Crit Recently (1 - e^(-4 x crits/s)); the consume
+    # line by gem level (level + 2 %)
+    assert stealth.grim_bargain_darkness(1.5, 2.0) == pytest.approx(3 * 2.0 * (1 - math.exp(-6.0)))
+    assert stealth.grim_consume_more(20) == pytest.approx(0.22) and stealth.grim_consume_more(8) == pytest.approx(0.10)
+    assert stealth.grim_consume_more(None) == pytest.approx(0.10)
     # an Ambush on every use at 30 Darkness, no Shades: x1.6 (GGG's 2% a Darkness, R103-1), with Grim Bargain's 10% x1.66
     assert stealth.ambush_more(1.0, 1.0, 30, 0)[1] == pytest.approx(1.6)
     assert stealth.ambush_more(1.0, 1.0, 30, 0, consume=1.1)[1] == pytest.approx(1.66)
@@ -100,27 +108,30 @@ def test_shadow_extractions_second_hit_is_a_second_122_percent_hit_not_a_bigger_
     assert "no Engulf source" in notes[0]["basis"]  # (R101-17: no Engulf, no Backstab: 0, never a flat rate)
 
 
-def test_shadow_extractions_backstab_comes_once_per_engulf_from_the_builds_own_sources(monkeypatch):
-    # RESEARCH101 R101-17: Backstab (177%) once per Engulfed in Darkness on the boss, the hit consuming it.
+def test_shadow_extractions_backstab_comes_per_engulf_consume_from_the_builds_own_sources(monkeypatch):
+    # RESEARCH101 R101-17: a Backstab when the hit consumes an Engulfed in Darkness; (RECHECK2 P3, the installed 1.0
+    # files) 181% against the hit's 121% (both L11; 1.50 at every level), 3 Consumes an Engulf on a Unique boss, and each
+    # Consume explodes the Engulf (102% / 187% of the hit, LOW).
     from types import SimpleNamespace
 
     from builder.preview import duplicity as dup
     from builder.preview import skills
     from builder.search import models
 
-    assert skills.backstab_share(0.0, 1.0) == 0 and skills.backstab_share(0.25, 0.5) == 0.5
+    assert skills.backstab_share(0.0, 1.0) == 0 and skills.backstab_share(0.25, 0.5, consumes=1) == 0.5
+    assert skills.backstab_share(0.1, 1.0) == pytest.approx(0.3)  # (3 Consumes an Engulf on a Unique)
     assert skills.backstab_share(3.0, 1.0) == 1  # (at most one Backstab a use)
-    assert skills.extraction_more(0) == pytest.approx(2) and skills.extraction_more(1) == pytest.approx(2 + 177 / 122)
-    monkeypatch.setattr(dup, "engulf_applications", lambda build, stats, name: (0.25, ["Blade of Night 0.250/s (x)"]))
-    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.1, "x"))
+    assert skills.extraction_more(0) == pytest.approx(2) and skills.extraction_more(1) == pytest.approx(2 + 181 / 121)
+    monkeypatch.setattr(dup, "engulf_applications", lambda build, stats, name: (0.1, ["Blade of Night 0.100/s (x)"]))
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.05, "x"))
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
-    mods, notes, _ = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
-    assert mods[0]["value"] == pytest.approx(100 * (1 + 0.25 * 177 / 122), abs=0.01)
-    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.25)
-    assert "25% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
-    # R101-34: one consumer per Engulf; the row lets each Immobilise (0.1/s) take one first: 0.15 Backstabs a use
-    assert "One consumer per Engulf (R101-34)" in notes[0]["basis"]
-    assert f"took an Engulf first x{2 + 0.15 * 177 / 122:.2f}" in notes[0]["basis"]
+    mods, notes, added = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
+    assert mods[0]["value"] == pytest.approx(100 * (skills.extraction_more(0.3) - 1), abs=0.01)
+    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.3)
+    assert "30% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
+    assert f"took an Engulf first x{2 + 0.15 * 181 / 121:.2f}" in notes[0]["basis"]
+    assert added == pytest.approx(0.3 * 100 * 102 / 187)
+    assert notes[1]["label"].startswith("Engulf explosions from Shadow Extraction's Consumes")
 
 
 def test_engulf_applications_add_each_side_skills_own_rate_and_skip_the_main(monkeypatch):
@@ -204,44 +215,33 @@ def test_trap_skills_throw_at_the_bases_throw_time_not_the_cards_attack_rate():
     assert all(b["AttackRateBase"] == pytest.approx(1.25) for b in traps.TRAP_BASES.values())
     assert traps.SPIKE_TRAP_SPEED == 1.70  # (kept as the card shows, not used as the throw rate)
     text = traps.note()  # (the wording added after POE2T15116: the base Fire, the throw time, the evidence tag)
-    assert "14-19 Physical + its own 7-10 Fire (R101-33)" in text and "0.80 s Throw Time (R101-31)" in text
-    assert "(checked: poe2db 1.0's Traps page and both cards, 8 Dec" in text
+    assert "Spike Trap (21-43 Physical" in text and "22-37 with 35% of it as Fire" in text  # (RECHECK2 P3)
+    assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 440 / 438, build 27312575" in text
     rows = [r for r in preview.gem_rows() if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"]
     assert len(rows) == 7 and all("R101-31" in json.dumps(r) for r in rows)
 
 
-def test_contingency_plan_refreshes_a_trap_main_skills_stored_uses_from_the_builds_own_casts(monkeypatch):
-    # RESEARCH101 R101-32: cast from the second weapon set's Dagger; refresh = the stored uses back at once.
+def test_contingency_plan_speeds_a_trap_main_skills_cooldown_during_its_buff(monkeypatch):
+    # (RECHECK2 P3; was R101-32's set-2 Dagger, refresh and Empower) the installed 1.0 files: cast with the Trap, a 6 s
+    # Buff (its cooldown waits for it), the level's Trap Cooldown Recovery during it (L13 12%, L20 40%); no Empower.
     from types import SimpleNamespace
 
     from builder.preview import contingency
     from builder.search import conditions, models
 
     row = _row("Contingency Plan")
-    assert row["model"]["cooldown"] == 50 and row["weaponTypes"] == ["Dagger"]  # (the card's: cast from set 2)
-    assert ["base_cooldown_speed_+%", 36] in row["model"]["constantStats"] and row["model"]["damage_pct"] == 0
-    assert contingency.extra_throws(0.02, 2) == pytest.approx(0.04) and contingency.extra_throws(0.02, 0) == 0.02
-    assert contingency.empowered_share(0.02, 2, 0.04) == 1 and contingency.empowered_share(0.0, 2, 1) == 0
-    groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
-    held = [{"slot": "Weapon 1", "type": "TrapTool", "name": "Rune Gear"},
-            {"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
+    assert row["model"]["cooldown"] == 50 and row["weaponTypes"] == ["TrapTool"] and row["model"]["constantStats"] == []
+    assert contingency.trap_cdr(1) == -36 and contingency.trap_cdr(13) == 12 and contingency.trap_cdr(20) == 40
+    assert contingency.trap_cdr(22) == 44
+    assert contingency.uptime(1 / 50) == pytest.approx(6 / 56) and contingency.uptime(0) == 0
+    groups = [{"index": 3, "gems": [{"name": "Contingency Plan", "level": 20}]}]
     build = SimpleNamespace(call=lambda name, indices=None, **_: {"groups": groups} if name == "groups"
-                            else {"items": held} if name == "facts" else {"rates": [{"name": "Contingency Plan"}]})
+                            else {"items": []} if name == "facts" else {"rates": [{"name": "Contingency Plan"}]})
     monkeypatch.setattr(models, "press_choices", lambda build: None)
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (1 / 50, "its cooldown", False))
     mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
-    extra, throws = 2 / 50, 1 / 6 + 2 / 50  # (Fire Trap: 6 s, 2 stored uses)
-    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * extra * 6, abs=0.01)
-    assert mods[1]["name"] == "Damage" and mods[1]["type"] == "INC"
-    assert mods[1]["value"] == pytest.approx(22 * extra / throws, abs=0.01)
-    assert "RE-CHECK at 1.0" in notes[0]["basis"] and "Keep Glass Shank in weapon set 2" in notes[0]["play"]
-    # AUDIT67 A67-33: no Dagger in weapon set 2 (none, or only in set 1's place): 0, and the note says what to equip
-    for without in ([held[0]], [held[0], {"slot": "Weapon 1 Swap", "type": "Sword", "name": "x"}]):
-        held[:] = without
-        mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
-        assert mods == [] and notes[0]["value"] == 0 and "Equip any Dagger in weapon set 2" in notes[0]["play"]
-    held[:] = [{"slot": "Weapon 1", "type": "TrapTool", "name": "Rune Gear"},
-               {"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
+    assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * 6 / 56 * 0.40, abs=0.01)
+    assert "no refresh, no Empower" in notes[0]["basis"] and "level 20" in notes[0]["basis"]
     mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
     assert mods == [] and notes[0]["value"] == 0  # (not a trap skill: 0, said)
     empty = SimpleNamespace(call=lambda name, **_: {"groups": []})
@@ -296,7 +296,7 @@ def test_whirling_blades_added_attack_time_scales_with_attack_speed():
 
 
 def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch):
-    # 1.0.0 line 86; best judgment (RE-CHECK at 1.0): 5 blade Hits of 25% x the Impales Extracted, per use
+    # 1.0.0 line 86; (RECHECK2 P3, the 1.0 files) one Impale Extracted a use into a blade of 5 + (level - 1) // 6 Hits
     from types import SimpleNamespace
 
     from builder.preview import vortex
@@ -306,11 +306,13 @@ def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch
     assert row["model"]["damage_pct"] == 25 and row["model"]["attack_speed_pct"] == 160
     assert row["model"]["cost_per_second"] is True and row["weaponTypes"] == ["Dagger"]
     assert vortex.blade_hits_per_use(0.5, 1.0) == pytest.approx(2.5) and vortex.blade_hits_per_use(0.0, 1.0) == 0
+    assert vortex.blade_hits_per_use(3.0, 1.0) == pytest.approx(5)  # (one Extraction a use: no more than one blade)
+    assert [vortex.blade_hits(n) for n in (1, 6, 7, 13, 19, 20, 37)] == [5, 5, 6, 7, 8, 8, 11]
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
     monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.8, ["Spear Throw 0.80/s"]))
     mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})
-    assert mods[0]["value"] == pytest.approx(100 * (5 * 0.8 / 2.0 - 1)) and mods[0][models.HIT_CUT_PER_USE] == 2
-    assert "Spear Throw 0.80/s" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(100 * (7 * 0.8 / 2.0 - 1)) and mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.8)
+    assert "Spear Throw 0.80/s" in notes[0]["basis"] and "gem level 13" in notes[0]["basis"]  # (no level read: the card's 13)
     monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.0, []))
     mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})
     assert mods[0]["value"] == pytest.approx(-100) and "no Impale source" in notes[0]["basis"]  # (no blades: 0)
@@ -372,7 +374,7 @@ def test_the_infiltrators_nodes_carry_ggg_official_text():
 def test_the_1_0_trap_rows_are_hazards_and_fire_trap_a_detonator():
     # poe2db 1.0's trap cards (re-read 9 Dec): every one tagged Hazard; Fire Trap also Detonator (PoB SkillType names)
     rows = {r["name"]: r for r in json.loads((ROOT / "builder" / "preview" / "gems.json").read_text(encoding="utf-8"))
-            ["gems"] if "TrapTool" in (r.get("weaponTypes") or [])}
+            ["gems"] if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"}
     assert len(rows) == 7 and all("Hazard" in r["skillTypes"] and "hazard" in r["tags"] for r in rows.values())
     assert [n for n, r in rows.items() if "Detonator" in r["skillTypes"]] == ["Fire Trap"]
     assert all("is_hazard" in r["model"]["stats"] for r in rows.values())
@@ -381,7 +383,7 @@ def test_the_1_0_trap_rows_are_hazards_and_fire_trap_a_detonator():
 def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_nodes(monkeypatch):
     from types import SimpleNamespace
 
-    from builder.preview import contingency, infiltrator, stealth
+    from builder.preview import infiltrator, stealth
     from builder.search import conditions, models
 
     # (NEWD4) Dissimulation / Deceptive Coin aren't Infiltrator nodes; (NEWD5, A67-119) they are main-tree notables,
@@ -389,16 +391,11 @@ def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_no
     both = _infiltrator_build(["Stolen Sight", "Perfect Crime"], [], {})
     assert infiltrator.allocated(both) == {"Stolen Sight", "Perfect Crime"} and stealth.shades_alive(0.5) == 3
     assert infiltrator.allocated(SimpleNamespace(call=lambda *a, **k: 1 / 0)) == frozenset()  # (a stand-in: none)
-    # Expert Planning: Contingency Plan's refresh gives Fire Trap's 2 stored uses + 1
-    groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
+    # Expert Planning's +1 Cooldown Use (RECHECK2 P3: Contingency Plan no longer refreshes, so the use adds no sustained
+    # throw there; the count itself is still read)
     passives = [{"name": "Expert Planning", "ascendancy": "Infiltrator"}]
-    held = [{"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
-    build = SimpleNamespace(call=lambda name, **_: {"groups": groups} if name == "groups" else
-                            {"items": held, "passives": passives} if name == "facts" else {"rates": [{"name": "Contingency Plan"}]})
-    monkeypatch.setattr(models, "press_choices", lambda build: None)
-    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (1 / 50, "its cooldown", False))
-    mods, _ = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
-    assert mods[0]["value"] == pytest.approx(100 * (3 / 50) * 6, abs=0.01)
+    build = SimpleNamespace(call=lambda name, **_: {"passives": passives, "items": []})
+    assert infiltrator.extra_cooldown_uses(build) == 1
 
 
 def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(monkeypatch):
@@ -410,8 +407,10 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     from builder.search import conditions, models
 
     assert infiltrator.darts_per_use(1 / 6, 1 / 6) == pytest.approx(1)
-    assert infiltrator.darts_per_use(2.0, 4.0) == pytest.approx(2.5 / 2)  # (Dart Traps' 0.4 s cooldown caps it)
-    assert infiltrator.darts_per_use(2.0, 4.0, recovery=1.3) == pytest.approx(2.5 * 1.3 / 2)  # (Expert Planning's 30%)
+    # (RECHECK2 P3: the 1.0 files' 0.30 s cooldown, 6 uses; 116% at level 20; was poe2db's 0.4 s / 120%)
+    assert infiltrator.DART_COOLDOWN == 0.30 and infiltrator.DART_PCT == 116.0
+    assert infiltrator.darts_per_use(2.0, 4.0) == pytest.approx((1 / 0.3) / 2)  # (Dart Traps' 0.3 s cooldown caps it)
+    assert infiltrator.darts_per_use(2.0, 5.0, recovery=1.3) == pytest.approx((1 / 0.3) * 1.3 / 2)  # (Expert Planning's 30%)
     assert infiltrator.darts_per_use(0.0, 1.0) == 0
     ctx = SimpleNamespace(gems={"Caltrops": {"tags": ["attack", "hazard"], "skillTypes": ["Attack"]},
                                 "Spearfield": {"tags": ["attack"], "skillTypes": ["Attack", "Hazard"]},
@@ -438,14 +437,14 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
     darts = (1 / 6 + 0.2 * 1.25) / (1 / 6)  # (Fire Trap's own detonations + Caltrops' x (1 + Rearm I's 25%))
-    assert mods[0]["value"] == pytest.approx(100 * darts * 120 / 352, abs=0.01)
+    assert mods[0]["value"] == pytest.approx(100 * darts * 116 / 352, abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(1 + darts)
     assert "Caltrops 0.250/s (x1.25 Rearm)" in notes[0]["basis"] and "x 1.30 recovery" in notes[0]["basis"]
     assert "Stolen Sight" in notes[1]["basis"] and notes[1]["value"] == 0
     # a non-Hazard Attack main: the side Hazards' darts still count, against its own 122%
     groups[0]["gems"] = [{"name": "Shadow Extraction"}]
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
-    assert mods[0]["value"] == pytest.approx(100 * 0.25 * 120 / 122, abs=0.01)
+    assert mods[0]["value"] == pytest.approx(100 * 0.25 * 116 / 122, abs=0.01)
     # no Hazard skill: 0, with a note and a play line (never silent)
     groups.pop()
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
@@ -531,8 +530,9 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
     # x3.2 detonations at 30% less (x2.24), over Rearm I's x1.25
     assert mods[0]["value"] == pytest.approx(100 * (3.2 * 0.7 / 1.25 - 1), abs=1e-3)
     assert "Izaro's Prototype" in notes[0]["play"] and "30% less" in notes[0]["basis"]
-    # (A67-55) its casts are charged to your time: 0.2 a second (the stub's rate) x its 0.5 s fallback cast
-    assert mods[-1][models.PLAYER_TIME_KEY] == "Izaro's Prototype's casts" and mods[-1]["value"] == pytest.approx(-10)
+    # (A67-55) its casts are charged to your time: 0.2 a second (the stub's rate) x its 0.6 s fallback cast (RECHECK2 P3:
+    # GrantedEffects IzarosPrototypePlayer CastTime 600)
+    assert mods[-1][models.PLAYER_TIME_KEY] == "Izaro's Prototype's casts" and mods[-1]["value"] == pytest.approx(-12)
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {"Speed": 1.0})
     assert len(mods) == 1 and models.PLAYER_TIME_KEY in mods[0] and notes[0]["value"] == 0
     # the option taken but the totem not among the build's skills: nothing, and no pulses for Dart Traps

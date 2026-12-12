@@ -4231,7 +4231,8 @@ class Search:
         self.play_notes.pop("low_life", None)
         lines = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         objective.life_factor = 1.0
-        if any(LOW_LIFE_LINE.search(t) for t in lines):
+        from builder.search import mecha2  # (RECHECK3D: "You have Executioner", mecha2.EXECUTIONER_LINE's note)
+        if any(LOW_LIFE_LINE.search(t) or mecha2.EXECUTIONER_LINE.search(t) for t in lines):
             above = objective.dps(self.build.stats)
             self.build.set_config({"conditionEnemyLowLife": True})
             self.assumptions.apply()

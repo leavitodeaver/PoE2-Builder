@@ -15,8 +15,8 @@ MEDIUM: 1.0's Shroud is the dagger dash attack; the second card is the 0.5 clien
 Metadata/Items/Gems/SkillGemShroud -> GrantedEffects ShroudPlayer -> ActiveSkills "shroud", DisplayedName
 "[DNT-UNUSED] Shroud"). AUDIT67 A67-2 had held it as a possible undercount until R101-16 gave the evidence.
 No source in the build: 0, with a note. Darkness (PREVIEW5): Conceal's 10 on the Stealth it supports, plus
-Engulf in Darkness's Remnants (+5 an explosion) and Impales on an Engulfed boss (+1 each) over the cycle, and (NEWS1)
-Grim Bargain's 5 a Critical Hit of the main skill, at most 30.
+Engulf in Darkness's Remnants (+3 an explosion) and Impales on an Engulfed boss (+1 each) over the cycle, and (NEWS1)
+Grim Bargain's 3 a second while the main skill has Crit Recently (RECHECK2 P3), at most 30.
 """
 
 from __future__ import annotations
@@ -53,12 +53,25 @@ LABEL = f"Ambush (Stealth, Darkness, Shades){ASTERISK}"
 # crits_per_second); crits from the build's other skills are an UNDERCOUNT. The 10% counts on the Ambush's more damage
 # per Darkness (taken past the 30 cap: 'count as consuming' reads as the effect, not the pool, LOW); not on Whirling
 # Blades' knives per Darkness (UNVERIFIED either way: left at 1).
+# (RECHECK2 P3, 11 Dec: the installed 1.0 files, build 27312575) GrantedEffectStatSets GrimBargainPlayer: its Darkness is
+# skill_buff_grants_base_darkness_regeneration_per_minute_if_have_crit_recently 180 = 3 Darkness a second while you
+# have Crit Recently (the past 4 s), not "5 Darkness on Critical Hit" (poe2db's card: an OVERCOUNT for a build critting
+# more than 0.6 times a second); Recently from the main skill's crits a second as a Poisson chance, 1 - e^(-4 x crits/s).
+# Its consume line skill_buff_grants_skills_count_as_consuming_darkness_amount_+% by gem level: L1 3, L8 10, L20 22
+# (level + 2, to L40 42; was a flat 10%, L8's).
 GRIM_BARGAIN = "Grim Bargain"
-GRIM_DARKNESS_ON_CRIT = 5.0
-GRIM_CONSUME_MORE = 0.10
+GRIM_DARKNESS_PER_SECOND = 3.0
+GRIM_CONSUME_MORE = 0.10  # (L8: kept as the default for a group read without a level)
+
+
+def grim_consume_more(level: float | None) -> float:
+    """Grim Bargain's 'count as consuming N% increased amount of Darkness' at gem `level` (level + 2 %), as a fraction."""
+    return (int(round(level)) + 2) / 100 if level else GRIM_CONSUME_MORE
 # (NEWS1, 9 Dec) Cloak of Darkness, a 60-Spirit Persistent buff (1.0.0 line 87; poe2db 1.0, 8 Dec, provisional): "Gain
 # 10 Guard per Darkness consumed", Guard 4 s. Shown, not counted (an UNDERCOUNT of survival: gems.json's row).
 CLOAK_OF_DARKNESS = "Cloak of Darkness"
+# (RECHECK2 P3, 11 Dec: the installed 1.0 files) skill_buff_grants_gain_X_guard_per_darkness_consumed by level: L1 4,
+# L10 8, L13-14 10, L15 12, L20 22 (+2 a level from L15): 10 is L13-14's; shown only (not scored), so it stays.
 CLOAK_GUARD_PER_DARKNESS = 10.0
 CLOAK_GUARD_SECONDS = 4.0
 
@@ -72,8 +85,10 @@ def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, f
 
 
 def grim_bargain_darkness(crits_per_second: float, cycle: float) -> float:
-    """Darkness Grim Bargain adds over one Stealth cycle: 5 a Critical Hit (poe2db 1.0, provisional)."""
-    return GRIM_DARKNESS_ON_CRIT * max(0.0, crits_per_second) * max(0.0, cycle)
+    """Darkness Grim Bargain adds over one Stealth cycle: 3 a second while you have Crit Recently (the 1.0 files), the
+    share of time with a crit in the past 4 s from the crits a second."""
+    recently = 1 - math.exp(-4 * max(0.0, crits_per_second))
+    return GRIM_DARKNESS_PER_SECOND * recently * max(0.0, cycle)
 
 
 def shade_limit(build: Any) -> tuple[int, str]:
@@ -526,14 +541,17 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
     explosions, boom = dup.engulf_explosions(read, name, baited)
     gain, gained = dup.darkness_gain(read, name, baited, explosions)
-    grim = _stealth_group(groups, GRIM_BARGAIN) is not None and name != GRIM_BARGAIN
+    grim_group = _stealth_group(groups, GRIM_BARGAIN)
+    grim = grim_group is not None and name != GRIM_BARGAIN
+    grim_more = grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
+                                        if g.get("name") == GRIM_BARGAIN), None)) if grim else 0.0
     crits = models.crits_per_second(models.at_main_share(read)) if grim else 0.0
     grim_gain = grim_bargain_darkness(crits, cycle) if grim else 0.0
     # (R10 NEWS4) the 1.0 tree's lines (ambush_inputs): maximum Darkness, "count as consuming N% increased amount of
     # Darkness" (added to Grim Bargain's 10%: both 'increased'), "N% increased Damage with Ambushing Skills"
     tree = ambush_inputs(build)
     cap = tree["max"]
-    consume = (1 + GRIM_CONSUME_MORE if grim else 1.0) + tree["consume"] / 100
+    consume = (1 + grim_more if grim else 1.0) + tree["consume"] / 100
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
     darkness = min(cap, conceal + gain * cycle + grim_gain + fortune)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
@@ -592,7 +610,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # (R10 NEWS4) rows for the tree's lines: without them; Ambushing damage on the Shades' repeats too (UNVERIFIED:
     # poe2db's Ambushing page calls any Hit of an Ambushing Attack an Ambushing Hit and is silent on a Shade's repeat)
     bare_tree, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, darkness), shades, ratio,
-                                  (1 + GRIM_CONSUME_MORE if grim else 1.0), shade_damage=shade_part)
+                                  (1 + grim_more if grim else 1.0), shade_damage=shade_part)
     shade_amb, _, _ = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_ambush=amb_f, **kw)
     tree_on = bool(tree["how"])
     whole, _, _ = ambush_more(1 / (1 / unbroken_total + 1 / speed), uses, darkness, shades, ratio, consume, **kw)
@@ -639,9 +657,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     if fortune > 0:
         plays.append("let Dark Fortune refill the Darkness between Ambushes")
     if gain > 0:
-        plays.append("collect the Engulf explosions' Remnants (+5 Darkness each)")
+        plays.append("collect the Engulf explosions' Remnants (+3 Darkness each)")
     if grim and grim_gain > 0:
-        plays.append(f"keep Grim Bargain up: {name}'s Critical Hits fill the Darkness (+5 each)")
+        plays.append(f"keep Grim Bargain up: {name}'s Critical Hits keep its Darkness coming (3 a second while you have Crit Recently)")
     play = "; ".join(plays)
     note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis,
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "

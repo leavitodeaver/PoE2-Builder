@@ -1,4 +1,4 @@
-"""R10 ITEMS1: Way of the Stonefist's Fists of Stone in 1.0 (1.0.0 lines 797-801). No engine: the texts only."""
+"""R10 ITEMS1: Way of the Stonefist's Fists of Stone in 1.0 (1.0.0 lines 797-801; RECHECK1B: the export's rows). No engine."""
 from __future__ import annotations
 
 import pytest
@@ -28,21 +28,37 @@ def test_per_level_lines_become_per_two_levels_in_10(monkeypatch):
 def test_05_keeps_per_level_lines_and_the_old_ranges(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert [stonefist.per_level_10(line) for line in stonefist.IMPLICITS] == stonefist.IMPLICITS
-    assert stonefist.scale_10("+(2.5-3)% to Critical Hit Chance") == "+(2.5-3)% to Critical Hit Chance"
+    row = {"id": "HandWrapsCriticalMultiplier5", "1": "+(2.5-3)% to Critical Hit Chance"}
+    assert stonefist.lines_10(row) == ["+(2.5-3)% to Critical Hit Chance"]
+    assert stonefist.unique_line_10("(18-24)% increased Area of Effect for Attacks") == \
+        "(18-24)% increased Area of Effect for Attacks"
 
 
-def test_the_three_shrunk_families_scale_to_the_notes_tops(monkeypatch):
-    """1.0.0 lines 798-800: up to +2% (was +3%), 22% (was 32%), 33% (was 55%); lower tiers by the same ratio (LOW)."""
+def test_each_row_takes_its_1_0_lines_from_the_export(monkeypatch):
+    """(RECHECK1B) 1.0.0 lines 798-801 gave only the tops; the export has every tier (handwraps_rows_10.json), and the
+    lower tiers aren't the tops' ratio (ES recharge T1 (26-30) -> (10-14), the old x33/55 gave 16-18). A row already
+    1.0's (the 1.0 PoB data, on by default) is as it is: never cut twice."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert stonefist.scale_10("+(2.5-3)% to Critical Hit Chance") == "+(1.7-2)% to Critical Hit Chance"
-    assert stonefist.scale_10("(29-32)% increased Area of Effect for Attacks") == \
-        "(20-22)% increased Area of Effect for Attacks"
-    assert stonefist.scale_10("(51-55)% faster start of Energy Shield Recharge") == \
-        "(31-33)% faster start of Energy Shield Recharge"
-    assert stonefist.scale_10("(7-10)% increased Area of Effect for Attacks") == \
-        "(5-7)% increased Area of Effect for Attacks"
-    other = "1% increased Area of Effect for Attacks per 10 Intelligence"
-    assert stonefist.scale_10(other) == other
+    rows = {"HandWrapsCriticalMultiplier5": ("+(2.5-3)% to Critical Hit Chance", "+(1.7-2)% to Critical Hit Chance"),
+            "HandWrapsStrength8": ("(29-32)% increased Area of Effect for Attacks",
+                                   "(21-22)% increased Area of Effect for Attacks"),
+            "HandWrapsStrength1": ("(7-10)% increased Area of Effect for Attacks",
+                                   "(7-8)% increased Area of Effect for Attacks"),
+            "HandWrapsEnergyShieldRechargeRate6": ("(51-55)% faster start of Energy Shield Recharge",
+                                                   "(31-33)% faster start of Energy Shield Recharge"),
+            "HandWrapsEnergyShieldRechargeRate1": ("(26-30)% faster start of Energy Shield Recharge",
+                                                   "(10-14)% faster start of Energy Shield Recharge")}
+    for mod_id, (old, new) in rows.items():
+        assert stonefist.lines_10({"id": mod_id, "1": old}) == [new], mod_id
+        assert stonefist.lines_10({"id": mod_id, "1": new}) == [new], mod_id  # (already 1.0's: kept)
+    other = {"id": "HandWrapsAlloyAttackAreaOfEffect1", "1": "1% increased Area of Effect for Attacks per 10 Intelligence"}
+    assert stonefist.lines_10(other) == [other["1"]]
+
+
+def test_the_1_0_per_level_rows_read_as_pob_parses_them(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert stonefist.per_level_10("Has +3 to Evasion Rating per 2 player levels") == \
+        "+3 to Evasion Rating per 2 player levels"
 
 
 def test_a_rare_transformed_in_10_and_05(data, monkeypatch):
@@ -51,28 +67,34 @@ def test_a_rare_transformed_in_10_and_05(data, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     text10, _ = stonefist.transform(raw, data.mods)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    text05, _ = stonefist.transform(raw, data.mods)
+    text05, _ = stonefist.transform(raw, stonefist_pools_05())
     assert "per player level" not in text10 and "+1 to maximum Energy Shield per 2 player levels" in text10
+    assert "Has " not in text10.split("Implicits:")[1]
     assert "Has +1 to maximum Energy Shield per player level" in text05
     aoe10 = next(line for line in text10.split("\n") if "Area of Effect for Attacks" in line)
     aoe05 = next(line for line in text05.split("\n") if "Area of Effect for Attacks" in line)
     assert int(aoe10.split("%")[0]) < int(aoe05.split("%")[0])
 
 
-def test_a_uniques_transformed_lines_scale_too_and_are_labelled_provisional(data, monkeypatch):
-    """(AUDIT67 A67-5) a unique's poe2db text (0.5) gets the same scaling; the result's label names the lines."""
-    name = "Empire's Grasp"
-    unique = stonefist.unique_texts().get(name)
-    if unique is None:
+def stonefist_pools_05():
+    from builder.data import GameData
+
+    return GameData().mods  # (POE2_RULES=0.5 set by the caller: PoB's own 0.5 dump)
+
+
+def test_a_uniques_lines_take_their_1_0_rows(data, monkeypatch):
+    """(RECHECK1B; AUDIT67 A67-5) a unique's poe2db text (0.5) takes the 1.0 row of each line; lines 1.0 kept stay."""
+    if stonefist.unique_texts().get("Empire's Grasp") is None:
         pytest.skip("no stonefist_uniques.json")
-    raw = "\n".join(["Rarity: Unique", name, "Leather Bracers", "Item Level: 82", "Implicits: 0", "+10 to Strength"])
     monkeypatch.delenv("POE2_RULES", raising=False)
-    text10, _ = stonefist.transform(raw, data.mods)
-    assert "(12-16)% increased Area of Effect for Attacks" in text10
-    label = stonefist.provisional_10(text10)
-    assert label and "(12-16)% increased Area of Effect for Attacks" in label and "PROVISIONAL" in label
-    assert "798-801" in label
+    grasp = "\n".join(["Rarity: Unique", "Empire's Grasp", "Leather Bracers", "Item Level: 82", "Implicits: 0", "+10 to Strength"])
+    killjoy = grasp.replace("Empire's Grasp", "Killjoy")
+    dread = grasp.replace("Empire's Grasp", "Dreadfist")
+    assert "(15-22)% increased Area of Effect for Attacks" in stonefist.transform(grasp, data.mods)[0]
+    text = stonefist.transform(killjoy, data.mods)[0]
+    assert "+(50-70) to maximum Runic Ward" in text and "+(1-2)% to Critical Hit Chance" in text
+    assert "+(1.5-2)% to Critical Hit Chance" in stonefist.transform(dread, data.mods)[0]  # (unchanged in 1.0)
+    assert stonefist.unique_line_10("+1% to Maximum Fire Resistance") == "+1% to Maximum Fire Resistance"  # (ambiguous)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    text05, _ = stonefist.transform(raw, data.mods)
-    assert "(18-24)% increased Area of Effect for Attacks" in text05
-    assert stonefist.provisional_10(text05) is None
+    assert "(18-24)% increased Area of Effect for Attacks" in stonefist.transform(grasp, data.mods)[0]
+    assert not hasattr(stonefist, "scale_10") and not hasattr(stonefist, "provisional_10")

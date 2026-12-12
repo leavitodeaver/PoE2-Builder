@@ -303,15 +303,22 @@
   status: proposed
 
 - id: TreadShieldSkillMain
-  title: The main skill is a Shield Skill (PoB skill type RequiresShield)
+  title: The main skill is a Shield Skill (skill type ShieldSkill in 1.0, RequiresShield in PoB's 0.5 data)
   kind: condition
-  skill_types: [RequiresShield]
-  confidence: theory
+  skill_types_any: [RequiresShield, ShieldSkill]
+  main_skills: '^(Shield Charge|Tempest Shield|Shield Crush|Shield Throw|Raise Shield|Resonating Shield|Magma Barrier|Magma Spray|Arcane Parry|Arcane Wave|Shield Wall|Fortifying Cry|Shield Wave|Parry|Soaring Midnight|Embrace The Fall)$'
+  confidence: datamined
   notes: >-
-    1.0 PREVIEW (GGG 73854d1). PoB's RequiresShield gems (0.5 data): Raise Shield, Resonating Shield, Shield Charge,
-    Shield Wall, Soaring Midnight (checked: gems.json skillTypes). 1.0's "Shield Skills" taken as these (RE-CHECK at 1.0:
-    the 1.0 skill-type list).
-  sources: ["data/pob-bb52d6b368/gems.json (skillTypes RequiresShield)"]
+    1.0 (RECHECK2, 11 Dec, installed build 27312575): 1.0 renamed the type: ActiveSkillType has ShieldSkill and no
+    RequiresShield / RequiresBuckler (checked: ActiveSkillType ids holding Shield / Buckler in snapshot-27312575 vs
+    26744644). Its 16 player skills (ActiveSkills carrying ShieldSkill, DNT-UNUSED rows left out): Shield Charge, Tempest
+    Shield, Shield Crush, Shield Throw, Raise Shield, Resonating Shield, Magma Barrier, Magma Spray, Arcane Parry, Arcane
+    Wave, Shield Wall, Fortifying Cry, Shield Wave, Parry, Soaring Midnight, Embrace The Fall. 0.5's RequiresShield list
+    (Raise Shield, Resonating Shield, Shield Charge, Shield Wall, Soaring Midnight, Tempest Shield, Shield Crush) and
+    RequiresBuckler (Parry) are inside it. On while the MAIN skill has either type (PoB's 0.5 data types RequiresShield;
+    a 1.0 PoB data, ShieldSkill) or is one of the 16 by name (PoB's 0.5 data types Fortifying Cry, Magma Barrier and
+    Parry without RequiresShield). Before: RequiresShield only, an UNDERCOUNT for the 9 others.
+  sources: ["data/snapshot-27312575/tables/ActiveSkills.json (ActiveSkillTypes ShieldSkill)", "data/snapshot-27312575/tables/ActiveSkillType.json", "data/pob-bb52d6b368/gems.json (skillTypes RequiresShield)"]
   status: proposed
 
 - id: tread3-shield-skill-damage
@@ -332,11 +339,15 @@
   title: The main skill creates Fissures (PoB skill type CreatesFissure)
   kind: condition
   skill_types: [CreatesFissure]
+  main_skills: '^(Earthrend|Blade Plunge|Entangling Fissures|Crater)$'
   confidence: datamined
   notes: >-
     1.0 PREVIEW (GGG 73854d1). PoB's CreatesFissure gems (0.5 data): Earthshatter, Entangle, Forge Hammer, Fury of the
     Mountain, Glacial Cascade, Molten Crash, Starborn Onslaught, Storm Wave, Sunder, Volcanic Fissure (checked:
-    gems.json skillTypes).
+    gems.json skillTypes). 1.0 (RECHECK2, 11 Dec, installed build 27312575): the type keeps its id (CreatesFissure) and
+    gains Earthrend, Blade Plunge, Entangling Fissures and a second Crater (from Endurance Charges) (checked: ActiveSkills
+    carrying CreatesFissure, snapshot-27312575 vs 26744644); those are on by name too (main_skills) until PoB's data is
+    1.0's (PoB's 0.5 data has no Earthrend, Blade Plunge or Entangling Fissures and types Crater with nothing).
   sources: ["data/pob-bb52d6b368/gems.json (skillTypes CreatesFissure)", "vendor/PathOfBuilding-PoE2/src/Data/Global.lua (CreatesFissure = 164)"]
   status: proposed
 
@@ -414,15 +425,19 @@
   status: proposed
 
 - id: TreadMeleeTotem
-  title: The build summons a Totem that uses Melee Attacks (Ancestral Warrior Totem)
+  title: The build summons a Totem that uses Melee Attacks whose limit can change (Shockwave Totem)
   kind: condition
-  skills: '^Ancestral Warrior Totem$'
-  confidence: theory
+  skills: '^Shockwave Totem$'
+  confidence: datamined
   notes: >-
-    1.0 PREVIEW (GGG 73854d1). The only gem typed SummonsTotem + Melee in PoB's data (checked: gems.json skillTypes;
-    Shockwave Totem is SummonsTotem without Melee, so not counted: UNVERIFIED whether 1.0 calls its slam a Melee Attack,
-    RE-CHECK at 1.0).
-  sources: ["data/pob-bb52d6b368/gems.json (skillTypes SummonsTotem, Melee)"]
+    1.0 (RECHECK2, 11 Dec, installed build 27312575; was Ancestral Warrior Totem, an OVERCOUNT). The line's stat is
+    additional_melee_attacking_totems_allowed; the game marks a melee-attacking totem by base_skill_summons_melee_attacking_totems,
+    and its one carrier is ShockwaveTotemPlayer (ImplicitStats) (checked: every GrantedEffectStatSets list holding it,
+    snapshot-27312575; the stat isn't in 26744644). Ancestral Warrior Totem (also SummonsTotem + Melee) carries
+    non_modifiable_totem_limit (AncestralWarriorTotemPlayer ConstantStats), so "+N to maximum ... Totems" can't raise it.
+    In 1.0 Shockwave Totem is typed Melee (ActiveSkills shockwave_totem: SummonsTotem, Limit, Melee ...); PoB's 0.5 data
+    types it without Melee, so the condition is by name.
+  sources: ["data/snapshot-27312575/tables/GrantedEffectStatSets.json (ShockwaveTotemPlayer, AncestralWarriorTotemPlayer)", "data/snapshot-27312575/tables/ActiveSkills.json (shockwave_totem)"]
   status: proposed
 
 - id: tread3-melee-totem-limit

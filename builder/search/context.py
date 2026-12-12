@@ -128,8 +128,8 @@ GONE_GEMS = {
 #   1251); "Lighting Penetration" (line 1281, the notes' typo) is "Lightning Penetration". Fire / Cold / Lightning
 #   Penetration copies are converted to the new Elemental Penetration support (lines 1209, 1250, 1281; GEMB1's numbers).
 # - The notes' "Branching Fissures" (line 1194) is read as "Branching Fissures I", by the notes' own pattern (the unsuffixed
-#   name is tier I, as "Fire Penetration" above). Branching Fissures II stays offered: no line names it (UNVERIFIED either
-#   way; never excluded on an unverified claim; settle with the 1.0 files).
+#   name is tier I, as "Fire Penetration" above). (RECHECK1: the 1.0 files settle it: Branching Fissures II has no
+#   crafting type in 1.0 either, so it is gone too; see the list below.)
 # - Rapid Attacks III / Frantic Rapid Attacks (lines 1320, 1321: "Can no longer be obtained" and "Has been renamed to
 #   Frantic Rapid Attacks", two lines for one gem): not offered under 1.0, both names (RESEARCH101 R101-7, MEDIUM: existing
 #   copies renamed, new ones unobtainable; poe2db 8 Dec: Frantic_Rapid_Attacks 404, no "Frantic" on its 1.0 gem pages).
@@ -141,7 +141,15 @@ _GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 
 _GONE_10_DELETED = "deleted at login in 1.0 (the 1.0.0 notes, lines {} and 555); an imported copy is gone too"
 GONE_GEMS_10: dict[str, str] = {
     **{name: _GONE_10.format(line) for name, line in (
-        ("Admixture", 1165), ("Alignment I", 1169), ("Alignment II", 1169), ("Alignment III", 1169),
+        # (RECHECK1, 11 Dec: the 1.0 export, SkillGems.CraftingTypes = what an uncut gem can be cut into; 46 gems go
+        # from a crafting type in 0.5 to none in 1.0, matching the notes' "can no longer be obtained" names, and Break
+        # Posture / Break Endurance / Shroud gain one, as the notes return them) Alignment I and II keep their crafting
+        # type in 1.0 (SupportGemAlignment / AlignmentTwo: [2], levels 3 / 4) where line 1169 says "Alignment I, II, and
+        # III: Can no longer be obtained": the two sources disagree; the files' reading is used (never excluded on a
+        # disputed claim; the manager's 10:24 ruling: ON OFFER, labelled UNVERIFIED, a re-check line kept in
+        # r10/recheck/GEM77.md), Alignment III (no crafting type in 1.0) stays gone. Branching Fissures II loses its crafting
+        # type (line 1194's unsuffixed name covers both tiers): gone.
+        ("Admixture", 1165), ("Alignment III", 1169), ("Branching Fissures II", 1194),
         ("Armour Break I", 1174), ("Armour Break II", 1174), ("Armour Break III", 1174), ("Barbs III", 1181),
         ("Bleed I", 1187), ("Bleed II", 1187), ("Bleed III", 1187), ("Bleed IV", 1187), ("Blindside", 1190),
         ("Bounty II", 1192), ("Branching Fissures I", 1194), ("Brutus' Brain", 1201), ("Catha's Brilliance", 1204),

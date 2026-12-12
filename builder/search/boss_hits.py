@@ -1501,6 +1501,15 @@ SELF_AILMENT_FIELDS = ("IgniteAvoidChance", "ShockAvoidChance", "PoisonAvoidChan
                        "SelfShockDuration", "SelfPoisonDuration", "SelfShockEffect", "FireTakenHit", "LightningTakenHit",
                        "AilmentThreshold", "Life", "ChaosTakenDotMult")
 POISON_SECONDS, POISON_SHARE_PER_SECOND, IGNITE_SHARE_PER_SECOND, SHOCK_ON_PLAYER_SECONDS = 2.0, 0.20, 0.20, 4.0
+# (RECHECK2, 11 Dec) 1.0's base Poison length is 4 s: KeywordPopups Poison "lasts 4 seconds by default" (0.5: 2) and
+# GameConstants BasePoisonDuration 4 (0.5: 2) in the installed build 27312575; the popup names no player / monster split,
+# so it is your Poison length too. PoisonHitDamagePercentPerMinute stays 1200 (20% a second), so the share is unchanged.
+POISON_SECONDS_10 = 4.0
+
+
+def poison_seconds() -> float:
+    """A Poison's base length, s, under the rules in force: 4 under 1.0, 2 under 0.5 (POE2_RULES=0.5)."""
+    return POISON_SECONDS_10 if _rules10() else POISON_SECONDS
 
 
 def self_ailment_chances(texts: list[str]) -> dict[str, float]:
@@ -1547,7 +1556,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
         kept, kept_how = deflect_kept(stats, "Poison")
         reach, _, reach_how = life_reach(stats) if carry > 0 else (1.0, 1.0, "")
         rate = x * land * carry * kept * reach * avoid("Poison")
-        length = seconds("Poison", POISON_SECONDS)
+        length = seconds("Poison", poison_seconds())
         mean = mean_hits(name)
         hit = mean.get("Physical", 0.0) + mean.get("Chaos", 0.0)
         # (MECHD30; RESEARCH102 R102-47, MEDIUM: the boss's Poisons on you are ONE at a time, a per-inflicter cap, no

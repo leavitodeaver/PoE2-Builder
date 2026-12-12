@@ -53,8 +53,12 @@ def test_valour_from_metres_travelled_gives_more_armour_and_evasion_and_blocks_r
     assert all(m["tag"] == valour.VALOUR_TAG for m in mods)
     assert "Rage held 0" in rows[0]["value"] and rows[1]["value"] == "0 in the headline"
     assert valour.valour_held(KNIGHT_ERRANT_10 + ["+10 to maximum Valour"], 0.5)[0] == 50.0
-    # a move every 50 s: lost 1 at 20 s and 1 at 40 s idle: (30 + 10) / 50 = 0.8 lost on average
-    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0)[0] == pytest.approx(39.2)
+    # (RECHECK3B, the 1.0 KeywordPopups Valour: ALL lost after 20 s idle) a move every 50 s: each 4.6 m roll gains 4.6
+    # back, held 20 s of every 50: 4.6 x 20 / 50
+    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0)[0] == pytest.approx(4.6 * 20 / 50)
+    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0, metres=100.0)[0] == pytest.approx(40 * 20 / 50)  # (capped)
+    held, how = valour.valour_held(KNIGHT_ERRANT_10, 0.0)  # (no moves: full 20 s of the first minute)
+    assert held == pytest.approx(40 / 3) and "ALL of it lost" in how
     assert valour.valour_held(["Gain 5 Rage on Hit"], 1.0) == (0.0, "")
 
 
@@ -92,18 +96,18 @@ def test_pyromantic_pact_1_0_skill_fire_for_mana(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     # 1000 Mana, 2 casts a second: single extra 136/s, doubled 272/s; cost 50/s; regen 400 pays the doubled cost
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 52)
     got = {(m["name"], m.get("skill")): m["value"] for m in mods}
     assert got[("DamageGainAsFire", None)] == 5.0
     assert got[("DamageGainAsFire", "Fireball")] == pytest.approx(80.0)  # (4% x 10 x 2)
     assert got[("ManaCost", "Fireball")] == pytest.approx(136.0)  # (6.8% x 1000 x 2)
     # regen 250: pays the single (186) not the doubled (322): hovers at the 65% edge, doubled (250-186)/136 of the time
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 250.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 250.0, 50.0, 2.0, True, "Fireball", 52)
     share = (250 - 186) / 136
     fire = next(m["value"] for m in mods if m["name"] == "DamageGainAsFire" and m.get("skill") == "Fireball")
     assert fire == pytest.approx(4 * 6.5 * (1 + share), abs=1e-3)
     # regen 100: can't pay the single cost: no Fire; on (100/186) x 1 < off (1.0): the buff left off
-    mods, rows = pact10.pact_10(PACT_05, 1000.0, 100.0, 50.0, 2.0, True, "Fireball")
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 100.0, 50.0, 2.0, True, "Fireball", 52)
     assert [(m["name"], m.get("skill")) for m in mods] == [("DamageGainAsFire", None)] and rows[0]["value"].startswith("off")
     # not a Spell: the node's 5% only
     mods, _ = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, False, "Boneshatter")
@@ -112,7 +116,7 @@ def test_pyromantic_pact_1_0_skill_fire_for_mana(monkeypatch):
     mods, _ = pact10.pact_10(["Grants Skill: Pyromantic Pact"], 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
     assert ("DamageGainAsFire", None) not in {(m["name"], m.get("skill")) for m in mods}
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball") == ([], [])
+    assert pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 52) == ([], [])
 
 
 def test_olroth_resolve_1_0_line_and_its_ward_loss():
@@ -187,14 +191,20 @@ def test_briskwrap_consumes_spare_corpses_for_flask_charges(monkeypatch):
     assert flasks.brisk_corpse_charges(object(), gain, ["Other"]) is gain
 
 
-def test_igniferis_1_0_reads_4_life_per_0_5_regeneration_on_old_copies_too(monkeypatch):
-    """1.0.0 line 267 (an UNDERCOUNT; "affects existing versions"): 4 Life per 0.5 regeneration every 4 s."""
+def test_igniferis_1_0_reads_4_life_per_0_2_regeneration_on_old_copies_too(monkeypatch):
+    """1.0.0 line 267 ("affects existing versions"), the numbers from the 1.0 export (RECHECK1:
+    UniqueRecoverLifeBasedOnRegen1, 4 Life per 0.2 regeneration every 4 s; the notes said 0.5)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     for line in ("Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from Regeneration",
-                 "Every 4 seconds, Recover 4 Life for every 0.5 Life Recovery per second from Regeneration"):
+                 "Every 4 seconds, Recover 4 Life for every 0.2 Life Recovery per second from Regeneration"):
         income = recovery.Income()
         recovery.regen_burst_income(income, [line], 50.0)
-        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.5 * 4 / 4)
+        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.2 * 4 / 4)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    income = recovery.Income()
+    recovery.regen_burst_income(income, ["Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from "
+                                         "Regeneration"], 50.0)
+    assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.2 * 1 / 4)
 
 
 def test_bristleboar_life_regeneration_per_rage_held():
@@ -299,12 +309,15 @@ def test_unwavering_stance_1_0_lets_you_sprint_at_half_the_bonus(monkeypatch):
 
 def test_vanguard_1_0_guard_by_the_parent_gems_level():
     """1.0.0 lines 1369-1370: 10-66 Guard on a Stun, 10-200 (I) / 15-300 (II) more on a Heavy Stun, by the parent gem's
-    level (the ends read linearly over levels 1-20, LOW; held at 20 above it)."""
+    level. (RECHECK3C) the 1.0 export's table: Stun +2 a level to 30 at 11, then +4 (146 at 40); Heavy 10 / 15 x level."""
     assert recovery.vanguard_10_amounts("Vanguard I", 1) == (10.0, 10.0)
     assert recovery.vanguard_10_amounts("Vanguard I", 20) == (66.0, 200.0)
-    assert recovery.vanguard_10_amounts("Vanguard II", 25) == (66.0, 300.0)
-    stun, heavy = recovery.vanguard_10_amounts("Vanguard II", 10.5)
-    assert stun == pytest.approx(38.0) and heavy == pytest.approx(157.5)
+    assert recovery.vanguard_10_amounts("Vanguard II", 20) == (66.0, 300.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 25) == (86.0, 375.0)  # (above 20: no longer held at 20's)
+    assert recovery.vanguard_10_amounts("Vanguard I", 11) == (30.0, 110.0)
+    assert recovery.vanguard_10_amounts("Vanguard I", 12) == (34.0, 120.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 40) == (146.0, 600.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 10.5) == (28.0, 150.0)  # (a whole level: 10)
 
 
 def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatch):
@@ -365,6 +378,7 @@ def test_bounty_1_0_gives_15_of_each_charge_per_kill_by_the_supported_skill(monk
     assert "Bounty (1.0)" in got.corpse_how
     assert flasks.bounty_charges(FakeBuild(["Spark"]), gain) is gain
     assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), flasks.Charges()).bounty == 0.0
+    assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty II"]), gain) is gain  # (RECHECK4: no flat for Bounty II)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty II"]), gain) is gain
 
@@ -393,10 +407,12 @@ def test_toxic_domain_1_0_bloom_regeneration_on_the_1_0_range(monkeypatch):
     from builder.search import assumptions
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert assumptions.toxic_heal_10(41.67) == pytest.approx(81.67)
-    assert assumptions.toxic_heal_10(27.27) == pytest.approx(52.87)
-    assert assumptions.toxic_heal_10(34.47) == pytest.approx(67.27)
-    assert assumptions.toxic_heal_10(10.0) == pytest.approx(10.0 * 52.87 / 27.27)
+    assert assumptions.toxic_heal_10(41.67) == pytest.approx(81.67, abs=0.01)
+    assert assumptions.toxic_heal_10(27.27) == pytest.approx(52.87, abs=0.01)
+    # (RECHECK3B: the 1.0 export doubles the per-level part, the 100 a minute unchanged) level 1: (100 + 240) / 60 in 0.5,
+    # (100 + 480) / 60 in 1.0 (the old range mapping read 340 / 60 x 52.87 / 27.27 = 10.99, ~14% over)
+    assert assumptions.toxic_heal_10(340 / 60) == pytest.approx(580 / 60)
+    assert assumptions.toxic_heal_10((100 + 1752) / 60) == pytest.approx((100 + 3504) / 60)  # (level 15)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.toxic_heal_10(41.67) == pytest.approx(41.67)
 
@@ -755,7 +771,7 @@ RECHECK_ROWS = [
     ("assumptions.py", '"label": "Life Regeneration per Rage held*"'),
     ("assumptions.py", '"label": "Raise Shield taps for Retaliate (1.0)*"'),
     ("assumptions.py", '"label": "Toxic Domain: Life regeneration in the Bloom*"'),
-    ("assumptions.py", "f\"1.0 (1.0.0 lines 1369-1370): by the parent gem's level"),
+    # (RECHECK3C: Vanguard's 1.0 row now reads the 1.0 export's table: re-checked, no longer provisional)
     ("assumptions.py", "{olroth_lost:g}% of the current Runic Ward lost at its end"),
     ("flasks.py", '"label": "Uhtred\'s Rite (1.0): a Life flask in the past 8 s*"'),
     ("flasks.py", 'return [], [{"label": "Trarthan Ingenuity (1.0)*"'),
@@ -792,7 +808,9 @@ def test_recheck_labels_reach_the_output(monkeypatch):
     rows = recovery.totem_cost_10(stats, "Shockwave Totem")[1]
     assert rows and "RE-CHECK at 1.0" in rows[0]["confidence"]
     rows = valour.valour_model(KNIGHT_ERRANT_10, 0.5)[1]
-    assert rows and all("RE-CHECK at 1.0" in r["confidence"] for r in rows)
+    # (RECHECK3B) the Valour row is checked against the 1.0 export's keyword now; the Alternating row still waits
+    assert rows and "the 1.0 Valour keyword" in rows[0]["confidence"]
+    assert all("RE-CHECK at 1.0" in r["confidence"] for r in rows[1:])
     regen, how = recovery.lifesprig_10(1, 1.0)
     assert regen > 0 and "RE-CHECK at 1.0" in how
 
@@ -856,3 +874,19 @@ def test_catharsis_main_stands_volatilitys_cycle_down(monkeypatch):
     assert assumptions.catharsis_spends({"Catharsis"}, None, texts, 0.0) is False
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert assumptions.catharsis_spends({"Catharsis", "Lightning Arrow"}, main, texts, 100.0) is False
+
+
+def test_granted_skill_level_is_pobs_rule_and_sets_the_pacts_cost(monkeypatch):
+    """The manager's ruling (11 Dec 10:57): a passive-granted skill's level is PoB's rule (the highest gem level the
+    character level allows), ONE shared function; the Pact's 1.0 cost by level from the export (800 - 10 a level)."""
+    from builder.search import granted_level, models, pact10
+
+    assert [granted_level.granted_skill_level(c) for c in (1, 52, 77, 78, 84, 89, 90, 100)] == [1, 13, 17, 18, 19, 19,
+                                                                                              20, 20]
+    assert granted_level.granted_skill_level(0) == 20 and models.apparition_level(0) == 1
+    assert models.apparition_level(90) == 20 and models.apparition_level(84) == 19
+    assert pact10.pact_cost_share(13) == pytest.approx(0.068) and pact10.pact_cost_share(20) == pytest.approx(0.061)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 90)
+    assert next(m["value"] for m in mods if m["name"] == "ManaCost") == pytest.approx(122.0)  # (6.1% x 1000 x 2)
+    assert "gem level 20 at character level 90" in rows[0]["basis"] and "UNVERIFIED" in rows[0]["basis"]

@@ -693,6 +693,12 @@ def _event_kind_of(gem: dict, kind: str) -> bool:
     return kind == "Trapped" and any(str(t).strip().lower() == "trap" for t in tags)
 
 
+def _r10_mechc2():
+    """builder.search.r10_mechc2, imported late (it imports this module's neighbours)."""
+    from builder.search import r10_mechc2
+    return r10_mechc2
+
+
 def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
     """(events per second, how) for a line's event from the build's own skills (stats["_events"]), or None if the line
     names none of EVENT_WORDS (or the table wasn't built)."""
@@ -1351,7 +1357,14 @@ GENERIC_HIT = re.compile(r"^\s*on (critical )?hit\s*$", re.I)
 # the blend under PoB's hit chance stands. A MISSED Attack spends the charge too (RESEARCH37 R37-7, MEDIUM: worded on
 # the Attack, as "consume a Power Charge on use"): the headline, on use; only hits spending is the row
 # (build.nebuloch_found[2]).)
-NEBULOCH_CRIT = re.compile(r"^Attacks consume an Endurance Charge to Critically Hit$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 50) the 1.0 client prints the same mod
+# (UniqueConsumeEnduranceChargeAlwaysCrit1) as "Damaging Attacks which do not already consume Endurance Charges consume
+# an Endurance Charges if able to Critically Hit" (the 1.0 export's stat description; the 1.0 PoB overlay's
+# ModItemExclusive.lua 2783 and its Uniques/mace.lua Nebuloch, the same; "Charges" sic). An existing Nebuloch copied from
+# 1.0 carries that text, which the 0.5 pattern missed (its spend and crits counted 0: an UNDERCOUNT). Both read.
+NEBULOCH_CRIT = re.compile(r"^(?:Attacks consume an Endurance Charge to Critically Hit|Damaging Attacks which do not "
+                           r"already consume Endurance Charges consume an Endurance Charges? if able to Critically Hit)$",
+                           re.I)
 CHARGE_WHILE_BLEEDING = re.compile(r"\bcharges? on hit while bleeding\b", re.I)
 
 
@@ -2021,7 +2034,23 @@ NEARBY_AURA = (r"^\s*nearby enemies (?:are blinded|are hindered, with \d+% \w+ m
 DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?:\.\d+)? ?m|\bfurther than (\d+(?:\.\d+)?) ?m|"
                            rf"\bsurrounded\b|{NEARBY_AURA}", re.I)
 
-PRESENCE_LINE = re.compile(rf"\bin your presence\b|{NEARBY_AURA}", re.I)
+# (RECHECK1, 11 Dec: the 1.0 export) the bridge now gates each Nearby aura by its own radius from the game's
+# BuffTemplates.AuraRadius (bridge.lua's parseMod wrapper), not by your Presence: a build with one tries close range
+# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge. The radii are FIXED: not grown
+# by Presence Area modifiers (the manager's 10:24 ruling; UNVERIFIED. Checked: the 1.0 KeywordPopups Id / Term /
+# Definition for "presence" / "nearby": no "Nearby" entry; Presence: "a 4 metre radius ... modified by Presence Area
+# modifiers, but not by Skill Area modifiers", which names your Presence only, not an item aura's own radius.)
+PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
+NEARBY_AURA_RADIUS = ((re.compile(r"^\s*nearby enemies are blinded\s*$", re.I), 2.5),
+                      (re.compile(r"^\s*nearby enemies are hindered, with \d+% \w+ movement speed\s*$", re.I), 3.5),
+                      (re.compile(r"^\s*nearby enemies are covered in ash\s*$", re.I), 3.0),
+                      (re.compile(r"^\s*nearby enemies take \d+ lightning damage per second\s*$", re.I), 3.2),
+                      (re.compile(r"^\s*nearby enemies cannot deal critical hits\s*$", re.I), 6.0))
+
+
+def nearby_aura_radius(text: str) -> float | None:
+    """The radius in metres of a "Nearby Enemies ..." item aura (BuffTemplates.AuraRadius / 10), or None."""
+    return next((metres for pattern, metres in NEARBY_AURA_RADIUS if pattern.match(text or "")), None)
 OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
@@ -2063,6 +2092,9 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
             edge = math.floor(presence_radius * 10) / 10
             if PRESENCE_LINE.search(text) and MELEE_DISTANCE < edge < natural:
                 found.append(edge)
+            aura = nearby_aura_radius(text)  # (RECHECK1) a Nearby aura's own edge
+            if aura is not None and MELEE_DISTANCE < aura < natural:
+                found.append(aura)
         # (MECH88, MECHC39's routed item: Lioneye's Glare's "if no enemies are in your Presence") a line that wants the
         # boss OUT of the Presence also tries just beyond its edge (0.5 m past it, as "further than N m"), within the
         # projectiles' reach, whether or not that's nearer than the natural distance (a wider Presence pushes it out)
@@ -8264,7 +8296,13 @@ def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -
 # (an UNDERCOUNT where Shattering Parry could support Refutation: UNVERIFIED which skills it supports). The line reaches
 # this reader only as text: the 1.0 gem isn't in our data (FOR GEMB1: map its stat to this wording, from Parry's group,
 # once the 11 Dec export holds it; RE-CHECK the amount, provisional poe2db 1.0).
-PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour on applying (?:the )?parried(?: debuff)?\b", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files: MECH148 line 1148, DIFFERENT) SupportParryArmourBreakPlayer (allowed: AppliesParried)
+# carries apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills by gem level, 3 at 1, 263 at 10,
+# 5,361 at 20 (not poe2db's flat 50), worded "Supported skills Break {0} Armour when inflicting Parried"
+# (stat_descriptions.csd, snapshot-27312575): the regex takes that wording beside poe2db's, so the amount comes from the
+# gem's own line at its level once PoB's 1.0 data carries the gem (FOR GEMB1 / the 1.0 data lane: map the stat to it).
+PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour (?:on applying|when inflicting) (?:the )?parried(?: debuff)?\b",
+                           re.I)
 
 
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:
@@ -9024,8 +9062,11 @@ EXPOSURE_SUPPORT_STATS = {
     "inflict_exposure_for_x_ms_on_shock": "shock",
     "inflict_exposure_for_x_ms_on_cold_crit": "cold crit",
     "all_exposure_on_hit_for_duration_ms": "hit",
-    # (R10 MECHAB1, 1.0.0 line 1208) the 1.0 id is a guess (UNVERIFIED until the 11 Dec export): exposure_support_kind
-    "inflict_exposure_for_x_ms_on_freeze": "freeze",
+    # (R10 MECHAB1, 1.0.0 line 1208; RECHECK3, 11 Dec: the 1.0 export settles the id, DIFFERENT from MECHAB1's guess
+    # inflict_exposure_for_x_ms_on_freeze, which no 1.0 table holds) SupportColdExposurePlayer's
+    # support_apply_exposure_for_X_ms_on_freeze 8000: "Supported Skills inflict Exposure for 8 seconds on inflicting
+    # Freeze" (gem_stat_descriptions.csd). Fire / Lightning Exposure keep their 0.5 ids (_on_ignite / _on_shock).
+    "support_apply_exposure_for_X_ms_on_freeze": "freeze",
 }
 # (R10 MECHAB1, 1.0.0 line 1208; an UNDERCOUNT for Freeze builds without Cold crits, an OVERCOUNT for Cold crit builds that
 # don't Freeze) "Cold Exposure: Now grants Supported Skills inflict Exposure for 8 seconds on inflicting Freeze (previously on
@@ -10982,6 +11023,69 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
     return out
 
 
+# (RECHECK4, 11 Dec; MECH147 line 566's re-check) The build's raisers of how many Consumes a Freeze / Pin takes on the
+# boss (a Unique) under 1.0. The 1.0 files (snapshot-27312575 / game 27312575; checked: every Stats id holding freez /
+# frozen / pin with consum, and every Mods / PassiveSkills / GrantedEffectStatSets user of them):
+#   freeze_consumptions_+ "Freeze you inflict can be Consumed +N times before being removed": One with Winter
+#     (AscendancyDuelist1Style2Choice2Notable3, +1), the Crescent / Lunar Quarterstaff implicit
+#     (QuarterstaffImplicitFreezeConsomption1, +1), ConquerorsQuarterstaffFreezeConsumption1 (+1);
+#   freeze_consumptions_+_vs_unique_enemies / pinned_consumptions_+_vs_unique_enemies ("... on Unique Enemies ..."): no
+#     carrier in these tables (read anyway, the boss is Unique);
+#   pinned_consumptions_+_vs_rare_or_unique_enemies "Pinned you inflict on Rare or Unique targets can be Consumed +N
+#     time(s)": ConquerorsGlovesPinConsumption1 (+1);
+#   surpassing_chance_%_per_monster_power_for_freeze_consumptions_+ "N% Surpassing chance per monster Power for Freeze you
+#     inflict to be Consumable +1 time": Rhythm of Ice (cold58, 5%) x the boss's 20 Power (KeywordPopups Power: Unique
+#     monsters always 20) = 100%: +1 sure. ONE OWNER (the manager's 12:55 ruling for TRAIN178): the FREEZE Surpassing
+#     line is main's r10_models10.freeze_extra_consumes (R10 MODEL12, ledger tree10-models-freeze-extra-consume, read
+#     in models.consumes_to_remove), so it is SKIPPED here; Pin's Surpassing line (no carrier found in the 1.0 tables,
+#     read anyway) stays here. Surpassing at its EXPECTED value, chance / 100 (whole hundreds certain, the remainder a
+#     chance): 150% = 1.5, not floored to 1 (the floor was an UNDERCOUNT);
+#   freeze_applied_by_hazards_can_be_consumed_an_additional_time / electrocute_applied_by_hazards_can_be_consumed_an_
+#     additional_time (Specialty Sapper, shadow_traps1; checked: their only carrier on snapshot-27312575, uses.py over
+#     Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats): "Freeze / Electrocute you inflict with Hazards
+#     can be Consumed an additional time": +1 when the Freezing / Electrocuting skill is a Hazard (models.hazard_skill),
+#     else 0 (RECHECK4; was not read: an UNDERCOUNT for a Hazard build). The main skill's (and a Frostfire main's) only:
+#     a side Hazard's Freezes under a non-Hazard main are not told apart (MEDIUM).
+# Base (KeywordPopups Freeze / Pinned, 1.0): "can be Consumed 1 additional time from Rare enemies ..., or 2 additional
+# times from Unique enemies" = models.CONSUMES_UNIQUE_10 (3).
+CONSUME_EXTRA_LINES = (
+    (re.compile(r"^(Freeze|Pinned|Pin) you inflict (?:on (?:Rare or )?Unique (?:Enemies|targets) )?can be Consumed "
+                r"\+?(\d+) times? before being removed$", re.I), None),
+    (re.compile(r"^(Freeze|Electrocute) you inflict with Hazards can be Consumed an additional time$", re.I), "hazard"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for (Freeze|Pinned|Pin) you inflict to be "
+                r"Consumable \+1 time before being removed$", re.I), "surpass"),
+)
+CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
+
+
+def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, float]:
+    """{"Freeze" / "Pin" / "Electrocute": extra Consumes before the boss's one is removed} from the build's lines (note
+    above; Freeze's Surpassing line is main's r10_models10 reader's, skipped here); `hazard`: the inflicting skill is
+    a Hazard (Specialty Sapper's lines count only then)."""
+    out: dict[str, float] = {}
+    surpass: dict[str, float] = {}
+    for t in texts or []:
+        line = (t or "").strip()
+        for rx, kind in CONSUME_EXTRA_LINES:
+            if m := rx.match(line):
+                if kind == "hazard":
+                    if hazard:
+                        what = m.group(1).capitalize()
+                        out[what] = out.get(what, 0) + 1
+                elif kind == "surpass":
+                    what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
+                    if what == "Freeze":  # (one owner: models.consumes_to_remove via r10_models10, the 12:55 ruling)
+                        break
+                    surpass[what] = surpass.get(what, 0.0) + float(m.group(1)) * power / 100
+                else:
+                    what = "Pin" if m.group(1).lower().startswith("pin") else "Freeze"
+                    out[what] = out.get(what, 0) + int(m.group(2))
+                break
+    for what, chance in surpass.items():
+        out[what] = out.get(what, 0) + chance  # (the expected value: no floor)
+    return out
+
+
 def consume_reapply(stats: dict, ailment: str) -> float:
     return number((stats.get("_consume_reapply") or {}).get(ailment))
 
@@ -11498,8 +11602,12 @@ GROUND_OF = {"Shocked": "Lightning", "Chilled": "Cold", "Ignited": "Fire"}
 # Wind Skills which can be boosted by Elemental Ground Surfaces have a: 25-50% chance to count as being boosted by Ignited
 # Ground, 25-50% ... Shocked Ground, and 25-50% ... Chilled Ground" (NEW). Each such chance is read as the share of the
 # wind skill's uses boosted by that element (a roll per use: UNVERIFIED against a roll per skill; the mean is the same
-# either way over a fight), combined with the element's ground as independent. Its exact 1.0 wording is the note's: the
-# regex takes "N% chance to count as being boosted by <element> Ground" wherever it sits in the line.
+# either way over a fight), combined with the element's ground as independent. The regex takes "N% chance to count as
+# being boosted by <element> Ground" wherever it sits in the line. (RECHECK1, 11 Dec; the manager's 10:24 ruling: the
+# 1.0 export's UniqueLoreweaveTheTamingElementalGroundBoost1 is ONE line with each chance FIXED at 33% ("Wind Skills
+# which can be boosted by Elemental Ground Surfaces have: 33% chance ... Ignited / Shocked / Chilled Ground"; stats
+# wind_skills_count_as_empowered_by_*_ground_chance_% = [33, 33]); poe2db shows (25-50)% each. Game data wins for
+# numbers: 33%. The regex reads the 1.0 wording as it is.)
 WIND_GROUND_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% chance to count as being boosted by (Ignited|Shocked|Chilled) Ground",
                                 re.I)
 
@@ -12302,8 +12410,8 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         if (m := IGNITED_WHILE_MOVING.search(text)) or fw:
             secs = m.group(1) if m else f"{fw:g}"
             what = "the trail while moving" if m else (
-                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground's 4 s Ignited Ground's "
-                "default, its own Ignite's damage not read: WAITS-1.0-DATA)")
+                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground lasts 6 s and Ignites as "
+                f"though dealing {mecha2.flamewalker_fire(text) or 0:,.0f} Fire at its level: the 1.0 export, RECHECK3B)")
             if stats.get("_stationary") and not number(stats.get("_rolling")):
                 notes.append(f"{what} (the build stands still and doesn't roll: not counted)")
             elif not near:
@@ -12314,7 +12422,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
                 off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
                 if pieces is not None:
                     pieces.append((what if fw and not m else "the trail while moving", 1.0, float(secs),
-                                   _as_though_life(text, stats)))
+                                   _as_though_life(text, stats) if m or not fw else mecha2.flamewalker_fire(text)))
             break
     if not parts and not notes:
         return 0.0, ""
@@ -13737,7 +13845,10 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # normal x (1 - c) + inverted x c), so the boss's Frozen share of the fight (build.ailment_uptimes["Frozen"], the Frozen
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
-# lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
+# lines it now grants and not the Penetration). (RECHECK1, 11 Dec: the 1.0 export still has the row
+# UniqueColdResistancePenetration1 "Damage Penetrates 75% Cold Resistance" (the files map no unique to its mods), and
+# poe2db's 1.0 page still lists it: the better reading is that it STAYS; the r10-items overlay that dropped it was
+# reverted by TRAIN177, so on this base PoB's own text keeps it.)
 FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
                            r"inverted$", re.I)
 
@@ -13767,6 +13878,48 @@ def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]
     raw = build.call("activeSkills", supportStats=[INVERT_STAT])
     skill = next((s for s in raw.get("skills") or [] if s.get("name") == main_skill and not s.get("disabled")), {})
     return inverted_chance(number((skill.get("supportStats") or {}).get(INVERT_STAT)), texts)
+
+
+# (RECHECK5B, the manager's START HERE item 1, 11 Dec; RECHECK5's finding 1: an OVERCOUNT under 1.0) Rakiata's Flow in 1.0
+# (files 27312575: GrantedEffectStatSets SupportRakiatasFlowPlayer, constant stat
+# empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance 100; gem_stat_descriptions "Hits
+# with Supported Skills treat Enemy Monster Elemental Resistance values as inverted if Empowered") inverts only on an
+# Empowered use; 0.5's stat (INVERT_STAT, every hit) is gone from it. PoB's 0.5 data still gives the support INVERT_STAT
+# (sup_dex.lua SupportRakiatasFlowPlayer), mapped to HitsInvertEleResChance (SkillStatMap 967-970, div 100: every hit
+# inverted), and PoB maps no reader to the new stat, so a 1.0 PoB data regen would invert nothing. Under the 1.0 rules
+# the support's chance applies at the main skill's Empowered share (the build's own Empowering skills,
+# Assumptions.empowered_uses, and its Boosted share: KeywordPopups 1.0 counts Ancestral / Holyflame / Lunaris / Vampiric
+# / Runically Boosted skills as Empowered, RECHECK5's finding 7); the two taken as the larger (the lower reading where
+# both act). PoB's chance is corrected by the difference, on the main skill only: the old stat's every-hit chance comes
+# off, the Empowered share of the support's chance goes on (whichever stat the loaded gem data carries). PoB averages a
+# hit's resistance linearly in the chance (CalcOffence 4362 / 4383), so the share as a chance gives the fight's mean.
+# (checked: both stat ids and "as_inverted" over the 1.0 Stats table; GrantedEffectStatSets constant / implicit stats,
+# GrantedEffectStatSetsPerLevel, Mods and PassiveSkills: the support stat set SupportRakiatasFlowPlayer is the only skill
+# carrier of either id, the rest are the item mod UniqueMutatedVaalTreatResistsAsInvertedChance, the passive oracle12
+# and The Pandemonius' Frozen-only mod; vendor PoB Data/Skills holds INVERT_STAT only in sup_dex.lua's Rakiata's Flow)
+# 0.5 unchanged.
+RAKIATA_10_STAT = "empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"
+
+
+def rakiata_empowered_mods(old: float, new: float, share: float, how: str, main: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) under the 1.0 rules: the main skill's support inversion chance (`old`: INVERT_STAT as PoB's data
+    gives it, `new`: RAKIATA_10_STAT, percent) at the Empowered `share` of its uses (note above)."""
+    if not rules10.on() or (old <= 0 and new <= 0):
+        return [], []
+    full = new if new > 0 else old
+    share = min(max(share, 0.0), 1.0)
+    got = full * share
+    delta = (got - old) / 100
+    mods = [models.raw_mod("HitsInvertEleResChance", "CHANCE", delta, skill=main)] if abs(delta) > 1e-9 else []
+    return mods, [{
+        "label": "Rakiata's Flow: resistances inverted on Empowered uses only (1.0)*",
+        "value": f"{got:.0f}% of {main}'s hits", "confidence": "MEDIUM (the Empowered share)",
+        "basis": (f"1.0's Rakiata's Flow treats the boss's Elemental Resistances as inverted only if the skill is "
+                  f"Empowered (0.5: every hit; PoB's data still inverts every hit). {share:.0%} of {main}'s uses are "
+                  f"Empowered: {how}"),
+        "play": (f"Empower {main} (an Empowering skill such as Unleash or Mana Tempest for Spells, Warcries for Attacks) "
+                 f"so its hits invert the boss's resistances. Without Empowered uses: 0% of hits; with the build's: "
+                 f"{got:.0f}%")}]
 
 
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
@@ -15329,7 +15482,9 @@ QUALIFIERS = [
     (re.compile(r"\battacks?\b", re.I), {"Attack"}),
     (re.compile(r"\bwarcr(?:y|ies)\b", re.I), {"Warcry"}),
     (re.compile(r"\btotems?\b", re.I), {"Totem"}),
-    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield"}),
+    # (RECHECK2, 27312575: 1.0 renamed the type ShieldSkill; ActiveSkillType has no RequiresShield. PoB's 0.5 data
+    # keeps RequiresShield, so either)
+    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield", "ShieldSkill"}),
     (re.compile(r"\bminions?\b", re.I), set()),
 ]
 
@@ -18121,7 +18276,9 @@ class Conditions:
         life_flask_up = self.life_flask_up() if any(DURING_LIFE_FLASK.search(t) for t in texts) else None
         item_uses = self._item_uses(lines, events) if any(
             ON_USE.search(line["text"]) and line["source"].startswith(USED_SLOTS) for line in lines) or any(
-            FLASK_EVENT.search(t) for t in texts) else {}
+            FLASK_EVENT.search(t) for t in texts) or any(  # (RECHECK3D: Meginord's 1.0 lines read the Life Flask uses
+            _r10_mechc2().FLASK_ENDS.search(t) or _r10_mechc2().GLORY_IF_LIFE_FLASK_RECENTLY.match(t.strip())
+            for t in texts) else {}
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         # (MECH99: keep the share set above, with build.main_hit_cut: this rebuilt dict used to reset it to the uncut
         # self._main_share(), so every reader below (Shocked Ground, Compounding, Flammability, the ailment uptimes) kept
@@ -18359,6 +18516,9 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
+        hazard = models.hazard_skill((getattr(self.build.ctx, "gems", {}) or {}).get(self.main_skill), self.main_skill)
+        if rules10.on() and (extra := consume_extras(texts, hazard=hazard)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
+            stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])
             main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})

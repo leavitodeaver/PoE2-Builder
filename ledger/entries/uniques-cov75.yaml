@@ -10,7 +10,9 @@
   title: 'Nebuloch (1.0), "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage" (models.nebuloch_chaos_model, COV75)'
   kind: pob_gap
   model: nebuloch
-  match: '^Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage(?: with Hits)? as extra Chaos Damage$'
+  # (RECHECK3D, 11 Dec 2026) and the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1, 150 CONFIRMED;
+  # "Charges" sic), as models.NEBULOCH_CHAOS_10 reads both
+  match: '^(?:Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges? if able to Gain (\d+(?:\.\d+)?)% of damage as (?:extra )?Chaos damage)$'
   replace: []
   confidence: theory
   notes: >-

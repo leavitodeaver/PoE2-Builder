@@ -273,8 +273,10 @@ def rain_projectiles(texts: list[str], main: Skill | None, main_types: set[str])
 # Blood Price (1.0.0 line 220; new copies only; an UNDERCOUNT): "Attacks gain added Physical Damage equal to 25-33% of
 # their Life Cost, and Blood Magic". PoB 0.5 parses "Attacks have Blood Magic" (CostLifeInsteadOfMana on Attacks) but has
 # no added-damage-from-Life-Cost form, so the main Attack gets PhysicalMin / PhysicalMax BASE = N% of PoB's LifeCost for
-# it (the added damage doesn't change the cost, so one read is exact). The 1.0 line's exact wording is UNVERIFIED (the
-# unique's text is COV75's, raw_1_0); a Blood Magic line PoB can't parse is the text's, not modelled here.
+# it (the added damage doesn't change the cost, so one read is exact). A Blood Magic line PoB can't parse is the text's,
+# not modelled here. (RECHECK1, 11 Dec: the 1.0 export's row UniqueAttacksGainAddedPhysicalFromPercentLifeCosts1 reads
+# "Attacks gain added Physical damage equal to (15-20)% of their Life Cost" (not the notes' 25-33; the regex reads the
+# rolled number, so nothing here changes), and Blood Magic is the keystone line "Blood Magic" (UniqueBloodMagic1 / 2).)
 LIFE_COST_PHYSICAL = re.compile(r"^Attacks gain (?:added Physical Damage|Physical Damage added) equal to "
                                 r"(\d+(?:\.\d+)?)% of their Life Cost$", re.I)
 LIFE_COST_PHYSICAL_ENTRY = "model-r10-mechbc1-life-cost-physical"

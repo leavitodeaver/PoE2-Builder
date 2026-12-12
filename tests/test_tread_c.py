@@ -123,7 +123,8 @@ def test_tread3_corpse_keep_reads_the_1_0_wording():
 
 def test_tread3_conditions_name_pob_skill_types():
     conditions = {c["id"]: c for c in ledger.conditions()}
-    assert conditions["TreadShieldSkillMain"]["skill_types"] == ["RequiresShield"]
+    # (RECHECK2) 1.0 renamed the type ShieldSkill: either type, or a 1.0 Shield Skill by name
+    assert conditions["TreadShieldSkillMain"]["skill_types_any"] == ["RequiresShield", "ShieldSkill"]
     assert conditions["TreadFissureMain"]["skill_types"] == ["CreatesFissure"]
 
 
@@ -147,7 +148,9 @@ def test_tread3_flask_used_past_8s_lines():
 def test_tread3_melee_totem_limit():
     entry, lines = ledger.translate("+1 to maximum number of Summoned Totems which use Melee Attacks")
     assert entry.id == "tread3-melee-totem-limit" and lines == ["if:TreadMeleeTotem +1 to maximum number of Summoned Totems"]
-    assert {c["id"]: c for c in ledger.conditions()}["TreadMeleeTotem"]["skills"] == "^Ancestral Warrior Totem$"
+    # (RECHECK2, 27312575) Shockwave Totem carries base_skill_summons_melee_attacking_totems; Ancestral Warrior
+    # Totem's limit is non-modifiable
+    assert {c["id"]: c for c in ledger.conditions()}["TreadMeleeTotem"]["skills"] == "^Shockwave Totem$"
 
 
 def test_tread3_stealth_side_lines():
@@ -189,4 +192,5 @@ def test_tread3_frenzy_and_heat_lines():
                                          ["Skills consuming Heat Gain 15% of Damage as Extra Fire damage"])
     share = min(1.0, 2.5 / (models.heat_cost("Explosive Grenade") * 1.0))
     fire = sum(m["scale"] for m in mods if m["line"] == "Gain 1% of Damage as Extra Fire Damage")
-    assert fire == pytest.approx(50 * share + 15 * share) and len(mods) == 2
+    # (RECHECK2: the mod values are rounded to 4 places; under 0.5 the share is 1/6, so compare to 1e-3)
+    assert fire == pytest.approx(50 * share + 15 * share, abs=1e-3) and len(mods) == 2

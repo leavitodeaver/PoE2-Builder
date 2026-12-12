@@ -3352,11 +3352,11 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
     dps = max(_num(stats.get("TotalPoisonDPS")) or _num(stats.get("PoisonDPS")), 0.0)
     # (MECHD30; Heartstopper's DoTs together, objective.heartstopper_together) the share of the fight you're Poisoned:
     # poisons_on_you's uncapped count n on you on average, P(at least one) = 1 - e^-n (Poisson, LOW-MEDIUM), each
-    # Poison's length the base 2 s x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
+    # Poison's length the base (boss_hits.poison_seconds(): 4 s under 1.0, 2 s under 0.5) x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
     from builder.search import boss_hits
 
     count = poisons_on_you(stats)[1]
-    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.POISON_SECONDS * (
+    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.poison_seconds() * (
         (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100)), boss_hits.DOT_SOURCE_KEY: "you"}
         if dps > 0 and count > 0 else {})  # (MECHD31, A66-100: your own Poison, independent of the boss's)
     return dps, [{**hidden,
@@ -3874,13 +3874,28 @@ VANGUARD_SECONDS = 4.0
 # UNVERIFIED: the 11 Dec export's per-level table replaces vanguard_10_amounts), held at the level-20 value above 20 (the
 # lower reading); the Heavy Stun amount ADDS to the Stun amount, as the 0.5 text's "additional" (MEDIUM).
 VANGUARD_10 = {"Vanguard I": ((10.0, 66.0), (10.0, 200.0)), "Vanguard II": ((10.0, 66.0), (15.0, 300.0))}
+# (RECHECK3C, 11 Dec; RECHECK3's MECHC103 verdict "DIFFERENT shape") THE 1.0 EXPORT (data/snapshot-27312575):
+# SupportVanguardPlayer / ...Two gain_X_guard_on_stun 10 + 2 a level to 30 at 11, then + 4 a level (66 at 20, 146 at 40),
+# the same for both; gain_X_guard_on_heavy_stun 10 x level (I) / 15 x level (II) at every level 1-40 (200 / 300 at 20).
+# The note's ends are right; the linear stand-in was up to 23% high on the Stun amount mid-range (38 at 10.5 vs 29), and
+# holding 20's values above 20 UNDERCOUNTED (40: 146 / 400 / 600). FLAT amounts, not per 10 Strength: the stats lost 0.5's
+# _per_10_strength and gem_stat_descriptions.csd reads "Gain {1} [Guard] when you [Stun] an Enemy / Gain an additional {0}
+# [Guard] if [HeavyStun|Heavy Stunning]": the HEAVY AMOUNT ADDS to the Stun amount (the 1.0 file keeps "additional";
+# AUDIT66 A66-25's "the Heavy amount alone" read the notes' wording, which drops it: now the row).
+
+
+def _vanguard_stun_10(level: int) -> float:
+    return 10.0 + 2.0 * (min(level, 11) - 1) + 4.0 * max(level - 11, 0)
+
+
+VANGUARD_HEAVY_PER_LEVEL_10 = {"Vanguard I": 10.0, "Vanguard II": 15.0}
 
 
 def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
-    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (the note above)."""
-    (s1, s20), (h1, h20) = VANGUARD_10[name]
-    t = (min(max(level, 1.0), 20.0) - 1) / 19
-    return s1 + (s20 - s1) * t, h1 + (h20 - h1) * t
+    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (1-40, whole levels; the
+    export's table above)."""
+    at = int(min(max(_num(level) or 1.0, 1.0), 40.0))
+    return _vanguard_stun_10(at), VANGUARD_HEAVY_PER_LEVEL_10[name] * at
 SAVAGE_GUARD = re.compile(r"^Gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life for (\d+(?:\.\d+)?) seconds on taking "
                           r"Savage Hit$", re.I)
 SAVAGE_SHARE = 0.15  # KeywordPopups SavageHit (HIGH)
@@ -4009,8 +4024,12 @@ REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)
 
 # (MECHC103, R10, 1.0.0 line 267) 1.0: "Recover 4 Life for every 0.5 Life Recovery per second from Regeneration (previously
 # 1 life for every 0.2). This change affects existing versions": under the 1.0 rules a copy still showing 0.5's 1 per 0.2
-# is read as 4 per 0.5 (x1.6 the burst); a 1.0 copy's own numbers are read as they are.
-REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.5)
+# is read as the 1.0 line; a 1.0 copy's own numbers are read as they are.
+# (RECHECK1, 11 Dec: the 1.0 export, data/snapshot-27312575 Mods UniqueRecoverLifeBasedOnRegen1 = "Every 4 seconds,
+# Recover 4 Life for every 0.2 Life Recovery per second from Regeneration": its stat
+# recover_4_life_per_x_life_regeneration_per_minute_every_4_seconds = 12 per minute = 0.2 a second. The notes' "0.5" is
+# not the game's: 4 per 0.2 (x4 the 0.5 burst; the notes' reading was x1.6, an UNDERCOUNT). Data wins for numbers.)
+REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
