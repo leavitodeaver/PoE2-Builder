@@ -400,6 +400,49 @@ def snap_second(stats: dict) -> tuple[float, str]:
                                  f"when one is: {(some - one) / some:.0%}")
 
 
+# (MODEL15, GAP3; the manager 11 Dec 14:04; r10_mechc2's OPEN) Snap has no cooldown in 1.0 (1.0.0 line 930; game
+# 27312575 GrantedEffectsPerLevel SnapPlayer Cooldown 0; cast 0.75 s, line 944), so its Remnants come at the rate the
+# player PRESSES it, not one per 4 s cooldown (an UNDERCOUNT where pressed faster). Where Snap's group is a pressed side
+# group (pressed_group, not the main's), that rate is the press model's own (press_group_rate with the search's chosen
+# rate, press_choices, and Cadence's pace): one rate for the Remnants and for the press time rate_presses charges (CLAUDE.md
+# "no flat rates": the search's press round chooses it, valuing the Remnants through the rescored models). Elsewhere (its
+# group the main's, not pressed, or no row) 0.5's one cast per cooldown x Cooldown Recovery stays, the LOWER reading, as
+# remnant_presses charges it. The Consume (snap_found) is read at that rate as before; 1.0's "can now Consume Freeze
+# multiple times on Rare and Unique Enemies" (line 944) is not read here (snap_found's Freeze share: unchanged).
+SNAP_PRESS = "_press"
+
+
+def snap_press_rate(build, row: dict) -> tuple[float, str] | None:
+    """(MODEL15) (Snap's uses a second, how) under the 1.0 rules where its group is a pressed side group, else None."""
+    if not rules10.on() or build is None or not row or row.get("triggered") or row.get("byTotem"):
+        return None
+    try:
+        groups = build.groups()
+        main = build.main_group()
+        gems = build.ctx.gems
+    except Exception:  # (a test double with no bridge)
+        return None
+    group = next((g for g in groups if g.get("index") == row.get("group")), None)
+    if (group is None or group.get("enabled") is False or (main and main.get("index") == group["index"])
+            or not pressed_group(group, gems, getattr(build.ctx, "all_gems", None))):
+        return None
+    n = next((i for i, x in enumerate(group.get("skills") or [], 1) if x.get("name") == "Snap"), 0)
+    rows = build.call("useRates", indices=[group["index"]], actives=[n])["rates"] if n else []
+    if not rows:
+        return None
+    pace = (models.CADENCE_PACE if any(x.get("enabled", True) and x.get("name") in models.CADENCE_SUPPORTS
+                                       for x in group.get("gems") or []) else None)
+    rate, how, _ = models.press_group_rate(rows[0], pace, None, models.press_choice(rows[0], models.press_choices(build)))
+    return (rate, f"pressed {rate:.2f}/s (no cooldown in 1.0, line 930: the press model's rate, {how})") if rate > 0 else None
+
+
+def with_snap_press(build, present: dict[str, dict]) -> dict[str, dict]:
+    """(MODEL15) `present` with Snap's 1.0 press rate (snap_press_rate) on its row, for infusion_supply."""
+    row = present.get("Snap")
+    got = snap_press_rate(build, row) if row else None
+    return {**present, "Snap": {**row, SNAP_PRESS: got}} if got else present
+
+
 def snap_stats(build) -> dict:
     """The main skill's stats for snap_found, with the other groups' Ignites Conditions.evidence found
     (build.ailment_others, MECH75; none before evidence() has run)."""
@@ -1381,6 +1424,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
                         "(without standing still: collected)")
             continue
         rate = REMNANT_SOURCES[name][0] * ((skill.get("cooldownRecovery") or 1.0) if name in COOLDOWN_SOURCES else 1.0)
+        if name == "Snap" and skill.get(SNAP_PRESS):  # (MODEL15: 1.0's press rate, with_snap_press)
+            rate = skill[SNAP_PRESS][0]
         if name == LIVING_BOMB:  # (living_bomb_rate, from the caller)
             rate = bomb[0]
         if name == ORB_OF_STORMS:  # (MECHC25: orb_remnants, from the caller; was a flat one per 12 s)
@@ -4153,9 +4198,13 @@ def decompose(build: Build, explode) -> list[dict]:
 def living_lightning(build: Build) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Living Lightning (models.living_lightning_model, MECHB42): each enabled group holding the
     triggered skill; its supported skill's row (speed, hit chance, Lightning hit), the trigger's row (cooldown), its level
-    stats, and the Zap's damage (bridge minionSkillHit)."""
+    stats, and the Zap's damage (bridge minionSkillHit). (MODEL15, GAP3) Under the 1.0 rules: the reworked skill, its
+    Matching Living Bolt scored as the player's own hit (bridge grantedAttackHit: a weapon Attack or a Spell Hit at the
+    supported skill's gem level; models.LL_BOLT_*_1_0), PoB's 0.5 minion entry out."""
     parts = []
     entries = None
+    ten = rules10.on()
+    actives = None
     for group in build.groups():
         if group.get("enabled") is False:
             continue
@@ -4172,10 +4221,29 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
         if len(rows) < 2:
             continue
         own, trigger = rows
-        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[models.LIVING_LIGHTNING])[
-            "skills"] if x["name"] == models.LIVING_LIGHTNING and x.get("group") == group["index"]), {})
-        zap = build.call("minionSkillHit", index=group["index"], active=n, skill=models.LIVING_LIGHTNING_ZAP)
-        zap = zap if isinstance(zap, dict) else {}  # (an empty Lua table reaches Python as a list)
+        if actives is None:
+            actives = build.call("activeSkills", levelStats=[models.LIVING_LIGHTNING])["skills"]
+        level = next((x.get("levelStats") or {} for x in actives
+                      if x["name"] == models.LIVING_LIGHTNING and x.get("group") == group["index"]), {})
+        bolt = bolt_level = None
+        if ten:
+            name = own.get("name") or skills[src - 1]["name"]
+            srow = next((x for x in actives if x["name"] == name and x.get("group") == group["index"]), {})
+            bolt_level = models.living_bolt_level(srow.get("gemLevel"))
+            zap = build.call("grantedAttackHit", id="LivingBoltAttack", name="Living Bolt (Attack)", weapon=True,
+                             melee=True, mult=models.LL_BOLT_ATTACK_DAMAGE_1_0[bolt_level - 1],
+                             types=["Melee", "Chains", "Lightning", "Hit"], constants=[list(models.LL_BOLT_CONVERT_1_0)])
+            zap = zap if isinstance(zap, dict) else {}
+            bolt = models.living_bolt_kind(bool(srow.get("attack")), bool(srow.get("spell")), zap.get("mainHand"))
+            if bolt[0] == "spell":
+                low, high = models.LL_BOLT_SPELL_DAMAGE_1_0[bolt_level - 1]
+                zap = build.call("grantedAttackHit", id="LivingBoltSpell", name="Living Bolt (Spell)", spell=True,
+                                 crit=models.LL_BOLT_SPELL_CRIT_1_0, damage={"Lightning": [low, high]},
+                                 types=["Chains", "Lightning"])
+                zap = zap if isinstance(zap, dict) else {}
+        else:
+            zap = build.call("minionSkillHit", index=group["index"], active=n, skill=models.LIVING_LIGHTNING_ZAP)
+            zap = zap if isinstance(zap, dict) else {}  # (an empty Lua table reaches Python as a list)
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
@@ -4187,8 +4255,27 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
                                        for hand in ("", "MainHand.") for part in ("Hit", "Crit")),
                       "cooldown": number(trigger.get("cooldown")),
                       "level": level, "zap": number(zap.get("AverageDamage")) or number(zap.get("AverageHit")),
-                      "pob": pob or None})
-    return models.living_lightning_model(parts)
+                      "pob": pob or None, "bolt": bolt, "bolt_level": bolt_level})
+    return models.living_lightning_model(parts, ten=ten)
+
+
+def creeping_chill_dot(build: Build) -> tuple[float, list[dict]]:
+    """(MODEL15; models.creeping_chill_dot_model) Under the 1.0 rules: each enabled group's Creeping Chill skill's TotalDot
+    (bridge setRates) x the boss's share in a Creeping Chill ground (build.creeping_ground_up, Conditions')."""
+    if not rules10.on():
+        return 0.0, []
+    dots = []
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        n = next((i for i, x in enumerate(group.get("skills") or [], 1) if x["name"] == models.CREEPING_CHILL_SKILL), 0)
+        if not n:
+            continue
+        sets = build.call("setRates", index=group["index"], active=n).get("sets") or []
+        dot = max((number(x.get("TotalDot")) for x in sets), default=0.0)
+        dots.append((f"group {group['index']}", dot))
+    share, how = getattr(build, "creeping_ground_up", None) or (0.0, "")
+    return models.creeping_chill_dot_model(dots, number(share), how or "no ground read")
 
 
 def main_row(rows: list[dict], name: str | None, group) -> dict | None:
@@ -8174,6 +8261,65 @@ class Assumptions:
         stat_mods, stat_notes = stat_mods + r10i_mods, stat_notes + r10i_notes
         r10fr_mods, r10fr_notes = r10_models10.fragment_mods(line_texts, found)  # (R10 MODEL13: 1.0 Fragment Skills lines)
         stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
+        build.boosted_share = None  # (R10 MODEL13: 1.0 Boosted Skills lines at the main's Boosted share; r10_models10)
+        if main is not None and r10_models10.boosted_lines(line_texts):
+            r10b_seen = build.call("stats", fields=["Speed", *r10_models10.ANCESTRAL_RATIOS])
+            r10b_flask = (0.0, "")
+            if any(r10_models10.BOOST_FLASK.match(t.strip()) for t in line_texts):
+                try:
+                    r10b_flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+                except Exception as error:  # (a stand-in build without flasks)
+                    r10b_flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
+            build.boosted_share = r10_models10.boosted_share(
+                line_texts, main.name, skill_types_of(build.ctx, main.name), number(r10b_seen.get("Speed")),
+                number(r10b_flask[0]), max(number(r10b_seen.get(k)) for k in r10_models10.ANCESTRAL_RATIOS) / 100,
+                number((getattr(build, "kalguur_boosted", None) or {}).get(main.name)), r10b_flask[1],
+                strike=main.attack and "strike" in {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
+                    ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])})
+            r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
+            stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
+        if main is not None and r10_models10.readied_lines(line_texts):  # (R10 MODEL13: 1.0 Readied / Ready Stance lines)
+            from builder.preview import buried as r10rd_buried
+
+            r10rd_enter = {n: r10rd_buried._uses(build, main, stats, n)[:2]
+                           for n in r10_models10.READY_ENTERS if n != main.name}
+            r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
+                ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
+            r10rd_mods, r10rd_notes = r10_models10.readied_mods(
+                line_texts, main.name, *r10_models10.readied_share(
+                    main.name, number(models.at_main_share(stats).get("Speed")), r10rd_enter), sword="sword" in r10rd_tags)
+            stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
+        r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
+        r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731
+            x.get("name") == gem and x.get("enabled", True) for x in g.get("gems") or [])]
+        if main is not None and r10_has(r10_models10.PREMEDITATION):  # (R10 MODEL14: the 1.0 Premeditation support)
+            r10pm_more = max((number((s_.get("supportStats") or {}).get(r10_models10.PREMEDITATION_STAT))
+                              for s_ in build.call("activeSkills", supportStats=[r10_models10.PREMEDITATION_STAT])["skills"]
+                              if not s_.get("disabled")), default=0.0) or r10_models10.PREMEDITATION_MORE
+            r10pm_uses, r10pm_how = self.empowered_uses(stats, r10_models10.PREMEDITATION)
+            r10pm_mods, r10pm_notes = r10_models10.premeditation_mods(
+                main.name, r10pm_uses, number(stats.get("Speed")), r10pm_more, r10pm_how)
+            stat_mods, stat_notes = stat_mods + r10pm_mods, stat_notes + r10pm_notes
+        if main is not None and any(g.get("index") == main.group for g in r10_has(r10_models10.POTENTIAL)):
+            # (R10 MODEL14: the 1.0 Potential support on the main skill; its Power Charges from the charge model's flow,
+            # conditions' Potential consumers, a round behind)
+            r10pt_reached, r10pt_how = conditions_mod.charges_reaching(build, "Power", main.name)
+            r10pt_asks = number(((getattr(build, "charge_wanted", None) or {}).get("Power") or {}).get(main.name))
+            r10pt_mods, r10pt_notes = r10_models10.potential_mods(
+                main.name, r10pt_reached, r10pt_asks, r10_models10.POTENTIAL_MORE, r10pt_how)
+            stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
+        if main is not None and r10_models10.stance_lines(line_texts):  # (R10 MODEL14: Sand / Blood Stance buffs)
+            from builder.preview import buried as r10st_buried
+
+            r10st_enter = {}
+            for r10st_name in r10_models10.STANCE_ENTERS:
+                r10st_uses, r10st_how = r10st_buried._uses(build, main, stats, r10st_name)[:2]
+                if r10st_uses > 0:
+                    r10st_f, r10st_fhow = conditions_mod.charges_reaching(build, "Frenzy", r10st_name)
+                    r10st_enter[r10st_name] = (r10st_uses, r10st_f, f"{r10st_how}; {r10st_fhow}")
+            r10st_mods, r10st_notes = r10_models10.stance_mods(line_texts,
+                                                               *r10_models10.stance_entries(r10st_enter))
+            stat_mods, stat_notes = stat_mods + r10st_mods, stat_notes + r10st_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
@@ -9434,6 +9580,17 @@ class Assumptions:
         # land in full: R41-2's Titan) and the old skill-count rate. The defence floors keep red-flash hits landing (their
         # own reading, unchanged). CAUTION (the manager 07:25): the rate is MECH-D's to re-check.
         moves, moves_how = boss_hits.red_flash_time_share({**chill_seen, "_texts": texts})  # (MECHD10: the roll's time)
+        # (MODEL15; BUILDTEST6 bt1 (a), the manager 11 Dec 11:13: an UNDERCOUNT, two time cuts for the same rolls) a build
+        # rolling at will for its dodge-roll meta (Cast on Dodge: energy_model's time line on the main skill, one roll
+        # every models.DODGE_EVERY s) rolls out of the boss's forced moves with those same rolls (each forced move is one
+        # dodge roll: boss_hits.RED_FLASH_AVOID_HOW; the rolls' timing is the player's: MEDIUM): only the forced moves
+        # beyond its roll rate cost time here, as Vivid Stampede's model reads them (MECHB55). Its side skills, which the
+        # meta's line doesn't cut, lose those shared rolls' time no longer (a small overcount there, said)
+        meta_rolls = [m for m in energy_mods if m.get(models.PLAYER_TIME_KEY) == models.DODGE_META_TIME]
+        if moves > 0 and meta_rolls:
+            moves, rolled_how = models.red_flash_left(
+                moves, boss_hits.red_flash_rate({**chill_seen, "_texts": texts})[0], 1.0 / models.DODGE_EVERY)
+            moves_how = f"{moves_how}; {rolled_how}"
         if moves > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
@@ -10621,8 +10778,13 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + side_leap_mods, hand_notes + side_leap_notes
         if main is not None and main.name == models.ORB_OF_STORMS and main.group is not None:  # (MECH-B: its recast
             # bolt, labelled; MECHB29: its bolts, frequency and duration from its own useRates row)
-            orb_rows = build.call("useRates", indices=[main.group])["rates"]
-            hand_notes = hand_notes + models.orb_of_storms_note(main, stats, orb_rows[0] if orb_rows else None)
+            plan = getattr(self, "orb_plan", None)  # (MODEL15: mana_cap's models.orb_main_plan, this pass's)
+            if plan:
+                hand_mods, hand_notes = hand_mods + plan["mods"], hand_notes + plan["notes"]
+                hit_cut(build, plan["mods"], main.name)  # (its hits are its bolts)
+            else:
+                orb_rows = build.call("useRates", indices=[main.group])["rates"]
+                hand_notes = hand_notes + models.orb_of_storms_note(main, stats, orb_rows[0] if orb_rows else None)
         hand_notes = hand_notes + models.coursing_current_note(found)  # (MECH-B: 0 on a lone boss, as PoB scores it)
         if any(models.SHRAPNEL_SKILL in names for names in supports.values()):  # (MECHB33, GEM14: wired; 0 with its
             # reason until the presets carry add Life and a Pin share on the adds, never a flat guess)
@@ -12011,6 +12173,11 @@ class Assumptions:
         hand_notes += lightning_notes
         for note in lightning_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
+        hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
+        hand_notes += creeping_notes
+        for note in creeping_notes:
+            build.objective.entry_scales.update(note.get("full_dps") or {})
         # (R10 MECH149, COV80 bt2: a 5,533 DPS OVERCOUNT, the whole headline) a triggered skill PoB rates at Speed 0 keeps
         # its ailments in PoB's "Best <ailment> DPS" (PoB's single-cast / cooldown assumption, CalcOffence 5256-5262), and
         # the models below score it themselves without a triggerRate: one that finds it used 0 times a second (its notes
@@ -13020,6 +13187,39 @@ class Assumptions:
         from builder.search import bosses
         return models.orb_stand_share(models.dodge_roll(texts, stats), metres, bosses.moving_ceiling(stats))
 
+    def orb_main_inputs(self, main: "models.Skill") -> tuple[dict, dict[str, float], tuple[float, str], dict] | None:
+        """(MODEL15, models.orb_main_plan) For a main Orb of Storms: (its useRates row, {other pressed Spell: casts a
+        second}, the standing share, the boss) read from the PoB state being scored (no state carried from another
+        pass); None where its row isn't read. The other Spells: the pressed groups (pressed_group, as rate_presses)
+        whose skill is a Spell the player casts (not triggered by data, not channelled), at their own press rates
+        (models.press_group_rate with Cadence's pace and the search's chosen rates; walking caps not read)."""
+        build = self.build
+        if main.group is None:
+            return None
+        groups = build.call("groups")
+        pressed = {g["index"] for g in groups["groups"] if g["index"] != main.group
+                   and pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))}
+        rows = build.call("useRates", indices=sorted(pressed | {main.group}))["rates"]
+        orb = next((r for r in rows if r["index"] == main.group), None)
+        if orb is None:
+            return None
+        fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
+                 if s_.get("triggered") and not s_.get("disabled")}
+        paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
+                 and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
+        choices = models.press_choices(build)
+        spells: dict[str, float] = {}
+        for r in rows:
+            if (r["index"] not in pressed or not r.get("spell") or r.get("triggered") or r.get("channel")
+                    or (r.get("index"), r.get("name")) in fired or number(r.get("speed")) <= 0):
+                continue
+            each = models.press_group_rate(r, paced.get(r["index"]), None, models.press_choice(r, choices))[0]
+            if each > 0:
+                spells[str(r.get("name"))] = spells.get(str(r.get("name")), 0.0) + each
+        near = self.orb_stand(rows, main.group) if spells else (1.0, "")
+        boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+        return orb, spells, near, boss
+
     def rate_presses(self, keep_fight: bool = True) -> list[dict]:
         """Pressed non-main skills in Full DPS count at their real use, the main skill at the time they leave it
         (models.press_model; objective.Objective.press_scales). Returns the notes. `keep_fight` (MECHB105, below): keep
@@ -13256,6 +13456,12 @@ class Assumptions:
             return None
         if row.get("triggered"):
             return f"{row['name']} is triggered (by data), not cast"
+        # (MODEL15: models.orb_main_plan's note) a main Orb of Storms played at a set rate (one Orb a life or a paced recast): its bolts come from its
+        # timer and the other Spells' casts, not its own casts (the installed line's tag: restored with the PoB state)
+        if row.get("name") == models.ORB_OF_STORMS and any(
+                m.get("tag") == models.ORB_MAIN_TAG and m.get("skill") == models.ORB_OF_STORMS
+                for m in getattr(self, "mods", None) or ()):
+            return f"{row['name']} is cast at a set rate (an Orb a life or a paced recast): its bolts come from its timer, recasts and the other Spells' casts"
         # (TIME5; MECHB95 on a6a5efecd0, the manager's ruling 2 Dec 23:06: an UNDERCOUNT) a skill a totem USES is a
         # totem main too, not only the skill that places it: PoE2's Spell Totem is a meta gem (PoB act_str.lua
         # SummonMetaTotemSpellTotemPlayer summons; SupportMetaTotemSpellTotemPlayer adds UsedByTotem / UsedByProxy to the
@@ -14397,9 +14603,13 @@ class Assumptions:
                 if name == SANGUINE_REVELRY:  # (MECHC95: SANGUINE_KILL_STAT's note) and its kill-made Remnants
                     rate, condition = sanguine_kill_remnants(rate, condition, self.build, hit_fields)
             elif name == "Snap":  # (MECH46: it needs an ailment on the boss to Consume)
+                pressed_at = snap_press_rate(self.build, skill)  # (MODEL15: 1.0, no cooldown: its press rate)
+                if pressed_at:
+                    rate = pressed_at[0]
                 found, how = snap_found(snap_stats(self.build), rate)  # (MECHB105: SNAP_OWN_CUT, its own interval)
                 rate *= found
-                condition = f"on its cooldown, when it finds an ailment to Consume ({found:.0%}: {how})"
+                condition = (f"{pressed_at[1] if pressed_at else 'on its cooldown'}, when it finds an ailment to Consume "
+                             f"({found:.0%}: {how})")
                 if SNAP_EXTRA and (extra := snap_extra_chance(self.build)) > 0:  # (MECHC69: SNAP_EXTRA_STAT's note)
                     rate *= (1.0 + (chance or 0.0) + extra) / (1.0 + (chance or 0.0))
                     snap_own = extra
@@ -16890,9 +17100,10 @@ class Assumptions:
         life, mana = number(seen.get("Life")), number(seen.get("Mana"))
         life_drains = hit_life + cost + steady
         life_how = "; ".join([*parts, *([f"{steady:,.1f}/s of your own steady loss"] if steady > 0 else [])])
-        mom = min(max(number(seen.get("sharedMindOverMatter")), 0.0), 100) / 100
-        mana_cost = max(number(seen.get("ManaPerSecondCost")), 0.0)
-        mana_hits = hit_life * mom / (1 - mom) if 0 < mom < 1 else 0.0
+        # (R10 MODEL16, A67-163's nit) the one shared Mind over Matter drain (recovery.mom_mana_drain; before: hit_life x
+        # MoM / (1 - MoM), 0 at the keystone's 100%) and the cost the cap lets the build pay (objective.cost_paid)
+        mana_cost = objective.cost_paid(seen, "Mana")
+        mana_hits = recovery.mom_mana_drain(seen)[0]
         mana_drains = mana_cost + mana_hits
         mana_how = f"{mana_cost:,.1f}/s of Mana costs" + (f", {mana_hits:,.1f}/s of the boss's hits through Mind over "
                                                           "Matter" if mana_hits > 0 else "")
@@ -18103,6 +18314,11 @@ class Assumptions:
         scores it through the djinn: with its row present, that row says what it counts (0 included, with the reason)
         and this note would contradict it. A Command with no row (no live djinn) keeps this note."""
         built = {s["name"] for s in skills}
+        # (MODEL15; BUILDTEST6 bt2 (b), the manager 11:13: a false "not counted / PoB has no data" note) a granted skill
+        # in a group the search switched off: activeSkills lists nothing for a disabled group, so it read as one PoB has
+        # no data for; its group's gem names say PoB built it (the play guide's row gives its with / without)
+        off = ({x.get("name") for g in self.build.groups() if g.get("enabled") is False for x in g.get("gems") or []}
+               if callable(getattr(self.build, "groups", None)) else set())
         notes, seen = [], set()
         scored = {str(row.get("label")) for row in rows}
         lines = self.build.call("sourceLines")["lines"]
@@ -18115,6 +18331,12 @@ class Assumptions:
                 continue
             from builder.search import r10_mechc2  # (R10 MECHCB2: Blood Reservoir's own row says what it counts)
             if m.group(1) == r10_mechc2.BLOOD_RESERVOIR and r10_mechc2.BLOOD_RESERVOIR_LABEL in scored:
+                continue
+            if m.group(1) in off:  # (MODEL15: switched off, not missing)
+                notes.append({"label": f"{m.group(1)}: switched off*", "value": 0,
+                              "basis": f"granted by {line['source']}; its group is switched off (the build scores higher "
+                                       "without it: the play guide's row gives both), so it counts 0 by choice",
+                              "confidence": "MEDIUM"})
                 continue
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps
@@ -18734,7 +18956,7 @@ class Assumptions:
         bomb = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                 present[LIVING_BOMB].get("castTime") or 0.0) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
+        supply, used = infusion_supply(with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
@@ -18777,7 +18999,7 @@ class Assumptions:
         bomb = living_bomb_rate(build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                 present[LIVING_BOMB].get("castTime") or 0.0) if LIVING_BOMB in present else (0.0, "")
         orb = orb_remnants(build, present[ORB_OF_STORMS]) if ORB_OF_STORMS in present else (0.0, "")
-        supply, used = infusion_supply(present, lines, ailments, siphon, bomb, orb,
+        supply, used = infusion_supply(with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
                                        far=still_far(build.call("getConfig")),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build),  # (MECHD20: Remnant Potency's delay)
@@ -20935,7 +21157,7 @@ class Assumptions:
         return cooldown, empower, one_clip, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, "
                                              f"{empower:g}% more at its level")
 
-    def totem_use_spend(self, main, own: dict, up: float) -> tuple[dict, dict, str]:
+    def totem_use_spend(self, main, own: dict, up: float, placer_each: float = 0.0) -> tuple[dict, dict, str]:
         """(MECHBB4; the manager 07:21, 1.0.0 line 868) ({pool: the cost a second the player pays for the uses}, {pool:
         the last pass's TotemCost10 MORE factor on the main's cost}, how) for a totem main under 1.0: its cost a use (PoB's,
         that MORE divided out) x one totem's uses a second (PoB's Speed with the count models' TotemCount speed lines
@@ -20967,11 +21189,33 @@ class Assumptions:
         # (MECHBB5, A66-73 / 75) a summoner main's own cost IS its placement cost (Ancestral Warrior Totem's attacks cost
         # nothing): 1.0's placement cost (952: none; 963: x0.3) on it, so no per-use spend from a placement cost
         own_k = models.totem_place_cost_1_0(main.name)[0] if self.totem_cut == "both" else 1.0
+        # (MODEL15; BUILDTEST9 F2, an OVERCOUNT x3.3 on bt30: models.TOTEM_USE_COST_1_0's note) PoB's 0.5 data reads a
+        # totem's built-in skill at the placer's cost a use (Shockwave Slam 77.4 = Shockwave Totem's 0.5 cost); 1.0 gives
+        # it its own (x0.3; Ballista Bolt / Artillery none), and Mortar Cannon's grenades cost 50% less. The base cost
+        # changes, so both pools
+        group = (next((g for g in self.build.groups() if g.get("index") == main.group), {})
+                 if main.group is not None and callable(getattr(getattr(self, "build", None), "groups", None)) else {})
+        names = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True) and not x.get("support")}
+        # (a summoner main, Shockwave Totem: PoB reads its placement cost on it, and its uses are its built-in skill's;
+        # a built-in main, Shockwave Slam: PoB reads no cost on it (0), so its 1.0 cost is the placer's x the factor,
+        # `placer_each` (mana_cap's summoner row, before 1.0's placement cut))
+        used = models.TOTEM_BUILT_IN.get(main.name, main.name)
+        use_k, use_how = models.totem_use_cost_1_0(used, names)
         for pool in ("Mana", "Life"):
-            each = costs[pool][0] * (own_k if pool == "Mana" else 1.0)
+            each = costs[pool][0] * (own_k if pool == "Mana" else 1.0) * use_k
+            # (R10 MODEL16, AUDIT82 A67-165) only on PoB's 0.5 data under 1.0 (on the 1.0 overlay PoB reads the 1.0
+            # cost itself) and only for a built-in skill whose 1.0 cost is above 0 by the UNGATED table: before, the
+            # gated factor read 1 on the overlay and a Ballista Bolt / Artillery main (no cost in either version) was
+            # charged its placer's 95 / 121 Mana a bolt (a latent OVERCOUNT of the spend)
+            if (pool == "Mana" and each <= 0 and placer_each > 0 and used in models.TOTEM_USE_COST_1_0
+                    and models._totem_costs_on_05_data() and models.TOTEM_USE_COST_1_0[used][0] > 0):
+                each = placer_each * use_k
+                use_how += f" (PoB reads no cost on it: its placer's {placer_each:,.1f} a placement x{use_k:g})"
             if each > 0 and uses > 0:
                 spend[pool] = each * uses
                 parts.append(f"{pool} {each:,.1f} a use, {spend[pool]:,.1f} a second")
+        if use_how:
+            parts.append(use_how)
         return spend, held, ((f"; 1.0 (line 868): each use's cost is yours: {words} = {uses:.3f} uses a second; "
                               + ", ".join(parts)) if parts else "")
 
@@ -21044,8 +21288,10 @@ class Assumptions:
                 else number(getattr(self, "count_held", 1.0)) or 1.0)
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
+        self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
+        self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
         if main is None or main.summon is not None or main.minion is not None:
             return [], []
         stats = Assumptions.cap_stats(self.build)
@@ -21088,6 +21334,7 @@ class Assumptions:
             # summoner's own useRates row gives them (totem_reach's way): its TotemPlacementTime, TotemDuration and Mana
             # cost a placement, which the player pays at the placements a second (added to the spend below)
             summoner_cost, place_how = 0.0, ""
+            placer_each = 0.0  # (MODEL15: the placer's own cost a placement, before 1.0's cut: totem_use_spend)
             # (MECHBB4, POE2T14350) PoB charges a totem-cast main's OWN cost at its placement speed too (a Spell Totem's
             # Fireball: 104 Mana x 1.495 = 155.5 a second, placing nonstop): that cost goes at the replacement rate as
             # well, beside the summoner's. (checked, the manager 07:21: 1.0.0.md line 868, the costs of skills used by
@@ -21109,6 +21356,7 @@ class Assumptions:
                 own = {**own, "TotemDuration": number(row.get("totemDuration")),
                        "TotemPlacementSpeed": 1 / placing if placing > 0 else 0.0}
                 summoner_cost = number(row.get("manaCost"))
+                placer_each = summoner_cost
                 place_k, place_how = models.totem_place_cost_1_0(summoner_skill.name)  # (MECHBB5: lines 952 / 963)
                 summoner_cost *= place_k
             rate, rate_how = models.totem_place_rate(own)
@@ -21162,7 +21410,7 @@ class Assumptions:
                 how += (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at the placement rate: "
                         "placing nonstop)")
             if rules10.on():  # (MECHBB4; the manager 07:21, 1.0.0 lines 868 / 869)
-                use_spend, held, use_how = self.totem_use_spend(main, own, up)
+                use_spend, held, use_how = self.totem_use_spend(main, own, up, placer_each)
                 own_cost = recovery_mod.totem_own_cost(own, self.mods, main.name)  # (MECHBB6, A66-99)
                 how += use_how or "; 1.0 (line 868): no use of it costs you (its own cost 0, or no totem up)"
                 # (recovery.totem_cost_10 gives PoB this spend, even with no uses: its own formula, PoB's Speed x
@@ -21201,6 +21449,12 @@ class Assumptions:
             if pressed_mana > 0:
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
+            # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
+            # from Mana come off the Mana that pays the costs
+            mom_drain, mom_how = recovery_mod.mom_mana_drain(stats) if pool == "Mana" and stats else (0.0, "")
+            if mom_drain > 0:
+                extra -= mom_drain
+                how += f", less {mom_how}"
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -21213,9 +21467,23 @@ class Assumptions:
         # the search's added Energy Shield recovery (objective.ADDED_RECOVERY); not its Recharge, which "Further loss of
         # Energy Shield" interrupts (KeywordPopups ESRecharge): a cost paid every use keeps resetting it (MEDIUM-LOW: a
         # cost read as a loss). Ward costs are Assumptions.ward_paid's; Rage costs MECH-C's (R61-4, MECHC64).
+        # (MODEL15; BUILDTEST9 F4: models.orb_main_plan's note) a main Orb of Storms: its cost a second is PoB's x the
+        # Orb casts its play makes / PoB's Speed (one Orb a life fed by the other Spells' casts, or recast as the Mana
+        # income above pays), read from this PoB state
+        orb_k = 1.0
+        if main.name == models.ORB_OF_STORMS and not main.triggered and "Mana" in pools:
+            got_in = self.orb_main_inputs(main)
+            if got_in is not None:
+                orb_row, orb_spells, orb_near, orb_boss = got_in
+                income, _how, spend = pools["Mana"]
+                self.orb_plan = models.orb_main_plan(orb_row, income, spend, orb_spells, orb_near, orb_boss) or None
+                if self.orb_plan:
+                    orb_k = self.orb_plan["cost"]
+                    pools = {k: (v[0], v[1], v[2] * orb_k) for k, v in pools.items()}
+                    self.build.main_cost_share = orb_k  # (objective.sustain's floor: MAIN_COST_SHARE)
         es_fields = ("EnergyShieldRegenRecovery", "EnergyShieldLeechRate", "EnergyShieldOnHitRate",
                      *objective.ADDED_RECOVERY["EnergyShield"])
-        es_cost = placed_share * press * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
+        es_cost = orb_k * placed_share * press * (number(stats.get(models.ES_COST_FIELD)) if models.ES_COST_FIELD in stats else number(
             self.build.call("stats", fields=[models.ES_COST_FIELD]).get(models.ES_COST_FIELD)))  # (not in Build.stats)
         es_fed = any(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["EnergyShield"])) > 0
                      for group in (feeders or {}).values() for f in group)
@@ -21248,7 +21516,10 @@ class Assumptions:
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
         last = max(cut_held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
         fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
-                                                                      else "")) if seconds > 0 else None)
+                                                                      else "")
+                  # (MODEL15, SEARCHB28's question: the flasks are off for the fight's LENGTH only; a flask's Mana
+                  # recovery at the rate its charges pay is in the income above, FlaskManaRecoveryRate)
+                  + " (flasks off for the fight's length only: their recovery is in the income)") if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
         # 55% gate with no transition: MECHB74, A42-1) is fought PER PHASE (models.phase_pace): its gates' transitions are its off-field time (its ABSENT
         # events, where it has them, are the same transitions: not counted twice). What refills a pool while the boss is
@@ -21285,6 +21556,9 @@ class Assumptions:
         # keeps MECHD24's row; every other main (hand-cast, triggered, any totem_cut) takes the scale
         unclassified = totem_main and not self.totem_cut
         self.cost_scale = 1.0 if unclassified else scale
+        # (R10 MODEL16, A67-163) the share of the main's costs the build really pays, published for boss_recovery's
+        # Mana / Life parts (objective.cost_paid: Mind over Matter's drain was taken off first, above)
+        self.build.cost_cap_paid = self.cost_scale
         self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
         if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)
@@ -22494,7 +22768,7 @@ class Assumptions:
         build = self.build
         raw = build.call("activeSkills", levelStats=["Snap"])["skills"]  # (MECHC69: Snap's quality, SNAP_EXTRA_STAT)
         present = {s["name"]: s for s in raw if not s["disabled"]}
-        supply, used = infusion_supply(present, texts, set(),
+        supply, used = infusion_supply(with_snap_press(build, present), texts, set(),
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         have = supply["Any"]
@@ -24909,6 +25183,12 @@ class Assumptions:
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
         last = getattr(self, "acidic_factor", 1.0) or 1.0
+        if rules10.on():  # (MODEL15, GAP3: 1.0's rework, models.acidic_necrotic_model; the 0.5 burst is gone)
+            factor, note = models.acidic_necrotic_model(
+                throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
+                number(stats.get("PoisonDPS")) / last, how)
+            self.acidic_factor = factor
+            return models.acidic_burst_mods(factor, 0.0), [note]
         factor, burst, note = models.acidic_burst_model(
             throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
             number(stats.get("PoisonDPS")) / last, how)

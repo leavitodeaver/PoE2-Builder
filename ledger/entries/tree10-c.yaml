@@ -392,10 +392,10 @@
   status: proposed
 
 - id: tread3-model-read-debuff-lines
-  title: 'Maim / Intimidate lines conditions.py''s debuff model reads by text ("Attacks have N% chance to Maim on Hit", "... against Bleeding Enemies", Maimed after Unpinned / on Full Armour Break, Boosted Skills'' Intimidate)'
+  title: 'Maim / Intimidate lines conditions.py''s debuff model reads by text ("Attacks have N% chance to Maim on Hit", "... against Bleeding Enemies", Maimed after Unpinned / on Full Armour Break; Boosted Skills'' Intimidate: tree10-models-boosted-intimidate)'
   kind: pob_gap
   model: debuff_uptime
-  match: '^(?:Attacks have \d+% chance to Maim on Hit|\d+% chance for Attacks to Maim on Hit against Bleeding (?:Enemies|Targets)|(?:Enemies|Targets) are Maimed for \d+ seconds after becoming Unpinned|(?:Enemies|Targets) you Fully Armour Break are Maimed|Boosted Skills have a \d+% chance to Intimidate on hit)$'
+  match: '^(?:Attacks have \d+% chance to Maim on Hit|\d+% chance for Attacks to Maim on Hit against Bleeding (?:Enemies|Targets)|(?:Enemies|Targets) are Maimed for \d+ seconds after becoming Unpinned|(?:Enemies|Targets) you Fully Armour Break are Maimed)$'
   replace: []
   confidence: theory
   notes: >-
@@ -403,8 +403,10 @@
     patterns match all five, scratch/tread_c/work/debuff_check.py): the Maimed / Intimidated box's uptime from the main
     skill's hits ("on Hit"; "against Bleeding Enemies" only on a Bleeding boss, TARGET_AILMENT), Pins ending
     ("Unpinned") and Full Armour Breaks. PoB's Maimed enemy takes -15% Evasion (CalcSetup 71), Intimidated takes 10%
-    more damage. CAVEATS: "Attacks have" and "Boosted Skills have" are not checked by the model (a spell main, or
-    non-Boosted hits, still count them: an OVERCOUNT, routed to the debuff model's owner, MECH lane).
+    more damage. CAVEAT: "Attacks have" is not checked by the model (a spell main still counts it: an OVERCOUNT,
+    routed to the debuff model's owner, MECH lane). (TRAIN178) "Boosted Skills have a N% chance to Intimidate on
+    hit" is no longer matched here: its one owner is tree10-models-boosted-intimidate (MODEL13, model10), whose
+    r10_models10.boosted_debuff_text reads it at the Boosted share inside the same debuff reader.
   sources: ["builder/search/conditions.py (_debuff_pattern, _debuff_source)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 70-71"]
   status: proposed
 

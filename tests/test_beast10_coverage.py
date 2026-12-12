@@ -225,7 +225,8 @@ def test_acidic_burst_nothing_without_throws_or_poison():
     assert mods[0]["value"] == pytest.approx(-50.0) and "Poison" in str(mods[0]) and models.added_total(mods) == pytest.approx(100.0)
 
 
-def test_acidic_burst_lines_reads_the_main_skill_and_takes_its_last_factor_out():
+def test_acidic_burst_lines_reads_the_main_skill_and_takes_its_last_factor_out(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL15: the 0.5 burst; 1.0 reworked it, tests/test_model15_acidic.py)
     from types import SimpleNamespace
 
     from builder.search.assumptions import Assumptions

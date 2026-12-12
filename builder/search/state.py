@@ -16,7 +16,7 @@ from builder import clock
 from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
-from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
+from builder.search.objective import (CLEAR_FIELDS, COST_CAP_PAID, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
                                       REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA,
                                       Objective)
 
@@ -1254,6 +1254,9 @@ class Build:
         # objective.MAIN_COST_SHARE)
         if (share := getattr(self, "main_cost_share", 1.0)) is not None and share < 1.0:
             own[MAIN_COST_SHARE] = share
+        # (R10 MODEL16, A67-163: the share of the main's costs the Mana cost cap lets it pay, objective.COST_CAP_PAID)
+        if (capped := getattr(self, "cost_cap_paid", 1.0)) is not None and capped < 1.0:
+            own[COST_CAP_PAID] = capped
         if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
             own[TOTEM_PLACING_MANA] = placing
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)

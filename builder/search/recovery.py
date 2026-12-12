@@ -1765,15 +1765,18 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
     return back, hit_life, cost, steady, parts
 
 
-def past_energy_shield(stats: dict) -> tuple[float, float]:
+def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
     """(the boss's landed hits a second that bypass Energy Shield, the part Energy Shield takes but its recovery doesn't
     refill: it spills onto Life) (life_flows' Energy Shield step; PoB's order, CalcDefence 588-620: Energy Shield first
-    but for its bypass, then Mind over Matter on what is left)."""
+    but for its bypass, then Mind over Matter on what is left). (MODEL15, the manager's ruling 4 of 11 Dec 13:21)
+    `nonhit`: (damage over time a second that lands on Energy Shield, that bypasses it) added to the hits' flows, so
+    degens share Energy Shield and its recovery with the hits as PoB puts them (CalcDefence 3938-3950: degens through
+    Energy Shield first too); (0, 0), the default, is the hits alone (life_flows', mom_mana_drain's: unchanged)."""
     from builder.search import objective
 
     taken, hits, _ = objective.boss_taken(stats)
     es = _num(stats.get("EnergyShield")) > 0
-    to_es = to_life = 0.0
+    to_es, to_life = max(nonhit[0], 0.0), max(nonhit[1], 0.0)
     for t, value in taken.items():
         bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
         to_es += value * (1 - bypass)
@@ -1794,16 +1797,29 @@ def past_energy_shield(stats: dict) -> tuple[float, float]:
 # Per-type "N% of <Type> Damage taken from Mana before Life" ({Type}MindOverMatter) isn't read (an UNDERCOUNT of the
 # drain where a build has one, LOW). Chaos Inoculation (1.0: "Maximum Life is 1 / Immune to Chaos Damage and
 # Bleeding") doesn't change it: with the keystone all damage past Energy Shield is taken from Mana first.
+# (R10 MODEL16, AUDIT82 A67-163, the manager 17:12: ONE figure, ONE order) the drain also holds the non-hit loss (the
+# build's own degen and Bleed, the boss's Ignites) past Energy Shield, as objective.boss_recovery read it since MODEL15's
+# ruling 4 (before: the cost cap took the hits only, survival hits + non-hits: two figures). Every reader takes this one:
+# Assumptions.mana_cap (off the Mana that pays costs), objective.boss_recovery (Mana's recovery part), black_doubt_cap.
+# The ORDER: Mind over Matter's draw first, the casts from what is left (the cap's; a hit takes Mana whenever there is
+# any, a cast needs its whole cost), so the readers net only the cost the cap lets the build pay (objective.
+# cost_paid: before, survival netted the FULL cost and then capped Mana's part at the drain, the same Mana spent
+# twice: survival UNDERCOUNTED on every MoM build whose cap binds).
 def mom_mana_drain(stats: dict) -> tuple[float, str]:
-    """(Mana a second the boss's landed hits take through Mind over Matter, how) (the note above); (0, "") without it."""
+    """(Mana a second the boss's landed hits and the non-hit loss take through Mind over Matter, how) (the notes above);
+    (0, "") without it."""
+    from builder.search import objective
+
     mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
     if mom <= 0:
         return 0.0, ""
-    to_life, spill = past_energy_shield(stats)
+    nonhit = objective.nonhit_split(stats, objective.own_nonhit_loss(stats))
+    to_life, spill = past_energy_shield(stats, nonhit)
     drain = (to_life + spill) * mom
-    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits through Mind over Matter ({mom:.0%} of "
-                   f"{to_life + spill:,.1f}/s past Energy Shield" + (f", {spill:,.1f}/s of it what Energy Shield's "
-                                                                       f"recovery doesn't refill" if spill > 0 else "")
+    return drain, (f"{drain:,.1f} Mana/s of the boss's landed hits" + (" and the damage over time" if sum(nonhit) > 0
+                                                                        else "")
+                   + f" through Mind over Matter ({mom:.0%} of {to_life + spill:,.1f}/s past Energy Shield"
+                   + (f", {spill:,.1f}/s of it what Energy Shield's recovery doesn't refill" if spill > 0 else "")
                    + ")")
 
 
@@ -4223,10 +4239,10 @@ def black_doubt_cap(income: "Income", texts: list[str], stats: dict, full_life: 
     life = drain * (_num(stats.get("LifeRecoveryRateMod")) or 1.0)
     refill = refill_rate(stats, "Mana")[0] + drain  # (PoB's ManaRegenRecovery already nets the drain off)
     paid = _num(stats.get(objective.MAIN_COST_SHARE)) if objective.MAIN_COST_SHARE in stats else 1.0
-    taken = objective.boss_taken(stats)[0]
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    # (R10 MODEL14) the hits' Mana through Mind over Matter: only what passes Energy Shield (mom_mana_drain; before:
+    # MoM x all landed hits, an overcount of the spend where Energy Shield takes hits)
     spend = (max(_num(stats.get("ManaPerSecondCost")), 0.0) * paid + _num(stats.get(objective.TOTEM_PLACING_MANA))
-             + mom * sum(taken.values()))
+             + mom_mana_drain(stats)[0])
     free = max(refill - spend, 0.0)
     kept = min(drain, free)
     how = (f"The Black Doubt: {pct:g}% of {_num(stats.get('Mana')):,.0f} Mana = {drain:,.1f} Mana/s for {life:,.1f} "

@@ -3062,6 +3062,26 @@ DEPRECATED = {name: "removed from the game (the 0.5 game files and poe2db agree;
 NOT_MODELED_YET = {
     "Feral Invocation": "a clone uses its socketed Attacks (Energy cost per 10 ms of base attack time; 1 Energy per 20 Mana "
                         "spent): the Energy model prices triggered Spells only so far",
+    # (R10 MODEL14; RECHECK4 on the REAL 1.0 data: live in 1.0, dead in 0.5's files) 1.0 game 27312575: ActiveSkills
+    # summon_demon_magus (Minion, CreatesMinion, Meta, Persistent, Companion, CreatesDemonMinion); DemonMagusPlayer
+    # number_of_meta_demon_caster_allowed 1, damage_+%_final_per_skill_socketed_into_minion_gem 15,
+    # active_skill_minion_mana_cost_+%_final -50; SupportDemonMagusPlayer (Spells, used_by_demon_magus); granted by the
+    # Infernalist notable Vassal of K'Tash (AscendancyWitch1Notable7). A demon companion casting the socketed Spells: PoB
+    # 0.5 has no such minion and its 1.0 export has no Minions.lua entry wired for it (GEMMAP1: minions and commands need
+    # Minions.lua), so nothing can price its casts yet. An UNDERCOUNT for builds that take the notable: said, not dropped.
+    "Demon Magus": "Infernalist (Vassal of K'Tash) demon companion that casts the socketed Spells, 15% more damage per "
+                   "socketed skill, half their Mana cost: a minion's casts, which need a PoB minion definition (none yet)",
+    # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
+    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills, which no model prices yet
+    # (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
+    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
+                     "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
+                     "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
+    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving Companion using socketed "
+                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana: a "
+                           "companion's uses, which need a PoB minion definition (none yet)",
+    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
+                     "round doesn't group traps under a Meta gem yet",
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
@@ -3354,6 +3374,10 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
 # share of time a Mirage is up.
 MIRAGE_METAS = {
     "Mirage Archer": "dodge rolling creates a Mirage that uses the socketed ranged Attack (the mirage round, gems.mirage_round)",
+    # (R10 MODEL14) 1.0's name for Mirage Archer (builder/data/renames_1_0.yaml: 1.0.0 line 1062, only its Reservation
+    # Efficiency changed), so the 1.0 export's gem goes through the same round
+    "Projected Mirage": "1.0's Mirage Archer: dodge rolling creates a Mirage that uses the socketed ranged Attack (the "
+                        "mirage round, gems.mirage_round)",
     "Mirage Deadeye": "Deadeye notable: firing a ranged Projectile Attack creates a Mirage that uses the socketed ranged Attack "
                       "(the ascendancy round tries the notable with a ranged Attack from the mirage round in it)",
 }
@@ -7103,7 +7127,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             roll_seconds = (stats.get("_dodge_roll") or {}).get("seconds", DODGE_ROLL_SECONDS)
             busy = min(roll_seconds / DODGE_EVERY, 0.95)
             mods.append({**line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
-                           PLAYER_TIME_KEY: "Dodge rolls for the dodge-roll meta",
+                           PLAYER_TIME_KEY: DODGE_META_TIME,
                          **({"group": main.group} if shared_names(skills, main.group, {main.name}) else {})})
             notes.append({
                 "label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
@@ -21929,23 +21953,53 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
 # factor here is 0 (it was kept as an UNVERIFIED rule-5 cost: an OVERCOUNT of the spend). Totems that are skills with
 # their own cost in 1.0 (Shockwave Totem 30 Mana at 20, Siege Ballista 121, Artillery Ballista 95: CostTypes [0]) keep
 # it: whether it is their placement's cost or their use's is UNVERIFIED (unchanged).
-TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963"),
-                        "Spell Totem": (0.0, "the 1.0 export: no cost"),
-                        "Summon Ballista Totem": (0.0, "the 1.0 export: no cost")}
+# (MODEL15; BUILDTEST9 F2 on bt30, the manager 11 Dec 13:21: an OVERCOUNT of the spend, x3.3 there) The rest of 1.0's
+# totem cost changes, from the game's own tables (GrantedEffectsPerLevel CostAmounts at gem level 20, 0.5 game-26650308 vs
+# 1.0 game-27312575; PoB's 1.0 export data/pob-data-1_0 agrees, act_str.lua levels; scratch/model15/gecost.py and
+# totemcost.py): placing Dark Effigy 133 -> 40 (line 979 "Mana cost has been reduced by 70%": x0.3), Mortar Cannon
+# 121 -> 60 (line 921 "costs 50% less to place": x0.5), Spell Totem 121 -> none (x0: the data; no patch line names it,
+# MEDIUM-HIGH); Artillery Ballista 95 and Siege Ballista 121 unchanged (x1). (checked: every PoB skill typed SummonsTotem
+# or UsedByTotem in both data sets, totemcost.py: these 7 placers and their 6 used skills.)
+# (TRAIN178: ONE table for RECHECK3D's and MODEL15's entries; where both name a totem they agree.)
+TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "line 952"), "Shockwave Totem": (0.3, "line 963"),
+                        "Dark Effigy": (0.3, "line 979"), "Mortar Cannon": (0.5, "line 921"),
+                        "Spell Totem": (0.0, "the 1.0 game data (no cost to place; no patch line)"),
+                        "Summon Ballista Totem": (0.0, "the 1.0 game data (no cost to place: RECHECK3D)")}
+# (MODEL15, the same finding) The cost of a skill a totem USES, paid each use under 1.0 (line 868). PoB's 0.5 data gives a
+# totem's BUILT-IN skill no cost of its own (0.5 tables: Shockwave Slam, Vile Effusion, Ballista Bolt, Artillery: none),
+# and PoB then reads the placer's cost on it (bt30: Shockwave Slam "Mana 77.4 a use" = Shockwave Totem's 0.5 103 after
+# Efficiency), which totem_use_spend charged every slam. In 1.0 each has its own: Shockwave Slam 30 and Vile Effusion 40
+# (the placers' cut costs, x0.3 of the 0.5 reading: lines 963 / 979), Ballista Bolt and Artillery none (x0: the 1.0
+# tables and PoB's export, CostAmounts []). A socketed player skill (Spell Totem's spells, Ancestral Warrior Totem's
+# attacks, Mortar Cannon's grenades) has its own cost in PoB already; Mortar Cannon's grenades cost 50% less under 1.0
+# (line 921 "50% less Mana Cost of Supported Grenade Skills": x0.5, MORTAR_GRENADE_COST_1_0). 0.5: x1.
+TOTEM_USE_COST_1_0 = {"Shockwave Slam": (0.3, "line 963 and the 1.0 data: its own cost, 30 at gem level 20"),
+                      "Vile Effusion": (0.3, "line 979 and the 1.0 data: its own cost, 40 at gem level 20"),
+                      "Ballista Bolt": (0.0, "the 1.0 data: no cost of its own"),
+                      "Artillery": (0.0, "the 1.0 data: no cost of its own")}
+MORTAR_CANNON, MORTAR_GRENADE_COST_1_0 = "Mortar Cannon", 0.5
+# (MODEL15) each totem placer's built-in skill (PoB's act_str: the skill typed UsedByTotem in its gem), whose cost a use
+# TOTEM_USE_COST_1_0 gives: a main that is the placer itself uses that skill
+TOTEM_BUILT_IN = {"Shockwave Totem": "Shockwave Slam", "Dark Effigy": "Vile Effusion",
+                  "Artillery Ballista": "Ballista Bolt", "Siege Ballista": "Artillery"}
+
+
+def _totem_costs_on_05_data() -> bool:
+    """(MODEL15) The 1.0 totem cost corrections apply under the 1.0 rules on PoB's 0.5 data only: on the 1.0 data overlay
+    PoB reads the 1.0 costs itself (GAP3 / PBEXPORT2's switch: pob_data_05() where the branch has it, else
+    POB_DATA_05)."""
+    switch = globals().get("pob_data_05")
+    return rules10.on() and (bool(switch()) if callable(switch) else bool(POB_DATA_05))
 
 
 def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
     """(the factor on a totem skill's 0.5 placement Mana cost under the rules in force, how): TOTEM_PLACE_COST_1_0's under
-    1.0, else (1, "")."""
-    # (GAP4, 11 Dec) only while PoB's data is 0.5's (pob_data_05): the 1.0 PoB data overlay already charges 1.0's cost
-    # (checked: data/pob-data-1_0/game-27312575 act_str.lua Shockwave Totem level 1 Mana 4, vendor PoB 15; Ancestral
-    # Warrior Totem no cost, vendor 13-91), so x0.3 again would be an OVERCOUNT of the cut
-    if not rules10.on() or name not in TOTEM_PLACE_COST_1_0 or not pob_data_05():
+    1.0 on PoB's 0.5 data, else (1, "")."""
+    if name not in TOTEM_PLACE_COST_1_0 or not _totem_costs_on_05_data():
         return 1.0, ""
-    k, line = TOTEM_PLACE_COST_1_0[name]
-    where = f"1.0.0 line {line}" if line[:1].isdigit() else line
-    return k, (f"{where}: {name} " + ("has no Mana cost to place" if k == 0 else
-                                       f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+    k, source = TOTEM_PLACE_COST_1_0[name]
+    return k, (f"1.0.0 {source}: {name} " + ("has no Mana cost to place" if k == 0 else
+                                            f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
 
 
 def totem_free_placer(skills: list, main) -> str | None:
@@ -21987,6 +22041,21 @@ def storm_caster_gap_row(slots: dict) -> dict | None:
                       "tool has no path for an item-granted spell's hits. Small at gem level 5; modelled after launch "
                       "(AFTER_LAUNCH.txt)"),
             "play": ""}
+
+
+def totem_use_cost_1_0(name: str | None, group_skills: "set[str] | frozenset[str]" = frozenset()) -> tuple[float, str]:
+    """(MODEL15) (the factor on the cost a use PoB's 0.5 data gives a skill a totem uses, how) under 1.0 on PoB's 0.5
+    data (TOTEM_USE_COST_1_0's note): a totem's built-in skill by name; a grenade in a Mortar Cannon's group
+    (`group_skills`: the active skills in the main's group) x0.5; else (1, "")."""
+    if not _totem_costs_on_05_data():
+        return 1.0, ""
+    if name in TOTEM_USE_COST_1_0:
+        k, source = TOTEM_USE_COST_1_0[name]
+        return k, f"1.0: {name} costs x{k:g} of PoB's 0.5 reading a use ({source})"
+    if MORTAR_CANNON in group_skills and name != MORTAR_CANNON:
+        return MORTAR_GRENADE_COST_1_0, (f"1.0.0 line 921: {MORTAR_CANNON}'s grenades cost 50% less Mana "
+                                         f"(x{MORTAR_GRENADE_COST_1_0:g} a use)")
+    return 1.0, ""
 
 
 def totem_place_rate(stats: dict) -> tuple[float, str]:
@@ -34772,6 +34841,22 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 # the ledger (a side press held to its cooldown or a chosen rate isn't slowed by them: consumers.md pair 5, a gap kept).
 # POE2_PLAYER_TIME=0: off (press_model as before).
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
+def red_flash_left(moves: float, flash_rate: float, roll_rate: float) -> tuple[float, str]:
+    """(MODEL15; BUILDTEST6 bt1 (a)) (the share of the fight still lost moving out of the boss's forced moves, how) when
+    the build already rolls `roll_rate` times a second for its dodge-roll meta (that time charged there): those rolls
+    carry it out of up to that many forced moves a second (each forced move is one dodge roll; their timing is the
+    player's: MEDIUM), so only the forced moves beyond them cost time, as Vivid Stampede's model reads them (MECHB55)."""
+    if moves <= 0 or flash_rate <= 0 or roll_rate <= 0:
+        return moves, ""
+    covered = min(flash_rate, roll_rate)
+    left = moves * (flash_rate - covered) / flash_rate
+    return left, (f"the build already rolls {roll_rate:.2f} times a second for its dodge-roll meta (that time taken off "
+                  f"its main skill), and those rolls carry it out of {covered / flash_rate:.0%} of the {flash_rate:.2f} "
+                  f"forced moves a second (MODEL15, BUILDTEST6: no second cut for the same rolls; timing them is yours, "
+                  f"MEDIUM): {left:.1%} lost here, not {moves:.1%}")
+
+
+DODGE_META_TIME = "Dodge rolls for the dodge-roll meta"  # (MODEL15: Assumptions' red-flash cut reads it)
 PLAYER_TIME_KEY = "playerTime"  # (a mod's key: a consumer's name on a time charge whose line doesn't show it (a "DPS"
 # MORE), or False on a "less Attack and Cast Speed" line that is a rate HOLD, not the player's time)
 MAIN_TIME = "_main_time"  # (press_scales' key, no SkillDPS name: the ledger's main-skill factor for main-skill scoring)
@@ -37113,20 +37198,65 @@ def ll_hits_a_use(row: dict) -> float:
     return max(1.0, dps / (hit * chance * speed))
 
 
-def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
+# (MODEL15, GAP3; the manager 11 Dec 14:04) Living Lightning REWORKED in 1.0 (game 27312575; PBEXPORT2 left PoB's 1.0
+# skills as stubs with no levels). The 0.5 minion (TriggeredLivingLightningPlayer, its LivingLightningZap) is gone: the
+# support grants TriggeredLivingLightning<Attack|Spell>Player(Two) (GemEffects LivingLightningSupport: "When those skills
+# deal [Lightning] damage with [Hit|Hits] they will [Trigger] Living Lightning to summon bolts of living electricity that
+# use the [Matching] Living Bolt skill several times"), its text no longer [Minion] ("[Limit] 5 Living Lightning",
+# "Living Lightnings disperse after 3 Bolts": triggered_living_lightning.csd), its trigger a 0.2 s Cooldown with 5 stored
+# uses (II: 8) at EVERY level (GrantedEffectsPerLevel; 0.5's level-1-only II row is gone). Each Bolt is the PLAYER's own
+# hit (1.0.0 line 1158: Living Lightning I / II "are now able to be socketed into Spells and Attacks to deal Spell or Attack
+# Damage, matching the skill it is supporting"; KeywordPopups Matching: an Attack triggers the Attack version, a Spell the
+# Spell version, a skill that is neither the Attack version with a Martial Weapon equipped, else the Spell version):
+# LivingLightningZapAttack (Attack, Melee, Chains; 100% Physical converted to Lightning; Attack Damage = 1 + BaseMultiplier
+# per level, 26% at 20; no crit of its own: the weapon's) or LivingLightningZapSpell (Spell; base Lightning damage per
+# level, 3-58 at 20; 9% base crit), each with a 0.25 s Cooldown, 1 use (GrantedEffectsPerLevel; a Bolt every 0.25 s, not
+# the beam's 0.14 s, MEDIUM: the lower reading). Whose cooldown (checked, the manager 14:37: the 1.0 stat, buff and
+# KeywordPopups tables name none; no other proxy-used skill has a cooldown to compare; the object extends
+# PlayerFollowingMinionBase, its own entity): UNSETTLED, so the HEADLINE is one cooldown shared by all (at most 4 Bolts
+# a second, UNVERIFIED), the row each Living Lightning's own. Its level: the supported skill's gem level (UNVERIFIED: 0.5's "Level of
+# Minions is based on Level of Triggering Skill" line is gone, and 1.0's skill_triggered_by_support_which_grants_it names
+# no level). Not minions, so nothing minion-related reads them (Minion Pact's temporary minions 0 under 1.0).
+LL_BOLT_ATTACK_DAMAGE_1_0 = (0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.18, 0.19, 0.2, 0.21, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.26, 0.27, 0.28, 0.29, 0.3, 0.31, 0.32, 0.33, 0.34, 0.35, 0.37, 0.38, 0.39, 0.4, 0.42, 0.43, 0.44, 0.46, 0.47, 0.49, 0.51)  # (levels 1-40: 1 + BaseMultiplier / 10000)
+LL_BOLT_SPELL_DAMAGE_1_0 = ((1, 2), (1, 3), (1, 4), (1, 5), (1, 7), (1, 8), (1, 10), (1, 11), (1, 14), (1, 16), (1, 18), (1, 21), (1, 24), (1, 28), (2, 32), (2, 36), (2, 41), (2, 46), (3, 52), (3, 58), (3, 66), (4, 74), (4, 83), (5, 94), (6, 105), (6, 118), (7, 133), (8, 149), (9, 167), (10, 188), (11, 211), (12, 237), (14, 267), (16, 300), (18, 337), (20, 379), (22, 427), (25, 481), (29, 543), (32, 612))  # (levels 1-40: BaseResolvedValues)
+LL_BOLT_SPELL_CRIT_1_0 = 9.0
+LL_BOLT_EVERY_1_0 = 0.25
+LL_BOLT_CONVERT_1_0 = ("active_skill_base_physical_damage_%_to_convert_to_lightning", 100)
+NON_MARTIAL = ("None", "Wand", "Staff", "Sceptre")  # (KeywordPopups MartialWeapon lists the martial ones; these aren't)
+
+
+def living_bolt_level(level: float) -> int:
+    """The 1.0 Living Bolt's table row for a gem level (1-40)."""
+    return max(1, min(len(LL_BOLT_ATTACK_DAMAGE_1_0), int(number(level) or 1)))
+
+
+def living_bolt_kind(attack: bool, spell: bool, main_hand: str | None) -> tuple[str, str]:
+    """("attack" | "spell", how) under 1.0's Matching rule (KeywordPopups Matching)."""
+    if attack:
+        return "attack", "the supported skill is an Attack"
+    if spell:
+        return "spell", "the supported skill is a Spell"
+    if (main_hand or "None") not in NON_MARTIAL:
+        return "attack", f"the supported skill is neither: a Martial Weapon ({main_hand}) is equipped"
+    return "spell", "the supported skill is neither and no Martial Weapon is equipped"
+
+
+def living_lightning_model(parts: list[dict], ten: bool = False) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Living Lightning groups. Each part: source (the supported skill), hits (its
     hits on the boss a second), uses (its uses that hit, a second; default hits), lightning (whether it deals Lightning hit damage), cooldown (the trigger's, s), level (its level
-    stats), zap (PoB's AverageDamage of one Zap) and pob (PoB's own Full DPS entry, or None)."""
-    total, row, dispersed, parts_how = 0.0, 0.0, 0.0, []
+    stats), zap (PoB's AverageDamage of one Zap) and pob (PoB's own Full DPS entry, or None). `ten` (MODEL15): the 1.0
+    rework, `zap` one Living Bolt's AverageDamage (the player's own hit) and `bolt` ("attack" | "spell", how) its kind."""
+    total, row, dispersed, parts_how, shared = 0.0, 0.0, 0.0, [], 0.0
     for p in parts:
         level = p.get("level") or {}
         attacks = number(level.get(LL_ATTACKS[0])) or LL_ATTACKS[1]
-        every = (number(level.get(LL_ATTACK_MS[0])) or LL_ATTACK_MS[1]) / 1000
+        every = LL_BOLT_EVERY_1_0 if ten else (number(level.get(LL_ATTACK_MS[0])) or LL_ATTACK_MS[1]) / 1000
         limit = number(level.get(LL_LIMIT[0])) or LL_LIMIT[1]
         hits, cooldown, zap = number(p.get("hits")), number(p.get("cooldown")), number(p.get("zap"))
         caps = [(hits, f"{p.get('source')}'s {hits:.2f} hits/s")]
         if cooldown <= 0:
-            cooldown, cd_how = LL_COOLDOWN, "its level-1 0.2 s cooldown (PoB reads none at this level)"
+            cooldown, cd_how = LL_COOLDOWN, ("its 0.2 s cooldown (1.0: every level)" if ten else
+                                             "its level-1 0.2 s cooldown (PoB reads none at this level)")
         else:
             cd_how = f"its {cooldown:.3g} s cooldown"
         caps.append((1 / cooldown, cd_how))
@@ -37139,11 +37269,46 @@ def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
         per_use = min([uses] + [c[0] for c in caps[1:]]) if p.get("lightning") else 0.0
         row += per_use * attacks * zap
         pob = p.get("pob")
+        if ten:
+            # (the manager 14:37: unsettled, so the LOWER reading heads: one Bolt cooldown for them all; per Living
+            # Lightning, the row)
+            bolts = min(made * attacks, 1 / LL_BOLT_EVERY_1_0)
+            shared += dps
+            total += bolts * zap - dps
+            row += (min(per_use * attacks, 1 / LL_BOLT_EVERY_1_0) - per_use * attacks) * zap
+            kind, kind_how = p.get("bolt") or ("attack", "")
+            parts_how.append(f"{made:.2f} Living Lightnings/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss "
+                             f"a use) x {attacks:g} Bolts = {made * attacks:.2f} Bolts/s, {bolts:.2f} under the one shared "
+                             f"0.25 s Bolt cooldown, x {zap:,.1f} a {kind.title()} Bolt ({kind_how}; your own hit, at "
+                             f"level {p.get('bolt_level') or '?'}) = {bolts * zap:,.1f} DPS"
+                             + (f" (PoB's own entry, the 0.5 minion: {number(pob):,.1f}, out)" if pob else ""))
+            continue
         parts_how.append(f"{made:.2f} minions/s ({why}; {hits / uses if uses > 0 else 1:.2f} hits on the boss a use) x "
                          f"{attacks:g} Zaps x {zap:,.1f} a Zap = {dps:,.1f} DPS"
                          + (f" (PoB's own entry: {number(pob):,.1f}, as one minion attacking all fight)" if pob else ""))
     if not parts:
         return 0.0, []
+    if ten:
+        return total, [{"label": "Living Lightning (1.0): 3 Living Bolts each, your own Attack or Spell hits*",
+                        "value": f"{total:,.1f} DPS", "minions_per_second": 0.0,
+                        "basis": ("1.0 reworked it (game 27312575; 1.0.0 line 1158): Triggered on dealing Lightning hit "
+                                  "damage with the supported skill, each Living Lightning (no longer a minion) fires 3 "
+                                  "Living Bolts, the Matching one (an Attack's Attack Bolt, a Spell's Spell Bolt), a Bolt "
+                                  "every 0.25 s (its cooldown): " + "; ".join(parts_how) + ". One per Lightning hit on the "
+                                  "boss (RESEARCH34 R34-5's reading, MEDIUM-HIGH), up to the trigger's cooldown and the "
+                                  f"limit; one per use instead: {row:,.1f} DPS (a row). The Bolt's 0.25 s cooldown (1 use) read as ONE "
+                                  "cooldown for all your Living Lightnings, 4 Bolts a second at most (UNVERIFIED, the "
+                                  "lower reading: the Bolt is a player skill used by proxy; each Living Lightning is its "
+                                  "own entity, Metadata/Monsters/LivingLightning extends PlayerFollowingMinionBase, so "
+                                  f"its own cooldown is the other reading): per Living Lightning {shared:,.1f} DPS (a "
+                                  "row). What changes it: Cooldown Recovery on the Bolt, more Living Lightnings alive "
+                                  "(the limit), the supported skill's Lightning hit rate. Each Bolt scored by PoB as your "
+                                  "own hit with your modifiers (bridge grantedAttackHit; the Bolt's level = the supported "
+                                  "skill's gem level, UNVERIFIED). Chains don't hit a lone boss again. Not minions: no "
+                                  "minion modifier, Minion Pact or minion-death effect reads them"),
+                        "play": ("Living Lightning needs the supported skill to deal Lightning hit damage; each fires 3 "
+                                 "Living Bolts that use your own Attack or Spell modifiers"),
+                        "confidence": "MEDIUM", "full_dps": {LIVING_LIGHTNING: 0.0}}]
     note = {"label": "Living Lightning: 3 Zaps a minion, one minion per Lightning hit*", "value": f"{total:,.1f} DPS",
             "minions_per_second": dispersed,  # (MECH149: Minion Pact's temporary-minion supply, minion_pact_model)
             "basis": ("Triggered on dealing Lightning damage with the supported skill, its minions Attack every 0.14 s "
@@ -37158,6 +37323,45 @@ def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
             "play": "Living Lightning needs the supported skill to deal Lightning damage; its minions fire 3 Zaps each",
             "confidence": "MEDIUM", "full_dps": {LIVING_LIGHTNING: 0.0}}
     return total, [note]
+
+
+# (MODEL15, GAP3; the manager 11 Dec 14:04 / 14:37) Creeping Chill's 1.0 damage: 1.0.0 line 1221 "Now deals Cold
+# damage per second based on the level of the supported skill, dealing 9.7-469.6 Cold Damage per second at gem levels
+# 1-20" (game 27312575 TriggeredCreepingChillPlayer base_cold_damage_to_deal_per_minute 583 at 1, 28,174 at 20, 600,791 at
+# 40; base_skill_effect_duration 6000). 0.5's skill dealt none. PoB's 1.0 data carries the stat, and PoB scores a ground
+# damage over time as ONE instance up all fight (CalcOffence 6174-6180, as COV76-V9's Bitter Dead): an OVERCOUNT where
+# the boss isn't always in the ground. Here: PoB's own TotalDot for the Creeping Chill skill (the build's Cold and DoT
+# modifiers, the boss's resistance: PoB's) x the share of the fight the boss stands in a Creeping Chill ground
+# (Conditions' chilled_ground over the Creeping Chill sources alone: its triggers a second from the Power Charges, 6 s a
+# ground, the boss walking out of one made at it, the reach of one made at you), as an added source; PoB's own entry out
+# of Full DPS. Grounds don't stack: one at a time (the strongest group's). On PoB's 0.5 data (no damage stat) it reads 0:
+# an UNDERCOUNT under the 1.0 rules, said. MEDIUM: the ground share's own readings (LOW-MEDIUM per crystal / per use).
+CREEPING_CHILL_SKILL = "Creeping Chill"
+CREEPING_CHILL_DOT_1_0 = (583, 28174, 600791)  # (per minute at levels 1 / 20 / 40, for the note)
+
+
+def creeping_chill_dot_model(dots: list[tuple[str, float]], share: float, share_how: str) -> tuple[float, list[dict]]:
+    """(added DPS, notes): `dots` (group label, PoB's TotalDot of its Creeping Chill), `share` of the fight the boss
+    stands in a Creeping Chill ground (how)."""
+    if not dots:
+        return 0.0, []
+    label, dot = max(dots, key=lambda d: d[1])
+    share = min(1.0, max(0.0, share))
+    if dot <= 0:
+        return 0.0, [{"label": "Creeping Chill's ground damage (1.0)*", "value": "0 DPS", "confidence": "MEDIUM",
+                      "basis": ("1.0 gives the ground Cold damage over time (1.0.0 line 1221: 9.7-469.6 a second at "
+                                "levels 1-20), but this PoB data scores none (0.5's skill had no damage): an "
+                                "UNDERCOUNT under the 1.0 rules; the 1.0 data counts it at the ground's share"),
+                      "full_dps": {CREEPING_CHILL_SKILL: 0.0}}]
+    dps = dot * share
+    return dps, [{"label": "Creeping Chill's ground damage (1.0): while the boss stands in it*",
+                  "value": f"{dps:,.1f} DPS", "confidence": "MEDIUM", "full_dps": {CREEPING_CHILL_SKILL: 0.0},
+                  "basis": (f"1.0.0 line 1221: the ground deals Cold damage over time by the supported skill's level; "
+                            f"PoB's {dot:,.1f} DPS ({label}; your modifiers and the boss's resistance in) counts it all "
+                            f"fight, but the boss stands in a Creeping Chill ground {share:.0%} of it ({share_how}): "
+                            f"{dps:,.1f} DPS; PoB's own entry out. Grounds don't stack (the strongest counted)"),
+                  "play": ("Keep the boss on your Creeping Chill ground: it deals Cold damage over time only there "
+                           f"({share:.0%} of the fight as played)")}]
 
 
 # Dark Effigy's Vile Effusion (MECHB43, an OVERCOUNT of one projectile a volley; RESEARCH34 R34-7, research/dark-effigy-
@@ -40541,6 +40745,105 @@ def orb_of_storms_note(main: Skill | None, stats: dict, orb: dict | None = None)
                       f"recast: {without:.2f} bolts/s. Bolts fed by other spells cast near the Orb aren't counted (an "
                       "undercount when it's a side skill)",
              "confidence": "UNVERIFIED"}]
+
+
+# (MODEL15; BUILDTEST9 F4 on bt31, the manager 11 Dec 13:21, an UNDERCOUNT of ~x0.14 there) Orb of Storms as the MAIN
+# skill, from the build's own casts (THE USER's no-flat-rates rule). Before, the main Orb was scored at PoB's count, one
+# bolt per Orb CAST at its at-will Speed, so the cost cap charged a full Orb cast for every bolt (bt31: 0.97 casts/s,
+# 157.6 Mana/s against 22.0 income, x0.143) and the bolts the other Spells' casts fire were never counted. The game
+# (orb_cycle's note: a bolt every 4 s and when you cast a Spell near the Orb, at most 6 an Orb, 12 s, one Orb) gives
+# these ways to play it, and the build's own Mana and Spells decide which:
+# - CYCLE (MEDIUM, orb_cycle's): one Orb a life, recast as it ends; its bolts are its timer bolts plus the casts of the
+#   build's other pressed Spells (not triggered, not channelled; at their own press rates, press_group_rate with the
+#   search's chosen rates) made standing in its radius (orb_stand_share; the user's in-game test, MECHB44), with the boss
+#   walking out of its reach (bosses.stay_share, MECHB72). Mana: one Orb cast a life;
+# - RECAST EVERY T s (UNVERIFIED, R26-56 (b), the note above): each recast fires one bolt from the Orb it replaces, the
+#   Orb fires its timer bolts in between and the other Spells' casts near it add theirs (at most its maximum an Orb), at
+#   any T the Mana income pays (cost / T at most the income left after the other presses: Assumptions.mana_cap's) and
+#   below the Orb's duration; tried at the shortest such T and just after each timer bolt (4, 8 s: a recast there
+#   loses no timer bolt). AT WILL (T = 1 / PoB's Speed, with the Mana for it): PoB's own count, x1, the other Spells
+#   not added (they'd take the casting time: the ledger's reading, as before).
+# The headline takes the most bolts a second (a play strategy the build picks, CLAUDE.md). Its DPS is PoB's
+# one-bolt-a-cast DPS x bolts / Speed, its cost a second PoB's x Orb casts / Speed (Assumptions.mana_cap; the cap still
+# cuts what the pools can't pay). Played at a set rate (not at will) the Orb's damage needs no casting time of its own
+# (Assumptions.main_free reads ORB_MAIN_TAG), so the feeders' time isn't taken off it; its own casts' time (one cast
+# every T s, under 10% of the fight) isn't charged (an overcount of that small share, said). Not read (said): the Orb's
+# Infusion Remnants still come from assumptions.orb_remnants' timer-only cycle (an undercount with feeders or recasts).
+ORB_MAIN_TAG = "OrbMain"
+
+
+def orb_main_plan(orb: dict, budget: float | None, spend: float, spells: dict[str, float] | None = None,
+                  near: "tuple[float, str] | bool" = True, boss: dict | None = None) -> dict:
+    """(MODEL15) The main Orb of Storms' play (see above) from its `useRates` row `orb` (speed, orbMaxHits,
+    orbBoltFrequency, duration, cast time), the Mana income a second left for its casts `budget` (None: not read, at
+    will), PoB's Mana cost a second at its Speed `spend`, the other pressed Spells' casts `spells` ({name: /s}), the
+    standing share `near` (orb_stand_share's) and `boss` (orb_cycle's walk-off). {} where PoB gives it no Speed; else
+    {"play": "cycle" | "recast" | "at will", "bolts", "casts" (Orb casts a second), "dps" (x PoB's DPS), "cost" (x PoB's
+    cost a second), "mods", "notes"}."""
+    speed = number(orb.get("speed"))
+    if speed <= 0:
+        return {}
+    hits = number(orb.get("orbMaxHits")) or ORB_MAX_BOLTS
+    every = number(orb.get("orbBoltFrequency")) / 1000 or ORB_BOLT_EVERY
+    duration = number(orb.get("duration")) or ORB_DURATION
+    row = {**orb, "orbMaxHits": hits, "orbBoltFrequency": every * 1000, "duration": duration}
+    presses, bolts, _ = orb_cycle(row, None, 0.0, spells=spells, near=near, boss=boss)
+    alone_presses, alone, _ = orb_cycle(row, None, 0.0, spells=None, near=near, boss=boss)  # (the row: timer bolts)
+    stand = near[0] if isinstance(near, tuple) else (1.0 if near else 0.0)
+    fed = sum(number(v) for v in (spells or {}).values()) * stand  # (casts near the Orb a second)
+    each = spend / speed if spend > 0 else 0.0  # (Mana an Orb cast)
+    if each <= 0 or budget is None:
+        fastest, paid = speed, ("it costs no Mana" if each <= 0 else "the Mana income not read")
+    else:
+        fastest = max(0.0, min(speed, budget / each))
+        paid = (f"the Mana income left for it, {budget:,.1f}/s, pays {fastest:.3f} Orb casts/s at {each:,.1f} Mana "
+                f"each (PoB's Speed {speed:.2f}/s)")
+    options = [("cycle", bolts, presses)]
+    if fastest >= speed - 1e-9:
+        options.append(("at will", speed, speed))  # (PoB's own count)
+    if fastest > 0:
+        shortest = 1 / fastest
+        for gap in sorted({shortest, *(k * every for k in range(1, int(duration / every + 1e-9) + 1))}):
+            if gap < shortest - 1e-9 or gap >= duration - 1e-9 or gap <= 1 / speed + 1e-9:
+                continue  # (unpaid; the Orb's own cycle; or at will, above)
+            per = min(hits, 1 + fed * gap + math.floor(gap / every + 1e-9))
+            options.append(("recast", per / gap, 1 / gap))
+
+    def paid_bolts(option: tuple) -> float:  # (the bolts the Mana pays for: the cost cap's cut, as mana_cap makes it)
+        if each <= 0 or budget is None or option[2] <= 0:
+            return option[1]
+        return option[1] * max(0.0, min(1.0, budget / (option[2] * each)))
+    play, got, casts = max(options, key=lambda o: (paid_bolts(o) + 1e-12 * (o[0] == "cycle"), -o[2]))
+    dps, cost = got / speed, casts / speed
+    conf = {"cycle": "MEDIUM", "at will": "UNVERIFIED", "recast": "UNVERIFIED"}[play]
+    named = ", ".join(f"{k} {number(v):.2f}/s" for k, v in (spells or {}).items() if number(v) > 0) or "none"
+    recasts = [o for o in options if o[0] == "recast"]
+    best_recast = max(recasts, key=lambda o: o[1]) if recasts else None
+    how = {"cycle": "one Orb a life", "at will": "recast at will (PoB's count)",
+           "recast": f"recast every {1 / casts:.2f} s" if casts > 0 else "recast"}[play]
+    note = {"label": "Orb of Storms (the main skill): bolts per second*",
+            "value": (f"{got:.3f}/s, {how}: x{dps:.3f} of PoB's one bolt a cast at {speed:.2f}/s ({casts:.3f} Orb "
+                      f"casts/s, x{cost:.3f} of PoB's cost a second)"),
+            "basis": (f"from the build's own casts (no flat rate). ONE ORB A LIFE: {bolts:.3f} bolts/s ({presses:.3f} "
+                      f"Orbs/s: {int(math.floor(duration / every + 1e-9))} timer bolts an Orb plus the other pressed "
+                      f"Spells' casts near it ({named}) at {stand:.0%} of the fight standing in its radius"
+                      + (f" ({near[1]})" if isinstance(near, tuple) and near[1] else "")
+                      + f"; at most {hits:g} bolts an Orb, a bolt every {every:g} s, {duration:.2f} s, recast as it ends"
+                      + (f"; the boss walking out of its {ORB_REACH:g} m reach counted (MECHB72)" if boss is not None else "")
+                      + f"). RECAST ({paid}; each recast "
+                      "fires one bolt from the Orb it replaces: UNVERIFIED, R26-56 (b); the timer bolts and the "
+                      "Spells cast near it in between): "
+                      + (f"best every {1 / best_recast[2]:.2f} s, {best_recast[1]:.3f} bolts/s" if best_recast else
+                         "no interval the Mana pays below its duration")
+                      + (f"; at will {speed:.2f} bolts/s (PoB's count)" if fastest >= speed - 1e-9 else "")
+                      + f". The headline takes the most bolts the Mana pays for ({how}). Rows: no Spell cast near it, one Orb a life: "
+                      f"{alone:.3f} bolts/s ({alone_presses:.3f} Orbs/s); without a bolt on recast, recasting gains "
+                      "nothing over the cycle. Not read: its Infusion Remnants beyond orb_remnants' timer-only cycle "
+                      "(an undercount); its own casts' time at a set rate (MODEL15)"),
+            "confidence": conf}
+    # (not at will: the line always, even at x1, as Assumptions.main_free reads its tag)
+    mods = [] if play == "at will" else [raw_mod("DPS", "MORE", 100 * (dps - 1), ORB_OF_STORMS, tag=ORB_MAIN_TAG)]
+    return {"play": play, "bolts": got, "casts": casts, "dps": dps, "cost": cost, "mods": mods, "notes": [note]}
 
 
 # Orb of Storms as a side skill (MECHB28; GEM6's point 1, MECHB27's design): the main Spell's casts near the Orb fire its
@@ -59224,6 +59527,66 @@ def acidic_burst_model(throws: float, h: float, limit: float, duration: float, p
     return factor, burst, {"label": "Acidic Concoction's Acidic Burst (Consumes the boss's Poisons)",
                            "value": f"x{factor:.3f}, +{burst:,.1f}", "confidence": "LOW", "entry": ACIDIC_ENTRY,
                            "basis": basis, "play": play}
+
+
+# (MODEL15, GAP3; the manager 11 Dec 14:04) Acidic Concoction REWORKED in 1.0 (game 27312575; no patch-note line:
+# checked 1.0.0.md for "concoction", "acidic", "necrotic"). The 0.5 Acidic Burst is GONE (checked: 1.0's Stats has no
+# poison_concoction_poison_burst_physical_damage_equal_to_%_of_strongest_active_poison and no stat set or mod carries it;
+# AcidicConcoctionPoisonBurstPlayer is replaced by AcidicConcoctionCloudPlayer / ...CloudExplosionPlayer; second source:
+# poe2db Acidic_Concoction, 11 Dec: its 1.0.0 history "No longer Consumes poison to create an acidic burst"; it also
+# lists the flask "Poison inflicted is Necrotic" and the cloud "30% more damage ... per poison removed from the target
+# with the most poisons": a Consume the game's text doesn't say (it says transformed): both written down, UNVERIFIED
+# which; the flask's own Poisons Necrotic: PoB's, not read here). 1.0's text (ActiveSkills acidic_concoction): "throw a flask that explodes, dealing [Physical]
+# [Attack] damage in an area and creating a cloud of flammable Poisonous gas if hitting a target that is Poisoned. The
+# cloud will explode if hit by a [Detonator] Skill, creating a fiery blast. If a target that is hit is Poisoned, all
+# regular [Poison] on the target is transformed into [NecroticPoison|Necrotic Poison] and its duration is refreshed"; the
+# flask set no longer cannot_poison (poisons_you_inflict_can_stack_infintely instead). Counted here: the TRANSFORM. Each
+# throw that hits the Poisoned boss turns the main skill's regular Poisons (n of them) Necrotic with a fresh duration D:
+# outside the Poison limit (KeywordPopups NecroticPoison), so the regular stack rebuilds from 0 beside them. A cycle of
+# P s: regular acting-seconds = the integral of min(h t, steady) over P, + n D Necrotic ones (n = min(h P, steady));
+# without: P x steady. The factor on the main skill's Poison DPS = their ratio; the search throws every k-th chance
+# (k = 1..ACIDIC_MAX_SKIP) or never, whichever gives the most (CLAUDE.md "play strategy"). With no limit binding the gain
+# is the refresh alone (at most x1.5, throwing every D s); with the limit binding it lifts the limit. MEDIUM: the text;
+# a throw that misses isn't read (the flask's hit chance). NOT counted (a GAP, an UNDERCOUNT, named in the note): the
+# cloud (6 s; its own Necrotic gas Poison from a fake Attack hit at 553% more Attack Damage at 20, 30% more per Poison
+# "consumed", poisonous_concoction_damage_+%_final_per_active_poison_consumed) and its Detonator explosion (100% Physical
+# to Fire, 635% more at 20): PoB's 1.0 data carries the Flask set alone; the flask's own Poisons (PoB's, where its group
+# is counted); the throws' time (as before); the other groups' Poisons it also transforms.
+ACIDIC_ENTRY_10 = "model-model15-acidic-necrotic"
+
+
+def acidic_necrotic_model(throws: float, h: float, limit: float, duration: float, poison_dps: float,
+                          throws_how: str = "") -> tuple[float, dict]:
+    """(the factor on the main skill's Poison DPS, note) for 1.0's Acidic Concoction (above) at the best cadence."""
+    steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
+    gap = ("Not counted (a GAP, an UNDERCOUNT): its Poisonous cloud (6 s, its own Necrotic Poison, 30% more per Poison) "
+           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only")
+    if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0:
+        why = "no throws (no Mana Flask charge generation)" if throws <= 0 else "the main skill lays no Poison"
+        return 1.0, {"label": "Acidic Concoction (1.0): Necrotic Poison", "value": "x1.000", "confidence": "MEDIUM",
+                     "entry": ACIDIC_ENTRY_10, "basis": f"{why}: nothing to transform. {gap}", "play": ""}
+
+    def cycle(period: float) -> float:
+        rise = min(period, steady / h)  # (the regular stack fills at h a second to its steady count)
+        regular = h * rise * rise / 2 + steady * (period - rise)
+        return (regular + min(h * period, steady) * duration) / (period * steady)
+
+    factor, k = 1.0, 0
+    for n in range(1, ACIDIC_MAX_SKIP + 1):
+        f = cycle(n / throws)
+        if f > factor + 1e-9:
+            factor, k = f, n
+    every = f"every {k / throws:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)" if k else "never"
+    basis = (f"1.0 reworked it (game 27312575): a throw that hits the Poisoned boss turns all its regular Poisons Necrotic "
+             f"and refreshes them (outside the Poison limit), so the regular stack rebuilds beside them. The main skill's "
+             f"Poisons: {steady:.2f} acting (limit {limit:g}, {h:.2f} a second x {duration:.2f} s), {poison_dps:,.0f} DPS. "
+             f"Best cadence: {every}: Poison x{factor:.3f}" + (f"; throws: {throws_how}" if throws_how else "")
+             + f". The 0.5 Acidic Burst is gone in 1.0 (its stat and set). {gap}")
+    play = (f"Throw Acidic Concoction at the Poisoned boss {every}: its Poisons turn Necrotic (outside your Poison limit) "
+            f"with their duration refreshed: Poison x{factor:.3f}" if k else "")
+    return factor, {"label": "Acidic Concoction (1.0): your Poisons turned Necrotic and refreshed*",
+                    "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": ACIDIC_ENTRY_10, "basis": basis,
+                    "play": play}
 
 
 def acidic_burst_mods(factor: float, burst: float) -> list[dict]:

@@ -9881,12 +9881,27 @@ end
 -- Data.lua sets up a skill, put in a temporary group of its own as the main skill (so the build's attack, area,
 -- damage-type and crit modifiers apply as they would to it), calculated, and the group taken out again; the build's main
 -- group is put back. Gives AverageDamage, AverageHit, CritChance (or reason).
+-- (MODEL15, GAP3: 1.0's Living Bolt) args.weapon: a WEAPON Attack instead (no NonWeaponAttack type or flag: PoB uses the
+-- build's weapons, args.mult its Attack Damage); args.spell: a Spell Hit (Spell and Hit types, the spell flag; args.damage
+-- as spell_minimum / maximum_base_<type>_damage, args.crit its base Critical Hit Chance; args.melee: a Melee weapon Attack);
+-- args.constants {{ stat, value }}
+-- constant stats (e.g. a conversion). The row also gives mainHand, the main-hand weapon's type ("None" without one).
 function bridge.grantedAttackHit(args)
 	local calcs = require("Modules.CalcBase")
 	local id = "Bridge" .. tostring(args.id or "GrantedAttack")
 	local skillTypes = { [SkillType.Attack] = true, [SkillType.Area] = true, [SkillType.Triggered] = true,
 		[SkillType.Triggerable] = true, [SkillType.NonWeaponAttack] = true, [SkillType.UseGlobalStats] = true,
 		[SkillType.NoAttackOrCastTime] = true }
+	local baseFlags = { nonWeaponAttack = true, area = true }
+	if args.weapon then
+		skillTypes[SkillType.NonWeaponAttack], skillTypes[SkillType.Area] = nil, nil
+		baseFlags = { attack = true, melee = args.melee and true or nil }
+	elseif args.spell then
+		-- (PoB PoE2 0.5's hit type is SkillType.Damage, "Skill hits"; a later PoB's may be SkillType.Hit)
+		skillTypes = { [SkillType.Spell] = true, [SkillType.Hit or SkillType.Damage] = true, [SkillType.Triggered] = true,
+			[SkillType.Triggerable] = true, [SkillType.NoAttackOrCastTime] = true }
+		baseFlags = { spell = true, hit = true }
+	end
 	for _, name in ipairs(args.types or { }) do
 		if SkillType[name] then
 			skillTypes[SkillType[name]] = true
@@ -9897,8 +9912,9 @@ function bridge.grantedAttackHit(args)
 		local range = args.damage and args.damage[kind]
 		if range then
 			local low = kind:lower()
-			stats[#stats + 1] = "main_hand_weapon_minimum_" .. low .. "_damage"
-			stats[#stats + 1] = "main_hand_weapon_maximum_" .. low .. "_damage"
+			local prefix = args.spell and "spell_" or "main_hand_weapon_"
+			stats[#stats + 1] = prefix .. "minimum_" .. (args.spell and "base_" or "") .. low .. "_damage"
+			stats[#stats + 1] = prefix .. "maximum_" .. (args.spell and "base_" or "") .. low .. "_damage"
 			values[#values + 1], values[#values + 2] = tonumber(range[1]) or 0, tonumber(range[2]) or 0
 			interpolation[#interpolation + 1], interpolation[#interpolation + 2] = 1, 1
 		end
@@ -9913,7 +9929,7 @@ function bridge.grantedAttackHit(args)
 		levels = { [1] = { baseMultiplier = tonumber(args.mult) or 1, critChance = tonumber(args.crit) or 5,
 			levelRequirement = 0, cost = { Mana = 0 } } },
 		statSets = { [1] = { label = args.name or "Granted Attack", baseEffectiveness = 1, incrementalEffectiveness = 0,
-			baseFlags = { nonWeaponAttack = true, area = true }, constantStats = { }, stats = stats,
+			baseFlags = baseFlags, constantStats = args.constants or { }, stats = stats,
 			notMinionStat = { }, levels = { [1] = level } } },
 	}
 	skill.id, skill.modSource = id, "Skill:" .. id
@@ -9948,6 +9964,8 @@ function bridge.grantedAttackHit(args)
 				row[field] = jsonNumber(output[field])
 			end
 		end
+		local weapon = env.player.weaponData1
+		row.mainHand = weapon and weapon.type or "None"
 	end)
 	for at = #list, 1, -1 do
 		if list[at] == group then

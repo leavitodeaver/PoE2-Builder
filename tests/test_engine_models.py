@@ -467,10 +467,12 @@ def test_a_chance_not_to_count_an_empowered_attack_raises_pobs_warcry_count(engi
     assert any(n["label"].startswith("Empowering skills: chance not to count") for n in search.assumptions.active)
 
 
-def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine):
+def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine, monkeypatch):
     """MECHB42 (an OVERCOUNT in Full DPS): PoB scores Living Lightning as one minion Zapping every 0.14 s all fight (304
     DPS on a 61-DPS Lightning Arrow, probe POE2T4627); the game's minions disperse after 3 Attacks, one per Lightning hit
-    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS."""
+    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS. (MODEL15: the 0.5 rules;
+    1.0 reworked it, tests/test_model15_living_lightning_engine.py)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)

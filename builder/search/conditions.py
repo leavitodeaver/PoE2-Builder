@@ -6805,6 +6805,9 @@ def boosted_share(pob: dict, kalguur: dict | None, main: str | None) -> tuple[fl
 def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
     """(uptime, how) of one line for this debuff, or None if it isn't a source of it."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    from builder.search import r10_models10  # (R10 MODEL13: "Boosted Skills have a N% chance to ..." at the Boosted share)
+
+    text = r10_models10.boosted_debuff_text(text, stats)
     m = _debuff_pattern(var).search(text)
     if not m or DEBUFF_NOT_SOURCE.search(text) or ENTERS_PRESENCE.search(text):  # (MECHC63: ENTERS_PRESENCE's note)
         return None
@@ -14473,6 +14476,24 @@ INFUSION_CONSUMERS = {
     "Comet": ("Fire",), "Frost Darts": ("Cold",), "Spark": ("Cold",), "Skyfall": (), "Fireball": ("Fire",),
     "Ember Fusillade": ("Lightning",),
 }
+# (R10 MODEL14; RECHECK4's test on the REAL 1.0 data) the 1.0 consumers (game 27312575 GrantedEffectStatSets with
+# active_skill_consumes_(a_)<element>_infusion, as the test reads them): + Shard of Winter (Cold), Candlemaker's Incinerate
+# (Fire), Arohongui's Bloodmoon (Cold) (an UNDERCOUNT before: their uses took none of the build's Infusions). Spark STAYS
+# (R10 MODEL16, AUDIT82 A67-162: 1.0.0 notes line 1236 is about the Empowered Sparks SUPPORT, renamed Charged Sparks; the
+# 1.0 Spark gem itself still "Consumes a Cold Infusion if possible" (checked: PoB 1.0 data act_int.lua Spark's
+# description + SkillType.ConsumesInfusion; game 27312575 GrantedEffectStatSets SparkColdInfusedPlayer, the infused form,
+# as IceNovaColdInfusedPlayer). "[DNT] Lightning Tendrils" (unreleased, DNT) is left out. 0.5 unchanged above.
+INFUSION_CONSUMERS_10 = {**INFUSION_CONSUMERS,
+                         "Shard of Winter": ("Cold",), "Candlemaker's Incinerate": ("Fire",),
+                         "Arohongui's Bloodmoon": ("Cold",)}
+INFUSION_CONSUMERS_05 = INFUSION_CONSUMERS
+
+
+def infusion_consumers() -> dict[str, tuple[str, ...]]:
+    """The Infusion consumers under the rules in force (rules10.on(): INFUSION_CONSUMERS_10, else the 0.5 list)."""
+    from builder import rules10
+
+    return INFUSION_CONSUMERS_10 if rules10.on() else INFUSION_CONSUMERS_05
 EMBER_FUSILLADE, EMBER_MAX_STAT, EMBER_SECONDS = ("Ember Fusillade", "blazing_cluster_maximum_number_of_projectiles_allowed",
                                                  1.3)  # (MECHC29, K2-11: Conditions._fusillades)
 INFUSION_CONSUMED = re.compile(r"consumed an elemental infusion recently", re.I)
@@ -16871,6 +16892,7 @@ class Conditions:
         from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_rate, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
+                                                with_snap_press,
                                                 extraction_remnants, extraction_shares)
 
         from builder.search import r10_models10
@@ -16885,7 +16907,8 @@ class Conditions:
         living = (living_bomb_rate(self.build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                    present[LIVING_BOMB].get("castTime") or 0.0)
                   if bomb and LIVING_BOMB in present else (0.0, ""))
-        return infusion_supply(present, [line["text"] for line in lines], self.found_uptimes, siphon, living, orb,
+        return infusion_supply(with_snap_press(self.build, present), [line["text"] for line in lines],
+                               self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
                                verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""),
                                extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2],
@@ -17020,7 +17043,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if "Lightning" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill  # (MECHC45: at its share)
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17091,7 +17114,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if element in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17120,7 +17143,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)  # (MECHC49: INHIBITOR)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if n in INFUSION_CONSUMERS
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if n in infusion_consumers()
                      and n not in blocked}
         if not consumers:
             return 0.0, "no skill of the build consumes Infusions: 0"
@@ -17166,7 +17189,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if INFUSION_CONSUMERS.get(n)
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if infusion_consumers().get(n)
                      and n not in blocked}
         if not consumers:
             return 0.0, ""
@@ -17239,7 +17262,7 @@ class Conditions:
             out[BURNING_INSCRIPTION] = self._inscriptions(groups, stats)
         if not names & set(INFUSED_MAKERS):
             return out
-        fire = {n for n in names if "Fire" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         rows: dict = {}
         others = self._group_uses(groups, fire - {self.main_skill}, rows)
         for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)
@@ -17356,6 +17379,26 @@ class Conditions:
             return 0.0, "no Frenzy Charge reaches it (no source, or the spear's throws not rated)"
         rate = min(spear, flow[0] * spear / total)
         return rate, f"{rate:.2f} of its {spear:.2f} throws/s Frenzy-Charged ({flow[1]})"
+
+    def _potential_skills(self, gem_types: dict) -> list[str]:
+        """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
+        Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
+        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer)."""
+        from builder.search import r10_models10
+
+        found = []
+        for g in self.build.call("groups")["groups"]:
+            if g.get("enabled") is False:
+                continue
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            if r10_models10.POTENTIAL not in names:
+                continue
+            for n in names:
+                types = set(gem_types.get(n) or ())
+                if ("Hit" in types and not types & {"Triggered", "Persistent", "UsedByProxy",
+                                                    "SkillConsumesPowerChargesOnUse"} and n not in found):
+                    found.append(n)
+        return found
 
     def _creeping_chill_skills(self) -> list[str]:
         """(MECH93) The Ice Crystal skills sharing an enabled group with an enabled Creeping Chill support
@@ -18026,6 +18069,12 @@ class Conditions:
                     # (MECHC46, an OVERCOUNT before: the main crystal skill at its share of the fight, as above)
                     consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
+        for name in self._potential_skills(gem_types):  # (R10 MODEL14: the 1.0 Potential support makes the skills it
+            # supports spend a Power Charge a use; PoB adds SkillConsumesPowerChargesOnUse at run time, as Creeping Chill;
+            # r10_models10.POTENTIAL's note)
+            if name not in (consumers.get("Power") or {}):
+                consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                           if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems
@@ -18627,6 +18676,8 @@ class Conditions:
                 self.build, SimpleNamespace(name=self.main_skill), stats)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+        if any(r10_models10.BOOSTED_INTIMIDATE.match(t.strip()) for t in texts):  # (R10 MODEL13: boosted_debuff_text)
+            stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
@@ -18650,6 +18701,8 @@ class Conditions:
         chill = beast_ground_share(stats, beast_live_grounds, "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
+        # (MODEL15: its grounds alone, for models.creeping_chill_dot_model's 1.0 damage over time)
+        self.build.creeping_ground_up = chilled_ground(stats, [], set(), creeping) if creeping else (0.0, "")
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
                       and g["index"] != (group or {}).get("index")
                       and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))

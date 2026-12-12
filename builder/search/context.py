@@ -73,6 +73,15 @@ GONE_GEMS = {
     # Gems will be deleted upon logging in"; poe2db's current page https://poe2db.tw/us/Untouchable quotes the same in its
     # version history, and no later version brings it back). PoB carries only Untouchable of the seven, not marked legacy.
     "Untouchable": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    # (R10 MODEL14) the other three of that 0.3.0 line PoB's 1.0 export now carries (data/pob-data-1_0/game-27312575
+    # Gems.lua: Unabating, Unyielding, Unbending; 1.0 SkillGems CraftingTypes [] / CraftingLevel 0). Checked: the 0.3.0
+    # notes' line above (scratch/manager/research/patchnotes/0.3.0.md:58); poe2db's current pages Unyielding and Unbending
+    # quote it in their 0.3.0 version history (read 11 Dec 2026); nothing in 0.4-1.0.0's notes brings any back. The notes
+    # spell Unabating "Unbating" and poe2db's Unabating page shows no history: the 1.0 SkillGems hold no other gem near that
+    # name (checked), so the line is read as Unabating (MEDIUM-HIGH). Without this the 1.0 search could offer them.
+    "Unabating": "removed in 0.3.0 (the official 0.3.0 notes, spelt 'Unbating'; MEDIUM-HIGH)",
+    "Unyielding": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    "Unbending": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
     # COV24 (checked: poe2db's current page https://poe2db.tw/us/Shock_Siphon, version history "0.2.0: Shock Siphon can no
     # longer be engraved in the Gemcutting menu. Existing copies of this support will still function"; the same line quoted
     # from the 0.2.0 notes on pathofexile.com forum thread 3755262, Apr 2025, where players report they can't cut it; poe2wiki's
