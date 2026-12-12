@@ -5,6 +5,8 @@ unique a required skill comes from. Pure: the skeleton chooser and the request r
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from builder.request.schema import BuildRequest
@@ -17,11 +19,20 @@ from tests.test_ui5 import _rules
 THEIRS = dict(level=95, class_name="Monk", ascendancies=["Acolyte of Chayula"], main_skill=None,
               require={"uniques": ["Benevolence"]}, weapon_swap="may")
 
+# (SLOTS2; the manager 11 Dec 21:08, AUDIT84 pass 377) these tests use a One Hand Sword (Benevolence, a 1.0 unique, or a
+# Commander Sword base): the 0.5 rules list One Hand Swords as unreleased (game_rules.yaml 'unreleased', line 15) and
+# 0.5's PoB data has no sword unique (checked: GameData under POE2_RULES=0.5: 15 One Hand Sword bases, 0 sword uniques,
+# no Benevolence), so they run under the 1.0 rules only
+needs_swords = pytest.mark.skipif((os.environ.get("POE2_RULES") or "1.0").strip() == "0.5",
+                                  reason="the 0.5 rules have no One Hand Swords (unreleased) and no Benevolence")
+
+
 
 def ctx_for(**fields) -> Context:
     return Context(make_payload(BuildRequest(**{**THEIRS, **fields})))
 
 
+@needs_swords
 def test_a_spell_with_no_weapon_rule_holds_the_required_sword_in_set_1():
     ctx = ctx_for()
     assert ctx.unique_option("Benevolence").type == "One Hand Sword"
@@ -32,6 +43,7 @@ def test_a_spell_with_no_weapon_rule_holds_the_required_sword_in_set_1():
     assert all(not required_items.unheld(ctx, s) for s in found)
 
 
+@needs_swords
 def test_a_main_skill_that_cant_hold_it_keeps_it_out_of_swap_and_says_how_to_allow_it():
     ctx = ctx_for()
     found, problems = enumerate_skeletons(ctx, ["Ice-Tipped Arrows"])
@@ -47,6 +59,7 @@ def test_a_main_skill_that_cant_hold_it_keeps_it_out_of_swap_and_says_how_to_all
     assert found and all(s.swap and s.swap_weapon == "One Hand Sword" for s in found) and not problems
 
 
+@needs_swords
 def test_set_2_hands_hold_only_a_ticked_item():
     ctx = ctx_for()
     parked = Skeleton("Monk", "Acolyte of Chayula", "Enfeeble", "Sceptre", None, "Focus", swap=True,
@@ -76,3 +89,45 @@ def test_check_request_blocks_when_set_1_cant_hold_the_unticked_items():  # (THE
     assert not any(rule == "hands_set1" for rule, _ in found)
     found, _ = _rules(require={"uniques": ["Liminal Coil", "Rathpith Globe"]}, level=100)
     assert not any(rule == "hands_set1" for rule, _ in found)
+
+
+def test_the_pages_tick_reaches_check_request_and_the_search():  # (SLOTS2; AUDIT82 A67-169: UI12 ui-inv cbad36ac1)
+    """End to end with UI12's tick: the JSON the page sends (readForm: weapon_swap_items = the ticked names) parsed the
+    way the server parses it (app.parse_request: BuildRequest.model_validate), then Check request (compile_request) and
+    the search's own rule (required_items.swap_ok / unheld) on that same request."""
+    from builder.data import GameData
+    from builder.request.constraints import compile_request
+
+    def page(ticks):
+        return BuildRequest.model_validate({
+            "level": 100, "class_name": None, "main_skill": None, "weapon_swap": "may", "slot_picks": [],
+            "require": {"uniques": ["Liminal Coil", "Cursecarver", "Rathpith Globe"]}, "weapon_swap_items": ticks})
+
+    data = GameData()
+    for ticks, blocked in (([], True), (["Rathpith Globe"], False)):
+        request = page(ticks)
+        assert request.weapon_swap_items == ticks
+        rules = {(i.field, i.level) for i in compile_request(request, data).issues}
+        assert (("rules.hands_set1", "error") in rules) is blocked, rules
+        ctx = Context(make_payload(request))
+        assert required_items.swap_ok(ctx, "Rathpith Globe", "Focus") is not blocked
+        assert not required_items.swap_ok(ctx, "Liminal Coil", "Wand")
+        two_wands = Skeleton("Witch", "Infernalist", "Chaos Bolt", "Wand", None, "Wand", swap=True, swap_offhand="Focus")
+        left = [n for n, _, _ in required_items.unheld(ctx, two_wands)]
+        assert left == (["Rathpith Globe"] if blocked else []), left
+
+
+@needs_swords
+def test_the_free_main_screen_keeps_setups_for_a_ticked_item():  # (SLOTS2; AUDIT82 A67-170)
+    """Screen setups have no weapon set 2: an item ticked 'may go in weapon swap' must not cut the screen to setups
+    holding it in set 1 (before: a ticked Benevolence still kept only sword setups)."""
+    from types import SimpleNamespace
+
+    from builder.search.run import Run
+
+    bow = Skeleton("Ranger", "Deadeye", "Lightning Arrow", "Bow", None, "Quiver")
+    sword = Skeleton("Monk", "Acolyte of Chayula", "Enfeeble", "One Hand Sword", None, "Focus")
+    for ticks, kept in (([], [sword]), (["Benevolence"], [bow, sword])):
+        ctx = ctx_for(weapon_swap_items=ticks)
+        run = SimpleNamespace(ctx=ctx, notes=[])
+        assert Run.set_one_screen(run, [bow, sword], required_items.required_hand_items(ctx)) == kept, run.notes

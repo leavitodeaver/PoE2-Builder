@@ -289,10 +289,86 @@ def mod_groups(data, slot: str, base: dict | None = None) -> dict[str, dict]:
             continue
         lines = mod_lines(mod)
         known = found.get(mod["group"])
+        top = mod_top(mod)
         if known is None or mod.get("level", 0) > known["level"]:
             found[mod["group"]] = {"group": mod["group"], "type": mod["type"], "level": mod.get("level", 0),
-                                   "line": " / ".join(template(line) for line in lines)}
+                                   "line": " / ".join(template(line) for line in lines),
+                                   "top": max((t for t in (top, (known or {}).get("top")) if t is not None), default=None)}
+        elif top is not None:
+            known["top"] = max(top, known["top"]) if known.get("top") is not None else top
     return found
+
+
+# (SLOTS2; UI12 c5a99320f sends it) a must-have mod's MINIMUM (schema.PickMod.min): at least this on the line's FIRST
+# number. A mod's first number is the first number or range of its first line that has one (a range counts its high end
+# for what the mod CAN roll, its rolled value for what an item HAS).
+FIRST = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)")
+
+
+def first_number(line: str, high: bool = False) -> float | None:
+    """A line's first number (a range: its low end, or with `high` its high end), or None."""
+    found = FIRST.search(line)
+    if found is None:
+        return None
+    if found.group(3) is not None:
+        return float(found.group(3))
+    low, top = float(found.group(1)), float(found.group(2))
+    return max(low, top) if high else min(low, top)
+
+
+def mod_top(mod: dict) -> float | None:
+    """The most a mod's first number can roll (its first numbered line's range, high end), or None (no number)."""
+    from builder.search.rares import mod_lines
+
+    return next((n for n in (first_number(line, high=True) for line in mod_lines(mod)) if n is not None), None)
+
+
+def lines_value(lines) -> float | None:
+    """An item's (or an affix's) rolled first number: the first number of the first of these lines with one."""
+    return next((n for n in (first_number(line) for line in lines) if n is not None), None)
+
+
+def group_value(ctx, raw: str, group: str) -> float | None:
+    """The best first number among an item's lines of this mod group (has_group's template match), or None."""
+    has_group(ctx, raw, group)  # (fills the template cache)
+    templates = ctx.__dict__["_group_templates"][group]
+    values = [first_number(line.strip()) for line in raw.splitlines() if template(line.strip()) in templates]
+    values = [v for v in values if v is not None]
+    return max(values) if values else None
+
+
+def meets_pick(ctx, raw: str, rare: dict) -> bool:
+    """Whether an item's text carries every picked mod group of a base / rare pick (CompiledRequest.picks["rares"][slot]),
+    each at its minimum where the pick has one ("mins")."""
+    mins = rare.get("mins") or {}
+    for group in rare.get("groups") or ():
+        if not has_group(ctx, raw, group):
+            return False
+        if group in mins:
+            value = group_value(ctx, raw, group)
+            if value is None or value < mins[group] - 1e-9:
+                return False
+    return True
+
+
+def mod_by_id(data, mod_id: str) -> dict | None:
+    """An item, flask or charm mod by id."""
+    cache = data.__dict__.setdefault("_slots2_mods_any", {})
+    if not cache:
+        cache.update({m["id"]: m for pool in ("Item", "Flask", "Charm") for m in data.mods.get(pool, []) if m.get("id")})
+    return cache.get(mod_id)
+
+
+def lift_line(line: str, low: float) -> str:
+    """A rolled line with its first number raised to at least `low` (an integer line stays an integer)."""
+    import math
+
+    def up(match: re.Match) -> str:
+        value = float(match.group(0))
+        if value >= low - 1e-9:
+            return match.group(0)
+        return f"{low:.1f}" if "." in match.group(0) else str(int(math.ceil(low - 1e-9)))
+    return re.sub(r"-?\d+(?:\.\d+)?", up, line, count=1)
 
 
 def slot_options(data, slot: str, base_name: str | None = None) -> dict:
@@ -378,15 +454,20 @@ def check(request, data) -> list[str]:
                     problems.append(f"{where}: {mod.line or mod.group} can't roll on {on}")
                     continue
                 counts[found["type"]] += 1
+                if mod.min is not None:  # (SLOTS2) a minimum the group's best tier can't roll is refused
+                    top = found.get("top")
+                    line = mod.line or found["line"]
+                    if top is None:
+                        problems.append(f"{where}: {line} has no number to hold to your minimum {mod.min:g}")
+                    elif mod.min > top + 1e-9:
+                        problems.append(f"{where}: {line} rolls at most {top:g} (its best tier), below your minimum "
+                                        f"{mod.min:g}")
             if len({m.group for m in pick.mods}) < len(pick.mods):
                 problems.append(f"{where}: a mod is listed twice (one modifier per group on an item)")
             for side, limit in limits.items():
                 if counts[side] > limit:
                     problems.append(f"{where}: {counts[side]} {side.lower()}es asked, and the item holds {limit}")
-        elif where in FLASK_SLOTS or where.startswith("Charm"):
-            problems.append(f"{where}: a pasted flask or charm isn't read yet (owned.read_item reads weapons, armour and "
-                            "jewellery): pick its base, with mods if you need them")
-        else:
+        else:  # (SLOTS2: a flask or charm too, owned.read_item reads them)
             read = read_item(pick.text, data, slot=read_slot(where))
             if read.error:
                 problems.append(f"{where}: the pasted item can't be read: {read.error}")
@@ -454,11 +535,11 @@ def paste_affixes(pool, text: str, mods: dict | None = None) -> list:
     return found
 
 
-def mods_by_id(data) -> dict[str, dict]:
-    """Every item mod by id (the cache for paste_affixes)."""
-    cache = data.__dict__.setdefault("_slots1_mods_by_id", {})
+def mods_by_id(data, pool: str = "Item") -> dict[str, dict]:
+    """Every mod of one pool by id (the cache for paste_affixes): "Item", or (SLOTS2) "Flask" / "Charm"."""
+    cache = data.__dict__.setdefault("_slots1_mods_by_id", {}).setdefault(pool, {})
     if not cache:
-        cache.update({m["id"]: m for m in data.mods.get("Item", []) if m.get("id")})
+        cache.update({m["id"]: m for m in data.mods.get(pool, []) if m.get("id")})
     return cache
 
 
@@ -470,17 +551,16 @@ def owned_pick(pick) -> bool:
 
 def read_slot(slot: str) -> str | None:
     """The slot owned.read_item checks a paste against (it knows set 1's weapon slots only; a swap slot reads as its set 1
-    twin; a flask or charm is read without a slot)."""
+    twin; a flask or charm slot as itself: SLOTS2)."""
     if slot.endswith(" Swap"):
         return slot.removesuffix(" Swap")
-    if slot in FLASK_SLOTS or slot.startswith("Charm"):
-        return None
     return slot
 
 
 def compile_picks(request, data, issues: list, owned: list) -> dict:
     """The picks as the search reads them (CompiledRequest.picks), each problem an error Issue on 'slot_picks':
-    {"uniques": {slot: name}, "rares": {slot: {"base": name | None, "groups": [group, ...]}}, "owned": {slot: bool}}.
+    {"uniques": {slot: name}, "rares": {slot: {"base": name | None, "groups": [group, ...], "mins": {group: min}}},
+    "owned": {slot: bool}} ("mins": SLOTS2, each must-have mod's minimum on its first number, PickMod.min).
     A pasted item (`text`) is read and appended to `owned` (the owned items' reads: Gear.setup_owned equips each as
     pasted, LOCKED, unpriced); a pick on a slot an owned item already takes is an error."""
     from builder.request.constraints import Issue
@@ -504,7 +584,8 @@ def compile_picks(request, data, issues: list, owned: list) -> dict:
         if what == "unique":
             picks["uniques"][pick.slot] = pick.unique
         elif what in ("base", "rare"):
-            picks["rares"][pick.slot] = {"base": pick.base or None, "groups": [m.group for m in pick.mods]}
+            picks["rares"][pick.slot] = {"base": pick.base or None, "groups": [m.group for m in pick.mods],
+                                         "mins": {m.group: m.min for m in pick.mods if m.min is not None}}
         else:
             read = read_item(pick.text, data, slot=read_slot(pick.slot))
             read.slot = pick.slot

@@ -817,8 +817,13 @@ class Run:
         main skill named, only setups whose hands hold every required hand item (set 1, or set 2 only where
         required_items.swap_ok allows it) are screened, when any is; the rest go, and the result says how many. None:
         all stay, and the run's problems say which game rule stops them (required_items.choose / no_arrangement)."""
-        holding = [s for s in screen if not required_items.unheld(self.ctx, s, required)]
-        what = ", ".join(f"{name} ({kind})" for name, kind, _ in required)
+        # (SLOTS2, AUDIT82 A67-170) only the items that must sit in set 1: screen setups have no weapon set 2, so a
+        # swap_ok item (ticked, a swap-slot pick, a required skill's source unique) would always read as unheld
+        one = [i for i in required if not required_items.swap_ok(self.ctx, i[0], i[1])]
+        if not one:
+            return screen
+        holding = [s for s in screen if not required_items.unheld(self.ctx, s, one)]
+        what = ", ".join(f"{name} ({kind})" for name, kind, _ in one)
         if not holding:
             self.notes.append(f"No main skill setup the screen tried holds the required {what} in weapon set 1; the "
                               "closest are screened and the problems below say which rule stops it.")
