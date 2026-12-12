@@ -25,7 +25,8 @@
   kind: model
   model: pursuit
   stats: ["support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_8_seconds",
-          "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds"]
+          "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds",
+          "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_4_seconds"]  # (GAP6: 1.0's Pursuit III)
   skill: [Pursuit I, Pursuit II, Pursuit III]
   confidence: MEDIUM
   notes: >-

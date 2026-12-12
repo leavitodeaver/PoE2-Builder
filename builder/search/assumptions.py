@@ -729,6 +729,16 @@ TOXIC_HEAL_05 = (27.27, 41.67)  # (1.0.0 line 902: "previously", Life a second a
 TOXIC_HEAL_10 = (52.87, 81.67)  # (1.0.0 line 902)
 
 
+def toxic_heal_per_second(per_minute_read: float) -> float:
+    """Toxic Domain's Life a second in the Bloom from PoB's level stat (per minute; 0 when PoB gave none: 0.5's level-20
+    2500 stands in). (GAP6, AUDIT83 A80-35 D6: an OVERCOUNT ~x1.96 over PoB's 1.0 data, whose level data already heals
+    1.0's 81.67/s at level 20) toxic_heal_10's mapping only when the value is 0.5's: PoB's 0.5 data, or the fallback."""
+    from builder.search import models
+
+    per_second = (per_minute_read or 2500.0) / 60
+    return toxic_heal_10(per_second) if models.pob_data_05() or not per_minute_read else per_second
+
+
 def toxic_heal_10(per_second: float) -> float:
     """Toxic Domain's Life a second in the Bloom under the 1.0 rules for the files' 0.5 value (the note above)."""
     from builder import rules10
@@ -20006,11 +20016,13 @@ class Assumptions:
             return [], []
         heal_mods, heal_notes = [], []
         raw = self.build.call("activeSkills", levelStats=[TOXIC_DOMAIN])["skills"]
-        per_minute = max((number((s.get("levelStats") or {}).get(TOXIC_HEAL_STAT)) for s in raw
-                          if s["name"] == TOXIC_DOMAIN and not s.get("disabled")), default=0.0) or 2500.0
+        read = max((number((s.get("levelStats") or {}).get(TOXIC_HEAL_STAT)) for s in raw
+                    if s["name"] == TOXIC_DOMAIN and not s.get("disabled")), default=0.0)
+        per_minute = read or 2500.0
         from builder import rules10
 
-        per_second = toxic_heal_10(per_minute / 60)  # (MECHC103, R10: 1.0 doubles it, TOXIC_HEAL_10's note)
+        per_second = toxic_heal_per_second(read)  # (MECHC103, R10: 1.0 doubles it; GAP6 D6: toxic_heal_per_second)
+        mapped = rules10.on() and (models.pob_data_05() or not read)
         regen = per_second * share
         if regen > 0:
             heal_mods = [models.line("Regenerate 1 Life per second", regen)]
@@ -20019,11 +20031,14 @@ class Assumptions:
             "value": f"{regen:.1f} Life/s ({per_second:.1f}/s x {share:.0%} of the fight in the Bloom)",
             "basis": ((f"{how}; 1.0.0 line 902: the files' {per_minute / 60:.1f}/s (0.5) mapped onto 1.0's 52.87-81.67 "
                        f"at levels 13-20 (other levels by the end ratio, LOW); PoB applies 0 (an UNDERCOUNT before)")
-                      if rules10.on() else
+                      if mapped else
+                      (f"{how}; toxic_domain_healing_per_minute_+ {per_minute:g} (PoB's 1.0 data, 1.0's own value; "
+                       f"PoB applies 0: an UNDERCOUNT before)") if rules10.on() else
                       (f"{how}; toxic_domain_healing_per_minute_+ {per_minute:g} (the game files; PoB applies 0: an "
                        f"UNDERCOUNT before). Row: patch 0.4.0's figure, in no datamined source (UNVERIFIED): "
                        f"{regen * TOXIC_HEAL_PATCH_FACTOR:.1f} Life/s")),
-            "confidence": ("MEDIUM (the 1.0 range mapped by level, LOW outside 13-20) (RE-CHECK at 1.0)" if rules10.on()
+            "confidence": ("MEDIUM (the 1.0 range mapped by level, LOW outside 13-20) (RE-CHECK at 1.0)" if mapped
+                           else "HIGH (1.0's own level data)" if rules10.on()
                            else "MEDIUM (the files' value; the patch note's double UNVERIFIED)"),
             "play": (f"stand in the Bloom: {regen:.1f} Life/s (without it: 0)" if regen > 0 else "")}]
         inc = TOXIC_COST_PCT * share
@@ -20435,7 +20450,8 @@ class Assumptions:
         copies = [s for s in found if s.name == models.CATALYSING_DISCHARGE and s.group is not None]
         for skill in copies:
             rate, how = uses.get(skill.group, (0.0, "the supported skill isn't used"))
-            cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on()  # (R10 MECHBC1, 1.0.0 line 1203: 0.5 s)
+            cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on() and models.pob_data_05()  # (R10 MECHBC1, 1.0.0
+                         # line 1203: 0.5 s; GAP6 D5: over PoB's 1.0 data its own level data holds the 0.5 s)
                          else number(skill.cooldown) or models.CATALYSING_COOLDOWN)
                         / max(number(skill.cooldown_recovery), 1e-9))
             # (POE2T9813: a group-tagged SkillData (models.in_group) never reached PoB's Full DPS pass: the Discharge's

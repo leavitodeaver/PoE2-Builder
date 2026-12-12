@@ -5,7 +5,8 @@
   kind: model
   model: retreat
   stats: ["support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds",
-          "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds"]
+          "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds",
+          "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds"]  # (GAP6: 1.0's Retreat III)
   skill: [Retreat I, Retreat II, Retreat III]
   confidence: LOW
   notes: >-

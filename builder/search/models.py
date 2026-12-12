@@ -11193,8 +11193,13 @@ def volt_model(skills: list[Skill], stats: dict, main: Skill | None, texts: list
 # (scratch/gem56/melee_types.py over PoB's player skill files): no minion-making or Thorns skill carries the player's
 # Melee type; the one Melee skill that isn't an Attack is Ancestral Warrior Totem itself (excluded by Skill.attack).
 # For MECH-A: PoB's own box (conditionHitMeleeRecently) is ticked for a Melee main skill even when a totem uses it.
+# (GAP6, AUDIT83 A80-35: an UNDERCOUNT over PoB's 1.0 data) Retreat III's 1.0 id, ..._in_past_4_seconds 35 ("Recently",
+# 1.0.0 line 1333; the overlay's sup_dex.lua SupportRetreatingAssaultPlayerThree constantStats): read at its own 4 s
+# window, its value as the data gives it (support10.recently_10 remaps only the 0.5 two-second id). Without it the
+# table found nothing on Retreat III over the overlay: 0.
 RETREAT_STATS = {"support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_8_seconds": 8.0,
-                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0}
+                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds": 2.0,
+                 "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds": 4.0}
 RETREAT_ENTRY = "model-gem55-retreat-melee-hit-window"
 RETREAT_LABEL = "Retreat: more Projectile Damage after a Melee Hit"
 PRESS_CHOICES_KEY = "_press_choices"  # (GEM55) models.press_choices(build), handed in by Assumptions' gem_stat call
@@ -13241,12 +13246,17 @@ DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage now scales wit
 # build has: gear and passive Intelligence buy nothing. PROVISIONAL, LOW, a flat stand-in (no source gives 1.0's per-level
 # hit; WAITS-1.0-DATA), named in the report for the manager; the note's row gives the hit at the build's own Int.
 DISCHARGE_INT_10 = 150.0
+# (GAP6, AUDIT83 A80-35 D4: an OVER / UNDER over PoB's 1.0 data) The stand-in and its Int rescale are for PoB's 0.5 data
+# only: the overlay's TriggeredElementalDischargePlayer has 1.0's per-level spell base damage and no %-of-Intelligence
+# stat, so PoB's hit there is 1.0's own and isn't linear in Int (the rescale gave x0.5 at Int 300, x1.5 at Int 100).
+# Both follow pob_data_05().
 
 
 def discharge_hits_10(hits: dict[str, float], intelligence: float) -> tuple[dict[str, float], str]:
-    """(the per-element hits, how) under 1.0 (A65-56, see DISCHARGE_INT_10): PoB's hit, which is linear in the build's
-    Intelligence, rescaled to DISCHARGE_INT_10; unchanged under 0.5 or when Int isn't read."""
-    if not rules10.on() or intelligence <= 0:
+    """(the per-element hits, how) under 1.0 over PoB's 0.5 data (A65-56, see DISCHARGE_INT_10): PoB's hit, which is
+    linear in the build's Intelligence, rescaled to DISCHARGE_INT_10; unchanged under 0.5, over PoB's 1.0 data (D4
+    above) or when Int isn't read."""
+    if not rules10.on() or not pob_data_05() or intelligence <= 0:
         return hits, ""
     f = DISCHARGE_INT_10 / intelligence
     return ({k: v * f for k, v in hits.items()},
@@ -13289,7 +13299,7 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
     `cooldown`: the triggered skill's cooldown after recovery (PoB's Cooldown on its useRates row, else 1 s)."""
     label, conf = f"{DISCHARGE_SKILL}*", "MEDIUM"
     on = f"{DISCHARGE_SKILL} on {spell}" if spell else DISCHARGE_SKILL
-    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234, the hit a labelled stand-in)
+    if rules10.on() and pob_data_05():  # (R10 MECHBC1: 1.0.0 line 1234, the hit a labelled stand-in; GAP6 D4)
         conf, how = "LOW", "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
     missing = 1.0
     for ailment in DISCHARGE_BOXES:
@@ -44057,8 +44067,11 @@ def projectile_hit_recently_model(texts: list[str], rates: dict[str, tuple[float
 # fight with a Projectile Attack Hit in the gem's own window, from the build's own Projectile Attacks
 # (Assumptions.projectile_attack_rates, as COV35: 1 - e^(-hits x window), hits evenly random, the lower reading, MEDIUM).
 # A MORE at a time share s is 1 + N x s on average, so N x s % more, on that skill only (line(..., skill=)).
+# (GAP6, A80-35) Pursuit III's 1.0 id ..._in_past_4_seconds 35 (1.0.0 line 1316; the overlay's
+# SupportAdvancingAssaultPlayerThree): read at 4 s as given, as RETREAT_STATS' note.
 PURSUIT_STATS = {"support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_8_seconds": 8.0,
-                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds": 2.0}
+                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds": 2.0,
+                 "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_4_seconds": 4.0}
 
 
 def pursuit_model(supported: dict[str, dict[str, float]], rates: dict[str, tuple[float, str]]
@@ -51089,6 +51102,9 @@ CATALYSING_COOLDOWN = 1.0  # s, TriggeredCatalysingDischargePlayer (PoB levels c
 # export, which replaces the bridge's table and this constant; poe2db 8 Dec has no 1.0 values, only the note).
 CATALYSING_COOLDOWN_10 = 0.5
 CATALYSING_MORE_10 = 25.0  # (provisional lower bound: 1.0.0 line 1203's level-1 figure)
+# (GAP6, AUDIT83 A80-35 D5: an OVERCOUNT x1.25 over PoB's 1.0 data) Both stand-ins above are for PoB's 0.5 data only:
+# the overlay's TriggeredCatalysingDischargePlayer already holds 1.0's damage (baseEffectiveness 2.8 / growth 0.0096, 0.5:
+# 2.1 / 0.0089) and its 0.5 s cooldown, so they follow pob_data_05() (the cooldown is then PoB's own).
 # element: (PoB damage name for the weighting MORE, the set's spell crit chance %, the ground's name)
 CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
                             "Lightning": ("LightningDamage", 9.0, "Shocked Ground"),
@@ -51122,7 +51138,7 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
         crit = sum(weights[e] * CATALYSING_ELEMENTS_DATA[e][1] for e in weights)
         mods.append({"kind": "SkillData", "skill": CATALYSING_DISCHARGE, "key": "CritChance", "value": _round(crit)})
         mix = ", ".join(f"{e} {w:.0%}" for e, w in weights.items() if w > 0)
-        if rules10.on():  # (R10 MECHBC1, 1.0.0 line 1203: see CATALYSING_MORE_10)
+        if rules10.on() and pob_data_05():  # (R10 MECHBC1, 1.0.0 line 1203: see CATALYSING_MORE_10; GAP6 D5)
             mods.append(raw_mod("Damage", "MORE", CATALYSING_MORE_10, CATALYSING_DISCHARGE))
             mix += (f"; 1.0: {CATALYSING_MORE_10:g}% more damage (1.0.0 line 1203's level-1 figure, a lower bound at "
                     f"higher levels: provisional until the 1.0 export)")

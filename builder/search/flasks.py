@@ -2951,14 +2951,22 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
         rate, used = uses_per_second(info, Charges.of(build), option.raw, "Life")
         how = f"{option.name}, used {used}"
     share = min(1.0, max(rate, 0.0) * UHTRED_RITE_PAST)
+    # (GAP6, AUDIT83 A80-35 D7: an UNDERCOUNT x1/1.2 over PoB's 1.0 data) The cancel is for PoB's 0.5 data only, whose
+    # support_uhtreds_chalice_damage_+%_final_during_life_flask PoB maps to its flask-gated 20%. The overlay's gem carries
+    # 1.0's ..._if_used_life_flask_in_past_8_seconds 20 instead, which no statMap or SkillStatMap row reads (checked:
+    # the overlay's other.lua SupportUhtredsRitePlayer maps only the old id; vendor SkillStatMap / Modules and engine/
+    # have no "uhtreds_chalice"), so PoB applies nothing there to cancel.
+    cancel = models.pob_data_05()
     mods = [models.raw_mod("Damage", "MORE", 100 * (1 / (1 + UHTRED_RITE_MORE / 100) - 1), main,
-                           tag="UhtredRite10", condition="UsingLifeFlask")]
+                           tag="UhtredRite10", condition="UsingLifeFlask")] if cancel else []
     if share > 0:
         mods.append(models.raw_mod("Damage", "MORE", UHTRED_RITE_MORE * share, main, tag="UhtredRite10"))
     rows = [{"label": "Uhtred's Rite (1.0): a Life flask in the past 8 s*",
              "value": f"{UHTRED_RITE_MORE * share:.1f}% more damage on average ({share:.0%} of the fight)",
              "basis": (f"1.0.0 line 1364: 20% more Damage if you've used a Life Flask in the past 8 seconds; {how}: "
-                       f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; PoB's during-effect 20% cancelled on {main}"),
+                       f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; "
+                       + (f"PoB's during-effect 20% cancelled on {main}" if cancel else
+                          "PoB's 1.0 data applies none of it (its 1.0 stat unmapped)")),
              "confidence": "MEDIUM (uses paced by charges) (RE-CHECK at 1.0)", "play": "Drink the Life flask at least every 8 s"}]
     return mods, rows
 
