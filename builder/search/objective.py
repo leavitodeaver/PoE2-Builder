@@ -1228,7 +1228,11 @@ class Objective:
     @staticmethod
     def prepare(stats: dict) -> dict:
         """Corrections to PoB's stats that every score and check sees (Darkness in max hit, recovery against a boss)."""
-        return with_movement(with_life_es(with_boss_recovery(with_darkness(with_req_overrides(stats)))))
+        # (R10 MAP1: packs.py's note) a mapping request's enemy hits are the map packs at its own clear, for every reader
+        from builder.search import packs
+
+        return with_movement(with_life_es(with_boss_recovery(with_darkness(with_req_overrides(
+            packs.with_map_packs(stats))))))
 
     def set_added(self, parts: dict[str, float]) -> None:
         """The build's damage computed outside PoB, by source (Assumptions.models at each resolve): added_dps is their sum

@@ -2051,8 +2051,17 @@ def mapping_hits(level: float) -> dict[str, float]:
 def mapping_hit_reading(stats: dict) -> tuple[dict, float, float, str]:
     """(R10 MODEL22) (stats whose objective.boss_taken lands the mapping profile's hits, landed hits a second, the
     pinnacle defence cadence's landed hits a second, how); (stats, ..., "") without MAPPING_KEY or the table."""
-    from builder.search import bosses, boss_hits, objective
+    from builder.search import bosses, boss_hits, objective, packs
 
+    # (R10 MAP1: packs.py's note) the MAP PACKS, at the build's own clear: stats objective.prepare already rewrote read as
+    # they are; others are rewritten here (the same function); the one-monster profile below only with the packs off
+    # or no clear to read
+    if packs.active(stats):
+        read = stats if packs.APPLIED in stats else packs.with_map_packs(stats)
+        if reading := read.get(packs.APPLIED):
+            # (the defence floors read the same packs now, THE USER's "Use the mapping profile": one pace for both)
+            land = objective.boss_taken(read)[1]
+            return read, land, land, packs.describe(reading)
     defence = objective.boss_taken(stats)[1]
     level = _num(stats.get(MAPPING_KEY))
     hits = mapping_hits(level) if MOM_MAPPING_PROFILE and level > 0 else {}
@@ -2066,7 +2075,8 @@ def mapping_hit_reading(stats: dict) -> tuple[dict, float, float, str]:
     for t in objective.RECOVERY_DAMAGE_TYPES:
         if f"{t}TakenHit" in stats and given.get(t, 0) > 0 and shares.get(t, 0) > 0:
             # (the profile's hit over PoB's, and equal type weights over the preset's: boss_taken weights by shares)
-            read[f"{t}TakenHit"] = _num(stats[f"{t}TakenHit"]) * hits[t] / given[t] * (1 / len(hits)) / shares[t]
+            # (R10 MAP1, AUDIT91 A67-232: all five types in ONE hit, PoB's enemy, CalcDefence 2663; was x 1 / len(hits))
+            read[f"{t}TakenHit"] = _num(stats[f"{t}TakenHit"]) * hits[t] / given[t] / shares[t]
         else:
             read[f"{t}TakenHit"] = 0.0
     slowed = scored / bosses.defence_hit_every(name)

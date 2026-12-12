@@ -3877,6 +3877,10 @@ class Gems:
 
         if any(name in present for name in models.CORPSE_SOURCES):
             return True
+        from builder.request.constraints import mapping_packs  # (R10 MAP1: map packs give corpses at any clear speed)
+
+        if mapping_packs(getattr(self.ctx, "request", None)):
+            return True
         boss = getattr(getattr(self.ctx, "request", None), "boss", None) or bosses.DEFAULT
         return models.corpse_supply(present, bosses.kill_stats(boss)) > 0
 

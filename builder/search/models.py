@@ -42412,7 +42412,9 @@ def kill_rate(stats: dict, own: float = 0.0, own_how: str = "") -> tuple[float, 
     """(enemies killed per second, all kills per second including your own minions Killed, how). `own`: minion_deaths'
     rate (only Killed minions, never expired or despawned ones)."""
     adds = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
-    if adds > 0:
+    if stats.get("_map_kills_how"):  # (R10 MAP1: a mapping request's kills, packs.kill_stats)
+        how = str(stats["_map_kills_how"])
+    elif adds > 0:
         how = (f"{adds:.3f} of the boss's adds killed per second (the boss preset's kill rate, LOW; every add taken as "
                "killed by the build)")
     else:
@@ -42429,7 +42431,7 @@ def kills_note(kills: tuple[float, float, str]) -> list[dict]:
     enemies, total, how = kills
     if total <= 0:
         return []
-    note = {"label": "Kills in the boss fight", "value": f"{total:.3f}/s ({enemies:.3f}/s of them enemies)", "basis": how,
+    note = {"label": "Kills while mapping" if str(how).startswith("map packs") else "Kills in the boss fight", "value": f"{total:.3f}/s ({enemies:.3f}/s of them enemies)", "basis": how,
             "confidence": "LOW"}
     if total > enemies:
         note["play"] = (f"Kill your own minions to feed on-Kill lines (Sacrifice, Explosive Demise): with it "

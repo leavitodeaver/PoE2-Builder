@@ -278,7 +278,9 @@ class Charges:
         if data.get("charm"):  # (MECHC21: only a build with charms reads its lines for the charm line)
             cached = getattr(build, "_build_texts", None)  # (state.Build's per-commit cache of the same lines)
             texts = cached() if callable(cached) else [line["text"] for line in build.call("sourceLines")["lines"]]
-        kills, stops = bosses.kill_stats(boss).get(bosses.KILLS_STAT) or 0.0, deflect_stops(texts or [])
+        from builder.search import packs  # (R10 MAP1: a mapping request's map packs at its own clear)
+
+        kills, stops = packs.kill_stats(build, boss).get(bosses.KILLS_STAT) or 0.0, deflect_stops(texts or [])
         from builder.search.recovery import EMPOWERED_THRESHOLD, LIGHT_IMMUNE_RECENT  # (MECHD22)
 
         immune = any(LIGHT_IMMUNE_RECENT.match(str(t).strip()) for t in texts or ())

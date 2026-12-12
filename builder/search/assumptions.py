@@ -37,6 +37,7 @@ from builder.search import r10_mechb3
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
+from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
@@ -4044,7 +4045,7 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
         for row in build.call("useRates", indices=sorted(flights))["rates"]:
             commands += number(row.get("speed")) * number(press.get(row.get("name"), 0.0))
     from builder.search import bosses as bosses_raven
-    kills = number(bosses_raven.kill_stats(getattr(getattr(build.ctx, "request", None), "boss", None)
+    kills = number(packs_mod.kill_stats(build, getattr(getattr(build.ctx, "request", None), "boss", None)
                                            or bosses_raven.DEFAULT).get(bosses_raven.KILLS_STAT))  # (MECHB109)
     carry = os.environ.get("POE2_BANK_CARRY_IN", "0") == "1"
     per_power = number(level.get(models.RAVEN_POWER_STAT))
@@ -4552,7 +4553,7 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
                                "pressing it" if share > 0 else "Mantra of Destruction isn't fed here")})
         from builder.search import bosses as bosses_mod  # (the request's boss preset's add kills, as models() reads)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
-        kills = number(bosses_mod.kill_stats(boss).get(models.ADD_KILLS_STAT))
+        kills = number(packs_mod.kill_stats(build, boss).get(models.ADD_KILLS_STAT))
         flame_mods, flame_notes = models.purple_flames(kills, share if gain > 0 else 0.0)  # (MECHB51: R41-11)
         mods, notes = mods + flame_mods, notes + flame_notes
     unleash = empower_skill(build, models.UNLEASH) if main.spell and not main.cooldown else None
@@ -7891,7 +7892,7 @@ class Assumptions:
         stats[models.MAIN_PAID_KEY] = main_use_cut(build)
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        stats = {**stats, **bosses.kill_stats(boss)}
+        stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
         stats[models.ON_KILL_TWICE_STAT] = build.on_kill_twice
         build.minion_lives = minion_lives(build, found, rows)  # (MECHB12, A25-2: Minion Pact's Kills read the minions'
@@ -8714,7 +8715,7 @@ class Assumptions:
             from builder.search import bosses
 
             boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-            culls = number(bosses.kill_stats(boss).get(bosses.CULLS_STAT))
+            culls = number(packs_mod.kill_stats(self.build, boss).get(bosses.CULLS_STAT))
             culls_how = bosses.kills_per_second(boss)[1]
             mult = number(build.call("stats", fields=["CullMultiplier"]).get("CullMultiplier"))
             gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
@@ -9331,7 +9332,7 @@ class Assumptions:
 
                 tt_boss = getattr(getattr(build.ctx, "request", None), "boss", None) or tt_bosses.DEFAULT
                 tt_mult = number(build.call("stats", fields=["CullMultiplier"]).get("CullMultiplier"))
-                tt_culls = ((number(tt_bosses.kill_stats(tt_boss).get(tt_bosses.CULLS_STAT)),
+                tt_culls = ((number(packs_mod.kill_stats(self.build, tt_boss).get(tt_bosses.CULLS_STAT)),
                              tt_bosses.kills_per_second(tt_boss)[1] + f"; the main skill Culls (PoB's CullMultiplier "
                              f"x{tt_mult:.3f})") if tt_mult > 1.0 else
                             (0.0, "nothing on the main skill Culls (PoB's CullMultiplier 1: no Culling Strike)"))
@@ -14691,7 +14692,7 @@ class Assumptions:
                 from builder.search import bosses  # (the request's boss: its Life for Light Stuns)
 
                 melee = bool(next((s for s in skills if s["name"] == self.main_skill()), {}).get("melee"))
-                boss_stats = bosses.kill_stats(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
+                boss_stats = packs_mod.kill_stats(self.build, getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                                        "boss", None) or bosses.DEFAULT)
                 from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1045, on Immobilising)
                 stuns, how = r10_mechc2.kalguur_events(  # (R10 MODEL18: COST_CUT_READERS; Ward Remnants, not Mana)
@@ -15420,7 +15421,8 @@ class Assumptions:
         self.grant_mods = []  # (MECHB70: an unbuilt grant's added source, e.g. a pressed Dark Pact, A40-29)
         grants = self.unbuilt_grants(skills, notes)
         mods = mods + self.grant_mods
-        return mods, [bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
+        map_note = packs_mod.note(self.build)  # (R10 MAP1: a mapping request's map packs, first)
+        return mods, [*([map_note] if map_note else []), bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
 
     def poison_other_groups(self, stats: dict, forbidden: set[str],
                             limit: float | None = None) -> tuple[list[dict], list[dict]]:
@@ -16181,7 +16183,7 @@ class Assumptions:
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         pools = {**build.call("stats", fields=list(dict.fromkeys(
             ["WardRegenRecovery", "Ward", "WardOnBlock", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime", *models.MODEL_FIELDS]))),
-                 **bosses.kill_stats(boss), models.OWN_STUN_ZERO: models.main_stun_set(build)}  # (MECH121: OWN_STUN_ZERO)  # (the request's boss: its Life for Light Stuns, its cadence, its adds)
+                 **packs_mod.kill_stats(self.build, boss), models.OWN_STUN_ZERO: models.main_stun_set(build)}  # (MECH121: OWN_STUN_ZERO)  # (the request's boss: its Life for Light Stuns, its cadence, its adds)
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
         kalguur = next((dict(s.get("levelStats") or {}) for s in skills if s["name"] == KALGUUR and not s["disabled"]),
                        None)
@@ -16393,7 +16395,7 @@ class Assumptions:
         from builder.search import bosses
 
         stats = self.beast_boss_stats()
-        kills = bosses.kill_stats(stats["_boss"])
+        kills = packs_mod.kill_stats(self.build, stats["_boss"])
         forbidden = set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries",
                                 None) or ())
         dps, how = models.beast_corpse_dps(companion.get("mods") or [], number(kills.get(bosses.KILLS_STAT)),
@@ -16900,7 +16902,7 @@ class Assumptions:
             "Life", "Mana", "EnergyShield", "LifeOnKill", "ManaOnKill", "IgniteChancePerHit", "ShockChancePerHit", "Tribute",
             "LifeRegen",  # (MECHC47: recovery.regen_burst_income, Igniferis)
             *models.MODEL_FIELDS,
-            *conditions_mod.EVIDENCE_FIELDS, *CHILL_FIELDS]))), **bosses.kill_stats(boss),
+            *conditions_mod.EVIDENCE_FIELDS, *CHILL_FIELDS]))), **packs_mod.kill_stats(self.build, boss),
                  **models.dazed_stats(build)}  # (MECH71: the recovery unique's Heavy Stuns read the Dazed share)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds)
         enemies = number(kills[0])
@@ -18849,7 +18851,7 @@ class Assumptions:
             return [], []
         own = bitter.get("levelStats") or {}
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
-        kill = bosses_mod.kill_stats(boss)
+        kill = packs_mod.kill_stats(self.build, boss)
         names = {s.get("name") for s in build.call("activeSkills")["skills"] if not s.get("disabled")} - {None}
         users = sum(1 for n in names if set(models.CORPSE_TYPES) & set(skill_types_of(build.ctx, n)))
         uses, uses_how = self.side_uses(models.BITTER_DEAD, bitter.get("group"), main)
@@ -18908,7 +18910,7 @@ class Assumptions:
         if feast is not None:
             own = feast.get("levelStats") or {}
             boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
-            stats = bosses_mod.kill_stats(boss)
+            stats = packs_mod.kill_stats(self.build, boss)
             names = {s.get("name") for s in raw} | {s.get("name") for s in build.call("activeSkills")["skills"]
                                                     if not s.get("disabled")}
             users = sum(1 for n in names if n and set(models.CORPSE_TYPES) & set(skill_types_of(build.ctx, n)))
@@ -18968,7 +18970,7 @@ class Assumptions:
         added: list[dict] = []
         if any(models.POISON_KILL_LIFE.match(str(t).strip()) for t in texts):
             cov79_boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
-            cov79_kills = models.kill_rate(bosses_mod.kill_stats(cov79_boss))[0]
+            cov79_kills = models.kill_rate(packs_mod.kill_stats(self.build, cov79_boss))[0]
             cov79_own = build.call("stats", fields=["Life", "AverageHit", "PoisonChance", "PoisonChanceOnHit",
                                                    "PoisonStacksMax"])
             cov79_poisons = models.poisons_per_kill(
@@ -21003,7 +21005,7 @@ class Assumptions:
         most = sum(counts.values())
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         read = {**build.call("stats", fields=["EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime"]),
-                **bosses.kill_stats(boss)}
+                **packs_mod.kill_stats(self.build, boss)}
         hits, how = recovery.landed_hits(read)
         blocked, _ = recovery.landed_hits({**read, "EffectiveBlockChance": 0})
         # (RESEARCH44 R44-8, UNVERIFIED: "Gains a random Mote", no stated draw) the headline the lower-defence reading:
@@ -24312,7 +24314,7 @@ class Assumptions:
         from builder.search import bosses
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        culls = number(bosses.kill_stats(boss).get(bosses.CULLS_STAT))
+        culls = number(packs_mod.kill_stats(self.build, boss).get(bosses.CULLS_STAT))
         if culls <= 0:
             return 0.0, (f"0: Culling the boss ends the fight, and {boss} has no killable adds with a known rate "
                          "(bosses.kill_stats)")

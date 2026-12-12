@@ -108,6 +108,8 @@ def _worst() -> str | None:
 
 def shares(stats: dict) -> tuple[float, float]:
     """(share of the boss's hits with no evade / block, share with evade but no block)."""
+    if "_map_packs" in (stats or {}):  # (R10 MAP1: packs.APPLIED: no unavoidable share read for map monsters, UNVERIFIED)
+        return 0.0, 0.0
     name = boss_name(stats)
     _worst()
     try:

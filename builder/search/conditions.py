@@ -16147,7 +16147,9 @@ class Conditions:
         from builder.search import bosses
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        return max(number(bosses.kill_stats(boss).get(bosses.KILLS_STAT)), 0.0)
+        from builder.search import packs  # (R10 MAP1: a mapping request's map packs at its own clear)
+
+        return max(number(packs.kill_stats(self.build, boss).get(bosses.KILLS_STAT)), 0.0)
 
     def _skill_blind(self, stats: dict, main_types: set[str], texts: list[str],
                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
@@ -16790,7 +16792,9 @@ class Conditions:
         from builder.search import bosses
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        return models.kill_rate(bosses.kill_stats(boss), *models.own_minion_kills(*self._minion_inputs()))  # (MECHB95)
+        from builder.search import packs  # (R10 MAP1: a mapping request's map packs at its own clear)
+
+        return models.kill_rate(packs.kill_stats(self.build, boss), *models.own_minion_kills(*self._minion_inputs()))  # (MECHB95)
 
     def _kill_twice(self, texts: list[str]) -> tuple[float, str]:
         """(MECHC97, KILL_TWICE_KEY's note) MECH-B's build.on_kill_twice when Assumptions.models set it, else the same

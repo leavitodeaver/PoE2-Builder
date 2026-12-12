@@ -134,11 +134,30 @@ MOVEMENT_STAT = "MovementSpeedIncrease"
 ENDGAME_LEVEL = 65
 
 
+def mapping_packs(request: BuildRequest) -> bool:
+    """(R10 MAP1: builder/search/packs.py) whether the request's enemy is the map packs: objective "mapping", no boss
+    named, the pack model on."""
+    from builder.search import packs, recovery
+
+    return (packs.MAP_PACKS and recovery.MOM_MAPPING_PROFILE and not getattr(request, "boss", None)
+            and str(getattr(request, "objective", "") or "") in ("mapping", "Objective.MAPPING"))
+
+
+def survive_label(request: BuildRequest, damage: str) -> str:
+    """The survive floor's row label: the boss's hit, or (mapping_packs) a map monster's."""
+    return f"Survives {'a map monster' if mapping_packs(request) else 'the boss'}'s {damage.capitalize()} hit"
+
+
 def survive_floors(request: BuildRequest) -> dict[DamageType, float]:
     """The survive floor's max-hit floors: one ordinary hit of each type the request's boss deals, headline reading
     (boss_hits.hit_sizes; the default boss is the Pinnacle worst case). The red-flash nukes are not in it."""
     from builder.search import boss_hits, bosses
 
+    if mapping_packs(request):  # (R10 MAP1, THE USER 12 Dec: "Use the mapping profile": one map monster's hit)
+        from builder.search import packs, recovery
+
+        sizes = packs.survive_hits(min(request.level or 0, recovery.MAPPING_MAX_LEVEL))
+        return {DamageType(t.lower()): round(hit) for t, hit in sizes.items() if hit > 0}
     sizes = boss_hits.hit_sizes(request.boss or bosses.DEFAULT)
     return {DamageType(t.lower()): round(hit) for t, hit in sizes.items() if hit > 0}
 
@@ -158,7 +177,8 @@ def soft_check(penalty: Penalty, have: float) -> CheckResult:
     requested = f"≥ {fmt(penalty.floor)} (strived for)"
     if have >= penalty.floor:
         return CheckResult(penalty.label, requested, fmt(have), True, SOFT_NOTE)
-    kind = penalty.label.removeprefix("Survives the boss's ").removesuffix(" hit")
+    kind = (penalty.label.removeprefix("Survives the boss's ").removeprefix("Survives a map monster's ")
+            .removesuffix(" hit"))
     warning = "WARNING: " + short_text(kind, have, penalty.floor) + ": one such hit kills the build"
     return CheckResult(penalty.label, requested, f"{fmt(have)}: {warning}", None, SOFT_NOTE, warning)
 
@@ -665,7 +685,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
             continue  # (the survive floor asks more of this type)
         penalties.append(Penalty(f"{damage.capitalize()} max hit", MAX_HIT_STAT[DamageType(damage)], floor))
     # (the manager's ruling, 23 Nov: the DEFAULT survive floor is SOFT, an explicit max_hit floor stays hard)
-    soft_penalties = [Penalty(f"Survives the boss's {damage.capitalize()} hit", MAX_HIT_STAT[damage], hit, soft=True)
+    soft_penalties = [Penalty(survive_label(request, damage), MAX_HIT_STAT[damage], hit, soft=True)
                       for damage, hit in survive.items() if hit > (floors.max_hit.get(damage) or 0)]
     if floors.movement_speed is not None and request.level >= ENDGAME_LEVEL:
         penalties.append(Penalty("Movement speed (% increased)", MOVEMENT_STAT, floors.movement_speed))
@@ -849,8 +869,31 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     # Always reported, not enforced (MECHC6; the manager's ruling ~11:02): one hit of each damage type the boss deals, at
     # the game's sizes (builder/search/boss_hits.py), against the build's maximum hit taken; the harsher reading without
     # unique rarity's 35% less and the converted-only low bound are in the row's text
+    def map_hit_check(f: dict) -> CheckResult:
+        """(R10 MAP1) a mapping request's row: one map monster's hit of each type (survive_floors) against PoB's
+        {Type}MaximumHitTaken."""
+        sizes = {t.value.capitalize(): hit for t, hit in survive_floors(request).items()}
+        fails = [t for t, hit in sizes.items() if stat(f, f"{t}MaximumHitTaken") < hit]
+        requested = "; ".join(f"{t} {fmt(hit)}" for t, hit in sizes.items())
+        delivered = "; ".join(f"{t} {fmt(stat(f, f'{t}MaximumHitTaken'))}" for t in sizes)
+        note = ("One map monster's biggest ordinary hit of each type at the request's level (capped at 80, 1.0's top "
+                "map level): PoB's non-boss enemy from the game's monster damage table, the whole hit in that type; a "
+                "Rare's hit is a Normal one's (1.0 Mods: monster_rarity_damage_+%_final 0); a Rare's own damage "
+                "modifiers and map damage lines aren't read (MEDIUM-LOW; builder/search/packs.py)")
+        warning = ""
+        ok: bool | None = None  # (reported, not enforced, as the boss row)
+        if floors.survive_boss_hits:
+            ok = True if not fails else None
+            if fails:
+                warning = "WARNING: one hit of these kills the build: " + "; ".join(
+                    short_text(t, stat(f, f"{t}MaximumHitTaken"), sizes[t]) for t in fails)
+            note = SOFT_NOTE + " " + note
+        return CheckResult("Survives a map monster's hits", requested, delivered, ok, note, warning)
+
     def boss_hit_check(f: dict) -> CheckResult:
         from builder.search import boss_hits
+        if mapping_packs(request):
+            return map_hit_check(f)
         requested, delivered, ok, note = boss_hits.survival_text(f["stats"])
         warning = ""
         if floors.survive_boss_hits:  # (THE USER 23 Nov: a default floor; the manager's ruling: one the search strives
