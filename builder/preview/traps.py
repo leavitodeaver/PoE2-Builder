@@ -242,11 +242,19 @@ if not PREVIEW_TRAPS_INSTALLED then
 	-- preview) or ThrowsTrap (the 1.0 data's own type, where the overlay defines it). TrapBaseNoBossEffect = parsed, a
 	-- FLAG nothing reads (no effect on a lone boss)
 	local holdsTrap = { type = "Condition", var = "UsingTrap" }
-	local trapSkill = { type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.ThrowsTrap } }
+	local trapSkill = { type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.ThrowsTrap, SkillType.TriggeredByTrap } }
+	-- (RECHECK2B, POE2T21070) the 1.0 data splits a trap into its throw (ThrowsTrap, Hazard) and the damage the trap
+	-- triggers (TriggeredByTrap): PoB applies HazardRearmChance only behind the CanCreateHazards flag (CalcOffence
+	-- 1647-1649), which the 1.0 export gives no trap skill (checked: grep of the 27335028 overlay's Data/Skills, one hit, a
+	-- Shard set in act_str; PoB 0.5 the same one); so the Rearm line also gives
+	-- the trap-triggered damage skill that flag (a trap that re-arms triggers its damage again). PoB 0.5 has no
+	-- TriggeredByTrap type: the list is empty there and its preview Fire Trap carries the flag already.
+	local trapDamage = { type = "SkillType", skillTypeList = { SkillType.TriggeredByTrap } }
 	local trapAttack = { type = "SkillType", skillType = SkillType.Attack }
 	local trapForms = {
 		{ "^Traps have (%%d+)%%%% Surpassing Chance to Rearm$", function(n)
-			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill) } end },
+			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill),
+				modLib.createMod("CanCreateHazards", "FLAG", true, "Trap base: Rearm", 0, 0, holdsTrap, trapDamage) } end },
 		{ "^Trap Rearm time is (%%d+) seconds$", function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
 		{ "^Skills which Throw Traps have %%+(%%d+) Cooldown Uses?$", function(n)
 			return { modLib.createMod("AdditionalCooldownUses", "BASE", tonumber(n), "Trap base: Cooldown Use", 0, 0, holdsTrap, trapSkill) } end },

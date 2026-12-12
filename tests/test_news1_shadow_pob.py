@@ -271,6 +271,9 @@ def test_pob_reads_the_1_0_trap_base_implicits(engine):
     lines = sorted({line for group in traps.TRAP_IMPLICITS_10.values() for line in group})
     if not data10.active():
         lines = [line for line in lines if not line.startswith("Grants Skill:")]
+    # (POE2T21069) parseLines reads a line as written; an item first resolves "Level (1-20)" to its roll (PoB's middle
+    # roll, 11, without a {range:}), so the grant lines are parsed at that roll, as the item does
+    lines = [line.replace("Level (1-20)", "Level 11") for line in lines]
     parsed = engine.call("parseLines", lines=lines)["results"]
     assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
 
@@ -280,7 +283,15 @@ def test_pob_reads_the_1_0_trap_base_implicits(engine):
         raw = "\n".join(["Rarity: Normal", base, f"Implicits: {len(implicits)}", *implicits, ""])
         engine.call("addItem", raw=raw)
         engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
-        return engine.call("stats", fields=["TotalDPS", "StoredUses", "ActiveTrapLimit"])
+        out = engine.call("stats", fields=["TotalDPS", "ActiveTrapLimit"])
+        # (POE2T21071) the stored uses are the THROW's: on the 1.0 data Fire Trap's main skill is the damage the trap
+        # triggers (FireTrapPlayer, no cooldown) and the throw (FireTrapThrowPlayer) holds the cooldown; PoB 0.5's
+        # preview Fire Trap is one skill
+        group = next(g for g in engine.call("groups")["groups"] if g.get("main"))
+        skills = group.get("skills") or []
+        k = next((i for i, s in enumerate(skills, 1) if "Throw" in (s.get("id") or "")), group.get("mainActiveSkill") or 1)
+        row = engine.call("useRates", indices=[group["index"]], actives=[k])["rates"][0]
+        return {**out, "StoredUses": row.get("storedUses")}
 
     lead = trap("Lead Trap", traps.TRAP_IMPLICITS_10["Lead Trap"])
     bare = trap("Lead Trap", [])
@@ -322,6 +333,7 @@ def test_pob_fires_conduit_trap_s_conduit_at_the_trap_skill_s_triggers(engine):
 
     stats = engine.call("stats", fields=["Speed", "HazardRearmChance"])
     mods, notes, added = traps.granted_model(Build(), Main(), stats)
+    print("CONDUIT", row, stats, [n.get("basis") for n in notes])
     per_use = (row.get("combinedDPS") or row["totalDPS"]) / row["speed"]
     assert added == pytest.approx(per_use * min(stats["Speed"], 1 / (row.get("cooldown") or 1.0)), rel=1e-6), notes
     assert added > 0 and mods
