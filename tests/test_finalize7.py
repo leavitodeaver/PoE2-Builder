@@ -27,10 +27,7 @@ def _arc_final(cut):
                  "why": "deals its damage on its own"}]}}
 
 
-def test_main_cost_cut_reads_the_cap_line_pob_holds(monkeypatch):
-    from builder.search.assumptions import Assumptions
-
-    monkeypatch.delattr(Assumptions, "held_cost_cut", raising=False)  # (FINALIZE8: finalize-1's own reading, unmerged)
+def test_main_cost_cut_reads_the_cap_line_pob_holds():
     mods = [{"kind": "Raw", "name": "DPS", "type": "MORE", "value": -100.0, "skill": "Arc", "tag": MANA_CAP_TAG},
             {"kind": "Raw", "name": "DPS", "type": "MORE", "value": -40.0, "skill": "Spark", "tag": MANA_CAP_TAG}]
     search = SimpleNamespace(assumptions=SimpleNamespace(mods=mods))

@@ -6099,17 +6099,9 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
 def main_cost_cut(search: Any, main: str | None) -> float | None:
     """(FINALIZE7; POE2T20736, the manager 12 Dec 02:01 (2)) The cost cap's cut on the main skill as PoB holds it: the
     MANA_CAP_TAG DPS MORE line in the assumptions' mods (Assumptions.mana_cap: its casts slowed to what its pools pay),
-    1 + value / 100: x0 means its costs can't be paid at all. None with no such line (no cap, or no main).
-    (FINALIZE8; AUDIT86 A67-183) Where model10's one reader is merged (Assumptions.held_cost_cut, which also reads a
-    totem main at 0 totems up as 0), it is called instead, on the main the build names (build.main_cost_cut_of, set
-    at each assumptions pass; `main`, the result's facts["mainSkill"], only when unset): 1.0 with no line."""
-    from builder.search import assumptions as assumptions_module
+    1 + value / 100: x0 means its costs can't be paid at all. None with no such line (no cap, or no main)."""
     from builder.search.assumptions import MANA_CAP_TAG
 
-    held = getattr(assumptions_module.Assumptions, "held_cost_cut", None)
-    of = getattr(getattr(search, "build", None), "main_cost_cut_of", None) or (None, None)
-    if held is not None and (of[0] or main):
-        return float(held(getattr(getattr(search, "assumptions", None), "mods", None) or [], of[0] or main))
     if not main:
         return None
     line = next((m for m in getattr(getattr(search, "assumptions", None), "mods", None) or []

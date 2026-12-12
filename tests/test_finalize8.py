@@ -112,26 +112,6 @@ def test_the_fresh_scores_dropped_press_choices_are_read_and_said(monkeypatch):
     assert 'out["press_dropped"] = list(fresh.press_dropped)' in inspect.getsource(inner.fresh_score)
 
 
-def test_main_cost_cut_calls_model10s_one_reader_on_the_builds_main_when_merged(monkeypatch):
-    # (AUDIT86 A67-183: a second copy missed the 0-totem case and matched by facts["mainSkill"] only)
-    from builder.search.assumptions import Assumptions
-
-    seen = []
-
-    def held(mods, main):
-        seen.append((list(mods), main))
-        return 0.0
-    monkeypatch.setattr(Assumptions, "held_cost_cut", staticmethod(held), raising=False)
-    mods = [{"tag": "TotemCount", "skill": "Ancestral Warrior Totem", "line": "1% more Damage"}]
-    search = SimpleNamespace(assumptions=SimpleNamespace(mods=mods),
-                             build=SimpleNamespace(main_cost_cut_of=("Ancestral Warrior Totem", 2)))
-    assert inner.main_cost_cut(search, "Ancestral Warrior Totem (named)") == 0.0
-    assert seen == [(mods, "Ancestral Warrior Totem")]  # (the main the build names, not the facts' label)
-    bare = SimpleNamespace(assumptions=SimpleNamespace(mods=[]), build=SimpleNamespace())
-    assert inner.main_cost_cut(bare, "Arc") == 0.0 and seen[-1] == ([], "Arc")  # (unset: the facts' main)
-    assert inner.main_cost_cut(bare, None) is None  # (no main at all)
-
-
 def test_the_guides_own_row_and_unchanged_choices_are_recorded():
     # (POE2T20742: export read 0.5 / 0.7 s where the guide's own row took its 10-13 s; unchanged choices wrote no row,
     # so their ~10 s went into the fillers' reading)
