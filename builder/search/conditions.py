@@ -4591,6 +4591,14 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
 # "chance to not consume Rage" (rage_skip_consume_chance_%) isn't Invigorating Hate's: it is Rageforged II's
 # (RAGE_SKIP_CHANCE).
 INVIGORATING_HATE = re.compile(r"\bconsume all rage when shapeshifting to human form\b", re.I)
+# (ITEMS8; ITEMS7's design, the manager 12 Dec 11:01 (2)) Dreadroar (1.0 unique amulet): "Lose all Rage when you use a
+# Warcry to empower 1 additional Attack per 15 Rage Lost". Each Warcry use (Warcry-typed gems in enabled groups, at
+# each group's rate: _group_uses; a triggered Warcry isn't used, KeywordPopups Trigger) resets Rage to 0, read as
+# Invigorating Hate's shift (rage_on_shift: it builds again at the net gain, at most the steady reading: MEDIUM), so
+# the Rage held the tool gives PoB falls (its cost: before, an OVERCOUNT of Rage where the line was worn). The Rage lost
+# at each cry is published (build.dreadroar) for models.dreadroar_model's extra Empowered Attacks.
+DREADROAR = re.compile(r"^Lose all Rage when you use a Warcry to empower (\d+) additional Attacks? per (\d+) Rage "
+                       r"Lost$", re.I)
 ANIMAL_FORMS = ("Bear", "Wolf", "Wyvern")
 SHIFTED_RAGE = re.compile(r"\+(\d+) to maximum Rage while Shapeshifted\b", re.I)
 
@@ -5437,6 +5445,16 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         if consumed > 0:
             basis += (f"; all Rage consumed on each shift back to Human form ({shift_how}): it builds from 0 again, "
                       f"{held:.1f} held on average (was {before:.1f})")
+    dread = next((m for t in lines if (m := DREADROAR.match(t.strip()))), None)  # (ITEMS8: DREADROAR's note)
+    if dread is not None:
+        cries, cries_how = stats.get("_warcry_uses") or (0.0, "the build's Warcries weren't read, 0")
+        before = held
+        held, lost = rage_on_shift(held, net, number(cries))
+        each = lost / number(cries) if number(cries) > 0 else 0.0
+        stats["_dreadroar"] = (each, number(cries), float(dread.group(1)), float(dread.group(2)), cries_how)
+        if lost > 0:
+            basis += (f"; all Rage lost at each Warcry (Dreadroar; {cries_how}): it builds from 0 again, {each:.1f} "
+                      f"lost a cry, {held:.1f} held on average (was {before:.1f})")
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
         held = calamity_rage(held, most, net, number(calamity[0]),  # (MECHC83: the build's buff duration)
@@ -18257,6 +18275,13 @@ class Conditions:
                or SHIFT_BACK.search(t) for t in texts):  # (MECHC21: shifts back to Human form, from the build's presses;
             # MECHC34: MB-8; MECHC73: Surging Beast / Boon of the Beast's "when you Shapeshift to Human form")
             stats["_human_shifts"] = self._human_shifts(number(stats.get("Speed")) * _main_share(stats))  # (MECHC45)
+        if any(DREADROAR.match(t.strip()) for t in texts):  # (ITEMS8: DREADROAR's note) the Warcries' uses a second
+            cries = {n for n, types in gem_types.items() if "Warcry" in types}
+            groups_cry = self.build.call("groups")["groups"] if cries else []
+            triggered = {x["name"] for g in groups_cry for x in g.get("skills") or [] if x.get("triggered")}
+            uses = self._group_uses(groups_cry, cries - triggered) if cries - triggered else {}
+            stats["_warcry_uses"] = (sum(uses.values()), ", ".join(f"{n} {u:.3f}/s" for n, u in sorted(uses.items()))
+                                     or "no Warcry used: 0")
         if getattr(self, "build", None) is not None:  # (MECHC74) Boon of the Beast's stays, for models.beast_boon_model
             self.build.beast_stays = (self._human_stays(number(stats.get("Speed")) * _main_share(stats))
                                       if any(models.BOON_LINE.match(t.strip()) for t in texts) else None)
@@ -19409,6 +19434,9 @@ class Conditions:
         # (MECHC47, for MECH-B's models.WARD_UNREAD "Runic Ward on reaching Maximum Rage": (reaches of the maximum a
         # second, how) where the build climbs to it and loses all ("Lose all Rage on reaching Maximum Rage"), else None)
         self.build.rage_max_reaches = stats.get("_rage_max_reaches")
+        # (ITEMS8, models.dreadroar_model: (Rage lost a Warcry, Warcries a second, Attacks per step, Rage a step, how)
+        # where the build wears Dreadroar, else None; a round behind, as rage_paid)
+        self.build.dreadroar = stats.get("_dreadroar")
         # (MECHC59, models.GLORY_FROM_RAGE) (Rage gained a second while at maximum, gain events a second, how) or None
         self.build.rage_at_max = stats.get("_rage_at_max")
         # (MECHC46) Nebuloch: the share of the main Attack's uses that find an Endurance Charge (NEBULOCH_CRIT's note)

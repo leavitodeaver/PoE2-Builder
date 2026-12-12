@@ -1,0 +1,49 @@
+# ITEMS8 (12 Dec 2026): 1.0 unique lines read by our own models (PoB reads none of them).
+
+- id: model-items8-torchoak-totem-ignite
+  title: "Torchoak Step: \"Your Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to N% of their maximum Life\" (models.torchoak_model)"
+  kind: model
+  model: torchoak_model
+  match: '^Your Totems Ignite (?:Enemies|Targets) within a radius of (\d+(?:\.\d+)?) metres as though dealing Base Fire Damage equal to (\d+(?:\.\d+)?|\(\d+-\d+\))% of their maximum Life$'
+  stats: ["unique_torchoak_step_totems_ignite_for_%_max_life"]
+  confidence: MEDIUM
+  notes: >-
+    BUILDTEST9 bt43 F19 (an UNDERCOUNT: the line sat in blind_spots, 0). Mods UniqueTotemsInfernoAura1 (160-200), the
+    only carrier of the stat (checked: Stats ids holding "torchoak", every Mods / PassiveSkills / GrantedEffectStatSets /
+    BuffDefinitions row, game 27335028, scratch/items8/carriers.py; poe2db Torchoak Step, 12 Dec: the same range).
+    20% x N% x the totem's Life (PoB's TotemLife) a second through the boss's Fire resistance, over the strongest Ignite
+    already counted, held by the 50% Flammability gate, while a totem stands within 2 m of the boss (placed on it). The
+    build's Ignite Magnitude modifiers on it: not applied (UNVERIFIED, an undercount if they do).
+  sources: ["builder/search/models.py (torchoak_model)", "builder/search/assumptions.py (torchoak)"]
+  status: proposed
+
+- id: model-items8-torchoak-totem-fire-thorns
+  title: "Torchoak Step: \"Totems gain Fire Thorns damage equal to N% of their maximum Life\" (models.torchoak_model)"
+  kind: model
+  model: torchoak_model
+  match: '^Totems gain Fire Thorns damage equal to (\d+(?:\.\d+)?|\(\d+-\d+\))% of their maximum Life$'
+  stats: ["totems_gain_fire_thorns_damage_equal_to_x%_of_maximum_life"]
+  confidence: LOW
+  notes: >-
+    Mods UniqueTotemReflectFireDamage1 (80-100), the only carrier (checked as above; its player twin
+    gain_fire_thorns_damage_equal_to_x%_of_maximum_life has no Mods / passive / skill carrier in 27335028). Each Melee
+    Attack Hit the boss lands on a totem Retaliates for N% of its Life as Fire: the boss's landed uses on one totem a
+    second (models.boss_hits_landed, the totem_boss_kills placement) x the totems up x the boss's melee share
+    (boss_melee_share's lower bound; 0 for a boss not read, no flat rate). The build's Thorns modifiers: not applied
+    (UNVERIFIED).
+  sources: ["builder/search/models.py (torchoak_model, boss_hits_landed)"]
+  status: proposed
+
+- id: model-items8-dreadroar-rage-lost-empowers
+  title: "Dreadroar: \"Lose all Rage when you use a Warcry to empower 1 additional Attack per 15 Rage Lost\" (conditions.DREADROAR's Rage reset + models.dreadroar_model)"
+  kind: model
+  model: dreadroar_model
+  match: '^Lose all Rage when you use a Warcry to empower (\d+) additional Attacks? per (\d+) Rage Lost$'
+  confidence: MEDIUM
+  notes: >-
+    The manager 12 Dec 11:01 (2), ITEMS7's design. Each Warcry use (Warcry-typed gems in enabled groups at their
+    group's rate, not triggered) resets Rage: conditions.rage_on_shift (Invigorating Hate's reading), so the Rage held
+    falls (the line's cost); floor(Rage lost a cry / 15) more Empowered Attacks to PoB as ExtraEmpoweredAttacks BASE
+    (CalcPerform 2208). Probe POE2T24104: Boneshatter + Infernal Cry 0.112/s, 18.4 Rage a cry, warcryEmpowers 2 -> 3.
+  sources: ["builder/search/conditions.py (DREADROAR)", "builder/search/models.py (dreadroar_model)", "tests/test_items8_dreadroar_engine.py"]
+  status: proposed

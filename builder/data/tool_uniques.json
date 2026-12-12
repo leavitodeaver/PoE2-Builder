@@ -2013,7 +2013,7 @@
    "type": "Boots",
    "key": "Torchoak Step, Reefsteel Greaves",
    "only_1_0": true,
-   "raw": "Torchoak Step\nReefsteel Greaves\nLevelReq: 45\nImplicits: 0\n(15-20)% increased Movement Speed\n(60-80)% increased Armour\n+(15-25)% to Fire Resistance\n(20-30)% increased Totem Placement speed\nTotems gain Fire Thorns damage equal to (80-100)% of their maximum Life\nYour Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to 171% of their maximum Life\n",
+   "raw": "Torchoak Step\nReefsteel Greaves\nLevelReq: 45\nImplicits: 0\n(15-20)% increased Movement Speed\n(60-80)% increased Armour\n+(15-25)% to Fire Resistance\n(20-30)% increased Totem Placement speed\nTotems gain Fire Thorns damage equal to (80-100)% of their maximum Life\nYour Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to (160-200)% of their maximum Life\n",
    "sources": [
     "live trade listing 11 Dec (one listing; ranges from the listed item data): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."

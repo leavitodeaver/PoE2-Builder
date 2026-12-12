@@ -3585,7 +3585,8 @@ def fissure_distance(build: Build) -> float | None:
 
 
 def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill | None, rates: dict[str, dict],
-                     stats: dict, texts: list[str] = (), taken: dict | None = None) -> dict[str, tuple[float, str]]:
+                     stats: dict, texts: list[str] = (), taken: dict | None = None,
+                     hits: dict | None = None) -> dict[str, tuple[float, str]]:
     """(MECHB109, models.TOTEM_BOSS_KILLS' note) {totem skill: (one of its totems' deaths a second to the boss's hits,
     how)} by models.minion_boss_kills: each summoner's useRates totemLife (`rates`), the main skill's TotemEnergyShield /
     TotemArmour / TotemBlockChance where the main is a totem skill (else none), the global Totem<Type>Resist; a Melee
@@ -3641,6 +3642,9 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
             each, each_how = models.boss_damage_taken(defence, life, place, skill_name, name, slow, catch=catch,
                                                       player=player, split=split, minion=False)
             taken[skill_name] = (each * count, f"{each_how} x {count} up")
+        if hits is not None:  # (ITEMS8: Torchoak Step's Fire Thorns, models.torchoak_model) uses landing on ONE totem
+            hits[skill_name] = models.boss_hits_landed(defence, life, place, skill_name, name, slow, catch=catch,
+                                                       player=player, split=split, minion=False)
         # (MECHB114, models.SPLINTER_LIFE_STAT's note) Splinter Totem: each stage's smaller Life, weighted by its time
         stages = next((models.splinter_life_stages(s.support_stats) for s in [*group, *([skill] if skill else [])]
                        if models.number(s.support_stats.get(models.TOTEM_SPLINTER_STAT)) > 0), [])
@@ -3687,7 +3691,8 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
             up["Spell Totem"] = models.number(notes[0]["value"])
     each: dict[str, float] = {}
     away: dict[str, float] = {}
-    killed = (totem_boss_kills(build, found, main, rates, stats, texts, taken=(out or {}).get("taken"))
+    killed = (totem_boss_kills(build, found, main, rates, stats, texts, taken=(out or {}).get("taken"),
+                               hits=(out or {}).get("hits"))
               if models.TOTEM_BOSS_KILLS else {})  # (MECHB109; MECHD23: out["taken"], a dict, gets the damage they take)
     result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each,
                                  getattr(build, "totem_leave", None), away, killed)  # (MECHB99: A55-4's re-placements)
@@ -4692,6 +4697,31 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     return added, mods, [note]
 
 
+def no_hit_gate(build: Build):
+    """(MECHB65 / MECHB69's gate, moved out of infernal_legion by ITEMS8 for Torchoak Step: unchanged) the 50%
+    Flammability gate for no-Hit Ignites: gate([(as though dealing, sources)]) -> (share of the fight, how)."""
+    # (MECHB65, R61-2: the 50% Flammability gate, conditions.no_hit_ignite (MECH-A's) with the build's own Fire hits, its
+    # other groups' Ignites (build.ailment_others, conditions' published state) and its Flammability Magnitude lines)
+    gate_stats = {**build.call("stats", fields=["Speed", "HitChance", "IgniteChancePerHit", "EnemyAilmentThreshold"]),
+                  "_ailment_others": dict(getattr(build, "ailment_others", None) or {}),
+                  "_flammability_mod": build.call("flammabilityMagnitude") or {}}
+
+    def gate(every: list[tuple[float, float]]) -> tuple[float, str]:
+        # (MECHB69, A39-2) conditions.no_hit_ignite's sum with one source per minion near the boss (each applying every
+        # NO_HIT_TICK, as that function's own source), read through MECH-A's helpers, unchanged
+        if len(every) == 1 and every[0][1] <= 1:
+            return conditions_mod.no_hit_ignite(gate_stats, every[0][0], conditions_mod.FLAMMABILITY_SECONDS)
+        sources = conditions_mod.flammability_sources(gate_stats) + [
+            (f"{n:g} minion(s) as though dealing {d:,.0f}", n / conditions_mod.NO_HIT_TICK,
+             conditions_mod.as_though_flammability(d, gate_stats)) for d, n in every if d > 0 and n > 0]
+        reach = conditions_mod.flammability_reach(sources)
+        level = sum(r * m for _, r, m in sources) * conditions_mod.FLAMMABILITY_SECONDS
+        said = ", ".join(f"{n} {r:.2f}/s x {m:.2f}%" for n, r, m in sources)
+        return reach, (f"the boss at {level:.0f}% Flammability on average ({said}; 8 s stacks; each minion's applications "
+                       f"every {conditions_mod.NO_HIT_TICK:g} s, LOW): at 50% or more {reach:.0%} of the time")
+    return gate
+
+
 def infernal_legion(build: Build, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Infernal Legion I / II (models.infernal_legion_model, MECHB30): each supported minion
     skill's minion Life (PoB's useRates minionLife, as minion_lives reads it), the boss's Fire resistance (the config's
@@ -4726,28 +4756,47 @@ def infernal_legion(build: Build, stats: dict) -> tuple[float, list[dict]]:
                 place(rates.get((i, a)) or {}, radius), max(limits.get(name, 1.0), 1.0))
                for i, a, name, radius in zip(indices, actives, names, radii)]
     resist = number(build.call("getConfig")["input"].get("enemyFireResist"))
-    # (MECHB65, R61-2: the 50% Flammability gate, conditions.no_hit_ignite (MECH-A's) with the build's own Fire hits, its
-    # other groups' Ignites (build.ailment_others, conditions' published state) and its Flammability Magnitude lines)
-    gate_stats = {**build.call("stats", fields=["Speed", "HitChance", "IgniteChancePerHit", "EnemyAilmentThreshold"]),
-                  "_ailment_others": dict(getattr(build, "ailment_others", None) or {}),
-                  "_flammability_mod": build.call("flammabilityMagnitude") or {}}
-
-    def gate(every: list[tuple[float, float]]) -> tuple[float, str]:
-        # (MECHB69, A39-2) conditions.no_hit_ignite's sum with one source per minion near the boss (each applying every
-        # NO_HIT_TICK, as that function's own source), read through MECH-A's helpers, unchanged
-        if len(every) == 1 and every[0][1] <= 1:
-            return conditions_mod.no_hit_ignite(gate_stats, every[0][0], conditions_mod.FLAMMABILITY_SECONDS)
-        sources = conditions_mod.flammability_sources(gate_stats) + [
-            (f"{n:g} minion(s) as though dealing {d:,.0f}", n / conditions_mod.NO_HIT_TICK,
-             conditions_mod.as_though_flammability(d, gate_stats)) for d, n in every if d > 0 and n > 0]
-        reach = conditions_mod.flammability_reach(sources)
-        level = sum(r * m for _, r, m in sources) * conditions_mod.FLAMMABILITY_SECONDS
-        said = ", ".join(f"{n} {r:.2f}/s x {m:.2f}%" for n, r, m in sources)
-        return reach, (f"the boss at {level:.0f}% Flammability on average ({said}; 8 s stacks; each minion's applications "
-                       f"every {conditions_mod.NO_HIT_TICK:g} s, LOW): at 50% or more {reach:.0%} of the time")
+    gate = no_hit_gate(build)
     added, note = models.infernal_legion_model(minions, resist, number(stats.get("IgniteDPS")), gate)
     build.legion_gate = note.get("gate")  # (MECHB69: for MECH-A's Ignited share, models.infernal_legion_ignited's gate)
     return added, [note]
+
+def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
+             up_notes: list[dict], strongest: float) -> tuple[float, float, list[dict]]:
+    """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (models.torchoak_model, ITEMS8): each totem skill's
+    useRates row (totemLife, totemDuration; totem_deaths' rows), its totems up (the main's: totem_reach's reading of the
+    "Totems up" notes; another totem skill: its Totem Limit), the boss within the line's radius for bosses.stay_share of
+    a totem's Duration (placed at the boss), the boss's landed uses on one totem (totem_boss_kills' `hits`), the boss's
+    melee share (models.boss_melee_share's lower bound) and the Flammability gate (no_hit_gate)."""
+    ignite_line, thorns = models.torchoak_lines(texts)
+    if ignite_line is None and thorns <= 0:
+        return 0.0, 0.0, []
+    from builder.search import bosses
+    out: dict = {"hits": {}}
+    if any(s.totem_limit > 0 for s in found):
+        totem_deaths(build, found, main, stats, texts, out)
+    main_up = next((number(n.get("value")) for n in up_notes
+                    if str(n.get("label", "")).startswith(("Totems up (", "Spell Totems up"))), 0.0)
+    radius = ignite_line[0] if ignite_line else 0.0
+    totems = []
+    for name, row in (out.get("rows") or {}).items():
+        skill = next((s for s in found if s.name == name and s.totem_limit > 0), None)
+        own = main is not None and skill is not None and skill.group == main.group
+        limit = max(number(skill.totem_limit if skill else 1), 1.0)
+        up = (main_up or limit) if own else limit  # (the main's totems up as the Mana cap keeps them; else its limit)
+        duration = number(row.get("totemDuration"))
+        near, near_how = bosses.stay_share(stats, radius, duration) if radius > 0 and duration > 0 else (
+            1.0, "no Duration read: the boss taken to stay (MEDIUM)")
+        hits, hits_how = (out.get("hits") or {}).get(name, (None, ""))
+        totems.append({"name": name, "life": number(row.get("totemLife")), "up": up,
+                       "near": near, "near_how": f"re-placed on it each {duration:.1f} s Duration: {near_how}",
+                       "hits": hits, "hits_how": hits_how})
+    resist = number(build.call("getConfig")["input"].get("enemyFireResist"))
+    boss = (stats or {}).get("_boss") or getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT
+    melee = models.boss_melee_share(boss, gain=True)
+    ignite, thorn_dps, notes = models.torchoak_model(texts, totems, resist, strongest, no_hit_gate(build), melee)
+    return ignite, thorn_dps, notes
+
 
 def fluke_refunds(build: Build, main: str | None, main_rate: float) -> list:
     """(MECHC94, recovery.FLUKES' note) ExtraIncome rows for each group whose meta carries Fluke / Ixchel's Torment: its
@@ -8291,6 +8340,7 @@ class Assumptions:
         # (MECHB99, AUDIT55 A55-4) a totem main vs the boss walking out of its reach: models.totem_reach_model; its
         # leaving rate re-places the totems in totem_deaths (and so main_totem_placing's time charge)
         reach_mods, reach_notes, build.totem_leave = totem_reach(build, found, main, stats, count_notes + totem_notes)
+        totem_up_notes = count_notes + totem_notes  # (ITEMS8: Torchoak Step's totems up, totem_reach's reading)
         energy_mods, energy_notes = energy_mods + reach_mods, energy_notes + reach_notes
         bond_mods, bond_notes = models.bond_limit_mods(found, [e["text"] for e in source_lines])  # (MECHB45, COV47)
         energy_mods, energy_notes = energy_mods + bond_mods, energy_notes + bond_notes
@@ -12574,6 +12624,16 @@ class Assumptions:
             number(stats.get("IgniteDPS"))) if getattr(build, "ground_life_ignite", None) else (0.0, []))
         hand_mods += [models.added_input("IgnitedGroundIgnite", burn)] if burn > 0 else []
         hand_notes += burn_notes
+        # (ITEMS8; BUILDTEST9 bt43 F19: Torchoak Step's totem Ignite and Fire Thorns; PoB 0) over the strongest Ignite
+        # counted so far (PoB's own + the largest no-Hit one added above: only one Ignite counts on the boss)
+        oak_ignite, oak_thorns, oak_notes = torchoak(
+            build, found, main, stats, texts, totem_up_notes,
+            number(stats.get("IgniteDPS")) + max(legion, oil, burn))
+        hand_mods += [models.added_input("TorchoakIgnite", oak_ignite)] if oak_ignite > 0 else []
+        hand_mods += [models.added_input("TorchoakThorns", oak_thorns)] if oak_thorns > 0 else []
+        hand_notes += oak_notes
+        dread_mods, dread_notes = models.dreadroar_model(getattr(build, "dreadroar", None))  # (ITEMS8; a round behind)
+        hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
