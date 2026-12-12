@@ -192,3 +192,37 @@ def test_brutality_iii_chance_taken_back_over_0_5_data_only(monkeypatch):
     monkeypatch.setattr(models, "POB_DATA_05", True)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.brutality_10(FakeBrutalityBuild()) == ([], [])
+
+
+# --- Charge Inhibitor ------------------------------------------------------------------------------------------------
+
+def test_charge_inhibitor_more_10():
+    assert models.charge_inhibitor_more_10(4, {"PowerCharges": 3})[0] == pytest.approx(100 * (1.15 / 1.04 - 1))
+    two = {"PowerCharges": 3, "FrenzyCharges": 1, "EnduranceCharges": 0}
+    assert models.charge_inhibitor_more_10(4, two) == (pytest.approx(100 * (1.15 / 1.04 ** 2 - 1)), 2)
+    assert models.charge_inhibitor_more_10(4, {}) == (0.0, 0)
+
+
+class FakeInhibitorBuild:
+    def call(self, what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Spark", "group": 3, "supportStats": {models.CHARGE_INHIBITOR_STAT_05: 4}}]}
+        return {"PowerCharges": 2}
+
+
+def test_charge_inhibitor_10_gates(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.charge_inhibitor_10(FakeInhibitorBuild())
+    assert mods[0]["skill"] == "Spark" and mods[0]["group"] == 3
+    assert mods[0]["value"] == pytest.approx(100 * (1.15 / 1.04 - 1), abs=0.01)
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert assumptions.charge_inhibitor_10(FakeInhibitorBuild()) == ([], [])
+
+
+def test_charge_inhibitor_stat_maps_10_entry():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert ('@@ support_charge_inhibitor_damage_+%_final_if_you_have_charge | skill:SupportChargeInhibitionPlayer\n'
+            'mod("Damage", "MORE", nil, 0, 0, { type = "MultiplierThreshold", varList = { "FrenzyCharge", "PowerCharge", '
+            '"EnduranceCharge" }, threshold = 1 }),') in text

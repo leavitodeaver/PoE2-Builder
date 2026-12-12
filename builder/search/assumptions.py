@@ -8712,6 +8712,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + rework1_clip_mods, hand_notes + rework1_clip_notes
         rework1_brut_mods, rework1_brut_notes = brutality_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_brut_mods, hand_notes + rework1_brut_notes
+        rework1_inh_mods, rework1_inh_notes = charge_inhibitor_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_inh_mods, hand_notes + rework1_inh_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27100,3 +27102,37 @@ def brutality_10(build: object) -> tuple[list[dict], list[dict]]:
                   "ignore enemy Physical Damage Reduction; PoB's 0.5 data still gives it, taken back here. POE2_RULES=0.5 "
                   "keeps it"),
         "confidence": "HIGH (1.0 notes; the 1.0 gem has no such stat)"}]
+
+
+def charge_inhibitor_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.CHARGE_INHIBITOR_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, each
+    skill Inhibitor supports scored as 1.0's Charge Inhibitor (15% more with any Charge); ([], []) otherwise."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    rows = [r for r in build.call("activeSkills", supportStats=[models.CHARGE_INHIBITOR_STAT_05])["skills"]
+            if number((r.get("supportStats") or {}).get(models.CHARGE_INHIBITOR_STAT_05)) > 0 and not r.get("disabled")]
+    if not rows:
+        return [], []
+    stats = build.call("stats", fields=["FrenzyCharges", "PowerCharges", "EnduranceCharges"])
+    mods, done, held = [], set(), 0
+    for row in rows:
+        key = (row.get("name"), row.get("group"))
+        if key in done:
+            continue
+        done.add(key)
+        more, held = models.charge_inhibitor_more_10(number(row["supportStats"][models.CHARGE_INHIBITOR_STAT_05]), stats)
+        if more:
+            mods += models.in_group([models.raw_mod("Damage", "MORE", more, skill=row["name"],
+                                                    tag=models.CHARGE_INHIBITOR_TAG)], row.get("group"), {row["name"]})
+    names = ", ".join(sorted({k[0] for k in done}))
+    return mods, [{
+        "label": "Charge Inhibitor (1.0): 15% more damage while you have a Charge*",
+        "value": (f"{names}: x{1 + mods[0]['value'] / 100:.3f} over 0.5's 4% a charge type ({held} held)" if mods
+                  else f"{names}: no Charge held: 0"),
+        "basis": ("1.0.0 Support Gem Changes: Inhibitor reworked to Charge Inhibitor, more damage if you have a Charge "
+                  "(Endurance, Frenzy or Power), 15% in the 1.0 export; PoB's 0.5 data gives 4% a charge type held. The "
+                  "charges are the build's own (the tool's charge model). POE2_RULES=0.5 keeps 0.5's"),
+        "confidence": "HIGH (1.0 notes and export)",
+        "play": "Charge Inhibitor: keep at least one Endurance, Frenzy or Power Charge up; without one: +0"}]

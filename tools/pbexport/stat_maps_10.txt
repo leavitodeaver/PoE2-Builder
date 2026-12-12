@@ -104,3 +104,11 @@ mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPast
 mod("DamageGainAsPhysical", "BASE", nil),
 @@ support_steel_infusion_elemental_damage_+%_final | SkillStatMap
 mod("ElementalDamage", "MORE", nil),
+
+# (REWORK1) Charge Inhibitor (0.5 Inhibitor), 1.0 (1.0.0 Support Gem Changes: "reworked ... causing them to deal more
+# Damage if you have a Charge, but prevents them from consuming Charges"; gem_stat_descriptions 27331740:
+# support_charge_inhibitor_damage_+%_final_if_you_have_charge "Supported Skills deal {0}% more damage if you have a
+# [Charges|Charge]", 15; KeywordPopups Charges: "three types of Charges - Endurance, Frenzy and Power"). 0.5: 4% more per
+# charge type held (PoB's three MultiplierThreshold mods). PoB's Multiplier tag sums a varList (ModStore 594)
+@@ support_charge_inhibitor_damage_+%_final_if_you_have_charge | skill:SupportChargeInhibitionPlayer
+mod("Damage", "MORE", nil, 0, 0, { type = "MultiplierThreshold", varList = { "FrenzyCharge", "PowerCharge", "EnduranceCharge" }, threshold = 1 }),

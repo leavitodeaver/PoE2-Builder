@@ -61532,3 +61532,22 @@ def fresh_clip_i_more_10(per_bolt: float, stats: dict) -> tuple[float, str]:
 #     on any flag mod; a bridge change, FOR the manager).
 BRUTALITY_IGNORE_STAT_05 = "hits_ignore_enemy_monster_physical_damage_reduction_%_chance"
 BRUTALITY_TAG = "REWORK1Brutality"
+
+
+# (REWORK1) Charge Inhibitor (0.5's Inhibitor), 1.0: 15% more damage if you have a Charge (Endurance, Frenzy or Power:
+# KeywordPopups Charges), the overlay's constant support_charge_inhibitor_damage_+%_final_if_you_have_charge (no number in
+# the notes; the 1.0 export's). 0.5: support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type 4, PoB's three
+# MORE mods, one a charge type held (infusion types: not read by PoB). Over the overlay: stat_maps_10.txt. Over PoB's 0.5
+# data under the 1.0 rules: x (1.15 / 1.04^k) with k the charge types the player holds (PoB's own charge counts, the
+# tool's charge model), 0 when none.
+CHARGE_INHIBITOR_STAT_05 = "support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type"
+CHARGE_INHIBITOR_MORE_10 = 15.0  # (the 1.0 export, 27331740)
+CHARGE_INHIBITOR_TAG = "REWORK1ChargeInhibitor"
+
+
+def charge_inhibitor_more_10(per_type_05: float, stats: dict) -> tuple[float, int]:
+    """(REWORK1, the note above) (% MORE over PoB 0.5's Inhibitor, charge types held) for 1.0's Charge Inhibitor."""
+    held = sum(1 for k in ("FrenzyCharges", "PowerCharges", "EnduranceCharges") if number(stats.get(k)) >= 1)
+    if per_type_05 <= 0 or held == 0:
+        return 0.0, held
+    return 100.0 * ((1 + CHARGE_INHIBITOR_MORE_10 / 100) / (1 + per_type_05 / 100) ** held - 1), held
