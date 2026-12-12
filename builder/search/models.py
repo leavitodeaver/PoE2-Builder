@@ -519,6 +519,20 @@ def at_main_share(stats: dict, per_use: bool = True, raise_hits: bool = False) -
     return {**stats, "Speed": speed * factor, "_main_share": None, "_hits_per_use": None, "_uses_raise": None}
 
 
+def at_cost_cut(stats: dict, cut: float) -> dict:
+    """(R10 MODEL17; assumptions.COST_CUT_READERS) `stats` with the main skill's use rate (Speed, HitSpeed) at what its
+    pools pay: x `cut`, the Mana cost cap's cut PoB holds (assumptions.main_use_cut), for a reader handed PoB's plain
+    stats, whose Speed the cap's DPS MORE line leaves at the full pace. Unchanged at x1. Not for a dict that also gets
+    the main's share (stats["_main_share"]: main_time_share has the cut already)."""
+    cut = max(0.0, min(1.0, number(cut)))
+    if cut >= 1.0:
+        return stats
+    out = {**stats, "Speed": number(stats.get("Speed")) * cut}
+    if "HitSpeed" in stats:
+        out["HitSpeed"] = number(stats.get("HitSpeed")) * cut
+    return out
+
+
 def hits_per_second(stats: dict) -> float:
     # (R10 MECH148) a main skill whose damage is all "as though dealing" (Incinerate, Flame Wall, Solar Orb's and Volatile
     # Dead's Ignite sets, Bitter Dead's Chill set: the bridge's setNoHitDamage, by the stat set's own game text) never

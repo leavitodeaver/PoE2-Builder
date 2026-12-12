@@ -4247,7 +4247,9 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
-        uses = number(own.get("speed")) * models.hit_fraction(own)
+        # (R10 MODEL17, COST_CUT_READERS: FINALIZE7's Arc at x0 credited 188 DPS) the main's uses at what its pools pay
+        uses = (number(own.get("speed")) * models.hit_fraction(own)
+                * main_use_cut(build, own.get("name") or skills[src - 1]["name"], group["index"]))
         parts.append({"source": own.get("name") or skills[src - 1]["name"],
                       "hits": uses * models.ll_hits_a_use(own), "uses": uses,
                       # (an attack's per-type hit is per hand: the row's MainHand.* fields, probe POE2T4628)
@@ -5206,7 +5208,41 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
                              models.parried_keep(build, main.name) if eats else 0.0)
 
 
-def main_time_share(build: Build, main: models.Skill | None, hits: bool = True) -> float:
+# (R10 MODEL17; FINALIZE7's POE2T20737-20740 via the manager 02:48, an OVERCOUNT: COST_CUT_READERS) The Mana cost cap
+# holds the main at what its pools pay by a DPS MORE line (Assumptions.mana_cap, MANA_CAP_TAG), which PoB's own figures
+# for the main take (its DpsMultiplier: hits, damage over time, ailments, Impale) but which leaves its Speed and its
+# useRates speed at the FULL pace. So every reader that derives a rate from the main's uses or hits off that Speed read
+# them at the full pace whatever the cap held: Arc held at x0 (Mana income -4,556/s under Mind over Matter) still made
+# Living Lightning's 188 DPS and 0.24 Life Remnants a second from its 0.86 casts. Now the main's EFFECTIVE use rate is
+# PoB's x the cut PoB holds (Assumptions.held_cost_cut, build.main_cost_cut, set at each pass's start), ONE factor in
+# main_time_share (so with_main_share, Conditions' _main_share / stats["_main_share"] and models.at_main_share, the
+# readers of the main's uses and hits, take it) and in main_use_cut for the readers of a useRates row or PoB's Speed
+# that don't read the share (living_lightning). NOT cut (cost=False): a share that scales damage PoB's own main-skill
+# output already carries (the cap's line is on it: Gas Arrow's / Gas Grenade's cloud sets), and the recovery income
+# from the main's hits, which the cap's cost_pace scales with the pace itself (recovery.MAIN_HIT_TAGS: read at the
+# full pace, or the paid share would move with the held cut again, A67-178).
+def publish_cost_cut(build, mods) -> None:
+    """(COST_CUT_READERS' note) build.main_cost_cut from the mods just installed in PoB (the main build.main_cost_cut_of
+    names, set at each pass's start), so the readers see the cut PoB holds, not the last pass's."""
+    of = getattr(build, "main_cost_cut_of", None) or (None, None)
+    if of[0] is not None:
+        build.main_cost_cut = Assumptions.held_cost_cut(mods, of[0])
+
+
+def main_use_cut(build, name: str | None = None, group=None) -> float:
+    """(COST_CUT_READERS' note) The cost cap's cut on the main's uses as PoB holds it (build.main_cost_cut; 1.0 unset).
+    With `name` (and `group`): that skill's, 1.0 unless it is the main the cut is on (build.main_cost_cut_of)."""
+    cut = getattr(build, "main_cost_cut", None)
+    if cut is None:
+        return 1.0
+    if name is not None:
+        of = getattr(build, "main_cost_cut_of", None) or (None, None)
+        if name != of[0] or (group is not None and of[1] is not None and group != of[1]):
+            return 1.0
+    return max(0.0, min(1.0, models.number(cut)))
+
+
+def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
     """The main skill's share of the fight as objective.dps scores it (GEM22): its press-model scale (objective.
     press_scales: the time the pressed side skills leave it in Full DPS) x (1 - objective.busy()) (the search's chosen
     presses outside Full DPS, Glory presses). objective.dps adds the added sources whole (added_dps), so a source tied
@@ -5219,6 +5255,8 @@ def main_time_share(build: Build, main: models.Skill | None, hits: bool = True) 
         own = next((models.number(v) for k, v in press.items() if k == main.name or str(k).startswith(f"{main.name} ")
                     or str(k).startswith(f"{main.name}:")), 1.0)
     share = max(0.0, min(1.0, own * (1.0 - objective.busy())))
+    if cost:  # (R10 MODEL17: COST_CUT_READERS' note, the main's uses at what its pools pay)
+        share *= main_use_cut(build)
     # (MECHC51, the manager 18:28: its readers count the main skill's hits or uses, so the main-skill hit cut too;
     # `hits=False` for a time reader, and for Conditions.evidence, which applies the cut itself)
     return hit_cut_share(build, share) if hits else share
@@ -5879,7 +5917,9 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                 continue
             prow = next(iter(build.call("useRates", indices=[placed_group["index"]], actives=[n])["rates"]), None) or {}
             if own_main:
-                uses, how = models.number(stats.get("Speed")), "the main skill at PoB's Speed"
+                uses, how = (models.number(stats.get("Speed")) * main_use_cut(build),  # (R10 MODEL17: COST_CUT_READERS)
+                             "the main skill at PoB's Speed" + (f" x the cost cap's x{main_use_cut(build):.3f}"
+                                                                if main_use_cut(build) < 1 else ""))
             else:
                 uses, how, _ = conditions_mod.skill_use_rate({**prow, "repeats": 1}, choices)
             psets = build.call("setRates", index=placed_group["index"], active=n).get("sets") or []
@@ -7611,7 +7651,8 @@ def brambles(build: Build, main: models.Skill | None) -> list[dict]:
         if row is None or not slams:
             continue
         slam = slams[0]
-        own = 1.0 if group["main"] else number(press.get(slam["name"], 1.0))
+        own = (main_use_cut(build, slam["name"], group["index"]) if group["main"]  # (R10 MODEL17: COST_CUT_READERS)
+               else number(press.get(slam["name"], 1.0)))
         basis = ("the main skill's Speed" if group["main"] else
                  "its group's use rate" + (f" x {own:.3g}, the press model's share" if own != 1.0 else ""))
         notes += models.brambles_model(slam["name"], number(slam.get("speed")) * own, basis, row)
@@ -7806,6 +7847,10 @@ class Assumptions:
         found = self.demise_press(found)  # (MECHB68: Explosive Demise's chosen press rate, before any reader)
         found = self.command_press(found)  # (MECHD31: the other Commands' chosen press rates, before any reader)
         main = next((s for s in found if group and s.group == group["index"] and s.name == name), None)
+        # (R10 MODEL17; FINALIZE7's POE2T20737-20740 via the manager 02:48, an OVERCOUNT) the cost cap's cut as PoB holds
+        # it, the main's EFFECTIVE use rate = PoB's x this (COST_CUT_READERS' note); 1.0 with no cap line
+        build.main_cost_cut = Assumptions.held_cost_cut(getattr(self, "mods", None), main)
+        build.main_cost_cut_of = (main.name, main.group) if main is not None else (None, None)
         main_gems = {g["name"] for g in group["gems"]} if group else set()
         stats = build.call("stats", fields=models.MODEL_FIELDS)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
@@ -8088,7 +8133,11 @@ class Assumptions:
                 if models.RAISE_SHIELD in raised_presses else 0.0)
         if any(s.name == models.WARDBOUND and s.minion is not None for s in found):  # (MECHB109: a round behind)
             stats[models.WARDBOUND_EXTRA] = self.wardbound_extra()
-        energy_mods, energy_notes, energy_groups = models.energy_model(inputs, stats, found, main, supports, qualities,
+        # (R10 MODEL17, COST_CUT_READERS: the Energy metas' trigger rates from the main's hits at what its pools pay;
+        # build.trigger_rates then carries it to the triggered skills' rows, curses and refunds)
+        energy_mods, energy_notes, energy_groups = models.energy_model(inputs, models.at_cost_cut(
+                                                                           stats, main_use_cut(build)),
+                                                                       found, main, supports, qualities,
                                                                        models.press_choices(build), feeders,
                                                                        getattr(self, "undeath_limit", None),
                                                                        self.side_feeders(found, main))  # (MECHB101)
@@ -9001,9 +9050,9 @@ class Assumptions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):  # (it counts you within 6 m of the boss)
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        mark_stats = stats
+        mark_stats = models.at_cost_cut(stats, main_use_cut(build))  # (R10 MODEL17: COST_CUT_READERS)
         if any(s.name == models.SNIPERS_MARK for s in found):  # (MECHB79: any skill's crit on the boss consumes it)
-            mark_stats = {**stats, "_side_crits": self.side_crits()}
+            mark_stats = {**mark_stats, "_side_crits": self.side_crits()}
         mark_mods, mark_notes = models.mark_model(
             found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)
@@ -9271,7 +9320,8 @@ class Assumptions:
         hand_notes = hand_notes + cost_notes
         # (MECHB25, COV28) Fireflower's Fire damage taken per Ignite, at the main skill's Ignite rate: in PoB as Fire
         # damage taken per second (recovery sees it); build.ignite_self_damage = (per second, Ignites per second)
-        burn, ignites, burn_notes = models.ignite_self_damage([e["text"] for e in source_lines], stats)
+        burn, ignites, burn_notes = models.ignite_self_damage([e["text"] for e in source_lines],
+                                                              models.at_cost_cut(stats, main_use_cut(build)))  # (MODEL17)
         # (MECHC51, plans/un-pyromantic-pact.md (a), for SEARCH's objective.sustain: "Gain Infernal Flame instead of
         # spending Mana for Skill costs": the Mana pool pays no cost, so its sustain share shouldn't hold the build back.
         # build.cost_pools_replaced = {pool: why}; SEARCH's floor reads it (routed as a LOW item, the manager 12:05))
@@ -11530,7 +11580,7 @@ class Assumptions:
                                                                  group["index"]])["rates"] or [{}])[0].get(
                                                                  "detonationTime")) or models.GAS_GRENADE_FUSE)
                 # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
-                det_cloud = (det_poisons, main_time_share(build, main))
+                det_cloud = (det_poisons, main_time_share(build, main, cost=False))  # (MODEL17: PoB's cap line cuts the cloud)
             fh_row = None
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
                 fh_row = next(iter(build.call("useRates", indices=[group["index"]],
@@ -11757,7 +11807,7 @@ class Assumptions:
             gas, gas_how, gas_poisons = self.gas_arrow_share(group["index"], main.stat_set, cloud=cloud)
             # (GEM21) the cloud's Poison is an added source, which objective.dps adds whole: scale it by Gas Arrow's own
             # share of the fight (its press-model scale in Full DPS and the time other presses take, objective.busy)
-            time_share = main_time_share(build, main)
+            time_share = main_time_share(build, main, cost=False)  # (MODEL17: PoB's cap line already cuts the cloud set)
             sets, gas_10, gas_10_notes = mecha2.gas_arrow_10_sets(sets, main.stat_set)  # (R10 MECHAB1, 1.0.0 line 890)
             gas_mods, gas_notes = models.gas_arrow_model(main, main.stat_set, sets, gas, gas_how, forbidden, gas_poisons,
                                                          time_share)
@@ -16740,7 +16790,10 @@ class Assumptions:
         enemies = number(kills[0])
         # (MECHC44, an OVERCOUNT before: the main skill's hits at PoB's full Speed though the pressed side skills take
         # part of its time) at its share of the fight as objective.dps scores it (main_time_share, GEM22's)
-        main_share = main_time_share(build, SimpleNamespace(name=main)) if main else 1.0
+        # (R10 MODEL17: COST_CUT_READERS' note) at the FULL pace for the cost cap: its cost_pace scales the main's own
+        # hits' income with the pace (recovery.MAIN_HIT_TAGS); the cut here too would cut it twice and tie the paid share
+        # to the held cut
+        main_share = main_time_share(build, SimpleNamespace(name=main), cost=False) if main else 1.0
         hits = models.hits_per_second(stats) * main_share
         lowered = [t.lower() for t in texts]
         has = lambda pattern: any(pattern.search(t) for t in lowered)  # noqa: E731
@@ -17957,7 +18010,8 @@ class Assumptions:
         emp_read = {}
         if emp_inc > 0 and "Attack" in types and number(hit.get("Speed")) > 0:
             emp_uses, _ = self.empowered_uses(stats, None)
-            emp_share = min(1.0, emp_uses / number(hit.get("Speed"))) * main_time_share(self.build, None, hits=False)
+            emp_share = min(1.0, emp_uses / number(hit.get("Speed"))) * main_time_share(  # (MODEL17: an income the cap
+                self.build, None, hits=False, cost=False)  # scales with the pace itself, COST_CUT_READERS)
             emp_read = {"_empowered_threshold": (emp_inc, emp_share)}
         build.empowered_threshold_share = emp_read["_empowered_threshold"][1] if emp_read else 0.0  # (MECHD30, A66-64:
         # the same q for the charm path, flasks.Charges.of)
@@ -18120,7 +18174,8 @@ class Assumptions:
         # eruptions) leaves the uses; a use cut (Temper Weapon's channel, Divinity's held uses) not read here: the costs a
         # little high, the safe side of the sustain floor)
         speed = number(stats.get("Speed")) * (  # (MECHC45: the main skill's uses at its share of the fight)
-            main_time_share(build, SimpleNamespace(name=main), hits=False)
+            # (R10 MODEL17: an income the cap's cost_pace scales with the pace itself, MAIN_HIT_TAGS: the full pace)
+            main_time_share(build, SimpleNamespace(name=main), hits=False, cost=False)
             if main and getattr(build, "objective", None) else 1.0)
         main_index = (build.main_group() or {}).get("index")
         choices = models.press_choices(build)
@@ -21627,6 +21682,22 @@ class Assumptions:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
         return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+
+    @staticmethod
+    def held_cost_cut(mods, main) -> float:
+        """(R10 MODEL17, COST_CUT_READERS' note) The Mana cost cap's cut on the main skill as PoB holds it: its
+        MANA_CAP_TAG DPS MORE line (mana_cap's, restored with the snapshot) as 1 + value / 100, in [0, 1]; 1.0 with no
+        line or no main. A totem main's count cut has no such line: above 0 it slows PoB's Speed itself (its TotemCount
+        "more Attack and Cast Speed" line), so PoB's use rate already holds it; at 0 totems up its line is "100% less
+        Damage", which leaves PoB's Speed at one totem's, so that reads 0 here (no totem up: no use)."""
+        name = getattr(main, "name", main)
+        if name is None:
+            return 1.0
+        mine = [m for m in mods or [] if isinstance(m, dict) and m.get("skill") == name]
+        if any(m.get("tag") == models.TOTEM_COUNT_TAG and m.get("line") == "1% more Damage" for m in mine):
+            return 0.0
+        line = next((m for m in mine if m.get("tag") == MANA_CAP_TAG), None)
+        return 1.0 if line is None else min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
 
     @staticmethod
     def cap_stats(build) -> dict:
@@ -25575,6 +25646,7 @@ class Assumptions:
             state["rate"] = None if share >= 1.0 else rate
             mods, _ = self.wanted()
             build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC85, A50-27: what PoB holds)
+            publish_cost_cut(build, mods)  # (R10 MODEL17: the cost cut PoB now holds, COST_CUT_READERS)
             build._committed(build.call("setAssumptions", mods=mods, fields=objective.fields))
             self.mods = mods
             trials[rate] = number(objective.dps(build.stats))
@@ -26320,6 +26392,7 @@ class Assumptions:
             return switched or flagged
         self.mods = mods
         build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC83: what PoB holds, for _bypass_skills)
+        publish_cost_cut(build, mods)  # (R10 MODEL17: the cost cut PoB now holds, COST_CUT_READERS)
         build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
         self.regrant()  # (MECHB96: a granted main's rate read under the mods just installed, not the last pass's)
         self.recap()  # (MECHD30: the Mana-cap cut read under the mods just installed, not the last pass's)
@@ -26397,6 +26470,7 @@ class Assumptions:
                     active[index] = note
             self.mods, self.active = mods, active
             build.bypass_installed = conditions_mod.bypass_installed(mods)
+            publish_cost_cut(build, mods)  # (R10 MODEL17: the cost cut PoB now holds, COST_CUT_READERS)
             build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
             self.granted_pass = (name, got)
             old_mods, old_notes = new_mods, new_notes
@@ -26445,6 +26519,7 @@ class Assumptions:
             self.mods, self.active = mods, active
             build.mana_cap_scale = 1 + number(new["value"]) / 100 if new is not None else 1.0
             build.bypass_installed = conditions_mod.bypass_installed(mods)
+            publish_cost_cut(build, mods)  # (R10 MODEL17: the cost cut PoB now holds, COST_CUT_READERS)
             build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
             self.cap_pass = (main, feeders, found, new_notes)
             old_notes = new_notes
@@ -26457,6 +26532,7 @@ class Assumptions:
                 self.build.call("setGroup", index=index, fullDPS=True, statSet=stat_set, fields=[])
         if self.mods:
             self.build.bypass_installed = conditions_mod.bypass_installed(self.mods)  # (MECHC83)
+            publish_cost_cut(self.build, self.mods)  # (R10 MODEL17: the cost cut PoB now holds, COST_CUT_READERS)
             self.build._committed(self.build.call("setAssumptions", mods=self.mods, fields=self.build.objective.fields))
 
     def relevant(self, gem_name: str) -> bool:
