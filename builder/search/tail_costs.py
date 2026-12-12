@@ -138,6 +138,9 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
         bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
         if step == "fillers" and FLASK_RESERVE and (flask := _median(runs, "flask fill")) is not None:
             bare = (bare or 0.0) + flask  # (FINALIZE10: the flask / charm fill runs in the light form too)
+            # (a light fillers reading from before the flask fill existed holds none of it: the larger of the two, an
+            # upper bound, since a light reading made with the flask fill already holds it)
+            light = bare if light is None else max(light, bare)
         if light is not None:
             out[step] = light
         elif bare is not None:

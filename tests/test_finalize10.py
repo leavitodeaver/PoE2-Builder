@@ -2,6 +2,8 @@
 in the reserve holds SEARCHB30's flask / charm fill, not the bare fill alone."""
 from __future__ import annotations
 
+import statistics
+
 from builder.search import inner, tail_costs
 
 
@@ -26,6 +28,12 @@ def test_flask_fill_alone_without_a_bare_reading(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
     tail_costs.record(1, {"fillers": 80.0, "flask fill": 70.0})
     assert tail_costs.costs(1)["fillers"] == 70.0
-    # a light fillers reading (one that started past the hard end) still wins: it holds the flask fill as it ran
-    tail_costs.record(1, {"fillers (light)": 50.0})
-    assert tail_costs.costs(1)["fillers"] == 50.0
+    # a light fillers reading from before the flask fill (bt11 on 1 worker: 15.6 s) holds none of it: the larger reads
+    tail_costs.record(1, {"fillers (light)": 15.6})
+    assert tail_costs.costs(1)["fillers"] == 70.0
+    tail_costs.record(1, {"fillers (light)": 110.0})  # (made with the flask fill: their median 62.8 is below 70)
+    assert tail_costs.costs(1)["fillers"] == 70.0
+    tail_costs.record(1, {"fillers (light)": 120.0})  # (median 110 > 70: the light readings read)
+    assert tail_costs.costs(1)["fillers"] == 110.0
+    monkeypatch.setattr(tail_costs, "FLASK_RESERVE", False)
+    assert tail_costs.costs(1)["fillers"] == statistics.median([15.6, 110.0, 120.0])
