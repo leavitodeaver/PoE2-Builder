@@ -8263,19 +8263,8 @@ class Assumptions:
         stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
         build.boosted_share = None  # (R10 MODEL13: 1.0 Boosted Skills lines at the main's Boosted share; r10_models10)
         if main is not None and r10_models10.boosted_lines(line_texts):
-            r10b_seen = build.call("stats", fields=["Speed", *r10_models10.ANCESTRAL_RATIOS])
-            r10b_flask = (0.0, "")
-            if any(r10_models10.BOOST_FLASK.match(t.strip()) for t in line_texts):
-                try:
-                    r10b_flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
-                except Exception as error:  # (a stand-in build without flasks)
-                    r10b_flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
-            build.boosted_share = r10_models10.boosted_share(
-                line_texts, main.name, skill_types_of(build.ctx, main.name), number(r10b_seen.get("Speed")),
-                number(r10b_flask[0]), max(number(r10b_seen.get(k)) for k in r10_models10.ANCESTRAL_RATIOS) / 100,
-                number((getattr(build, "kalguur_boosted", None) or {}).get(main.name)), r10b_flask[1],
-                strike=main.attack and "strike" in {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
-                    ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])})
+            # (R10 MODEL16, A67-173: r10_models10.main_boosted_share, the one Boosted-share function)
+            build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
         if main is not None and r10_models10.readied_lines(line_texts):  # (R10 MODEL13: 1.0 Readied / Ready Stance lines)
@@ -9053,9 +9042,8 @@ class Assumptions:
                 rk_uses, rk_how = self.empowered_uses(stats, None)
                 rk_speed = models.number(stats.get("Speed"))
                 rk_share = min(1.0, rk_uses / rk_speed) if rk_speed > 0 else 0.0
-                boost, boost_how = conditions_mod.boosted_share(
-                    build.call("stats", fields=list(conditions_mod.BOOSTED_FIELDS)),
-                    getattr(build, "kalguur_boosted", None), main.name)
+                # (R10 MODEL16, A67-173) the one Boosted-share function (1.0's timer / Life Flask / Bell sources too)
+                boost, boost_how = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
                 if boost > rk_share:
                     rk_share, rk_how = boost, f"{boost_how} (Boosted skills count as Empowered in 1.0)"
                 rk_mods, rk_notes = conditions_mod.rakiata_empowered_mods(rk_old, rk_new, rk_share, rk_how, main.name)

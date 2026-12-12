@@ -18780,8 +18780,16 @@ class Conditions:
             gain = flasks.Charges.of(self.build)
             stats["_stuns_you"] = (gain.stuns, gain.stuns_how)
         if any(BOOSTED_SUBJECT.search(t.strip()) for t in texts):  # (MECHD34: the main skill's Boosted share)
-            stats["_boosted_share"] = boosted_share(self.build.call("stats", fields=list(BOOSTED_FIELDS)),
-                                                    getattr(self.build, "kalguur_boosted", None), self.main_skill)
+            # (R10 MODEL16, AUDIT82 A67-173) under 1.0 the one Boosted-share function, r10_models10.main_boosted_share
+            # (MODEL13's 1.0 sources PoB doesn't parse: "Boosted once every N s", Vampiric after a Life Flask, Bell
+            # Strikes; independent sources combined), so a build Boosted only by those no longer reads 0; 0.5: as before
+            if rules10.on():
+                from builder.search import r10_models10
+
+                stats["_boosted_share"] = r10_models10.main_boosted_share(self.build, self.main_skill, texts)
+            else:
+                stats["_boosted_share"] = boosted_share(self.build.call("stats", fields=list(BOOSTED_FIELDS)),
+                                                        getattr(self.build, "kalguur_boosted", None), self.main_skill)
         if models.raised_lines(texts):  # (Bastion of Light's shield taps, MECHC21; Window to Paradise, MECH98)
             from builder.search import recovery
 
