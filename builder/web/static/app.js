@@ -810,10 +810,10 @@ function writeForm(request) {
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
-  olrothTouched = request.extra_weapon_set_points != null; // (UI12) a saved request's own value stays as it was
-  olrothFromLevel();
   showIssues(null);
   scheduleCheck(); // (UI3)
+  olrothTouched = request.extra_weapon_set_points != null; // (UI12) a saved request's own value stays as it was
+  olrothFromLevel();
   markFormSaved(); // (UI8; F12)
 }
 
