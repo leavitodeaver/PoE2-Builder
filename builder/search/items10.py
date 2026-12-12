@@ -394,6 +394,12 @@ def rune_10(rune: dict) -> dict:
     0.5, or an augment not listed: as it is."""
     name = rune.get("name")
     flags, text = RUNE_FLAGS_10.get(name), RUNE_TEXT_10.get(name)
+    from builder.pob import data10
+
+    if text and data10.active():
+        # (PBEXPORT3, the manager 23:51) the 1.0 overlay's rune text is the game's: one owner (the bridge's
+        # setRuneOverrides stands down too; scratch/pbexport3/rune_overrides_vs_overlay.json lists every difference)
+        text = None
     if not (flags or text) or not rules10.on():
         return rune
     slots = {}
@@ -1067,9 +1073,23 @@ def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
     return base_type in TWO_HAND_MARTIAL_10 or (base_type == "Staff" and sub_type == "Warstaff")
 
 
-def base_10(base: dict) -> dict:
+def base_10(base: dict, pob10: bool | None = None) -> dict:
     """A base with its 1.0 weapon numbers (base_overrides_10: a whole 1.0 row clears the damage types it lacks),
-    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is."""
+    implicits (BASE_IMPLICITS_10) and shield class (shield_base_10); 0.5: as it is.
+    (PBEXPORT2, the manager's ruling 11 Dec 12:13) pob10: PoB's data is the 1.0 overlay (builder.pob.data10.active(), the
+    same decision that sets the bridge's BRIDGE_POB_DATA_10; asked here when None). Our game-data dump is then read from
+    PoB under the overlay, whose weapon bases already carry 1.0's speed / crit / reload and base damage from the game
+    files, so the table is not applied again (the game files win where they differ: Gemini
+    Crossbow reload, Runeforged Bombard Crossbow rate / reload). (AUDIT83 A80-27) Nor are the notes' implicits
+    (implicit_10): the overlay's bases carry the game files' own 1.0 implicit lines (and, from gemmap-1 d348945ae, the
+    shields' / targes' / traps' "Grants Skill:" lines), so implicit_10's added rows would give a Spiked Club its strike
+    range twice, a Bleak Crossbow a second bolt, a Plated Mace two Aftershock lines. Shield class as before."""
+    if pob10 is None:
+        from builder.pob import data10
+
+        pob10 = data10.active()
+    if pob10:
+        return shield_base_10(base)
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         weapon = dict(base["weapon"])
