@@ -6328,7 +6328,8 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
     return number(scales[key]) if key in scales else None
 
 
-def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass") -> bool:
+def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass",
+                    weigh_first: bool = True) -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
     POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
@@ -6341,7 +6342,8 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
     start, started, points = build.score, clock.now(), tree.points_left()
     deadline, passes, rows = started + seconds, 0, len(tree.__dict__.get("reclaim_rows", []))
     try:
-        search.weigh_uptimes()
+        if weigh_first:  # (FINALIZE4: the point spend runs right after finalize's own weigh: not again)
+            search.weigh_uptimes()
         for _ in range(FINALIZE_TREE_PASSES):
             if deadline - clock.now() <= 1.0:
                 break
@@ -6443,6 +6445,19 @@ def spend_points_on() -> bool:
     return os.environ.get("POE2_SEARCH_SPEND_POINTS", "1") != "0"
 
 
+# (FINALIZE4; the manager 11 Dec 23:12 (c), THE USER's rule: every passive point spent) POE2T20723 (bt3 120 s, 1 loaded
+# worker) left 114 points unspent: the spend's 16 s window and its 12 s borrow each went on tree_pass_round's opening
+# uptime weigh (~16 s there; finalize had weighed them just before), so Tree.grow never ran a pass. Now the spend starts
+# with Tree.quick_fill (one what-if batch of the nearest QUICK_FILL_RANK targets, then greedy commits, repeated on the next
+# frontier), which runs whenever points are left, up to QUICK_FILL_CAP seconds whatever the window (the hard end
+# included: the rule outranks the polish), and the grow passes after it refine within the window, without the extra weigh.
+# Points still left are named ("Not finished", spent_points_row). POE2_SEARCH_QUICK_FILL=0: as before. LOW: both numbers
+# are time / effort budgets.
+QUICK_FILL = os.environ.get("POE2_SEARCH_QUICK_FILL", "1") != "0"
+QUICK_FILL_RANK = 40
+QUICK_FILL_CAP = 60.0
+
+
 def spend_points_seconds(run_seconds: float, on: bool | None = None) -> float:
     """(FINALIZE1) The seconds run.py's plan reserves for finalize's point spend on a run of `run_seconds`: none when the
     switch is off or SEARCHT1's tree pass has its own (finalize_tree_seconds: it spends unspent points itself)."""
@@ -6457,12 +6472,27 @@ def spend_points_round(search: "Search", seconds: float, trace: list, borrow: fl
     then, with points still unspent and the window used up, up to `borrow` more seconds (taken from the polish's window:
     SPEND_POINTS_POLISH_SHARE). Returns the seconds it used (0 when nothing was left to spend: the caller gives the window
     to the polish)."""
-    if seconds <= 0 or search.tree.points_left() <= 0:
+    if (seconds <= 0 and not QUICK_FILL) or search.tree.points_left() <= 0:
         return 0.0
     started = clock.now()
-    tree_pass_round(search, seconds, trace, label="unspent points")
+    if QUICK_FILL:  # (FINALIZE4: the cheap greedy spend first, always)
+        from builder.pob.pool import Cancelled
+
+        points = search.tree.points_left()
+        try:
+            spent = search.step("quick point fill", search.tree.quick_fill, started + QUICK_FILL_CAP, QUICK_FILL_RANK)
+        except Cancelled:
+            spent = None
+        left = search.tree.points_left()
+        search.points_stop = None if left <= 0 else ("time" if clock.now() >= started + QUICK_FILL_CAP else "no gain")
+        trace.append([f"quick point fill ({clock.now() - started:.0f} s; points left {points} -> {left})",
+                      round(search.build.score, 4)])
+        if spent is None or left <= 0 or seconds - (clock.now() - started) <= 1.0:
+            return max(0.0, clock.now() - started)
+        seconds -= clock.now() - started
+    tree_pass_round(search, seconds, trace, label="unspent points", weigh_first=not QUICK_FILL)
     if borrow > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
-        tree_pass_round(search, borrow, trace, label="unspent points, from the polish's time")
+        tree_pass_round(search, borrow, trace, label="unspent points, from the polish's time", weigh_first=not QUICK_FILL)
     return max(0.0, clock.now() - started)
 
 
@@ -6707,6 +6737,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if spend <= 0 and QUICK_FILL and tree_pass <= 0 and spend_points_on():
+        # (FINALIZE4: no window reserved (a retry, a run planned without it): the quick fill still spends the points)
+        try:
+            spend_points_round(search, 0.0, trace)
+        except Cancelled:
+            pass
     if spend > 0:  # (FINALIZE1: unspent passive points first, then unreserved Spirit with what is left of the window;
         window = clock.now() + spend  # the polish's deadline moved by the window: an unused part goes to the polish)
         try:

@@ -227,6 +227,52 @@ class Tree:
         budget = self.build.call("pointBudget")
         return budget["passives"] - budget["used"]
 
+    def quick_fill(self, deadline: float, rank: int = 40) -> int:
+        """(FINALIZE4; the manager 11 Dec 23:12, THE USER's rule: every passive point spent) A cheap greedy spend of the
+        unspent points, for finalize: the frontier's `rank` nearest targets (fewest points first) scored in ONE what-if
+        batch, then committed best value first without re-ranking, each kept unless the build scores worse (a target
+        that gains nothing but costs nothing is kept: a point spent beats a point left), until the points or the
+        deadline run out; then the next frontier the same way. grow's full re-ranking is the refinement after it
+        (POE2T20723: grow's opening evaluation of the whole frontier never finished in its 16 s on 1 loaded worker,
+        114 points left). No jewel socket (its fill is grow's) and no slot-restricting node (grow's enforce step).
+        Returns the points spent."""
+        start = self.points_left()
+        rejected: set[int] = set()
+        while clock.now() < deadline:
+            left = self.points_left()
+            if left <= 0:
+                break
+            candidates = [c for c in self.frontier(left) if c.id not in rejected and not c.socket]
+            if self.enforce is not None and candidates:
+                restricting = set(self.restricting({c.id for c in candidates}))
+                candidates = [c for c in candidates if c.id not in restricting]
+            if not candidates:
+                break
+            pool = sorted(candidates, key=lambda c: (c.cost, c.id))[:rank]
+            self.evaluate(pool)
+            took = False
+            for c in sorted(pool, key=lambda c: (-c.value, c.cost, c.id)):
+                left = self.points_left()
+                if left <= 0 or clock.now() >= deadline:
+                    break
+                if c.cost > left:
+                    continue
+                before = self.build.score
+                allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+                self.build.allocate(add=[c.id], attribute=self.attribute)
+                self.round += 1
+                if self.build.worse(before):
+                    added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
+                    self.build.allocate(remove=sorted(added))
+                    rejected.add(c.id)
+                    continue
+                took = True
+                if self.checkpoint is not None:
+                    self.checkpoint()
+            if not took:
+                break
+        return start - self.points_left()
+
     def frontier(self, limit: int) -> list[Candidate]:
         reach = min(FAR_REACH, limit)
         by_type = {"Notable": reach, "Keystone": reach}

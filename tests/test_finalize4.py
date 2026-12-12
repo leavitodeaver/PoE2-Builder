@@ -262,3 +262,75 @@ def test_a_short_bare_fill_with_nothing_wearable_falls_back_to_the_rest(monkeypa
     g2.deltas = g.deltas
     g2.bare_fill(short=True)
     assert g2.build.equipped["Belt"] is None and "Belt" in g2.empty_left  # (as before: left empty, said)
+
+
+class FillBuild:
+    """A tree of 10 points: targets 1-6 (cost 1 each, then 7 at cost 2); target 3 makes the build worse."""
+
+    def __init__(self):
+        self.nodes, self.score, self.budget = set(), 1.0, 10
+
+    def call(self, method, **kwargs):
+        if method == "allocatedNodes":
+            return {"nodes": [{"id": n} for n in self.nodes]}
+        if method == "pointBudget":
+            return {"passives": self.budget, "used": len(self.nodes) + (1 if 7 in self.nodes else 0)}
+        raise AssertionError(method)
+
+    def allocate(self, add=(), remove=(), attribute=None):
+        self.nodes |= set(add)
+        self.nodes -= set(remove)
+        self.score = 1.0 + 0.1 * len(self.nodes - {3}) - (0.5 if 3 in self.nodes else 0.0)
+
+    def worse(self, before, tolerance=None):
+        return self.score < before - 1e-9
+
+
+def _fill_tree():
+    from builder.search import tree as tree_module
+
+    t = tree_module.Tree.__new__(tree_module.Tree)
+    t.build, t.attribute, t.round, t.enforce, t.checkpoint = FillBuild(), None, 0, None, None
+    t.evaluated = []
+
+    def frontier(limit):
+        return [tree_module.Candidate(i, (i,) if i != 7 else (7, 70)) for i in range(1, 8)
+                if i not in t.build.nodes]
+    t.frontier = frontier
+
+    def evaluate(cands):
+        t.evaluated.append(len(cands))
+        for c in cands:
+            c.value, c.stamp = (-0.5 if c.id == 3 else 0.1) / c.cost, t.round
+    t.evaluate = evaluate
+    t.grow = lambda deadline: False  # (the refinement: nothing more here)
+    t.reclaim_rows = []
+    return t
+
+
+def test_quick_fill_spends_the_points_greedily_and_skips_a_loser(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    t = _fill_tree()
+    spent = t.quick_fill(deadline=2000.0)
+    assert spent == 7 and t.points_left() == 3 and 3 not in t.build.nodes  # (1, 2, 4, 5, 6 + 7's 2 points)
+    assert t.evaluated[0] == 7  # (one batch, then greedy commits)
+
+
+def test_the_spend_runs_the_quick_fill_first_without_the_extra_weigh(monkeypatch):
+    now = Now()
+    monkeypatch.setattr(inner.clock, "now", now)
+    monkeypatch.setattr(inner, "QUICK_FILL", True)
+    t = _fill_tree()
+    calls = []
+    search = SimpleNamespace(tree=t, build=t.build, weigh_uptimes=lambda: calls.append("weigh"),
+                             step=lambda phase, fn, *a: calls.append(phase) or fn(*a))
+    trace = []
+    inner.spend_points_round(search, 20.0, trace)
+    assert calls[0] == "quick point fill" and "weigh" not in calls  # (no uptime weigh before the fill or the grow)
+    assert trace[0][0].startswith("quick point fill") and "points left 10 -> 3" in trace[0][0]
+    t2 = _fill_tree()
+    search2 = SimpleNamespace(tree=t2, build=t2.build, weigh_uptimes=lambda: None,
+                              step=lambda phase, fn, *a: fn(*a))
+    inner.spend_points_round(search2, 0.0, [])  # (no window: the quick fill still runs)
+    assert t2.points_left() == 3
