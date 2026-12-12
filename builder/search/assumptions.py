@@ -12173,6 +12173,8 @@ class Assumptions:
         hand_mods += [models.added_input("TorchoakIgnite", oak_ignite)] if oak_ignite > 0 else []
         hand_mods += [models.added_input("TorchoakThorns", oak_thorns)] if oak_thorns > 0 else []
         hand_notes += oak_notes
+        dread_mods, dread_notes = models.dreadroar_model(getattr(build, "dreadroar", None))  # (ITEMS8; a round behind)
+        hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

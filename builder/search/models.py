@@ -37159,6 +37159,31 @@ def empower_keep_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
         "confidence": "MEDIUM"}]
 
 
+# Dreadroar's extra Empowered Attacks (ITEMS8; conditions.DREADROAR's note; an UNDERCOUNT: PoB reads none of the line,
+# 0 before). "empower 1 additional Attack per 15 Rage Lost": floor(the Rage lost at a Warcry / 15) more Empowered
+# Attacks on every Warcry's count, to PoB as ExtraEmpoweredAttacks BASE (CalcPerform 2208: added to each Warcry's base
+# Empower count; Infernal Cry's Exerted uptime and empowered_uses read it). The Rage lost a cry: the climb from 0 at the
+# build's net gain between cries, at most the steady reading (conditions.rage_on_shift, MEDIUM). Its cost, the Rage
+# held falling, is taken in conditions' Rage reading itself. floor of the mean Rage lost (the lower reading where
+# Rage varies cry to cry, MEDIUM). No Warcry or no Rage: 0.
+def dreadroar_model(got: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) from build.dreadroar: (Rage lost a Warcry, Warcries a second, Attacks per step, Rage a step, how)."""
+    if not got:
+        return [], []
+    each, cries, per, step, how = got
+    extra = math.floor(number(each) / number(step)) * number(per) if number(step) > 0 else 0.0
+    note = {"label": "Dreadroar: Empowered Attacks per Rage lost at a Warcry*", "value": extra, "confidence": "MEDIUM",
+            "basis": (f"all Rage lost at each Warcry ({how}): {number(each):.1f} Rage a cry (it climbs again from 0 at "
+                      f"the build's net gain, at most its steady level: MEDIUM) -> floor({number(each):.1f} / {number(step):g})"
+                      f" x {number(per):g} = {extra:g} more Empowered Attacks on every Warcry; the Rage it costs is "
+                      "taken off the Rage held. PoB reads none of the line (0 before)"),
+            "play": (f"Build Rage, then Warcry: without Dreadroar's line 0 extra; with it +{extra:g} Empowered "
+                     "Attacks a Warcry, and Rage starts again from 0")}
+    if extra <= 0:
+        return [], [note]
+    return [raw_mod("ExtraEmpoweredAttacks", "BASE", extra)], [note]
+
+
 # Commanding Rage (MECHB41, an UNDERCOUNT; the coverage audit's notable minion_attack5): "Every five Rage also grants you 2%
 # increased Minion Attack Speed" (minion_attack_speed_+%_per_five_rage) and "Every Rage also grants you 1% increased Minion
 # Damage" (minion_damage_+%_per_rage); PoB leaves the Attack Speed line unparsed (ModCache 7427: nil; 7428, the two lines

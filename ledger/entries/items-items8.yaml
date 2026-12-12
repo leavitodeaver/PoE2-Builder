@@ -33,3 +33,17 @@
     (UNVERIFIED).
   sources: ["builder/search/models.py (torchoak_model, boss_hits_landed)"]
   status: proposed
+
+- id: model-items8-dreadroar-rage-lost-empowers
+  title: "Dreadroar: \"Lose all Rage when you use a Warcry to empower 1 additional Attack per 15 Rage Lost\" (conditions.DREADROAR's Rage reset + models.dreadroar_model)"
+  kind: model
+  model: dreadroar_model
+  match: '^Lose all Rage when you use a Warcry to empower (\d+) additional Attacks? per (\d+) Rage Lost$'
+  confidence: MEDIUM
+  notes: >-
+    The manager 12 Dec 11:01 (2), ITEMS7's design. Each Warcry use (Warcry-typed gems in enabled groups at their
+    group's rate, not triggered) resets Rage: conditions.rage_on_shift (Invigorating Hate's reading), so the Rage held
+    falls (the line's cost); floor(Rage lost a cry / 15) more Empowered Attacks to PoB as ExtraEmpoweredAttacks BASE
+    (CalcPerform 2208). Probe POE2T24104: Boneshatter + Infernal Cry 0.112/s, 18.4 Rage a cry, warcryEmpowers 2 -> 3.
+  sources: ["builder/search/conditions.py (DREADROAR)", "builder/search/models.py (dreadroar_model)", "tests/test_items8_dreadroar_engine.py"]
+  status: proposed
