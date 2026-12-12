@@ -43,8 +43,8 @@ def test_no_two_handed_reading_row_on_the_overlay(monkeypatch):
     assert items10._two_hand_rows(crossbow) == []
 
 
-# (PBEXPORT3) the newest regenerated overlay (27331740: the pre-switch fixes), else the 27312575 one
-OVERLAY = next((data10.OUT_DIR / f"game-{b}" for b in ("27331740", "27312575")
+# (PBEXPORT3; PBEXPORT5: 27335028 first) the newest regenerated overlay, else the older ones
+OVERLAY = next((data10.OUT_DIR / f"game-{b}" for b in ("27335028", "27331740", "27312575")
                 if (data10.OUT_DIR / f"game-{b}" / "manifest.json").is_file()), data10.OUT_DIR / "game-27312575")
 
 

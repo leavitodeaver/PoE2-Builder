@@ -14,7 +14,7 @@ import pytest
 from builder.pob import data10
 
 # (a scratch copy can stand in: POE2_PBEXPORT5_OVERLAY=<folder>)
-OVERLAY = Path(os.environ.get("POE2_PBEXPORT5_OVERLAY") or data10.OUT_DIR / "game-27331740")
+OVERLAY = Path(os.environ.get("POE2_PBEXPORT5_OVERLAY") or data10.OUT_DIR / "game-27335028")
 
 # (reader, the support / skill carrying it in the 27331740 overlay, the 0.5 id the reader asks for, its 1.0 value)
 READERS = [
