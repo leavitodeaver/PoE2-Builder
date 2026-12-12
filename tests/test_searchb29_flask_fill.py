@@ -97,3 +97,14 @@ def test_a_base_another_flask_slot_holds_is_not_offered_again(monkeypatch):
 
 def test_the_switch_default():
     assert gear_mod.FLASK_FILL is True
+
+
+def test_the_result_says_why_a_flask_slot_is_left_empty():
+    """SEARCHB30 (POE2T21031: Flask 2 empty, no reason in the result): empty_slots carries flask_fill's reasons too."""
+    from types import SimpleNamespace
+
+    from builder.search.inner import empty_slot_reasons
+
+    gear = SimpleNamespace(empty_left={"Gloves": "no item"}, flask_left={"Flask 2": "none kept the score"})
+    assert empty_slot_reasons(gear) == {"Gloves": "no item", "Flask 2": "none kept the score"}
+    assert empty_slot_reasons(SimpleNamespace()) == {}

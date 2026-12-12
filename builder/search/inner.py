@@ -107,6 +107,13 @@ PRESS_RATES = (0.0, 0.25, 0.5, 1.0, 2.0)
 DURATION_PRESS = os.environ.get("POE2_SEARCH_DURATION_PRESS", "1") != "0"
 
 
+def empty_slot_reasons(gear) -> dict[str, str]:
+    """(SEARCH71; SEARCHB30) {slot: why it is left empty} for the result's "empty_slots" (run.py says each as a WARNING):
+    the gear slots Gear.fill_empty / bare_fill couldn't fill (empty_left) and the flask / charm slots Gear.flask_fill
+    couldn't (flask_left). Before, only empty_left was read: POE2T21031's Flask 2 was empty with no reason given."""
+    return {**(getattr(gear, "empty_left", None) or {}), **(getattr(gear, "flask_left", None) or {})}
+
+
 def duration_press_floor(row: dict) -> float:
     """(SEARCH45) once per its duration, for a press-round candidate kept up by its duration (no cooldown); 0 for any
     other row (its trials are PRESS_RATES)."""
@@ -7660,7 +7667,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
         "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
         "swap_first": list(getattr(search, "swap_first", None) or []),  # (SLOTS1: a ticked item in swap, said first)
-        "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
+        "empty_slots": empty_slot_reasons(search.gear),  # (SEARCH71 / SEARCHB30: a slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
