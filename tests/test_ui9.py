@@ -267,7 +267,10 @@ def test_search_text_gives_gems_uniques_and_augments_their_lines():
     # gives each its text (GET /api/search_text), compact, markup out, for every name the pickers list
     from builder.web import app as web
 
-    data = web.data
+    # (TRAIN179) the pickers list the form's data (UI12: shown_lore, the 1.0 copy under the 1.0 rules), and 1.0
+    # renames uniques (ITEMS5: Horns of Bynden -> Horns of Brynden, Kingsguard -> The Biting Gale, ...), so the
+    # names checked are the form's, not web.data's 0.5 rows
+    data = web.shown_lore().data
     got = web.search_text()  # (the endpoint's function: the test environment has no HTTP test client)
     for key, names in (("skills", data.active_skills), ("supports", data.supports), ("uniques", data.unique_names),
                        ("augments", data.augments)):
