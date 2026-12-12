@@ -314,6 +314,8 @@ def test_hateforge_gains_a_random_charge_on_reaching_maximum_rage(engine):
     skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the charge at Maximum Rage, at full use)
     build = search.build
     found = {}
     for line in ("", "Gain a random Charge on reaching Maximum Rage, no more than once every 4 seconds"):
@@ -517,3 +519,28 @@ def test_overwhelming_presence_only_lowers_thresholds_on_a_boss_in_your_presence
     far = number(build.call("stats", fields=["EnemyAilmentThreshold"]).get("EnemyAilmentThreshold"))
     print("PROBE far", note["value"], note["basis"], far)
     assert note["value"].startswith("off") and far == pytest.approx(bare)
+
+
+# (TRAIN176G, the manager 08:16; test_engine_models' MECHD24 helper, copied as test_engine_items does) A bare build
+# that is Mana-short casts only the uses its Mana pays (MODEL17's one effective use rate): a test of another mechanic
+# gives it the Mana, from a test amulet's regeneration line, so it tests what it meant.
+PAY_AMULET = chr(10).join(["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Regenerate 5000 Mana per second"])
+
+
+def pay_mana(search) -> None:
+    """The regeneration line added to the amulet `search`'s build wears (PAY_AMULET when none), then resolved, so its
+    casts are paid (the cost cut is off) and nothing else about the build moves."""
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    raw = getattr(worn, "raw", None)
+    raw = (raw.rstrip() + chr(10) + "Regenerate 5000 Mana per second") if raw else PAY_AMULET
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    search.build.equipped["Amulet"] = (_replace(worn, raw=raw) if raw is not PAY_AMULET and worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, raw, False, None,
+                                                  "found", 82))
+    search.build.refresh()
+    search.resolve()

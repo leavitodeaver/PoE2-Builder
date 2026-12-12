@@ -181,6 +181,8 @@ def test_fist_of_kalguur_boosts_the_slams_the_leftover_ward_pays_for(engine):
     skeleton = enumerate_skeletons(Context(payload), ["Sunder"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the Ward's boost share, at full use)
     build = search.build
     main = build.main_group()
     old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
@@ -484,6 +486,8 @@ def test_probe_wind_serpents_fury_thrusts_at_its_frenzy_supply_and_a_serpent_per
     skeleton = enumerate_skeletons(Context(payload), [a.WIND_SERPENT])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the Frenzy supply's split, at full use)
     build = search.build
     build.call("setAssumptions", mods=[], fields=[])
     group = build.main_group()
@@ -726,6 +730,8 @@ def test_fist_of_kalguur_shares_the_ward_with_a_supported_side_slam(engine, monk
     skeleton = enumerate_skeletons(Context(payload), ["Sunder"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the Ward's shared boost, at full use)
     build = search.build
     main = build.main_group()
     old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
@@ -928,3 +934,28 @@ def test_probe_enduring_impact_gains_at_the_main_skills_heavy_stuns_not_a_flat_r
     print("PROBE enduring", text, held)
     assert text is not None and text["text"].strip() in conditions.ENDURANCE_SUPPORT_TEXT
     assert held is not None and "Enduring Impact II" in held[1] and "one per 4 s" not in held[1]
+
+
+# (TRAIN176G, the manager 08:16; test_engine_models' MECHD24 helper, copied as test_engine_items does) A bare build
+# that is Mana-short casts only the uses its Mana pays (MODEL17's one effective use rate): a test of another mechanic
+# gives it the Mana, from a test amulet's regeneration line, so it tests what it meant.
+PAY_AMULET = chr(10).join(["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Regenerate 5000 Mana per second"])
+
+
+def pay_mana(search) -> None:
+    """The regeneration line added to the amulet `search`'s build wears (PAY_AMULET when none), then resolved, so its
+    casts are paid (the cost cut is off) and nothing else about the build moves."""
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    raw = getattr(worn, "raw", None)
+    raw = (raw.rstrip() + chr(10) + "Regenerate 5000 Mana per second") if raw else PAY_AMULET
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    search.build.equipped["Amulet"] = (_replace(worn, raw=raw) if raw is not PAY_AMULET and worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, raw, False, None,
+                                                  "found", 82))
+    search.build.refresh()
+    search.resolve()
