@@ -23449,11 +23449,56 @@ def hazards_on_boss(main: Skill | None, stats: dict, radius: float | None = None
                    + (f", + {reach:g} m trigger reach" if reach else "") + f") holds {under:.2g}, so {count:.2g} a use")
 
 
-def hazard_count_model(main: Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
-    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one."""
+
+# (META1, R10 1.0) Delayed Reaction on a hazard FIELD (HAZARD_LAYOUTS). SupportDelayedReactionPlayer (the 1.0 overlay's
+# sup_dex.lua, from game 27335028): "causing those Hazards to only be able to trigger immediately after creation or at
+# the end of their duration", hazards_trigger_at_end_of_duration_instead, support_delayed_reaction_base_hazard_duration_
+# override 2000, support_sunblast_hazard_hazard_damage_+%_final 15 (PoB reads the 15% more: its statMap). PoB reads
+# neither of the other two (checked: vendor src and the overlay's statMap, the bridge reads the stat only for
+# MECHB2's early check). A field laid under the boss: the hazards its footprint covers trigger at once (immediately
+# after creation, so MECHB2's 80% less applies to them: delayed_reaction_shares), and every other one goes off at
+# the end of its 2 s, hitting the boss when its blast reaches it. Blast reach: Spearfield's
+# active_skill_base_secondary_area_of_effect_radius 6 (0.6 m, read as the spear's blast: MEDIUM-LOW,
+# HAZARD_REACH_ROWS), Conductive Runes' scored Explosion set's radius (PoB's AreaOfEffectRadius, 1.4 m base).
+# Before: only the touched ones counted (an UNDERCOUNT under Delayed Reaction). UNVERIFIED: that a hazard at its end
+# goes off with no enemy on it (the plain reading of "trigger at the end of their duration instead"); the boss moving
+# off in 2 s isn't counted.
+DELAYED_REACTION = "Delayed Reaction"
+
+
+def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
+    """(META1) metres from the boss's edge within which a field's hazard going off at its end hits it, or None."""
+    if main.name == "Spearfield":
+        return HAZARD_REACH_ROWS["Spearfield"]
+    if main.name == "Conductive Runes":
+        return number(stats.get("AreaOfEffectRadius")) / 10 or None
+    return None
+
+
+def delayed_reaction_shares(main: Skill, stats: dict) -> tuple[float, float, str] | None:
+    """(META1) under Delayed Reaction, (the field's hazards on the boss a use, the share of them set off at once, how),
+    or None (not a field, or no blast reach)."""
+    blast = delayed_reaction_blast(main, stats) if main.name in HAZARD_LAYOUTS else None
+    if blast is None:
+        return None
+    touched = hazards_on_boss(main, stats)[0]
+    count, how = hazards_on_boss(main, stats, reach=blast)
+    count = max(count, touched)
+    return count, min(1.0, touched / count) if count > 0 else 0.0, (
+        f"Delayed Reaction: the {touched:.2g} under the boss go off at once (immediately after creation), the rest at "
+        f"the end of their 2 s, each hitting the boss within its {blast:g} m blast (MEDIUM-LOW): {how}")
+
+
+def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
+    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one.
+    `delayed`: Delayed Reaction supports it (META1: delayed_reaction_shares)."""
     if main is None or main.name not in HAZARD_LAYOUTS:
         return [], []
     count, how = hazards_on_boss(main, stats)
+    plain = count
+    shares = delayed_reaction_shares(main, stats) if delayed else None
+    if shares is not None:
+        count, how = shares[0], shares[2] + f" (without it: {plain:.2g} a use)"
     radius_how = bosses.hit_radius(stats)[1]
     upper = bosses.hit_radius(stats, "upper")[0]
     big = bosses.HIT_RADIUS[bosses.LARGEST_RADIUS]
@@ -37058,7 +37103,8 @@ def hazard_early_share(early: dict, breaker: bool = True) -> tuple[float, str]:
 
 
 def hazard_early_model(skills: list[Skill], stats: dict, forbidden: set[str] = frozenset(),
-                       hitters: set[str] | None = None, own: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                       hitters: set[str] | None = None, own: set[str] = frozenset(),
+                       main: Skill | None = None) -> tuple[list[dict], list[dict]]:
     """`hitters`: the build's skills that hit (assumptions: gem types Attack or Damage, no minion); None = not known,
     taken as a breaker present (the old reading). (MECHB89) `own`: skills whose own model takes the early share
     itself (a main Grim Pillars scored on its Explosion: grim_pillars_model), left out here."""
@@ -37073,6 +37119,12 @@ def hazard_early_model(skills: list[Skill], stats: dict, forbidden: set[str] = f
         seen.add(skill.name)
         less = number(early.get("more")) / 100  # -0.8
         share, why = hazard_early_share(early, hitters is None or bool(hitters - {skill.name}))
+        # (META1) Delayed Reaction on the main's field: the ones under the boss trigger at once, so early
+        field = (delayed_reaction_shares(main, stats) if early.get("atEnd") and main is not None
+                 and skill.name == main.name else None)
+        if field is not None:
+            share, why = field[1], (f"{field[2]}; the {field[1]:.0%} under the boss are set off in their first 0.5 s"
+                                    " (LOW, a play assumption: laid under it)")
         factor = (1 + less * share + rearm) / (1 + rearm)
         by_boss = (1 + less + rearm) / (1 + rearm)
         if factor != 1:

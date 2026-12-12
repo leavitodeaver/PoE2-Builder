@@ -10409,7 +10409,7 @@ class Assumptions:
                                              and main.stat_set == "Explosion"
                                              and models.GRIM_PILLARS_ENTRY not in forbidden) else set()
         early_mods, early_notes = models.hazard_early_model(found, stats, forbidden, self.hitters(found),
-                                                            own_early)  # (MECH-B)
+                                                            own_early, main)  # (MECH-B; META1: main's field)
         hand_mods, hand_notes = hand_mods + early_mods, hand_notes + early_notes
         cascade_mods, cascade_notes = models.spell_cascade_model(  # (MECHB36; MECHB65: a Nova's side areas about you)
             main, stats, *bosses.hit_radius(stats), **self.cascade_nova(found, main, texts))
@@ -10437,7 +10437,10 @@ class Assumptions:
                 second=snap_second(snap_stats(build)) if main.name in models.CONSUME_TO_USE else None)  # (MECHB98, R88-1)
             hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
             hit_cut(build, echo_mods, main.name)
-        count_mods, count_notes = models.hazard_count_model(main, stats)  # (MECHB33: a use's hazards on the boss)
+        delayed = main is not None and main.name in models.HAZARD_LAYOUTS and any(  # (META1: Delayed Reaction)
+            g.get("name") == models.DELAYED_REACTION and g.get("enabled", True)
+            for g in (build.main_group() or {}).get("gems") or [])
+        count_mods, count_notes = models.hazard_count_model(main, stats, delayed)  # (MECHB33: a use's hazards on the boss)
         hand_mods, hand_notes = hand_mods + count_mods, hand_notes + count_notes
         hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes  # (MECHB33's limit, computed above)
         zarokh_mods, zarokh_notes = models.zarokh_model(main, supports.get(main.group, []) if main else [], stats)  # (MECHB33)

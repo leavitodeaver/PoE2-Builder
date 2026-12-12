@@ -124,3 +124,21 @@ def test_a_curse_the_demon_magus_casts_takes_its_cast_rate_not_a_flat_100():
     assert use.share == pytest.approx(0.75) and not use.flat and "companion" in use.how
     stats["_companion_casts"] = {"Vulnerability": 0.0}  # no casts: 0, not a guess
     assert next(u for u in models.curse_uses(groups, gems, stats, 5.0)).share == 0.0
+
+
+def test_delayed_reaction_spearfield_counts_the_blast_at_the_end_and_the_touched_ones_early():
+    """(META1) Spearfield 5 m (25 spears in a 90 degree cone) on a 0.3 m boss: touched 1 a use (PoB's one, x0.2 early);
+    with Delayed Reaction the spears within 0.6 m of it also go off at the end of their 2 s, at full damage."""
+    main = models.Skill("Spearfield", attack=True, early_hazard={"kind": "hazard", "more": -80, "atEnd": "Delayed Reaction"})
+    stats = {"AreaOfEffectRadius": 50, "_hit_radius": 0.3}
+    plain = models.hazards_on_boss(main, stats, 0.3)[0]
+    count, share, how = models.delayed_reaction_shares(main, {**stats})
+    blast = models.hazards_on_boss(main, stats, reach=0.6)[0]
+    assert count == pytest.approx(blast) and count > plain and "2 s" in how
+    assert share == pytest.approx(models.hazards_on_boss(main, stats)[0] / count)
+    mods, notes = models.hazard_count_model(main, stats, delayed=True)
+    assert notes[0]["value"] == pytest.approx(round(count, 2)) and "without it" in notes[0]["basis"]
+    early, _ = models.hazard_early_model([main], stats, main=main)
+    assert early[0]["scale"] == pytest.approx(-80.0 * share, abs=0.01)
+    assert models.hazard_early_model([main], stats) == ([], models.hazard_early_model([main], stats)[1])  # (no main)
+    assert models.delayed_reaction_shares(models.Skill("Brambles"), stats) is None

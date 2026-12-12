@@ -167,3 +167,23 @@ def test_byrnabas_storm_caster_tornado_counts_in_full_dps(engine10):
     after = engine10.call("setAssumptions", mods=mods, fields=["FullDPS"])["stats"]["FullDPS"]
     engine10.call("setAssumptions", mods=[])
     assert after - before == pytest.approx(rate * hit, rel=0.1)
+
+
+def test_delayed_reaction_spearfield_reads_the_support_and_raises_the_hazards_on_the_boss(engine10):
+    """(META1) on real PoB: Spearfield + Delayed Reaction: the bridge's earlyHazard names Delayed Reaction (atEnd), the
+    group's gem is named as models.DELAYED_REACTION, and the field's count a use rises over the touched ones."""
+    from builder.search import models
+
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("equip", slot="Weapon 1", raw="Rarity: Rare\nProbe Spear\nIronhead Spear\nImplicits: 0\n")
+    engine10.call("addSkillGroup", text="Spearfield 20/0 1\nDelayed Reaction 1/0 1", main=True)
+    group = next(g for g in engine10.call("groups")["groups"] if any(x["name"] == "Spearfield" for x in g["gems"]))
+    assert any(x["name"] == models.DELAYED_REACTION for x in group["gems"])
+    raw = next(s for s in engine10.call("activeSkills")["skills"] if s["name"] == "Spearfield")
+    main = models.Skill.of(raw)
+    assert (main.early_hazard or {}).get("atEnd") == models.DELAYED_REACTION
+    stats = engine10.call("stats", fields=["AreaOfEffectRadius", "AreaOfEffectMod"])
+    plain = models.hazards_on_boss(main, stats)[0]
+    count, share, _ = models.delayed_reaction_shares(main, stats)
+    assert count > plain and 0 < share < 1
