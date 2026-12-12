@@ -76,6 +76,9 @@ def test_the_search_reads_the_levels_ascendancy_points_from_the_budget():
     c = object.__new__(Conditions)
     c.build = FakeBuild({**GOT, "ascendancyPoints": 0, "ascendancySets": [22, 38, 55, 65]})
     assert c.quests()["Ascendancy points"].startswith("0 of 8 at level 20 (2 a trial; the 4 sets from area level 22, 38")
+    # (the manager 12 Dec 09:56) a 1.0 book listed but not counted is shown as such
+    c.build = FakeBuild({**GOT, "uncounted": [{"label": "Act 6: Oriana's Dream (Book)", "points": 2, "why": "no row"}]})
+    assert c.quests()["Act 6: Oriana's Dream (Book)"] == "not counted (+2 quest passive points, if it gives them): no row"
 
 
 @pytest.fixture(scope="module")
@@ -123,13 +126,16 @@ def test_a_level_20_character_gets_the_quests_it_has_reached(engine, monkeypatch
     budget90 = build.call("pointBudget")
     assert budget90["questPoints"] == full["questPoints"] > 0
     # (GGG6 turn 3) 1.0's Books of Specialisation: PoB's 24 less Clearing the Way's and Siege of Oriath's 2 each (the
-    # quests 1.0 disabled, 1.0.0.md line 1603), plus the 4 new Act 5 / 6 books' 2 each: 28; PoB's 24 under 0.5
-    assert full["questPoints"] == 28
+    # quests 1.0 disabled, 1.0.0.md line 1603), plus the 3 new Act 5 / 6 books with a QuestRewardType row, 2 each: 26
+    # (Oriana's book listed, not counted: the manager 12 Dec 09:56); PoB's 24 under 0.5
+    assert full["questPoints"] == 26
+    assert [b["label"] for b in full["uncounted"]] == ["Act 6: Oriana's Dream (Book of Specialisation (OrianaSkillBook))"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert build.call("pointBudget")["questPoints"] == 24
+    assert build.call("questOptions")["uncounted"] == []
     monkeypatch.delenv("POE2_RULES", raising=False)
-    for level, points in ((59, 16), (60, 20), (63, 24), (64, 28)):  # (Acts 1-4: 16; Act 5's two books at 60;
-        build.call("setLevel", level=level)  # Oriana's 63 and the Yeti's 62; Oswin's and the Beast's 64)
+    for level, points in ((59, 16), (60, 20), (63, 22), (64, 26)):  # (Acts 1-4: 16; Act 5's two books at 60;
+        build.call("setLevel", level=level)  # the Yeti's 62; Oswin's and the Beast's 64)
         assert build.call("pointBudget")["questPoints"] == points, level
     build.call("setLevel", level=90)
     cold90, light90 = resist()

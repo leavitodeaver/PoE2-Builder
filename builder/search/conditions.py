@@ -19577,6 +19577,8 @@ class Conditions:
             if not reward.get("reached", True):
                 out[reward["label"]] = (f"not counted (area level {reward.get('areaLevel')}: not reached at level "
                                         f"{got.get('level')}): {reward.get('stat')}")
+        for book in got.get("uncounted") or []:  # (GGG6, the manager 12 Dec 09:56: Oriana's book, UNVERIFIED)
+            out[book["label"]] = f"not counted (+{book.get('points')} quest passive points, if it gives them): {book.get('why')}"
         for boon in got.get("boons") or []:
             out[f"{boon['name']} (endgame Expedition)"] = boon["text"]
         if (rules10.on() and got.get("byLevel") and not got.get("boons")

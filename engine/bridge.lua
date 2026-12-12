@@ -122,21 +122,24 @@ end
 -- - NEW_10: the four Books of Specialisation 1.0 adds in its new Acts 5 and 6 (game-27335028 BaseItemTypes
 --   Act5/CyclopsBossSkillBook, Act5/DwarvenPipeBossSkillBook, Act6/OrianaSkillBook, Act6/BeastKilledSkillBook; the 0.5
 --   game has none; QuestRewardType BookOfSpecialisation7 / 8 / 9 give the Cyclops', the Beast's and the Dwarven Pipe's,
---   Oriana's has no row: kept by its item, UNVERIFIED), +2 each like every other book (UNVERIFIED per book: the item
---   text isn't exported). Their area levels (BRIDGE_QUEST.areaLevel's gate): Oriana's Dream 63 and Domain of the Beast
+--   Oriana's has no row), +2 each like every other book (the item text isn't exported). (The manager's ruling 12 Dec
+--   09:56: overcounts first) only the three with a QuestRewardType row count; Oriana's book is listed, `counted =
+--   false`, NOT counted until a second source (a clip, a forum post, the item text) shows it gives points. Their area levels (BRIDGE_QUEST.areaLevel's gate): Oriana's Dream 63 and Domain of the Beast
 --   64 by name (WorldAreas G6_5 / G6_6_1); the two Act 5 bosses' areas aren't known: Act 5's last area, 60 (G5_16;
 --   the act spans 54 .. 60), so a low-level request is never credited early (UNVERIFIED).
--- Net on 1.0: PoB's 24 - 4 + 8 = 28 quest passive / weapon-set points.
+-- Net on 1.0: PoB's 24 - 4 + 6 = 26 quest passive / weapon-set points (28 if Oriana's book gives its 2).
 BRIDGE_QUEST.GONE_10 = { ["Clearing The Way"] = true, ["Siege Of Oriath"] = true }
 BRIDGE_QUEST.NEW_10 = {
 	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (CyclopsBossSkillBook)", AreaLevel = 60, questPoints = 2 },
 	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (DwarvenPipeBossSkillBook)", AreaLevel = 60, questPoints = 2 },
-	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (OrianaSkillBook)", AreaLevel = 63, questPoints = 2 },
+	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (OrianaSkillBook)", AreaLevel = 63, questPoints = 2,
+		counted = false, why = "an item in the 1.0 game but no QuestRewardType row: not counted until a second source confirms its points" },
 	{ Description = "Act 6", Area = "Domain of the Beast", Info = "Book of Specialisation (BeastKilledSkillBook)", AreaLevel = 64, questPoints = 2 },
 }
 
--- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10
-function BRIDGE_QUEST.pointRewards()
+-- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10's
+-- counted books (`uncounted`: true for the NEW_10 books not counted, listed for the result)
+function BRIDGE_QUEST.pointRewards(uncounted)
 	local list = { }
 	local on10 = rules10_on()
 	for _, quest in ipairs(data.questRewards) do
@@ -146,7 +149,9 @@ function BRIDGE_QUEST.pointRewards()
 	end
 	if on10 then
 		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
-			list[#list + 1] = quest
+			if (quest.counted == false) == (uncounted == true) then
+				list[#list + 1] = quest
+			end
 		end
 	end
 	return list
@@ -11482,7 +11487,17 @@ function bridge.questOptions()
 	for _, boon in ipairs(BRIDGE_R10.endgameBoons(build.configTab.input)) do
 		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
 	end
-	return { quests = quests, boons = boons, fixed = fixed, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
+	-- (GGG6, the manager 12 Dec 09:56) the 1.0 books listed but not counted (Oriana's): { label, points, why }
+	local uncounted = { }
+	if rules10_on() then
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			if quest.counted == false then
+				uncounted[#uncounted + 1] = { label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+					points = quest.questPoints, why = quest.why }
+			end
+		end
+	end
+	return { quests = quests, boons = boons, fixed = fixed, uncounted = uncounted, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
 		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points(),
 		ascendancyPoints = BRIDGE_QUEST.ascendancyPoints(), ascendancySets = BRIDGE_QUEST.ASCENDANCY_SETS }
 end
