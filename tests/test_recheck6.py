@@ -116,3 +116,16 @@ def test_festering_wounds_follow_the_builds_extractions(rules10):
 
 def test_impale_05_unchanged(rules05):
     assert models.impale_explosion_factor(1.0) == 1.0 and models.festering_wounds(5.0, 1.0) == (0.0, 0.0)
+
+
+# ---- Legacy of Lifesprig Rune (GGG's 11 Dec note edit): its wand line under 1.0 ----
+def test_legacy_of_lifesprig_rune_is_the_overgrown_line_under_1_0(monkeypatch):
+    from builder.data import GameData
+    from builder.search import items10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    entry = next(r for r in GameData().runes if r["name"] == "Legacy of Lifesprig")["slots"]["wand"]
+    assert entry["1"] == "After spending 200 mana your next Plant skill will be Overgrown"
+    assert "+2 to Level of all Spell Skills" not in [v for k, v in entry.items() if k.isdigit()]
+    assert models.OVERGROW_MANA.match(entry["1"]).group(1) == "200"
+    assert "Legacy of Lifesprig" in items10.RUNE_TEXT_10

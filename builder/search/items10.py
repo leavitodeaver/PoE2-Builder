@@ -258,6 +258,12 @@ RUNE_FLAGS_10 = {
 # count, 99000 + n), "bonded" / "bonded_orders": the same for the Bonded lines}}. Existing runes change too: a socketed
 # rune reads the game's current text (the notes say "existing items are unaffected" only of Kingsguard, line 1404).
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
+    # (RECHECK6; GGG's 11 Dec note edit) "Legacy of Lifesprig Rune: After spending 200 Mana your next plant skill will be
+    # Overgrown (previously +2 to Level of all Spell Skills)": the 1.0 export / PoB's 1.0 overlay ModRunes.lua wand slot,
+    # in its wording, statOrder 9887 (the overlay's); the Bonded line kept (the overlay's is unchanged). Before: 0.5's +2
+    # Spell levels under 1.0 while the overlay is off, an OVERCOUNT. models.OVERGROW_MANA reads the line
+    "Legacy of Lifesprig": {"wand": {"lines": ["After spending 200 mana your next Plant skill will be Overgrown"],
+                                     "orders": {1: 9887}}},
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
     # 1428: "The Idol of Thruldana now grants Targets can be affected by +1 of your Poisons at the same time, Poisons you inflict deal

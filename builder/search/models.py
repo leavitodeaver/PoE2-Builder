@@ -13670,7 +13670,7 @@ OVERGROW_CHANCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immed
 # Overgrown uses a second = the Mana spent a second / N; as a share of the main Plant skill's uses a second, at most 1
 # (overgrown_share's mana / uses). The spend read is the main skill's (PoB's ManaPerSecondCost): other skills' Mana isn't
 # counted here (an UNDERCOUNT where they spend; MEDIUM); no spend means 0 from this line, said.
-OVERGROW_MANA = re.compile(r"^After spending (\d+(?:\.\d+)?) Mana,? your next [Pp]lant [Ss]kill will be Overgrown$")
+OVERGROW_MANA = re.compile(r"^After spending (\d+(?:\.\d+)?) [Mm]ana,? your next [Pp]lant [Ss]kill will be Overgrown$")  # (RECHECK6: the rune's "mana")
 OVERGROW_PRESENCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immediately Overgrow when they enter your "
                                r"Presence for the first time$", re.I)
 
