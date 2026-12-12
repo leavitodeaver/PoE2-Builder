@@ -8708,6 +8708,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_conv_mods, hand_notes + gem77_conv_notes
         rework1_trig_mods, rework1_trig_notes = triggered_level_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
         hand_mods, hand_notes = hand_mods + rework1_trig_mods, hand_notes + rework1_trig_notes
+        rework1_clip_mods, rework1_clip_notes = fresh_clip_10(self.build, main)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_clip_mods, hand_notes + rework1_clip_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -27038,3 +27040,32 @@ def triggered_level_10(build: object) -> tuple[list[dict], list[dict]]:
                   "has them at one level; brought to the level of the group's first active gem, as the bridge's "
                   "installGrantedLevel does over the 1.0 data. POE2_RULES=0.5 keeps 0.5's fixed %"),
         "confidence": "HIGH (1.0 notes and export agree)"}]
+
+
+def fresh_clip_10(build: object, main: "models.Skill | None") -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.FRESH_CLIP_I_STAT_05's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, the main
+    skill's Fresh Clip I counted over 8 s, not 6; ([], []) otherwise (over the overlay its stat map counts it)."""
+    from builder import rules10
+
+    if main is None or not rules10.on() or not models.pob_data_05():
+        return [], []
+    row = next((r for r in build.call("activeSkills", supportStats=[models.FRESH_CLIP_I_STAT_05])["skills"]
+                if r.get("name") == main.name and not r.get("disabled")
+                and (main.group is None or r.get("group") == main.group)), None)
+    per_bolt = number(((row or {}).get("supportStats") or {}).get(models.FRESH_CLIP_I_STAT_05))
+    if per_bolt <= 0:
+        return [], []
+    stats = build.call("stats", fields=["BoltCount", "TotalFiringTime", "EffectiveReloadTime", "ChanceToNotConsumeAmmo"])
+    more, how = models.fresh_clip_i_more_10(per_bolt, stats)
+    if more <= 0:
+        return [], []
+    return models.main_group_only([models.raw_mod("Damage", "MORE", more, skill=main.name, tag=models.FRESH_CLIP_TAG)],
+                                  main), [{
+        "label": "Fresh Clip I (1.0): bolts reloaded in the last 8 s*",
+        "value": f"x{1 + more / 100:.3f} over 0.5's 6 s window",
+        "basis": (f"1.0.0 line 1255: Fresh Clip I counts bolts reloaded in the last 8 seconds (was 6); {how} (PoB's own "
+                  "average, from the build's clip and reload). Fresh Clip I on another crossbow skill keeps 0.5's 6 s "
+                  "(not corrected there). POE2_RULES=0.5 keeps 6 s"),
+        "confidence": "HIGH (1.0 notes; PoB's bolt count)",
+        "play": "Fresh Clip I: keep firing and reloading the supported crossbow skill; its bonus is the bolts reloaded in "
+                "the last 8 s"}]

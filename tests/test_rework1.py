@@ -105,3 +105,57 @@ def test_triggered_level_10_only_over_0_5_data_under_1_0_rules(monkeypatch):
     monkeypatch.setattr(models, "POB_DATA_05", True)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.triggered_level_10(_bramble_build()) == ([], [])
+
+
+# --- Fresh Clip I / II ---------------------------------------------------------------------------------------------
+
+CLIP = {"BoltCount": 5, "TotalFiringTime": 1.0, "EffectiveReloadTime": 1.0, "ChanceToNotConsumeAmmo": 0}
+
+
+def test_bolts_reloaded_is_pobs_average_floored():
+    assert models.bolts_reloaded(CLIP, 6.0) == 15.0 and models.bolts_reloaded(CLIP, 8.0) == 20.0
+    assert models.bolts_reloaded({**CLIP, "ChanceToNotConsumeAmmo": 101}, 8.0) == 0.0
+    assert models.bolts_reloaded({**CLIP, "TotalFiringTime": 1.3}, 8.0) == 17.0  # 17.39 floored
+
+
+def test_fresh_clip_i_moves_from_6_to_8_seconds():
+    more, how = models.fresh_clip_i_more_10(1.0, CLIP)
+    assert more == pytest.approx(100 * (1.20 / 1.15 - 1))
+    assert "20 bolts in 8 s (0.5's 6 s: 15)" in how
+    assert models.fresh_clip_i_more_10(0.0, CLIP)[0] == 0.0
+
+
+class FakeClipBuild:
+    def __init__(self, per_bolt):
+        self.per_bolt = per_bolt
+
+    def call(self, what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Fragmentation Rounds", "group": 1,
+                                "supportStats": {models.FRESH_CLIP_I_STAT_05: self.per_bolt}}]}
+        return CLIP
+
+
+def test_fresh_clip_10_gates(monkeypatch):
+    main = Skill("Fragmentation Rounds", group=1, attack=True)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.fresh_clip_10(FakeClipBuild(1), main)
+    assert mods[0]["skill"] == "Fragmentation Rounds" and mods[0]["group"] == 1
+    assert mods[0]["value"] == pytest.approx(100 * (1.20 / 1.15 - 1), abs=0.01)
+    assert assumptions.fresh_clip_10(FakeClipBuild(0), main) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # the overlay: stat_maps_10.txt counts it
+    assert assumptions.fresh_clip_10(FakeClipBuild(1), main) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.fresh_clip_10(FakeClipBuild(1), main) == ([], [])
+
+
+def test_fresh_clip_stat_maps_10_entries():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    assert ("@@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_8_seconds | skill:SupportFreshClipPlayer\n"
+            'mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds" }),') in text
+    assert ("@@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_4_seconds | skill:SupportFreshClipPlayerTwo\n"
+            'mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds", div = 2 }),'
+            ) in text

@@ -61484,3 +61484,35 @@ def triggered_level_more_10(name: str, level: float) -> float:
         return 0.0
     k = int(max(1, min(len(table), round(number(level) or 1))))
     return 100.0 * (table[k - 1] / table[0] - 1)
+
+
+# (REWORK1) Fresh Clip I / II, 1.0 (1.0.0 lines 1255 / 1256; their 1.0 descriptions): I "more damage for each bolt
+# Reloaded by that Skill in the last 8 seconds" (was 6), 1% a bolt; II "in the last 4 seconds", 2% a bolt (was 1% in 8
+# s). PoB counts the bolts from the build (CalcOffence 3040-3047: BoltCount x W / (TotalFiringTime +
+# EffectiveReloadTime), 0 when no ammo is used; a Multiplier, floored, ModStore 530). Over the overlay
+# tools/pbexport/stat_maps_10.txt maps both 1.0 stats (II as the 8 s count / 2). Over PoB's 0.5 data under the 1.0
+# rules II's average is the same (2% x B8 / 2 = 1% x B8: no change), and I reads the 6 s count: fresh_clip_i_more_10
+# moves it to the 8 s count, for the main skill (its stats give the cycle; a Fresh Clip I on another crossbow skill keeps
+# 0.5's 6 s there: an UNDERCOUNT of (B8 - B6)% at most, named in the note).
+FRESH_CLIP_I_STAT_05 = "support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_6_seconds"
+FRESH_CLIP_TAG = "REWORK1FreshClipI"
+
+
+def bolts_reloaded(stats: dict, window: float) -> float:
+    """PoB's average bolts reloaded in the last `window` s (CalcOffence 3040), floored as its Multiplier reads it."""
+    if number(stats.get("ChanceToNotConsumeAmmo")) > 100:
+        return 0.0
+    cycle = number(stats.get("TotalFiringTime")) + number(stats.get("EffectiveReloadTime"))
+    count = number(stats.get("BoltCount"))
+    return float(math.floor(count * window / cycle + 0.0001)) if cycle > 0 and count > 0 else 0.0
+
+
+def fresh_clip_i_more_10(per_bolt: float, stats: dict) -> tuple[float, str]:
+    """(REWORK1, the note above) (% MORE, how) taking PoB 0.5's Fresh Clip I from its 6 s count to 1.0's 8 s count."""
+    six, eight = bolts_reloaded(stats, 6.0), bolts_reloaded(stats, 8.0)
+    if per_bolt <= 0 or eight <= six:
+        return 0.0, ""
+    more = 100.0 * ((1 + per_bolt * eight / 100) / (1 + per_bolt * six / 100) - 1)
+    return more, (f"{number(stats.get('BoltCount')):g} bolts a clip, {number(stats.get('TotalFiringTime')):.2f} s firing + "
+                  f"{number(stats.get('EffectiveReloadTime')):.2f} s reload: {eight:g} bolts in 8 s (0.5's 6 s: {six:g}), "
+                  f"{per_bolt:g}% a bolt")

@@ -78,3 +78,16 @@ mod("CritChance", "INC", nil, 0, 0, { type = "StatThreshold", stat = "PowerCharg
 # Freeze on enemies to deal {0}% more Damage": PoB's Unique-row mod without the Unique condition
 @@ active_skill_consume_enemy_freeze_to_gain_damage_+%_final | skill:GlacialCascadePlayer
 mod("Damage", "MORE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
+
+# (REWORK1) Fresh Clip I: "more damage for each bolt Reloaded by that Skill in the last 6 seconds" -> "8 seconds" (its
+# 1.0 description; 1.0.0 line 1255; 1% a bolt, the overlay's constant 1): PoB's own average for the 8 s window
+# (CalcOffence 3041: BoltCount x 8 / (firing + reload time), from the build; the box multiplierBoltsReloadedPer8Seconds
+# overrides it), which 0.5's Fresh Clip II read
+@@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_8_seconds | skill:SupportFreshClipPlayer
+mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds" }),
+
+# (REWORK1) Fresh Clip II: "1% a bolt in the last 8 seconds" -> "2% a bolt in the last 4 seconds" (its 1.0 description;
+# 1.0.0 line 1256; the overlay's constant 2). PoB has no 4 s count: its 8 s average halved (the same average rate:
+# BoltCount x 4 / cycle; PoB floors a Multiplier's count either way, ModStore 530). On average 2% x B8 / 2 = 0.5's 1% x B8
+@@ support_damage_+%_final_per_crossbow_bolt_reloaded_in_past_4_seconds | skill:SupportFreshClipPlayerTwo
+mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "BoltsReloadedPastEightSeconds", div = 2 }),
