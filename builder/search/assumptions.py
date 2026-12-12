@@ -15422,7 +15422,8 @@ class Assumptions:
         grants = self.unbuilt_grants(skills, notes)
         mods = mods + self.grant_mods
         map_note = packs_mod.note(self.build)  # (R10 MAP1: a mapping request's map packs, first)
-        return mods, [*([map_note] if map_note else []), bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
+        enemy_note = packs_mod.enemy_note(self.build)  # (R10 MAP2: a mapping request's map monsters, not the boss)
+        return mods, [*([map_note] if map_note else []), enemy_note or bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
 
     def poison_other_groups(self, stats: dict, forbidden: set[str],
                             limit: float | None = None) -> tuple[list[dict], list[dict]]:
@@ -16400,7 +16401,8 @@ class Assumptions:
                                 None) or ())
         dps, how = models.beast_corpse_dps(companion.get("mods") or [], number(kills.get(bosses.KILLS_STAT)),
                                            number(kills.get(bosses.ADD_LIFE_STAT)),
-                                           number(getattr(bosses.of(stats), "fire", 0)),
+                                           packs_mod.enemy_resist(self.build, "fire", number(getattr(
+                                               bosses.of(stats), "fire", 0))),  # (R10 MAP2: map monsters' on mapping)
                                            number(companion.get("alive", 1.0)), forbidden,
                                            metres=self._corpse_metres())  # (MECHC101: BEAST_CORPSE_METRES' note)
         if how and note is not None:

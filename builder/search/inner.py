@@ -5806,6 +5806,14 @@ def boss_config(request: Any) -> dict:
     lands, PoB's otherwise)."""
     name = getattr(request, "boss", None)
     if not name:
+        # (R10 MAP2, the manager's 16:33 ruling) a mapping request naming no boss: its damage is scored against the MAP
+        # MONSTERS (packs.map_enemy_config: their resistances / Armour / Evasion / Culling threshold at the area level,
+        # not a boss); boss_stats carries the same level and juice
+        from builder.search import packs, recovery
+
+        stats = boss_stats(request)
+        if packs.MAP_ENEMY and packs.active(stats):
+            return {"boss": packs.map_enemy_config(stats[recovery.MAPPING_KEY], stats.get(packs.JUICE_KEY))}
         return {}
     try:
         from builder.search import bosses

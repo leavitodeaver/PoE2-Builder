@@ -8494,6 +8494,10 @@ local BOSS_FACES_BROKEN = 56
 -- bosses.cull_threshold: 5% x Life / (Life + Energy Shield), so CullMultiplier is the gain over the whole pool) replaces
 -- it in data.gameConstants, which CalcOffence reads (4071 / 4075); every resetConfig puts PoB's back first.
 local POB_CULL_UNIQUE  -- (read at the first resetConfig, once PoB's data is loaded)
+-- (R10 MAP2) Every rarity's threshold the same way: a `cullingStrike<Rarity>Threshold` key in args.boss is written into
+-- data.gameConstants["CullingStrike<Rarity>Threshold"] (a mapping request's map enemy, builder/search/packs.py
+-- map_enemy_config: PoB's one Normal enemy at the map's Life-weighted threshold); PoB's own are put back first.
+local POB_CULL = { }
 -- The Arbiter of Ash's hits (MECHC6): must equal boss_hits.config_vars(boss_hits.DEFAULT_BOSS) (tests/test_models.py)
 local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, enemyColdDamage = 0,
 	enemyLightningDamage = 0, enemyChaosDamage = 0 }
@@ -8515,6 +8519,11 @@ function bridge.resetConfig(args)
 	fresh.input.configBossFaceBroken = fresh.input.configBossFaceBroken or BOSS_FACES_BROKEN
 	POB_CULL_UNIQUE = POB_CULL_UNIQUE or data.gameConstants["CullingStrikeUniqueThreshold"]
 	data.gameConstants["CullingStrikeUniqueThreshold"] = POB_CULL_UNIQUE
+	for _, rarity in ipairs({ "Normal", "Magic", "Rare" }) do
+		local key = "CullingStrike" .. rarity .. "Threshold"
+		POB_CULL[key] = POB_CULL[key] or data.gameConstants[key]
+		data.gameConstants[key] = POB_CULL[key]
+	end
 	-- The boss's hits per damage type (MECHC6, builder/search/boss_hits.py config_vars: the game's monster tables, not
 	-- PoB's Pinnacle 965 per type): each type the boss deals at its full size, the others 0 (args.bossHits, else the
 	-- Arbiter's). Written first: the boss's own config (bosses.config_vars, MECHD5: it carries the boss's hits) wins.
@@ -8523,8 +8532,9 @@ function bridge.resetConfig(args)
 	end
 	for var, value in pairs((args and args.boss) or BOSS_DEFAULT) do
 		fresh.input[var] = value
-		if var == "cullingStrikeUniqueThreshold" then
-			data.gameConstants["CullingStrikeUniqueThreshold"] = value
+		local rarity = type(var) == "string" and var:match("^cullingStrike(%a+)Threshold$")
+		if rarity then
+			data.gameConstants["CullingStrike" .. rarity .. "Threshold"] = value
 		end
 	end
 	configTab:SetActiveConfigSet(id, false, true)

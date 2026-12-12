@@ -99,6 +99,178 @@ BURST_MELEE_SHARE = 0.5
 # which a Rare rolls): x1.25 x1.40.
 RARE_HIT_MULT = 1.25 * 1.40
 
+# (R10 MAP2; the manager's 16:33 RULING: "mapping requests' clear damage is measured against MAP MONSTERS' resistances
+# at the area level (not the pinnacle's), labelled") THE MAP ENEMY PoB scores a mapping request's damage against
+# (map_enemy_config, through inner.boss_config -> bridge.resetConfig), in place of the worst-case pinnacle:
+# - "not a boss" (PoB's enemyIsBoss "None": no Unique / Pinnacle conditions, curses / exposure / Slows at full effect, no
+#   boss Warcry Power), at the map's area level. PoB reads ONE enemy as Normal, so "against Rare or Unique enemies" lines
+#   aren't counted for the Rares (about half a juiced pack's Life: an UNDERCOUNT of those lines, LOW, named in the note).
+# - RESISTANCES (base HIGH, the mods LOW): the 1.0 export's MonsterVarieties -> MonsterTypes.MonsterResistances rows
+#   (their by-level column and its area-level starts, bosses.py's note), over the members of every ordinary MonsterPacks
+#   row weighted as PACK_MONSTERS / MONSTER_LIFE_MULT were and by their Life (scratch/map1/resist_research.py):
+#   MAP_BASE_RESISTS, the Life share at each base value, from area level 64 and from 76 (the "Minor" rows 20 -> 45, the
+#   "Major" 50 -> 90). No pack member has a Chaos resistance row (checked: MonsterResistances over the 2,565 member rows
+#   of every ordinary pack, snapshot-27340507; the MinorChaosResist / MajorChaosResist rows exist but no pack member
+#   names them; poe2db not read: UNVERIFIED). Over that base, at random, each labelled:
+#   - a Magic / Rare monster's own resistance suffix (1.0 Mods domain 3, spawnable: MonsterFireResistance1 /
+#     ColdResistance1 / LightningResistance1 +50% and +10% maximum, MonsterChaosResistance1 +50%; weight 1 each of the
+#     suffix pool's 30): a Rare rolls MOD_SUFFIXES["Rare"] suffixes, a Magic one MOD_SUFFIXES["Magic"] (LOW: the count
+#     isn't in the export; MAP1's "~4 mods" for a Rare);
+#   - a Rare's MonsterResistanceAura1 prefix (+35% to all elemental resistances, an aura: magic weight 0; weight 1 of the
+#     prefix pool's 40; MOD_PREFIXES Rare 2, LOW) read as reaching its whole pack;
+#   - the juice's Waystone suffix MapMonsterElementalResistances3 (+30-34%, mid 32: a tier-15 Waystone is map_key_high,
+#     BaseItemTypes MapKeyTier15) at JUICE_RESIST's chance, 17.05% = the chance one of 3 suffixes (LOW, the T15 mod
+#     count UNVERIFIED as JUICE's) drawn by weight from the 16 suffix families (weight 18) at map_key_high is it.
+#   Each monster's resistance capped at the monsters' 75% (PoB's EnemyMaxResist; 85% with the suffix's +10% maximum).
+#   The clear's resistance per type is the one that gives the same TIME to deal the pack's Life in that type:
+#   1 - sum(Life) / sum(Life / (1 - resistance)) (the Life-weighted harmonic: a few 90% monsters weigh as they slow
+#   the clear). Level 76-80 plain: Fire 10.5 / Cold 14.4 / Lightning 7.4 / Chaos 0 (base only).
+# - ARMOUR / EVASION (MEDIUM): PoB's monsterArmourTable / monsterEvasionTable at the area level x (1 + the members'
+#   MonsterTypes Armour / Evasion %, Life-weighted: +17.5% / +14.9%), bosses.defence_vars' reading of those columns.
+#   The Waystone suffixes that add monster Armour / Evasion / Energy Shield (MapMonsterArmoured1 / Evasive1 /
+#   EnergyShield1) and less curse effect (MapMonstersCurseEffectOnSelf3) aren't read (a low side for monster toughness).
+# - CULLING STRIKE (HIGH for the thresholds: KeywordPopups CullingStrike, 1.0: Normal 35%, Magic 20%, Rare 10%, Unique
+#   5%, = PoB's Data/Misc.lua): PoB's one Normal enemy would cull at 35%; the threshold written is the Life-weighted one
+#   over the juiced rarity mix (the Life a cull saves over the pack's Life), as PoB's CullingStrikeNormalThreshold.
+# - Its HITS stay the worst-case pinnacle's (bosses.config_vars(bosses.DEFAULT): its hit sizes, enemySpeed, no
+#   penetration): with_map_packs rescales PoB's TakenHit from those to a map monster's.
+# POE2_MAP_ENEMY=0: off (the pinnacle enemy, as before MAP2).
+MAP_ENEMY = os.environ.get("POE2_MAP_ENEMY", "1") != "0"
+MAP_BASE_RESISTS = {
+    64: {"Fire": {-15: 0.1171, 0: 0.7594, 15: 0.0072, 20: 0.0996, 50: 0.0167},
+         "Cold": {-30: 0.0035, -15: 0.03, 0: 0.7864, 15: 0.0072, 20: 0.1589, 50: 0.014},
+         "Lightning": {-15: 0.0552, 0: 0.8457, 15: 0.0072, 20: 0.0873, 50: 0.0046}, "Chaos": {0: 1.0}},
+    76: {"Fire": {-15: 0.1171, 0: 0.7594, 15: 0.0072, 45: 0.0996, 90: 0.0167},
+         "Cold": {-30: 0.0035, -15: 0.03, 0: 0.7864, 15: 0.0072, 45: 0.1589, 90: 0.014},
+         "Lightning": {-15: 0.0552, 0: 0.8457, 15: 0.0072, 45: 0.0873, 90: 0.0046}, "Chaos": {0: 1.0}}}
+MAP_ARMOUR_PCT, MAP_EVASION_PCT = 17.5, 14.9
+MONSTER_MAX_RESIST = 75.0
+MOD_SUFFIXES = {"Normal": 0, "Magic": 1, "Rare": 2}  # (LOW) monster mod suffixes rolled
+MOD_PREFIXES_RARE = 2  # (LOW) a Rare's prefixes
+SUFFIX_POOL_WEIGHT, PREFIX_POOL_WEIGHT = 30.0, 40.0  # (1.0 Mods domain 3, spawnable: suffix / prefix default weights)
+OWN_RESIST, OWN_MAX, AURA_RESIST = 50.0, 10.0, 35.0
+JUICE_RESIST = {"plain": (0.0, 0.0), "t15_3_tablets": (0.1705, 32.0)}  # (chance, +% elemental) the Waystone suffix
+CULL = {"Normal": 35.0, "Magic": 20.0, "Rare": 10.0}
+ELEMENTS = ("Fire", "Cold", "Lightning")
+
+
+def _pick(weight: float, draws: int, pool: float) -> float:
+    """Chance a weight-`weight` family is among `draws` drawn by weight without replacement from `pool` (each draw
+    removing about one family's weight: the pool's mean, LOW-exact)."""
+    miss = 1.0
+    for k in range(draws):
+        miss *= 1 - weight / max(pool - k * weight, weight)
+    return 1 - miss
+
+
+def map_resists(level: float, juice_value: object = None) -> dict[str, float]:
+    """{type: the clear's resistance %} of the map's monsters at `level` and the juice (the note above)."""
+    shares, size, _ = mix({JUICE_KEY: juice_value})
+    name = juice(juice_value)[0]
+    p_way, way = JUICE_RESIST.get(name, (0.0, 0.0))
+    base = MAP_BASE_RESISTS[76 if level >= 76 else 64]
+    p_rare_pack = min(shares["Rare"] * size, 1.0)
+    p_aura = p_rare_pack * _pick(1.0, MOD_PREFIXES_RARE, PREFIX_POOL_WEIGHT)
+    out = {}
+    for typ, hist in base.items():
+        life = time = 0.0
+        for rarity, share in shares.items():
+            weight = share * RARITY_LIFE[rarity]
+            p_own = _pick(1.0, MOD_SUFFIXES[rarity], SUFFIX_POOL_WEIGHT)
+            for b, h in hist.items():
+                for own in (0, 1):
+                    for aura in ((0, 1) if typ in ELEMENTS else (0,)):
+                        for ways in ((0, 1) if typ in ELEMENTS else (0,)):
+                            p = ((p_own if own else 1 - p_own) * ((p_aura if aura else 1 - p_aura) if typ in ELEMENTS
+                                                                   else 1.0)
+                                 * ((p_way if ways else 1 - p_way) if typ in ELEMENTS else 1.0))
+                            if p <= 0:
+                                continue
+                            cap = MONSTER_MAX_RESIST + (OWN_MAX if own and typ in ELEMENTS else 0.0)
+                            r = min(b + own * OWN_RESIST + aura * AURA_RESIST + ways * way, cap)
+                            time += weight * h * p / (1 - r / 100)
+            life += weight
+        out[typ] = round(100 * (1 - life / time), 2) if time > 0 else 0.0
+    return out
+
+
+def map_cull(juice_value: object = None) -> float:
+    """The Culling Strike threshold % over the juiced rarity mix, Life-weighted (the note above)."""
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = sum(s * RARITY_LIFE[r] for r, s in shares.items())
+    return round(100 * (1 - sum(s * RARITY_LIFE[r] * (1 - CULL[r] / 100) for r, s in shares.items()) / life), 4)
+
+
+@functools.lru_cache(maxsize=8)
+def _table(path: str, name: str) -> tuple[float, ...]:
+    text = Path(path).read_text(encoding="utf-8")
+    m = re.search(r"data\." + name + r"\s*=\s*\{([^}]*)\}", text)
+    return tuple(float(v) for v in m.group(1).split(",") if v.strip()) if m else ()
+
+
+def map_enemy_config(level: float, juice_value: object = None) -> dict:
+    """bridge.resetConfig's `boss` for a mapping request (the note above): the worst-case pinnacle's hits and pace, the
+    map monsters' resistances / Armour / Evasion / Culling threshold, not a boss, at the area level."""
+    from builder.pob import data10
+    from builder.search import bosses, recovery
+
+    lv = int(min(max(round(level), 1), recovery.MAPPING_MAX_LEVEL))
+    path = str(data10.pob_data_file("Misc.lua"))
+    armour, evasion = _table(path, "monsterArmourTable"), _table(path, "monsterEvasionTable")
+    out = {k: v for k, v in bosses.config_vars(bosses.DEFAULT).items()
+           if k not in ("enemyArmour", "enemyEvasion", "cullingStrikeUniqueThreshold")}
+    res = map_resists(lv, juice_value)
+    out.update({"enemyIsBoss": "None", "enemyLevel": lv, "enemyFireResist": res["Fire"],
+                "enemyColdResist": res["Cold"], "enemyLightningResist": res["Lightning"],
+                "enemyChaosResist": res["Chaos"], "cullingStrikeNormalThreshold": map_cull(juice_value)})
+    if len(armour) >= lv and len(evasion) >= lv:
+        out["enemyArmour"] = round(armour[lv - 1] * (1 + MAP_ARMOUR_PCT / 100))
+        out["enemyEvasion"] = round(evasion[lv - 1] * (1 + MAP_EVASION_PCT / 100))
+    return out
+
+
+def enemy_note(build) -> dict | None:
+    """(the report's row in place of bosses.note on a mapping build with the map enemy on) What PoB scores the damage
+    against; None otherwise."""
+    from builder.search import bosses, recovery
+
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        return None
+    stats = build.boss_stats
+    cfg = map_enemy_config(_num(stats.get(recovery.MAPPING_KEY)), stats.get(JUICE_KEY))
+    name = juice(stats.get(JUICE_KEY))[0]
+    worst = bosses.config_vars(bosses.DEFAULT)
+    return {"label": "Enemy: map monsters (not a boss)",
+            "value": f"Fire {cfg['enemyFireResist']:g}% / Cold {cfg['enemyColdResist']:g}% / Lightning "
+                     f"{cfg['enemyLightningResist']:g}% / Chaos {cfg['enemyChaosResist']:g}%",
+            "basis": (f"a mapping request's damage is scored against the map's monsters at area level "
+                      f"{cfg['enemyLevel']} ({name} juice), not the pinnacle (the manager's ruling, 12 Dec): their "
+                      f"resistances from the 1.0 monster tables over every ordinary pack's members, weighted by Life "
+                      f"(HIGH), with Magic / Rare monsters' resistance mods and a Rare's resistance aura at assumed mod "
+                      f"counts and the Waystone's monster-resistance line at its chance (LOW); the clear's resistance is "
+                      f"the one that takes the same time to kill them all. Armour {cfg.get('enemyArmour', 0):,} / Evasion "
+                      f"{cfg.get('enemyEvasion', 0):,} (PoB's monster tables + the members' Armour / Evasion %, MEDIUM). "
+                      f"Culling Strike at {cfg['cullingStrikeNormalThreshold']:.1f}% (Normal 35% / Magic 20% / Rare 10% "
+                      f"over the pack's Life). PoB reads one Normal enemy: no boss penalties to curses / exposure / "
+                      f"Slows, and 'against Rare or Unique enemies' lines aren't counted for the Rares (an UNDERCOUNT of "
+                      f"those lines, LOW). Not read: the Waystone's monster Armour / Evasion / Energy Shield and "
+                      f"less-curse-effect lines. Without it (the pinnacle): Fire {worst['enemyFireResist']}% / Cold "
+                      f"{worst['enemyColdResist']}% / Lightning {worst['enemyLightningResist']}% / Chaos "
+                      f"{worst['enemyChaosResist']}%, Armour {worst['enemyArmour']:,}, Culling "
+                      f"{worst['cullingStrikeUniqueThreshold']:.1f}%. {SOURCE}."),
+            "confidence": "MEDIUM-LOW"}
+
+
+def enemy_resist(build, typ: str, default: float) -> float:
+    """A model's enemy resistance of `typ` ("fire"...): the map monsters' on a mapping build with the map enemy on,
+    else `default` (the boss preset's)."""
+    from builder.search import recovery
+
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        return default
+    stats = build.boss_stats
+    return map_resists(_num(stats.get(recovery.MAPPING_KEY)), stats.get(JUICE_KEY)).get(typ.capitalize(), default)
+
 
 def _num(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
