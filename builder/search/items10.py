@@ -706,6 +706,80 @@ def is_shield(item_type: str | None) -> bool:
     return (item_type or "") in SHIELD_CLASSES
 
 
+# (GAP6, REWORK1's scan; 1.0.0 line 881, an UNDERCOUNT in both data modes) "Parry and Raise Shield now have inherent gem
+# level scaling from level 1 to 20, previously these skills only had one level. Existing items are unaffected by this
+# change." Line 1073: "Parry: ... deals 65-171% damage at Gem levels 1-20 (previously 65% at all levels)". The 1.0 data
+# (the overlay's other.lua ParryPlayer / ShieldBlockPlayer, 27312575 and 27335028 alike) gives 40 levels of
+# baseMultiplier, level 1 = 0.5's only level; SHIELD_SKILL_MULT_10 holds them. But the shields' 1.0 text is still a bare
+# "Grants Skill: Parry" / "Grants Skill: Raise Shield" (overlay Bases), which PoB grants at level 1 (ModParser 3599), so
+# PoB reads level 1's damage over EITHER data. Here, under the 1.0 rules: the skill's damage x mult[L] / mult[1] while PoB
+# reads it at level 1. (GAP6, 12 Dec, the manager 07:20 from RESEARCH111: an OVERCOUNT fixed) The level L is the ITEM'S
+# OWN: 10 live 1.0 rare bucklers (item level 75-81) list their granted Parry at LEVEL 1 in the item data (the field that
+# matches the visible "Level N" on 40 levelled uniques; a crest shield's Raise Shield the same), with no level in the
+# text. So a bare "Grants Skill: Parry" is level 1 (no change), and a stated "Grants Skill: Level N Parry" (a unique's)
+# is level N. f8363b5c8 assumed 18 for a rare and 20 for a unique: withdrawn. Over PoB's 0.5 data (level 1 only) PoB
+# reads level 1 whatever the text says, so a stated N gets mult[N] / mult[1]; over PoB's 1.0 data PoB grants the stated
+# level itself (its gemLevel), so only what it lacks: mult[N] / mult[gemLevel]. Whether a shield's skill rises above level
+# 1 in play stays UNVERIFIED: a labelled RE-CHECK row, no number. Not covered: Parry's actorLevel also scales its "added
+# Physical Damage per 5 Evasion" (interpolation 3); the one damage MORE scales it by the multiplier's ratio (MEDIUM).
+SHIELD_SKILL_MULT_10 = {
+    "Parry": (0.65, 0.71, 0.78, 0.85, 0.92, 0.98, 1.04, 1.1, 1.14, 1.19, 1.24, 1.29, 1.34, 1.39, 1.44, 1.5, 1.55, 1.6,
+              1.66, 1.71, 1.77, 1.83, 1.89, 1.95, 2.02, 2.08, 2.15, 2.23, 2.3, 2.38, 2.45, 2.54, 2.62, 2.71, 2.8, 2.89,
+              2.99, 3.08, 3.19, 3.29),
+    "Raise Shield": (0.8, 0.88, 0.96, 1.05, 1.13, 1.21, 1.28, 1.35, 1.41, 1.47, 1.53, 1.59, 1.65, 1.71, 1.78, 1.84, 1.91,
+                     1.97, 2.04, 2.11, 2.18, 2.25, 2.33, 2.4, 2.48, 2.57, 2.65, 2.74, 2.83, 2.92, 3.02, 3.12, 3.22, 3.33,
+                     3.44, 3.56, 3.67, 3.8, 3.92, 4.05),
+}
+SHIELD_SKILL_TAG = "ShieldSkillLevel10"
+
+
+SHIELD_SKILL_LEVEL = re.compile(r"^Grants Skill: Level (\d+) (Parry|Raise Shield)\s*$", re.I | re.M)
+
+
+def stated_shield_levels(raws: list[str]) -> dict[str, int]:
+    """{skill: the highest stated level} from the carriers' "Grants Skill: Level N Parry / Raise Shield" lines."""
+    out: dict[str, int] = {}
+    for raw in raws:
+        for m in SHIELD_SKILL_LEVEL.finditer(raw or ""):
+            name = "Parry" if m.group(2).lower() == "parry" else "Raise Shield"
+            out[name] = max(out.get(name, 1), int(m.group(1)))
+    return out
+
+
+def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for Parry / Raise Shield at the item's own 1.0 level (the note above): `skills` the activeSkills
+    rows, `carrier_raws` the texts of the items that grant them; ([], []) under the 0.5 rules."""
+    from builder.search import models
+
+    if not rules10.on():
+        return [], []
+    stated = stated_shield_levels(carrier_raws)
+    old_data = models.pob_data_05()
+    mods, rows = [], []
+    for name, mult in SHIELD_SKILL_MULT_10.items():
+        here = [s for s in skills if s.get("name") == name and not s.get("disabled")]
+        if not here:
+            continue
+        level = min(stated.get(name, 1), len(mult))
+        pob = 1 if old_data else min(max(int(max((s.get("gemLevel") or 1) for s in here)), 1), len(mult))
+        if level > pob:
+            more = 100 * (mult[level - 1] / mult[pob - 1] - 1)
+            mods.append(models.raw_mod("Damage", "MORE", more, name, tag=SHIELD_SKILL_TAG))
+            rows.append({"label": f"{name}: the item's stated level {level} (1.0)*",
+                         "value": f"{mult[level - 1]:.0%} of weapon damage (PoB reads level {pob}'s "
+                                  f"{mult[pob - 1]:.0%}): {more:+.0f}% more",
+                         "basis": "1.0.0 lines 881 / 1073; the 1.0 data's per-level table; the item's \"Level N\" line",
+                         "confidence": "MEDIUM", "play": ""})
+        else:
+            rows.append({"label": f"{name}: level {level} (the item's own; RE-CHECK)*",
+                         "value": f"{mult[level - 1]:.0%} of weapon damage",
+                         "basis": ("1.0 items list a bare 'Grants Skill' shield skill at level 1 (RESEARCH111: 10 live rare "
+                                   "bucklers). RE-CHECK: whether it rises above level 1 in play (UNVERIFIED; 1.0.0 line "
+                                   "881's 'inherent gem level scaling')"),
+                         "confidence": "MEDIUM", "play": ""})
+    return mods, rows
+
+
 def shield_base_10(base: dict) -> dict:
     """A base whose type is one of the shield classes, as the tool's checks read it (type "Shield", the class in
     "shieldClass"); any other base the same dict. Done under both rules: a 0.5 base is already "Shield"."""

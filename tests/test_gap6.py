@@ -109,15 +109,17 @@ PURSUIT_4 = "support_advancing_assault_melee_damage_+%_final_if_projectile_attac
 RETREAT_4 = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds"
 
 
-def test_pursuit_retreat_iii_1_0_ids_read(rules10):
-    """Over the overlay Pursuit III / Retreat III carry 1.0's ..._in_past_4_seconds 35 (the overlay's sup_dex.lua): read
-    at a 4 s window and the data's value (they read 0 before)."""
-    assert models.PURSUIT_STATS[PURSUIT_4] == 4.0 and models.RETREAT_STATS[RETREAT_4] == 4.0
-    mods, notes = models.pursuit_model({"Boneshatter": {PURSUIT_4: 35.0}}, {"Spear Throw": (1.0, "test")})
-    assert mods and "past 4 s" in notes[0]["label"]
+def test_pursuit_retreat_iii_read_once_through_the_0_5_ids(rules10):
+    """(12 Dec) The tables keep 0.5's ids only: over the overlay the bridge answers the 2 s id with the 1.0 4 s stat's
+    value (bridge.statRenamed10), read as 1.0's 35% in 4 s; the 4 s id listed too would count Pursuit / Retreat III
+    twice there."""
+    assert PURSUIT_4 not in models.PURSUIT_STATS and RETREAT_4 not in models.RETREAT_STATS
+    two = next(s for s, w in models.PURSUIT_STATS.items() if w == 2.0)
+    mods, notes = models.pursuit_model({"Boneshatter": {two: 35.0}}, {"Spear Throw": (1.0, "test")})
+    assert len(mods) == 1 and "past 4 s" in notes[0]["label"]
     skill = models.Skill("Spear Throw", 1)
-    skill.support_stats = {RETREAT_4: 35.0}
-    assert models._retreat(skill) == (35.0, 4.0)
+    skill.support_stats = {next(s for s, w in models.RETREAT_STATS.items() if w == 2.0): 35.0}
+    assert models._retreat(skill)[1] == 4.0
 
 
 # --- crossbow ammo: 1.0 pays every shot (RECHECK6; 1.0.0 line 911) ---------------------------------------------------
@@ -152,3 +154,28 @@ def test_crossbow_shot_cost_once(rules10):
     assert recovery.crossbow_shot_cost_10({**skill, "skillId": "FireballPlayer"}, stats) == ([], [])
     rules10.setenv("POE2_RULES", "0.5")
     assert recovery.crossbow_shot_cost_10(skill, stats) == ([], [])
+
+
+# --- Parry / Raise Shield's 1.0 levels (1.0.0 lines 881 / 1073) -------------------------------------------------------
+def test_shield_skills_take_the_items_own_level(rules10):
+    """(the manager 07:20, RESEARCH111) A bare "Grants Skill: Parry" (every live 1.0 rare buckler) is level 1: no MORE,
+    only a RE-CHECK row. A stated "Grants Skill: Level 20 Parry": x mult[20] / mult[1] over PoB's 0.5 data (level 1
+    only); over PoB's 1.0 data only what PoB's own gemLevel lacks. Nothing under the 0.5 rules."""
+    from builder.search import items10
+
+    parry = items10.SHIELD_SKILL_MULT_10["Parry"]
+    assert (parry[0], parry[19]) == (0.65, 1.71) and len(parry) == 40
+    rows = [{"name": "Parry", "gemLevel": 1}, {"name": "Raise Shield", "gemLevel": 1}, {"name": "Fireball", "gemLevel": 20}]
+    bare = ["Rarity: Rare\nX\nLeather Buckler\nImplicits: 1\nGrants Skill: Parry"]
+    old, new = both(rules10, lambda: items10.shield_skill_level_10(rows, bare))
+    assert old[0] == [] == new[0] and all("RE-CHECK" in n["label"] for n in old[1])
+    stated = ["Rarity: Unique\nX\nLeather Buckler\nGrants Skill: Level 20 Parry\nGrants Skill: Level 20 Raise Shield"]
+    old, new = both(rules10, lambda: items10.shield_skill_level_10(rows, stated))
+    assert sorted(m["value"] for m in old[0]) == pytest.approx(sorted([100 * (1.71 / 0.65 - 1), 100 * (2.11 / 0.8 - 1)]),
+                                                               abs=0.01)
+    assert len(new[0]) == 2  # (PoB's 1.0 data at gemLevel 1 here: the same lift)
+    rules10.setattr(models, "POB_DATA_05", False)
+    granted = [{"name": "Parry", "gemLevel": 20}]
+    assert items10.shield_skill_level_10(granted, stated)[0] == []  # (PoB grants the stated level itself)
+    rules10.setenv("POE2_RULES", "0.5")
+    assert items10.shield_skill_level_10(rows, stated) == ([], [])
