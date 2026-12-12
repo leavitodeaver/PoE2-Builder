@@ -267,6 +267,24 @@ def _pool(data, slot: str) -> str:
     return "Flask" if slot in FLASK_SLOTS else "Charm" if slot in charm_slots() else "Item"
 
 
+def pool_rows(data, pool: str) -> list[dict]:
+    """(TRAIN179, at the merge of SLOTS2 onto TRAIN178) A mod pool's rows as the search's rare pool reads them
+    (rares.AffixPools.mods: items10.mods_10, the 1.0 affix rows under the 1.0 rules over PoB's 0.5 data; as they are
+    otherwise), so Check request's best-tier check and the rare fill's minimum see the same ranges the rare is built
+    from. Before this, a 1.0 Life roll of 153 (AFFIX_SCALE_10) was refused as past the 0.5 best tier's 149."""
+    from builder.search import items10
+
+    return items10.mods_10(data.mods.get(pool, []))
+
+
+def _rows_key() -> tuple:
+    """The rules pool_rows depends on (a cache key): the 1.0 rules and PoB's 0.5-vs-1.0 data."""
+    from builder import rules10
+    from builder.search import models
+
+    return (rules10.on(), bool(models.pob_data_05()))
+
+
 def mod_groups(data, slot: str, base: dict | None = None) -> dict[str, dict]:
     """{group: {group, type, line, tags}} for every Prefix / Suffix group a base of this slot can roll (`base`: that base
     only), by the mods' spawn weights against the base's tags (rares.pool_tags, as AffixPools reads them). The line is
@@ -276,7 +294,7 @@ def mod_groups(data, slot: str, base: dict | None = None) -> dict[str, dict]:
     bases = [base] if base is not None else slot_bases(data, slot)
     tag_sets = [pool_tags(b) for b in bases]
     found: dict[str, dict] = {}
-    for mod in data.mods.get(_pool(data, slot), []):
+    for mod in pool_rows(data, _pool(data, slot)):
         if mod.get("type") not in ("Prefix", "Suffix") or not mod.get("group"):
             continue
         rolls = False
@@ -353,9 +371,9 @@ def meets_pick(ctx, raw: str, rare: dict) -> bool:
 
 def mod_by_id(data, mod_id: str) -> dict | None:
     """An item, flask or charm mod by id."""
-    cache = data.__dict__.setdefault("_slots2_mods_any", {})
+    cache = data.__dict__.setdefault("_slots2_mods_any", {}).setdefault(_rows_key(), {})  # (TRAIN179: pool_rows)
     if not cache:
-        cache.update({m["id"]: m for pool in ("Item", "Flask", "Charm") for m in data.mods.get(pool, []) if m.get("id")})
+        cache.update({m["id"]: m for pool in ("Item", "Flask", "Charm") for m in pool_rows(data, pool) if m.get("id")})
     return cache.get(mod_id)
 
 
