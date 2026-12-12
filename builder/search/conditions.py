@@ -1313,7 +1313,8 @@ def consume_gain(build, skill: str, share: float, what: str) -> dict[str, tuple[
     text = ((getattr(build, "ctx", None) and build.ctx.all_gems.get(skill)) or {}).get("description") or ""
     if not text or share <= 0:
         return {}
-    got = build.call("stats", fields=["Speed", "HitChance"])
+    # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
+    got = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance"]))
     hits = number(got.get("Speed")) * models.hit_fraction(got)
     return {text: (hits * share, f"{hits:.2f} hits/s x {share:.0%} {what} (GEM19's share, the last resolve's)")}
 
@@ -15857,7 +15858,7 @@ class Conditions:
         if not attacks:
             return 0.0
         rates = self._group_uses(groups, attacks - {self.main_skill})
-        main = self.build.call("stats", fields=["Speed", "HitChance"])
+        main = models.at_paid(self.build, self.build.call("stats", fields=["Speed", "HitChance"]))  # (R10 MODEL18)
         return sum(number(main.get("Speed")) * models.hit_fraction(main)
                    if name == self.main_skill else rates.get(name, self._chosen_use(name)) for name in attacks)
 
@@ -15874,7 +15875,8 @@ class Conditions:
         if not shouts:
             return 0.0
         rates = self._group_uses(groups, shouts - {self.main_skill})
-        return sum(number(self.build.call("stats", fields=["Speed"]).get("Speed")) if name == self.main_skill
+        return sum(number(models.at_paid(self.build, self.build.call("stats", fields=["Speed"])).get("Speed"))  # (MODEL18)
+                   if name == self.main_skill
                    else rates.get(name, self._chosen_use(name)) for name in shouts)
 
     def fba_consumer_uses(self, gems: dict) -> tuple[float, float, str]:
@@ -15899,7 +15901,7 @@ class Conditions:
         rates = self._group_uses(groups, set(eaters) - {self.main_skill})
         main = 0.0
         if self.main_skill in eaters:
-            got = self.build.call("stats", fields=["Speed", "HitChance"])
+            got = models.at_paid(self.build, self.build.call("stats", fields=["Speed", "HitChance"]))  # (R10 MODEL18)
             main = number(got.get("Speed")) * models.hit_fraction(got)
         side = sum(rates.get(n, self._chosen_use(n)) for n in eaters if n != self.main_skill)
         return main, side, " and ".join(sorted(eaters.values()))
@@ -16021,7 +16023,8 @@ class Conditions:
         fields = sorted(set(objective.RECOVERY_INPUTS) | {"Speed"})
         added = getattr(self.build, "added_stats", None)
         read = {**self.build.call("stats", fields=fields), **(added() if callable(added) else {}), "_boss": boss}
-        shifts, how = self._human_shifts(number(read.get("Speed")), any_form=True)
+        # (R10 MODEL18: COST_CUT_READERS) the main's uses (its form changes) at what its pools pay
+        shifts, how = self._human_shifts(number(read.get("Speed")) * models.main_paid_cut(self.build), any_form=True)
         kept = math.exp(-recovery.HELBRYM_SOAK * shifts)
         taken = sum(objective.boss_taken(read)[0].values())
         return shifts, kept, taken, how
@@ -16454,7 +16457,9 @@ class Conditions:
                              "_minion_regens": getattr(self.build, "minion_regens", {}),  # (MECHB82)
                              models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                              models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
-                             models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None)}  # (MECHB106)
+                             models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
+                             # (R10 MODEL18: COST_CUT_READERS, the main's Sacrifice / Minion Pact uses at what it pays)
+                             models.MAIN_PAID_KEY: models.main_paid_cut(self.build)}
 
     def _minion_deaths(self) -> tuple[float, str]:
         """Your minions Killed per second against a boss and how (models.minion_deaths, from the build's skills; MECHC7)."""
@@ -17309,7 +17314,8 @@ class Conditions:
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):
             metres = number(self.build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-        _, notes = models.mark_model(found, self.build.call("stats", fields=models.MODEL_FIELDS), main,
+        _, notes = models.mark_model(found, models.at_paid(self.build, self.build.call(  # (R10 MODEL18)
+                                         "stats", fields=models.MODEL_FIELDS)), main,
                                      [{"text": "Enemies you Mark take 1% increased Damage"}], metres,
                                      [models.Skill.of(s) for s in raw if s.get("disabled")],
                                      rates=getattr(self.build, "trigger_rates", None))
@@ -17651,7 +17657,9 @@ class Conditions:
                       if s.get("name") == models.HOLLOW_FOCUS and not s.get("disabled")), None)
         if skill is None:
             return 0.0, ""
-        hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) / 100 if stats.get("HitChance") else 1.0)
+        # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
+        hits = (number(models.at_paid(self.build, stats).get("Speed"))
+                * (number(stats.get("HitChance")) / 100 if stats.get("HitChance") else 1.0))
         hits += sum(number(r.get("hits")) for r in stats.get("_side_rows") or () if r.get("name") != models.HOLLOW_FOCUS)
         eaten = sum(number(v[0]) for n, v in (getattr(self.build, "bell_charges", None) or {}).items()
                     if n in BELL_NO_WAVE)
@@ -17838,7 +17846,10 @@ class Conditions:
             radius = charged_mark_radius(level)
             if skill is None:
                 return 0.0, f"its {mark['name']} isn't an active skill PoB lists", radius
-            rate, how = models.mark_activations(skill, skills, stats, disabled, getattr(self.build, "trigger_rates", None),
+            # (R10 MODEL19, A67-182: an UNDERCOUNT) every Mark reads the main's hits through at_main_share (Sniper's
+            # too: models.mark_crits), whose _main_share already holds the cut: at_paid_share, never cut twice
+            rate, how = models.mark_activations(skill, skills, models.at_paid_share(self.build, stats),  # (R10 MODEL18)
+                                                disabled, getattr(self.build, "trigger_rates", None),
                                                 eternal)
             rows = (self.build.call("useRates", indices=[group.get("index")]) or {}).get("rates") or []
             scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0  # (MECHD29, R102-19)
@@ -18024,8 +18035,12 @@ class Conditions:
         storm_hits = storm_main_hits_per_use(  # (MECH129: a storm MAIN's pulses at MECH-B's Build.storm_rates)
             self.main_skill, getattr(self.build, models.STORM_RATES_ATTR, None),
             (self.build.main_group() or {}).get("index"), base_hits)
+        # (R10 MODEL18: COST_CUT_READERS, an UNDERCOUNT where storms overlap at the full pace) a timer main's hits a use at
+        # its PAID casts: one storm's HitSpeed x min(1, paid casts x Duration) over the paid casts, so the readers' Speed
+        # x _main_share (the cut in it) gives the storms' hits at the paid pace. Only Speed: HitSpeed is the storm's timer
         stats["_hits_per_use"] = storm_hits if storm_hits is not None else timed_hits_per_use(
-            self.main_skill, stats, base_hits)  # (MECH127: a main whose hits come on their own timer)
+            self.main_skill, {**stats, "Speed": number(stats.get("Speed")) * models.main_paid_cut(self.build)},
+            base_hits)  # (MECH127: a main whose hits come on their own timer)
         stats["_uses_raise"] = getattr(self.build, "main_uses_raise", None)  # (MECH100: models.USES_RAISE)
         # (MECHC51: leyline_cycle's note) the Ward pool, the Leylines drain and the Ward recovery, with Leylines only
         if any(line["source"] == f"gem:{LEYLINES}" for line in lines):
@@ -18829,7 +18844,8 @@ class Conditions:
             if not entry.get("disabled"):
                 effects.setdefault(entry["name"], []).append(entry)
         hitters = {name for name in beside if daze_hitter(every.get(name), effects.get(name))}
-        palm = crackling_palm_rate(stats, self.build.call("stats", fields=["LedgerUnarmedMelee"]))  # (MECH76)
+        palm = crackling_palm_rate(models.at_paid(self.build, stats),  # (R10 MODEL18: COST_CUT_READERS)
+                                   self.build.call("stats", fields=["LedgerUnarmedMelee"]))  # (MECH76)
         if CRACKLING_PALM in beside:
             hitters.add(CRACKLING_PALM)
         dazing = {s["name"]: {stat: number(value) for part in ("levelStats", "supportStats")
@@ -18855,7 +18871,8 @@ class Conditions:
         self._lingering_rows(group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECH127: LINGERING_HITS)
         # (MECH75: Overcharge's reflected Shocks, _self_shocked: the supported groups' Shocks, from the same rows)
         if any(n["name"] in OVERCHARGE_NAMES for g in groups_now for n in g.get("gems") or []):
-            stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
+            stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill,  # (R10 MODEL18: COST_CUT_READERS)
+                                                      models.at_paid(self.build, stats), group_rows,
                                                       models.press_choices(self.build)) or [(OVERCHARGE, 0.0)]
         self._side_hits_a_use(group_rows, groups_now, hitters, raw["skills"], every,
                               groups_all.get("mainSocketGroup"))  # (MECH124, A48-17: each row's hits a use)
@@ -19152,23 +19169,25 @@ class Conditions:
             texts = [line["text"] for line in lines if not line["source"].startswith("gem:")] + gem_lines
             texts += mecha2.molten_blast_break_lines(self.main_skill)  # (R10 MECHAB1, 1.0.0 line 960)
             armour_stats = {**stats, "_enemy_armour": number(raw.get("enemyArmour"))}
+            # (R10 MODEL18: COST_CUT_READERS) the main's uses and hits below at what its pools pay (the cost cap's cut)
+            paid = models.at_paid(self.build, stats)
             if RIVEN_SKILL in gem_types:  # (MECH69: Riven Armour stops Breaking while it's up; _riven_cycle)
-                armour_stats["_riven_uses"] = (number(stats.get("Speed")) if self.main_skill == RIVEN_SKILL else
+                armour_stats["_riven_uses"] = (number(paid.get("Speed")) if self.main_skill == RIVEN_SKILL else
                                                self._group_uses(self.build.call("groups")["groups"], {RIVEN_SKILL}).get(
                                                    RIVEN_SKILL) or self._chosen_use(RIVEN_SKILL))
                 armour_stats["_riven_seconds"] = RIVEN_SECONDS * self._riven_duration_mod()  # (MECHD30, R102-45)
             if models.SUNDER in gem_types:  # (MECH133: Sundered Armour blocks Full Break events while up; sundered_share)
-                armour_stats["_sunder_uses"] = (number(stats.get("Speed")) if self.main_skill == models.SUNDER else
+                armour_stats["_sunder_uses"] = (number(paid.get("Speed")) if self.main_skill == models.SUNDER else
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
                                                     models.SUNDER) or self._chosen_use(models.SUNDER))
             elif (chance := sunder_on_hit(texts)) > 0:  # (R10 MECH146, 1.0.0 line 1500: SUNDER_ON_HIT's note)
-                hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+                hits = number(paid.get("Speed")) * models.hit_fraction(stats)
                 armour_stats["_sunder_uses"] = hits * chance
                 self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "
                                                            f"{hits:.2f} hits/s")
             if models.SUNDER not in gem_types and any(mecha2.KNOCKBACK_SUNDER_LINE.search(t) for t in texts):
                 # (R10 MECHAB1, 1.0.0 line 411: Empire's Grasp's Sundered Armour on knockback, mecha2.knockback_sunders)
-                kb_hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+                kb_hits = number(paid.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
                 kb_rate, kb_how = mecha2.knockback_sunders(texts, kb_hits, number(self.build.call(
                     "stats", fields=["KnockbackChanceOnHit"]).get("KnockbackChanceOnHit")))
                 if kb_rate > 0:
@@ -19747,8 +19766,16 @@ class Conditions:
                                          "evidence": old.get("evidence", "restored")}
         self.active = active
         metres = number(config.get("enemyDistance")) / 10
+        natural = natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0])
         if self.distance and metres != self.distance[0]:  # (a restored build stands where its code says)
-            self.distance = None if metres == natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0]) or not metres else (metres, "restored")
+            self.distance = None if metres == natural or not metres else (metres, "restored")
+        elif not self.distance and metres and metres != natural:
+            # (R10 MODEL16, the manager 23:12; FINALIZE4's POE2T20726, MODEL16's POE2T21258 trace) the other way too: a
+            # restored state whose config holds the play choice's distance (2 m) while the choice was left None by the
+            # last trial (choose_distance's natural candidate) kept None, so the next settle's enemyDistance condition
+            # wrote the natural 5 m over it (inner.settle -> conditions.resolve -> set_config): the restored build now
+            # stands where its code says in both directions
+            self.distance = (metres, "restored")
 
     def describe(self) -> list[dict]:
         return [{"var": var, **info} for var, info in sorted(self.active.items())]

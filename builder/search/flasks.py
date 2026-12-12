@@ -1347,6 +1347,12 @@ def banner_flask(build, data: dict) -> dict:
     own = float(data.get("flask") or 0.0) - (banner if data.get("bannerOn") else 0.0)
     return {**data, "flask": max(own, 0.0) + min(max(float(share), 0.0), 1.0) * banner}
 FIGHT_CAP = 1800.0  # (seconds: assumptions' Soul Eater fight cap, the same 30 minutes)
+# (R10 MODEL16; FINALIZE4's POE2T20726 flip, the manager 23:12: FULL_PACE) The Mana cost cap's fight is read at the FULL
+# pace: fight_length(main_cut=...). Before, Assumptions.mana_cap divided the fight length read under its own held cut
+# by that cut, as if the cut scaled ALL of Full DPS and the 30-minute cap didn't bind: on a Spark build with an
+# uncapped Elemental Storm (65.7 DPS) and the cut held at x0, 1,800 s / 1e-6 read a 1.8 ms fight, the starting
+# pool paid everything (x1); at x1 held the true 1,800 s fight paid nothing (x0): x0 / x1 on every settle. Now
+# the answer doesn't depend on the cut held (a fixed point: two settles in a row give the same share).
 
 
 def stock_charges(info: dict, gain: Charges) -> float:
@@ -1470,12 +1476,62 @@ def fight_key(build, stats: dict | None = None) -> tuple | None:
                  if k in FIGHT_KEY_FIELDS or "DPS" in k)
 
 
-def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False) -> tuple[float, str]:
+# (R10 MODEL17, AUDIT86 A67-178) The fight's scored-share scale (objective.dps over PoB's Full DPS) is read at the FULL
+# pace too. d01bbf6d5 read the pace at the full pace but this scale from the stats under the held cut, so where the
+# scored DPS isn't a fixed share of Full DPS (an added DPS source, a side skill under the main-skill objective, or x0
+# held with no side skill: Full DPS 0 there, the scale skipped) the paid share still moved with the held cut over 2-3
+# settles (up to 7% on one; AUDIT86's probe). Now the objective reads full-pace stats: the held stats with the main's
+# DPS figures / the cut (full_pace_stats: the cap is a DPS MORE on the main, which PoB's DpsMultiplier puts on its hit,
+# damage-over-time, ailment and Impale DPS alike, CalcOffence 4065 / 4576 / 5254 / 6139 / 6365; AverageDamage isn't
+# multiplied), or, where the main reads 0 under the cut, PoB's own stats with the cut taken out (`uncut`'s "stats").
+# (R10 MODEL17, the manager 00:13) A PER-USE main (ShowAverage: Sunder, Earthquake and the like) is never de-cut by
+# division: PoB builds its CombinedDPS from AverageDamage (+ its Impale per use), which the DpsMultiplier doesn't
+# multiply (CalcOffence 6265-6378: baseDPS = AverageDamage for showAverage, no damage over time), while its share of Full
+# DPS is its TotalDPS and ailments, which it does (Calcs.lua mergeFullDPSPass 176-178: out.TotalDPS x count). So
+# "Full DPS - CombinedDPS + CombinedDPS / cut" mixed a per-use figure into a per-second one: off by (C - T)(1 / cut - 1),
+# C the per-use CombinedDPS, T the main's per-second part at the cut (checked: the two PoB files). An OVERCOUNT of the
+# pace (a shorter fight, so the starting pools pay more and the paid share reads high) where one use's damage is above
+# that per-second part, an UNDERCOUNT below it, since d01bbf6d5. Now both the pace and the scale read PoB's own number
+# with the cut out (`uncut`, as at x0); without it, the reading under the held cut as it is (the longer fight, said).
+FULL_PACE_SKIP = ("FullDPS", "LedgerAddedDPS", "AlloyDPSScale", "SkillDPS")  # (not the main's own DPS: never / the cut)
+
+
+def full_pace_stats(stats: dict, cut: float, entry: str | None = None) -> dict:
+    """(R10 MODEL17, A67-178) `stats` read under a cut x`cut` (0 < cut) on the main skill's DPS, at the full pace: each
+    of the main's own DPS figures (a numeric field naming DPS, not a minion's, not Full DPS or the search's added /
+    Alloy fields) / the cut, Full DPS = the rest as it is + the main's CombinedDPS / the cut, and the main's own Full DPS
+    entry (SkillDPS named `entry`, the objective's main_entry) / the cut."""
+    if cut <= 0 or cut == 1.0:
+        return dict(stats)
+    k = 1.0 / cut
+    out = dict(stats)
+    for name, value in stats.items():
+        if (name in FULL_PACE_SKIP or name.startswith(("Minion.", "_")) or "DPS" not in name
+                or isinstance(value, bool) or not isinstance(value, (int, float))):
+            continue
+        out[name] = value * k
+    main_now = max(float(stats.get("CombinedDPS") or 0.0), 0.0)
+    if "FullDPS" in stats:
+        out["FullDPS"] = max(float(stats.get("FullDPS") or 0.0) - main_now, 0.0) + main_now * k
+    if entry and isinstance(stats.get("SkillDPS"), list):
+        out["SkillDPS"] = [{**e, "dps": float(e.get("dps") or 0.0) * k} if isinstance(e, dict) and e.get("name") == entry
+                           else e for e in stats["SkillDPS"]]
+    return out
+
+
+def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False,
+                 main_cut: float = 1.0, uncut=None) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
     no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build). `stats` (MECHD30):
     the stats of the PoB state being scored, for the cache key and the scored-share scale; None: Build.stats (the last
     commit's, which a trial's equip(fields=[]) leaves a change behind). `plain` (SEARCHB26: STOCK_EMPTY's note): no flask
-    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before)."""
+    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before).
+    `main_cut` (R10 MODEL16, FINALIZE4's flip: FULL_PACE's note): the cut the Mana cost cap holds on the MAIN skill's DPS in
+    this PoB state; below 1 the fight is read at the FULL pace: the rest of Full DPS as it is + the main's CombinedDPS /
+    main_cut, or, where the main reads 0 under the cut, `uncut()` (PoB's no-flask {FullDPS, CombinedDPS} with the cap
+    line out); without it, the rest of Full DPS alone (the longer fight, the lower reading, said). The scored-share scale
+    is read at the same full pace (R10 MODEL17, A67-178: FULL_PACE_SKIP's note): `uncut()` may also give "stats", PoB's
+    stats with the cut out, for a main reading 0 under it."""
     from builder.search import bosses
     from builder.search import conditions as conditions_mod
 
@@ -1500,11 +1556,59 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
                 cache.pop(next(iter(cache)))
             cache[key] = got
     dps = float(got.get("FullDPS") or 0.0) or float(got.get("CombinedDPS") or 0.0)
+    pace_how = ""
+    read_full: list = []
+
+    def full_reading():  # (the same PoB state's full-pace reading: once, in the bounded cache: A67-178's NIT 2)
+        if not read_full:
+            full = cache.get((key, "full")) if key[0] is not None else None
+            if full is None and callable(uncut):
+                full = uncut()
+                if full and key[0] is not None:
+                    if len(cache) >= FIGHT_CACHE_SIZE:  # (oldest first, as above)
+                        cache.pop(next(iter(cache)))
+                    cache[(key, "full")] = full
+            read_full.append(full or None)
+        return read_full[0]
+
+    per_use = float((held or {}).get("ShowAverage") or 0.0) == 1  # (R10 MODEL17: a per-use main, FULL_PACE_SKIP's note)
+    if main_cut < 1.0:  # (R10 MODEL16: FULL_PACE's note) the fight at the FULL pace, from this state's own reading
+        main_now = max(float(got.get("CombinedDPS") or 0.0), 0.0)
+        rest = max(float(got.get("FullDPS") or 0.0) - main_now, 0.0)
+        if per_use:
+            if (full := full_reading()):
+                dps = float(full.get("FullDPS") or 0.0) or float(full.get("CombinedDPS") or 0.0)
+                pace_how = (" (at the full pace: PoB's reading with the cost cap's cut out; a per-use main, whose "
+                            "CombinedDPS the cut doesn't scale)")
+            else:
+                pace_how = (f" (a per-use main under its x{main_cut:.3f} cut, its full pace not read: the reading under "
+                            "the cut, the longer fight, the lower reading)")
+        elif main_now > 0 and main_cut > 0:
+            dps, pace_how = rest + main_now / main_cut, (f" (at the full pace: {rest:,.0f} DPS of the other skills + the "
+                                                       f"main's {main_now:,.0f} / its x{main_cut:.3f} cut)")
+        elif (full := full_reading()):
+            dps = float(full.get("FullDPS") or 0.0) or float(full.get("CombinedDPS") or 0.0)
+            pace_how = " (at the full pace: PoB's reading with the cost cap's cut out)"
+        else:
+            dps, pace_how = rest, (" (the main's DPS at the full pace not read under its x0 cut: the other skills' "
+                                   f"{rest:,.0f} DPS alone, the longer fight, the lower reading)")
     # the build's own reading of its DPS where the objective sets it below PoB's Full DPS (its uptime and life factors,
     # the whole-fight scales): the same share taken off the DPS without flasks (only ever lower: the longer fight)
     scale, scale_how = 1.0, ""
     objective = getattr(build, "objective", None)
     stats = stats if stats is not None else getattr(build, "stats", None)
+    if objective is not None and stats and main_cut < 1.0:  # (R10 MODEL17, A67-178: FULL_PACE_SKIP's note)
+        if per_use:  # (never divided: PoB's own stats with the cut out, else as read under the cut)
+            if (full := full_reading()) and isinstance(full.get("stats"), dict) and full["stats"]:
+                stats = full["stats"]
+            else:
+                scale_how = " (the scored share read under the cut: a per-use main, no full-pace stats read)"
+        elif main_cut > 0 and float(stats.get("CombinedDPS") or 0.0) > 0:
+            stats = full_pace_stats(stats, main_cut, getattr(objective, "main_entry", None))
+        elif (full := full_reading()) and isinstance(full.get("stats"), dict) and full["stats"]:
+            stats = full["stats"]
+        else:
+            scale_how = " (the scored share read under the x0 cut: no full-pace stats read)"
     if objective is not None and stats and float(stats.get("FullDPS") or 0.0) > 0:
         try:
             ours = float(objective.dps(stats))
@@ -1512,14 +1616,15 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
             ours = 0.0
         if 0 < ours < float(stats["FullDPS"]):
             scale = ours / float(stats["FullDPS"])
-            scale_how = f" (x{scale:.3f}: the build's scored DPS against PoB's Full DPS)"
+            scale_how = (f" (x{scale:.3f}: the build's scored DPS against PoB's Full DPS"
+                         + (", both at the full pace" if main_cut < 1.0 else "") + ")")
     dps *= scale
     if dps <= 0 or pool <= 0:
         out = (0.0, "no DPS without flasks and charms read: their starting stock isn't counted")
     else:
         fight = min(pool / dps, FIGHT_CAP)
         out = (fight, f"the boss's {pool:,.0f} Life and Energy Shield / {dps:,.0f} DPS with every flask and charm off"
-                      f"{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
+                      f"{pace_how}{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
     return out
 
 

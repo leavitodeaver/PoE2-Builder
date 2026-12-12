@@ -718,9 +718,12 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     # build pay (cost_paid: Mind over Matter's draw first, the casts from what is left, the cap's order); before,
     # the FULL cost came off first and Mana's part was then capped at the drain: the same Mana spent twice
     mom_drain = recovery_module.mom_mana_drain(stats)[0]
+    unpaid = 1.0 - (min(max(number(stats.get(COST_CAP_PAID)), 0.0), 1.0) if COST_CAP_PAID in stats else 1.0)
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
-        net = max(sum(number(stats.get(f)) for f in fields) + back - (cost_paid(stats, pool) if cost else 0.0),
+        # (R10 MODEL17: MAIN_HIT_INCOME's note) the main's own hits' part at the share of its uses the cap lets it pay
+        unmade = unpaid * sum(number(stats.get(f"{MAIN_HIT_INCOME}:{f}")) for f in fields) if unpaid > 0 else 0.0
+        net = max(sum(number(stats.get(f)) for f in fields) + back - unmade - (cost_paid(stats, pool) if cost else 0.0),
                   0.0)
         if pool == "Mana":
             net = min(net, mom_drain)
@@ -909,6 +912,11 @@ TOTEM_PLACING_MANA = "TotemPlacingManaPerSecond"
 # cost_scale: its casts slowed to what its pools pay, a DPS MORE line, so PoB's cost fields stay at the full pace;
 # Build.added_stats publishes it below 1). Absent: 1.
 COST_CAP_PAID = "CostCapPaidShare"
+# (R10 MODEL17, assumptions.COST_CUT_READERS) the part of each recovery field a second the main's own hits make
+# (build.recovery_main_hits, recovery.MAIN_HIT_TAGS: read at the full pace, which the cost cap's cost_pace needs), as
+# f"{MAIN_HIT_INCOME}:{field}", published only while the cap pays below 1: boss_recovery keeps only the paid share of it
+# (a main held at x0 makes none of it: FINALIZE7's Arc and its Life Remnants)
+MAIN_HIT_INCOME = "MainHitIncome"
 
 
 def own_nonhit_loss(stats: dict) -> float:

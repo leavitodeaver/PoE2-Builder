@@ -519,6 +519,43 @@ def at_main_share(stats: dict, per_use: bool = True, raise_hits: bool = False) -
     return {**stats, "Speed": speed * factor, "_main_share": None, "_hits_per_use": None, "_uses_raise": None}
 
 
+def at_cost_cut(stats: dict, cut: float) -> dict:
+    """(R10 MODEL17; assumptions.COST_CUT_READERS) `stats` with the main skill's use rate (Speed, HitSpeed) at what its
+    pools pay: x `cut`, the Mana cost cap's cut PoB holds (assumptions.main_use_cut), for a reader handed PoB's plain
+    stats, whose Speed the cap's DPS MORE line leaves at the full pace. Unchanged at x1. Not for a dict that also gets
+    the main's share (stats["_main_share"]: main_time_share has the cut already)."""
+    cut = max(0.0, min(1.0, number(cut)))
+    if cut >= 1.0:
+        return stats
+    out = {**stats, "Speed": number(stats.get("Speed")) * cut}
+    if "HitSpeed" in stats:
+        out["HitSpeed"] = number(stats.get("HitSpeed")) * cut
+    if MAIN_PAID_KEY in stats:  # (R10 MODEL18: Speed is cut now; a reader of the key mustn't cut it again)
+        out[MAIN_PAID_KEY] = None
+    return out
+
+
+def main_paid_cut(build) -> float:
+    """(R10 MODEL18; assumptions.COST_CUT_READERS) The cost cap's cut on the main skill's uses as PoB holds it
+    (build.main_cost_cut, published by assumptions.publish_cost_cut / the models pass), in [0, 1]; 1.0 unset. The one
+    shared reading for the modules that can't import assumptions (conditions, usage, the r10 / mech modules)."""
+    cut = getattr(build, "main_cost_cut", None)
+    return 1.0 if cut is None else max(0.0, min(1.0, number(cut)))
+
+
+def at_paid(build, stats: dict) -> dict:
+    """(R10 MODEL18) at_cost_cut(stats, main_paid_cut(build)): PoB's plain stats with the main's uses at what its
+    pools pay, for a reader that takes the main's Speed / HitSpeed straight (not through stats["_main_share"])."""
+    return at_cost_cut(stats, main_paid_cut(build))
+
+
+def at_paid_share(build, stats: dict) -> dict:
+    """(R10 MODEL18) For a reader that takes the main's hits through at_main_share (heavy_stun_rate, light_stun_rate,
+    immobilise_rate ...): `stats` unchanged when it carries stats["_main_share"] (main_time_share has the cut in it),
+    else at_paid(build, stats). The one rule, so no reader is cut twice."""
+    return stats if stats.get("_main_share") is not None else at_paid(build, stats)
+
+
 def hits_per_second(stats: dict) -> float:
     # (R10 MECH148) a main skill whose damage is all "as though dealing" (Incinerate, Flame Wall, Solar Orb's and Volatile
     # Dead's Ignite sets, Bitter Dead's Chill set: the bridge's setNoHitDamage, by the stat set's own game text) never
@@ -541,6 +578,14 @@ def hit_fraction(stats: dict) -> float:
 
 def crits_per_second(stats: dict) -> float:
     return hits_per_second(stats) * number(stats.get("CritChance")) / 100
+
+
+def mark_crits(stats: dict) -> float:
+    """(R10 MODEL19; the manager 04:24) The main skill's crits a second for Sniper's Mark, at its share of the fight as
+    the other Marks read its hits (at_main_share: its hits land only in its share; the full fight was an OVERCOUNT).
+    The share holds the cost cut already, so callers hand plain stats through at_paid_share (one cut). Hits a use
+    aren't raised here (per_use=False), as before."""
+    return crits_per_second(at_main_share(stats, per_use=False))
 
 
 # Elemental Archon --------------------------------------------------------------------------------
@@ -1905,9 +1950,11 @@ def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     corpse_model's own triggerRate (the corpse supply), so reading it back would shrink Sacrifice's supply to 0 at every
     resolve (MECHB20, MECHC15's silent 0 on a real Detonate Dead + Sacrifice build): its base cast time instead, without
     your cast speed (an undercount, labelled)."""
+    paid = main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, the main's uses at what its pools pay)
+    cut = f" x the cost cap's x{paid:.3f}" if paid < 1.0 else ""
     if main is not None and main.corpses and main.cast_time > 0:
-        return 1.0 / main.cast_time, f"its base {main.cast_time:g} s cast, without cast speed (an undercount)"
-    return number(stats.get("Speed")), "PoB's Speed"
+        return paid / main.cast_time, f"its base {main.cast_time:g} s cast, without cast speed (an undercount){cut}"
+    return number(stats.get("Speed")) * paid, "PoB's Speed" + cut
 
 
 def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
@@ -1932,8 +1979,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                          f"({uses:.2f} uses/s, {source}; one corpse per use; RESEARCH26 R26-68: a living minion, consumed, "
                          "that revives later, MEDIUM-HIGH)")
     pact = number(main.support_stats.get(MINION_PACT_STAT)) if main is not None else 0.0
-    if pact > 0 and number(stats.get("Speed")) > 0:
-        uses = number(stats.get("Speed"))
+    if pact > 0 and number(stats.get("Speed")) * main_paid_of(stats) > 0:
+        uses = number(stats.get("Speed")) * main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY)
         without = kills
         per_kill, how = pact_uses_per_kill(reviving, pact, stats)
         guarded = ""
@@ -4684,14 +4731,14 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
             # takes" is any skill's: the other skills' crits on the boss (stats["_side_crits"], Assumptions.side_crits)
             # consume it too
             side, side_how = stats.get("_side_crits") or (0.0, "")
-            crits = crits_per_second(stats) + max(number(side), 0.0)
+            crits = mark_crits(stats) + max(number(side), 0.0)  # (R10 MODEL19: at the main's share)
             if use.on_demand:
                 period = max(period, min(uses / crits, dur) if crits else 0.0)  # (recast once consumed)
             share = min(1.0, uses / (period * crits)) if crits and period else 1.0
             held, consumed_by = min(uses / crits, dur) if crits else dur, f"the next crit consumes it{eternal}"
             label, basis = "Sniper's Mark: share of crits it adds damage to", (
                 f"one Mark every {period:.1f} s ({how}) against {crits:.2f} crits/s"
-                + (f" (the main skill's {crits_per_second(stats):.2f} + {side_how})" if number(side) > 0 else "")
+                + (f" (the main skill's {mark_crits(stats):.2f} + {side_how})" if number(side) > 0 else "")
                 + f"; the next crit consumes it{eternal} (PoB counts its extra crit damage on every crit)")
         elif mark.name in MARK_BUFFS:
             ailment = MARK_BUFFS[mark.name]
@@ -4877,7 +4924,7 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
     if not period or period == math.inf:
         return 0.0, f"{mark.name} is never applied ({how})"
     if mark.name == "Sniper's Mark":
-        rate, event = crits_per_second(stats), "the next Critical Hit"
+        rate, event = mark_crits(stats), "the next Critical Hit"  # (R10 MODEL19: at the main's share)
         if use.on_demand and rate:
             period = max(period, min(uses / rate, dur))  # (recast once consumed, as mark_model)
     elif mark.name in MARK_BUFFS:
@@ -9318,6 +9365,8 @@ def gem_stat_life_loss(skills: list[Skill], stats: dict, main: Skill | None, gro
             continue
         is_main = main is not None and skill.name == main.name and skill.group == main.group
         if is_main:
+            # (R10 MODEL18: kept at the FULL pace on purpose: a LifeDegen line PoB holds, which the cost cap reads for a
+            # Life-paying main as a fixed loss (models.cost_pace): cut, the paid share would move with the held cut)
             rate, where = number(stats.get("Speed")), "PoB's Speed for it"
         else:
             row = groups.get(skill.group) or {}
@@ -9476,7 +9525,7 @@ def inexorable_model(skills: list[Skill], stats: dict, main: Skill | None,
                       "basis": "not on the main skill" + note_side, "confidence": "theory",
                       "entry": INEXORABLE_ENTRY}] if side else [])
     chance = number(stats.get("HitChance")) if stats.get("HitChance") is not None else 100.0  # (a spell may give none)
-    hits = number(stats.get("Speed")) * min(chance, 100.0) / 100
+    hits = number(stats.get("Speed")) * main_paid_of(stats) * min(chance, 100.0) / 100  # (R10 MODEL18: MAIN_PAID_KEY)
     crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
     if hits <= 0:
         return [], [{"label": "Inexorable Critical: seconds since the last crit", "value": "PoB's 10",
@@ -9814,7 +9863,7 @@ def corrupting_cry_model(skills: list[Skill], stats: dict, main: Skill | None, g
     rate, parts = 0.0, []
     for index in cries:
         if main is not None and main.group == index:
-            r, where = number(stats.get("Speed")), f"{main.name} (main) at PoB's Speed"
+            r, where = number(stats.get("Speed")) * main_paid_of(stats), f"{main.name} (main) at PoB's Speed"  # (R10 MODEL18: MAIN_PAID_KEY)
         else:
             row = groups.get(index) or {}
             press = row.get("_press")
@@ -11740,6 +11789,8 @@ def trickster_model(skills: list[Skill], stats: dict, main: Skill | None,
     part, part_notes = support_part_scale(own, "mimic")  # (supports-parts.yaml's entry: the mimics' 50% less)
     less = 100 * (part.get("Damage", 1.0) - 1)
     notes = notes + part_notes
+    # (R10 MODEL18: kept at PoB's Speed, OPEN: a cliff reader (x2 at the threshold, x1 below); cut by the held cost cut
+    # it could flip the cap's paid share between settles, so not cut until the cap's pace reads it (UNVERIFIED either way))
     speed = number(stats.get("Speed"))
     need = (TRICKSTER_LIMIT - 1) / TRICKSTER_SECONDS
     factor = 1 + (1 + less / 100) if speed >= need and not main.triggered else 1.0
@@ -12250,12 +12301,31 @@ def _full_dps_damage(skill: Skill, row: dict) -> bool:
     return number(row.get("TotalDPS")) > 0 or (row.get("name") or skill.name) != skill.name
 
 
+# (R10 MODEL18; assumptions.COST_CUT_READERS) the cost cap's cut PoB holds on the main's uses, carried in a pure model's
+# stats (the models pass's stat_stats) for the readers that take the main's uses from PoB's Speed: _skill_rate's main
+# branch (Volt, Bhatair, Rising Tempest, Vruun, Uhtred, Frost Bomb). Unset: 1 (PoB's Speed as before).
+MAIN_PAID_KEY = "_main_paid"
+
+
+def main_paid_of(stats: dict) -> float:
+    """(R10 MODEL18) The cost cap's cut a pure model's stats carry (MAIN_PAID_KEY), in [0, 1]; 1 unset or None."""
+    paid = stats.get(MAIN_PAID_KEY)
+    return 1.0 if paid is None else max(0.0, min(1.0, number(paid)))
+
+
+def _main_paid_rate(main: Skill, stats: dict) -> tuple[float, str]:
+    """(the main skill's uses a second, how): PoB's Speed x the cost cap's cut (MAIN_PAID_KEY)."""
+    paid = main_paid_of(stats)
+    return (max(number(stats.get("Speed")), 0.0) * paid,
+            f"{main.name} (main) at PoB's Speed" + (f" x the cost cap's x{paid:.3f}" if paid < 1.0 else ""))
+
+
 def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
     """(uses a second, how) of a skill: PoB's Speed if it's the main skill; a pressed side group's useRates rate x the
     press share, a triggered one's or a Full DPS one's PoB rate; any other side group conditions.skill_use_rate (GEM57,
     above)."""
     if main is not None and skill.group is not None and skill.group == main.group:
-        return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
+        return _main_paid_rate(main, stats)
     row = groups.get(skill.group) or {}
     press = row.get("_press")
     if press is not None or skill.triggered or row.get("triggered") or (row.get(IN_FULL_DPS) and _full_dps_damage(skill, row)):
@@ -12269,7 +12339,7 @@ def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> 
 def _pob_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
     """(uses a second, how) at PoB's rate x the press share (1 with none): _skill_rate's reading before GEM57 (rows)."""
     if main is not None and skill.group is not None and skill.group == main.group:
-        return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
+        return _main_paid_rate(main, stats)
     row = groups.get(skill.group) or {}
     press = row.get("_press")
     rate = max(number(row.get("speed")) * number(press if press is not None else 1.0), 0.0)
@@ -14022,7 +14092,8 @@ def drenched_model(skills: list[Skill], stats: dict, main: Skill | None, groups:
                       f"{boss_level} (PoB applies it at every level). Gem level 18 lifts the cap"),
             "play": f"Level Thunderstorm to 18 or more: below it, its Drenched doesn't reach a level-{boss_level} boss."}]
     if main is not None and storm.group == main.group:
-        rate, duration, how = number(stats.get("Speed")), number(stats.get("Duration")), "Thunderstorm (main) at PoB's Speed"
+        rate, duration, how = (number(stats.get("Speed")) * main_paid_of(stats), number(stats.get("Duration")),
+                               "Thunderstorm (main) at PoB's Speed")  # (R10 MODEL18: MAIN_PAID_KEY)
     elif storm.group in groups:
         row = groups[storm.group]
         press, upkeep = row.get("_press"), row.get("_upkeep")

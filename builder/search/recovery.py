@@ -4582,7 +4582,7 @@ def killed_recently_lines(texts: list[str], kills: tuple,
 
 
 def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float, kills: tuple,
-                     life: float = 0.0) -> list[dict]:
+                     life: float = 0.0, main_kills: float = 0.0) -> list[dict]:
     """Arvil's Wheel's "Lose N% of maximum Mana on Kill" into ManaLostOnKill (NEGATIVE) at all the build's Kills (a
     downside: the cautious side counts own minions Killed too), and (POBAFIX4, POBA4 rank 449) the Life twin into
     LifeLostOnKill (PoB's own negative LifeOnKill is added back in on_kill, so the loss counts once); the Energy Shield
@@ -4597,6 +4597,10 @@ def kill_loss_income(income: "Income", texts: list[str], mana: float, es: float,
         lost = pct / 100 * max(size, 0.0) * max(total, 0.0)
         if pool in ("Mana", "Life") and lost > 0:
             income.rates[f"{pool}LostOnKill"] -= lost
+            if main_kills > 0 and total > 0:  # (R10 MODEL18: the main's own Kills' part, MAIN_HIT_INCOME; the cap keeps
+                # a loss fixed, models.main_hit_income clamps it out, so only survival reads it)
+                income.main_hit[f"{pool}LostOnKill"] = (income.main_hit.get(f"{pool}LostOnKill", 0.0)
+                                                         - lost * min(main_kills / total, 1.0))
             income.parts.append(f"{pool} lost on Kill: {pct:g}% of {size:,.0f} x {total:.3f} Kills/s: -{lost:,.1f}/s")
         rows.append({"label": f"Lose {pct:g}% of maximum {pool} on Kill*",
                      "value": f"-{lost:,.1f} {pool} a second" if lost > 0 else "0: no Kills before the boss dies",
@@ -5163,12 +5167,15 @@ FLUKE_RECOVER_RANGE = (0.0, 20.0)  # (both gems' constants, PoB sup_int.lua; the
 
 
 def fluke_refund(triggered: list[tuple[str, float, float, str]], low: float = FLUKE_RECOVER_RANGE[0],
-                 high: float = FLUKE_RECOVER_RANGE[1]) -> list[ExtraIncome]:
+                 high: float = FLUKE_RECOVER_RANGE[1], main: str | None = None) -> list[ExtraIncome]:
     """ExtraIncome rows (Mana) from (name, Mana cost a trigger, triggers a second, how) of each skill a Fluke-supported
     meta triggers (see above)."""
     share = max((low + high) / 2, 0.0) / 100
+    # (R10 MODEL18; the manager 03:41 (c)) the main skill's own row moves with its pace: tagged (ExtraIncome.main, so
+    # MAIN_HIT_TAGS: the cost cap scales it with the pace, survival keeps its paid share, objective.MAIN_HIT_INCOME)
     return [ExtraIncome("Mana", cost * rate * share, 1.0, f"Fluke: {share:.0%} of {name}'s {cost:,.1f} Mana cost back a "
-                        f"trigger (the middle of {low:g}-{high:g}%, LOW) x {rate:.3g}/s ({how})")
+                        f"trigger (the middle of {low:g}-{high:g}%, LOW) x {rate:.3g}/s ({how})",
+                        main=1.0 if main is not None and name == main else 0.0)
             for name, cost, rate, how in triggered if cost > 0 and rate > 0 and share > 0]
 
 
@@ -5228,14 +5235,17 @@ CHARGED_SHOTS_DEFAULTS = {CHARGED_SHOTS_EVERY: 3.0, CHARGED_SHOTS_BACK: 100.0}
 
 
 def charged_shots_refund(supported: list[tuple[str, float, float, str]], every: float = 3.0,
-                         back: float = 100.0) -> list[ExtraIncome]:
+                         back: float = 100.0, main: str | None = None) -> list[ExtraIncome]:
     """(Charged Shots I's note) ExtraIncome rows (Mana) from (name, Mana cost a use, uses a second, how) of each Bow
     Attack it supports: `back`% of the cost on every `every`-th use."""
     if every <= 0 or back <= 0:
         return []
     return [ExtraIncome("Mana", cost * rate / every * back / 100, 1.0,
                         f"Charged Shots I: {back:g}% of {name}'s {cost:,.1f} Mana cost back every {every:g}th shot x "
-                        f"{rate:.3g} uses/s ({how})")
+                        f"{rate:.3g} uses/s ({how})",
+                        # (R10 MODEL19, A67-181: an OVERCOUNT where the cap binds) the main's own row moves with its
+                        # pace: tagged as Fluke's (MAIN_HIT_TAGS: the cap scales it, survival keeps its paid share)
+                        main=1.0 if main is not None and name == main else 0.0)
             for name, cost, rate, how in supported if cost > 0 and rate > 0]
 
 

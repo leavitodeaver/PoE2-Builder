@@ -1797,7 +1797,9 @@ class Search:
                     # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
                     # added_stats publishes (objective.COST_CAP_PAID, MAIN_COST_SHARE, TOTEM_PLACING_MANA: cost_paid's
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
-                    "cost_cap_paid", "main_cost_share", "totem_placing_spend")
+                    "cost_cap_paid", "main_cost_share", "totem_placing_spend",
+                    # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
+                    "main_cost_cut", "main_cost_cut_of")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
