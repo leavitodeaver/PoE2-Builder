@@ -133,14 +133,14 @@ def test_the_biting_gales_lines_have_their_readers(ten):
 
 
 def test_the_name_only_renames(ten, five):
-    from builder import renames10
+    # (the rename table's rows for these two, the game's spellings, are GAP3's 06837eda0, which TRAIN179 brings: its
+    # own tests pin them; this branch alone still has the notes' "Vow of Noama" and no Horns row)
     from builder.search.items10 import UNIQUE_NAMES_10
 
+    assert UNIQUE_NAMES_10 == {"Horns of Bynden": "Horns of Brynden", "The Dancing Mirage": "Vow of Naoma"}
     for old, new in UNIQUE_NAMES_10.items():
-        assert renames10.new_name(old) == new, old
         assert new in ten and old not in ten and old in five and new not in five
         assert ten[new]["key"].startswith(new + ", ") and new in _lines(ten[new]) and old not in _lines(ten[new])
-    assert renames10.new_name("The Dancing Mirage") == "Vow of Naoma"  # (the notes' "Noama": the game's "Naoma")
 
 
 def test_mjolner_needs_no_rename():

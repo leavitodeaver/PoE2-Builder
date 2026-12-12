@@ -940,7 +940,8 @@ _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 # (ITEMS5, the manager 12 Dec 05:41) PoB 0.5 uniques whose 1.0 name differs while no 1.0 text for them is confirmed: under
 # the 1.0 rules the row takes the 1.0 name (so the 1.0 market's price, keyed by it, finds the row, and the result names
-# the item a 1.0 player can search for), text unchanged. Each pair is in renames_1_0.yaml (renames10: lanes match both).
+# the item a 1.0 player can search for), text unchanged. Each pair is a renames_1_0.yaml row (renames10: lanes match
+# both names), in the game's spelling: GAP3's 06837eda0 (Words.Text2, REL2), which TRAIN179 brings with this lane.
 # - Horns of Bynden -> Horns of Brynden: the game's own 1.0 spelling (data/pob-data-1_0/game-27335028 ModRunes.lua
 #   "Legacy of Horns of Brynden"; 0.5's rune data and poe.ninja's 0.5 line say "Bynden") and the trade site's 1.0 unique
 #   list (scratch/research109/dl/trade/items.json: "Horns of Brynden", no "Bynden"); the notes don't list it. Its 1.0
