@@ -1992,7 +1992,7 @@ class Search:
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
     # search, and a restore must not undo it)
-    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
+    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "added_owners", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
                       "floor_deltas", "involvement", "main_entry")  # (SEARCH71: involvement, the named main's weights)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried

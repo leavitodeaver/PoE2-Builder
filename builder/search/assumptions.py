@@ -4432,6 +4432,18 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
     return dps, mods, notes
 
 
+def sacrifice_has_undead(build: Build) -> bool:
+    """(SEARCHB31; AUDIT89 A67-202) Whether the build has an undead Reviving minion (a Persistent minion with no duration
+    whose summon is undead: the Sacrifice readers' `undead`), the only minions Sacrifice lets stand in for corpses. A
+    failed read answers True (the trial runs, as before)."""
+    try:
+        found = [models.Skill.of(x) for x in build.call("activeSkills")["skills"] if not x.get("disabled")]
+    except Exception:  # noqa: BLE001
+        return True
+    return any(s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))
+               and s.summon.get("undead") for s in found)
+
+
 def time_scales(build: Build) -> dict | None:
     """(TIME2) The player-time ledger's last press_scales (a round behind), for models.fit_added; None with it off."""
     return (getattr(getattr(build, "objective", None), "press_scales", None) or {}) if models.PLAYER_TIME else None
@@ -12775,6 +12787,8 @@ class Assumptions:
                 bool(main is not None and main.attack))
             hand_mods, hand_notes = hand_mods + spectral_mods, hand_notes + spectral_notes
         djinn, djinn_mods, djinn_notes = djinn_commands(build, main)  # (MECH83: the Disciple's djinn Commands; PoB 0)
+        # (SEARCHB31; BUILDTEST9 bt42 F16) who deals the added sources, for the named main's involvement check
+        build.objective.added_owners = {"Djinn Commands": models.djinn_owners(djinn_notes)} if djinn > 0 else {}
         hand_mods, hand_notes = hand_mods + djinn_mods, hand_notes + djinn_notes
         texts = [e["text"] for e in source_lines]  # (MECH107: the Critical Weakness hook, moved after the djinns)
         malice = self.malice_rate(build)  # (MECH106, COV56 U2: Malice's aura, models.MALICE's note)
@@ -26874,7 +26888,10 @@ class Assumptions:
         # the assumptions count (models.SACRIFICE: own_uses / minion_deaths / zombies_alive); PoB's what-if alone reads
         # no change, and no condition's skills / skill_text matched it (checked: conditions() on its gem description)
         if gem_name == models.SACRIFICE:
-            return True
+            # (SEARCHB31; AUDIT89 A67-202) only where it can do something: an undead Reviving (Persistent, no duration)
+            # minion, what the Sacrifice readers count (the corpse charges' `undead`, models.zombies_alive / minion
+            # deaths). With none its trial reads no change, a full uncached trial_new_group spent each persistent round
+            return sacrifice_has_undead(self.build)
         # (GGG4, HELD by the manager 10:12) Temporal Rift is NOT given a real trial yet. bt10's 0.295 -> 1.302 with
         # Footprints in the Sand (POE2T20470) came from its reset income lifting Comet's Mana cap (POE2T20474 / 20475:
         # 2,494 Mana/s on a 1,405 pool, now capped at one pool a use, recovery.rift_income), and what's left rests on the
