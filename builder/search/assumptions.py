@@ -21654,14 +21654,21 @@ class Assumptions:
                 mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(stats)  # (pass 3, A67-185: DoT in full)
                 charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
                                                                  mom_hits, mom_steady)
+                # (R10 MODEL21: recovery.mom_hit_take's note) the headline is a hit's EXPECTED take (about half a cost
+                # for a big hit); BLOCK178's one-cost reading a row
+                whole_charged, _ = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
+                                                               mom_hits, mom_steady, whole=True)
                 extra -= charged
                 how += f", less {mom_how}"
                 if mom_bound:
                     mom_spent_start = True
-                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: at most "
-                            f"one cost, {mom_cost:,.1f}, a landed hit x {mom_hits:.2f}/s, and no more than comes in; its "
-                            f"damage over time, {mom_steady:,.1f}/s, in full; "
-                            f"the rest goes to Life; no starting Mana kept for the fight)")
+                    how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool: a "
+                            f"greedy caster holds 0 to one cost, {mom_cost:,.1f}, evenly, so a hit takes its expected "
+                            f"part of it (about half a cost for a big hit; MEDIUM) x {mom_hits:.2f}/s, and no more than "
+                            f"comes in; its damage over time, {mom_steady:,.1f}/s, in full; "
+                            f"the rest goes to Life; no starting Mana kept for the fight)"
+                            + (f"; row: a whole cost a hit (the cautious reading): {whole_charged:,.1f}/s"
+                               if abs(whole_charged - charged) > 1e-9 else ""))
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share

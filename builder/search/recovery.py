@@ -1900,21 +1900,42 @@ def mom_drain_parts(stats: dict) -> tuple[float, float]:
     total = mom_mana_drain(stats)[0]
     if total <= 0:
         return 0.0, 0.0
-    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    hits = min(sum(past_energy_shield(stats)) * mom, total)
+    # (R10 MODEL21, A67-186) the hits' part by type, each at its own Mind over Matter share (mom_shares)
+    shares = mom_shares(stats)
+    hits = min(sum(v * shares.get(t, shares[None]) for t, v in past_energy_shield_by_type(stats).items()), total)
     return hits, max(total - hits, 0.0)
 
 
-def mom_cost_drain(drain: float, income: float, cost: float, hits: float, steady: float = 0.0) -> tuple[float, bool]:
+# (R10 MODEL21, the manager 12 Dec 08:49: BLOCK178's per-hit limit at its EXPECTED value, MEDIUM; the whole-cost
+# reading a row, and TRAIN178 keeps it) A player who casts as soon as a cost is paid holds between 0 and one cost, about
+# evenly (the pool climbs from 0 to the cost, then a cast spends it), so a hit of d Mana (the hits' part over the landed
+# hits) finds U x cost, U uniform on [0, 1], and takes E[min(d, U c)] = c / 2 for d >= c, else d - d^2 / (2c) (derived,
+# as the Surpassing expected value). That needs the casts to happen: where a hit's interval brings in less than one cost
+# (the income left after the steady part, over the landed hits, under c) the pool never reaches a cost, no cast fires and
+# each hit takes what built up, so the whole-cost rule stays (charged = the income: pace 0, as before).
+def mom_hit_take(per_hit: float, cost: float, whole: bool = False) -> float:
+    """(R10 MODEL21) The Mana one landed hit takes from a greedy caster's pool (the note above): E[min(per_hit, U x
+    cost)]; `whole`: BLOCK178's top reading, min(per_hit, cost)."""
+    per_hit, cost = max(per_hit, 0.0), max(cost, 0.0)
+    if whole or cost <= 0:
+        return min(per_hit, cost)
+    return cost / 2 if per_hit >= cost else per_hit - per_hit * per_hit / (2 * cost)
+
+
+def mom_cost_drain(drain: float, income: float, cost: float, hits: float, steady: float = 0.0,
+                   whole: bool = False) -> tuple[float, bool]:
     """(the Mana a second Mind over Matter takes from the casts, whether the per-hit bound binds) (the notes above):
     `drain` the hits' part, `steady` the damage over time's part (charged in full). With no per-use cost or hit rate
-    read: the whole drain (the steady flow, the low side for the casts)."""
+    read: the whole drain (the steady flow, the low side for the casts). The bound: each landed hit's expected take
+    (mom_hit_take; `whole` the one-cost reading, BLOCK178's, which a hit interval bringing in under one cost keeps)."""
     drain, steady = max(drain, 0.0), max(steady, 0.0)
     if drain <= 0:
         return steady, False
     if cost <= 0 or hits <= 0:
         return drain + steady, False
-    bound = min(max(income - steady, 0.0), cost * hits)
+    left = max(income - steady, 0.0)
+    whole = whole or left / hits < cost
+    bound = min(left, mom_hit_take(drain / hits, cost, whole) * hits)
     return (bound + steady, True) if bound < drain else (drain + steady, False)
 
 
