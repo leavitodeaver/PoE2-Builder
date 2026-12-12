@@ -2006,8 +2006,11 @@ def mom_ignite_presets(stats: dict) -> list[str]:
 #   Modules/Data.lua 295), Chaos that over 2.5 (HIGH that it is PoB's figure; MEDIUM that it is a map monster's average
 #   hit: PoB's authors' calibration, one eighth of its pinnacle figure per type, Data.lua 297), all five in one hit (PoB's
 #   "Average" damage type: each type weighted equally);
-# - the level: PoB's default enemy level, the character's level capped at MaxEnemyLevel 85 (Data.lua 291; 1.0's map area
-#   levels: UNVERIFIED);
+# - the level: the character's level (PoB's default enemy level) capped at 80, 1.0's highest map area level (the
+#   manager 13:04 (3); MEDIUM-HIGH): MapTiers (1.0 export, snapshot-27339224) gives Waystone tier 1-16 = area level
+#   65-80, the uber-boss map areas are 79-80 (WorldAreas), and poe2db's Waystones page lists the same 65-80 (12 Dec).
+#   Lines that add monster levels ("Area has +1 to Monster Level", "Monsters have +1 Level": poe2db's Map Content,
+#   read only in a summary: UNVERIFIED) aren't read (a level low there);
 # - the pace: ONE monster hitting at PoB's 0.7 s (enemySpeed's placeholder; the build's Slows on the boss kept as a
 #   ratio), every hit evaded / blocked / avoided as PoB rolls it, none red-flash, none dodged (no source gives a dodge share
 #   for map monsters: the user's 2 in 3 is from pinnacle fights; it is the row). How many monsters hit at once while
@@ -2022,7 +2025,7 @@ MAPPING_KEY = "_mapping_level"
 MAPPING_PRESET = "mapping"
 MOM_MAPPING_PROFILE = os.environ.get("POE2_MOM_MAPPING_PROFILE", "1") != "0"
 NORMAL_ENEMY_DPS_MULT = 1 / 4.40  # PoB Modules/Data.lua 295 data.misc.normalEnemyDPSMult
-MAX_ENEMY_LEVEL = 85  # PoB Modules/Data.lua 291 data.misc.MaxEnemyLevel
+MAPPING_MAX_LEVEL = 80  # 1.0 MapTiers: Waystone tier 16 = area level 80 (the note above)
 MAPPING_HIT_EVERY = 0.7  # PoB's enemySpeed placeholder (ConfigOptions.lua 1984: 700 ms)
 
 
@@ -2034,13 +2037,13 @@ def _monster_damage_table(path: str) -> tuple[float, ...]:
 
 
 def mapping_hits(level: float) -> dict[str, float]:
-    """(R10 MODEL22, the note above) {type: the mapping profile's hit} at `level` (capped at MAX_ENEMY_LEVEL)."""
+    """(R10 MODEL22, the note above) {type: the mapping profile's hit} at `level` (capped at MAPPING_MAX_LEVEL)."""
     from builder.pob import data10
 
     table = _monster_damage_table(str(data10.pob_data_file("Misc.lua")))
     if not table:
         return {}
-    lv = int(min(max(round(level), 1), MAX_ENEMY_LEVEL, len(table)))
+    lv = int(min(max(round(level), 1), MAPPING_MAX_LEVEL, len(table)))
     hit = table[lv - 1] * 1.5 * NORMAL_ENEMY_DPS_MULT
     return {"Physical": hit, "Fire": hit, "Cold": hit, "Lightning": hit, "Chaos": hit / 2.5}
 
@@ -2071,7 +2074,7 @@ def mapping_hit_reading(stats: dict) -> tuple[dict, float, float, str]:
     landed = (1 - evade) * (1 - block) * boss_hits.hit_avoid_kept(stats) / (MAPPING_HIT_EVERY * slowed)
     share = boss_hits.land_share(stats)
     read["enemySkillTime"] = share / landed if landed > 0 else 1e12
-    lv = int(min(max(round(level), 1), MAX_ENEMY_LEVEL))
+    lv = int(min(max(round(level), 1), MAPPING_MAX_LEVEL))
     return read, landed, defence, (
         f"the MAPPING profile (LOW-MEDIUM): one level-{lv} monster, PoB's own non-boss enemy from the game's monster "
         f"damage table ({hits['Physical']:,.0f} a type, Chaos {hits['Chaos']:,.0f}), a hit every {MAPPING_HIT_EVERY:g} s"

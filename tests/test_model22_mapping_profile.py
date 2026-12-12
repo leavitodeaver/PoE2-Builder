@@ -14,10 +14,10 @@ STATS = {"sharedMindOverMatter": 32, "Life": 1874, "Mana": 767, "ManaRegenRecove
 
 
 def test_the_profile_is_pobs_non_boss_enemy_from_the_monster_damage_table():
-    hits = recovery.mapping_hits(82)
-    assert hits["Physical"] == pytest.approx(353.67 * 1.5 / 4.40, rel=1e-4)  # (monsterDamageTable[82], PoB's "None")
+    hits = recovery.mapping_hits(80)
+    assert hits["Physical"] == pytest.approx(333.78 * 1.5 / 4.40, rel=1e-4)  # (monsterDamageTable[80], PoB's "None")
     assert hits["Chaos"] == pytest.approx(hits["Fire"] / 2.5)
-    assert recovery.mapping_hits(95) == recovery.mapping_hits(85)  # (PoB's MaxEnemyLevel)
+    assert recovery.mapping_hits(95) == recovery.mapping_hits(80)  # (1.0 MapTiers: tier 16 = area level 80)
     assert recovery.mapping_hits(60)["Cold"] < hits["Cold"]
 
 
@@ -38,6 +38,6 @@ def test_the_switch_and_the_request(monkeypatch):
     assert recovery.mom_hit_reading(stats)[4] != recovery.MAPPING_PRESET
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {}
     monkeypatch.setattr(recovery, "MOM_MAPPING_PROFILE", True)
-    assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {recovery.MAPPING_KEY: 85.0}
+    assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {recovery.MAPPING_KEY: 80.0}
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="boss", level=95)) == {}
     assert inner.boss_stats(SimpleNamespace(boss="The Bodach", objective="mapping", level=95)) == {"_boss": "The Bodach"}
