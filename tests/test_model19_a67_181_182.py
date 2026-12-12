@@ -53,10 +53,8 @@ def test_charged_mark_cuts_the_mains_hits_once(cut, mark, monkeypatch):
     shared = {"Speed": 2.0, "HitChance": 100.0, "_main_share": cut}  # (main_time_share: the cut in it already)
     _mark_conditions(cut, mark).charged_mark(shared)
     got = seen["stats"]
-    if mark == "Sniper's Mark":  # (crits_per_second reads Speed straight: at_paid, one cut)
-        assert models.hits_per_second(got) == pytest.approx(2.0 * cut)
-    else:  # (through at_main_share: the share's cut only)
-        assert models.hits_per_second(models.at_main_share(got, per_use=False)) == pytest.approx(2.0 * cut)
+    assert got is shared  # (at_paid_share: the share's cut only, every Mark; MODEL19 04:24: Sniper's too)
+    assert models.hits_per_second(models.at_main_share(got, per_use=False)) == pytest.approx(2.0 * cut)
     seen.clear()
     _mark_conditions(cut, mark).charged_mark({"Speed": 2.0, "HitChance": 100.0})  # (no share: at_paid's one cut)
     assert models.hits_per_second(models.at_main_share(seen["stats"], per_use=False)) == pytest.approx(2.0 * cut)
@@ -99,3 +97,28 @@ def test_life_income_tags_second_wind_and_devour():
     income = recovery.Income()
     income.add("LifeOnConsumeRecovery", 12.0, "Devour", main=1.0)
     assert income.main_hit["LifeOnConsumeRecovery"] == pytest.approx(12.0)
+
+
+# ---- the manager 04:24: Sniper's Mark's crits at the main's share of the fight (an OVERCOUNT before), cut once ----
+
+@pytest.mark.parametrize("cut", CUTS)
+@pytest.mark.parametrize("time_share", [0.5, 1.0])
+def test_snipers_mark_crits_at_the_mains_share(cut, time_share):
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0, "_main_share": time_share * cut}
+    assert models.mark_crits(stats) == pytest.approx(2.0 * 0.5 * time_share * cut)
+    plain = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0}  # (no share: PoB's pace, the caller's cut only)
+    assert models.mark_crits(plain) == pytest.approx(1.0)
+    b = SimpleNamespace(main_cost_cut=cut)
+    assert models.mark_crits(models.at_paid_share(b, stats)) == pytest.approx(2.0 * 0.5 * time_share * cut)  # (once)
+    assert models.mark_crits(models.at_paid_share(b, plain)) == pytest.approx(cut)
+
+
+def test_snipers_mark_activations_read_the_share(monkeypatch):
+    sniper = models.Skill.of({"name": models.SNIPERS_MARK, "group": 2})
+    monkeypatch.setattr(models, "mark_use", lambda *a, **k: SimpleNamespace(period=4.0, how="every 4 s", on_demand=False))
+    full = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0}
+    at_full = models.mark_activations(sniper, [sniper], full)[0]
+    at_half = models.mark_activations(sniper, [sniper], {**full, "_main_share": 0.5})[0]
+    assert 0 < at_half < at_full  # (half the main's crits in the Mark's window: fewer Activations)
+    src = inspect.getsource(models.mark_activations) + inspect.getsource(models.mark_model)
+    assert "crits_per_second(stats)" not in src and src.count("mark_crits(stats)") >= 3

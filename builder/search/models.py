@@ -580,6 +580,14 @@ def crits_per_second(stats: dict) -> float:
     return hits_per_second(stats) * number(stats.get("CritChance")) / 100
 
 
+def mark_crits(stats: dict) -> float:
+    """(R10 MODEL19; the manager 04:24) The main skill's crits a second for Sniper's Mark, at its share of the fight as
+    the other Marks read its hits (at_main_share: its hits land only in its share; the full fight was an OVERCOUNT).
+    The share holds the cost cut already, so callers hand plain stats through at_paid_share (one cut). Hits a use
+    aren't raised here (per_use=False), as before."""
+    return crits_per_second(at_main_share(stats, per_use=False))
+
+
 # Elemental Archon --------------------------------------------------------------------------------
 # https://poe2db.tw/us/Elemental_Archon: 25% more Elemental Damage with Spells, no non-elemental
 # damage from Spells; "By default, each Archon Buff lasts 10 seconds"; no Archon Buff can be gained
@@ -4717,14 +4725,14 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
             # takes" is any skill's: the other skills' crits on the boss (stats["_side_crits"], Assumptions.side_crits)
             # consume it too
             side, side_how = stats.get("_side_crits") or (0.0, "")
-            crits = crits_per_second(stats) + max(number(side), 0.0)
+            crits = mark_crits(stats) + max(number(side), 0.0)  # (R10 MODEL19: at the main's share)
             if use.on_demand:
                 period = max(period, min(uses / crits, dur) if crits else 0.0)  # (recast once consumed)
             share = min(1.0, uses / (period * crits)) if crits and period else 1.0
             held, consumed_by = min(uses / crits, dur) if crits else dur, f"the next crit consumes it{eternal}"
             label, basis = "Sniper's Mark: share of crits it adds damage to", (
                 f"one Mark every {period:.1f} s ({how}) against {crits:.2f} crits/s"
-                + (f" (the main skill's {crits_per_second(stats):.2f} + {side_how})" if number(side) > 0 else "")
+                + (f" (the main skill's {mark_crits(stats):.2f} + {side_how})" if number(side) > 0 else "")
                 + f"; the next crit consumes it{eternal} (PoB counts its extra crit damage on every crit)")
         elif mark.name in MARK_BUFFS:
             ailment = MARK_BUFFS[mark.name]
@@ -4910,7 +4918,7 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
     if not period or period == math.inf:
         return 0.0, f"{mark.name} is never applied ({how})"
     if mark.name == "Sniper's Mark":
-        rate, event = crits_per_second(stats), "the next Critical Hit"
+        rate, event = mark_crits(stats), "the next Critical Hit"  # (R10 MODEL19: at the main's share)
         if use.on_demand and rate:
             period = max(period, min(uses / rate, dur))  # (recast once consumed, as mark_model)
     elif mark.name in MARK_BUFFS:

@@ -17843,12 +17843,9 @@ class Conditions:
             radius = charged_mark_radius(level)
             if skill is None:
                 return 0.0, f"its {mark['name']} isn't an active skill PoB lists", radius
-            # (R10 MODEL19, A67-182: an UNDERCOUNT) Bloodhound's / the Freeze / Electrocute Marks read the main's hits
-            # through at_main_share, whose _main_share already holds the cut: at_paid_share, never cut twice. Sniper's
-            # reads Speed straight (crits_per_second), so it keeps at_paid (one cut).
-            paid = (models.at_paid(self.build, stats) if mark["name"] == "Sniper's Mark"
-                    else models.at_paid_share(self.build, stats))
-            rate, how = models.mark_activations(skill, skills, paid,  # (R10 MODEL18)
+            # (R10 MODEL19, A67-182: an UNDERCOUNT) every Mark reads the main's hits through at_main_share (Sniper's
+            # too: models.mark_crits), whose _main_share already holds the cut: at_paid_share, never cut twice
+            rate, how = models.mark_activations(skill, skills, models.at_paid_share(self.build, stats),  # (R10 MODEL18)
                                                 disabled, getattr(self.build, "trigger_rates", None),
                                                 eternal)
             rows = (self.build.call("useRates", indices=[group.get("index")]) or {}).get("rates") or []
