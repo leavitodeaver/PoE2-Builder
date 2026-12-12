@@ -126,3 +126,29 @@ def test_solerai_stand_in_parses_with_the_blinded_condition(engine):
     print("PROBE solerai", out, flush=True)
     assert out["supported"] and [(m["name"], m["type"], m["value"]) for m in out["parsed"]] == [("IgniteFaster", "INC", 90)]
     assert "ActorCondition:Blinded" in out["parsed"][0]["tags"]
+
+
+def test_arbalest_ballista_totems_are_held_to_their_spirit(engine, monkeypatch):
+    """(ITEMS6, the manager 07:33) Through PoB: the bridge's spiritReserved for the Ballista under the Arbalest's Ancestral
+    Bond is its halved reservation, and models.bond_totem_spirit / totem_count_model count the totems the Spirit left
+    pays for at that cost (none past PoB's first where it pays for none)."""
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    ctx, search = _search(engine, "Artillery Ballista")
+    row, corrected = _unique(ctx, "Ancestral Arbalest")
+    build = search.build
+    build.call("equip", slot="Weapon 1", raw=corrected, fields=[])
+    rows = build.call("activeSkills")["skills"]
+    skills = [models.Skill.of(r) for r in rows]
+    ballista = next(s for s in skills if s.name == "Artillery Ballista")
+    stats = build.call("stats", fields=["Spirit", "SpiritUnreserved"])
+    texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+    fits, per, how = models.bond_totem_spirit(stats, ballista, texts)
+    print("PROBE bond", ballista.spirit_reserved, ballista.totem_limit, stats, fits, per, how, flush=True)
+    assert 0 < ballista.spirit_reserved <= 40  # (75 / 2, rounded: the efficiency stand-in)
+    assert fits == 1 + int(stats["SpiritUnreserved"] // ballista.spirit_reserved)
+    _, notes = models.totem_count_model(skills, ballista, texts, stats)
+    print("PROBE bond notes", notes, flush=True)
+    if fits < ballista.totem_limit * 2:
+        assert notes and notes[0]["value"] <= fits

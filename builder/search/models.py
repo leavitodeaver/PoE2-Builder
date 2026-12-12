@@ -385,6 +385,9 @@ class Skill:
     # (MECHBB4) InbuiltTrigger: its own source triggers it (a support's Mana Flare, Doom Blast, Elemental Discharge, an
     # item's or a skill's own trigger), never a meta gem (bridge activeSkills inbuiltTrigger; energy_model)
     inbuilt_trigger: bool = False
+    # (R10 ITEMS6) the Spirit PoB reserves for it (bridge activeSkills spiritReserved: after Reservation Efficiency; a totem
+    # skill under Ancestral Bond once, not per totem): bond_totem_spirit's cost a totem
+    spirit_reserved: float = 0.0
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -403,7 +406,7 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -3102,7 +3105,41 @@ SPELL_TOTEMS_ALLOWED = ((23, 3), (14, 2), (1, 1))  # (from gem level, totems)
 # charges the reservation the damage relies on.
 ANCESTRAL_BOND_FREE = re.compile(r"^No Charge requirement for placing Totems$", re.I)
 ANCESTRAL_BOND_DOUBLE = re.compile(r"^Your Totem Limit is doubled$", re.I)
-ANCESTRAL_BOND_SPIRIT = 75.0
+ANCESTRAL_BOND_SPIRIT = 75.0  # (the keystone's own text; bond_totem_spirit reads the build's line first)
+# (R10 ITEMS6; the manager 12 Dec 07:33) ONE Spirit-per-totem cap for every totem path (Spell Totem's totem_model and the
+# Ballista / other totems' totem_count_model; before, only Spell Totem had one, at a flat 75 that ignored Reservation
+# Efficiency, and the other path none: an OVERCOUNT of totems kept up). The cost a totem is the game's text, "Totems
+# reserve 75 Spirit each" (1.0: passive_skill_stat_descriptions keystone_ancestral_bond, game-27335028 line 383;
+# KeywordPopups AncestralBond; the keystone's one stat is a flag, so no number exists outside that text), read from the
+# build's own line, then as PoB reserves it for the totem skill: bridge activeSkills spiritReserved (CalcDefence's
+# SpiritReservedBase, after the build's Reservation Efficiency, Ancestral Arbalest's "100% increased Reservation
+# Efficiency of Totem Skills" included, and its supports' Spirit; PoB charges it once per totem skill, the game per
+# totem). PoB's reservation already holds the first totem's, so the totems that fit are 1 + the Spirit left / that cost.
+ANCESTRAL_BOND_RESERVE = re.compile(r"^Totems reserve (\d+(?:\.\d+)?) Spirit each$", re.I)
+
+
+def bond_totem_spirit(stats: dict, summoner: Skill | None, texts: Iterable[str]) -> tuple[int | None, float, str]:
+    """(R10 ITEMS6, the note above) (the totems the build's Spirit fits under Ancestral Bond, the Spirit a totem costs,
+    how); (None, 0, "") where the build has no Ancestral Bond line or no Spirit is read (no cap). Any of the keystone's
+    lines means it (a source that lists only some of them: its 75 then)."""
+    texts = [t.strip() for t in texts]
+    base = next((float(m.group(1)) for t in texts if (m := ANCESTRAL_BOND_RESERVE.match(t))), None)
+    if base is None and any(ANCESTRAL_BOND_FREE.match(t) or ANCESTRAL_BOND_DOUBLE.match(t) for t in texts):
+        base = ANCESTRAL_BOND_SPIRIT
+    if base is None or "SpiritUnreserved" not in stats:
+        return None, 0.0, ""
+    own = summoner.spirit_reserved if summoner is not None else 0.0
+    per = own if own > 0 else base
+    if per <= 0:
+        return None, 0.0, ""
+    free = max(0.0, number(stats.get("SpiritUnreserved")))
+    fits = 1 + int(math.floor(free / per + 1e-9))
+    source = (f"PoB's reservation for {summoner.name}, {per:g} (the keystone's {base:g} after the build's Reservation "
+              "Efficiency and its supports' Spirit)" if own > 0 else
+              f"the keystone's {base:g} (PoB reserved none for the totem skill: read as the text's)")
+    return fits, per, (f"Ancestral Bond's \"Totems reserve {base:g} Spirit each\": {fits} fit, the first in PoB's "
+                       f"reservation and {fits - 1} in the {free:,.0f} Spirit it leaves at {per:g} each ({source}; MEDIUM: "
+                       "PoB reserves once per totem skill, the game per totem)")
 
 
 def totems_allowed(level: int) -> int:
@@ -3271,8 +3308,8 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
     bond_note = ""
     spent = float(SPELL_TOTEM_CHARGES)  # (charges a placement consumes)
     if bond:  # (no charges needed: the build keeps its totems placed)
-        spirit = number(stats.get("SpiritUnreserved"))
-        fits = 1 + max(0, math.floor(spirit / ANCESTRAL_BOND_SPIRIT + 1e-9)) if "SpiritUnreserved" in stats else allowed
+        fits, _, spirit_how = bond_totem_spirit(stats, totem, texts)  # (R10 ITEMS6: the one shared cap)
+        fits = allowed if fits is None else fits
         up = float(min(allowed, fits))
         # (MECHD24; RESEARCH101 R101-91 (rrr), research/ancestral-bond-thawing-charm-curse-refresh-r101.md, MEDIUM-LOW:
         # the keystone removes the requirement, the charges you hold are still consumed; row: none consumed, the old
@@ -3285,8 +3322,7 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
             power = 0.0
         bond_note = (f"; Ancestral Bond: \"No Charge requirement for placing Totems\", so {up:g} of {allowed} allowed totems "
                      f"kept placed (re-placed each {duration:.1f} s; MEDIUM-HIGH, research #64)"
-                     + (f", held to what the Spirit left after PoB's one 75 reservation pays for at 75 each ({spirit:,.0f} "
-                        "free; PoB reserves once per totem skill, the game per totem)" if fits < allowed else "")
+                     + (f", held to what the Spirit pays for: {spirit_how}" if fits < allowed else "")
                      + f". The charges you hold are still consumed (RESEARCH101 R101-91, MEDIUM-LOW): {spent:.2f} a placement "
                        f"of the {made:.2f}/s made (row, none consumed: no Power Charge damage, no longer duration)")
     more = spell_totem_per_power() * spent * power
@@ -41785,6 +41821,12 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
     if counted is None:
         return [], []
     summoner, up, limit, pob, own, low, others, bond_words, doubled = counted
+    texts = list(texts)
+    fits, _, spirit_how = bond_totem_spirit(stats or {}, summoner, texts)  # (R10 ITEMS6: the one shared cap)
+    spirit_words = ""
+    if fits is not None and fits < up:
+        spirit_words = f"; held to {fits} by the Spirit: {spirit_how} (without it: {up})"
+        up = fits
     at_limit = up
     kept_words = ""
     if kept is not None:  # (MECHBB4; CLAUDE.md's no-flat-rates rule: the totems the build keeps up, not its limit)
@@ -41794,6 +41836,7 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
                                          if paid < 1 else "")
                       + f": {up:.2f} kept up on average (MECHBB4; rows: the full limit, {at_limit} totems; no cost cap, "
                         f"{min(float(at_limit), placed):.2f})")
+    kept_words = spirit_words + kept_words
     if abs(up - 1) <= 1e-9 and not others and not kept_words:
         return [], []
     if up <= 0:

@@ -10317,6 +10317,9 @@ function bridge.activeSkills(args)
 			-- a weapon type it needs that NEITHER weapon set holds (PoB disables only Attacks for that; Ferocious Roar needs a
 			-- Talisman). (MECHB98) Before, the main set's hands alone: a skill used from the weapon swap read as unusable
 			-- (MECHC89: ea626b4bac's roar with its Talisman on set 2)
+			-- (R10 ITEMS6; models.bond_totem_spirit) the Spirit PoB reserves for it (CalcDefence's skillData.SpiritReservedBase:
+			-- after Reservation Efficiency and the supports' Spirit; under Ancestral Bond a totem skill's once, x its count)
+			spiritReserved = activeSkill.skillData and activeSkill.skillData.SpiritReservedBase or nil,
 			-- (R10 ITEMS6) not where the Feral keystone lets the held martial melee weapon stand for its Talisman
 			wrongWeapon = effect.weaponTypes and not activeSkill.ledgerFeral and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
 				or meetsWeapon(effect.weaponTypes, setWeapons[2])

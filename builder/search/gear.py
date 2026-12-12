@@ -163,6 +163,16 @@ def affix_limits(base: dict, limits: dict[str, int] = AFFIX_LIMIT) -> dict[str, 
 CAPPED_FLASKS = "capped_flasks"  # (SEARCH44: build attribute {slot: raw}: a damage flask switched off for the button cap)
 
 
+# (R10 ITEMS6) The Feral keystone (KeywordPopups Feral, game-27335028: "Shapeshifting Skills may be used with any Martial
+# Melee Weapon / Cannot Dual Wield"; on Dreadroar, Fellflight, Nighthowl): an item line that is the keystone's name alone,
+# variant tags allowed. Dual Wielding (KeywordPopups DualWield): "using two Martial Weapons, one in each hand"; the off-hand
+# weapon classes the game rules let a skeleton hold (game_rules.yaml off_hand) that are Martial Weapons (KeywordPopups
+# MartialWeapon: Axes, Claws, Daggers, Flails, Maces, Spears, Swords; Talismans, Bows, Crossbows, Quarterstaves are
+# two-handed or ranged). Sceptres, Wands, Foci, Shields and Quivers aren't Martial Weapons.
+FERAL_LINE = re.compile(r"^(?:\{[^}]*\})*Feral\s*$", re.M)
+DUAL_WIELD_TYPES = frozenset({"One Hand Mace", "One Hand Sword", "One Hand Axe", "Claw", "Dagger", "Spear", "Flail"})
+
+
 @dataclass(frozen=True)
 class SlotSpec:
     type: str
@@ -1280,10 +1290,23 @@ class Gear:
         bans = item_bans(getattr(option, "raw", "") or "")
         return bool(bans) and any(banned(types, bans) for types in kept)
 
+    def dual_wields(self) -> bool:
+        """(R10 ITEMS6) The skeleton holds a martial weapon in an off hand (FERAL_DUAL_WIELD's types): dual wielding."""
+        for slot in ("Weapon 2", "Weapon 2 Swap"):
+            spec = self.slots.get(slot)
+            if spec is not None and ({spec.type, *spec.also} & DUAL_WIELD_TYPES):
+                return True
+        return False
+
     def allowed(self, slot: str, option: ItemOption | None, rule: str | None = None) -> bool:
         if option is None:
             return True
         if self.bans_kept_skill(option):  # (SEARCHB25: a skill-type ban on the main or a required skill)
+            return False
+        # (R10 ITEMS6; the manager 12 Dec 07:33) Feral's "Cannot Dual Wield": an item carrying the keystone is no choice for
+        # a skeleton that dual wields (before, the gear rounds could put Dreadroar / Fellflight / Nighthowl beside two
+        # weapons, an illegal build scored with both)
+        if FERAL_LINE.search(getattr(option, "raw", "") or "") and self.dual_wields():
             return False
         rule = rule or self.restriction(slot)
         if rule == "empty":
