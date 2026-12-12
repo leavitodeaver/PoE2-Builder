@@ -525,6 +525,7 @@ FILLERS_RATIO = 1.0
 # still never left empty for it (partial beats empty); the row says the short list was used. A time budget (LOW).
 # POE2_SEARCH_BARE_SHORT=0: every candidate (before)
 BARE_SHORT = 6
+BARE_SHORT_FALLBACK = os.environ.get("POE2_SEARCH_BARE_SHORT_FALLBACK", "1") != "0"  # (FINALIZE4, A67-166: bare_fill)
 
 
 def hard_count(deficits) -> int:
@@ -3655,19 +3656,36 @@ class Gear:
                 self.empty_left[slot] = (f"no item for it is within the budget left ({self.left_for(slot):.2f} divine) "
                                          "and allowed by the request")
                 continue
+            rest: list = []
             if short and len(options) > BARE_SHORT:
-                options = bare_short_list(options)
+                listed = bare_short_list(options)
+                rest = [o for o in options if o not in listed]
+                options = listed
                 self.bare_short.append(slot)
             before, base_stats, spent = build.score, dict(build.stats), build.spent()
             hard = hard_count(objective.deficits(base_stats))
-            mark = clock.now()
-            scored = self.deltas(slot, [o.raw for o in options])
-            times = getattr(self, "fill_seconds", None)
-            if isinstance(times, dict):  # (FINALIZE3: the what-ifs' share of the step, in finalize's trace)
-                times["bare what-ifs"] = times.get("bare what-ifs", 0.0) + clock.now() - mark
-            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
-                             for o, (score, stats) in zip(options, scored)
-                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            def rank(options: list) -> list:
+                mark = clock.now()
+                scored = self.deltas(slot, [o.raw for o in options])
+                times = getattr(self, "fill_seconds", None)
+                if isinstance(times, dict):  # (FINALIZE3: the what-ifs' share of the step, in finalize's trace)
+                    times["bare what-ifs"] = times.get("bare what-ifs", 0.0) + clock.now() - mark
+                return sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                               for o, (score, stats) in zip(options, scored)
+                               if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            ranked = rank(options)
+            if not ranked and rest and BARE_SHORT_FALLBACK:
+                # (FINALIZE4; AUDIT82 A67-166, BUILDTEST6's bt12, POE2T20615: gloves and boots left EMPTY because every
+                # base of the 6-item short list (the highest item levels) needed Str / Dex the build lacked, Str 7,
+                # Dex 17, Int 316; the short list is taken before any attribute check) the rest of the slot's list is
+                # scored in one more what-if batch before the slot is left empty: partial beats empty.
+                # POE2_SEARCH_BARE_SHORT_FALLBACK=0: as before
+                options = options + rest
+                self.bare_short.remove(slot)
+                self.bare_fallback = getattr(self, "bare_fallback", []) + [slot]
+                ranked = rank(rest)
             if not ranked:
                 self.empty_left[slot] = (f"every one of the {len(options)} items "
                                          + ("of the short list the time left (the highest item levels) "

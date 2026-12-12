@@ -237,3 +237,28 @@ def test_with_no_main_named_or_the_switch_off_the_best_rate_is_kept(monkeypatch)
     search, build = _press_search(monkeypatch, named=True)
     search._press_one("Poisonburst Arrow", {"index": 2}, 0.0)
     assert build.rate == 2.0
+
+
+def test_a_short_bare_fill_with_nothing_wearable_falls_back_to_the_rest(monkeypatch):
+    """(AUDIT82 A67-166; BUILDTEST6 bt12: every base of the short list needed attributes the build lacked)"""
+    from test_finalize3 import _bare_gear, _option
+
+    from builder.search import gear
+
+    monkeypatch.setattr(gear, "BARE_SHORT_FALLBACK", True)
+    options = [_option(f"b{i}", i) for i in range(40)]
+    g = _bare_gear(options)
+    shortlisted = {o.name for o in gear.bare_short_list(options)}
+    g.build.objective = SimpleNamespace(deficits=lambda stats: stats.get("short", []), dps=lambda stats: 0.0)
+    g.deltas = lambda slot, raws: (g.scored.append(len(raws)) or [
+        (1.0 + i * 0.001, {"short": [("Str", 10.0, True)]} if raw in shortlisted else {}) for i, raw in enumerate(raws)])
+    out = g.bare_fill(short=True)
+    assert g.scored == [gear.BARE_SHORT, 40 - gear.BARE_SHORT]  # (the short list, then the rest)
+    assert g.build.equipped["Belt"] is not None and g.build.equipped["Belt"].name not in shortlisted
+    assert g.bare_fallback == ["Belt"] and "short" not in out[0] and g.empty_left == {}
+    monkeypatch.setattr(gear, "BARE_SHORT_FALLBACK", False)
+    g2 = _bare_gear(options)
+    g2.build.objective = g.build.objective
+    g2.deltas = g.deltas
+    g2.bare_fill(short=True)
+    assert g2.build.equipped["Belt"] is None and "Belt" in g2.empty_left  # (as before: left empty, said)
