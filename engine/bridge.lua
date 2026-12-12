@@ -487,6 +487,12 @@ do
 		LedgerEnemyCond = function(v) return { type = "ActorCondition", actor = "enemy", var = v } end,
 		LedgerSkillType = function(v) return SkillType and SkillType[v] and { type = "SkillType", skillType = SkillType[v] } end,
 		LedgerSlot = function(v) return { type = "SlotName", slotName = (v:gsub("_", " ")) } end,
+		-- (ITEMS7) LedgerPerStat:<Stat>_<div>  PerStat <Stat> div <div>  ("per 10 Unreserved Spirit": SpiritUnreserved,
+		-- an output CalcPerform sets with the reservations, before the offence sums read it; ModParser has no such words)
+		LedgerPerStat = function(v)
+			local stat, div = v:match("^(%a+)_(%d+)$")
+			return stat and { type = "PerStat", stat = stat, div = tonumber(div) }
+		end,
 	}
 	modLib.parseMod = function(line, ...)
 		if type(line) == "string" then

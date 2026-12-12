@@ -145,6 +145,28 @@
     "str": 76
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/gloves.lua (PBEXPORT's export; Destroyer Mitts: Armour 153, level 61, 76 Str, no implicit, 3 sockets; the same in game-27327997). 'like' Titan Mitts for the rest (ITEMS5)"
+  },
+  {
+   "name": "Chronal Sceptre",
+   "like": "Rattling Sceptre",
+   "type": "Sceptre",
+   "req": {
+    "level": 58,
+    "int": 102
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sceptre.lua (Chronal Sceptre: Spirit 100, level 58, 102 Int, 3 sockets, implicit 'Grants Skill: Level (1-20) Transience', written in the unique's text). 'like' Rattling Sceptre (Spirit 100, 3 sockets) for the rest, its implicit dropped (ITEMS7)"
+  },
+  {
+   "name": "Featherweight Boots",
+   "like": "Rawhide Boots",
+   "type": "Boots",
+   "armour": {
+    "Evasion": 0
+   },
+   "req": {
+    "level": 1
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/boots.lua (Featherweight Boots: hidden, no defences, no requirement, no implicit, 3 sockets). 'like' Rawhide Boots with its Evasion set to 0 (ITEMS7)"
   }
  ],
  "uniques": [
@@ -453,6 +475,37 @@
     "Destroyer Mitts is a 1.0 base 0.5 lacks: the preview's base row (ITEMS5)"
    ],
    "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "The Sands of Time",
+   "base": "Chronal Sceptre",
+   "type": "Sceptre",
+   "key": "The Sands of Time, Chronal Sceptre",
+   "raw": "The Sands of Time\nChronal Sceptre\nLevelReq: 58\nImplicits: 1\nGrants Skill: Level (1-20) Transience\nGrants Skill: Level (1-20) Suspend in Time\n70% reduced Spirit\n(4-6)% increased Cast Speed for each different Non-Instant Spell you've Cast Recently\n3% increased Mana Regeneration Rate per 10 Reserved Spirit\n10% increased Spell Damage per 10 Unreserved Spirit\nTrigger Suspend in Time on casting a Spell\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS7 (12 Dec 2026): live trade listing 12 Dec (Conquerors of Wraeclast, 1 listing; ranges from the listed item data, RESEARCH111 turn 5); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
+    "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Chronal Sceptre is a 1.0 base 0.5 lacks: the preview's base row (ITEMS7)",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 18 (both)",
+    "Transience: Chronal Sceptre's own skill (the 1.0 export's implicit)"
+   ],
+   "confidence": "HIGH (live listing: ranges)"
+  },
+  {
+   "name": "Seven-League Step",
+   "base": "Featherweight Boots",
+   "type": "Boots",
+   "key": "Seven-League Step, Featherweight Boots",
+   "raw": "Seven-League Step\nFeatherweight Boots\nLevelReq: 1\nImplicits: 0\n40% increased Movement Speed\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS7 (12 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them; no live listing); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
+    "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Featherweight Boots is a 1.0 base 0.5 lacks: the preview's base row (ITEMS7)",
+    "the card has this one line (RESEARCH111: no live listing to check it)"
+   ],
+   "confidence": "MEDIUM (a 1.0 card)"
   }
  ],
  "left_out_for_now": {
