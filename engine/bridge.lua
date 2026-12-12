@@ -4837,6 +4837,54 @@ function BRIDGE_R10.installPurityCharge()
 	end
 end
 
+-- (PBEXPORT5; REWORK1's Brutality note via the manager 12 Dec 02:08; an UNDERCOUNT for mixed-damage skills) 1.0.0 Support
+-- Gem Changes: Brutality I / II "Now grants Gain 25% (30%) of Damage as Extra Physical Damage, and Deal 50% less Elemental
+-- Damage (previously Deal 25% More Physical Damage, Deal no Elemental Damage, and Deal no Chaos Damage)". Over PoB's 0.5
+-- data PoB keeps the 0.5 lines, and its DealNoFire / Cold / Lightning / Chaos flags can't be lifted by a mod (ModDB:Flag
+-- is true on any flag mod), so an Elemental or Chaos part of a supported skill read 0. Under the 1.0 rules over 0.5 data
+-- only, each supported skill's own Brutality I / II mods (the support's modSource: its 25 / 30% Physical MORE and the
+-- DealNo* flags of its deal_no_elemental_damage / base_deal_no_chaos_damage stats) are taken out after PoB builds the
+-- skill's mod list, and 1.0's two lines put in, as the overlay's own entries (tools/pbexport/stat_maps_10.txt, REWORK1:
+-- DamageGainAsPhysical BASE, ElementalDamage MORE). Over the overlay the 1.0 gem carries them: untouched. Pure Brutality
+-- (III) is assumptions.brutality_10's. A DealNo* flag from any other source stays.
+BRIDGE_R10.BRUTALITY_10 = { SupportBrutalityPlayer = 25, SupportBrutalityPlayerTwo = 30 }
+BRIDGE_R10.BRUTALITY_05_FLAGS = { DealNoFire = true, DealNoCold = true, DealNoLightning = true, DealNoChaos = true }
+
+function BRIDGE_R10.installBrutality10()
+	if BRIDGE_R10.brutalityInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local original = calcs.buildActiveSkillModList
+	if not original then
+		return
+	end
+	BRIDGE_R10.brutalityInstalled = true
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { original(env, activeSkill, ...) }
+		local list = activeSkill and activeSkill.skillModList
+		if list and not BRIDGE_POB_DATA_10 and BRIDGE_R10.on() then
+			for _, support in ipairs(activeSkill.effectList or { }) do
+				local granted = support.grantedEffect
+				local gain = granted and granted.support and BRIDGE_R10.BRUTALITY_10[granted.id]
+				if gain then
+					local source = granted.modSource
+					for i = #list, 1, -1 do
+						local mod = list[i]
+						if mod.source == source and (BRIDGE_R10.BRUTALITY_05_FLAGS[mod.name]
+								or (mod.name == "PhysicalDamage" and mod.type == "MORE")) then
+							table.remove(list, i)
+						end
+					end
+					list:NewMod("DamageGainAsPhysical", "BASE", gain, source)
+					list:NewMod("ElementalDamage", "MORE", -50, source)
+				end
+			end
+		end
+		return unpack(results)
+	end
+end
+
 -- (GGG5, the manager 11 Dec 10:43; GGG4's research, r10/recheck/GGG4.md; UNDERCOUNT) The Kalguuran Expedition's endgame
 -- Boons: three permanent rewards PoB has nowhere (Data/QuestRewards.lua lists the campaign only). The 1.0 game shows them
 -- as quest-reward passives (snapshot-27312575 PassiveSkills: QuestFlagRewardPassiveLogbookQuestRune2Used_ 44745 Vorana's
@@ -5637,6 +5685,7 @@ local function installDerived()
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
+	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
