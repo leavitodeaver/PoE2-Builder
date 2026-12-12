@@ -467,6 +467,13 @@ STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charge
 # its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
 # this much late (a build at ~0 for want of a resource is worth it; the trace names it)
 STARVED_SECONDS = 90.0
+# (SYNERGY8, the manager 12 Dec 07:11 item 2; probe POE2T20406 on bt7: the supports were picked while the starved Raise
+# Zombie counted 0 zombies, serving a 1.3 DPS Ignite; Sacrifice kept at finalize gave 21.0, then ONE supports pass 56.9,
+# PoB's per-zombie 87.6 -> 314) the persistent makers of a starved named main's resource (starved_persistent) also tried
+# INSIDE the search, a step before the supports step each pass ("starved makers"), so the supports, tree and gear are
+# chosen around a fed main. Only when starved_reads fires (a named main reading a resource nothing makes): no PoB call
+# otherwise. POE2_SEARCH_STARVED_EARLY="0" turns it off (STARVED_SOURCES off turns both off).
+STARVED_EARLY = os.environ.get("POE2_SEARCH_STARVED_EARLY", "1") != "0"
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -3431,6 +3438,29 @@ class Search:
                        for r in self.complement_rows or []]}
         return kept
 
+    def reads_a_resource(self) -> bool:
+        """(SYNERGY8, STARVED_EARLY) The request names a main skill that reads one of STARVED_STATES (its gem's own game
+        data, complements.main_reads; no PoB call)."""
+        ctx = getattr(self, "ctx", None)  # (a stand-in search without one: no named main)
+        named = getattr(getattr(ctx, "request", None), "main_skill", None)
+        gem = (getattr(ctx, "any_gems", None) or {}).get(named) if named else None
+        return bool(gem) and any(s in STARVED_STATES for s in complements.main_reads([gem]))
+
+    def starved_round(self, deadline: float) -> bool:
+        """(SYNERGY8, STARVED_EARLY) The search's "starved makers" step: for a starved named main (starved_reads), its
+        persistent makers (starved_persistent), the best kept only if the score rises. Rows in self.starved_rounds. True
+        if one was kept."""
+        states = Search.starved_reads(self) if clock.now() <= deadline else {}
+        if not states:
+            return False
+        row = Search.starved_persistent(self, states, deadline)
+        if row:
+            rounds = getattr(self, "starved_rounds", None)
+            if rounds is None:
+                rounds = self.starved_rounds = []
+            rounds.append({"states": sorted(states), **row})
+        return bool(row.get("kept"))
+
     def starved_persistent(self, states: dict[str, str], deadline: float) -> dict:
         """(SYNERGY8; probe POE2T20404, bt7: Sacrifice, which makes the build's Undead Reviving minions stand in for
         corpses, took the Raise Zombie main from 1.27 to 21.0 Full DPS, on offer and in Spirit, yet the build had none) The
@@ -4783,6 +4813,10 @@ class Search:
             ("side presses", functools.partial(Search.side_press_round, self), (deadline,)),
             ("prune and regrow", self.tree.swap_round, (deadline,)),
         ]
+        if STARVED_EARLY and STARVED_SOURCES and Search.reads_a_resource(self):
+            # (SYNERGY8: before the supports step, only for a named main that consumes a resource; else as before)
+            at = next(i for i, step in enumerate(steps) if step[0] == "supports")
+            steps.insert(at, ("starved makers", functools.partial(Search.starved_round, self), (deadline,)))
         if FILL_IN_SEARCH:  # (SEARCH35: after the supports step; off, the steps are as before)
             steps.insert(3, ("socket fill", self.socket_fill_round, (deadline,)))
         if gems_module.META_MAIN:  # (SEARCH38: after the meta spells; off, the steps are as before)

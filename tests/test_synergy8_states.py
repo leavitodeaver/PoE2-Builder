@@ -267,3 +267,38 @@ def test_the_complement_trials_run_on_what_a_kept_persistent_maker_leaves_starve
     assert inner.Search.starved_finish(search, inner.clock.now() + 60) is True  # (the persistent maker was kept)
     assert seen["only"] == {"Power Charges"}
     assert search.starved_row["persistent"] == {"kept": "Sacrifice"}
+
+
+def test_the_early_step_runs_only_for_a_named_main_that_reads_a_resource(monkeypatch):
+    search, inner = _starved_stub(monkeypatch)
+    assert inner.Search.reads_a_resource(search) is True  # (Raise Zombie: Corpse / Power Charges)
+    search.ctx.request.main_skill = "Fireball"
+    assert inner.Search.reads_a_resource(search) is False
+    search.ctx.request.main_skill = None
+    assert inner.Search.reads_a_resource(search) is False
+    from types import SimpleNamespace
+    assert inner.Search.reads_a_resource(SimpleNamespace()) is False  # (a stand-in with no ctx)
+
+
+def test_the_starved_round_keeps_the_persistent_maker_and_records_it(monkeypatch):
+    search, inner = _starved_stub(monkeypatch, short=0.0)
+    seen = {}
+
+    def persistent(self, states, deadline):
+        seen["states"] = set(states)
+        return {"tried": {"Sacrifice": 3.0}, "kept": "Sacrifice"}
+
+    monkeypatch.setattr(inner.Search, "starved_persistent", persistent)
+    assert inner.Search.starved_round(search, inner.clock.now() + 60) is True
+    assert seen["states"] == {"Corpse", "Power Charges"}
+    assert search.starved_rounds == [{"states": ["Corpse", "Power Charges"], "tried": {"Sacrifice": 3.0},
+                                      "kept": "Sacrifice"}]
+    monkeypatch.setattr(inner.Search, "starved_persistent", lambda self, states, deadline: {})
+    assert inner.Search.starved_round(search, inner.clock.now() + 60) is False
+    assert len(search.starved_rounds) == 1  # (nothing on offer: no row)
+
+
+def test_the_starved_round_does_nothing_for_a_fed_main(monkeypatch):
+    search, inner = _starved_stub(monkeypatch, short=0.0, others=("Corpse Maker",), flow={"Power": (0.4, "x")})
+    monkeypatch.setattr(inner.Search, "starved_persistent", lambda *a: (_ for _ in ()).throw(AssertionError("ran")))
+    assert inner.Search.starved_round(search, inner.clock.now() + 60) is False
