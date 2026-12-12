@@ -281,8 +281,17 @@ CHAOS_PREVENTED = re.compile(rf"^{NUM}% of chaos damage you prevent when hit rec
 # silent on rate modifiers; poe2wiki refuses automated fetches; 1.0.0.md adds a separate "Recoup Speed" (Dustbloom,
 # Warmth), not read here. MEDIUM: PoB's rule, so these readers now agree with PoB's own Recoup outputs.
 TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as life", re.I)
+# (PARSE1, 1.0; an UNDERCOUNT before: still.tsv "PoB left over: prevented Recouped as Life") a 1.0 unique's "10% of Fire
+# Damage prevented Recouped as Life" (UniqueFireDamagePreventedRecouped1, fire_damage_prevented_recouped_as_life_%). PoB
+# parses it with leftover text, so never applies it. The Fire you prevent per hit as CHAOS_PREVENTED's Chaos: PoB's
+# FireEnemyDamage (the boss's hit before your mitigation) less FireTakenHit x Deflection's kept share, at the boss's Fire
+# share of hits (boss_hits.type_shares) and its landed hits; Recoup is from Hits only (KeywordPopups Recoup "When you
+# take damage from a Hit"), so a fully Blocked hit adds none, as the Physical line. x the Life Recovery rate
+# (RECOUP_RATE). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes).
+FIRE_PREVENTED_LIFE = re.compile(rf"^{NUM}% of fire damage prevented recouped as life$", re.I)
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
-             PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP)
+             PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP,
+             FIRE_PREVENTED_LIFE)
 # The game's Light Stun rule (KeywordPopups LightStun, build 26476662): "up to 100% base chance for Hits that deal 100%
 # of the target's maximum Life" (StunThreshold: "A Hit that deals damage equal to or greater than your Stun Threshold
 # is guaranteed to Stun you, and the chance scales down linearly"), "Chances lower than 15% are treated as 0%" (the
@@ -929,7 +938,8 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
                chaos_recoup: list[tuple[float, float, str]] | None = None, chaos_prevented: float = 0.0,
                chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None,
                lifesprigs: int = 0, overrides: list[dict] | None = None, totem_taken: float = 0.0,
-               totem_how: str = "", recoup_mods: dict[str, float] | None = None) -> None:
+               totem_how: str = "", recoup_mods: dict[str, float] | None = None, fire_prevented: float = 0.0,
+               fire_how: str = "") -> None:
     """Life on the boss's hits, your Blocks and your casts (MECHC14, A27-32), each at the build's own rate: `landed` boss
     hits a second and the Life each takes (`life_per_hit`), `blocked` boss hits a second, `casts` Spells cast a second.
     "Recover N% of Missing Life before being Hit" (MECHC16, AUDIT28 A28-1: before, the last hit's Life alone, an OVERCOUNT
@@ -1022,6 +1032,15 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         else:
             income.parts.append(f"{pct:g}% of Physical damage prevented Recouped as {pool}: 0, "
                                 + (prevented_how or "no Physical damage prevented from the boss's hits"))
+    pct = sum(float(m.group(1)) for t in texts if (m := FIRE_PREVENTED_LIFE.match(t.strip())))
+    if pct > 0:  # (PARSE1: FIRE_PREVENTED_LIFE's note)
+        if fire_prevented > 0:
+            income.add("LifePreventedRecoup", pct / 100 * fire_prevented * rm("Life"),
+                       f"{pct:g}% of Fire damage prevented Recouped as Life x {fire_prevented:,.1f} Fire prevented/s "
+                       f"({fire_how}) x {rm('Life'):.2f} Life Recovery rate")
+        else:
+            income.parts.append(f"{pct:g}% of Fire damage prevented Recouped as Life: 0, "
+                                + (fire_how or "no Fire damage prevented from the boss's hits"))
     pct = sum(float(m.group(1) or 100) for t in texts if (m := BLOCK_RECOUP_MANA.match(t.strip())))
     if pct > 0:  # (MECHC49: BLOCK_RECOUP_MANA's note; `blocked_hit` the damage of one blocked hit)
         if blocked > 0 and blocked_hit > 0:

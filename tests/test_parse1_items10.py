@@ -91,3 +91,42 @@ def test_projectile_speed_to_damage_is_pobs_bow_flag():
     found = ledger.translate("Increases and reductions to Projectile speed also apply to Projectile Damage")
     assert found[0].id == "parse1-projectile-speed-to-damage-bows"
     assert found[1] == ["Increases and reductions to Projectile Speed also apply to Damage with Bows"]
+
+
+def test_armour_and_block_per_undead_minion_count_the_undead_alive():
+    """PARSE1 (written during GAMING_PARK_12DEC, no probe yet): "+50 to Armour / +1% Chance to Block per Undead Minion"
+    at the build's Persistent undead minions alive (models.undead_alive); temporary ones not counted, said; none: 0."""
+    from builder.search import models
+    from builder.search.models import Skill
+
+    lines = ["+50 to Armour per Undead Minion", "+1% Chance to Block per Undead Minion"]
+    warriors = Skill("Skeletal Warrior Minion", group=2, summon={"persistent": True, "undead": True, "limit": 4})
+    wolf = Skill("Summon Wolf", group=3, summon={"persistent": True, "undead": False, "limit": 2})
+    constructs = Skill("Unearth", group=4, summon={"persistent": False, "undead": True, "limit": 3, "duration": 8})
+    spark = Skill("Spark", group=1, spell=True)
+    mods, notes = models.undead_per_minion_model(lines, [spark, warriors, wolf, constructs], spark, {})
+    assert mods == [models.line("+1 to Armour", 200.0), models.line("+1% to Block chance", 4.0)]
+    assert [n["value"] for n in notes] == ["+200.0", "+4.0%"] and "Unearth" in notes[0]["basis"]
+    mods, notes = models.undead_per_minion_model(lines, [spark, wolf], spark, {})
+    assert mods == [] and [n["value"] for n in notes] == ["+0.0", "+0.0%"]
+    assert models.undead_per_minion_model(["+50 to Armour"], [spark, warriors], spark, {}) == ([], [])
+    entry = next(e for e in ledger.entries() if e.id == "parse1-model-armour-block-per-undead-minion")
+    assert all(entry.matches(t) for t in lines) and not entry.matches("+50 to Armour")
+
+
+def test_fire_damage_prevented_recoups_as_life_at_the_fire_prevented():
+    """PARSE1 (written during GAMING_PARK_12DEC, no probe yet): a 1.0 unique's "10% of Fire Damage prevented Recouped as
+    Life": N% x the Fire the build prevents a second (hit_rates' fire_prevented) x the Life Recovery rate; none: 0, said."""
+    from builder.search import recovery
+    from builder.search.recovery import Income
+
+    line = "10% of Fire Damage prevented Recouped as Life"
+    assert recovery.FIRE_PREVENTED_LIFE in recovery.HIT_LINES and recovery.FIRE_PREVENTED_LIFE.match(line)
+    income = Income()
+    recovery.hit_income(income, {"Life": 2000}, [line], fire_prevented=400.0, fire_how="test")
+    assert income.rates["LifePreventedRecoup"] == pytest.approx(0.1 * 400)
+    none = Income()
+    recovery.hit_income(none, {"Life": 2000}, [line], fire_prevented=0.0, fire_how="")
+    assert none.pool("Life") == 0 and "no Fire damage prevented" in " ".join(none.parts)
+    entry = next(e for e in ledger.entries() if e.id == "parse1-model-fire-prevented-recoup")
+    assert entry.matches(line) and not entry.matches("10% of Physical Damage prevented Recouped as Life")

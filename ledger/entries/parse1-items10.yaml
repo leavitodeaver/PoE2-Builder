@@ -345,3 +345,45 @@
             "scratch/patch1/dl/1.0.0.txt 361-362 (Xoph's Blood)", "scratch/parse1/p24311.log (POE2T24311)",
             "scratch/parse1/p24313.log (POE2T24313: through our ledger, the same four shifts)"]
   status: proposed
+
+- id: parse1-model-armour-block-per-undead-minion
+  title: '1.0 uniques, "+N to Armour per Undead Minion" and "+N% Chance to Block per Undead Minion" (models.undead_per_minion_model)'
+  kind: pob_gap
+  model: undead_per_minion
+  match: '^\+\d+(?:\.\d+)?(?:% Chance to Block| to Armour) per Undead Minion$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 mods UniqueArmourPerUndeadMinion1 (+50, physical_damage_reduction_rating_per_active_undead_minion) and
+    UniqueBlockPerUndeadMinion1 (+1%, additional_block_%_per_active_undead_minion). PoB leaves "per Undead" over (the
+    1.0 gap sweep, still.tsv), so never applies them: 0 before (checked: no ledger entry, model or bridge line on
+    parse-1, model10, r10-items2, meta-1, map-1, advice-1 or cov-r10a names either line). The model:
+    PoB's "+1 to Armour" / "+1% to Block chance" (ModCache: Armour BASE, BlockChance BASE) x the line's value x the
+    build's undead minions alive on average (models.undead_alive, the count The Dark Defiler and Sacrifice of Loyalty
+    use: Persistent CreatesUndeadMinion summons at their limit less the share the build's own minion deaths keep down;
+    His Grave Command's Bound Undead too). The stats say "active" undead minions, so temporary ones (a duration) alive
+    also count in the game: not counted (an UNDERCOUNT, said in the note). NEEDS a real-PoB apply probe after the game
+    (written during GAMING_PARK_12DEC, no probes): a Skeletal Warrior build with each line, Armour / Block before / after.
+  sources: ["data/game-27340507/tables/Mods.json (UniqueArmourPerUndeadMinion1, UniqueBlockPerUndeadMinion1)",
+            "scratch/manager/research/uniques-1-0-GAME.md 1295-1296", "builder/search/models.py (undead_alive)"]
+  status: proposed
+
+- id: parse1-model-fire-prevented-recoup
+  title: '1.0 unique, "N% of Fire Damage prevented Recouped as Life" (recovery.FIRE_PREVENTED_LIFE, at the Fire the build prevents)'
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(?:\.\d+)?% of Fire Damage prevented Recouped as Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 mod UniqueFireDamagePreventedRecouped1 (10%, fire_damage_prevented_recouped_as_life_%). PoB leaves "prevented
+    Recouped as Life" over (the 1.0 gap sweep, still.tsv), so never applies it: 0 before (checked: no ledger entry, model
+    or bridge line on parse-1, model10, r10-items2, meta-1, map-1, advice-1 or cov-r10a names the Fire form). The model
+    mirrors the Chaos charm line's (recovery.CHAOS_PREVENTED, MECHC49): the boss's Fire per hit before your mitigation
+    (PoB's FireEnemyDamage) less what you take (FireTakenHit x Deflection's kept share), at the boss's Fire share of hits
+    and its landed hits a second (Assumptions.hit_rates), x N% x the Life Recovery rate. Recoup is from Hits only
+    (KeywordPopups Recoup). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes):
+    a Fire-resistant build against a Fire-hitting boss preset, Life recovery before / after.
+  sources: ["data/game-27340507/tables/Mods.json (UniqueFireDamagePreventedRecouped1)",
+            "scratch/manager/research/uniques-1-0-GAME.md 1232", "builder/search/recovery.py (FIRE_PREVENTED_LIFE)"]
+  status: proposed

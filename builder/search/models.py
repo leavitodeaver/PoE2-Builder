@@ -59038,6 +59038,45 @@ def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skil
     return ([raw_mod("Damage", "MORE", value, tag="jewel16-sacrifice-of-loyalty")] if value > 0 else []), [note]
 
 
+# (PARSE1, 1.0 uniques; an UNDERCOUNT before: still.tsv "PoB left over: per Undead") "+50 to Armour per Undead Minion"
+# (UniqueArmourPerUndeadMinion1, physical_damage_reduction_rating_per_active_undead_minion) and "+1% Chance to Block per
+# Undead Minion" (UniqueBlockPerUndeadMinion1, additional_block_%_per_active_undead_minion). PoB parses neither whole, so
+# never applies them. The count is undead_alive's (the build's Persistent undead minions at their limit, less the share
+# its own minion deaths keep down; His Grave Command's Bound Undead too, R93-26), the mean over the fight; the stats say
+# "active" undead minions, so temporary ones alive also count in the game: not counted here (an UNDERCOUNT, said). As
+# PoB's "+1 to Armour" / "+1% to Block chance" (ModCache: Armour BASE / BlockChance BASE) x the count, on you. A mean
+# count is a fair stand-in for a linear line; near the Block cap PoB's own cap applies. NEEDS a real-PoB apply probe
+# (written during GAMING_PARK_12DEC, no probes).
+UNDEAD_PER_MINION = (
+    (re.compile(r"^\+(\d+(?:\.\d+)?) to Armour per Undead Minion$", re.I), "+1 to Armour", "Armour"),
+    (re.compile(r"^\+(\d+(?:\.\d+)?)% Chance to Block per Undead Minion$", re.I), "+1% to Block chance", "Block chance"),
+)
+
+
+def undead_per_minion_model(texts: list[str], skills: list[Skill], main: Skill | None, stats: dict,
+                            bound: Iterable[int] = ()) -> tuple[list[dict], list[dict]]:
+    """(PARSE1) The 1.0 "+N to Armour / +N% Chance to Block per Undead Minion" lines at the build's undead minions
+    alive on average (see above)."""
+    found = [(sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip()))), pob, what)
+             for pattern, pob, what in UNDEAD_PER_MINION]
+    found = [f for f in found if f[0] > 0]
+    if not found:
+        return [], []
+    alive, how = undead_alive(skills, main, stats, bound)
+    mods, notes = [], []
+    for value, pob, what in found:
+        total = value * alive
+        if total > 0:
+            mods.append(line(pob, total))
+        unit = "%" if what == "Block chance" else ""
+        notes.append({"label": f"{what} per Undead Minion*", "value": f"+{total:.1f}{unit}", "confidence": "MEDIUM",
+                      "basis": (f"+{value:g}{unit} {what} per Undead Minion x {alive:.2f} undead minions alive on average "
+                                f"({how}); PoB leaves 'per Undead' unparsed and never applies it (0 before)"),
+                      "play": (f"Keep your undead minions up: +{total:.0f}{unit} {what} with them, +0 without"
+                               if total > 0 else f"No Persistent undead minions for {what} per Undead Minion: +0")})
+    return mods, notes
+
+
 # Explosive Spear's lodged-spear Limit (JEWEL16; the coverage row base_number_of_remote_spear_mines_allowed, an OVERCOUNT
 # for a fast thrower: PoB scores the Explosion set at the attack rate). The game: "Hurl a single payload Spear that ...
 # lodges in terrain where it lands. The Spear will explode at the end of its Detonation Time or if Detonated"
