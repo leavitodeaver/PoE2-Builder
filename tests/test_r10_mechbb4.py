@@ -285,13 +285,14 @@ def test_flammability_stacks_on_pobs_own_hit_chance():
 def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
     import dataclasses
     curse = models.CurseUse("Vulnerability", 1.0, "x", False, 9.0, hexblast=True, delay=1.5)
-    # put back by itself: early 0.35 / 1.5 = 0.233 detonations' worth a second against waiting 1 / 6.0 = 0.167
+    # put back by itself: early 0.353 / 1.5 = 0.235 PoB hits' worth a second against waiting 1.058 / 6.0 = 0.176
+    # (RECHECK6: the 1.0 game files' shares of PoB's 0.5 hit, models.hexblast_shares_10)
     assert models.hexblast_play(curse, 0.0)[2]
-    # the curse raises other damage by hex_other detonations a second while on; waiting carries it 4.5 s of 6.0:
-    # 0.167 + 0.75 x hex_other beats 0.233 above hex_other = 0.089
-    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.08), 0.0)[2]
-    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.1), 0.0)
-    assert not early and value == 1.0 and cycle == pytest.approx(6.0)
+    # the curse raises other damage by hex_other PoB hits a second while on; waiting carries it 4.5 s of 6.0:
+    # 0.176 + 0.75 x hex_other beats 0.235 above hex_other = 0.078
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.07), 0.0)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.09), 0.0)
+    assert not early and value == pytest.approx(3 * 2.75 / 7.8) and cycle == pytest.approx(6.0)
 
 
 # ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----

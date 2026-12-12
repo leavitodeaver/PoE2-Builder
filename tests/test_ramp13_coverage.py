@@ -45,7 +45,13 @@ def test_the_stored_poison_per_percent_moves_the_burst():
 HEX = {models.HEXBLAST_REMAINING_STAT: 10.0, models.HEXBLAST_MAX_STAT: 10.0}  # (quality 20: 0.5 a quality)
 
 
-def test_hexblast_counts_the_duration_left_on_the_curse_it_removes():
+@pytest.fixture
+def rules05(monkeypatch):
+    """(RECHECK6) these pin 0.5's per-second-left quality bonus; 1.0's Hexblast: tests/test_recheck6_hexblast.py"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+def test_hexblast_counts_the_duration_left_on_the_curse_it_removes(rules05):
     """(RAMP13, an UNDERCOUNT before) Hexblast's quality: 10% more a second left on the removed curse. Waiting for the
     curse (its cycle longer than the cast interval) detonates it at half its duration left."""
     hexblast, despair = models.Skill("Hexblast", 1, spell=True), models.Skill("Despair", 2, spell=True, cast_time=0.6)
@@ -56,7 +62,7 @@ def test_hexblast_counts_the_duration_left_on_the_curse_it_removes():
     assert not [m for m in plain if m["line"] == "1% more Damage"]  # (no quality read: as before)
 
 
-def test_hexblast_casting_slower_finds_less_duration_left():
+def test_hexblast_casting_slower_finds_less_duration_left(rules05):
     hexblast = models.Skill("Hexblast", 1, spell=True)
     uses = [models.CurseUse("Despair", 1.0, "an Aura (Blasphemy)", False, 2.0)]  # found 1/0.3 - 1.5 s after landing
     mods, notes = models.hexblast_model([hexblast], uses, {"Speed": 0.3}, hexblast, HEX)
@@ -64,7 +70,7 @@ def test_hexblast_casting_slower_finds_less_duration_left():
     assert "x1.0" in notes[0]["value"]
 
 
-def test_hexblast_explosions_a_cast_cap_the_curses_counted():
+def test_hexblast_explosions_a_cast_cap_the_curses_counted(rules05):
     hexblast = models.Skill("Hexblast", 1, spell=True)
     uses = [models.CurseUse(f"Curse {i}", 1.0, "an Aura", False, 8.0) for i in range(3)]
     capped = {**HEX, models.HEXBLAST_MAX_STAT: 2.0}

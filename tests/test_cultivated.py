@@ -59,8 +59,11 @@ def test_the_search_is_offered_only_outcomes_pob_scores_and_the_rest_stay_listed
     assert "not_offered" in keystone and keystone not in cultivated.outcomes("Flesh Crucible")
     # ... offered instead as one outcome per keystone of the game's PassiveKeystoneList (CULT5)
     keystones = [o for o in cultivated.outcomes("Flesh Crucible") if o["mod"].startswith(keystone["mod"] + ":")]
-    assert [o["lines"] for o in keystones] == [[k] for k in cultivated.KEYSTONE_TABLE] and len(keystones) == 33
-    assert all(o["share"] == pytest.approx(1 / 33) for o in keystones)
+    # 0.5's 33 rows, or 1.0's 38 under the 1.0 rules less the one PoB has no node for (RECHECK6)
+    table = cultivated.keystone_table()
+    read = [k for k in table if table is cultivated.KEYSTONE_TABLE or k not in cultivated.KEYSTONE_NO_NODE_10]
+    assert [o["lines"] for o in keystones] == [[k] for k in read] and len(table) in (33, 38)
+    assert all(o["share"] == pytest.approx(1 / len(table)) for o in keystones)
     assert all(cultivated.outcome_lines(o) is not None for name in cultivated.uniques() for o in cultivated.outcomes(name))
 
 
@@ -326,7 +329,8 @@ def test_pob_gives_a_body_armour_a_helmet_soul_cores_bonus_with_splendours_culti
     assert after["Mana"] > before["Mana"] * 1.03  # the helmet's 5% increased maximum Mana now counts
 
 
-def test_flesh_crucibles_keystone_outcomes_match_its_plain_versions_and_cost_33_times_the_tries():
+def test_flesh_crucibles_keystone_outcomes_match_its_plain_versions_and_cost_33_times_the_tries(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # PoB 0.5's 33 versions against 0.5's table (1.0's 38: test_recheck6)
     # the game's PassiveKeystoneList (the index's table) and PoB's 33 keystone versions of the plain item: one set
     raw = pob_raw("Flesh Crucible")
     versions = {line.split("}", 1)[1] for line in raw.splitlines() if line.startswith("{variant:")}

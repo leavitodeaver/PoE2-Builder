@@ -275,6 +275,12 @@ RUNE_FLAGS_10 = {
 # count, 99000 + n), "bonded" / "bonded_orders": the same for the Bonded lines}}. Existing runes change too: a socketed
 # rune reads the game's current text (the notes say "existing items are unaffected" only of Kingsguard, line 1404).
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
+    # (RECHECK6; GGG's 11 Dec note edit) "Legacy of Lifesprig Rune: After spending 200 Mana your next plant skill will be
+    # Overgrown (previously +2 to Level of all Spell Skills)": the 1.0 export / PoB's 1.0 overlay ModRunes.lua wand slot,
+    # in its wording, statOrder 9887 (the overlay's); the Bonded line kept (the overlay's is unchanged). Before: 0.5's +2
+    # Spell levels under 1.0 while the overlay is off, an OVERCOUNT. models.OVERGROW_MANA reads the line
+    "Legacy of Lifesprig": {"wand": {"lines": ["After spending 200 mana your next Plant skill will be Overgrown"],
+                                     "orders": {1: 9887}}},
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
     # 1428: "The Idol of Thruldana now grants Targets can be affected by +1 of your Poisons at the same time, Poisons you inflict deal
@@ -935,12 +941,42 @@ BASE_IMPLICITS_10 = {
     # base that had none (added). Blackfire's new 6-36 Fire damage (line 1463) is a weapon-damage change: WAITS-1.0-DATA
     **{(n, "Crossbow"): [("Loads an additional bolt", "Rain Skills fire an additional Projectile")]
        for n in ("Dyad Crossbow", "Twin Crossbow", "Gemini Crossbow")},
+    # (RECHECK6, 11 Dec: GGG's 11 Dec note edit, checked against the 1.0 export 27312575 BaseItemTypes Implicit_Mods and
+    # PoB's 1.0 overlay Bases/crossbow.lua, whose wording is used) Construct / Desolate: Cooldown Recovery, NOT an extra
+    # bolt (an OVERCOUNT of a bolt a magazine before); Bleak: the export keeps "Loads an additional bolt"
+    # (CrossbowImplicitAdditionalAmmo1) though the notes list it with the Cooldown ones: the game data kept (UNVERIFIED
+    # against live listings); Varnished / Engraved: a bolt (new; an UNDERCOUNT before)
+    **{(n, "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate")]
+       for n in ("Construct Crossbow", "Desolate Crossbow")},
     **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
-       for n in ("Construct Crossbow", "Bleak Crossbow", "Desolate Crossbow")},
+       for n in ("Bleak Crossbow", "Varnished Crossbow", "Engraved Crossbow")},
+    ("Alloy Crossbow", "Crossbow"): [(None, "(10-15)% reduced Movement Speed Penalty from using Skills while moving")],
     **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce an additional Target")]
        for n in ("Piercing Crossbow", "Elegant Crossbow")},
-    ("Blackfire Crossbow", "Crossbow"): [(None, "(30-40)% increased Ignite Magnitude")],
-    ("Trarthan Cannon", "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6) Blackfire: "20% more Ignite duration" (the export's local_blackfire_implicit_ignite_duration_+%_final 20;
+    # its other stat, 35% of base damage as Fire, is the weapon's damage row), not 30-40% Ignite Magnitude (an OVERCOUNT
+    # before); Trarthan Cannon: 25-35% (was 15-25: an UNDERCOUNT)
+    ("Blackfire Crossbow", "Crossbow"): [(None, "20% more Ignite duration")],
+    ("Trarthan Cannon", "Crossbow"): [(None, "(25-35)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (RECHECK6; GGG's 11 Dec bow / quarterstaff / spear implicits, new items only: the export's rows in the overlay's
+    # wording; 0.5's lines replaced where there were any, PoB 0.5 Bases)
+    **{(n, "Bow"): [("50% reduced Projectile Range", "Bow Rain Skills fire 50% increased number of Projectiles")]
+       for n in ("Artillery Bow", "Obliterator Bow")},
+    ("Tribal Bow", "Bow"): [(None, "Targets can be affected by +1 of your Poisons at the same time")],
+    ("Double Limb Bow", "Bow"): [(None, "Repeatable Attacks have (20-25)% chance to Repeat an additional time")],
+    ("Heavy Bow", "Bow"): [(None, "Mark Skills have +1 to Limit")],
+    **{(n, "Staff"): [(None, "Freeze you inflict can be Consumed +1 times before being removed")]
+       for n in ("Crescent Quarterstaff", "Lunar Quarterstaff")},
+    **{(n, "Staff"): [(None, "Fissures Branch an additional time")] for n in ("Slicing Quarterstaff", "Razor Quarterstaff")},
+    **{(n, "Staff"): [(None, "50% increased Broken Stance Magnitude")]
+       for n in ("Smooth Quarterstaff", "Dreaming Quarterstaff")},
+    **{(n, "Spear"): [(None, "Final Strikes can be performed twice in succession")] for n in ("Forked Spear", "Pronged Spear")},
+    **{(n, "Spear"): [(None, "Strikes are Ancestrally Boosted, no more than once every 6 seconds")]
+       for n in ("Seaglass Spear", "Akoyan Spear")},
+    **{(n, "Spear"): [(None, "(15-20)% of Blood Loss on enemies Leeched as Life on Killing Blow")]
+       for n in ("Bladed Spear", "Sword Spear")},
+    ("Striking Spear", "Spear"): [(None, "+20 to Spirit")],
+    ("Helix Spear", "Spear"): [(None, "Physical Damage with Hits is Lucky")],
     # (lines 1496-1502, maces; 1497 is MECHB3's row, 1500-1501 MECH-A's: those lanes read the lines, the bases are here)
     **{(n, "One Hand Mace"): [(None, "25% increased Melee Strike Range with this weapon")]
        for n in ("Spiked Club", "Runeforged Spiked Club")},
@@ -1052,6 +1088,32 @@ UNIQUE_TEXT_10 = {
         "Gain Deflection Rating equal to 100% of Missing Armour",
         "(80-100)% increased Armour Break Duration",
         "Break your Armour equal to 1% of Physical Damage you deal with Hits"]),
+    # (RECHECK6, GGG's 11 Dec note edits; values checked against the 1.0 export 27312575's unique mods) Sunsplinter
+    # "+2/+1/+1 to Fire/Cold/Lightning skills at random (previously +3/+2/+1)": UniqueAdditionalElementalGemLevels1-6 are
+    # the six orders of (2, 1, 1); each 0.5 variant holds one each of 1 / 2 / 3, so 3 -> 2, 2 -> 1, 1 -> 1 gives its 1.0
+    # order (an OVERCOUNT of 2 levels before)
+    "Sunsplinter": ("11 Dec edit", [
+        (f"+{old} to Level of all {kind} Skills", f"+{new} to Level of all {kind} Skills")
+        for kind in ("Fire", "Cold", "Lightning") for old, new in ((3, 2), (2, 1))], []),
+    # Fairgraves' Curse "200-300% increased Flammability Magnitude (previously 30-50%); 75-100% increased Ignite Magnitude
+    # (previously 10-20%)": UniqueIgniteChanceIncrease4 (ignite_chance_+% 200-300) / UniqueIgniteEffect3 (75-100) (an
+    # UNDERCOUNT before)
+    "Fairgraves' Curse": ("11 Dec edit", [
+        ("(30-50)% increased Flammability Magnitude", "(200-300)% increased Flammability Magnitude"),
+        ("(10-20)% increased Ignite Magnitude", "(75-100)% increased Ignite Magnitude")], []),
+    # Original Sin "Chaos Resistance of Enemies in your Presence is 0" (UniqueLoreweaveOriginalSin2,
+    # enemies_in_presence_have_no_chaos_resistance; the export's other Original Sin row is the conversion): it replaces the
+    # wearer's "Chaos Resistance is zero" (no such unique row in the export, checked: Mods with "OriginalSin" in the id).
+    # PoB parses no form of the new line (checked: vendor ModParser "in your presence"): FOR the ledger lane, a gap row
+    # (an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance)
+    "Original Sin": ("11 Dec edit", [("Chaos Resistance is zero", "Chaos Resistance of Enemies in your Presence is 0")], []),
+    # Redblade Banner (the notes' 10 Dec rework; 1.0.0.md 1906-1907): "(20-30)% increased Block chance (previously
+    # 10-15%)", and the 1.0 PoB overlay's text (made from the 1.0 export's mod rows: Uniques/shield.lua) reads (80-120)%
+    # increased Armour where 0.5 has (60-100)% (one source for the Armour: the overlay; the notes give none). Its new Redblade
+    # Ferocity (UniqueShieldRedbladeFerocity1: Shield attacks always Crit for 8 s once a Warcry counts 20 Power, not
+    # refreshed while active) has no line PoB reads: NOT MODELLED (an UNDERCOUNT for shield-attack builds), RECHECK6's route.
+    "Redblade Banner": ("10 Dec edit", [("(10-15)% increased Block chance", "(20-30)% increased Block chance"),
+                                        ("(60-100)% increased Armour", "(80-120)% increased Armour")], []),
     "Idle Hands": ("264-265", [
         ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
     "Nightscale": ("290-292", [
@@ -1131,6 +1193,11 @@ def pob_base_names_10(moves: dict[str, str]) -> dict[str, str]:
     return {old: POB_RUNEMASTERED_10.get((old, new), POB_BASE_NAMES_10.get(new, new)) for old, new in moves.items()}
 
 
+# (RECHECK6) an entry whose swaps chain (Sunsplinter's 3 -> 2, 2 -> 1) applies only to text still holding this 0.5 line, so
+# a unique text that is already 1.0's (a tool_uniques "replaces" copy, a later data dump) isn't cut twice
+UNIQUE_TEXT_10_IF = {"Sunsplinter": "+3 to Level of all"}
+
+
 def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
     from builder import rules10
@@ -1139,6 +1206,8 @@ def unique_10(unique: dict) -> dict:
     if not rules10.on() or not unique.get("raw"):
         return unique
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
+    if name in UNIQUE_TEXT_10_IF and UNIQUE_TEXT_10_IF[name] not in unique["raw"]:  # (RECHECK6: already 1.0's text)
+        swaps, added = [], []
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
     moves = pob_base_names_10(moves)  # (GAP4: the base names PoB's data holds)

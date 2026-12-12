@@ -64,8 +64,9 @@ def test_565_extract_share_is_idempotent_on_the_bridges_capped_field(rules10):
 # ---- 1.0.0 line 564: Extracting from a Poisoned target explodes for the stored damage again (UNDERCOUNT before) ----
 
 def test_564_the_explosion_doubles_an_extraction_on_a_poisoned_boss(rules10):
-    assert models.impale_explosion_factor(1.0) == pytest.approx(2.0)
-    assert models.impale_explosion_factor(0.4) == pytest.approx(1.4)
+    # (RECHECK6: GGG's 11 Dec edit / 1.0 KeywordPopups: the eruption is 20% of the stored damage, was 100%)
+    assert models.impale_explosion_factor(1.0) == pytest.approx(1.2)
+    assert models.impale_explosion_factor(0.4) == pytest.approx(1.08)
     assert models.impale_explosion_factor(0.0) == pytest.approx(1.0)
 
 

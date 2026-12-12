@@ -93,12 +93,19 @@ def test_weapon_implicits(pools, monkeypatch):
     for (name, kind), swaps in items10.BASE_IMPLICITS_10.items():
         if name == "*":
             continue
+        if name == "Bladed Spear":  # (RECHECK6: 1.0's name for Sword Spear, renames_1_0.yaml line 1555; both keyed)
+            assert "Sword Spear" in by
+            continue
         assert by[name]["type"] == kind, name
         new = items10.base_10(by[name])["implicit"]
         for old, line in swaps:
             assert old is None or old in by[name]["implicit"], name
             assert line in new and (old is None or old not in new), name
-    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "Loads an additional bolt"
+    # (RECHECK6: the 1.0 export / GGG's 11 Dec edit: Construct trades the bolt for Cooldown Recovery; Bleak keeps it)
+    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "(15-25)% increased Cooldown Recovery Rate"
+    assert items10.base_10(by["Bleak Crossbow"])["implicit"] == "Loads an additional bolt"
+    assert items10.base_10(by["Blackfire Crossbow"])["implicit"] == "20% more Ignite duration"
+    assert items10.base_10(by["Artillery Bow"])["implicit"] == "Bow Rain Skills fire 50% increased number of Projectiles"
 
 
 def test_crit_lines(pools, monkeypatch):

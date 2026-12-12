@@ -317,25 +317,27 @@ def _curse(by_hand=True, duration=9.0):
 
 
 def test_980_a_hand_cast_curse_still_waits(rules10):
-    # cast 0.7: early 0.35 x (1 - 0.7 / 2.2) / 2.2 = 0.108 a second against waiting 1 x (1 - 0.7 / 6.7) / 6.7 = 0.134
+    # (RECHECK6: shares of PoB's 0.5 hit, the 1.0 game files: early 2.75 / 7.8 = 0.353, waited x3 = 1.058)
+    # cast 0.7: early 0.353 x (1 - 0.7 / 2.2) / 2.2 = 0.109 a second against waiting 1.058 x (1 - 0.7 / 6.7) / 6.7 = 0.141
     cycle, value, early = models.hexblast_play(_curse(), 0.7)
-    assert not early and value == 1.0 and cycle == pytest.approx(0.7 + 1.5 + 4.5)
+    assert not early and value == pytest.approx(3 * 2.75 / 7.8) and cycle == pytest.approx(0.7 + 1.5 + 4.5)
 
 
 def test_980_a_curse_put_back_by_itself_is_detonated_as_it_lands(rules10):
-    # no recast: early 0.35 / 1.5 = 0.233 a second against waiting 1 / 6.0 = 0.167
+    # no recast: early 0.353 / 1.5 = 0.235 a second against waiting 1.058 / 6.0 = 0.176 (RECHECK6's shares)
     cycle, value, early = models.hexblast_play(_curse(by_hand=False), 0.0)
-    assert early and value == pytest.approx(0.35) and cycle == pytest.approx(1.5)
-    # a short curse: waiting wins again (1 / (1.5 + 1) = 0.4 > 0.233)
+    assert early and value == pytest.approx(2.75 / 7.8) and cycle == pytest.approx(1.5)
+    # a short curse: waiting wins again (1.058 / (1.5 + 1) = 0.423 > 0.235)
     assert not models.hexblast_play(_curse(by_hand=False, duration=2.0), 0.0)[2]
 
 
 def test_980_the_model_weights_the_detonations_by_their_damage(rules10):
     main = Skill("Hexblast", group=1, spell=True)
-    # an auto-applied curse: 1 / 1.5 s detonations at 35% against 2 casts a second: 0.667 / 2 x 0.35 -> 88.3% less
+    # an auto-applied curse: 1 / 1.5 s detonations at 35.3% (RECHECK6) against 2 casts a second: 0.667 / 2 x 0.353
+    # -> 88.2% less
     mods, notes = models.hexblast_model([main], [_curse(by_hand=False)], {"Speed": 2.0}, main)
     less = next(m for m in mods if "less" in str(m))
-    assert "88.3" in str(less) and "detonated as it lands" in notes[0]["basis"]
+    assert "88.2" in str(less) and "detonated as it lands" in notes[0]["basis"]
 
 
 def test_980_the_05_path(rules05):

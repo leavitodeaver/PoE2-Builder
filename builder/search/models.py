@@ -771,7 +771,13 @@ UNDEATH_LIMIT_MORE = 100.0
 # in line 873's list: the note's own word "currently as follows"; checked: 1.0.0.md every "Undead" line (354, 525,
 # 571, 758, 873, 1288); second source: poe2db's 1.0 Undead type not yet exported (UNVERIFIED for any skill line 873
 # leaves out, e.g. a unique's own skeleton skill: matched by its "Skeletal" / "Skeleton" name, LOW)).
-UNDEAD_MINION_SKILLS = ("Raise Zombie", "Soul Crystal", "Skeletal ", "Skeleton ", "Spectre", "Unearth")
+# (RECHECK6, 11 Dec) The 1.0 data's own list, from the skill type CreatesUndeadMinion (ActiveSkillType 120): every 1.0
+# PoB overlay skill carrying it (checked: data/pob-data-1_0/game-27312575/Data/Skills/*.lua, the export of build
+# 27312575): Raise Zombie, the eight Skeletal X, Summon Spectre, Unearth, and three line 873 left out: Raging Spirits
+# (the notes' 10 Dec edit added it: "Raging Spirits was added"; an UNDERCOUNT before), Raise Husk and Dead Ringer (new 1.0
+# skills). Soul Crystal: by group, as before (its Tamed Companion has no such skill row).
+UNDEAD_MINION_SKILLS = ("Raise Zombie", "Soul Crystal", "Skeletal ", "Skeleton ", "Spectre", "Unearth", "Raging Spirits",
+                        "Raise Husk", "Dead Ringer")
 ARCHON_UNDEATH_COMMAND_INC = 100.0  # (1.0.0 line 571: 100% increased Cooldown recovery, Undead Minion Commands only)
 
 
@@ -5103,19 +5109,51 @@ HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse onc
 # bonus (more duration left on an early detonation: it favours EARLY, an UNDERCOUNT where only it would tip the pick);
 # the bonus is then read for the play picked. The curse's own effect on the boss between detonations is as before (not
 # modelled: an OVERCOUNT for other damage, larger under EARLY, named in the note).
-HEXBLAST_EARLY_LESS_1_0 = 65.0
+HEXBLAST_EARLY_LESS_1_0 = 65.0  # (the notes' wording; RECHECK6: the game files give it as below, kept for the text)
+# (RECHECK6, 11 Dec; GGG's 11 Dec note edit "Quality: 50% more damage if over half the duration has expired, at 20%
+# quality") The 1.0 game files (27312575, HexblastPlayer; PoB's 1.0 overlay act_int.lua the same) build it the other way
+# round: the base hit is CUT (statSets baseEffectiveness 2.75, was 0.5's 7.8: 35.3% of it, the notes' "65% less") and a
+# constant stat hexblast_damage_+%_final_while_curse_is_50%_expired = 200 (+2.5 a 1% quality: its qualityStats, which
+# replace 0.5's per-second-left stat) raises a WAITED detonation (and hexblast_area_of_effect_+%_final_while_curse_is_50%
+# _expired 100: one boss, no effect). PoB reads neither 1.0 stat (checked: vendor SkillStatMap.lua / ModCache.lua have
+# no "hexblast_damage_+%_final_while"), so PoB's hit is the 0.5 base (overlay off) or the cut 1.0 base (overlay on):
+# hexblast_shares_10 gives (early, waited) as shares of PoB's hit for either. Before: waited = PoB's hit and early =
+# 0.35 of it, plus 0.5's per-second quality bonus: on the 0.5 data an OVERCOUNT up to x1.8 for an early play with
+# quality (+0.35 x 10% a second left), on the 1.0 data an UNDERCOUNT x3 (waited) / x2.86 (early).
+HEXBLAST_WAITED_STAT = "hexblast_damage_+%_final_while_curse_is_50%_expired"
+HEXBLAST_WAITED_MORE_1_0 = 200.0  # (constant stat, 1.0 export)
+HEXBLAST_WAITED_QUALITY_1_0 = 2.5  # (its qualityStats a 1% quality: 50 at 20%)
+HEXBLAST_REMAINING_PER_QUALITY_05 = 0.5  # (0.5's per-second-left quality stat a 1%: reads the gem's quality off 0.5 data)
+HEXBLAST_BASE_EFFECTIVENESS = (7.8000001907349, 2.75)  # (0.5, 1.0) statSets baseEffectiveness, same level scaling
 
 
-def hexblast_play(use, cast_time: float) -> tuple[float, float, bool]:
-    """(cycle s, damage a detonation as a share of full, detonated early) for a curse Hexblast detonates (see above);
-    `cast_time` its recast's (0: put back by itself)."""
+def hexblast_shares_10(level_stats: dict | None = None) -> tuple[float, float]:
+    """(early, waited) damage of one 1.0 detonation as a share of the hit PoB scores (see above). `level_stats`:
+    Hexblast's own stats from PoB; the 1.0 constant stat in them means PoB scored the 1.0 base, else the 0.5 base (the
+    gem's quality read from 0.5's per-second stat). None: the base by whether PoB's 1.0 data is active, quality 0."""
+    stats = level_stats or {}
+    if HEXBLAST_WAITED_STAT in stats:
+        return 1.0, 1 + number(stats.get(HEXBLAST_WAITED_STAT)) / 100
+    if level_stats is None:
+        from builder.pob import data10
+
+        if data10.active():
+            return 1.0, 1 + HEXBLAST_WAITED_MORE_1_0 / 100
+    quality = number(stats.get(HEXBLAST_REMAINING_STAT)) / HEXBLAST_REMAINING_PER_QUALITY_05
+    scale = HEXBLAST_BASE_EFFECTIVENESS[1] / HEXBLAST_BASE_EFFECTIVENESS[0]
+    return scale, scale * (1 + (HEXBLAST_WAITED_MORE_1_0 + HEXBLAST_WAITED_QUALITY_1_0 * quality) / 100)
+
+
+def hexblast_play(use, cast_time: float, shares: tuple[float, float] | None = None) -> tuple[float, float, bool]:
+    """(cycle s, damage a detonation as a share of PoB's hit, detonated early) for a curse Hexblast detonates (see
+    above); `cast_time` its recast's (0: put back by itself); `shares`: hexblast_shares_10's (early, waited)."""
     wait = cast_time + use.delay + use.duration / 2
     if not rules10.on():
         return wait, 1.0, False
+    left, full = shares if shares is not None else hexblast_shares_10()
     early = cast_time + use.delay
     if early <= 0:
-        return wait, 1.0, False
-    left = 1 - HEXBLAST_EARLY_LESS_1_0 / 100
+        return wait, full, False
 
     def kept(cycle: float) -> float:
         return 1 - min(1.0, cast_time / cycle) if cycle > 0 else 0.0
@@ -5125,9 +5163,9 @@ def hexblast_play(use, cast_time: float) -> tuple[float, float, bool]:
     # duration each cycle, EARLY detonates it as it lands (about none). use.hex_other: that damage a second while on, in
     # Hexblast detonations (PoB's Full DPS with the curse less without, Hexblast's own part out, over one detonation's
     # damage: Assumptions.hexblast_other); 0 where not read (the old pick)
-    if left * kept(early) / early > kept(wait) / wait + use.hex_other * (use.duration / 2) / wait:
+    if left * kept(early) / early > full * kept(wait) / wait + use.hex_other * (use.duration / 2) / wait:
         return early, left, True
-    return wait, 1.0, False
+    return wait, full, False
 
 
 def hexblast_cycle(use, cast_time: float) -> float:
@@ -5408,7 +5446,7 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
             if use.hexblast and not hexblast_play(use, took)[2]:
                 basis += HEXBLAST_CURSE_NOTE.format(every, took, use.delay, use.duration, 1 - use.duration / 2 / every)
             elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
-                basis += (f"; Hexblast is the main skill and detonates it as soon as it lands (1.0: 65% less damage, "
+                basis += (f"; Hexblast is the main skill and detonates it as soon as it lands (1.0: about a third of a waited detonation, RECHECK6, "
                           f"the better play here): recast every {every:.3g} s ({took:.2g} s cast + {use.delay:g} s "
                           "delay), so the boss carries it almost none of the fight (other damage keeps PoB's curse: an "
                           "OVERCOUNT of that share, not modelled)")
@@ -9867,11 +9905,14 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
     label = "Hexblast: detonations its curses allow"
     play = ("Hexblast can only detonate a curse at least half expired, and removes it: re-curse the boss, wait half the "
             "curse's duration, then Hexblast." if not rules10.on() else
-            "Hexblast removes the curse it detonates; before half its duration has run it deals 65% less (1.0): "
-            "re-curse the boss and either wait half the curse's duration or detonate it as it lands, whichever this "
-            "build's curses favour (the basis names each).")
+            "Hexblast removes the curse it detonates; once half its duration has run it deals 200% more (more with "
+            "quality; 1.0): re-curse the boss and either wait half the curse's duration or detonate it as it lands, "
+            "whichever this build's curses favour (the basis names each).")
+    # (RECHECK6) 1.0: each play's damage as a share of PoB's hit (hexblast_shares_10); 0.5's per-second-left quality
+    # bonus is gone (its quality now raises the waited detonation, inside the shares)
+    hex_shares = hexblast_shares_10(level_stats if level_stats else None) if rules10.on() else None
     level_stats = level_stats or {}
-    per_second = number(level_stats.get(HEXBLAST_REMAINING_STAT))
+    per_second = number(level_stats.get(HEXBLAST_REMAINING_STAT)) if hex_shares is None else 0.0
     most = number(level_stats.get(HEXBLAST_MAX_STAT)) or 10.0
     rate, parts, weighted, top, shares = 0.0, [], 0.0, 0.0, 0.0
     valued = 0.0  # (R10 MECHBB2, line 980: the detonations a second weighted by their damage, 1.0's early play)
@@ -9889,7 +9930,7 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
         counted += 1
         cast = (by_name[use.name].cast_time or 0.7) if use.by_hand and use.name in by_name else 0.0
         # (MECH86: the curse's own delay, PoB's; R10 MECHBB2, line 980: the play hexblast_play picks)
-        cycle, value, early = hexblast_play(use, cast)
+        cycle, value, early = hexblast_play(use, cast, hex_shares)
         rate += use.share / cycle
         valued += use.share * value / cycle
         # (RAMP13) the duration left when it's detonated: d / 2 when Hexblast waits for it, less when casts come slower
@@ -9902,20 +9943,35 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
                                                                        use.duration / 2), shares + each
         parts.append(f"{use.name}: one detonation per {cycle:.3g} s (" + (f"{cast:.2g} s cast + " if cast else "")
                      + (f"{use.delay:.3g} s delay; 1.0: detonated as it lands at {value:.0%} damage, the better play "
-                        f"(waiting for half: {cast + use.delay + use.duration / 2:.3g} s at full)" if early else
-                        f"{use.delay:.3g} s delay + half of {use.duration:.3g} s)") + f", {left:.3g} s left on it")
+                        f"(waiting for half: {cast + use.delay + use.duration / 2:.3g} s at "
+                        + (f"{hex_shares[1]:.0%})" if hex_shares else "full)") if early else
+                        f"{use.delay:.3g} s delay + half of {use.duration:.3g} s"
+                        + (f", at {value:.0%} damage" if hex_shares else "") + ")") + f", {left:.3g} s left on it")
     if not uses:
         parts.append("no curse in the build")
     ratio = min(1.0, rate / speed) * (valued / rate if rate > 0 else 1.0)
     less = (1.0 - ratio) * 100
+    if ratio > 1.0:  # (RECHECK6: 1.0's waited detonations outdo PoB's hit, hexblast_shares_10)
+        more_waited = (ratio - 1.0) * 100
+    else:
+        more_waited = 0.0
     mean_left = weighted / shares if shares > 0 else 0.0
     more = per_second * mean_left
     more_top = per_second * (top / shares) if shares > 0 else 0.0
     more_how = (f"; its quality's {per_second:g}% more Damage a second left on the removed curse x {mean_left:.3g} s "
                 f"left on average = {more:.3g}% more (RAMP13; rows: every detonation at half left {more_top:.3g}% more, "
                 "none 0)") if per_second > 0 else "; its quality's per-second-left bonus: 0 (no quality)"
+    if hex_shares is not None:  # (RECHECK6)
+        more_how = (f"; 1.0: a detonation deals {hex_shares[1]:.3g}x PoB's hit once half the curse has run (200% more"
+                    f" + 2.5% a 1% quality, its quality's bonus included), {hex_shares[0]:.3g}x before (the game files' "
+                    "cut base, HexblastPlayer 27312575; PoB reads neither 1.0 stat)")
     how = (f"{rate:.3g} detonations/s against PoB's {speed:.3g} casts/s: {'; '.join(parts)} (LOW: each curse put back at "
            "once)" + more_how)
+    if more_waited > 0:
+        mods = [line("1% more Damage", more_waited, skill=HEXBLAST)]
+        return mods, [{"label": label, "value": f"x{ratio:.3f}", "basis": how, "confidence": "theory",
+                       "entry": HEXBLAST_ENTRY,
+                       "play": play + f" Without curses to detonate: 0; with this build's: {rate:.3g} a second."}]
     mods = [line("1% more Damage", more, skill=HEXBLAST)] if more > 0 else []
     if less <= 0.05:
         return mods, [{"label": label, "value": "as PoB" if not mods else f"x{1 + more / 100:.3f}", "basis": how,
@@ -13799,7 +13855,7 @@ OVERGROW_CHANCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immed
 # Overgrown uses a second = the Mana spent a second / N; as a share of the main Plant skill's uses a second, at most 1
 # (overgrown_share's mana / uses). The spend read is the main skill's (PoB's ManaPerSecondCost): other skills' Mana isn't
 # counted here (an UNDERCOUNT where they spend; MEDIUM); no spend means 0 from this line, said.
-OVERGROW_MANA = re.compile(r"^After spending (\d+(?:\.\d+)?) Mana,? your next [Pp]lant [Ss]kill will be Overgrown$")
+OVERGROW_MANA = re.compile(r"^After spending (\d+(?:\.\d+)?) [Mm]ana,? your next [Pp]lant [Ss]kill will be Overgrown$")  # (RECHECK6: the rune's "mana")
 OVERGROW_PRESENCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immediately Overgrow when they enter your "
                                r"Presence for the first time$", re.I)
 
@@ -28018,11 +28074,37 @@ def impale_extract_share(extract: float, chance: float, crit_chance: float, crit
 # mitigation as the Extraction is (MEDIUM). The Poisoned share: MECH-A's build.ailment_uptimes["Poisoned"] where
 # published (FOR MECH146), else conditions.ailment_uptime on the main skill's Poison (and the other groups' found by
 # evidence()); 0 with no Poison source (a note). 0.5: no explosion.
+# (RECHECK6, 11 Dec; GGG's 11 Dec note edit, an OVERCOUNT x5 of the explosion before) The explosion is 20% of the stored
+# damage, not 100%: 1.0 KeywordPopups Impale (export 27312575) "Extracting Impale from a Poisoned target also causes the
+# Poison coursing through them to erupt, dealing unscalable Physical damage equal to 20% of the stored damage to the
+# target and all other targets within 1.5 metres and inflicting Festering Wounds on all targets Hit"; the 11 Dec notes the
+# same ("20% of the Impale's stored damage (previously 100%)").
+IMPALE_POISON_ERUPTION_10 = 0.20
+
+
 def impale_explosion_factor(poisoned: float) -> float:
     """x on Impale's Extracted damage for the 1.0 explosion on a Poisoned target (`poisoned` the boss's share)."""
     if not rules10.on():
         return 1.0
-    return 1.0 + min(max(poisoned, 0.0), 1.0)
+    return 1.0 + IMPALE_POISON_ERUPTION_10 * min(max(poisoned, 0.0), 1.0)
+
+
+# (RECHECK6; the same note edit, NEW, an UNDERCOUNT before) Festering Wounds (1.0 KeywordPopups FesteringWounds: "Poison
+# has 2% more Effect on targets per Festering Wound they have. Targets can have up to 20 Festering Wounds, each of which
+# lasts for 4 seconds by default"): each eruption wounds the boss once (one target hit: LOW, "inflicting Festering
+# Wounds" gives no count; read as one). Wounds on the boss = min(20, eruptions a second x 4 s), the eruptions the build's
+# own Extractions a second (r10_models10.impale_flow) x the boss's Poisoned share: a Poison MORE of 2% a wound (PoB's
+# AilmentMagnitude, Poison keyword; the player's and its minions' Poisons alike, as the debuff is on the boss). Its
+# duration modifiers are not read (LOW, the default 4 s).
+FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 4.0
+
+
+def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]:
+    """(wounds on the boss on average, Poison more %) under 1.0 (see above); (0, 0) under 0.5 or without either."""
+    if not rules10.on() or extractions <= 0 or poisoned <= 0:
+        return 0.0, 0.0
+    wounds = min(float(FESTERING_LIMIT), extractions * min(poisoned, 1.0) * FESTERING_SECONDS)
+    return wounds, FESTERING_MORE_EACH * wounds
 
 
 def impale_model(row: dict) -> tuple[float, str]:

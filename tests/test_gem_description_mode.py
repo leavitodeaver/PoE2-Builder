@@ -255,14 +255,16 @@ def test_corrupting_crys_stages_are_held_at_one_stack_until_the_model_sees_a_cry
     ([models.CurseUse("Despair", 1.0, "cast by hand once: 'Curses you inflict have infinite Duration' (no recasts)")],
      100.0),  # an infinite curse is never half expired (0.2.0)
 ])
-def test_hexblast_detonates_only_what_its_curses_allow(uses, less):
+def test_hexblast_detonates_only_what_its_curses_allow(uses, less, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (RECHECK6: GEM10's 0.5 cycle; 1.0's: tests/test_recheck6_hexblast.py)
     hexblast, despair = Skill("Hexblast", 1, spell=True), Skill("Despair", 2, spell=True, cast_time=0.6)
     mods, notes = models.hexblast_model([hexblast, despair], uses, {"Speed": 1.0}, hexblast)
     assert [m["scale"] for m in mods if m["line"] == "1% less Damage"] == [pytest.approx(less, rel=1e-3)]
     assert notes and notes[0]["entry"] == models.HEXBLAST_ENTRY
 
 
-def test_hexblast_casting_slower_than_its_curses_allow_keeps_pobs_rate():
+def test_hexblast_casting_slower_than_its_curses_allow_keeps_pobs_rate(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (RECHECK6: as above)
     hexblast = Skill("Hexblast", 1, spell=True)
     uses = [models.CurseUse("Despair", 1.0, "an Aura (Blasphemy)", False, 2.0)]  # a detonation per 2.5 s
     mods, notes = models.hexblast_model([hexblast], uses, {"Speed": 0.3}, hexblast)
