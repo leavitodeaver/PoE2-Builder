@@ -134,7 +134,7 @@ def finalize_costs_args(run: "Run", quick: bool) -> dict:
     c = tail_costs.costs(getattr(run, "workers", 1) or 1, measured=not getattr(run, "cpu_clock", False))
     return {"tail": getattr(run, "required_tail_seconds", 0.0), "fill_cost": c["quick fill"], "opening": c["opening"],
             # (the 00:44 ruling's light windows; FINALIZE6: every required step's light form, inner.owed's look-ahead)
-            "light": {k: c[k] for k in tail_costs.STEPS}}
+            "light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"]}}
 
 
 def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:

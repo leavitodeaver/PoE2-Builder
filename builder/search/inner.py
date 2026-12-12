@@ -6551,6 +6551,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["quick fill"] = took
         elif row[0] in ("full dps", "weighed"):  # (A67-180: the opening steps before the spend)
             out["opening"] = out.get("opening", 0.0) + took
+        elif row[0] == "blind spots (index built)":  # (FINALIZE6: the coverage audit's one-time index build)
+            out["audit index"] = took
         elif row[0] in EXPORT_ROWS:  # (FINALIZE6: the steps after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
         if step is None:
@@ -7284,7 +7286,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["recovery / checks' stats", round(build.score, 4)])  # (FINALIZE3: POE2T20720's 122 s, where)
     blind_spots = build.call("unsupportedInBuild")["lines"]
     # and what the coverage audit finds beyond PoB's own gap list: no-op lines and unread gem stats
-    if hard.past() and not blind_spot_index_ready():
+    # (FINALIZE6; POE2T20732: the audit's index build took 41.3 s from 17 s before the hard end: with TAIL_LOOKAHEAD it
+    # is cut when its measured build time, tail_costs' "audit index", the slowest recent, won't end by the hard end)
+    index_ready = blind_spot_index_ready()
+    audit_ahead = float(light.get("audit index", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    if hard.past(audit_ahead) and not index_ready:
         # (FINALIZE3, F41: POE2T20721's "blind spots" 107.8 s, the audit's one-time index build in this worker; a
         # disclosure, not a score check: past the hard end it is cut and said, PoB's own list above still given)
         hard.cut(build, "not-modeled list", "the run's time limit came before the coverage audit's check of this build's "
@@ -7298,7 +7304,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The tree as the exported code has it, checked against the game's allocation rules (bridge
     # treeCheck): every passive reachable from the class start or through a socketed jewel
     tree_check = reloaded["treeCheck"]
-    trace.append(["blind spots", round(build.score, 4)])  # (FINALIZE3)
+    trace.append(["blind spots" + ("" if index_ready else " (index built)"), round(build.score, 4)])  # (FINALIZE3; FINALIZE6: its build timed)
     assumptions += search.jewels.radius_notes()  # the larger Time-Lost radius (custom model)
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)

@@ -275,7 +275,7 @@ def test_past_the_hard_end_the_audit_index_build_is_cut_and_said():
 
     assert inner.blind_spot_index_ready() == (coverage._build_index.cache_info().currsize > 0)
     source = inspect.getsource(inner.finalize_task)
-    assert "if hard.past() and not blind_spot_index_ready():" in source and 'hard.cut(build, "not-modeled list"' in source
+    assert "if hard.past(audit_ahead) and not index_ready:" in source and 'hard.cut(build, "not-modeled list"' in source
 
 
 def test_late_fill_skips_its_opening_weigh_past_its_deadline():

@@ -147,7 +147,8 @@ def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
     for step in ("gem levels", "open sockets", "press rates", "granted presses", "fillers"):
         assert f'owed(light, "{step}")' in src
     assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
-    assert '"light": {k: c[k] for k in tail_costs.STEPS}' in inspect.getsource(run_module.finalize_costs_args)
+    assert '"light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"]}' in inspect.getsource(
+        run_module.finalize_costs_args)
 
 
 def test_the_fillers_fallback_fill_and_the_export_are_read_and_reserved(tmp_path, monkeypatch):
@@ -180,3 +181,22 @@ def test_the_look_ahead_keeps_the_export_and_the_fillers_own_fallback(monkeypatc
     src = inspect.getsource(inner.finalize_task)
     assert 'owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD' in src
     assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
+
+
+def test_the_coverage_audits_index_build_is_timed_and_cut_when_it_wont_end_in_time(tmp_path, monkeypatch):
+    # (POE2T20732: 41.3 s from 17 s before the hard end)
+    import inspect
+
+    trace = [["loaded", 0, 0.5, 0.5, 0], ["recovery / checks' stats", 0, 200.8, 200.8, 0],
+             ["blind spots (index built)", 0, 242.1, 242.1, 0]]
+    assert abs(inner.tail_costs(trace, 0)["audit index"] - 41.3) < 1e-9
+    assert "audit index" not in inner.tail_costs([trace[0], trace[1], ["blind spots", 0, 201.0, 201.0, 0]], 0)
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    assert tail_costs.costs(1)["audit index"] == tail_costs.DEFAULTS["audit index"]
+    for took in (107.8, 41.3):
+        tail_costs.record(1, {"audit index": took})
+    assert tail_costs.costs(1)["audit index"] == 107.8  # (the slowest recent)
+    assert "audit index" not in tail_costs.STEPS  # (a disclosure, cut when it won't fit: not reserved)
+    src = inspect.getsource(inner.finalize_task)
+    assert "if hard.past(audit_ahead) and not index_ready:" in src
+    assert 'audit_ahead = float(light.get("audit index", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0' in src
