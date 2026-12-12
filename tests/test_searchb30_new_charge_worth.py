@@ -24,7 +24,8 @@ class FakeBuild:
 
 def _sources(build):
     return SimpleNamespace(build=build, conditions=SimpleNamespace(active={}),
-                           possible=lambda c: c.var == "overridePowerCharges")
+                           possible=lambda c: c.var == "overridePowerCharges",
+                           charges_used=lambda: {"Power"})  # (SEARCHB31's A67-203 gate: a build that uses Power Charges)
 
 
 def test_a_charge_kind_with_no_source_yet_is_worth_a_source():
