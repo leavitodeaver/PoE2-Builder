@@ -99,3 +99,20 @@ def test_swarm_on_05_data_counts_1_0s_cap_by_gem_level(rules10):
 def test_swarm_05_rules_unchanged(rules05):
     melee = models.Skill(name="Boneshatter", melee=True, attack=True)
     assert models.repeat_interval_model([_swarm(9.8, 20)], melee, {}, {})[1][0]["value"] == "x1.63"
+
+
+# ---- Impale extraction on a Poisoned target (GGG's 11 Dec note edit; 1.0 KeywordPopups Impale / FesteringWounds) ----
+def test_the_eruption_is_20_percent_of_the_stored_damage(rules10):
+    assert models.impale_explosion_factor(1.0) == pytest.approx(1.2)  # (was 2.0: an OVERCOUNT x5 of the explosion)
+    assert models.impale_explosion_factor(0.5) == pytest.approx(1.1)
+
+
+def test_festering_wounds_follow_the_builds_extractions(rules10):
+    # 2 Extractions a second on a boss Poisoned 75% of the time: 2 x 0.75 x 4 s = 6 wounds -> Poison 12% more
+    assert models.festering_wounds(2.0, 0.75) == (pytest.approx(6.0), pytest.approx(12.0))
+    assert models.festering_wounds(20.0, 1.0) == (20.0, 40.0)  # (at most 20 wounds)
+    assert models.festering_wounds(0.0, 1.0) == (0.0, 0.0) and models.festering_wounds(3.0, 0.0) == (0.0, 0.0)
+
+
+def test_impale_05_unchanged(rules05):
+    assert models.impale_explosion_factor(1.0) == 1.0 and models.festering_wounds(5.0, 1.0) == (0.0, 0.0)

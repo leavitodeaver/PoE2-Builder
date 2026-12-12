@@ -27598,11 +27598,37 @@ def impale_extract_share(extract: float, chance: float, crit_chance: float, crit
 # mitigation as the Extraction is (MEDIUM). The Poisoned share: MECH-A's build.ailment_uptimes["Poisoned"] where
 # published (FOR MECH146), else conditions.ailment_uptime on the main skill's Poison (and the other groups' found by
 # evidence()); 0 with no Poison source (a note). 0.5: no explosion.
+# (RECHECK6, 11 Dec; GGG's 11 Dec note edit, an OVERCOUNT x5 of the explosion before) The explosion is 20% of the stored
+# damage, not 100%: 1.0 KeywordPopups Impale (export 27312575) "Extracting Impale from a Poisoned target also causes the
+# Poison coursing through them to erupt, dealing unscalable Physical damage equal to 20% of the stored damage to the
+# target and all other targets within 1.5 metres and inflicting Festering Wounds on all targets Hit"; the 11 Dec notes the
+# same ("20% of the Impale's stored damage (previously 100%)").
+IMPALE_POISON_ERUPTION_10 = 0.20
+
+
 def impale_explosion_factor(poisoned: float) -> float:
     """x on Impale's Extracted damage for the 1.0 explosion on a Poisoned target (`poisoned` the boss's share)."""
     if not rules10.on():
         return 1.0
-    return 1.0 + min(max(poisoned, 0.0), 1.0)
+    return 1.0 + IMPALE_POISON_ERUPTION_10 * min(max(poisoned, 0.0), 1.0)
+
+
+# (RECHECK6; the same note edit, NEW, an UNDERCOUNT before) Festering Wounds (1.0 KeywordPopups FesteringWounds: "Poison
+# has 2% more Effect on targets per Festering Wound they have. Targets can have up to 20 Festering Wounds, each of which
+# lasts for 4 seconds by default"): each eruption wounds the boss once (one target hit: LOW, "inflicting Festering
+# Wounds" gives no count; read as one). Wounds on the boss = min(20, eruptions a second x 4 s), the eruptions the build's
+# own Extractions a second (r10_models10.impale_flow) x the boss's Poisoned share: a Poison MORE of 2% a wound (PoB's
+# AilmentMagnitude, Poison keyword; the player's and its minions' Poisons alike, as the debuff is on the boss). Its
+# duration modifiers are not read (LOW, the default 4 s).
+FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 4.0
+
+
+def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]:
+    """(wounds on the boss on average, Poison more %) under 1.0 (see above); (0, 0) under 0.5 or without either."""
+    if not rules10.on() or extractions <= 0 or poisoned <= 0:
+        return 0.0, 0.0
+    wounds = min(float(FESTERING_LIMIT), extractions * min(poisoned, 1.0) * FESTERING_SECONDS)
+    return wounds, FESTERING_MORE_EACH * wounds
 
 
 def impale_model(row: dict) -> tuple[float, str]:

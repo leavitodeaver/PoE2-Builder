@@ -7008,8 +7008,18 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     blast = models.impale_explosion_factor(poisoned)
     if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)
         own, other = own * blast, other * blast
-        how = (how + "; " if how else "") + (f"1.0: each Extraction on a Poisoned boss explodes for the stored damage "
-                                              f"again (unscalable): x{blast:.2f} ({poisoned_how})")
+        how = (how + "; " if how else "") + (f"1.0: each Extraction on a Poisoned boss erupts for 20% of the stored "
+                                              f"damage (unscalable): x{blast:.2f} ({poisoned_how})")
+        # (RECHECK6) the eruptions' Festering Wounds on the boss raise every Poison on it (models.festering_wounds)
+        extractions = min(*r10_models10.impale_flow(row, others))
+        wounds, fester = models.festering_wounds(extractions, poisoned)
+        if fester > 0:
+            mods = mods + [models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"]),
+                           models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"],
+                                          minion=True)]
+            how += (f"; Festering Wounds: {extractions:.2f} Extractions a second x {poisoned:.0%} Poisoned x 4 s = "
+                    f"{wounds:.1f} wounds on the boss (at most 20): Poison {fester:.0f}% more (LOW: one wound an "
+                    "eruption, the default 4 s)")
     notes = []
     if how or other_how:
         notes.append({"label": "Impale: Extracted by Attack hits (PoB counts none)*",
