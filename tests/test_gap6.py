@@ -150,21 +150,25 @@ def test_crossbow_shot_cost_once(rules10):
 
 
 # --- Parry / Raise Shield's 1.0 levels (1.0.0 lines 881 / 1073) -------------------------------------------------------
-def test_shield_skills_take_their_1_0_level_while_pob_reads_level_1(rules10):
-    """While PoB reads them at level 1 (a bare "Grants Skill: Parry" over either data): x mult[L] / mult[1] (Parry 171% /
-    65% at 20, the notes' line 1073); a rare shield at ENDGAME_LEVEL, a unique at TOP_LEVEL; nothing once PoB reads a
-    level above 1, or under the 0.5 rules."""
-    from builder.search import granted_rolls, items10
+def test_shield_skills_take_the_items_own_level(rules10):
+    """(the manager 07:20, RESEARCH111) A bare "Grants Skill: Parry" (every live 1.0 rare buckler) is level 1: no MORE,
+    only a RE-CHECK row. A stated "Grants Skill: Level 20 Parry": x mult[20] / mult[1] over PoB's 0.5 data (level 1
+    only); over PoB's 1.0 data only what PoB's own gemLevel lacks. Nothing under the 0.5 rules."""
+    from builder.search import items10
 
     parry = items10.SHIELD_SKILL_MULT_10["Parry"]
     assert (parry[0], parry[19]) == (0.65, 1.71) and len(parry) == 40
     rows = [{"name": "Parry", "gemLevel": 1}, {"name": "Raise Shield", "gemLevel": 1}, {"name": "Fireball", "gemLevel": 20}]
-    mods, notes = items10.shield_skill_level_10(rows, unique_shield=True)
-    assert sorted(m["value"] for m in mods) == pytest.approx(sorted([100 * (1.71 / 0.65 - 1), 100 * (2.11 / 0.8 - 1)]),
-                                                             abs=0.01)
-    assert [n["label"].split(":")[0] for n in notes] == ["Parry", "Raise Shield"]
-    rare, _ = items10.shield_skill_level_10(rows[:1], unique_shield=False)
-    assert rare[0]["value"] == pytest.approx(100 * (parry[granted_rolls.ENDGAME_LEVEL - 1] / 0.65 - 1), abs=0.01)
-    assert items10.shield_skill_level_10([{"name": "Parry", "gemLevel": 18}], True) == ([], [])
+    bare = ["Rarity: Rare\nX\nLeather Buckler\nImplicits: 1\nGrants Skill: Parry"]
+    old, new = both(rules10, lambda: items10.shield_skill_level_10(rows, bare))
+    assert old[0] == [] == new[0] and all("RE-CHECK" in n["label"] for n in old[1])
+    stated = ["Rarity: Unique\nX\nLeather Buckler\nGrants Skill: Level 20 Parry\nGrants Skill: Level 20 Raise Shield"]
+    old, new = both(rules10, lambda: items10.shield_skill_level_10(rows, stated))
+    assert sorted(m["value"] for m in old[0]) == pytest.approx(sorted([100 * (1.71 / 0.65 - 1), 100 * (2.11 / 0.8 - 1)]),
+                                                               abs=0.01)
+    assert len(new[0]) == 2  # (PoB's 1.0 data at gemLevel 1 here: the same lift)
+    rules10.setattr(models, "POB_DATA_05", False)
+    granted = [{"name": "Parry", "gemLevel": 20}]
+    assert items10.shield_skill_level_10(granted, stated)[0] == []  # (PoB grants the stated level itself)
     rules10.setenv("POE2_RULES", "0.5")
-    assert items10.shield_skill_level_10(rows, True) == ([], [])
+    assert items10.shield_skill_level_10(rows, stated) == ([], [])

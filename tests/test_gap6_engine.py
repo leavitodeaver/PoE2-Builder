@@ -1,7 +1,7 @@
 """GAP6 on real PoB, under the 1.0 rules over PoB's 0.5 data (the overlay off): (1) PoB reads nothing from 1.0's "Add N%
 of maximum Energy Shield to your Stun Threshold", and recovery.indomitable_will's mod adds exactly N% of ES; (2) a crossbow
 main's Mana a second becomes 1.0's per-shot spend with recovery.crossbow_shot_cost_10; (3) a buckler's Parry reads
-level 1 in PoB, so items10.shield_skill_level_10 applies."""
+level 1 in PoB, so a stated level gets items10.shield_skill_level_10's lift."""
 from __future__ import annotations
 
 import faulthandler
@@ -84,5 +84,5 @@ def test_buckler_parry_reads_level_1(engine05):
     parry = [s for s in skills if s.get("name") == "Parry"]
     print("PARRY", [{k: s.get(k) for k in ("name", "skillId", "gemLevel")} for s in parry])
     assert parry and all((s.get("gemLevel") or 1) == 1 for s in parry)
-    mods, _ = items10.shield_skill_level_10(skills, unique_shield=False)
-    assert mods
+    mods, rows = items10.shield_skill_level_10(skills, ["Leather Buckler\nGrants Skill: Level 20 Parry"])
+    assert mods  # (a stated level over PoB's 0.5 data; a bare line stays level 1: test_gap6)

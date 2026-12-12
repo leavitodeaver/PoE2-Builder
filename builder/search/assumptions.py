@@ -9603,7 +9603,7 @@ class Assumptions:
             if granted:
                 carriers = [o for o in (getattr(build, "equipped", None) or {}).values() if o is not None
                             and (items10_mod.is_shield(o.type) or any(n in (o.raw or "") for n in ("Parry", "Raise Shield")))]
-                shield_mods, shield_rows = items10_mod.shield_skill_level_10(granted, any(o.unique for o in carriers))
+                shield_mods, shield_rows = items10_mod.shield_skill_level_10(granted, [o.raw or "" for o in carriers])
                 hand_mods, hand_notes = hand_mods + shield_mods, hand_notes + shield_rows
         # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
