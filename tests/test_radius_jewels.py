@@ -335,7 +335,9 @@ def test_the_search_pairs_leylines_with_a_time_lost_jewel(disciple, monkeypatch)
     monkeypatch.setattr(jewels, "build_rare", lambda slot, deadline, required=None, bases=(): option)
     monkeypatch.setattr(jewels, "uniques", lambda slot: [])
     jewels.full_rounds = 2
-    assert jewels.radius_trial(clock.now() + 120)
+    # A loose clock: radius_trial stops filling and growing at its deadline and then keeps nothing. Alone it
+    # takes ~21-34 s, but on a loaded PC (TRAIN178's mom2 POE2T19176) it ran past 120 s and the test failed.
+    assert jewels.radius_trial(clock.now() + 600)
     assert 36891 in {p["id"] for p in build.call("facts", fields=[])["passives"]}
     assert option in build.equipped.values()
     # Leylines pulls its weight: taking it out would lose score
