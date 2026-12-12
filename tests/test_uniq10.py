@@ -69,8 +69,11 @@ def test_each_line_pob_ignores_on_benevolence_has_its_stand_in():
     found = {line: (t[0].id if (t := translate(line)) else None) for line in gaps}
     assert found["Chaos Incarnate"] == "uniq10-chaos-incarnate"
     assert found["Rallies for (10-12)% of Weapon Damage"] == "uniq10-rally"
-    assert found["(200-300)% increased Magnitude of Ignite inflicted with this weapon"] == \
-        "uniq10-ignite-magnitude-this-weapon"
+    # (TRAIN179b, at the merge of r10-items2 5c4224c89: ITEMS5's coverage.PROBED_PARSES) PoB parses the Ignite line
+    # itself: AilmentMagnitude INC on its own hand ({Hand}Attack) with the Ignite keyword (checked: probe POE2T22653,
+    # modLib.parseMod on the line). It is no gap any more, so Context.corrected_raw no longer ADDS the stand-in beside
+    # the line PoB reads (on t178b both counted: the magnitude twice, an OVERCOUNT). The entry stays for its own form.
+    assert "(200-300)% increased Magnitude of Ignite inflicted with this weapon" not in found
     assert translate("(200-300)% increased Magnitude of Ignite inflicted with this weapon")[1] == \
         ["Attacks with this Weapon have (200-300)% increased Magnitude of Ignite"]  # (A67-160: its own hand only)
 
