@@ -391,6 +391,10 @@ def benefit_skill_time(stats: dict) -> float:
     """enemySkillTime as a "when hit" BENEFIT count may read it (Rage / charges / energy / buffs gained when hit):
     PoB's scored enemySkillTime (the defence cadence, the boss's Slow and Speed in it) rescaled to HIT_EVERY, one hit per
     damaging use, the fewest hits the tables allow (LOW). Never faster than the scored figure. Not for defences."""
+    if (stats or {}).get("_map_packs") and float(stats.get("enemySkillTime") or 0.0) > 0:
+        # (R10 MAP2: packs.with_map_packs' stats, a mapping request: one map monster hit before avoidance, the packs'
+        # pace at the build's clear; the callers that pass PoB's own stats still read the pinnacle, named)
+        return float(stats["enemySkillTime"])
     name = of(stats).name
     every = float((stats or {}).get("enemySkillTime") or 0.0) or defence_hit_every(name)
     return max(every, every * HIT_EVERY[name] / defence_hit_every(name))

@@ -568,7 +568,10 @@ def light_stun_lost(stats: dict) -> tuple[float, list[dict]]:
     from builder.search import boss_hits
 
     worst = boss_hits._worst()
-    if worst is not None and boss_hits.boss_name(stats) == worst:
+    if stats.get("_map_all_types"):  # (R10 MAP2: packs.on_you_view, the map packs at the build's clear)
+        rate, how = _light_stuns_raised(stats, "defence")
+        how = f"map packs: {how}"
+    elif worst is not None and boss_hits.boss_name(stats) == worst:
         picks = sorted(((*_light_stuns_raised(read), name) for name, read in boss_hits.real_readings(stats)),
                        key=lambda r: -r[0])
         rate, how, _ = picks[0]
@@ -2703,6 +2706,13 @@ def light_stun_sizes(stats: dict, deflect: float = 1.0) -> dict[str, float]:
     """{source type: its whole hit after mitigation, in stuns_taken_base's units} x `deflect` (the note above)."""
     from builder.search import boss_hits
 
+    from builder.search import packs
+
+    if packs.all_types_hit(stats):  # (R10 MAP2: a map hit Stuns at its whole size, every type in it: its Physical
+        # part at PHYSICAL_STUN_MORE, the others once; stated per type so stuns_taken_base's Physical factor nets out)
+        whole = sum(max(_num(stats.get(f"{t}TakenHit")), 0.0) * (PHYSICAL_STUN_MORE if t == "Physical" else 1.0)
+                    for t in boss_hits.TYPES)
+        return {t: whole / (PHYSICAL_STUN_MORE if t == "Physical" else 1.0) * deflect for t in boss_hits.TYPES}
     if boss_hits.shift_table(stats) is None:
         kept = boss_hits.type_avoid_kept(stats)  # (MECHD33 turn 4: each type x its share not avoided)
         return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * kept[t] * deflect for t in boss_hits.TYPES}

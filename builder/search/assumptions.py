@@ -9566,9 +9566,14 @@ class Assumptions:
                                    lambda: mana_flask_uses(build),  # (MECHD34: the Mana Flask's Ignite removal)
                                    flask_rates=lambda: passive_models.flask_uses(build),  # (R10 MODEL10: 1.0's Shock removal)
                                    banner_rates=lambda: banner_place_rate(build, name))  # (GAP4: Reinforced Rallying)
-        on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
-                                                           or config_in.get("conditionOnShockedGround")), texts,
+        # (R10 MAP2: on a mapping build the map packs at the build's clear, packs.on_you_view; the MoM readers keep seen)
+        seen_map = packs_mod.on_you_view(build, seen)
+        on_you = boss_hits.boss_ailments_on_you(seen_map, bool(config_in.get("conditionShocked")
+                                                               or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
+        if seen_map is not seen:  # (the Ignite's burn at the map monster's Fire hit, as the MoM reading scales it)
+            on_you = {**on_you, "ignite": on_you["ignite"] * recovery_mod.mapping_ignite_scale(seen_map)
+                      * packs_mod.juice(seen_map.get(packs_mod.JUICE_KEY))[1][3]}  # (x the juice's monster damage)
         if models.COMMISERATE in main_gems:  # (MECH98, R42-13: Commiserate's boost and removal)
             reflected = ({"Ignite"} if any(conditions_mod.SELF_IMMOLATION_LINE.match(t.strip()) for t in texts) else set()) | (
                 {"Poison"} if any(recovery_mod.REFLECT_POISON.match(t.strip()) for t in texts) else set()) | (
@@ -9625,7 +9630,7 @@ class Assumptions:
         hand_notes = hand_notes + on_you["notes"]
         # (MECHC38) the Chills on you as action speed: the boss's Slow (an OVERCOUNT before), Sierran Inheritance's reversed
         # Chill (the manager's ruling (iii), R31-1)
-        chill_seen = {**build.call("stats", fields=list(boss_hits.CHILL_FIELDS)), **seen}
+        chill_seen = {**build.call("stats", fields=list(boss_hits.CHILL_FIELDS)), **seen_map}
         bleeding = (0.0, "")  # (MECHC42: the share of the fight you're Bleeding, for the "while Bleeding" lines)
         if any(boss_hits.BLEEDING_CHILLS.match(t.strip()) or recovery_mod.BLEEDING_ARMOUR.match(t.strip())
                or conditions_mod.CHARGE_WHILE_BLEEDING.search(t) for t in texts):  # (MECHC46: the charge line too)
@@ -9635,7 +9640,7 @@ class Assumptions:
         # INC in PoB's additive form; R31-13 (c)'s separate multiplier is the row: boss_hits.speed_from_chill_and_freeze)
         # (MECHC48, the manager's 19:10 ruling on R37-17: both at the boss's own per-use cadence, the worst case read as
         # the worst real preset, dodge / strike / defence-cadence rows: boss_hits.chill_and_freeze_on_you)
-        freeze_seen = {**build.call("stats", fields=[*boss_hits.FREEZE_FIELDS, "ActionSpeedMod"]), **seen}
+        freeze_seen = {**build.call("stats", fields=[*boss_hits.FREEZE_FIELDS, "ActionSpeedMod"]), **seen_map}
         last_shock = sum(number(m.get("value")) for m in self.mods or []
                          if m.get("tag") == "BossShock" and m.get("name") == "DamageTaken")
         own = sum(number(m.get("value")) for m in self.mods or []
@@ -9734,7 +9739,7 @@ class Assumptions:
         # (MECHD34) no Light Stun under Refutation's buff (the parry plan's share when it casts it) nor from the hits
         # Runic Reprieve Blocks (ward_damaged_share's channels, last pass's: Reprieve is read after this)
         refute_plan = (stun_bar_plan(build, found, main) if any(s.name == "Refutation" for s in found) else None)
-        light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts,
+        light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen_map, "_texts": texts,
                       "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
                       if shield_taps else 0.0,
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
@@ -10018,6 +10023,7 @@ class Assumptions:
             request = getattr(getattr(build, "ctx", None), "request", None)
             if getattr(request, "boss", None):
                 seen["_boss"] = request.boss
+            seen = packs_mod.taken_view(build, seen)  # (R10 MAP2: the map packs on a mapping build)
             up, held, how = recovery_mod.everlasting_sacrifice(seen, stats.get("_buff_expiry"))
             res = recovery_mod.EVERLASTING_RES * up
             hand_mods = hand_mods + [
@@ -17167,6 +17173,7 @@ class Assumptions:
             seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
                 "Life", "LifePerSecondCost", "EnergyShield", "ChaosInoculation", "LifeLeechRate"})),
                     **(added() if callable(added) else {}), **income.rates}
+            seen = packs_mod.taken_view(build, seen)  # (R10 MAP2: the map packs on a mapping build)
             leech += recovery.leech_excess_income(income, seen, texts)
         breach = present.get(BREACH)
         if breach is not None and (breach.get("remnantGain") or {}).keys() & {"FlameLife", "FlameMana"}:
@@ -17190,6 +17197,7 @@ class Assumptions:
                 "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation",
                 "Mana", "ManaUnreserved"})),
                     **(added() if callable(added) else {}), **income.rates}
+            seen = packs_mod.taken_view(build, seen)  # (R10 MAP2: the map packs on a mapping build)
             recovery.rift_income(income, seen, rift[0], rift[1])
         if any(recovery.BLACK_DOUBT.match(t.strip()) for t in texts):  # (POBAFIX3, rank 940: recovery.BLACK_DOUBT's note)
             from builder.search import objective
@@ -17200,6 +17208,7 @@ class Assumptions:
                     **(added() if callable(added) else {}), **income.rates}
             full = (bool(build.call("getConfig")["input"].get("conditionFullLife"))
                     or number(seen.get("ChaosInoculation")) > 0)  # (PoB's FullLife: the box, or CI: CalcDefence 126)
+            seen = packs_mod.taken_view(build, seen)  # (R10 MAP2: the map packs on a mapping build)
             guard_rows += recovery.black_doubt_cap(income, texts, seen, full)
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
@@ -17252,6 +17261,7 @@ class Assumptions:
             "Life", "Mana", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation",
             "LifeLeechRate", "ManaRegenRecovery", "LifeRegenRecovery"})), **(added() if callable(added) else {}),
             **income.rates}
+        seen = packs_mod.taken_view(build, seen)  # (R10 MAP2: the map packs on a mapping build)
         _, hit_life, cost, steady, parts = recovery.life_flows(seen)
         life, mana = number(seen.get("Life")), number(seen.get("Mana"))
         life_drains = hit_life + cost + steady

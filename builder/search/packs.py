@@ -62,6 +62,7 @@ MONSTER_LIFE_MULT = 1.20  # (MEDIUM) pack members' MonsterVarieties.LifeMultipli
 RARITY_LIFE = {"Normal": 1.0, "Magic": 2.48, "Rare": 8.0}  # (HIGH) 1.0 Mods MonsterMagic2 / MonsterRare2 (148 / 700)
 RARITY_SHARES = {"Normal": 5 / 8, "Magic": 2 / 8, "Rare": 1 / 8}  # (LOW) the PLAIN map's mix: the clear score's own
 APPLIED = "_map_packs"  # stats key: the pack reading (a dict) once with_map_packs has rewritten the hit fields
+ALL_TYPES = "_map_all_types"  # stats key: on_you_view's, each {Type}TakenHit a map monster's WHOLE part (R10 MAP2)
 PINNACLE_SKILL_TIME = "_pinnacle_enemySkillTime"  # stats key: PoB's own enemySkillTime before the rewrite (the row)
 JUICE_KEY = "_map_juice"  # stats key: the request's map_juice (inner.boss_stats); absent = the default
 SOURCE = "1.0 export snapshot-27340507 (MonsterPacks, MonsterVarieties, Mods MonsterMagic / MonsterRare / Tower / Map)"
@@ -227,6 +228,55 @@ def map_enemy_config(level: float, juice_value: object = None) -> dict:
         out["enemyArmour"] = round(armour[lv - 1] * (1 + MAP_ARMOUR_PCT / 100))
         out["enemyEvasion"] = round(evasion[lv - 1] * (1 + MAP_EVASION_PCT / 100))
     return out
+
+
+def taken_view(build, seen: dict) -> dict:
+    """(R10 MAP2) `seen` (a reader's own PoB stats for objective.boss_taken: the recovery income's Soul Tether, Temporal
+    Rift reset, The Black Doubt cap, the Overflow rows, Everlasting Sacrifice) through with_map_packs on a mapping build,
+    at the build's clear (its clear fields read once): the same packs objective.prepare gives the defences. Unchanged
+    when not mapping, a boss named in `seen`, or no clear is read."""
+    from builder.search import objective
+
+    if not is_mapping_build(build) or (seen or {}).get("_boss") or (seen or {}).get(APPLIED):
+        return seen
+    fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
+    try:
+        extra = build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod"])
+    except Exception:  # (a test double without a bridge)
+        extra = {}
+    read = with_map_packs({**extra, **seen, **build.boss_stats})
+    return read if read.get(APPLIED) else seen
+
+
+def on_you_view(build, seen: dict) -> dict:
+    """(R10 MAP2; the manager's 16:33: "the remaining pinnacle readers on mapping requests read the packs") `seen` (the
+    Assumptions pass's own stats for the readers of what the enemy does to you: its Ignites / Shock / Poison / Bleed
+    on you, Chill / Freeze, Light Stun) on a mapping build: through with_map_packs at the build's clear (its clear
+    fields read once), then each {Type}TakenHit put back to the map monster's WHOLE part of the type (with_map_packs
+    divides by the boss's type share for boss_taken's weighted sum) and ALL_TYPES set: every map hit carries every type
+    (PoB's non-boss enemy, A67-232), so boss_hits.kind_hit reads each type in every landed hit, ailment_hits the
+    packs' pace (enemySkillTime = one monster hit before avoidance), recovery._light_stuns each hit once at its whole
+    size. Unchanged when not mapping or no clear is read. The MoM readers keep `seen` (they rewrite it themselves)."""
+    from builder.search import boss_hits, objective
+
+    read = taken_view(build, seen)
+    if read is seen or not read.get(APPLIED):
+        return seen
+    shares = boss_hits.type_shares(boss_hits.boss_name(read))
+    out = dict(read)
+    for t in objective.RECOVERY_DAMAGE_TYPES:
+        out[f"{t}TakenHit"] = _num(read.get(f"{t}TakenHit")) * shares.get(t, 0.0)
+    out[ALL_TYPES] = True
+    return out
+
+
+def all_types_hit(stats: dict) -> float:
+    """The map monster's whole hit after mitigation (every type's part) in an on_you_view; 0 otherwise."""
+    from builder.search import objective
+
+    if not (stats or {}).get(ALL_TYPES):
+        return 0.0
+    return sum(max(_num(stats.get(f"{t}TakenHit")), 0.0) for t in objective.RECOVERY_DAMAGE_TYPES)
 
 
 def enemy_note(build) -> dict | None:

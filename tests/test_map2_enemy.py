@@ -87,3 +87,66 @@ def test_the_rows_and_the_corpse_resistance():
     assert packs.enemy_resist(build, "fire", 45.0) == packs.map_resists(80, "t15_3_tablets")["Fire"]
     boss = SimpleNamespace(boss_stats={"_boss": bosses.DEFAULT})
     assert packs.enemy_note(boss) is None and packs.enemy_resist(boss, "fire", 45.0) == 45.0
+
+
+# --- (B) the on-you readers read the packs on a mapping build (packs.on_you_view)
+from builder.search import boss_hits, objective  # noqa: E402
+
+TYPES = objective.RECOVERY_DAMAGE_TYPES
+SEEN = {"enemySkillTime": 0.51, "AreaOfEffectRadius": 25, "Speed": 2.0, "EffectiveMovementSpeedMod": 1.3,
+        "Life": 3000, "CombinedDPS": 1e5, "StunThreshold": 2000.0, **{f"{t}TakenHit": 1500.0 for t in TYPES}}
+
+
+class FakeBuild:
+    def __init__(self, stats):
+        self.boss_stats = stats
+
+    def call(self, *_a, **_k):
+        return {}
+
+
+def mapping_view():
+    return packs.on_you_view(FakeBuild({recovery.MAPPING_KEY: 80.0, packs.JUICE_KEY: "t15_3_tablets"}), dict(SEEN))
+
+
+def test_the_view_puts_each_type_back_whole():
+    view = mapping_view()
+    assert view[packs.ALL_TYPES] and view.get(packs.APPLIED)
+    rewritten = packs.with_map_packs({**SEEN, recovery.MAPPING_KEY: 80.0, packs.JUICE_KEY: "t15_3_tablets"})
+    shares = boss_hits.type_shares(boss_hits.boss_name(rewritten))
+    for t in TYPES:
+        assert view[f"{t}TakenHit"] == pytest.approx(rewritten[f"{t}TakenHit"] * shares[t])
+    assert packs.all_types_hit(view) == pytest.approx(sum(view[f"{t}TakenHit"] for t in TYPES))
+    boss = FakeBuild({"_boss": bosses.DEFAULT})
+    seen = dict(SEEN)
+    assert packs.on_you_view(boss, seen) is seen  # (a boss request: unchanged)
+
+
+def test_every_map_hit_carries_every_type_for_ailments():
+    view = mapping_view()
+    for t in TYPES:
+        share, size = boss_hits.kind_hit(view, t)
+        assert share == pytest.approx(boss_hits.type_avoid_kept(view)[t]) and size == pytest.approx(view[f"{t}TakenHit"])
+    rate, how = boss_hits.ailment_hits(view, "Cold")
+    assert rate == pytest.approx(boss_hits.kind_hit(view, "Cold")[0] / view["enemySkillTime"]
+                                 * boss_hits.land_share(view))
+    # (Light Stun's source count: each hit once, under one type)
+    src = {**view, "_onyou_source": True}
+    total = sum(boss_hits.ailment_hits(src, t)[0] for t in TYPES)
+    assert total == pytest.approx(boss_hits.land_share(src) / view["enemySkillTime"])
+
+
+def test_light_stun_reads_the_whole_map_hit():
+    view = mapping_view()
+    sizes = recovery.light_stun_sizes(view)
+    whole = sum(view[f"{t}TakenHit"] * (recovery.PHYSICAL_STUN_MORE if t == "Physical" else 1.0) for t in TYPES)
+    for t in TYPES:
+        assert sizes[t] * (recovery.PHYSICAL_STUN_MORE if t == "Physical" else 1.0) == pytest.approx(whole)
+    lost, rows = recovery.light_stun_lost({**view, "StunDuration": 0.5})
+    assert lost >= 0 and (not rows or "map packs" in rows[0]["basis"])
+
+
+def test_when_hit_benefits_read_the_packs_pace():
+    rewritten = packs.with_map_packs({**SEEN, recovery.MAPPING_KEY: 80.0})
+    assert bosses.benefit_skill_time(rewritten) == rewritten["enemySkillTime"]
+    assert bosses.benefit_skill_time(dict(SEEN)) >= SEEN["enemySkillTime"]  # (PoB's own stats: the pinnacle's, as before)

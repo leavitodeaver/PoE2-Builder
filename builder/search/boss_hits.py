@@ -695,6 +695,9 @@ def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, fl
     shares = type_shares(name)
     kept = type_avoid_kept(stats)[kind]  # (MECHD33 turn 4: a hit whose `kind` part you avoid deals none of it)
     key = f"{kind}TakenHit"
+    if stats.get("_map_all_types"):  # (R10 MAP2: packs.on_you_view, every map hit carries every type, whole)
+        size = max(number(stats.get(key)), 0.0)
+        return (kept if size > 0 else 0.0), size
     parts = type_parts(stats) if key in stats else None
     if parts is None:
         return (shares.get(kind, 0.0) * kept,
@@ -2118,6 +2121,10 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
     # (MECHD33 turn 4) "_onyou_source": count the boss's hits of SOURCE type `kind` (each hit once: the hit counters,
     # recovery._light_stuns / landed_hits); else the hits carrying a `kind` part you don't avoid (kind_hit: ailments)
     share = type_shares(name).get(kind, 0.0) if stats.get("_onyou_source") else kind_hit(stats, kind, name)[0]
+    if stats.get("_onyou_source") and stats.get("_map_all_types"):
+        # (R10 MAP2: packs.on_you_view; each map hit once, all its types in it: counted under its biggest part's type)
+        parts = {t: max(number(stats.get(f"{t}TakenHit")), 0.0) for t in TYPES}
+        share = 1.0 if parts and kind == max(parts, key=parts.get) and parts[kind] > 0 else 0.0
     scored = number(stats.get("enemySkillTime"))
     if cadence == "defence":
         every = scored or POB_SKILL_TIME
