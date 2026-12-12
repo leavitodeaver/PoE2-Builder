@@ -147,7 +147,7 @@ def test_renamed_skill_types_read_by_pobs_names(engine):
     """(AUDIT82 A67-168) The overlay's Global.lua gives 1.0's renamed types PoB's values (ShieldSkill = RequiresShield's,
     Hit = Damage's; gemmap-1 3be0c7778) and lists them in SkillTypeAlias; the bridge's value-to-name map keeps PoB's
     names, so our readers (skill bans, conditions: "RequiresShield") see the same name on either data."""
-    gems = engine.call("dump", part="gems")
+    gems = engine.call("dumpData", part="gems")
     gems = gems.get("gems", gems) if isinstance(gems, dict) else gems
     charge = next(g for g in gems if g.get("name") == "Shield Charge")
     assert "RequiresShield" in charge["skillTypes"] and "ShieldSkill" not in charge["skillTypes"]
@@ -169,11 +169,11 @@ def test_a_crossbow_pays_its_mana_on_every_shot_over_the_overlay(engine):
     engine.call("equip", slot="Weapon 1", raw=raw, fields=[])
     engine.call("addSkillGroup", text="Ice Shards 20/0 1", main=True)
     out = engine.call("stats", fields=["ManaCost", "ManaPerSecondCost", "Speed", "EffectiveReloadTime",
-                                       "LedgerCrossbowShotCost", "AverageHit"])
+                                       "LedgerCrossbowShotCost", "TotalDPS"])
     print(engine.kind, out)
     # (the manager 18:09, point 3) the overlay's Ice Shards is typed Hit, not Damage: through the alias PoB still sets
-    # its hit flag (CalcActiveSkill 179), so it deals hit damage on either data
-    assert out["AverageHit"] > 0
+    # its hit flag (CalcActiveSkill 179), so it deals hit damage on either data (its whole damage is its hits)
+    assert out["TotalDPS"] > 0
     if engine.kind == "overlay":
         shot = float(_run(engine, "return tostring(data.skills.IceShardsPlayer.levels[20].cost.Mana)", "shot"))
         assert shot == 9
