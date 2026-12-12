@@ -21278,8 +21278,12 @@ class Assumptions:
         # 'keep a classified totem main's last-pass cost_scale' (5fe124cec, A65-191): the held cut covers totem mains too)
         installed = next((m for m in getattr(self, "mods", None) or [] if m.get("tag") == MANA_CAP_TAG
                           and main is not None and m.get("skill") == main.name), None)
+        # (R10 MODEL17, AUDIT86 A67-178's totem nit, checked from the code) a count cut held at x0 is x0, not x1: before,
+        # `or 1.0` read it as uncut, so the held-x0 state (its count line "100% less Damage": main DPS 0) read the fight
+        # from the other skills alone (the longest fight) while any x > 0 read it at the full pace: two stable shares
+        count_held = getattr(self, "count_held", None)
         cut_held = (1 + number(installed["value"]) / 100 if installed is not None
-                else number(getattr(self, "count_held", 1.0)) or 1.0)
+                    else max(number(count_held), 0.0) if count_held is not None else 1.0)
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.build.cost_cap_paid = 1.0  # (R10 MODEL16, A67-163: objective.COST_CAP_PAID, set below)
@@ -21510,23 +21514,48 @@ class Assumptions:
         # (as if it scaled all of Full DPS and the 30-minute cap never bound): x0 / x1 on every settle (FINALIZE4)
         build = self.build
 
+        # (R10 MODEL17, A67-178) and PoB's stats with the cut out too, for the fight's scored-share scale at the same
+        # full pace (flasks.FULL_PACE_SKIP's note). A totem main's count cut (no DPS line: its kept totems' "more Attack
+        # and Cast Speed" / "100% less Damage" count lines, models.totem_count_model) is taken out by reading PoB's one
+        # totem with those lines out, x the totems kept up before the cut (totem_upkeep's `up`, as the count line has it)
+        count_up = (number((getattr(self.build, "totem_upkeep", None) or (1.0,))[0])
+                    if installed is None and self.totem_cut == "count" else None)
+
         def uncut():
-            kept = [m for m in self.mods or [] if m is not installed]
+            kept = [m for m in self.mods or [] if m is not installed
+                    and not (count_up is not None and isinstance(m, dict) and m.get("skill") == main.name
+                             and m.get("tag") == models.TOTEM_COUNT_TAG)]
             build.call("setAssumptions", mods=kept, fields=[])
             try:
-                return build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"])
+                got = dict(build.call("noFlaskDps", fields=["FullDPS", "CombinedDPS"]))
+                got["stats"] = Assumptions.cap_stats(build)
             finally:
                 build.call("setAssumptions", mods=self.mods or [], fields=[])
+            if count_up is not None:  # (one totem's reading x the totems kept up at the full pace)
+                one = max(number(got.get("CombinedDPS")), 0.0)
+                got["FullDPS"] = max(number(got.get("FullDPS")) - one, 0.0) + one * count_up
+                got["CombinedDPS"] = one * count_up
+                got["stats"] = (flasks_mod.full_pace_stats(got["stats"], 1.0 / count_up) if count_up > 0
+                                else {**got["stats"], "FullDPS": max(number(got["stats"].get("FullDPS"))
+                                                                     - number(got["stats"].get("CombinedDPS")), 0.0),
+                                      "CombinedDPS": 0.0})
+            return got
 
         try:
             seconds, fight_how = flasks_mod.fight_length(self.build, named, stats=stats, main_cut=min(cut_held, 1.0),
-                                                         uncut=uncut if installed is not None else None)
+                                                         uncut=uncut if installed is not None or count_up is not None
+                                                         else None)
         except Exception as exc:  # (no PoB behind the build: the steady state)
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
         fight = ((1.0 / seconds, f"{boss}: {fight_how}"
                   # (MODEL15, SEARCHB28's question: the flasks are off for the fight's LENGTH only; a flask's Mana
                   # recovery at the rate its charges pay is in the income above, FlaskManaRecoveryRate)
-                  + " (flasks off for the fight's length only: their recovery is in the income)") if seconds > 0 else None)
+                  + " (flasks off for the fight's length only: their recovery is in the income)"
+                  # (R10 MODEL17, A67-178's NIT 1) the main at its full pace gives the SHORTEST fight: the starting pools
+                  # spread over it read the paid share on the HIGH side wherever the cap binds below 1 (MECHB69's
+                  # design; the cut slows the main only once the pools run dry, so the real fight is between the two)
+                  + " (the main at its full pace: the shortest fight, so a paid share below 1 reads on the high side; "
+                    "MEDIUM)") if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
         # 55% gate with no transition: MECHB74, A42-1) is fought PER PHASE (models.phase_pace): its gates' transitions are its off-field time (its ABSENT
         # events, where it has them, are the same transitions: not counted twice). What refills a pool while the boss is
