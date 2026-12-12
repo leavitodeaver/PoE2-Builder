@@ -1019,8 +1019,13 @@ def test_rage_held_from_gains_spends_and_its_decay(monkeypatch):
     assert rare[0] == at(1.865015, 1)
     # Taking the boss's hits pauses the loss too, but pauses make no Rage: the 3 gained are kept almost all the time
     # (MECHC5; before, the maximum 30 from 3 Rage per 10 s); held 2.97, truncated as PoB's Rage multiplier is
+    # (TRAIN176E, AUDIT85 pass 26) per rules: the boss's Fire hits Ignite you here and the Ignite pauses the loss (MECHC7);
+    # under 1.0 an Ignite lasts 5 s (GAP3 1c47d5d35: GameConstants BaseIgniteDuration 4 -> 5; KeywordPopups "5 seconds by
+    # default"), so a little more Rage is held
+    from builder import rules10
+
     assert rage_held(["Gain 3 Rage on Hit with Attacks, no more than once every 10 seconds"],
-                     {**melee, "EvadeChance": 0})[0] == at(2.999482, 2)
+                     {**melee, "EvadeChance": 0})[0] == at(2.999812 if rules10.on() else 2.999482, 2)
     # Spenders: Molten Crash at 3 uses/s asks 30/s, more than the 2/s gained; it spends 10 only while 10 are there, so
     # Rage climbs to 10 and drops (MECHC60: conditions.rage_sawtooth; was 0, "spent as fast as it comes", now the row)
     spent = rage_held(["Gain 1 Rage on Melee Hit"], {**melee, "_rage_spend": {"Molten Crash": 30.0}})
@@ -3257,7 +3262,15 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
                 "Flame Pillar", "Relentless Rage"]
     ctx = context(main_skill="Ice Shot")
     assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 32  # 29 + MODEL14 8f15528d9: Unabating / Unyielding / Unbending (0.3.0)
-    assert not any(ctx.allowed_gem(n) for n in supports) and all(n in ctx.any_gems for n in supports)
+    # (GAP6: under the 1.0 rules (the default) Freezefork / Flamepierce are Lineage Supports again: context.BACK_IN_1_0)
+    # (TRAIN176E at the t178b merge) under POE2_RULES=0.5 they stay gone (gone_gems takes them out under 1.0 only)
+    from builder import rules10
+    from builder.search.context import BACK_IN_1_0, gone_gems
+    back = set(BACK_IN_1_0) if rules10.on() else set()
+    assert set(BACK_IN_1_0) <= set(supports) and not back & set(gone_gems())
+    assert not any(ctx.allowed_gem(n) for n in supports if n not in back)
+    assert all(ctx.allowed_gem(n) for n in back)
+    assert all(n in ctx.any_gems for n in supports)
     assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
     assert ctx.skill_source("Coiling Bolts")[1] == "Liminal Coil"

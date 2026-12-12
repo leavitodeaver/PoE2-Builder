@@ -446,8 +446,11 @@ def _rune_slots_10(rune: dict) -> dict:
     return {k: (_rune_text(v, text[k]) if isinstance(v, dict) and k in text else v) for k, v in rune["slots"].items()}
 
 def pool_groups_10(mods: list[dict]) -> list[dict]:
-    """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 only; 0.5: as they are)."""
-    if not rules10.on():
+    """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 rules over PoB's 0.5 data only; 0.5,
+    or PoB's 1.0 data: as they are; mods_10's note)."""
+    from builder.search import models
+
+    if not rules10.on() or not models.pob_data_05():
         return mods
     out = []
     for mod in mods:
@@ -652,13 +655,24 @@ def export_rows_overlay_10(mods: list[dict]) -> list[dict]:
     return out + [dict(r) for i, r in rows.items() if i not in seen]
 
 
+# (GAP6, AUDIT83 A80-35 D2: a DOUBLE correction over PoB's 1.0 data) Every edit here re-makes 1.0's affix rows from the
+# notes over PoB's 0.5 ModItem rows. Over PoB's 1.0 data (the overlay: its mods are the 1.0 export's own rows) they
+# are 1.0's already, and the edits misapply: AFFIX_SCALE_10 scales the lower tiers again by new top / old top (amulet
+# SpellDamage5 (33-38) -> (50-57), above the top tier: OVER; bows / cast speed / projectile speed UNDER), the local
+# Critical Hit rows likewise, and the pool / caster-level edits redo what the data already says (the files win over
+# the notes). So all of them follow models.pob_data_05(): 1.0 rules over PoB's 0.5 data only. The two-hand cut keeps
+# its own fingerprint (TWO_HAND_05), which gives the same answer.
 def mods_10(mods: list[dict]) -> list[dict]:
-    """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
+    """The affix rows under the 1.0 rules over PoB's 0.5 data (the note above); 0.5, or PoB's 1.0 data: as they are."""
+    from builder.search import models
+
     global _TWO_HAND_CUT
     if not rules10.on():
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
+    if not models.pob_data_05():  # (GAP6 A80-35 D2; AUDIT85 A80-41: the gate first, then RECHECK1's rows)
+        return mods
     out = [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
            for row in caster_level_10(mod)]
     overlaid = export_rows_overlay_10(out)
