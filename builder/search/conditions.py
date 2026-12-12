@@ -19583,6 +19583,11 @@ class Conditions:
                 and int(got.get("level") or 100) < int(got.get("endgameLevel") or 0)):
             out["Endgame Expedition Boons"] = (f"not counted before level {got.get('endgameLevel')} (the Remnant "
                                                "encounters are in maps: an assumption, MEDIUM)")
+        points = got.get("ascendancyPoints")
+        if isinstance(points, (int, float)) and points < 8:  # (GGG6 turn 2: the ascension sets by level)
+            sets = ", ".join(str(x) for x in got.get("ascendancySets") or [])
+            out["Ascendancy points"] = (f"{int(points)} of 8 at level {got.get('level')} (2 a trial; the 4 sets from "
+                                        f"area level {sets}; the third set's 1.0 level UNVERIFIED)")
         return out
 
 

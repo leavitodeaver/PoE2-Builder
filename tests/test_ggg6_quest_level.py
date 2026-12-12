@@ -65,6 +65,19 @@ def test_unreached_rewards_are_unticked_or_none_and_the_result_says_why(monkeypa
     assert "Act 1: Clearfell (Beira)" not in shown  # (a reached fixed reward: as before, not listed)
 
 
+def test_the_search_reads_the_levels_ascendancy_points_from_the_budget():
+    from types import SimpleNamespace
+
+    from builder.search.tree import ASCENDANCY_POINTS, level_ascendancy_points
+
+    assert level_ascendancy_points(None) == ASCENDANCY_POINTS == 8
+    assert level_ascendancy_points(SimpleNamespace(call=lambda name: {"ascendancy": 4})) == 4
+    assert level_ascendancy_points(SimpleNamespace(call=lambda name: {})) == 8
+    c = object.__new__(Conditions)
+    c.build = FakeBuild({**GOT, "ascendancyPoints": 0, "ascendancySets": [22, 38, 55, 65]})
+    assert c.quests()["Ascendancy points"].startswith("0 of 8 at level 20 (2 a trial; the 4 sets from area level 22, 38")
+
+
 @pytest.fixture(scope="module")
 def engine():
     from builder.data import GameData
@@ -125,6 +138,21 @@ def test_a_level_20_character_gets_the_quests_it_has_reached(engine, monkeypatch
     assert light90 - light20 == pytest.approx((cold90 - cold20) + 10), (cold90, light90, cold20, light20)
     assert not any(r["reached"] for r in build.call("questOptions")["fixed"] if r["areaLevel"] > 20)
 
+    # (GGG6 turn 2) the ascendancy points by the 4 sets' area levels (22 / 38 / 55 / 65), in both point readers
+    for level, points in ((20, 0), (22, 2), (37, 2), (38, 4), (54, 4), (55, 6), (64, 6), (65, 8), (90, 8)):
+        build.call("setLevel", level=level)
+        assert build.call("pointBudget")["ascendancy"] == points, level
+        assert build.call("questOptions")["ascendancyPoints"] == points, level
+    # (GGG6 turn 2) 1.0's own area levels where they differ from PoB 0.5's: Valley of the Titans 21 (PoB 26)
+    medallion = next(q for q in build.call("questOptions")["quests"] if "Valley of the Titans" in q["label"])
+    assert medallion["areaLevel"] == 21
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    medallion = next(q for q in build.call("questOptions")["quests"] if "Valley of the Titans" in q["label"])
+    assert medallion["areaLevel"] == 26
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    build.call("setLevel", level=20)
+
     monkeypatch.setenv("POE2_QUEST_BY_LEVEL", "0")
     assert build.call("pointBudget")["questPoints"] == full["questPoints"]
     assert len(build.call("questOptions")["boons"]) == 3
+    assert build.call("pointBudget")["ascendancy"] == 8

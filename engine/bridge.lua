@@ -69,6 +69,46 @@ function BRIDGE_QUEST.reached(areaLevel)
 	return (areaLevel or 0) <= level
 end
 
+-- (GGG6 turn 2, the manager 07:53 (3)) Under the 1.0 rules a campaign reward's area level is the 1.0 game's own
+-- (WorldAreas.AreaLevel, raw game-27335028 read by scratch/ggg6/read_worldareas.py: Clearfell 2, Trial of the Sekhemas 22
+-- match PoB's, so the layout reads right), by PoB's area name, where it differs from PoB 0.5's. Every other reward keeps
+-- PoB's: the same in 1.0 (Clearfell .. Ogham Manor, Deshar, Spires of Deshar 30, Venom Crypts 35, Jungle Ruins,
+-- Machinarium, Aggorat, Trial of the Ancestors 51), or the Interludes' (61 .. 64), whose areas 1.0 removed (1.0.0.md
+-- line 26: their content moved elsewhere; Acts 5 and 6 are area level 54 .. 64): UNVERIFIED where each reward went.
+BRIDGE_QUEST.AREA_LEVEL_10 = {
+	["Keth"] = 21, ["Valley of the Titans"] = 21, ["Azak Bog"] = 40, ["Isle Of Kin"] = 46, ["Eye of Hinekora"] = 46,
+	["Halls Of The Dead"] = 47, ["Abandoned Prison"] = 46, ["Kingsmarch"] = 53,
+}
+
+function BRIDGE_QUEST.areaLevel(quest)
+	if rules10_on() and BRIDGE_QUEST.AREA_LEVEL_10[quest.Area or ""] then
+		return BRIDGE_QUEST.AREA_LEVEL_10[quest.Area]
+	end
+	return quest.AreaLevel
+end
+
+-- (GGG6 turn 2, the manager 07:53 (2); an OVERCOUNT before: 8 at any level) The 4 sets of 2 Ascendancy Points (the
+-- game's own keyword AscendancyPoints, the same text in 0.5 game-26650308 and 1.0 game-27335028: set N for floor N of
+-- the Trial of the Sekhemas, or the Trials of Chaos), each from the area level where a character first can earn it:
+-- set 1 the Act 2 Trial of the Sekhemas (WorldAreas G2_13, 22 in PoB 0.5's Data/WorldAreas.lua and the 1.0 game's;
+-- Balbala's Barya, 0.2.1 line 105, BaseItemTypes DropLevel 22 in both), set 2 the Act 3 Trial of Chaos (G3_10, 38 in
+-- both), set 3 Elzarah's guaranteed Barya in Sel Khari Sanctuary (0.3.1 line
+-- 144 "your third set"; PoB's WorldAreas 55; an Interlude area 1.0 removed: UNVERIFIED for 1.0, where it moved is not
+-- in WorldAreas), set 4 the endgame (floor 4's Test of Time Barya drops from level 65, BaseItemTypes SanctumFloor4
+-- DropLevel 65, both builds read; MEDIUM). poe2wiki refuses automated readers and poe2db's page is gone: no web
+-- second source this turn (UNVERIFIED beyond the game files and patch notes).
+BRIDGE_QUEST.ASCENDANCY_SETS = { 22, 38, 55, 65 }
+
+function BRIDGE_QUEST.ascendancyPoints()
+	local points = 0
+	for _, level in ipairs(BRIDGE_QUEST.ASCENDANCY_SETS) do
+		if BRIDGE_QUEST.reached(level) then
+			points = points + 2
+		end
+	end
+	return points
+end
+
 -- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them)
 function BRIDGE_QUEST.points()
 	if not BRIDGE_QUEST.on() then
@@ -76,7 +116,7 @@ function BRIDGE_QUEST.points()
 	end
 	local points = 0
 	for _, quest in ipairs(data.questRewards) do
-		if quest.questPoints and BRIDGE_QUEST.reached(quest.AreaLevel) then
+		if quest.questPoints and BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
 			points = points + quest.questPoints
 		end
 	end
@@ -3233,7 +3273,7 @@ local function pointsOver(allocNodes, output, granted)
 	local setPoints = questPoints + (output.PassivePointsToWeaponSetPoints or 0) + extraWeaponSetPoints
 	local over = math.max(used - math.min(set1, set2) - passives - (output.ExtraPoints or 0), 0)
 	over = over + math.max(set1 - setPoints, 0) + math.max(set2 - setPoints, 0)
-	return over, math.max(ascUsed - 8, 0)
+	return over, math.max(ascUsed - BRIDGE_QUEST.ascendancyPoints(), 0)  -- (GGG6: the sets reached)
 end
 
 -- PassivePointsOver on every calculation's output (objective.py: a hard deficit)
@@ -11381,8 +11421,8 @@ function bridge.questOptions()
 				info = quest.Info,
 				options = quest.Options,
 				current = build.configTab.input[var],
-				areaLevel = quest.AreaLevel,
-				reached = BRIDGE_QUEST.reached(quest.AreaLevel),
+				areaLevel = BRIDGE_QUEST.areaLevel(quest),
+				reached = BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)),
 			}
 		elseif quest.useConfig ~= false and quest.Stat then
 			local current = build.configTab.input[var]
@@ -11390,8 +11430,8 @@ function bridge.questOptions()
 				var = var,
 				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
 				stat = quest.Stat,
-				areaLevel = quest.AreaLevel,
-				reached = BRIDGE_QUEST.reached(quest.AreaLevel),
+				areaLevel = BRIDGE_QUEST.areaLevel(quest),
+				reached = BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)),
 				ticked = current == true or (current == nil and (build.configTab.defaultState or { })[var] == true),
 			}
 		end
@@ -11402,7 +11442,8 @@ function bridge.questOptions()
 		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
 	end
 	return { quests = quests, boons = boons, fixed = fixed, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
-		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points() }
+		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points(),
+		ascendancyPoints = BRIDGE_QUEST.ascendancyPoints(), ascendancySets = BRIDGE_QUEST.ASCENDANCY_SETS }
 end
 
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a
@@ -11780,7 +11821,7 @@ function bridge.pointBudget()
 	local output = build.calcsTab and build.calcsTab.mainOutput
 	local granted = output and output.ExtraPoints or 0
 	return {
-		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints + granted, ascendancy = 8,
+		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints + granted, ascendancy = BRIDGE_QUEST.ascendancyPoints(),
 		used = used, ascendancyUsed = ascUsed, questPoints = questPoints,
 	}
 end
