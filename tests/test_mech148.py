@@ -60,6 +60,12 @@ def test_787_the_unravellings_fixed_options_give_chaos_the_ailment_all_fight(rul
                        ("Your Chaos Damage also contributes to Shock Chance", "ChaosCanShock"),
                        ("your chaos damage also contributes to freeze build-up", "ChaosCanFreeze")):
         assert [m["name"] for m in conditions.unravelling_10_mods([text])[0]] == [flag]
+    # (R10 NEWD4) GGG's 1.0.0 preview tree's wording (73854d1 node 3781, "Threads of Chaos")
+    for text, flag in (("Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes", "ChaosCanIgnite"),
+                       ("Chaos Damage from Hits also Contributes to Freeze Buildup", "ChaosCanFreeze"),
+                       ("Chaos Damage from Hits also Contributes to Shock Chance", "ChaosCanShock")):
+        mods, notes = conditions.unravelling_10_mods([text])
+        assert [m["name"] for m in mods] == [flag] and notes[0]["label"].startswith("Threads of Chaos")
     # The random option alone stays the old box reader's (a third each); nothing here.
     assert conditions.unravelling_10_mods(["Grants Unravelling"]) == ([], [])
 
@@ -89,6 +95,10 @@ def test_1148_shattering_parry_breaks_at_the_builds_parries():
     plan = models.ParryPlan(box=0.3, lost=0.1, how="parrying", parries=0.2)
     per, share, full, how = conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
     assert per == pytest.approx(10.0) and share == 0 and full == 0 and "0.20 parries" in how
+    # (RECHECK4: the 1.0 gem's own wording, its level-20 value)
+    per, _, _, how = conditions._armour_break_source("Supported skills Break 5361 Armour when inflicting Parried",
+                                                     {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
+    assert per == pytest.approx(5361 * 0.2) and "5,361 Armour per Parried" in how
     # The build doesn't parry: 0, said.
     assert conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100})[0] == 0.0
     # Other Parried lines keep their 0 (not this reader's).

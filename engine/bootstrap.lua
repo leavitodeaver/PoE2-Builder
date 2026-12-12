@@ -10,11 +10,15 @@
 --
 -- The caller must set the process working directory to PoB's src/ folder first, because PoB
 -- loads its modules and data with relative paths.
-local pobSrc = ...
+--
+-- (PORT1, 10 Dec 2026) On Linux the caller (builder/pob/lua.py bootstrap_args) also passes the folder of the native
+-- Lua modules built for Linux (lua-utf8.so) and the zlib library to load; on Windows it passes neither, and PoB's
+-- runtime/ folder (lua-utf8.dll, zlib1.dll) is used exactly as before.
+local pobSrc, nativeDir, zlibLibrary = ...
 
 arg = { }
 package.path = pobSrc .. "/../runtime/lua/?.lua;" .. pobSrc .. "/../runtime/lua/?/init.lua;" .. package.path
-package.cpath = pobSrc .. "/../runtime/?.dll;" .. package.cpath
+package.cpath = (nativeDir and nativeDir .. "/?.so;" or pobSrc .. "/../runtime/?.dll;") .. package.cpath
 
 -- PoB's wrappers wait on stdin after a startup failure; an embedded engine must never block
 io.read = function() return nil end
@@ -66,7 +70,7 @@ local function installOverrides()
 	int inflate(z_stream *strm, int flush);
 	int inflateEnd(z_stream *strm);
 	]]
-	local zlib = ffi.load(pobSrc .. "/../runtime/zlib1.dll")
+	local zlib = ffi.load(zlibLibrary or pobSrc .. "/../runtime/zlib1.dll")
 	local Z_FINISH, Z_STREAM_END, Z_OK, Z_BUF_ERROR = 4, 1, 0, -5
 	local CHUNK = 65536
 

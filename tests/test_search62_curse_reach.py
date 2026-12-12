@@ -1,6 +1,6 @@
 """SEARCH62 (MECHB101 via the manager, 4 Dec 17:18): curses whose usable gem level can't curse the level-82 boss
 (skill_curses_cannot_apply_to_targets_above_level) are skipped by the search's curse screens with POE2_SEARCH_CURSE_REACH=1
-(gems.CURSE_REACH, OFF by default), the exact reach read at PoB's level with the build's +levels, and the play guide says
+(gems.CURSE_REACH, ON by default since SEARCH63), the exact reach read at PoB's level with the build's +levels, and the play guide says
 what the gem level needs. Pure: no PoB."""
 from __future__ import annotations
 
@@ -141,5 +141,6 @@ def test_the_play_note_names_curses_left_out_but_not_held_ones():
     assert "curse_reach" not in search.play_notes
 
 
-def test_off_by_default():
-    assert gems_module.CURSE_REACH is False or __import__("os").environ.get("POE2_SEARCH_CURSE_REACH") == "1"
+def test_on_by_default():
+    # (SEARCH63: ON by default, the manager's 16:24 5 Dec ruling; POE2_SEARCH_CURSE_REACH=0 turns it off)
+    assert gems_module.CURSE_REACH is True or __import__("os").environ.get("POE2_SEARCH_CURSE_REACH") == "0"

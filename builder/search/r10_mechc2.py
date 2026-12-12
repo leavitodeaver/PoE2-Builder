@@ -113,8 +113,9 @@ def arcane_surge_support(pct: float, seconds: float) -> tuple[float, float]:
 # its cast / channel rate. As a SIDE skill each keeps its 0.5 cooldown cadence in PoB (its presses there are the lower
 # reading: a 1.0 player can press it at least that often; more is the play's, said). Their other 1.0 changes (cast times,
 # damage: 1.0.0 lines 935, 940, 944) are not this row's. Snap's Remnants (assumptions.REMNANT_SOURCES, remnant_presses)
-# keep 0.5's one cast per cooldown x Cooldown Recovery as the LOWER reading (a 1.0 player can press it at least that
-# often; a faster press is the play's: OPEN, the search doesn't choose Snap's press rate yet).
+# keep 0.5's one cast per cooldown x Cooldown Recovery as the LOWER reading where Snap isn't a pressed side group; where
+# it is, its Remnants come at the press model's own rate (MODEL15: assumptions.snap_press_rate / with_snap_press, the
+# search's chosen press rate; was OPEN).
 COOLDOWN_REMOVED_10 = ("Flameblast", "Eye of Winter", "Snap", "Lightning Conduit")  # (1.0.0 line 930)
 COOLDOWN_REMOVED_TAG = "R10CooldownRemoved"
 
@@ -178,9 +179,11 @@ def rage_per_second(name: str, table: dict[str, float]) -> float:
 
 def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): 1.0's ~6% more damage on Rampage as the main skill (none under 0.5 or for another main)."""
-    if not rules10.on() or main != RAMPAGE:
-        return [], []
     from builder.search import models
+    # (GAP4, 11 Dec) only while PoB's data is 0.5's (models.pob_data_05): the 1.0 PoB data overlay holds 1.0's damage
+    # (checked: data/pob-data-1_0/game-27312575 act_str.lua Rampage level 20 baseMultiplier 3.27, vendor PoB 3.06: x1.069)
+    if not rules10.on() or main != RAMPAGE or not models.pob_data_05():
+        return [], []
     return [models.raw_mod("Damage", "MORE", RAMPAGE_MORE_10, skill=RAMPAGE, tag="R10Rampage")], [{
         "label": "Rampage: 1.0's damage*", "value": f"{RAMPAGE_MORE_10:g}% more Damage",
         "basis": ("1.0.0 line 998: 'approximately 6% more damage at all levels' over 0.5's gem data (and 4 Rage a second, "
@@ -194,10 +197,13 @@ def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
 # 1.0.0 line 898: "Sniper's Mark: Now grants 1 Frenzy Charge when the Mark is consumed on a Normal or Magic monster, 2 when
 # Consumed on a Rare monster, and 3 when Consumed on a Unique monster." The boss is a Unique (every preset), so 3 a
 # Stun / a consume; the preset's adds (Normal / Magic / Rare) aren't stunned or marked here (the lone-boss reading).
-# Boneshatter's Stuns: the main skill's Heavy + Light Stuns of the boss (models.stun_rate, from the build's own buildup
-# and hit size); "Stuns" taken to mean both (UNVERIFIED: the line says "Stuns", which in PoE2 covers Light and Heavy
-# Stuns; the Heavy-only reading is the row). As a SIDE skill its Stuns aren't rated (they share the boss's one stun bar):
-# 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
+# Boneshatter's Stuns: the main skill's HEAVY Stuns of the boss (models.heavy_stun_rate, from the build's own buildup).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 33) The 1.0 game text settles the note's "Stuns": the
+# 1.0 export's ActiveSkills boneshatter reads "[HeavyStun|Heavy Stunning] enemies creates a Shockwave ... and granting
+# an [Charges|Endurance Charge], with higher [Rarity] monsters granting additional [Charges]" (the game data wins for
+# the rule, the manager's ruling 11 Dec 10:00; the patch note's "Stuns" written down). Before: Heavy + Light Stuns
+# (models.stun_rate), an OVERCOUNT by the Light Stun share. As a SIDE skill its Stuns aren't rated (they share the
+# boss's one stun bar): 0, said. Sniper's Mark: the existing per-activation rate (conditions._charge_rate's "activates the mark" branch, the
 # lower of crits and Mark uses) x 3.
 CHARGES_PER_UNIQUE_10 = 3.0  # (1.0.0 lines 898, 953: a Unique monster)
 BONESHATTER = "Boneshatter"
@@ -209,12 +215,11 @@ def boneshatter_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tup
     if not rules10.on() or kind != "Endurance" or stats.get("_main_skill") != BONESHATTER:
         return []
     from builder.search import models
-    stuns, how = models.stun_rate(stats, melee=True)
-    heavy = models.heavy_stun_rate(stats)[0]
-    rate = CHARGES_PER_UNIQUE_10 * stuns
-    return [("Boneshatter: Endurance Charges when it Stuns (1.0)", "Endurance", (rate, (
-        f"1.0.0 line 953: {CHARGES_PER_UNIQUE_10:g} a Stun of the boss (a Unique) x {stuns:.3f} Stuns/s ({how}); "
-        f"Heavy Stuns only (if Light Stuns don't count, UNVERIFIED): {CHARGES_PER_UNIQUE_10 * heavy:.3f}/s")))]
+    heavy, how = models.heavy_stun_rate(stats)[:2]
+    rate = CHARGES_PER_UNIQUE_10 * heavy
+    return [("Boneshatter: Endurance Charges when it Heavy Stuns (1.0)", "Endurance", (rate, (
+        f"the 1.0 gem text (ActiveSkills boneshatter: on Heavy Stunning; 1.0.0 line 953): {CHARGES_PER_UNIQUE_10:g} a "
+        f"Heavy Stun of the boss (a Unique) x {heavy:.3f} Heavy Stuns/s ({how}); Light Stuns grant none")))]
 
 
 def mark_consume_count() -> float:
@@ -306,6 +311,16 @@ def glory_store(texts) -> tuple[float, str]:
     return 1.0, ""
 
 
+# The 1.0 game data agrees with line 1050 (RECHECK3B, 11 Dec; RECHECK3's DIFFERENT verdict on KeywordPopups withdrawn):
+# 1.0's KeywordPopups Banner still reads "Normally you have a limit of a single Banner placed at one time", but that
+# text is 0.5's word for word, while every stat that set the shared limit is gone from 1.0's Stats table:
+# number_of_banners_allowed, virtual_number_of_banners_allowed, number_of_additional_banners_allowed and
+# unlimited_banners_allowed (present in data/game-26650308, absent in data/snapshot-27312575); Reinforced Rallying lost
+# its +1 (now remove_all_damaging_ailments_when_you_place_a_banner, banner_aura_effect_+%) and Whoever Pays Best its
+# no-limit line (now banners_gain_X_glory_per_second, skills_maximum_glory_is_double_required_glory). A stale keyword
+# text, so 1 per type stands. The per-type 1 itself has no stat (a type's gem is one skill; UNVERIFIED that nothing in
+# 1.0 raises it: searched the 1.0 Stats ids and every snapshot .csd line naming a Banner, nothing found; the 95
+# schema-less tables unsearched).
 def banner_limit_10() -> tuple[float, str] | None:
     """(the limit, how) under 1.0 (1 per type: no shared cut), None under 0.5."""
     if rules10.on():
@@ -323,6 +338,10 @@ def banner_limit_10() -> tuple[float, str] | None:
 # stats[MAGMA_CDR_KEY], which the evidence pass fills from Magma Barrier's own skill (R10 MECH147, conditions.py's
 # MAGMA_BARRIER_NAME); where it is absent, 1 (said: an UNDERCOUNT where the build has Cooldown Recovery).
 MAGMA_CHARGE_UP_10 = 4.0  # (1.0.0 line 1059)
+# (GAP4, 11 Dec; GAP2's MAGMA_CHARGE_UP "LOOKUP FAILED" row: igneous_shield_charge_up_time_ms is gone in 1.0) checked in the
+# 1.0 files (27312575 GrantedEffectStatSets MagmaBarrierPlayer): base_cooldown_modifiable_repeat_interval_ms 4000 and
+# cooldown_recovery_modifiers_also_apply_to_repeat_interval (its 0.5 set: igneous_shield_charge_up_time_ms 8000): 4 s over
+# the skill's Cooldown Recovery, as above. No code reads the 0.5 stat id (constants only: conditions.MAGMA_CHARGE_UP).
 MAGMA_CDR_KEY = "_magma_cooldown_recovery"
 
 
@@ -400,8 +419,12 @@ def combo_required(name: str, value: float) -> float:
 # Damage as extra Chaos Damage" (its PROVISIONAL wording, tool_uniques.json raw_1_0), N x build.nebuloch_found. Here the
 # charge flow counts that line as an Endurance consumer, as MECHC46 counts the 0.5 crit line (conditions.NEBULOCH_CRIT),
 # so nebuloch_found is set for it. Both lines stay read: imported 0.5 copies keep the crit line (existing items unaffected).
-NEBULOCH_SPEND_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
-                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+# (RECHECK3D, 11 Dec 2026) and the REAL 1.0 wording (models.NEBULOCH_CHAOS_10's note: "Damaging Attacks which do not
+# already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of damage as Chaos damage")
+NEBULOCH_SPEND_10 = re.compile(r"^(?:Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage|Damaging Attacks which do not already consume "
+                               r"Endurance Charges consume an Endurance Charges? if able to Gain \d+(?:\.\d+)?% of "
+                               r"damage as (?:extra )?Chaos damage)$", re.I)
 
 
 def nebuloch_spends(text: str, crit: re.Pattern) -> bool:
@@ -491,9 +514,12 @@ def usage_rules_10(rules: dict):
 def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Combo Finisher I / II on the main skill's group, under 1.0, while PoB's data still holds 0.5's
     count (so 0.5's More): a Damage MORE on the main skill of (1 + new) / (1 + old) - 1, one each."""
-    if not rules10.on() or not main:
-        return [], []
     from builder.search import models
+    # (GAP4, 11 Dec) off over the 1.0 PoB data overlay (models.pob_data_05), not only by the Combo-count tell: the
+    # overlay's gems carry 1.0's More (checked: data/pob-data-1_0/game-27312575 sup_dex.lua 1393-1394 / 1425-1426:
+    # 6 Combo + 40%, 8 Combo + 50%), and the tell reads the bridge's usageRules, which may lag the overlay
+    if not rules10.on() or not main or not models.pob_data_05():
+        return [], []
     mods, notes = [], []
     for name in gems:
         if name not in COMBO_MORE_10:
@@ -527,11 +553,63 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # a cycle is the fill time C / 3L, at least the 8 s expulsion (the store taken to fill meanwhile: UNVERIFIED), and at
 # least the cooldown (BLOOD_RESERVOIR_COOLDOWN_10, best judgment). So the added DPS is 8 C / max(C / 3L, 8, cooldown):
 # min(24 L, 0.8 C) at 10 s.
-# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range); its
-# Physical damage isn't cut for the boss's Armour here (whether it's a Hit or damage over time: UNVERIFIED, an OVERCOUNT
-# against Armour if a Hit). It is a pressed skill: one button.
-BLOOD_RESERVOIR_STORE_10 = 3.0  # (300% of Life Leeched; poe2db 1.0, provisional)
-BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; level not shown)
+# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range). It is a
+# pressed skill: one button.
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export 73854d1, node 52703 (Sanguine Tides, now
+# AscendancyWitch2Notable1; its 0.5 id 65518 is Dominion of Blood's now), the granted skill's LEVEL-1 card: "Stores 200%
+# of Life granted by Life Remnants as blood", "Stores 100% of Life recovered from Leech as blood", "Maximum 58 blood
+# stored", "Blood Expulsion deals UNSCALABLE Physical damage per second equal to the stored blood", radius 3 m, 4 s,
+# "Stored blood grants up to 100% more Duration". 1.0 PREVIEW: subject to change.
+# - Leech 100% / cap 58 at level 1 vs poe2db's 300% / 15257 (its level not shown): level steps; the endgame reading
+#   stays poe2db's (MEDIUM-LOW, RE-CHECK at 1.0 with the level table).
+# - NEW SOURCE (an UNDER before): Life from Life Remnants, at the file's 200% (its level-1 value; the lower reading,
+#   LOW: if it grows with level as Leech's 100% -> 300%, 600%: a row). Read from the build's recovery income
+#   (build.recovery_sources["LifeRemnantRecovery"]: the Life Remnants the build collects, Rip's and Sanguine Revelry's
+#   included: a small OVER where Hateful Remnants' Life is counted, LOW).
+# - (R10 MECHCB2, 10 Dec) WHERE A BLOOD MAGE'S LIFE REMNANTS COME FROM: its free start node Sanguimancy grants the Life
+#   Remnants skill (0.5: PoB TreeData 0_5 "Sanguimancy ... Grants Skill: Life Remnants"; 1.0: GGG's export 73854d1 node
+#   8415 AscendancyWitch2Notable3, isFree, "Grants Skill: Life Remnants": a Remnant on Hit at most every 3 s, 25% on kill,
+#   11 Life each at level 1; PoB's LifeRemnantsPlayer table 410 at level 20, its level following the character's). So
+#   every Blood Mage has this source, the bare skeleton included: NEWD4's 99.6 a second is it (checked: the 1.0 export's
+#   node stats and PoB's skill table; second source: PoB's 0.5 tree). blood_reservoir_10 reads it.
+# - (R10 MECHCB2) blood_reservoir_10 runs AFTER Assumptions.life_mana_income in the same pass (its named block), so both
+#   inputs are this pass's: before, the block sat in Assumptions.models, ahead of the recovery step, and read the last
+#   pass's Remnant Life (another candidate's, or 0 on a first pass).
+# - (R10 MECHCB2) "Life recovered from Leech": PoB's LifeLeechRate with the boss's Leech resistance, the one-instance rule
+#   and the misread amount / speed lines that life_mana_income works out (recovery_sources["LifeLeechResisted"], negative
+#   where PoB overcounts): before, PoB's raw rate (an OVERCOUNT by the resisted share). The node's own 1.0 line "Life
+#   Leech effects are not removed when Unreserved Life is Filled" (export 73854d1 node 52703) is read as the Leech going
+#   on, and storing, at full Life (MEDIUM-LOW, RE-CHECK at 1.0: whether blood is stored from Leech that recovers nothing
+#   at full Life; row: only while below full).
+# - The damage is damage over time, unscalable: the boss's Armour (Hits only) doesn't cut it, and the build's modifiers
+#   don't scale it (it was UNVERIFIED Hit or DoT; checked: the card's "unscalable Physical damage per second").
+# (RECHECK2, 11 Dec: the INSTALLED 1.0, snapshot-27312575) GrantedEffectStatSets LeechBearerPlayer's CONSTANT stats:
+# leech_bearer_gains_%_..._from_total_life_recovery_per_minute_from_leech = 100 and ..._from_life_remnants_life_restored =
+# 200 at EVERY level (poe2db's 300% was an OVERCOUNT x3 of the Leech part; the 6.0 Remnant row had no source: dropped);
+# leech_bearer_maximum_stored_physical_damage by level (GrantedEffectStatSetsPerLevel): L18 12851, L19 16190, L20 20343
+# (poe2db's 15257 is no level's value). GrantedEffectsPerLevel rows of LeechBearerPlayer / LeechBearerActivePlayer:
+# Cooldown 0, StoredUses 0 at every level: NO cooldown (MECHCB1's 10 s guess is a row). The granted skill's level: its
+# ActorLevel column puts L19 at character level 90.5 and L20 at 97.7 (if it follows the character's level as Life
+# Remnants' does: UNVERIFIED): the headline L19 (a level-90s character), rows L18 / L20.
+BLOOD_RESERVOIR_STORE_10 = 1.0  # (100% of Life recovered from Leech; LeechBearerPlayer constant stat, 27312575)
+BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life restored by Life Remnants; the same set's constant stat, every level)
+# (RECHECK3C, the manager 11 Dec 11:16, item 2; the 10:57 ruling) the cap at the ONE shared granted-skill level,
+# granted_level.granted_skill_level(the character level): PoB's rule, the highest gem level the character level allows
+# (78 -> 18, 84 -> 19, 90 -> 20; UNVERIFIED for 1.0: no exported field gives a passive-granted skill's level; RECHECK5B
+# checked PassiveSkills, MECHCB1 line 13). Before: level 19's 16190 at every character level, an OVERCOUNT below 84 and
+# an UNDERCOUNT from 90. The cap at every gem level 1-20, leech_bearer_maximum_stored_physical_damage, LeechBearerPlayer
+# (data/snapshot-27312575, GrantedEffectStatSetsPerLevel; scratch/recheck3c/statlevels.py); a fixed value per level
+# (no interpolation). Rows: one gem level lower and higher (the level rule is the open question).
+BLOOD_RESERVOIR_CAP_LEVELS_10 = (58.0, 103.0, 174.0, 263.0, 384.0, 535.0, 736.0, 999.0, 1331.0, 1760.0, 2302.0, 2986.0,
+                                 3854.0, 4938.0, 6304.0, 8026.0, 10179.0, 12851.0, 16190.0, 20343.0)  # gem levels 1-20
+
+
+def blood_reservoir_cap(gem_level: int) -> float:
+    """Blood Reservoir's 1.0 store cap at `gem_level` (1-20, clamped)."""
+    return BLOOD_RESERVOIR_CAP_LEVELS_10[min(max(int(gem_level), 1), len(BLOOD_RESERVOIR_CAP_LEVELS_10)) - 1]
+
+
+
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
 BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
@@ -539,38 +617,91 @@ BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
 # 8 Dec: labelled, alternatives as rows; scratch/manager/r10/recheck/MECHCB1.md): 10 s, a cooldown a little longer than
 # its own 8 s full expulsion (so casts don't overlap), LOW. It binds only where the store fills faster than that (Life
 # leeched over C / 30 = 509 a second); rows: no cooldown (the store's fill alone) and 20 s.
-BLOOD_RESERVOIR_COOLDOWN_10 = 10.0  # (LOW, best judgment)
-BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (0.0, 20.0)
+BLOOD_RESERVOIR_COOLDOWN_10 = 0.0  # (RECHECK2: GrantedEffectsPerLevel Cooldown 0 at every level, 27312575)
+BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (10.0,)  # (MECHCB1's old best-judgment cooldown, a row)
 SANGUINE_TIDES = "Sanguine Tides"
+BLOOD_RESERVOIR = "Blood Reservoir"
+BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions.unbuilt_grants skips the grant with this row)
 
 
-def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dict]]:
-    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` PoB's Life leeched a second."""
+def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
+                          remnant_how: str = "", char_level: int | None = None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` the Life recovered from Leech a second;
+    `remnant_life` the Life a second the build gains from Life Remnants (this pass's recovery income); `leech_how` /
+    `remnant_how` where each comes from (blood_reservoir_10); `char_level` the character's level, for the granted
+    skill's level (granted_level; unread: GRANTED_LEVEL_UNKNOWN, said)."""
+    from builder.search import granted_level
     if not rules10.on() or not has_node:
         return 0.0, []
-    label = "Blood Reservoir (Sanguine Tides, 1.0)*"
-    if leech <= 0:
+    label = BLOOD_RESERVOIR_LABEL
+    leech, remnant_life = max(0.0, leech), max(0.0, remnant_life)
+    if leech <= 0 and remnant_life <= 0:
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
-                      "basis": "the build leeches no Life (PoB's LifeLeechRate 0): nothing is stored, no damage"}]
-    cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
+                      "basis": ("the build leeches no Life (PoB's LifeLeechRate 0) and collects no Life Remnants: nothing "
+                                "is stored, no damage")}]
+    gem_level = granted_level.granted_skill_level(char_level)
+    level_how = (f"gem level {gem_level} at character level {int(char_level)}" if char_level else
+                 f"gem level {gem_level} (the character level unread)")
+    cap, store = blood_reservoir_cap(gem_level), BLOOD_RESERVOIR_STORE_10
+    cap_rows = [(lv, blood_reservoir_cap(lv)) for lv in (gem_level - 1, gem_level + 1)
+                if 1 <= lv <= len(BLOOD_RESERVOIR_CAP_LEVELS_10)]
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
-    fill = cap / (store * leech)
 
-    def at(cooldown: float) -> float:
-        return cap * active / max(fill, active, cooldown)
+    def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10, cap: float = cap) -> float:
+        return cap * active / max(cap / (store * leech + remnant * remnant_life), active, cooldown)
+    fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
+    rows += "".join(f"; gem level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
+                    for lv, c in cap_rows)
+    rows += (f"; without the Remnants: "
+             f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
-        "label": label, "value": round(dps, 1), "confidence": "LOW (poe2db's provisional 1.0 numbers; cooldown unknown)",
-        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second, up to {cap:,.0f} (full in {fill:.1f} s); "
-                  f"pressed when full, it deals {cap:,.0f} Physical a second for {active:g} s ({BLOOD_RESERVOIR_SECONDS_10:g} s,"
-                  f" +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store) within {BLOOD_RESERVOIR_METRES_10:g} m of "
-                  f"you, at most once per its {BLOOD_RESERVOIR_COOLDOWN_10:g} s cooldown (best judgment, LOW: poe2db shows "
-                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the boss's Armour against it; the "
-                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
+        "label": label, "value": round(dps, 1), "confidence": "MEDIUM (the installed 1.0's skill rows; the skill's level UNVERIFIED)",
+        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second{f' ({leech_how})' if leech_how else ''} "
+                  f"and {BLOOD_RESERVOIR_REMNANT_10:.0%} of the {remnant_life:,.0f} Life a second from Life Remnants "
+                  f"({remnant_how or 'the recovery income'}), up to {cap:,.0f} (full in {fill:.1f} s); "
+                  f"pressed when full, it deals {cap:,.0f} unscalable Physical damage over time a second for {active:g} s "
+                  f"({BLOOD_RESERVOIR_SECONDS_10:g} s, +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store; no Armour "
+                  f"against damage over time) within {BLOOD_RESERVOIR_METRES_10:g} m of "
+                  "you, no cooldown (the 1.0 skill rows have none): "
+                  f"{dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
+                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
+                  "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
+                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at {level_how} ("
+                  f"{granted_level.GRANTED_LEVEL_LABEL})"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
+
+
+def _number(value) -> float:
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def blood_reservoir_10(build) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir from the build's own sources, this pass's (the note above): call it AFTER
+    Assumptions.life_mana_income (it reads build.recovery_sources). 0.5, or no Sanguine Tides: (0, [])."""
+    if not rules10.on():
+        return 0.0, []
+    if not any(p.get("name") == SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or []):
+        return 0.0, []
+    sources = getattr(build, "recovery_sources", None) or {}
+    raw = _number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate"))
+    resisted = _number(sources.get("LifeLeechResisted"))  # (negative: the part PoB counts that isn't recovered)
+    leech = max(0.0, raw + resisted)
+    leech_how = (f"PoB's {raw:,.0f} {'less' if resisted < 0 else 'plus'} {abs(resisted):,.0f} for the boss's Leech "
+                 "resistance, one instance at a time and the misread Leech lines (the recovery notes)"
+                 if abs(resisted) > 1e-9 else "")
+    remnant = _number(sources.get("LifeRemnantRecovery"))
+    remnant_how = ("this pass's recovery income: Sanguimancy's Life Remnants, every Blood Mage's, at the build's hits, "
+                   "with any Remnant pickup lines (a small OVER where they're on other Remnants, LOW)")
+    char_level = int(_number(getattr(getattr(build, "ctx", None), "level", 0)))  # (the granted skill's level)
+    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how,
+                                 char_level=char_level)
 
 
 # --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------
@@ -582,7 +713,12 @@ def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dic
 # "during_flask" reads N a second x the share of the fight a Life Flask is active, stats["_life_flask_up"] (FOR MECHC103:
 # its flask model's effect share; absent, 0 with a note: no source read). The text comes with the item's 1.0 copy (its
 # provisional text: FOR COV75); the readers match both wordings: "Life Flasks" / "Life Flask effect".
-FLASK_ENDS = re.compile(r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b", re.I)
+# (RECHECK1) the real 1.0 wording (Mods UniqueGenerateRageOnLifeFlaskEndedIfEnoughStrength1): "Gain (5-30) Rage when any
+# Life Flask effect ends if you have at least 200 Strength"
+FLASK_ENDS = re.compile(r"\bwhen (?:an?|any) (life |mana )?flask(?:'s)?(?: effect)? ends\b", re.I)
+GLORY_IF_LIFE_FLASK_RECENTLY = re.compile(r"^skills which require glory generate (\d+(?:\.\d+)?) glory every "
+                                          r"(?:(\d+(?:\.\d+)?) )?seconds? if you have used a life flask recently$", re.I)
+RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds)
 ATTRIBUTE_AT_LEAST = re.compile(r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b", re.I)
 ATTRIBUTE_FIELDS = {"strength": "Str", "dexterity": "Dex", "intelligence": "Int"}
 GLORY_DURING_LIFE_FLASK = re.compile(r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",
@@ -605,7 +741,18 @@ def flask_end_event(when: str, stats: dict) -> tuple[float, str] | None:
 
 
 def glory_during_life_flask(text: str, stats: dict) -> tuple[float, str] | None:
-    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line."""
+    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line. (RECHECK1)
+    Also the real 1.0 line (Mods UniqueGenerateGloryIfLifeFlaskUsed1): "Skills which require Glory generate 10 Glory
+    every second if you have used a Life Flask Recently": N a second x the share of the fight within 4 s (KeywordPopups
+    Recently) of a Life Flask use, min(1, 4 x the build's Life Flask uses a second) (uses spread evenly: a player who
+    wants the line spaces them, MEDIUM); no Life Flask used: 0, said."""
+    if m := GLORY_IF_LIFE_FLASK_RECENTLY.match(text.strip()):
+        rate, how = (stats.get("_events") or {}).get("LifeFlask", (0.0, "no Life Flask used"))
+        share = min(1.0, RECENTLY_S * float(rate or 0.0))
+        every = float(m.group(2) or 1)
+        return (float(m.group(1)) / every * share,
+                f"{m.group(1)} every {every:g} s x a Life Flask used in the past {RECENTLY_S:g} s {share:.0%} "
+                f"({float(rate or 0.0):.2f} uses a second: {how})")
     if not (m := GLORY_DURING_LIFE_FLASK.match(text.strip())):
         return None
     up = stats.get("_life_flask_up")

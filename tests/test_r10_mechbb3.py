@@ -251,9 +251,9 @@ def test_roar_hit_reads_the_minions_level_row(rules05):
 # ---- 1.0.0 line 955: Earthshatter's 6-9 Earthen Pillars, 8 s, 100% of base speed, 0.1 s Added ----
 def test_955_earthshatter_pillars_and_duration(rules10):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (9.0, 8.0)
-    assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)
-    assert models.earthshatter_1_0(6, 3.0, 1)[:2] == (6.0, 4.0)  # (the build's halved duration kept)
-    assert models.earthshatter_1_0(6, 6.0, 14)[0] == 7.0  # (6 + floor(3 x 7 / 13))
+    assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)  # (RECHECK4: 6 at 5-8)
+    assert models.earthshatter_1_0(6, 3.0, 1)[:2] == (5.0, 4.0)  # (the build's halved duration kept; RECHECK4: 5 at 1-4)
+    assert models.earthshatter_1_0(6, 6.0, 14)[0] == 8.0  # (RECHECK4: the 1.0 data, 8 at 13-16)
     assert models.earthshatter_1_0(7, 6.0, 20)[:2] == (7, 6.0)  # (data no longer 0.5's: as given)
 
 
@@ -331,8 +331,9 @@ def test_1046_repulsion_under_0_5(rules05):
 
 
 # ---- 1.0.0 line 970: Essence Drain's DoT by gem level ----
-@pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 16.5 / 19.3), (1, 16.5 / 19.3),
-                                          (25, (454.8 / 443.5 + 2368.1 / 1955.8) / 2)])
+# (RECHECK3B: the 1.0 export's ratio at every level; 20 / 30 as the notes, 3 within 0.2% of their rounded 16.5 / 19.3)
+@pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 0.8568), (1, 0.8471),
+                                          (25, 1.1081), (40, 1.4949)])
 def test_970_essence_drain_dot(rules10, level, ratio):
     mods, notes = models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Damage over Time",
                                               gem_level=level))
@@ -341,3 +342,32 @@ def test_970_essence_drain_dot(rules10, level, ratio):
 
 def test_970_essence_drain_projectile_unchanged(rules10):
     assert models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Projectile", gem_level=20)) == ([], [])
+
+
+# ---- RECHECK3B: Arctic Armour's 1.0 burst ratio by gem level (the 1.0 export, not level 20's at every level) ----
+def _arctic_bursting(monkeypatch, gem_level):
+    from builder.search import boss_hits, bosses
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.0)
+    monkeypatch.setattr(models, "boss_melee_share", lambda boss, gain=True: (1.0, "a test share"))
+    return models.arctic_armour_model({"_boss": "x"}, 0.25, {}, gem_level=gem_level)
+
+
+@pytest.mark.parametrize("gem_level, ratio", [(1, 1.0), (5, 1.2314), (10, 1.3623), (13, 1.4322), (20, 1.6172),
+                                              (None, 1.6172), (40, 2.5734), (45, 2.5734)])
+def test_1052_arctic_armour_burst_by_gem_level(rules10, monkeypatch, gem_level, ratio):
+    mods, notes = _arctic_bursting(monkeypatch, gem_level)
+    more = [m for m in mods if m.get("name") == "Damage"]
+    assert len(more) == 1 and more[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+    assert f"x{ratio:.3f}" in notes[0]["basis"]
+
+
+def test_1052_arctic_armour_level_20_matches_the_note():
+    # the export's level-20 ratio against the patch note's 164-246 vs 101-152 (within 0.3%)
+    assert models.arctic_burst_1_0(20) == pytest.approx(410 / 253, rel=3e-3)
+
+
+def test_1052_arctic_armour_by_level_under_0_5(rules05, monkeypatch):
+    mods, notes = _arctic_bursting(monkeypatch, 5)
+    assert not [m for m in mods if m.get("name") == "Damage"] and "1052" not in notes[0]["basis"]

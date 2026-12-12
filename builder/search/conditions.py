@@ -107,7 +107,7 @@ INCISION_PART_FIELD = "EnemySelfBleedChance:Incision"
 EVIDENCE_FIELDS = [
     "CritChance", "Speed", "ShockChancePerHit", "IgniteChancePerHit", "PoisonChancePerHit", "BleedChancePerHit",
     *(f"{a}Duration" for a in AILMENT_DURATION),
-    "ChillChanceOnHit", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "enemySkillTime",
+    "ChillChanceOnHit", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime",
     "Str",  # (R10 MECHCB1: "if you have at least N Strength" gates, r10_mechc2.flask_end_event)
     "HitChance", *(f"{c}Charges{f}" for c in ("Power", "Frenzy", "Endurance") for f in ("Max", "Duration")),
     "PresenceRadius", "Ward", "Mana", "ManaPerSecondCost", "ManaRegenRecovery", "Devotion", *models.IMMOBILISE_FIELDS,
@@ -691,6 +691,12 @@ def _event_kind_of(gem: dict, kind: str) -> bool:
         return True
     tags = gem.get("tags") or str(gem.get("tagString") or "").split(",")
     return kind == "Trapped" and any(str(t).strip().lower() == "trap" for t in tags)
+
+
+def _r10_mechc2():
+    """builder.search.r10_mechc2, imported late (it imports this module's neighbours)."""
+    from builder.search import r10_mechc2
+    return r10_mechc2
 
 
 def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
@@ -1351,7 +1357,14 @@ GENERIC_HIT = re.compile(r"^\s*on (critical )?hit\s*$", re.I)
 # the blend under PoB's hit chance stands. A MISSED Attack spends the charge too (RESEARCH37 R37-7, MEDIUM: worded on
 # the Attack, as "consume a Power Charge on use"): the headline, on use; only hits spending is the row
 # (build.nebuloch_found[2]).)
-NEBULOCH_CRIT = re.compile(r"^Attacks consume an Endurance Charge to Critically Hit$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHCB1 50) the 1.0 client prints the same mod
+# (UniqueConsumeEnduranceChargeAlwaysCrit1) as "Damaging Attacks which do not already consume Endurance Charges consume
+# an Endurance Charges if able to Critically Hit" (the 1.0 export's stat description; the 1.0 PoB overlay's
+# ModItemExclusive.lua 2783 and its Uniques/mace.lua Nebuloch, the same; "Charges" sic). An existing Nebuloch copied from
+# 1.0 carries that text, which the 0.5 pattern missed (its spend and crits counted 0: an UNDERCOUNT). Both read.
+NEBULOCH_CRIT = re.compile(r"^(?:Attacks consume an Endurance Charge to Critically Hit|Damaging Attacks which do not "
+                           r"already consume Endurance Charges consume an Endurance Charges? if able to Critically Hit)$",
+                           re.I)
 CHARGE_WHILE_BLEEDING = re.compile(r"\bcharges? on hit while bleeding\b", re.I)
 
 
@@ -2021,7 +2034,23 @@ NEARBY_AURA = (r"^\s*nearby enemies (?:are blinded|are hindered, with \d+% \w+ m
 DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?:\.\d+)? ?m|\bfurther than (\d+(?:\.\d+)?) ?m|"
                            rf"\bsurrounded\b|{NEARBY_AURA}", re.I)
 
-PRESENCE_LINE = re.compile(rf"\bin your presence\b|{NEARBY_AURA}", re.I)
+# (RECHECK1, 11 Dec: the 1.0 export) the bridge now gates each Nearby aura by its own radius from the game's
+# BuffTemplates.AuraRadius (bridge.lua's parseMod wrapper), not by your Presence: a build with one tries close range
+# (DISTANCE_LINE) and the aura's edge (NEARBY_AURA_RADIUS, metres), not its Presence edge. The radii are FIXED: not grown
+# by Presence Area modifiers (the manager's 10:24 ruling; UNVERIFIED. Checked: the 1.0 KeywordPopups Id / Term /
+# Definition for "presence" / "nearby": no "Nearby" entry; Presence: "a 4 metre radius ... modified by Presence Area
+# modifiers, but not by Skill Area modifiers", which names your Presence only, not an item aura's own radius.)
+PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
+NEARBY_AURA_RADIUS = ((re.compile(r"^\s*nearby enemies are blinded\s*$", re.I), 2.5),
+                      (re.compile(r"^\s*nearby enemies are hindered, with \d+% \w+ movement speed\s*$", re.I), 3.5),
+                      (re.compile(r"^\s*nearby enemies are covered in ash\s*$", re.I), 3.0),
+                      (re.compile(r"^\s*nearby enemies take \d+ lightning damage per second\s*$", re.I), 3.2),
+                      (re.compile(r"^\s*nearby enemies cannot deal critical hits\s*$", re.I), 6.0))
+
+
+def nearby_aura_radius(text: str) -> float | None:
+    """The radius in metres of a "Nearby Enemies ..." item aura (BuffTemplates.AuraRadius / 10), or None."""
+    return next((metres for pattern, metres in NEARBY_AURA_RADIUS if pattern.match(text or "")), None)
 OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
@@ -2063,6 +2092,9 @@ def distance_candidates(lines: list[str], main_types: set[str], presence_radius:
             edge = math.floor(presence_radius * 10) / 10
             if PRESENCE_LINE.search(text) and MELEE_DISTANCE < edge < natural:
                 found.append(edge)
+            aura = nearby_aura_radius(text)  # (RECHECK1) a Nearby aura's own edge
+            if aura is not None and MELEE_DISTANCE < aura < natural:
+                found.append(aura)
         # (MECH88, MECHC39's routed item: Lioneye's Glare's "if no enemies are in your Presence") a line that wants the
         # boss OUT of the Presence also tries just beyond its edge (0.5 m past it, as "further than N m"), within the
         # projectiles' reach, whether or not that's nearer than the natural distance (a wider Presence pushes it out)
@@ -3345,7 +3377,7 @@ def side_channel_hold(name: str, row: dict, level: dict) -> tuple[float, str, st
     speed = number(row.get("speed"))
     use = 1 / speed if speed > 0 else 0.0
     if name in RELEASE_SKILLS:
-        end = number(level.get(models.CHANNEL_END_STAT)) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
+        end = models.channel_end_pct(level) / 100 if name in CHANNEL_END_OVERRIDES else 1.0
         at = use / end if end > 0 else use
         return at, f"released at its payoff (the perfect window / the shot ready): one attack time, {at:.2f} s", "MEDIUM"
     for stat in STAGE_MAX_STATS:
@@ -3401,7 +3433,7 @@ def _release_end_share(build, name: str) -> tuple[float, str]:
     except Exception:  # (a stand-in build in a unit test)
         return 0.0, ""
     level = next((r.get("levelStats") or {} for r in rows if r.get("name") == name and r.get("levelStats")), {})
-    end = number(level.get(models.CHANNEL_END_STAT)) / 100
+    end = models.channel_end_pct(level) / 100
     mult = number(level.get(models.CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     share = end * mult
     return share, (f"channelling only before its end: x1 / (1 + {share:.0%} of the attack time), R44-1" if share > 0 else "")
@@ -3767,6 +3799,12 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
 
 def _charges_held(kind: str):
     def held(lines: list[str], stats: dict) -> tuple[float, str]:
+        # (MODEL12, BUILDTEST7 F8b) who consumes this kind, recorded BEFORE any early return (no source, Conduit, a
+        # redirect): charges_reaching then says "no Power Charge source" for a consumer, not "not a consumer of them"
+        # (bt10's Raise Zombie note); the full record below (with consume-all splits) replaces it when charges are made
+        asked = dict((stats.get("_consumers") or {}).get(kind, {}))
+        if asked:
+            stats.setdefault("_charge_wanted", {})[kind] = {n: number(u) for n, u in asked.items()}
         kinds, redirected = _charge_sources(lines, kind)
         allies = next((t for t in lines if (m := CHARGE_TO_ALLIES.search(t))
                        and (m.group(1) is None or m.group(1).capitalize() == kind)), None)
@@ -4400,6 +4438,12 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
+    from builder.search import r10_models10  # (R10 MODEL11: 1.0's "... while a Buried Blade is in your Presence")
+
+    if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
+        return blade
+    if (summoned := r10_models10.rage_on_totem_summon(text, stats)) is not None:  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+        return summoned
     stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
     stats[RAGE_STREAM_KEY] = None  # (POBA3F: RAGE_STREAM_KEY's note, set below for the boss's hits and kills)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
@@ -6728,11 +6772,42 @@ SHAPESHIFT_TYPES = {"Shapeshift", "Bear", "Wolf", "Wyvern"}  # (PoB skill types 
 # Unwithered enemies Withered "when they enter your Presence"), and each has its own entry-rate reader
 # (her_declaration, WITHER_ENTRY, the Aggravate entries; models.presence_reentries). So the generic reader skips them.
 ENTERS_PRESENCE = re.compile(r"\benters? your presence\b", re.I)
+# (MECHD34; TREAD3's routed OVERCOUNT, the 1.0 tree's "Boosted Skills have a N% chance to Intimidate on hit" (For
+# Justice, Boosted Skill Intimidate Chance x2)) only a Boosted use's hits roll it. Before, every hit of the main skill did
+# (qualifies() reads no "Boosted" subject). The main skill's uses Boosted: the largest of PoB's Ancestral Boost uptimes
+# (Fist of War, Ancestral Empowerment, the two combined, Ancestral Cry's exerts: CalcOffence 3351-3468, percent of the
+# main skill's uses) and Kalguur's Runically Boosted share (build.kalguur_boosted, Assumptions.kalguur_boost); the
+# largest is the lower reading where two sources overlap. Not read (named, an UNDERCOUNT for them): the Ancestral Boost
+# sources PoB doesn't parse (models.ancestral_boost_model's Shapeshift unique, Kaom's Blessing / embodiment), and whether
+# 1.0's "Boosted" also takes a Wind skill boosted by a ground (1.0.0 lines 539-540; UNVERIFIED until the 11 Dec data).
+# No Boosted use: 0, labelled. (The "Attacks have N% chance to Maim" half of TREAD3's routing was already right:
+# qualifies() drops an "Attacks" line for a non-Attack main skill, checked on both Maim lines.)
+# (MECHD35, AUDIT78 A67-140, an UNDERCOUNT) Ancestral Call's Strike boosts (CalcOffence 3713-3718:
+# calcAncestralBoost("Ancestral Call") writes AncestralCallUptimeRatio) and PoB's own maximum over its Ancestral Boost
+# list, BoostedAttackUptimeRatio (CalcOffence 3728 / 3770-3773: Ancestral Empowerment (+Combined), Fist of War, Ancestral
+# Call, or 100 under MaxBoostedUptimeRatio, a combo's Final Strike: SkillStatMap final_strike_is_ancestrally_boosted)
+# are read too; before, a Strike boosted by Ancestral Call or a Final Strike read 0.
+BOOSTED_SUBJECT = re.compile(r"^Boosted Skills\b", re.I)
+BOOSTED_FIELDS = ("FistOfWarUptimeRatio", "AncestralEmpowermentUptimeRatio", "AncestralEmpowermentCombinedUptimeRatio",
+                  "AncestralUpTimeRatio", "AncestralCallUptimeRatio", "BoostedAttackUptimeRatio")
+
+
+def boosted_share(pob: dict, kalguur: dict | None, main: str | None) -> tuple[float, str]:
+    """(the share of the main skill's uses Boosted, how) from PoB's BOOSTED_FIELDS (percent) and Kalguur's share."""
+    parts = {f: min(max(number(pob.get(f)), 0.0), 100.0) / 100 for f in BOOSTED_FIELDS}
+    parts["Kalguur's Runic boost"] = min(max(number((kalguur or {}).get(main or "")), 0.0), 1.0)
+    name, best = max(parts.items(), key=lambda p: p[1])
+    if best <= 0:
+        return 0.0, "no Boosted use of the main skill (no Ancestral or Runic boost read): 0"
+    return best, f"{best:.0%} of the main skill's uses Boosted ({name})"
 
 
 def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
     """(uptime, how) of one line for this debuff, or None if it isn't a source of it."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    # (TRAIN178) MODEL13's r10_models10.boosted_debuff_text (the chance x the Boosted share) is NOT applied here: main's
+    # MECHD34 (BOOSTED_SUBJECT below) already rolls the line on the Boosted share of the hits; both cut it twice (an
+    # UNDERCOUNT: test_mechd34_boosted_intimidate / test_mechd35_ancestral_call_boosted on the merged tree)
     m = _debuff_pattern(var).search(text)
     if not m or DEBUFF_NOT_SOURCE.search(text) or ENTERS_PRESENCE.search(text):  # (MECHC63: ENTERS_PRESENCE's note)
         return None
@@ -6742,6 +6817,17 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         return (got[0], f"{got[1]}; {how}") if got else (0.0, how)
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     when = (m.group(2) if m.group(2) is not None else f"{m.group(3)} {m.group(4)}").lower()
+    if BOOSTED_SUBJECT.search(text.strip()):  # (MECHD34: BOOSTED_SUBJECT's note) only the Boosted uses' hits
+        share, share_how = stats.get("_boosted_share") or (0.0, "the main skill's Boosted share wasn't read: 0")
+        if share <= 0:
+            return 0.0, share_how
+        got = _debuff_source(BOOSTED_SUBJECT.sub("Your Skills", text.strip()), var, lines,
+                             {**stats, "_boosted_share": None})
+        if got is None:
+            return None
+        n = -math.log(max(1 - got[0], 1e-12)) * share if chance < 1 else got[0] * share
+        up = 1 - math.exp(-n) if chance < 1 else min(1.0, n)
+        return up, f"{got[1]}, x {share_how}: {up:.0%} up"
     d = re.search(r"for (\d+(?:\.\d+)?) seconds?", when)
     duration = ((float(d.group(1)) if d else DEBUFF_DURATIONS.get(var, DEBUFF_DURATION))
                 * models.duration_scale(lines, DEBUFFS[var][0]))
@@ -8219,7 +8305,13 @@ def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -
 # (an UNDERCOUNT where Shattering Parry could support Refutation: UNVERIFIED which skills it supports). The line reaches
 # this reader only as text: the 1.0 gem isn't in our data (FOR GEMB1: map its stat to this wording, from Parry's group,
 # once the 11 Dec export holds it; RE-CHECK the amount, provisional poe2db 1.0).
-PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour on applying (?:the )?parried(?: debuff)?\b", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files: MECH148 line 1148, DIFFERENT) SupportParryArmourBreakPlayer (allowed: AppliesParried)
+# carries apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills by gem level, 3 at 1, 263 at 10,
+# 5,361 at 20 (not poe2db's flat 50), worded "Supported skills Break {0} Armour when inflicting Parried"
+# (stat_descriptions.csd, snapshot-27312575): the regex takes that wording beside poe2db's, so the amount comes from the
+# gem's own line at its level once PoB's 1.0 data carries the gem (FOR GEMB1 / the 1.0 data lane: map the stat to it).
+PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour (?:on applying|when inflicting) (?:the )?parried(?: debuff)?\b",
+                           re.I)
 
 
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:
@@ -8313,6 +8405,12 @@ def break_amount_scale(lines: list[str], stats: dict) -> tuple[float, str]:
     if gem := number(stats.get("_break_inc_gem")):  # (MECH97: the main skill's own quality stat)
         inc += gem
         parts.append(f"{gem:+g}% increased from the skill's own quality")
+    from builder.search import r10_models10  # (R10 MODEL10: 1.0's "Critical Hits Break N% increased Armour")
+
+    crit_inc, crit_how = r10_models10.crit_break_increase(lines, stats)
+    if crit_inc:
+        inc += crit_inc
+        parts.append(crit_how)
     grown = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in lines if (m := BREAK_OVERGROWN.match(t.strip())))
     if grown:
@@ -8945,6 +9043,16 @@ def exposure_default() -> float:
     return EXPOSURE_DEFAULT_10 if rules10.on() else EXPOSURE_DEFAULT_05
 
 
+# (MECHD34; the manager 10 Dec 14:29) The boss takes HALF of any Exposure: "Higher Rarity enemies are less affected by
+# Exposure: ... 50% less Exposure effect on Unique monsters" (KeywordPopups Exposure, game 26650308; the monster mod
+# MonsterUnique14 exposure_effect_on_self_+%_final_from_rarity -50; patch 0.3.0 line 166, unchanged by 1.0.0). PoB applies
+# it already: its Boss / Pinnacle / Uber presets add ExposureEffectOnSelf MORE -50 (ConfigOptions 2020 / 2062 / 2102),
+# which CalcPerform 3487-3492 multiplies into each Exposure, and every build is scored against the Pinnacle preset
+# (bosses.py). So the DPS was right (real PoB POE2T18634: a 20 Exposure lowered the boss by 10); only the note's figure
+# said the full default. Magic / Rare: 15% / 30% less (not our bosses).
+BOSS_EXPOSURE_EFFECT = 0.5
+
+
 EXPOSURE_SOURCE =re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?(?<!cannot )(?<!not )\b(?:inflict|apply|cause)s? "
                              r"(fire|cold|lightning|elemental|)\s?exposure\b(.*)$", re.I)  # (group 2: "" for plain)
 EXPOSURE_ELEMENTS = ("Fire", "Cold", "Lightning")
@@ -8963,8 +9071,11 @@ EXPOSURE_SUPPORT_STATS = {
     "inflict_exposure_for_x_ms_on_shock": "shock",
     "inflict_exposure_for_x_ms_on_cold_crit": "cold crit",
     "all_exposure_on_hit_for_duration_ms": "hit",
-    # (R10 MECHAB1, 1.0.0 line 1208) the 1.0 id is a guess (UNVERIFIED until the 11 Dec export): exposure_support_kind
-    "inflict_exposure_for_x_ms_on_freeze": "freeze",
+    # (R10 MECHAB1, 1.0.0 line 1208; RECHECK3, 11 Dec: the 1.0 export settles the id, DIFFERENT from MECHAB1's guess
+    # inflict_exposure_for_x_ms_on_freeze, which no 1.0 table holds) SupportColdExposurePlayer's
+    # support_apply_exposure_for_X_ms_on_freeze 8000: "Supported Skills inflict Exposure for 8 seconds on inflicting
+    # Freeze" (gem_stat_descriptions.csd). Fire / Lightning Exposure keep their 0.5 ids (_on_ignite / _on_shock).
+    "support_apply_exposure_for_X_ms_on_freeze": "freeze",
 }
 # (R10 MECHAB1, 1.0.0 line 1208; an UNDERCOUNT for Freeze builds without Cold crits, an OVERCOUNT for Cold crit builds that
 # don't Freeze) "Cold Exposure: Now grants Supported Skills inflict Exposure for 8 seconds on inflicting Freeze (previously on
@@ -9179,6 +9290,19 @@ def minion_wither_magnitude(texts: list[str], main: str, gem_names: set[str]) ->
         "minion figure, 5% a stack)")
 
 
+def elemental_ailing(stats: dict) -> tuple[float, str]:
+    """(R10 MODEL12, for r10_models10.exposure_kept) (share of the fight the boss carries any Elemental Ailment, which
+    ones): Ignited, Shocked, Chilled (hits and ground), Frozen, Electrocuted at the boxes' own shares, taken as independent
+    (assumptions.elemental_ailment_share's reading, with the Chilled box's ground Chill)."""
+    ups = {"Ignited": ailment_uptime(stats, "Ignite"), "Shocked": shock_share(stats), "Chilled": chilled_share(stats),
+           "Frozen": models.immobilised_share(stats, "Freeze")[0],
+           "Electrocuted": models.immobilised_share(stats, "Electrocute")[0]}
+    absent = 1.0
+    for up in ups.values():
+        absent *= 1.0 - min(1.0, max(0.0, number(up)))
+    return 1.0 - absent, ", ".join(f"{k} {number(v):.0%}" for k, v in ups.items() if number(v) > 0)
+
+
 def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9195,7 +9319,13 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         if not how:
             return 0.0, ""
         up = 1 - down
-        basis = (f"{element} Exposure (-{exposure_default():g}% {element} Resistance) up {up:.0%} of the fight "
+        from builder.search import r10_models10  # (R10 MODEL12: 1.0's "Exposure ... does not expire" while ailing)
+        if any(r10_models10.EXPOSURE_KEPT.match(t.strip()) for t in lines):
+            up, kept = r10_models10.exposure_kept(lines, up, *elemental_ailing(stats))
+            if kept:
+                how.insert(0, kept)
+        basis = (f"{element} Exposure (-{exposure_default() * BOSS_EXPOSURE_EFFECT:g}% {element} Resistance on the "
+                 f"boss: the default -{exposure_default():g}%, 50% less on a Unique boss) up {up:.0%} of the fight "
                  f"({shared(up)}): " + "; ".join(how[:3]))
         return _box(up, basis)
     return uptime
@@ -9779,6 +9909,16 @@ def bell_feed(build, names: set[str]) -> dict:
     return {"rate": found[0], "how": (f"one Perfectly Timed dash per Tempest Bell, {found[0]:.2f} Bells/s "
                                       f"({need.amount:g} {found[2]} Strikes a Bell; every dash Perfectly Timed "
                                       "as a way to play, MEDIUM)")}
+
+
+def ignite_source_magnitudes(rows: dict, others: list[tuple[str, float, float, float]]) -> list[tuple[str, float, float]]:
+    """(RECHECK3E: models.explosive_shot_explosion_1_0) [(name, PoB's IgniteDPS of that source, the share of the fight
+    its Ignites are absent: periodic_absent over its hits)] for ignite_others' sources, matched to their rows by name."""
+    by_name: dict[str, float] = {}
+    for row in rows.values():
+        if row.get("name"):
+            by_name[row["name"]] = max(by_name.get(row["name"], 0.0), number(row.get("IgniteDPS")))
+    return [(n, by_name[n], periodic_absent(c, h * d)) for n, h, c, d in others if by_name.get(n, 0.0) > 0]
 
 
 def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
@@ -10616,7 +10756,9 @@ MARK_BREAK_LINE = "Break Armour equal to {}% of Physical Damage dealt"
 # the old Break goes and every Break of the build on the boss takes that much more while it is Marked: the build's
 # Armour broken a second x (1 + pct x the Marked share), the Marked times taken as spread through the fight (MEDIUM).
 # The supports are found by name (the 1.0 stat id isn't held); two Mark for Death supports: the larger.
-MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death II": 40.0}
+# (GAP4) "Mark for Death I": the same gem under its 1.0 name (renames_1_0.yaml; SupportGemSingleOut), as PoB's 1.0 data
+# names it (a bare-name lookup: the old name alone missed it over 1.0 data, an UNDERCOUNT)
+MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death I": 30.0, "Mark for Death II": 40.0}
 # Brittle Armour (MECH89, an UNDERCOUNT before: no reader): "Hits against targets Frozen by Supported Skills Break Armour
 # equal to {0}% of Physical damage dealt" (gem_stat_descriptions; SupportBrittleArmourPlayer, PoB sup_int.lua; it
 # supports Attacks, Damage skills and crossbow ammo). Counted when it supports the main skill: every hit of yours (the
@@ -10902,6 +11044,69 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
     return out
 
 
+# (RECHECK4, 11 Dec; MECH147 line 566's re-check) The build's raisers of how many Consumes a Freeze / Pin takes on the
+# boss (a Unique) under 1.0. The 1.0 files (snapshot-27312575 / game 27312575; checked: every Stats id holding freez /
+# frozen / pin with consum, and every Mods / PassiveSkills / GrantedEffectStatSets user of them):
+#   freeze_consumptions_+ "Freeze you inflict can be Consumed +N times before being removed": One with Winter
+#     (AscendancyDuelist1Style2Choice2Notable3, +1), the Crescent / Lunar Quarterstaff implicit
+#     (QuarterstaffImplicitFreezeConsomption1, +1), ConquerorsQuarterstaffFreezeConsumption1 (+1);
+#   freeze_consumptions_+_vs_unique_enemies / pinned_consumptions_+_vs_unique_enemies ("... on Unique Enemies ..."): no
+#     carrier in these tables (read anyway, the boss is Unique);
+#   pinned_consumptions_+_vs_rare_or_unique_enemies "Pinned you inflict on Rare or Unique targets can be Consumed +N
+#     time(s)": ConquerorsGlovesPinConsumption1 (+1);
+#   surpassing_chance_%_per_monster_power_for_freeze_consumptions_+ "N% Surpassing chance per monster Power for Freeze you
+#     inflict to be Consumable +1 time": Rhythm of Ice (cold58, 5%) x the boss's 20 Power (KeywordPopups Power: Unique
+#     monsters always 20) = 100%: +1 sure. ONE OWNER (the manager's 12:55 ruling for TRAIN178): the FREEZE Surpassing
+#     line is main's r10_models10.freeze_extra_consumes (R10 MODEL12, ledger tree10-models-freeze-extra-consume, read
+#     in models.consumes_to_remove), so it is SKIPPED here; Pin's Surpassing line (no carrier found in the 1.0 tables,
+#     read anyway) stays here. Surpassing at its EXPECTED value, chance / 100 (whole hundreds certain, the remainder a
+#     chance): 150% = 1.5, not floored to 1 (the floor was an UNDERCOUNT);
+#   freeze_applied_by_hazards_can_be_consumed_an_additional_time / electrocute_applied_by_hazards_can_be_consumed_an_
+#     additional_time (Specialty Sapper, shadow_traps1; checked: their only carrier on snapshot-27312575, uses.py over
+#     Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats): "Freeze / Electrocute you inflict with Hazards
+#     can be Consumed an additional time": +1 when the Freezing / Electrocuting skill is a Hazard (models.hazard_skill),
+#     else 0 (RECHECK4; was not read: an UNDERCOUNT for a Hazard build). The main skill's (and a Frostfire main's) only:
+#     a side Hazard's Freezes under a non-Hazard main are not told apart (MEDIUM).
+# Base (KeywordPopups Freeze / Pinned, 1.0): "can be Consumed 1 additional time from Rare enemies ..., or 2 additional
+# times from Unique enemies" = models.CONSUMES_UNIQUE_10 (3).
+CONSUME_EXTRA_LINES = (
+    (re.compile(r"^(Freeze|Pinned|Pin) you inflict (?:on (?:Rare or )?Unique (?:Enemies|targets) )?can be Consumed "
+                r"\+?(\d+) times? before being removed$", re.I), None),
+    (re.compile(r"^(Freeze|Electrocute) you inflict with Hazards can be Consumed an additional time$", re.I), "hazard"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for (Freeze|Pinned|Pin) you inflict to be "
+                r"Consumable \+1 time before being removed$", re.I), "surpass"),
+)
+CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
+
+
+def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, float]:
+    """{"Freeze" / "Pin" / "Electrocute": extra Consumes before the boss's one is removed} from the build's lines (note
+    above; Freeze's Surpassing line is main's r10_models10 reader's, skipped here); `hazard`: the inflicting skill is
+    a Hazard (Specialty Sapper's lines count only then)."""
+    out: dict[str, float] = {}
+    surpass: dict[str, float] = {}
+    for t in texts or []:
+        line = (t or "").strip()
+        for rx, kind in CONSUME_EXTRA_LINES:
+            if m := rx.match(line):
+                if kind == "hazard":
+                    if hazard:
+                        what = m.group(1).capitalize()
+                        out[what] = out.get(what, 0) + 1
+                elif kind == "surpass":
+                    what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
+                    if what == "Freeze":  # (one owner: models.consumes_to_remove via r10_models10, the 12:55 ruling)
+                        break
+                    surpass[what] = surpass.get(what, 0.0) + float(m.group(1)) * power / 100
+                else:
+                    what = "Pin" if m.group(1).lower().startswith("pin") else "Freeze"
+                    out[what] = out.get(what, 0) + int(m.group(2))
+                break
+    for what, chance in surpass.items():
+        out[what] = out.get(what, 0) + chance  # (the expected value: no floor)
+    return out
+
+
 def consume_reapply(stats: dict, ailment: str) -> float:
     return number((stats.get("_consume_reapply") or {}).get(ailment))
 
@@ -11109,7 +11314,7 @@ def cull_window_scale(full_mult: float, main_mult: float, pool: float, dps: floa
 # left once the boss is under t, the first Block comes at an exponential wait, so the Cull saves W - (1 - e^(-rW)) / r
 # (exact for Poisson blocks). Where the build Culls by hits too, the larger of the two savings counts (a small undercount).
 CULL_ON_BLOCK_LINE = re.compile(r"^(?:Enemies|Targets) are Culled on Block\s*$", re.I | re.M)
-CULL_ON_BLOCK_FIELDS = ("EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+CULL_ON_BLOCK_FIELDS = ("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")
 
 
 # Murderous Intent's Cull where PoB gives none (MECH64; MECH63's probe POE2T588: with Unleash or a Warcry, PoB makes no
@@ -11418,8 +11623,12 @@ GROUND_OF = {"Shocked": "Lightning", "Chilled": "Cold", "Ignited": "Fire"}
 # Wind Skills which can be boosted by Elemental Ground Surfaces have a: 25-50% chance to count as being boosted by Ignited
 # Ground, 25-50% ... Shocked Ground, and 25-50% ... Chilled Ground" (NEW). Each such chance is read as the share of the
 # wind skill's uses boosted by that element (a roll per use: UNVERIFIED against a roll per skill; the mean is the same
-# either way over a fight), combined with the element's ground as independent. Its exact 1.0 wording is the note's: the
-# regex takes "N% chance to count as being boosted by <element> Ground" wherever it sits in the line.
+# either way over a fight), combined with the element's ground as independent. The regex takes "N% chance to count as
+# being boosted by <element> Ground" wherever it sits in the line. (RECHECK1, 11 Dec; the manager's 10:24 ruling: the
+# 1.0 export's UniqueLoreweaveTheTamingElementalGroundBoost1 is ONE line with each chance FIXED at 33% ("Wind Skills
+# which can be boosted by Elemental Ground Surfaces have: 33% chance ... Ignited / Shocked / Chilled Ground"; stats
+# wind_skills_count_as_empowered_by_*_ground_chance_% = [33, 33]); poe2db shows (25-50)% each. Game data wins for
+# numbers: 33%. The regex reads the 1.0 wording as it is.)
 WIND_GROUND_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% chance to count as being boosted by (Ignited|Shocked|Chilled) Ground",
                                 re.I)
 
@@ -12005,6 +12214,12 @@ CREEPING_CRYSTALS = RulesTable({"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wal
 CREEPING_CHILL_RADIUS = 1.2  # m (active_skill_base_area_of_effect_radius 12)
 CREEPING_CHILL_GROWTH = 0.5  # RADIUS +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
 CREEPING_CHILL_GROWTH_MAX = 3.0  # to +300% (..._per_second_max 300)
+# (GAP3, GAP2 numbers.tsv rows CREEPING_CHILL_GROWTH(_MAX): LOOKUP FAILED = a rename, checked) the installed 1.0 (27312575)
+# TriggeredCreepingChillPlayer holds active_skill_ground_effect_radius_+%_final_per_second 50 / _max 300 (the 0.5 ids said
+# "area_of_effect"; 1.0 names them radius: MECHBB5's radius reading confirmed), base radius 12, duration 6000: unchanged.
+# Not this row (FOR its owner): 1.0.0 line 1221, its damage now 9.7-469.6 Cold a second by the supported skill's level
+# (base_cold_damage_to_deal_per_minute 28174 at 20) beside the crystal-Life share (support_creeping_chill_cold_damage_
+# equal_to_%_ice_crystal_maximum_life 100).
 # (MECHBB5, an UNDERCOUNT before; the manager 09 Dec 15:54, the gas clouds' fix, models.CLOUD_GROWTH_MODE) The stat reads
 # "Gains {0:+d}% more Radius per second, up to a maximum of {1:+d}%" (skill_stat_descriptions, 26650308), while the
 # support_ / virtual_ forms of the same stat in that file read "more Area of Effect per second": the game tells radius
@@ -12222,8 +12437,8 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         if (m := IGNITED_WHILE_MOVING.search(text)) or fw:
             secs = m.group(1) if m else f"{fw:g}"
             what = "the trail while moving" if m else (
-                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground's 4 s Ignited Ground's "
-                "default, its own Ignite's damage not read: WAITS-1.0-DATA)")
+                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground lasts 6 s and Ignites as "
+                f"though dealing {mecha2.flamewalker_fire(text) or 0:,.0f} Fire at its level: the 1.0 export, RECHECK3B)")
             if stats.get("_stationary") and not number(stats.get("_rolling")):
                 notes.append(f"{what} (the build stands still and doesn't roll: not counted)")
             elif not near:
@@ -12234,7 +12449,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
                 off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
                 if pieces is not None:
                     pieces.append((what if fw and not m else "the trail while moving", 1.0, float(secs),
-                                   _as_though_life(text, stats)))
+                                   _as_though_life(text, stats) if m or not fw else mecha2.flamewalker_fire(text)))
             break
     if not parts and not notes:
         return 0.0, ""
@@ -12838,8 +13053,15 @@ def _unravelling(element: str) -> Callable[[list[str], dict], tuple[object, str]
 # option a build takes and the Waking Dream requirement are the tree's (TREE1). The regexes take "Enemy" / "Target"-free
 # wording as given, "Magnitude(s)", "Build-up" too, and the trailing full stop (the notes' text, provisional until the
 # 1.0 tree export: RE-CHECK).
-UNRAVEL_FIXED_10 = re.compile(r"^your chaos damage also contributes to (freeze build-?up|flammability and ignite "
-                              r"magnitudes?|shock chance)\.?$", re.I)
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export (73854d1, node 3781; 1.0 PREVIEW: subject to
+# change) renames The Unravelling "Threads of Chaos" and words its options "Chaos Damage from Hits also Contributes to
+# Flammability and Ignite Magnitudes / Freeze Buildup / Shock Chance" (variants 63530 / 48096 / 53592; 42427 "Grants
+# Unravelling"). The notes' wording didn't match it: the three options would have given nothing on the 1.0 tree (an
+# UNDERCOUNT). Both wordings are read. "from Hits" moves no number (checked: PoB tests the <type>Can<Ailment> flags only
+# in CalcOffence's canDoAilment, 4997-5012, the hit's ailment check; a damage over time makes no Ignite / Freeze /
+# Shock there).
+UNRAVEL_FIXED_10 = re.compile(r"^(?:your )?chaos damage (?:from hits )?also contributes to (freeze build-?up|flammability "
+                              r"and ignite magnitudes?|shock chance)\.?$", re.I)
 UNRAVEL_FIXED_FLAGS = {"freeze": "ChaosCanFreeze", "flammability": "ChaosCanIgnite", "shock": "ChaosCanShock"}
 
 
@@ -12857,11 +13079,13 @@ def unravelling_10_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
             continue
         seen.add(flag)
         mods.append(models.raw_mod(flag, "FLAG", 1))
-        notes.append({"label": f"The Unravelling: Chaos damage also builds {found.group(1)}*", "value": "all fight",
+        notes.append({"label": f"Threads of Chaos (was The Unravelling): Chaos damage from Hits also builds "
+                               f"{found.group(1)}*", "value": "all fight",
                       "confidence": "MEDIUM",
-                      "basis": ("1.0.0 lines 787-790: one of The Unravelling's four options; Chaos damage counts toward "
+                      "basis": ("1.0.0 lines 787-790: one of the node's four options; Chaos damage from Hits counts toward "
                                 f"{found.group(1)} all fight (PoB's {flag}), where the random option gives each element a "
-                                "third of the fight (the option's text from the notes: RE-CHECK at the 1.0 tree export)")})
+                                "third of the fight (the option's text: GGG's 1.0.0 preview tree export 73854d1 node 3781; "
+                                "1.0 PREVIEW: subject to change)")})
     return mods, notes
 
 
@@ -13421,7 +13645,9 @@ JAGGED_GROUND_SECONDS = 4.0
 # the support's own patches only, the other sources keep 4 s) and "Jagged Ground II: Has been renamed to Tectonic Ground"
 # (line 1280: both names match)
 JAGGED_I_SECONDS_10 = 8.0
-JAGGED_I_NAMES = ("Jagged Ground I",)
+# (GAP4) "Jagged Ground": Jagged Ground I under its 1.0 name (renames_1_0.yaml; SupportGemJaggedGround), as PoB's 1.0
+# data names it; no 0.5 gem holds that name (checked: vendor Gems.lua)
+JAGGED_I_NAMES = ("Jagged Ground I", "Jagged Ground")
 JAGGED_II_NAMES = ("Jagged Ground II", "Tectonic Ground")
 JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
 
@@ -13648,9 +13874,15 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # normal x (1 - c) + inverted x c), so the boss's Frozen share of the fight (build.ailment_uptimes["Frozen"], the Frozen
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
-# lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
-FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
-                           r"inverted$", re.I)
+# lines it now grants and not the Penetration). (RECHECK1, 11 Dec: the 1.0 export still has the row
+# UniqueColdResistancePenetration1 "Damage Penetrates 75% Cold Resistance" (the files map no unique to its mods), and
+# poe2db's 1.0 page still lists it: the better reading is that it STAYS; the r10-items overlay that dropped it was
+# reverted by TRAIN177, so on this base PoB's own text keeps it.)
+FROZEN_INVERT = re.compile(r"^Hits (?:against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?|treats? Frozen (?:Enemy|Target) )"
+                           r"Monster Elemental Resistances? values as inverted$", re.I)
+# (R10 ITEMS3, 11 Dec 2026) the second form is the 1.0 game text: "Hits treat Frozen Enemy Monster Elemental Resistance
+# values as inverted" (The Pandemonius' 1.0 card, poe2db + game text read 11 Dec; THE USER's uniques page data,
+# scratch/manager/research/uniques-1-0.json); the first is the 1.0.0 notes' wording, kept for texts that carry it
 
 
 def frozen_invert_mods(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:
@@ -13678,6 +13910,48 @@ def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]
     raw = build.call("activeSkills", supportStats=[INVERT_STAT])
     skill = next((s for s in raw.get("skills") or [] if s.get("name") == main_skill and not s.get("disabled")), {})
     return inverted_chance(number((skill.get("supportStats") or {}).get(INVERT_STAT)), texts)
+
+
+# (RECHECK5B, the manager's START HERE item 1, 11 Dec; RECHECK5's finding 1: an OVERCOUNT under 1.0) Rakiata's Flow in 1.0
+# (files 27312575: GrantedEffectStatSets SupportRakiatasFlowPlayer, constant stat
+# empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance 100; gem_stat_descriptions "Hits
+# with Supported Skills treat Enemy Monster Elemental Resistance values as inverted if Empowered") inverts only on an
+# Empowered use; 0.5's stat (INVERT_STAT, every hit) is gone from it. PoB's 0.5 data still gives the support INVERT_STAT
+# (sup_dex.lua SupportRakiatasFlowPlayer), mapped to HitsInvertEleResChance (SkillStatMap 967-970, div 100: every hit
+# inverted), and PoB maps no reader to the new stat, so a 1.0 PoB data regen would invert nothing. Under the 1.0 rules
+# the support's chance applies at the main skill's Empowered share (the build's own Empowering skills,
+# Assumptions.empowered_uses, and its Boosted share: KeywordPopups 1.0 counts Ancestral / Holyflame / Lunaris / Vampiric
+# / Runically Boosted skills as Empowered, RECHECK5's finding 7); the two taken as the larger (the lower reading where
+# both act). PoB's chance is corrected by the difference, on the main skill only: the old stat's every-hit chance comes
+# off, the Empowered share of the support's chance goes on (whichever stat the loaded gem data carries). PoB averages a
+# hit's resistance linearly in the chance (CalcOffence 4362 / 4383), so the share as a chance gives the fight's mean.
+# (checked: both stat ids and "as_inverted" over the 1.0 Stats table; GrantedEffectStatSets constant / implicit stats,
+# GrantedEffectStatSetsPerLevel, Mods and PassiveSkills: the support stat set SupportRakiatasFlowPlayer is the only skill
+# carrier of either id, the rest are the item mod UniqueMutatedVaalTreatResistsAsInvertedChance, the passive oracle12
+# and The Pandemonius' Frozen-only mod; vendor PoB Data/Skills holds INVERT_STAT only in sup_dex.lua's Rakiata's Flow)
+# 0.5 unchanged.
+RAKIATA_10_STAT = "empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"
+
+
+def rakiata_empowered_mods(old: float, new: float, share: float, how: str, main: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) under the 1.0 rules: the main skill's support inversion chance (`old`: INVERT_STAT as PoB's data
+    gives it, `new`: RAKIATA_10_STAT, percent) at the Empowered `share` of its uses (note above)."""
+    if not rules10.on() or (old <= 0 and new <= 0):
+        return [], []
+    full = new if new > 0 else old
+    share = min(max(share, 0.0), 1.0)
+    got = full * share
+    delta = (got - old) / 100
+    mods = [models.raw_mod("HitsInvertEleResChance", "CHANCE", delta, skill=main)] if abs(delta) > 1e-9 else []
+    return mods, [{
+        "label": "Rakiata's Flow: resistances inverted on Empowered uses only (1.0)*",
+        "value": f"{got:.0f}% of {main}'s hits", "confidence": "MEDIUM (the Empowered share)",
+        "basis": (f"1.0's Rakiata's Flow treats the boss's Elemental Resistances as inverted only if the skill is "
+                  f"Empowered (0.5: every hit; PoB's data still inverts every hit). {share:.0%} of {main}'s uses are "
+                  f"Empowered: {how}"),
+        "play": (f"Empower {main} (an Empowering skill such as Unleash or Mana Tempest for Spells, Warcries for Attacks) "
+                 f"so its hits invert the boss's resistances. Without Empowered uses: 0% of hits; with the build's: "
+                 f"{got:.0f}%")}]
 
 
 # Two Shocks / two Chills at once (MECH83; RESEARCH28 R28-11 CD-12 / CD-13, the manager 16:11: an UNDERCOUNT of up to
@@ -14138,6 +14412,13 @@ INHIBITOR = "Inhibitor"
 CHARGE_BLOCK_STAT = "cannot_consume_power_frenzy_endurance_charges"
 CHARGE_BLOCKERS = {INHIBITOR: "group", "Mirage Archer": "group", "Mirage Deadeye": "group", "Hollow Form": "group",
                    "Gemini Surge": "self", "Chaotic Surge": "self", "Elemental Surge": "self"}
+# (GAP2 G2-02, R10) the same gems under their 1.0 names (renames_1_0.yaml), so a 1.0 build's group still blocks its
+# charges once the data says the new name (an OVERCOUNT of charge consumers otherwise): Charge Inhibitor "prevents
+# consuming Charges" (1.0.0 line 1277, renamed and reworked: its other effects are its owner's model), Projected Mirage
+# (line 1062, numbers only). Infusions: 1.0's line says Charges only, so INFUSION_BLOCKERS keeps the 0.5 name alone
+# (UNVERIFIED whether 1.0's Charge Inhibitor still stops Infusions; RE-CHECK at the 1.0 stat sets: cannot_consume_infusions).
+CHARGE_BLOCKERS_10 = {"Charge Inhibitor": "group", "Projected Mirage": "group"}
+CHARGE_BLOCKERS.update(CHARGE_BLOCKERS_10)
 INFUSION_BLOCKERS = {INHIBITOR: "group"}
 # Steward of Kulemak (MECHC49; GEM29 via the manager's 03:40, a likely OVERCOUNT before): the Abyssal Lich notable's
 # "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" (PoB tree 0_5 29150-29157; GEM29's
@@ -14198,6 +14479,24 @@ INFUSION_CONSUMERS = {
     "Comet": ("Fire",), "Frost Darts": ("Cold",), "Spark": ("Cold",), "Skyfall": (), "Fireball": ("Fire",),
     "Ember Fusillade": ("Lightning",),
 }
+# (R10 MODEL14; RECHECK4's test on the REAL 1.0 data) the 1.0 consumers (game 27312575 GrantedEffectStatSets with
+# active_skill_consumes_(a_)<element>_infusion, as the test reads them): + Shard of Winter (Cold), Candlemaker's Incinerate
+# (Fire), Arohongui's Bloodmoon (Cold) (an UNDERCOUNT before: their uses took none of the build's Infusions). Spark STAYS
+# (R10 MODEL16, AUDIT82 A67-162: 1.0.0 notes line 1236 is about the Empowered Sparks SUPPORT, renamed Charged Sparks; the
+# 1.0 Spark gem itself still "Consumes a Cold Infusion if possible" (checked: PoB 1.0 data act_int.lua Spark's
+# description + SkillType.ConsumesInfusion; game 27312575 GrantedEffectStatSets SparkColdInfusedPlayer, the infused form,
+# as IceNovaColdInfusedPlayer). "[DNT] Lightning Tendrils" (unreleased, DNT) is left out. 0.5 unchanged above.
+INFUSION_CONSUMERS_10 = {**INFUSION_CONSUMERS,
+                         "Shard of Winter": ("Cold",), "Candlemaker's Incinerate": ("Fire",),
+                         "Arohongui's Bloodmoon": ("Cold",)}
+INFUSION_CONSUMERS_05 = INFUSION_CONSUMERS
+
+
+def infusion_consumers() -> dict[str, tuple[str, ...]]:
+    """The Infusion consumers under the rules in force (rules10.on(): INFUSION_CONSUMERS_10, else the 0.5 list)."""
+    from builder import rules10
+
+    return INFUSION_CONSUMERS_10 if rules10.on() else INFUSION_CONSUMERS_05
 EMBER_FUSILLADE, EMBER_MAX_STAT, EMBER_SECONDS = ("Ember Fusillade", "blazing_cluster_maximum_number_of_projectiles_allowed",
                                                  1.3)  # (MECHC29, K2-11: Conditions._fusillades)
 INFUSION_CONSUMED = re.compile(r"consumed an elemental infusion recently", re.I)
@@ -15098,13 +15397,13 @@ CONDITIONS: list[Condition] = [
     Condition("conditionUsedSkillRecently", "Used a skill recently", stat=lambda s: True, fields=()),
     Condition("conditionBeenHitRecently", "Been hit recently (the boss's hits that land, in any 4 s)",
               stat=lambda s: hit_recently_share(s) >= MIN_UPTIME, uptime_fn=hit_recently_share,  # (POBAFIX3: 811 / 916)
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)",
               stat=lambda s: blocked_recently_share(s) >= MIN_UPTIME, uptime_fn=blocked_recently_share,  # (POBAFIX3)
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     # (COV82) "for each time you've Blocked in the past 10 seconds": the same hits x block share, counted over 10 s
     Condition("multiplierBlockedPast10Sec", "Times you've Blocked in the past 10 s (COV82)", value_fn=_blocked_past_10s,
-              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     Condition("conditionCastMarkRecently", "Used a Mark recently (COV82: the build's own Mark uses, one in any 4 s)",
               stat=_marked_recently),
     Condition("conditionHaveEnergyShield", "Have Energy Shield",  # (POBAFIX3, rank 791: have_es_box_share)
@@ -15120,10 +15419,10 @@ CONDITIONS: list[Condition] = [
     Condition("overrideFrenzyCharges", "Frenzy Charges held", value_fn=_charges_held("Frenzy"),
               fields=("Speed", "CritChance", "FrenzyChargesMax", "FrenzyChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
     Condition("overrideEnduranceCharges", "Endurance Charges held", value_fn=_charges_held("Endurance"),
-              fields=("Speed", "EffectiveBlockChance", "EnduranceChargesMax", "EnduranceChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
+              fields=("Speed", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EnduranceChargesMax", "EnduranceChargesDuration", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS)),
     # (MECHC40, COV43: Lochtonial Caress's charges shared to your minions, minion_shared)
     *(Condition(f"minions{use}{kind}Charges", f"Minions hold {kind} Charges you share", value_fn=minion_shared(kind),
-                fields=("Speed", "CritChance", "EffectiveBlockChance", f"{kind}ChargesMax", f"{kind}ChargesDuration",
+                fields=("Speed", "CritChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", f"{kind}ChargesMax", f"{kind}ChargesDuration",
                         "PresenceRadius", *CHARGE_EVENT_FIELDS, *models.IMMOBILISE_FIELDS))
       for kind in ("Power", "Frenzy", "Endurance") for use in ("Use", "Override")),
     Condition("multiplierWitheredStackCount", "Withered stacks on the boss", value_fn=_withered_stacks,
@@ -15141,7 +15440,7 @@ CONDITIONS: list[Condition] = [
               "Self Immolation's reflected Ignites)",
               value_fn=_self_ignited,
               fields=("CritChance", "Speed", "HitChance", "IgniteAvoidChance", "SelfIgniteDuration", "AilmentThreshold",
-                      "Life", "FireTakenHit", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+                      "Life", "FireTakenHit", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                       "IgniteChancePerHit", "IgniteDuration")),
     Condition("conditionHitsAlwaysHeavyStun", "Heavy Contact: Culling Strike on Heavy Stuns (MECH59)",
               value_fn=_heavy_contact, fields=models.IMMOBILISE_FIELDS),
@@ -15157,7 +15456,7 @@ CONDITIONS: list[Condition] = [
               fields=()),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
     *(Condition(var, label, value_fn=debuff_uptime(var),
-                fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance",
+                fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                         *models.IMMOBILISE_FIELDS))  # (MECH85: debuffs on Heavy Stun read heavy_stun_rate)
       for var, label in (("conditionEnemyBlinded", "Blinded"), ("conditionEnemyMaimed", "Maimed"),
                          ("conditionEnemyHindered", "Hindered"), ("conditionEnemyIntimidated", "Intimidated"),
@@ -15233,7 +15532,9 @@ QUALIFIERS = [
     (re.compile(r"\battacks?\b", re.I), {"Attack"}),
     (re.compile(r"\bwarcr(?:y|ies)\b", re.I), {"Warcry"}),
     (re.compile(r"\btotems?\b", re.I), {"Totem"}),
-    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield"}),
+    # (RECHECK2, 27312575: 1.0 renamed the type ShieldSkill; ActiveSkillType has no RequiresShield. PoB's 0.5 data
+    # keeps RequiresShield, so either)
+    (re.compile(r"\bshield skills?\b", re.I), {"RequiresShield", "ShieldSkill"}),
     (re.compile(r"\bminions?\b", re.I), set()),
 ]
 
@@ -16506,6 +16807,24 @@ class Conditions:
 
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
+        placed, texts = self.banner_placements(banners)
+        shares = [(min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
+                   f"{p['how']}; it stands {p['duration']:.1f} s" + p["stay_how"] + p["linger_how"]) for p in placed]
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050)
+        up, how = min(shares)
+        limit, limit_how = banner_limit(texts)
+        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
+            up *= limit / len(banners)
+            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
+                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
+        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
+                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
+                    "Banners have no Valour since 0.3.0)")
+
+    def banner_placements(self, banners: list[str]) -> tuple[list[dict], list[str]]:
+        """(R10 NEWD4: _banner_share's per-banner reading, split out so the Knight's Standards read the SAME placements)
+        ([{name, uses: placements a second (models.glory_uses), duration (s), stay (the share of it a melee main stays
+        in its area, banner_stay), linger (s), how, stay_how, linger_how}], the build's sourceLines texts)."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
         group = self.build.main_group()
         main = next((s for s in found if group and s.group == group["index"] and s.name == self.main_skill), None)
@@ -16533,17 +16852,9 @@ class Conditions:
             stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
             linger, linger_how = models.banner_linger(texts)  # (COVP2: models.BANNER_LINGER's note)
             # (TRAIN 170 merge of MECHC101 x COVP2: the time in the area, then the linger once a banner, LOW; MECH-C to confirm)
-            shares.append((min(1.0, uses * (duration * stay + linger)),
-                           f"{how}; it stands {duration:.1f} s" + stay_how + linger_how))
-        up, how = min(shares)
-        limit, limit_how = banner_limit(texts)
-        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
-            up *= limit / len(banners)
-            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
-                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
-        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
-                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
-                    "Banners have no Valour since 0.3.0)")
+            shares.append({"name": name, "uses": uses, "duration": duration, "stay": stay, "linger": linger,
+                           "how": how, "stay_how": stay_how, "linger_how": linger_how})
+        return shares, texts
 
     def _skill_duration(self, name: str) -> float:
         """PoB's duration for the enabled skill `name` (its group's useRates row), 0 when not found."""
@@ -16584,7 +16895,10 @@ class Conditions:
         from builder.search.assumptions import (LIVING_BOMB, LIVING_BOMB_FIELDS, ORB_OF_STORMS, SIPHON, infusion_supply,
                                                 living_bomb_rate, orb_remnants, siphon_rates, still_far,
                                                 VERISIUM, verisium_infusions, EXTRA_REMNANT_STAT, EXTRACTION_STAT,
+                                                with_snap_press,
                                                 extraction_remnants, extraction_shares)
+
+        from builder.search import r10_models10
 
         raw = self.build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT, EXTRACTION_STAT],  # (MECHC93: Runic Extraction)
                               levelStats=["Snap"])["skills"]  # (MECHC60; MECHC69: Snap's quality)
@@ -16596,14 +16910,17 @@ class Conditions:
         living = (living_bomb_rate(self.build.call("stats", fields=list(LIVING_BOMB_FIELDS)),
                                    present[LIVING_BOMB].get("castTime") or 0.0)
                   if bomb and LIVING_BOMB in present else (0.0, ""))
-        return infusion_supply(present, [line["text"] for line in lines], self.found_uptimes, siphon, living, orb,
+        return infusion_supply(with_snap_press(self.build, present), [line["text"] for line in lines],
+                               self.found_uptimes, siphon, living, orb,
                                far=still_far(self.build.call("getConfig")),
                                verisium=verisium_infusions(self.build) if VERISIUM in present else (0.0, ""),
                                extraction=(extraction_remnants(present, self._kills()[0], self._kills()[2],
                                                                extraction_shares(self.build, present))  # (A60-54)
                                            if any((s.get("supportStats") or {}).get(EXTRACTION_STAT) for s in present.values())
                                            else (0.0, "")),
-                               delays=models.remnant_delays(self.build))  # (MECHD20: Remnant Potency's delay)
+                               delays=models.remnant_delays(self.build),  # (MECHD20: Remnant Potency's delay)
+                               flask=r10_models10.mana_flask_infusions(  # (R10 MODEL11: 1.0's Mana Flask Infusions)
+                                   self.build, [line["text"] for line in lines]))
 
     def _open_weakness(self, texts: list[str]) -> tuple[float, str]:
         """(share of the fight's time the boss has an Open Weakness, how): open_weakness_share of PoB's Full DPS with
@@ -16729,7 +17046,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if "Lightning" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill  # (MECHC45: at its share)
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -16800,7 +17117,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if element in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -16829,7 +17146,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)  # (MECHC49: INHIBITOR)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if n in INFUSION_CONSUMERS
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if n in infusion_consumers()
                      and n not in blocked}
         if not consumers:
             return 0.0, "no skill of the build consumes Infusions: 0"
@@ -16875,7 +17192,7 @@ class Conditions:
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
         blocked = inhibited_skills(groups, True)
-        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if INFUSION_CONSUMERS.get(n)
+        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if infusion_consumers().get(n)
                      and n not in blocked}
         if not consumers:
             return 0.0, ""
@@ -16948,7 +17265,7 @@ class Conditions:
             out[BURNING_INSCRIPTION] = self._inscriptions(groups, stats)
         if not names & set(INFUSED_MAKERS):
             return out
-        fire = {n for n in names if "Fire" in INFUSION_CONSUMERS.get(n, ())} - inhibited_skills(groups, True)
+        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
         rows: dict = {}
         others = self._group_uses(groups, fire - {self.main_skill}, rows)
         for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)
@@ -17065,6 +17382,26 @@ class Conditions:
             return 0.0, "no Frenzy Charge reaches it (no source, or the spear's throws not rated)"
         rate = min(spear, flow[0] * spear / total)
         return rate, f"{rate:.2f} of its {spear:.2f} throws/s Frenzy-Charged ({flow[1]})"
+
+    def _potential_skills(self, gem_types: dict) -> list[str]:
+        """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
+        Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
+        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer)."""
+        from builder.search import r10_models10
+
+        found = []
+        for g in self.build.call("groups")["groups"]:
+            if g.get("enabled") is False:
+                continue
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            if r10_models10.POTENTIAL not in names:
+                continue
+            for n in names:
+                types = set(gem_types.get(n) or ())
+                if ("Hit" in types and not types & {"Triggered", "Persistent", "UsedByProxy",
+                                                    "SkillConsumesPowerChargesOnUse"} and n not in found):
+                    found.append(n)
+        return found
 
     def _creeping_chill_skills(self) -> list[str]:
         """(MECH93) The Ice Crystal skills sharing an enabled group with an enabled Creeping Chill support
@@ -17735,6 +18072,12 @@ class Conditions:
                     # (MECHC46, an OVERCOUNT before: the main crystal skill at its share of the fight, as above)
                     consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
+        for name in self._potential_skills(gem_types):  # (R10 MODEL14: the 1.0 Potential support makes the skills it
+            # supports spend a Power Charge a use; PoB adds SkillConsumesPowerChargesOnUse at run time, as Creeping Chill;
+            # r10_models10.POTENTIAL's note)
+            if name not in (consumers.get("Power") or {}):
+                consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                           if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems
@@ -17824,6 +18167,12 @@ class Conditions:
         if (any(STEWARD_OF_KULEMAK.match(line["text"].strip()) for line in lines) and "Spell" in main_types
                 and "Damage" in main_types and not main_types & STEWARD_EXCLUDED and self.main_skill
                 and self.main_skill not in (consumers.get("Power") or {})):  # (MECHC49: STEWARD_OF_KULEMAK's note)
+            consumers.setdefault("Power", {})[self.main_skill] = number(stats.get("Speed")) * _main_share(stats)
+        from builder.search.tread_a import PRICE_OF_POWER  # (TREAD1: the Lich's 1.0 Price of Power, as Steward's above)
+
+        if (any(PRICE_OF_POWER.match(line["text"].strip()) for line in lines) and "Spell" in main_types
+                and "SkillConsumesPowerChargesOnUse" not in main_types and self.main_skill
+                and self.main_skill not in (consumers.get("Power") or {})):
             consumers.setdefault("Power", {})[self.main_skill] = number(stats.get("Speed")) * _main_share(stats)
         if consumers and (blocked := inhibited_skills(self.build.call("groups")["groups"])):  # (MECHC49 / MECHC67:
             # CHARGE_BLOCKERS: Inhibitor, and the Mirage's / illusions' copies)
@@ -18005,7 +18354,9 @@ class Conditions:
         life_flask_up = self.life_flask_up() if any(DURING_LIFE_FLASK.search(t) for t in texts) else None
         item_uses = self._item_uses(lines, events) if any(
             ON_USE.search(line["text"]) and line["source"].startswith(USED_SLOTS) for line in lines) or any(
-            FLASK_EVENT.search(t) for t in texts) else {}
+            FLASK_EVENT.search(t) for t in texts) or any(  # (RECHECK3D: Meginord's 1.0 lines read the Life Flask uses
+            _r10_mechc2().FLASK_ENDS.search(t) or _r10_mechc2().GLORY_IF_LIFE_FLASK_RECENTLY.match(t.strip())
+            for t in texts) else {}
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         # (MECH99: keep the share set above, with build.main_hit_cut: this rebuilt dict used to reset it to the uncut
         # self._main_share(), so every reader below (Shocked Ground, Compounding, Flammability, the ailment uptimes) kept
@@ -18243,6 +18594,9 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
+        hazard = models.hazard_skill((getattr(self.build.ctx, "gems", {}) or {}).get(self.main_skill), self.main_skill)
+        if rules10.on() and (extra := consume_extras(texts, hazard=hazard)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
+            stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])
             main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
@@ -18316,6 +18670,17 @@ class Conditions:
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
             stats["_raging_cry"] = self._raging_cry(models.power_of(stats))
+        from builder.search import r10_models10  # (R10 MODEL11: the Rage line's Blades, RAGE_WHILE_BLADE's note)
+
+        if any(r10_models10.RAGE_WHILE_BLADE.match(t.strip()) for t in texts):
+            from types import SimpleNamespace
+
+            stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
+                self.build, SimpleNamespace(name=self.main_skill), stats)
+        if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+            stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+        if any(r10_models10.BOOSTED_INTIMIDATE.match(t.strip()) for t in texts):  # (R10 MODEL13: boosted_debuff_text)
+            stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
@@ -18339,6 +18704,8 @@ class Conditions:
         chill = beast_ground_share(stats, beast_live_grounds, "Chilled")  # (BEAST3: Frosted)
         stats["_beast_chill"] = (chill[0], chill[2]) if chill[0] > 0 else None
         creeping = self._creeping_chill(texts, stats) if CREEPING_CHILL in gem_types else None
+        # (MODEL15: its grounds alone, for models.creeping_chill_dot_model's 1.0 damage over time)
+        self.build.creeping_ground_up = chilled_ground(stats, [], set(), creeping) if creeping else (0.0, "")
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
                       and g["index"] != (group or {}).get("index")
                       and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))
@@ -18415,6 +18782,17 @@ class Conditions:
 
             gain = flasks.Charges.of(self.build)
             stats["_stuns_you"] = (gain.stuns, gain.stuns_how)
+        if any(BOOSTED_SUBJECT.search(t.strip()) for t in texts):  # (MECHD34: the main skill's Boosted share)
+            # (R10 MODEL16, AUDIT82 A67-173) under 1.0 the one Boosted-share function, r10_models10.main_boosted_share
+            # (MODEL13's 1.0 sources PoB doesn't parse: "Boosted once every N s", Vampiric after a Life Flask, Bell
+            # Strikes; independent sources combined), so a build Boosted only by those no longer reads 0; 0.5: as before
+            if rules10.on():
+                from builder.search import r10_models10
+
+                stats["_boosted_share"] = r10_models10.main_boosted_share(self.build, self.main_skill, texts)
+            else:
+                stats["_boosted_share"] = boosted_share(self.build.call("stats", fields=list(BOOSTED_FIELDS)),
+                                                        getattr(self.build, "kalguur_boosted", None), self.main_skill)
         if models.raised_lines(texts):  # (Bastion of Light's shield taps, MECHC21; Window to Paradise, MECH98)
             from builder.search import recovery
 
@@ -18508,6 +18886,7 @@ class Conditions:
         # (MECH75) the other groups' Ignites on the boss, from the same rows: ailment_uptime adds them to the main skill's
         others, others_how = ignite_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
                                            models.press_choices(self.build))
+        self.build.ignite_sources = ignite_source_magnitudes(hit_rows, others)  # (RECHECK3E: Explosive Shot, 1.0)
         # (MECHC46) the other groups' hits and crits for the generic on-Hit charge lines (GENERIC_HIT's note)
         flagged = {e["name"] for e in raw["skills"] if not e.get("disabled") and (
             number((e.get("supportStats") or {}).get(MULTI_CHARGE_STAT))
@@ -19047,6 +19426,14 @@ class Conditions:
                 self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
+        # (POBAFIX5, POBA4 rank 543: pobafix4.chill_hit_lines) the Chilled box's share and the share Chilled by YOUR hits
+        # (the main skill's and the other groups', not the minions', grounds', Heart of Ice's, a beast's or Biting Frost
+        # II's consumes)
+        chill_box = (min(max(number(uptimes["conditionEnemyChilled"]), 0.0), 1.0) if "conditionEnemyChilled" in uptimes
+                     else 1.0 if "conditionEnemyChilled" in found and found["conditionEnemyChilled"][0] not in (False, 0, 0.0)
+                     else 0.0)
+        chill_hits = 1.0 - (1.0 - chill_share(stats)) * (1.0 - side_chill_share({**stats, "_side_minion_rows": ()})[0])
+        self.build.chill_hit_shares = (chill_box, min(chill_hits, chill_box) if chill_box > 0 else 0.0)
         self.build.ailment_others = dict(stats.get("_ailment_others") or {})
         self.build.ailment_ground = dict(stats.get("_ailment_ground") or {})  # (MECH75: Radiant Grief's aura)
         self.build.consume_stats = consume_stats(stats)  # (MECH135: the consumes and their grounds, for snap_stats)
@@ -19369,26 +19756,95 @@ class Conditions:
     # Quest rewards -----------------------------------------------------------------------------
 
     def choose_quests(self) -> bool:
-        """One pass of coordinate ascent over the campaign's reward choices."""
+        """One pass of coordinate ascent over the campaign's reward choices.
+
+        (SEARCH69; COV79's note via the manager 9 Dec 01:45) Every choice is a free reward each character takes, and
+        PoB's list starts at "None" (ConfigOptions.addQuestModsRewardsConfigOptions: "Nothing", defaultIndex 1). The old
+        pass left a quest on "None" unless an option scored HIGHER, so a reward the score can't see (the Medallion's
+        Charm lines, the Goddess of Justice's flask recovery) was never taken: an UNDERCOUNT of free stats. Now a real
+        option is always taken: the best-scoring one; on a tie the current option, else the first listed. "None" stays
+        only when every option scores worse than none (a downside, e.g. Alima's Disgrace) or the reward isn't in the game:
+        under the 1.0 rules the Seven Pillars (Interlude 2, Qimah) reward is gone (1.0.0.md line 597: the Interludes'
+        removal took the Seven Pillar bonus off every character; line 24: the rest of the Interludes' content moved
+        elsewhere, so their other rewards stay)."""
+        from builder import rules10
+
         build = self.build
         improved = False
         for quest in build.call("questOptions")["quests"]:
             current = quest.get("current") or "None"
-            best = (build.score, current)
+            if rules10.on() and quest_gone_at_10(quest):
+                if current != "None":
+                    build.set_config({quest["var"]: "None"})
+                    improved = True
+                continue
+            if current != "None":
+                best = (build.score, current)
+            else:
+                best = (-math.inf, "None")
+                none_score = build.score
             for option in quest["options"]:
                 if option == current:
                     continue
                 build.set_config({quest["var"]: option})
                 if build.score > best[0] + EPSILON:
                     best = (build.score, option)
+            if current == "None" and best[0] < none_score - EPSILON:
+                best = (none_score, "None")  # (every option costs score: none taken)
             if build.call("getConfig")["input"].get(quest["var"]) != best[1]:
                 build.set_config({quest["var"]: best[1]})
             improved = improved or best[1] != current
         return improved
 
     def quests(self) -> dict[str, str]:
+        """The quest rewards as the result shows them: {label: the option taken, or "None"}. Under the 1.0 rules (GGG5)
+        each choice is named as the 1.0 game names it (QUEST_NAMES_10; PoB 0.5's label in brackets), the Seven Pillars
+        is left out (gone, quest_gone_at_10) and the fixed endgame Boons the engine adds (BRIDGE_R10.addEndgameBoons) are
+        listed with their stats."""
         config = self.build.call("getConfig")["input"]
-        return {q["label"]: config.get(q["var"]) or "None" for q in self.build.call("questOptions")["quests"]}
+        got = self.build.call("questOptions")
+        out = {}
+        for q in got["quests"]:
+            if rules10.on() and quest_gone_at_10(q):
+                continue
+            out[quest_label_10(q) if rules10.on() else q["label"]] = config.get(q["var"]) or "None"
+        for boon in got.get("boons") or []:
+            out[f"{boon['name']} (endgame Expedition)"] = boon["text"]
+        return out
+
+
+def quest_gone_at_10(quest: dict) -> bool:
+    """(SEARCH69) A quest reward the 1.0 game no longer gives: the Seven Pillars landmark in Qimah (Interlude 2), whose
+    bonus 1.0 removed from every character (1.0.0.md line 597). The other Interlude rewards: their content "moved
+    elsewhere" (line 24), so they stay (where they moved: UNVERIFIED until the 1.0 data)."""
+    return "Seven Pillars" in (quest.get("var") or "") or "Seven Pillars" in (quest.get("label") or "")
+
+
+# (GGG5) PoB 0.5's choice rewards (Data/QuestRewards.lua's Info) under their 1.0 names: the 1.0 game's quest-reward
+# passives (snapshot-27312575 PassiveSkills, Id QuestFlagRewardPassive*), matched by their stats, which are the same as
+# PoB's options in every case (checked: Kabala / Sun Clan Relic 30% Charm charges / duration + 1 Charm slot; Venom Draught
+# of Stone / the Veil / Clarity 25 / 30 / 25; Kaom's / Rakiata's Lesson 30, 15 / 12 / 12; the Tattoos 5 / 5; Goddess of
+# Justice 30 / 30). The fixed rewards (PoB's checkboxes: Beira, King in the Mists, Candlemass, Sisters of Garukhan,
+# Ignagduk, Blackjaw, Silent Hall, Molten Shrine, Lythara) match their 1.0 passives too (Head of the Winter Wolf, Gembloom
+# Skull, Candlemass' Essence, Sisters of Garukhan, Gemrot Skull, The Flame Core, Eye of Hinekora, Mysterious Vial,
+# Gemcrust Skull: 10 / 30 / 20 / 10 / 30 / 10 / 5% / 5% / 40) and aren't listed in the result.
+QUEST_NAMES_10 = {
+    "Medallion": "Clan Relics",
+    "Venom Draught": "Venom Draught",
+    "Tribal Medicine": "Karui Lesson",
+    "Tawhoa's Test": "Tattoo of Tawhoa",
+    "Tasalio's Test": "Tattoo of Tasalio",
+    "Ngamahu's Test": "Tattoo of Ngamahu",
+    "Goddess of Justice": "Goddess of Justice",
+}
+
+
+def quest_label_10(quest: dict) -> str:
+    """(GGG5) A choice reward's label under the 1.0 rules: the 1.0 name, PoB 0.5's label after it; PoB's own label when
+    the 1.0 name isn't known (a reward PoB adds later)."""
+    info = quest.get("info") or (re.search(r"\(([^()]*)\)\s*$", quest.get("label") or "") or [None, None])[1]
+    name = QUEST_NAMES_10.get(info or "")
+    return f"{name} (PoB: {quest['label']})" if name else quest["label"]
 
 
 # Gloomform's "You have a Smoke Cloud around you while stationary" (COVU2, 5 Dec 2026; the coverage ranking's open row

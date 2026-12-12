@@ -83,7 +83,10 @@ def test_the_knights_four_garbled_nodes_have_their_english_names():
 
     knight = json.loads((preview.HERE / "knight.json").read_text(encoding="utf-8"))
     names = {n["name"] for n in knight["nodes"]}
-    assert {"Empowered Attack Damage", "Oathsworn", "Glory Generation (second)", "Lead the Crusade"} <= names
+    # (TRAIN177: NEWD4's c5df48f11 took the Knight's smalls from GGG's 1.0.0 preview tree 73854d1, which has no
+    # 'Empowered Attack Damage' small: dropped as an OVERCOUNT; the other three are still English there)
+    assert {"Oathsworn", "Glory Generation (second)", "Lead the Crusade"} <= names
+    assert "Empowered Attack Damage" not in names
     assert not any("Chinese" in n["name"] or "machine-translated" in n["confidence"] for n in knight["nodes"])
     assert "1.0.0 line 51" in knight["source"]
 
@@ -202,8 +205,10 @@ def test_pob_gives_intimidate_its_cooldown(engine):
     groups = engine.call("groups")["groups"]
     group = next(g for g in groups if any(gem.get("name") == "Intimidate" for gem in g.get("gems") or []))
     rate = engine.call("useRates", indices=[group["index"]])["rates"][0]
-    # PoB's Warcry path gives this 0-damage Warcry no Cooldown (speed 0): intimidate.py falls back to the gem's 8 s
-    assert rate["warcry"] and not rate.get("cooldown") and rate["warcryPower"] == 20
+    # (TRAIN176 re-pin, the manager 10 Dec 15:59 (3): since NEWD4's gem-loader fix (b69466044) PoB gives this Warcry its
+    # Cooldown, 8.019 s (the gem's 8 s; TRAIN175's POE2T18793, main's POE2T18809), so intimidate.py reads PoB's cooldown
+    # and its 8 s fallback isn't used; before, PoB's Warcry path gave none and the test pinned the fallback)
+    assert rate["warcry"] and rate.get("cooldown") == pytest.approx(8.019, abs=0.01) and rate["warcryPower"] == 20
     from types import SimpleNamespace
 
     from builder.preview import intimidate
@@ -212,7 +217,7 @@ def test_pob_gives_intimidate_its_cooldown(engine):
     build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), objective=SimpleNamespace(), call=engine.call)
     stats = engine.call("stats", fields=["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier"])
     _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Slicing Winds"), {**stats, "_boss_power": (20, "")})
-    assert added > 0 and "the gem's own 8 s" in notes[0]["basis"]
+    assert added > 0 and "the gem's own 8 s" not in notes[0]["basis"]  # (PoB's own cooldown read: TRAIN176 re-pin)
 
 
 def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):

@@ -9,7 +9,8 @@
 - Shadow Assault: three strikes; the Final Strike makes a Shade that dashes (Shade Dash 177%), and the other Shades
   teleport to the target and repeat the dash. A use is read as one strike, so a Final Strike every third use (LOW:
   PoB scores the gem as one hit a use; RESEARCH65 R65-18 reads the text as three strikes a use: a row, until a video
-  shows which); Shades alive from that cadence (stealth.shades_alive: 6 s, limit 3); each dash
+  shows which); Shades alive from that cadence (stealth.shades_alive: 6 s, the build's
+  Shade Limit, stealth.shade_limit: 3 plus its "+N to Shade Limit" lines); each dash
   scored against Shadow Assault's 78% (LOW: the Shade's dash taken at its full 177%, no 50% less: the Ambush rule's
   "50% less" is for Shades repeating your Ambush, not their own dash, UNVERIFIED).
 No flat rates: each from the main skill's own uses (PoB's Speed at its main share) and the build's own Immobilises.
@@ -29,16 +30,30 @@ FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBase
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
-SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 122.0, 2  # (NEWS1: poe2db 1.0, 8 Dec, provisional)
+# (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
+# multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
+# The Backstab over the hit is 1.50 at every level 1-20 (90/60, 172/115, 181/121, 281/187), and only that ratio is used
+# (each is scored against PoB's own Shadow Extraction hit): both at L11, the level poe2db's 122% / 177% sat near. Was
+# 177 / 122 = 1.45 (the two read at different levels): an UNDERCOUNT of 3%.
+SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 121.0, 2
 PESTILENT_VOLLEY, VOLLEY_HIT_PCT, VOLLEY_EXPLOSION_PCT = "Pestilent Volley", 44.0, 548.0  # (NEWS1: poe2db 1.0, 8 Dec)
-EXTRACTION_BACKSTAB_PCT = 177.0  # (NEWS1: poe2db 1.0, 8 Dec, provisional; R101-17: once per Engulfed in Darkness)
+EXTRACTION_BACKSTAB_PCT = 181.0  # (RECHECK2 P3: L11, beside EXTRACTION_PCT's L11; R101-17: once per Engulf consumed)
+# (RECHECK2 P3) KeywordPopups EngulfedInDarkness (27312575): "can be Consumed 1 additional time from Rare enemies ... or 2
+# additional times from Unique enemies": 3 Consumes an Engulf on a Unique boss (was 1). ActiveSkills engulfed_in_darkness:
+# "Targets that are Engulfed in Darkness also explode if they are killed or Immobilised, OR IF THE DEBUFF IS CONSUMED": a
+# Backstab's Consume sets the explosion off too (was: one or the other). The explosion is EngulfedInDarknessPlayer, the
+# Engulfing gem's secondary skill: 102% at L20 against Shadow Extraction's 187% at L20 (LOW: its level is the Engulfing
+# gem's, not Shadow Extraction's; the same modifiers taken to apply).
+ENGULF_CONSUMES_UNIQUE = 3
+ENGULF_EXPLOSION_OVER_EXTRACTION = 102.0 / 187.0
 EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35  # (R101-17, MEDIUM-LOW: a row only)
 VOLLEY_KNIVES = 6  # (R101-18: one explosion per knife)
 
 
-def backstab_share(engulfs: float, uses: float) -> float:
-    """Shadow Extraction uses that find the boss Engulfed: one Backstab per application (the hit consumes it)."""
-    return min(1.0, max(0.0, engulfs) / uses) if uses > 0 else 0.0
+def backstab_share(engulfs: float, uses: float, consumes: int = ENGULF_CONSUMES_UNIQUE) -> float:
+    """Shadow Extraction uses that find the boss Engulfed: one Backstab a use, `consumes` per application (a Unique boss's
+    Engulf can be Consumed 3 times: RECHECK2 P3)."""
+    return min(1.0, max(0.0, engulfs) * consumes / uses) if uses > 0 else 0.0
 
 
 def extraction_more(share: float) -> float:
@@ -47,15 +62,15 @@ def extraction_more(share: float) -> float:
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
-def shade_dashes(uses: float) -> tuple[float, int]:
+def shade_dashes(uses: float, limit: int | None = None) -> tuple[float, int]:
     """(Final Strikes a second, Shades dashing at each): a Final Strike every third use; the new Shade plus the others
-    alive (6 s, limit 3)."""
-    from builder.preview.stealth import shades_alive
+    alive (6 s, the build's Shade `limit`: stealth.shade_limit, default 3)."""
+    from builder.preview.stealth import SHADE_LIMIT, shades_alive
 
     finals = uses / 3
     if finals <= 0:
         return 0.0, 0
-    return finals, shades_alive(1 / finals)
+    return finals, shades_alive(1 / finals, limit=SHADE_LIMIT if limit is None else limit)
 
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -93,18 +108,21 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "play": (f"Freeze, Electrocute, Pin or Heavy Stun the boss while it is Engulfed: each one blows the "
                                f"Engulf up ({rate:.3f} a second here){ASTERISK}")})
     elif main.name == "Shadow Assault":
-        finals, shades = shade_dashes(uses)
+        from builder.preview.stealth import shade_limit  # (R10 NEWD5, A67-119: "+N to Shade Limit" by meaning)
+
+        limit, limit_how = shade_limit(build)
+        finals, shades = shade_dashes(uses, limit)
         each = hit * DASH_PCT / SHADOW_ASSAULT_PCT
         dps = finals * shades * each
         added += dps
         # (PREVIEW6; RESEARCH65 R65-18 reads "Strike rapidly three times" as all three strikes in one use, MEDIUM text;
         # whether one press is one strike or three is a question for a reveal video (THE USER's visuals rule): a row)
-        finals3, shades3 = shade_dashes(3 * uses)
+        finals3, shades3 = shade_dashes(3 * uses, limit)
         three = 2 * hit * uses + finals3 * shades3 * each
         notes.append({"label": f"Shadow Assault's Shade dashes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"a Final Strike every third use ({finals:.3f}/s from {uses:.2f} uses/s; LOW: a use read as "
                                 f"one strike) makes a Shade that dashes, and the other Shades repeat it: {shades} dash(es) "
-                                f"each ({shades} Shade(s) alive, 6 s, limit 3), each {DASH_PCT:g}% against its "
+                                f"each ({shades} Shade(s) alive, 6 s, {limit_how}), each {DASH_PCT:g}% against its "
                                 f"{SHADOW_ASSAULT_PCT:g}%, {each:,.0f} (full damage, no 50% less: UNVERIFIED). Row: one "
                                 f"dash a Final Strike, {finals * each:,.0f} DPS. Row (RESEARCH65 R65-18's reading of 'Strike rapidly three "
                                 f"times': all three strikes in one use, MEDIUM text, not seen in a video): two more "
@@ -126,6 +144,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         # Immobilise take one first.
         immobilise, _ = models.immobilise_rate(stats, IMMOBILISE) if engulfs > 0 else (0.0, "")
         eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses))
+        # (RECHECK2 P3) each Consume also explodes the Engulf (ActiveSkills engulfed_in_darkness, 27312575)
+        blast = share * uses * hit * ENGULF_EXPLOSION_OVER_EXTRACTION
+        added += blast
         notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
@@ -134,8 +155,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"hit). Backstab ({EXTRACTION_BACKSTAB_PCT:g}%, a Shade's): once per Engulfed in Darkness "
                                 f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
                                 f"{engulfs:.3f}/s ({'; '.join(sources) or 'no Engulf source: Blade of Night, Duplicity or Null Trap'}) "
-                                f"over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
-                                f"One consumer per Engulf (R101-34): an Immobilise while Engulfed explodes it instead; the play "
+                                f"x {ENGULF_CONSUMES_UNIQUE} Consumes each on a Unique boss (the 1.0 Engulfed in Darkness "
+                                f"text) over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
+                                f"An Immobilise while Engulfed explodes it too (R101-34; whether that removes the Engulf isn't in the 1.0 files); the play "
                                 f"picks the Backstab. Rows: if the build's Immobilises ({immobilise:.3f}/s) each took an "
                                 f"Engulf first x{eaten:.2f}; without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
                                 f"less (R101-17 MEDIUM-LOW) x{dual:.2f} of the two hits. Its Shades otherwise not "
@@ -143,6 +165,14 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "play": (f"Engulf the boss (Blade of Night, Duplicity or Null Trap) before each Shadow Extraction: "
                                f"its hit consumes the Engulf for a {EXTRACTION_BACKSTAB_PCT:g}% Backstab ({share:.0%} of "
                                f"uses here). Without an Engulf: two {EXTRACTION_PCT:g}% hits only{ASTERISK}")})
+        if blast > 0:
+            notes.append({"label": f"Engulf explosions from Shadow Extraction's Consumes{ASTERISK}",
+                          "value": f"{blast:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"the Engulf explodes when its Debuff is Consumed (the 1.0 game files' Engulfed in "
+                                    f"Darkness text): one explosion a Backstab, {share * uses:.3f}/s, each "
+                                    f"{ENGULF_EXPLOSION_OVER_EXTRACTION:.2f} of Shadow Extraction's hit ({hit:,.0f}): the "
+                                    f"explosion's 102% against its 187%, both at level 20 (LOW: the explosion takes the "
+                                    f"Engulfing gem's level). Row without it: 0{ASTERISK}")})
     elif main.name == PESTILENT_VOLLEY:  # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit
         k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))
@@ -220,6 +250,21 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     _seething_mods, seething_notes, _seething_added = seething_model(build, main, stats)
     notes += seething_notes
+    from builder.search.r10_models10 import blade_presence_model  # (R10 MODEL11: 1.0's Buried Blades in your Presence)
+
+    blade_mods, blade_notes, _blade_added = blade_presence_model(build, main, stats)
+    mods += blade_mods
+    notes += blade_notes
+    from builder.search.r10_models10 import bleed_per_hit_model  # (R10 MODEL11: 1.0's Bleeding per Hit Recently)
+
+    bleed_mods, bleed_notes, _bleed_added = bleed_per_hit_model(build, main, stats)
+    mods += bleed_mods
+    notes += bleed_notes
+    from builder.search.r10_models10 import bleed_consumed_model  # (R10 MODEL12: 1.0's "if consumed Bleeding Recently")
+
+    consumed_mods, consumed_notes, _consumed_added = bleed_consumed_model(build, main, stats)
+    mods += consumed_mods
+    notes += consumed_notes
     from builder.preview.master_at_arms import maa_model  # (R10 NEWD1: the Master at Arms, 1.0 preview)
 
     maa_mods, maa_notes, maa_added = maa_model(build, main, stats)
@@ -238,6 +283,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += new_mods
     added += new_added
     notes += new_notes
+    from builder.preview.covenant import covenant_model  # (TREAD1: the Infernalist's Infernal Covenant, 1.0 preview)
+
+    cov_mods, cov_notes = covenant_model(build, main, stats)
+    mods += cov_mods
+    notes += cov_notes
     from builder.preview.soul import soul_model  # (R10 NEWD3: Soul Extraction's Decay, after new_nodes' Decay sources)
 
     soul_mods, soul_notes, _soul_added = soul_model(build, main, stats)
@@ -263,6 +313,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     scrap_mods, scrap_notes = scrap_model(build, main, stats)
     mods, notes = mods + scrap_mods, notes + scrap_notes
+    # (RECHECK2B) the skills a trap weapon grants (Conduit, Release Toxins), at the build's own trap triggers (traps.py)
+    from builder.preview.traps import granted_model
+
+    trap_granted_mods, trap_granted_notes, _trap_granted_added = granted_model(build, main, stats)
+    mods, notes = mods + trap_granted_mods, notes + trap_granted_notes
     # (NEWS1, 9 Dec) Blade Vortex's blades from the Impales the build's other skills put on the boss (vortex.py)
     from builder.preview.vortex import vortex_model
 

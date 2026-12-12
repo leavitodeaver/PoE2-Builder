@@ -14,6 +14,7 @@
   kind: pob_gap
   match: '^Increases and Reductions to Mana Regeneration Rate also$'
   replace: ['Increases and Reductions to Mana Regeneration Rate also apply to Energy Shield Recharge Rate']
+  items_only: true  # (TREAD4: a 1.0 notable's line starts with the same words and ends with Flasks, not ES Recharge)
   confidence: datamined
   notes: >-
     PoB's export breaks the mod over two lines ("... also" / "apply to Energy Shield Recharge Rate"), so its parser

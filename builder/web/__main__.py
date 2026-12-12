@@ -55,6 +55,10 @@ def main() -> None:
     url = f"http://127.0.0.1:{port}/"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    # (UI1) the game's own art and font, extracted once from the user's game install in the background
+    from builder.web import gameart
+
+    gameart.ensure_background()
     print(f"PoE2 Builder is running at {url}")
     print("Keep this window open while you use it. Close it to stop.")
     uvicorn.run("builder.web.app:app", host="127.0.0.1", port=port, log_level="warning")

@@ -1,0 +1,945 @@
+{
+"source": "data/pob-bb52d6b368/mods.json -> data/pob-bb52d6b368-d10-6740ac53/mods.json (scratch/recheck1b/gen_handwraps10.py)",
+"rows": {
+"HandWrapsAbyssModGlovesAmanamuSuffixPercentOfLifeLeechInstant": [
+[
+"Life Leech can Overflow Maximum Life"
+],
+[
+"Life Leech can Overflow maximum Life"
+]
+],
+"HandWrapsCriticalMultiplier1": [
+[
+"+(0.5-1)% to Critical Hit Chance"
+],
+[
+"+(0.5-0.8)% to Critical Hit Chance"
+]
+],
+"HandWrapsCriticalMultiplier2": [
+[
+"+(1.1-1.5)% to Critical Hit Chance"
+],
+[
+"+(0.8-1.1)% to Critical Hit Chance"
+]
+],
+"HandWrapsCriticalMultiplier3": [
+[
+"+(1.6-2)% to Critical Hit Chance"
+],
+[
+"+(1.1-1.4)% to Critical Hit Chance"
+]
+],
+"HandWrapsCriticalMultiplier4": [
+[
+"+(2.1-2.5)% to Critical Hit Chance"
+],
+[
+"+(1.4-1.7)% to Critical Hit Chance"
+]
+],
+"HandWrapsCriticalMultiplier5": [
+[
+"+(2.5-3)% to Critical Hit Chance"
+],
+[
+"+(1.7-2)% to Critical Hit Chance"
+]
+],
+"HandWrapsDecayInfluenceAilmentDuration1": [
+[
+"(10-22)% increased Duration of Ailments on Enemies"
+],
+[
+"(10-22)% increased duration of Ailments on enemies"
+]
+],
+"HandWrapsDecayInfluenceAilmentDuration2": [
+[
+"(23-37)% increased Duration of Ailments on Enemies"
+],
+[
+"(23-37)% increased duration of Ailments on enemies"
+]
+],
+"HandWrapsDecayInfluenceAilmentMagnitude1": [
+[
+"+(10-25) to Ailment Threshold",
+"(10-20)% increased Elemental Ailment Threshold"
+],
+[
+"+(160-250) to Ailment Threshold",
+"(16-25)% increased Elemental Ailment Threshold"
+]
+],
+"HandWrapsDecayInfluenceAilmentMagnitude2": [
+[
+"+(26-40) to Ailment Threshold",
+"(21-35)% increased Elemental Ailment Threshold"
+],
+[
+"+(260-350) to Ailment Threshold",
+"(26-35)% increased Elemental Ailment Threshold"
+]
+],
+"HandWrapsDecayInfluenceBleedMagnitude1": [
+[
+"Enemies you kill have a (10-30)% chance to explode, dealing a tenth of their maximum Life as Physical damage"
+],
+[
+"Enemies you kill have a (10-15)% chance to explode, dealing a tenth of their maximum Life as Physical damage"
+]
+],
+"HandWrapsDecayInfluenceBleedMagnitude2": [
+[
+"Enemies you kill have a (31-50)% chance to explode, dealing a tenth of their maximum Life as Physical damage"
+],
+[
+"Enemies you kill have a (16-20)% chance to explode, dealing a tenth of their maximum Life as Physical damage"
+]
+],
+"HandWrapsDecayInfluenceExposureEffect1": [
+[
+"Damage Penetrates (4-8)% Elemental Resistances"
+],
+[
+"Damage Penetrates (10-13)% Elemental Resistances"
+]
+],
+"HandWrapsDecayInfluenceExposureEffect2": [
+[
+"Damage Penetrates (9-15)% Elemental Resistances"
+],
+[
+"Damage Penetrates (14-17)% Elemental Resistances"
+]
+],
+"HandWrapsDecayInfluenceFasterLeech1": [
+[
+"(15-35)% increased Damage while Leeching"
+],
+[
+"(30-50)% increased Damage while Leeching"
+]
+],
+"HandWrapsDecayInfluenceIgniteMagnitude1": [
+[
+"Enemies killed by your Hits are destroyed",
+"Burning Enemies you kill have a (10-30)% chance to Explode, dealing a",
+"tenth of their maximum Life as Fire Damage"
+],
+[
+"Enemies killed by your Hits are destroyed",
+"Burning Enemies you kill have a (10-15)% chance to Explode, dealing a",
+"tenth of their maximum Life as Fire Damage"
+]
+],
+"HandWrapsDecayInfluenceIgniteMagnitude2": [
+[
+"Enemies killed by your Hits are destroyed",
+"Burning Enemies you kill have a (31-50)% chance to Explode, dealing a",
+"tenth of their maximum Life as Fire Damage"
+],
+[
+"Enemies killed by your Hits are destroyed",
+"Burning Enemies you kill have a (16-20)% chance to Explode, dealing a",
+"tenth of their maximum Life as Fire Damage"
+]
+],
+"HandWrapsDecayInfluenceLeechAmount1": [
+[
+"Leech (7-12)% of Physical Attack Damage as Life"
+],
+[
+"Leech (12-16)% of Physical Attack Damage as Life"
+]
+],
+"HandWrapsDecayInfluencePoisonMagnitude1": [
+[
+"Enemies you kill have a (9-14)% chance to explode, dealing a quarter of their maximum Life as Chaos damage"
+],
+[
+"Enemies you kill have a (5-8)% chance to explode, dealing a quarter of their maximum Life as Chaos damage"
+]
+],
+"HandWrapsDecayInfluencePoisonMagnitude2": [
+[
+"Enemies you kill have a (15-20)% chance to explode, dealing a quarter of their maximum Life as Chaos damage"
+],
+[
+"Enemies you kill have a (9-12)% chance to explode, dealing a quarter of their maximum Life as Chaos damage"
+]
+],
+"HandWrapsDecayInfluenceSlowerLeech1": [
+[
+"(15-35)% increased Evasion while Leeching"
+],
+[
+"(40-60)% increased Evasion while Leeching"
+]
+],
+"HandWrapsDecayInfluenceWitherMagnitude1": [
+[
+"Damage with Weapons Penetrates (5-9)% Chaos Resistance"
+],
+[
+"Damage with Weapons Penetrates (9-13)% Chaos Resistance"
+]
+],
+"HandWrapsDecayInfluenceWitherMagnitude2": [
+[
+"Damage with Weapons Penetrates (10-17)% Chaos Resistance"
+],
+[
+"Damage with Weapons Penetrates (14-19)% Chaos Resistance"
+]
+],
+"HandWrapsEnergyShieldRechargeRate1": [
+[
+"(26-30)% faster start of Energy Shield Recharge"
+],
+[
+"(10-14)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsEnergyShieldRechargeRate2": [
+[
+"(31-35)% faster start of Energy Shield Recharge"
+],
+[
+"(15-18)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsEnergyShieldRechargeRate3": [
+[
+"(36-40)% faster start of Energy Shield Recharge"
+],
+[
+"(19-22)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsEnergyShieldRechargeRate4": [
+[
+"(41-45)% faster start of Energy Shield Recharge"
+],
+[
+"(23-26)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsEnergyShieldRechargeRate5": [
+[
+"(46-50)% faster start of Energy Shield Recharge"
+],
+[
+"(27-30)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsEnergyShieldRechargeRate6": [
+[
+"(51-55)% faster start of Energy Shield Recharge"
+],
+[
+"(31-33)% faster start of Energy Shield Recharge"
+]
+],
+"HandWrapsImplicitLocalBaseEvasionAndEnergyShieldPerLevel": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsImplicitLocalBaseEvasionEnergyShieldAndWardPerLevel": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level",
+"Has +1 to maximum Runic Ward per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels",
+"Has +1 to maximum Runic Ward per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEnergyShield1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEnergyShield2": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEnergyShield3": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEnergyShield4": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEvasionRating1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEvasionRating2": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEvasionRating3": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseArmourAndEvasionRating4": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseEvasionRatingAndEnergyShield1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseEvasionRatingAndEnergyShield2": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseEvasionRatingAndEnergyShield3": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalBaseEvasionRatingAndEnergyShield4": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield2": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield3": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield4": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield5": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield6": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEnergyShield7": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating2": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating3": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating4": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating5": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating6": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedEvasionRating7": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating1": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating2": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating3": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating4": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating5": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating6": [
+[
+"Has +3 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +3 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsLocalIncreasedPhysicalDamageReductionRating7": [
+[
+"Has +4 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +4 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsMarksmanInfluenceChainToChainOffTerrain1": [
+[
+"Attacks Chain an additional time"
+],
+[
+"Projectiles have (25-45)% additional chance to Chain"
+]
+],
+"HandWrapsMarksmanInfluenceChainToChainOffTerrain2": [
+[
+"Attacks Chain 2 additional times"
+],
+[
+"Projectiles have (46-65)% additional chance to Chain"
+]
+],
+"HandWrapsMarksmanInfluenceChanceForAdditionalProjectileWhenForking1": [
+[
+"Projectiles have (45-64)% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+],
+[
+"Projectiles have (30-40)% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+]
+],
+"HandWrapsMarksmanInfluenceChanceForAdditionalProjectileWhenForking2": [
+[
+"Projectiles have (65-85)% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+],
+[
+"Projectiles have (45-55)% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+]
+],
+"HandWrapsMarksmanInfluenceMarkEffect1": [
+[
+"(32-46)% increased Critical Hit Chance against Marked Enemies"
+],
+[
+"(30-40)% increased Critical Hit Chance against Marked Enemies"
+]
+],
+"HandWrapsMarksmanInfluenceMarkEffect2": [
+[
+"(47-61)% increased Critical Hit Chance against Marked Enemies"
+],
+[
+"(45-55)% increased Critical Hit Chance against Marked Enemies"
+]
+],
+"HandWrapsMarksmanInfluenceProjectileSkills1": [
+[
+"Projectiles have (25-44)% chance to Fork"
+],
+[
+"Projectiles have (21-30)% chance to Fork"
+]
+],
+"HandWrapsMarksmanInfluenceProjectileSkills2": [
+[
+"Projectiles have (45-65)% chance to Fork"
+],
+[
+"Projectiles have (31-40)% chance to Fork"
+]
+],
+"HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles1": [
+[
+"Projectiles have (15-20)% chance to Shock"
+],
+[
+"Increases and reductions to Projectile speed also apply to Projectile Damage"
+]
+],
+"HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles2": [
+[
+"Projectiles have (21-25)% chance to Shock"
+],
+[
+"(10-16)% increased Projectile Speed",
+"Increases and reductions to Projectile speed also apply to Projectile Damage"
+]
+],
+"HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles3": [
+[
+"Projectiles have (26-30)% chance to Shock"
+],
+[
+"(17-23)% increased Projectile Speed",
+"Increases and reductions to Projectile speed also apply to Projectile Damage"
+]
+],
+"HandWrapsStrength1": [
+[
+"(7-10)% increased Area of Effect for Attacks"
+],
+[
+"(7-8)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength2": [
+[
+"(11-13)% increased Area of Effect for Attacks"
+],
+[
+"(9-10)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength3": [
+[
+"(14-16)% increased Area of Effect for Attacks"
+],
+[
+"(11-12)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength4": [
+[
+"(17-19)% increased Area of Effect for Attacks"
+],
+[
+"(13-14)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength5": [
+[
+"(20-22)% increased Area of Effect for Attacks"
+],
+[
+"(15-16)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength6": [
+[
+"(23-25)% increased Area of Effect for Attacks"
+],
+[
+"(17-18)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength7": [
+[
+"(26-28)% increased Area of Effect for Attacks"
+],
+[
+"(19-20)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsStrength8": [
+[
+"(29-32)% increased Area of Effect for Attacks"
+],
+[
+"(21-22)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsUniqueCriticalStrikeMultiplierOverride1": [
+[
+"Critical Hit chance for Attacks is (25-40)%"
+],
+[
+"Critical Hit chance for Attacks is (25-30)%"
+]
+],
+"HandWrapsUniqueFireResist7": [
+[
+"+1% to Maximum Fire Resistance",
+"+(5-15)% to Fire Resistance"
+],
+[
+"+2% to Maximum Fire Resistance",
+"+(20-30)% to Fire Resistance"
+]
+],
+"HandWrapsUniqueLocalIncreasedEnergyShield10": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsUniqueLocalIncreasedEnergyShield11": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsUniqueLocalIncreasedEvasionAndEnergyShield2": [
+[
+"+(30-50) to maximum Runic Ward"
+],
+[
+"+(50-70) to maximum Runic Ward"
+]
+],
+"HandWrapsUniqueLocalIncreasedEvasionRating4": [
+[
+"Has +2 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +2 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsUniqueLocalIncreasedPhysicalDamageReductionRating3": [
+[
+"Has +1 to Evasion Rating per player level",
+"Has +1 to maximum Energy Shield per player level"
+],
+[
+"Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per 2 player levels"
+]
+],
+"HandWrapsUniqueManaRegenerationRateIfCritRecently1": [
+[
+"(100-150)% increased amount of Mana Leeched if you've dealt a Critical Hit Recently"
+],
+[
+"100% increased amount of Mana Leeched if you've dealt a Critical Hit Recently"
+]
+],
+"HandWrapsUniqueMutatedVaalChanceToBleed": [
+[
+"Attacks have (35-80)% chance to cause Bleeding"
+],
+[
+"Attacks have (35-80)% chance to inflict Bleeding"
+]
+],
+"HandWrapsUniqueMutatedVaalReducedPoisonDuration": [
+[
+"(17-25)% increased Movement Speed for each Poison on you up to a maximum of 50%",
+"Poison you inflict is Reflected to you"
+],
+[
+"(8-10)% increased Movement Speed for each Poison on you up to a maximum of 50%",
+"Poison you inflict is Reflected to you"
+]
+],
+"HandWrapsUniqueSlowEffect1": [
+[
+"(25-50)% increased Immobilisation buildup"
+],
+[
+"(25-50)% increased Immobilisation Buildup"
+]
+],
+"HandWrapsUniqueStrength41": [
+[
+"(18-24)% increased Area of Effect for Attacks"
+],
+[
+"(15-22)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsUniqueStrength47": [
+[
+"(15-20)% increased Area of Effect for Attacks"
+],
+[
+"(14-18)% increased Area of Effect for Attacks"
+]
+],
+"HandWrapsUniqueStunDamageIncrease2": [
+[
+"(20-30)% increased Immobilisation buildup"
+],
+[
+"(20-30)% increased Immobilisation Buildup"
+]
+]
+},
+"lines": {
+"(10-20)% increased Elemental Ailment Threshold": "(16-25)% increased Elemental Ailment Threshold",
+"(10-22)% increased Duration of Ailments on Enemies": "(10-22)% increased duration of Ailments on enemies",
+"(100-150)% increased amount of Mana Leeched if you've dealt a Critical Hit Recently": "100% increased amount of Mana Leeched if you've dealt a Critical Hit Recently",
+"(11-13)% increased Area of Effect for Attacks": "(9-10)% increased Area of Effect for Attacks",
+"(14-16)% increased Area of Effect for Attacks": "(11-12)% increased Area of Effect for Attacks",
+"(15-20)% increased Area of Effect for Attacks": "(14-18)% increased Area of Effect for Attacks",
+"(15-35)% increased Damage while Leeching": "(30-50)% increased Damage while Leeching",
+"(15-35)% increased Evasion while Leeching": "(40-60)% increased Evasion while Leeching",
+"(17-19)% increased Area of Effect for Attacks": "(13-14)% increased Area of Effect for Attacks",
+"(17-25)% increased Movement Speed for each Poison on you up to a maximum of 50%": "(8-10)% increased Movement Speed for each Poison on you up to a maximum of 50%",
+"(18-24)% increased Area of Effect for Attacks": "(15-22)% increased Area of Effect for Attacks",
+"(20-22)% increased Area of Effect for Attacks": "(15-16)% increased Area of Effect for Attacks",
+"(20-30)% increased Immobilisation buildup": "(20-30)% increased Immobilisation Buildup",
+"(21-35)% increased Elemental Ailment Threshold": "(26-35)% increased Elemental Ailment Threshold",
+"(23-25)% increased Area of Effect for Attacks": "(17-18)% increased Area of Effect for Attacks",
+"(23-37)% increased Duration of Ailments on Enemies": "(23-37)% increased duration of Ailments on enemies",
+"(25-50)% increased Immobilisation buildup": "(25-50)% increased Immobilisation Buildup",
+"(26-28)% increased Area of Effect for Attacks": "(19-20)% increased Area of Effect for Attacks",
+"(26-30)% faster start of Energy Shield Recharge": "(10-14)% faster start of Energy Shield Recharge",
+"(29-32)% increased Area of Effect for Attacks": "(21-22)% increased Area of Effect for Attacks",
+"(31-35)% faster start of Energy Shield Recharge": "(15-18)% faster start of Energy Shield Recharge",
+"(32-46)% increased Critical Hit Chance against Marked Enemies": "(30-40)% increased Critical Hit Chance against Marked Enemies",
+"(36-40)% faster start of Energy Shield Recharge": "(19-22)% faster start of Energy Shield Recharge",
+"(41-45)% faster start of Energy Shield Recharge": "(23-26)% faster start of Energy Shield Recharge",
+"(46-50)% faster start of Energy Shield Recharge": "(27-30)% faster start of Energy Shield Recharge",
+"(47-61)% increased Critical Hit Chance against Marked Enemies": "(45-55)% increased Critical Hit Chance against Marked Enemies",
+"(51-55)% faster start of Energy Shield Recharge": "(31-33)% faster start of Energy Shield Recharge",
+"(7-10)% increased Area of Effect for Attacks": "(7-8)% increased Area of Effect for Attacks",
+"+(0.5-1)% to Critical Hit Chance": "+(0.5-0.8)% to Critical Hit Chance",
+"+(1.1-1.5)% to Critical Hit Chance": "+(0.8-1.1)% to Critical Hit Chance",
+"+(1.6-2)% to Critical Hit Chance": "+(1.1-1.4)% to Critical Hit Chance",
+"+(10-25) to Ailment Threshold": "+(160-250) to Ailment Threshold",
+"+(2.1-2.5)% to Critical Hit Chance": "+(1.4-1.7)% to Critical Hit Chance",
+"+(2.5-3)% to Critical Hit Chance": "+(1.7-2)% to Critical Hit Chance",
+"+(26-40) to Ailment Threshold": "+(260-350) to Ailment Threshold",
+"+(30-50) to maximum Runic Ward": "+(50-70) to maximum Runic Ward",
+"+(5-15)% to Fire Resistance": "+(20-30)% to Fire Resistance",
+"Attacks Chain 2 additional times": "Projectiles have (46-65)% additional chance to Chain",
+"Attacks Chain an additional time": "Projectiles have (25-45)% additional chance to Chain",
+"Attacks have (35-80)% chance to cause Bleeding": "Attacks have (35-80)% chance to inflict Bleeding",
+"Burning Enemies you kill have a (10-30)% chance to Explode, dealing a": "Burning Enemies you kill have a (10-15)% chance to Explode, dealing a",
+"Burning Enemies you kill have a (31-50)% chance to Explode, dealing a": "Burning Enemies you kill have a (16-20)% chance to Explode, dealing a",
+"Critical Hit chance for Attacks is (25-40)%": "Critical Hit chance for Attacks is (25-30)%",
+"Damage Penetrates (4-8)% Elemental Resistances": "Damage Penetrates (10-13)% Elemental Resistances",
+"Damage Penetrates (9-15)% Elemental Resistances": "Damage Penetrates (14-17)% Elemental Resistances",
+"Damage with Weapons Penetrates (10-17)% Chaos Resistance": "Damage with Weapons Penetrates (14-19)% Chaos Resistance",
+"Damage with Weapons Penetrates (5-9)% Chaos Resistance": "Damage with Weapons Penetrates (9-13)% Chaos Resistance",
+"Enemies you kill have a (10-30)% chance to explode, dealing a tenth of their maximum Life as Physical damage": "Enemies you kill have a (10-15)% chance to explode, dealing a tenth of their maximum Life as Physical damage",
+"Enemies you kill have a (15-20)% chance to explode, dealing a quarter of their maximum Life as Chaos damage": "Enemies you kill have a (9-12)% chance to explode, dealing a quarter of their maximum Life as Chaos damage",
+"Enemies you kill have a (31-50)% chance to explode, dealing a tenth of their maximum Life as Physical damage": "Enemies you kill have a (16-20)% chance to explode, dealing a tenth of their maximum Life as Physical damage",
+"Enemies you kill have a (9-14)% chance to explode, dealing a quarter of their maximum Life as Chaos damage": "Enemies you kill have a (5-8)% chance to explode, dealing a quarter of their maximum Life as Chaos damage",
+"Has +1 to Evasion Rating per player level": "Has +1 to Evasion Rating per 2 player levels",
+"Has +1 to maximum Energy Shield per player level": "Has +1 to maximum Energy Shield per 2 player levels",
+"Has +1 to maximum Runic Ward per player level": "Has +1 to maximum Runic Ward per 2 player levels",
+"Has +2 to Evasion Rating per player level": "Has +2 to Evasion Rating per 2 player levels",
+"Has +3 to Evasion Rating per player level": "Has +3 to Evasion Rating per 2 player levels",
+"Has +4 to Evasion Rating per player level": "Has +4 to Evasion Rating per 2 player levels",
+"Leech (7-12)% of Physical Attack Damage as Life": "Leech (12-16)% of Physical Attack Damage as Life",
+"Life Leech can Overflow Maximum Life": "Life Leech can Overflow maximum Life",
+"Projectiles have (15-20)% chance to Shock": "Increases and reductions to Projectile speed also apply to Projectile Damage",
+"Projectiles have (25-44)% chance to Fork": "Projectiles have (21-30)% chance to Fork",
+"Projectiles have (45-64)% chance to Fork if you've dealt a Melee Hit in the past eight seconds": "Projectiles have (30-40)% chance to Fork if you've dealt a Melee Hit in the past eight seconds",
+"Projectiles have (45-65)% chance to Fork": "Projectiles have (31-40)% chance to Fork",
+"Projectiles have (65-85)% chance to Fork if you've dealt a Melee Hit in the past eight seconds": "Projectiles have (45-55)% chance to Fork if you've dealt a Melee Hit in the past eight seconds"
+}
+}

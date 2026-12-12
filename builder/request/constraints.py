@@ -22,7 +22,7 @@ FACT_FIELDS = [
     "FullDPS", "CombinedDPS", "Minion.CombinedDPS", "Life", "EnergyShield", "Mana", "Ward", "Armour", "Evasion",
     "FireResist", "ColdResist", "LightningResist", "ChaosResist", "PhysicalMaximumHitTaken",
     "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
-    "EffectiveBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+    "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
     "MovementSpeedMod",  # (the movement speed floor, THE USER 23 Nov: objective.with_movement)
     "CritExtraDamageReduction",  # (MECHC85: boss_hits.crit_more, the survive check's critting row)
 ]
@@ -101,6 +101,8 @@ class CompiledRequest:
     checks: list[Check]
     owned: list = field(default_factory=list)  # OwnedRead per request.owned_items (builder/request/owned.py), read
     soft_penalties: list[Penalty] = field(default_factory=list)  # (Penalty.soft: scored, never required)
+    # (SLOTS1) the request's slot picks as the search reads them (builder/request/slot_picks.compile_picks)
+    picks: dict = field(default_factory=dict)
 
     @property
     def errors(self) -> list[Issue]:
@@ -110,6 +112,15 @@ class CompiledRequest:
         return sum(penalty.deficit(stats) for penalty in self.penalties)
 
     def check(self, facts: dict) -> list[CheckResult]:
+        # (UI9; UIBREAK2 F32) the floors' derived stats, as the search's objective makes them (MovementSpeedIncrease,
+        # LifePlusEnergyShield), when the facts lack them: Check a build reads PoB's own fields only, so its movement
+        # row said "delivered 0" beside a card of -3. Added to a copy; facts that have them keep theirs
+        stats = facts.get("stats") or {}
+        if (MOVEMENT_STAT not in stats and "MovementSpeedMod" in stats) or ("LifePlusEnergyShield" not in stats and "Life" in stats):
+            from builder.search.objective import with_life_es, with_movement
+
+            extra = with_life_es(with_movement(dict(stats)))
+            facts = {**facts, "stats": {**extra, **stats}}
         return [check(facts) for check in self.checks]
 
 
@@ -156,8 +167,10 @@ def soft_check(penalty: Penalty, have: float) -> CheckResult:
 # skill PoB computes the main group on (its mainActiveSkill), not the group's first active gem. 34 of NINJA1's 284 codes
 # put a meta gem first in the main group (Cast on Critical, Spell Totem, Hollow Form, Ancestral Warrior Totem, ...); PoB's
 # pick there is the skill it carries in 26 of them (5b81ee7c0b: Skyfall), the meta itself in 8 (POE2T11258). The first
-# gem named the meta in all 34. 1 = the author's pick; OFF (0) until checked on the 34 and gated
-AUTHOR_PICK = os.environ.get("POE2_MAIN_AUTHOR_PICK", "0") == "1"
+# gem named the meta in all 34. ON by default since SEARCH64 (the manager's 16:41 5 Dec approval on SEARCH63's
+# 21-build read: 10 the same, 7 higher incl. 69b25958d1's 0-DPS meta main x52.0, 3 lower within 2%, none past noise);
+# POE2_MAIN_AUTHOR_PICK=0 = the group's first active gem, as before
+AUTHOR_PICK = os.environ.get("POE2_MAIN_AUTHOR_PICK", "1") != "0"
 
 
 def main_skill(facts: dict) -> str | None:
@@ -172,6 +185,22 @@ def main_skill(facts: dict) -> str | None:
                 return pick
             return active[0] if active else None
     return None
+
+
+# (SEARCHD12; THE USER's ruling 9 Dec ~12:00, via the manager 12:02) 'minions required' on a request with NO named main
+# skill means a MINION-DAMAGE build: the build's main damage comes from minions; a utility minion (Pain Offering, COV76's
+# bt3) or a token minion beside a non-minion main doesn't meet it. Read: the main skill carries the minion mechanic (tag
+# or skill type, as the mechanics check) and PoB's minion DPS for it (Minion.CombinedDPS) is above 0 and at least the
+# player's own (CombinedDPS) on that main.
+MINION_MECHANIC = "minion"
+
+
+def minion_damage_main(facts: dict, carriers: dict[str, set[str]]) -> bool:
+    main = main_skill(facts)
+    if not main or MINION_MECHANIC not in carriers.get(main, ()):
+        return False
+    minion = stat(facts, "Minion.CombinedDPS")
+    return minion > 0 and minion >= stat(facts, "CombinedDPS")
 
 
 def presses(gem: dict) -> bool:
@@ -278,13 +307,22 @@ def listing(names: list[str] | set[str]) -> str:
 # Passive names -----------------------------------------------------------------------------------
 
 
+def requirable(node: dict) -> bool:
+    """A node a request may require or ban by name: a notable or keystone, or (GGG2) an option of a choose-one node
+    (isMultipleChoiceOption: PoB types them Normal; 1.0's Redblade, Bannerlord of the Karui, ...; 0.5's Bleeding
+    Concoction, Choice of Power, ...). The search's ascendancy round allocates options and keeps the required ones
+    (builder/search/tree.py _ascendancy_round: options per multiple-choice node, `required` by name), and the page
+    offers 1.0's options as pickable nodes (TREE10UI)."""
+    return node["type"] in ("Keystone", "Notable") or bool(node.get("isMultipleChoiceOption"))
+
+
 def passive_names(data: GameData) -> list[str]:
     """Every notable and keystone name a request may require or ban: the tree's, plus the versions
     of a few nodes near the class starts that some classes get instead (Vile Wounds is Eagle Eye
     for a Huntress)."""
-    names = {n["name"] for n in data.tree["nodes"] if n["type"] in ("Keystone", "Notable") and n["name"]}
+    names = {n["name"] for n in data.tree["nodes"] if requirable(n) and n["name"]}
     for node in data.tree["nodes"]:
-        if node["type"] in ("Keystone", "Notable"):
+        if requirable(node):
             names |= {v["name"] for v in (node.get("variants") or {}).values() if v.get("name")}
     return sorted(names)
 
@@ -303,7 +341,7 @@ def passive_rules(data: GameData) -> dict[str, dict]:
     groups = ascendancy_groups(data)
     found: dict[str, dict] = {}
     for node in data.tree["nodes"]:
-        if node["type"] not in ("Keystone", "Notable") or not node["name"]:
+        if not requirable(node) or not node["name"]:
             continue
         variants = node.get("variants") or {}
         # (MECH141, JEWEL17's find) a variant keyed by an ASCENDANCY (Abyssal Lich's options on Lich's nodes; the tree
@@ -358,6 +396,104 @@ def ascendancy_groups(data: GameData) -> dict[str, set[str]]:
     return {name: group for group in by_start.values() for name in group}
 
 
+@lru_cache(maxsize=4)
+def choice_groups(data: GameData) -> dict[str, dict]:
+    """(GGG3, UIBREAK3 G1-G3) The tree's choose-one nodes by name: {parent name: {"options": [option names], "parents":
+    {node ids}}}. Kept general for a name that is a parent in more than one place. The parents an option sits under
+    are in option_parents()."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    groups: dict[str, dict] = {}
+    for node in nodes.values():
+        if not node.get("isMultipleChoice") or not node.get("name"):
+            continue
+        options = [nodes[j]["name"] for j in node.get("linked") or []
+                   if nodes.get(j, {}).get("isMultipleChoiceOption") and nodes[j].get("name")]
+        entry = groups.setdefault(node["name"], {"options": [], "parents": set()})
+        entry["options"] += [o for o in options if o not in entry["options"]]
+        entry["parents"].add(node["id"])
+    return groups
+
+
+@lru_cache(maxsize=4)
+def option_parents(data: GameData) -> dict[str, frozenset[str]]:
+    """(GGG3) Option name -> the names of the choose-one nodes it is an option of, for names that exist ONLY as
+    options (a name that is also an ordinary node somewhere is left out: requiring it needn't take the option)."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    parents: dict[str, set[str]] = {}
+    plain: set[str] = set()
+    for node in nodes.values():
+        name = node.get("name")
+        if not name:
+            continue
+        if not node.get("isMultipleChoiceOption"):
+            plain.add(name)
+            continue
+        parents.setdefault(name, set()).update(
+            nodes[j]["name"] for j in node.get("linked") or [] if nodes.get(j, {}).get("isMultipleChoice"))
+    return {name: frozenset(p) for name, p in parents.items() if name not in plain and p}
+
+
+def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> list[Issue]:
+    """(GGG3, UIBREAK3 G1 / G2 / G3) Choose-one requests the game can't give:
+    G1 two options of ONE choose-one node both required (only one can be taken: PoB's PassiveSpec AllocNode
+       deallocates the other options when one is allocated, and the game offers one choice);
+    G2 an option required while its choose-one node is banned (the option sits under the node: PoB asserts an
+       allocated parent);
+    G3 a choose-one node required with EVERY one of its options banned: the game won't let you take the node without
+       picking one of its options (THE USER, 11 Dec 2026, from play: "No, must pick one"; relayed by the manager 11:06,
+       which supersedes GGG4's warning 2d5430dc7). PoB 0.23.1's PassiveSpec charges the node 1 point and never requires
+       an option, so the search keeps a parent with no option out itself (builder/search/tree.py)."""
+    issues: list[Issue] = []
+    under = option_parents(data)
+    groups = choice_groups(data)
+    banned = set(forbidden)
+    by_parent: dict[str, list[str]] = {}
+    for name in dict.fromkeys(required):
+        parents = under.get(name)
+        if not parents:
+            continue
+        if len(parents) == 1:
+            by_parent.setdefault(next(iter(parents)), []).append(name)
+        if parents <= banned:
+            issues.append(Issue("error", "require.passives", f"{name} is an option of {listing(parents)}, which this "
+                                f"request bans: the option can't be taken without it. Drop the ban, or drop {name}."))
+    for parent, names in by_parent.items():
+        if len(names) > 1:
+            count = len(groups.get(parent, {}).get("options") or [])
+            issues.append(Issue("error", "require.passives", f"Only one of {parent}'s {count} options can be taken, but "
+                                f"this request requires {listing(names)}. Keep one."))
+    for name in dict.fromkeys(required):
+        group = groups.get(name)
+        if group and group["options"] and set(group["options"]) <= banned:
+            issues.append(Issue("error", "require.passives", f"A choose-one passive must take one of its options: "
+                                f"{name} is required but all of its options are banned ({listing(group['options'])}). "
+                                "Unban at least one."))
+    return issues
+
+
+def choice_parent_options(data: GameData) -> dict[int, frozenset[int]]:
+    """(GGG5) {choose-one parent's node id: the ids of its options}, from the tree the search reads (isMultipleChoice /
+    isMultipleChoiceOption, linked)."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    return {i: frozenset(j for j in n.get("linked") or [] if nodes.get(j, {}).get("isMultipleChoiceOption"))
+            for i, n in nodes.items() if n.get("isMultipleChoice")}
+
+
+def bare_choice_check(data: GameData) -> Check:
+    """(GGG5; THE USER, 11 Dec 2026, from play: a choose-one passive "must pick one" of its options; the manager 11:06)
+    The end check: every allocated choose-one passive holds one of its options. PoB charges a bare parent a point and
+    grants nothing; the game can't take it at all. Passes trivially on a build with no choose-one passive."""
+    parents = choice_parent_options(data)
+    names = {n["id"]: n["name"] for n in data.tree["nodes"]}
+
+    def run(f: dict) -> CheckResult:
+        held = {p.get("id") for p in f["passives"]}
+        bare = sorted(names.get(i, str(i)) for i, opts in parents.items() if i in held and not opts & held)
+        return CheckResult("Choose-one passives", "each with one of its options",
+                           f"none chosen for {listing(bare)}" if bare else "every one has an option", not bare)
+    return run
+
+
 # Compiler --------------------------------------------------------------------------------------
 
 
@@ -377,7 +513,11 @@ class _Names:
 
 def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     issues: list[Issue] = []
-    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})
+    from builder.request import mechanics_catalog
+
+    # (UI6) the curated catalog's entry names (they win a case-folded tie: 'Melee' the entry over 'melee' the tag) and
+    # every raw tag / skillType (saved requests): mechanics_catalog.tags_for reads either
+    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})         + [e[1] for e in mechanics_catalog.ENTRIES]
     lookups = {
         "skills": _Names(data.active_skills),
         "supports": _Names(data.supports),
@@ -411,6 +551,20 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     required = resolve_choices(request.require, "require")
     forbidden = resolve_choices(request.forbid, "forbid")
+    # (UI2) supports pinned to one skill (request.skill_supports): their names, for the end check below
+    pins: list[tuple[str, list[str]]] = []
+    for i, pin in enumerate(request.skill_supports):
+        skill = resolve("skills", pin.skill, f"skill_supports[{i}].skill")
+        supports = [r for n in pin.supports if (r := resolve("supports", n, f"skill_supports[{i}].supports"))]
+        if skill and supports:
+            pins.append((skill, supports))
+    # (UI5) supports banned from one skill (request.skill_banned_supports): the end check below
+    skill_bans: list[tuple[str, list[str]]] = []
+    for i, ban in enumerate(request.skill_banned_supports):
+        skill = resolve("skills", ban.skill, f"skill_banned_supports[{i}].skill")
+        supports = [r for n in ban.supports if (r := resolve("supports", n, f"skill_banned_supports[{i}].supports"))]
+        if skill and supports:
+            skill_bans.append((skill, supports))
 
     # Identity
     classes = data.classes
@@ -427,6 +581,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         allowed_ascendancies = list(classes[request.class_name])
     else:
         allowed_ascendancies = list(data.ascendancies)
+    # (UI3) banned ascendancies: out of what the request allows; none left is an error
+    for ascendancy in request.banned_ascendancies:
+        if ascendancy not in data.ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", f"Unknown ascendancy '{ascendancy}'."))
+    if request.banned_ascendancies:
+        allowed_ascendancies = [a for a in allowed_ascendancies if a not in request.banned_ascendancies]
+        if not allowed_ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", "Every ascendancy the request allows is banned: allow one."))
 
     # The classes the request allows, and which passives that rules out
     if request.class_name in classes:
@@ -455,6 +617,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                     f"{', '.join(rule['classes'])} only ({rule['note']})."))
             elif not request.class_name and not request.ascendancies:
                 narrowed &= usable  # no class asked for: only those that have it can be proposed
+    issues += choice_issues(data, required["passives"], forbidden["passives"])
     if narrowed != allowed_classes and not request.ascendancies:
         allowed_ascendancies = [a for a in allowed_ascendancies if any(a in classes[c] for c in narrowed)]
 
@@ -465,7 +628,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     weapon_unique = resolve("uniques", request.weapon_unique, "weapon_unique") if request.weapon_unique else None
 
     # Layer 1: filters
-    mechanics = {m.lower() for m in forbidden["mechanics"]}
+    mechanics = set().union(*(mechanics_catalog.tags_for(m) for m in forbidden["mechanics"]))  # (UI6: an entry = its raw names)
     forbidden_gems = set(forbidden["skills"]) | set(forbidden["supports"])
     for gem in data.gems:
         if mechanics & {t.lower() for t in gem["tags"] + gem["skillTypes"]}:
@@ -512,7 +675,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     if request.class_name:
         checks.append(lambda f: CheckResult("Class", request.class_name, f["className"], f["className"] == request.class_name))
-    if request.ascendancies or request.class_name:
+    if request.ascendancies or request.class_name or request.banned_ascendancies:
         checks.append(lambda f: CheckResult("Ascendancy", " or ".join(allowed_ascendancies), f["ascendClassName"],
                                             f["ascendClassName"] in allowed_ascendancies))
     if main:
@@ -534,16 +697,48 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(run)
 
     gems_present = lambda f: {g["name"] for g in enabled_gems(f)}
-    passives_present = lambda f: {p["name"] for p in f["passives"]}
+    # (GGG3) a same-named choose-one option is known by its own name (builder.data.name_same_named_options): read it by id
+    renamed = {n["id"]: n["name"] for n in data.tree["nodes"] if n.get("pobName")}
+    passives_present = lambda f: {renamed.get(p.get("id"), p["name"]) for p in f["passives"]}
     uniques_present = lambda f: {i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"}
     augments_present = lambda f: {r for i in f["items"] for r in i["runes"] if isinstance(r, str)}
     classes_present = lambda f: {i["type"] for i in f["items"]}
     presence_check("Required skills", required["skills"], gems_present, True)
     presence_check("Required supports", required["supports"], gems_present, True)
+    for skill, supports in pins:  # (UI2) each pinned support in its own skill's group, not just somewhere
+        def pin_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:
+            held: set[str] = set()
+            for group in f["skillGroups"]:
+                gems = [g for g in group["gems"] if g["enabled"]] if group["enabled"] else []
+                if any(not g["support"] and g["name"] == skill for g in gems):
+                    held |= {g["name"] for g in gems if g["support"]}
+            found = held & set(supports)
+            return CheckResult(f"Supports pinned to {skill}", "all of: " + listing(supports), listing(found),
+                               found == set(supports))
+        checks.append(pin_check)
+    for skill, supports in skill_bans:  # (UI5) none of them in this skill's group (another group may hold them)
+        def ban_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:
+            held: set[str] = set()
+            for group in f["skillGroups"]:
+                gems = [g for g in group["gems"] if g["enabled"]] if group["enabled"] else []
+                if any(not g["support"] and g["name"] == skill for g in gems):
+                    held |= {g["name"] for g in gems if g["support"]}
+            found = held & set(supports)
+            return CheckResult(f"Supports banned from {skill}", "none of: " + listing(supports), listing(found), not found)
+        checks.append(ban_check)
     presence_check("Banned skills and supports", sorted(set(forbidden["skills"]) | set(forbidden["supports"])), gems_present, False)
     presence_check("Required passives", required["passives"], passives_present, True)
     presence_check("Banned passives", forbidden["passives"], passives_present, False)
+    checks.append(bare_choice_check(data))  # (GGG5) a choose-one passive held with none of its options: not a build
     presence_check("Required uniques", required["uniques"], uniques_present, True)
+    doubled = {n: required["uniques"].count(n) for n in dict.fromkeys(required["uniques"]) if required["uniques"].count(n) > 1}
+    if doubled:  # (UI5) a unique required twice is worn twice
+        def copies_check(f: dict, doubled: dict = doubled) -> CheckResult:
+            worn = [i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"]
+            have = {n: worn.count(n) for n in doubled}
+            return CheckResult("Required copies", ", ".join(f"{n} x{k}" for n, k in doubled.items()),
+                               ", ".join(f"{n} x{k}" for n, k in have.items()), all(have[n] >= k for n, k in doubled.items()))
+        checks.append(copies_check)
     presence_check("Banned uniques", forbidden["uniques"], uniques_present, False)
     presence_check("Required augments", required["augments"], augments_present, True)
     presence_check("Banned augments", forbidden["augments"], augments_present, False)
@@ -553,11 +748,26 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if required["mechanics"]:  # (SEARCHD3: never checked before; a gem the build uses that carries it, by tag or type)
         carriers = {g["name"]: {t.lower() for t in g["tags"] + g["skillTypes"]} for g in data.gems}
 
+        minion_main = not main and MINION_MECHANIC in {m.lower() for m in required["mechanics"]}
+        # (SEARCHD13, COV80's bt5; screen_rank.MAIN_KINDS) no main named: Spell / Attack required = the main skill carries it
+        kinds = [] if main or os.environ.get("POE2_SCREEN_MAIN_KIND", "1") == "0" else [
+            k for k in ("spell", "attack") if k in {m.lower() for m in required["mechanics"]}]
+
         def mechanics_check(f: dict) -> CheckResult:
             used = [g["name"] for g in enabled_gems(f)]
-            found = {m for m in required["mechanics"] if any(m.lower() in carriers.get(n, ()) for n in used)}
-            return CheckResult("Required mechanics", "all of: " + listing(required["mechanics"]), listing(found),
-                               found == set(required["mechanics"]))
+            found = {m for m in required["mechanics"]
+                     if any(mechanics_catalog.carries(carriers.get(n, set()), m) for n in used)}
+            if minion_main:  # (SEARCHD12; THE USER 9 Dec ~12:00) no main named: minions = the main's damage is minions'
+                found = {m for m in found if m.lower() != MINION_MECHANIC or minion_damage_main(f, carriers)}
+            if kinds:
+                head = main_skill(f)
+                found = {m for m in found if m.lower() not in kinds
+                         or (head and mechanics_catalog.carries(carriers.get(head, set()), m))}
+            wanted = "all of: " + listing(required["mechanics"]) + (" (minion: the main skill's damage from its minions)"
+                                                                     if minion_main else "")
+            if kinds:
+                wanted += f" ({' / '.join(kinds)}: the main skill)"
+            return CheckResult("Required mechanics", wanted, listing(found), found == set(required["mechanics"]))
         checks.append(mechanics_check)
     if forbidden["mechanics"]:
         checks.append(lambda f: (lambda hit: CheckResult(
@@ -619,7 +829,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(defence_check)
 
     for penalty in penalties:
-        checks.append(lambda f, p=penalty: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt(stat(f, p.stat)), stat(f, p.stat) >= p.floor))
+        # (UI9; F32) the movement floor is the request's default from ENDGAME_LEVEL (THE USER 23 Nov): its row says so
+        note = (f"the request's movement floor (25 unless changed: Min move speed % on the Build page), applied from level "
+                f"{ENDGAME_LEVEL}; increased movement speed net of armour penalties") if penalty.stat == MOVEMENT_STAT else ""
+        checks.append(lambda f, p=penalty, n=note: CheckResult(p.label, f"≥ {fmt(p.floor)}", fmt(stat(f, p.stat)), stat(f, p.stat) >= p.floor, n))
     for penalty in soft_penalties:
         checks.append(lambda f, p=penalty: soft_check(p, stat(f, p.stat)))
 
@@ -663,6 +876,13 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    from builder.request import slot_picks  # (SLOTS1: a pasted pick joins `owned`; problems are errors)
+
+    picks = slot_picks.compile_picks(request, data, issues, owned)
+    # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
+    from builder.request import legal
+
+    issues.extend(legal.issues(request, data, required, forbidden, filters.ascendancies, owned))
     if owned:
         def owned_check(f: dict) -> CheckResult:
             missing = [o.name for o in owned if (lambda i: not i or i["name"] != o.name)(slot_item(f, o.slot))]
@@ -670,7 +890,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                "missing: " + listing(missing) if missing else "all in place", not missing,
                                "owned, not counted in the budget")
         checks.append(owned_check)
-    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties)
+    if picks.get("uniques") or picks.get("rares"):
+        checks.append(slot_picks.picks_check(picks))
+    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks)
 
 
 def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filters: Filters,

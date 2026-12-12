@@ -105,6 +105,23 @@ def test_run_orders_the_open_screen_by_relevance_when_switched_on(monkeypatch):
     assert sorted(map(key, on)) == sorted(map(key, off)) and len(set(map(key, on))) == len(on)
     assert any(n.startswith("The skill screen drew its setups by how much damage") for n in notes)
     ctx = run_module.Run(BuildRequest(**open_request), seconds=60.0, workers=1).ctx
-    cold = [i for i, s in enumerate(on) if "Cold" in (ctx.skill_types(s["main_skill"]) or [])]
-    cold_off = [i for i, s in enumerate(off) if "Cold" in (ctx.skill_types(s["main_skill"]) or [])]
-    assert cold and sum(cold) / len(cold) < sum(cold_off) / len(cold_off)
+    # (SEARCHD13) over 20 draws, not the run's one: one draw's mean place of ~48 Cold setups among ~577 varies by ~15
+    # places, about the order's own pull (~20); on main 1460de3ed's 1.0 setup list the run's one draw fell the wrong way
+    # (276 vs 266) while 42 of 50 draws put the Cold setups earlier (44 of 50 under POE2_RULES=0.5)
+    cold_skills = {s["main_skill"] for s in off if "Cold" in (ctx.skill_types(s["main_skill"]) or [])}
+    assert cold_skills
+
+    def mean_cold(setups: list[dict]) -> float:
+        places = [i for i, s in enumerate(setups) if s["main_skill"] in cold_skills]
+        return sum(places) / len(places)
+
+    monkeypatch.setenv(screen_order.SWITCH, "1")
+    rel = screen_order.relevance(ctx, sorted({s["main_skill"] for s in off}), "Stormweaver")
+    drawn, shuffled = [], []
+    for seed in range(20):
+        drawn.append(mean_cold(screen_order.order(off, lambda s: s["main_skill"], ctx, "Stormweaver", seed=seed, rel=rel,
+                                                  weapon_of=lambda s: s.get("weapon"))[0]))
+        plain = list(off)
+        random.Random(seed).shuffle(plain)
+        shuffled.append(mean_cold(plain))
+    assert sum(drawn) / len(drawn) < sum(shuffled) / len(shuffled)

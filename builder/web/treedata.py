@@ -29,11 +29,13 @@ def tree_payload(tree: dict, rules: dict | None = None) -> dict:
         for asc in cls["ascendancies"]:
             ascendancies.append({"name": asc["name"], "class": cls["name"], "start": asc["startNode"]})
     edges = []
+    # (TREE10UI) a link the game draws as an arc carries its centre: [a, b, cx, cy] (GGG's 1.0 tree has them; PoB's none)
+    arcs = {(a, b): [round(cx), round(cy)] for a, b, cx, cy in tree.get("arcs") or []}
     for node in nodes:
         for other in node["linked"]:
             # Each link is listed from both ends: keep one, and only those inside a layer
             if node["id"] < other and layer_of.get(other) == layer_of[node["id"]]:
-                edges.append([node["id"], other])
+                edges.append([node["id"], other, *arcs.get((node["id"], other), [])])
 
     # Art: icons and frames by index, so the nodes stay small (the images come from /api/tree/art)
     icons: list[str] = []
@@ -61,11 +63,20 @@ def tree_payload(tree: dict, rules: dict | None = None) -> dict:
     rows = []
     for n in nodes:
         # The version of a node near a class start that a class gets in its place: [class, name, stats, icon]
-        variants = [[cls, v["name"], v.get("stats") or [], icon_id(v.get("icon"))] for cls, v in (n.get("variants") or {}).items()]
+        # (TREE10UI, additive 5th field) a version's lines with GGG's markup, when it has any
+        variants = [[cls, v["name"], v.get("stats") or [], icon_id(v.get("icon")), *([v["statsMarkup"]] if v.get("statsMarkup") else [])]
+                    for cls, v in (n.get("variants") or {}).items()]
+        flags = {key: value for key, value in (("offTree", n.get("offTree")), ("markup", n.get("statsMarkup"))) if value}
         rows.append([n["id"], round(n["x"]), round(n["y"]), NODE_TYPES[n["type"]], n["name"], n["stats"], n.get("ascendancy") or "",
-                     icon_id(n.get("icon")), frame_id(n), n.get("iconSize") or 0, n.get("frameSize") or 0, variants or None])
+                     icon_id(n.get("icon")), frame_id(n), n.get("iconSize") or 0, n.get("frameSize") or 0, variants or None]
+                    # (TREE10UI, additive 13th field) {offTree: a node not on the tree (1.0's Delirium anoints, jewel-granted
+                    # sockets): the page doesn't draw it, its search finds it; markup: its lines with GGG's markup}
+                    + ([flags] if flags else []))
     return {
         "version": tree.get("treeVersion"),
+        # (TREE10UI, additive) which tree this is, for the page to say (GGG's 1.0 preview tree carries one; PoB's none)
+        **({"label": tree["label"]} if tree.get("label") else {}),
+        **({"notes": tree["pageNotes"]} if tree.get("pageNotes") else {}),
         "classes": [{"name": name, "start": start} for name, start in class_starts.items()],
         "ascendancies": ascendancies,
         "icons": icons, "frames": frame_sets,

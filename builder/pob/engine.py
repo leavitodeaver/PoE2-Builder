@@ -15,7 +15,7 @@ from typing import Any
 
 from builder import ENGINE_DIR, POB_DIR
 from builder.pob import slots
-from builder.pob.lua import LuaError, LuaState
+from builder.pob.lua import LuaError, LuaState, bootstrap_args
 
 
 class PobError(RuntimeError):
@@ -113,8 +113,27 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 # exportXml stays OUT on purpose: build:SaveDB is not a read, ItemsTab:Save rebuilds and re-parses every item's text
 # (ItemsTab.lua 1219, item:BuildAndParseRaw), so the answers kept before it are dropped as before.
 # The proof is POE2_READ_CACHE=check on a whole real suite and the gate builds, not the reading alone.
+# (FASTA3, 10 Dec 2026) POE2_READ_CACHE_ACTIVE: activeSkills kept as well (CACHED_READS_ACTIVE). It stays a passing
+# read (it leaves the other kept answers as they were, PERF14); keeping its own answer is exact for the same reason the
+# four above are kept: it only queries the last calculation's environment, and between a kept answer and its reuse
+# only reads ran. The old reason not to keep it ("rarely repeat", POE2T2709) no longer holds: POE2T17799 (2b75b seeded
+# 30 s + finalize 30 s) asked it 100,428 times, 31,804 of them (32 %) a repeat with only reads in between, 47 s of PoB
+# time (useRates: 16,954 asks, 0 repeats, so it stays unkept).
+READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
+CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
-                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates"})
+                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates",
+                           "wildwoodSlots"})  # (R10 UNIQ10: a read)
+
+
+def read_cache_active() -> bool:
+    """POE2_READ_CACHE_ACTIVE (FASTA3): "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); unset or "0" off."""
+    text = os.environ.get(READ_CACHE_ACTIVE_VARIABLE, "").strip().lower()
+    if text in ("", "0", "off"):
+        return False
+    if text in ("1", "on"):
+        return True
+    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
 
 
 def read_cache() -> str:
@@ -257,6 +276,7 @@ class PobEngine:
             self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
         self._read_cache = read_cache()
+        self._cached_reads = CACHED_READS_ACTIVE if read_cache_active() else CACHED_READS  # (FASTA3)
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
@@ -272,11 +292,14 @@ class PobEngine:
 
         if data10.active() and (overlay := data10.overlay_dir()) is not None:
             self._run_file(lua, ENGINE_DIR / "data10.lua", overlay.resolve().as_posix())
-        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix())
+        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix(), *bootstrap_args())  # (PORT1: no more on Windows)
         from builder.pob import tree10  # (GGG1) PoB tree "1_0" from GGG's 1.0 export, read by bridge.lua's GGG1 block
 
         if (tree_dir := tree10.ensure(pob_dir)) is not None:
             lua.run(f"BRIDGE_TREE10_DIR = {json.dumps(tree_dir.resolve().as_posix())}", "tree10_dir")
+            from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124) the bridge reads the ONE parser's answer
+
+            lua.run(f"BRIDGE_TREE10_WANTED = {'true' if tree_switch() else 'false'}", "tree10_wanted")
         self._run_file(lua, ENGINE_DIR / "bridge.lua")
         if tight:
             lua.run(BOOT_GC_AFTER, "boot_gc_after")
@@ -295,15 +318,23 @@ class PobEngine:
         from builder import rules10
 
         if (rules := rules10.on()) != self._rules10:
-            from builder.search.items10 import (  # (the one 1.0 base table: GameData.bases reads it too)
-                TWO_HAND_DAMAGE_10, TWO_HAND_MARTIAL_10, base_overrides_10)
+            # (the one 1.0 base table: GameData.bases reads it too; RECHECK1B: each base's whole 1.0 weapon row, absolute,
+            # in place of the flat two-hand damage factor)
+            from builder.search.items10 import base_overrides_10
 
             table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
                               for name, over in base_overrides_10().items())
             flag = "true" if rules else "false"
-            types = ", ".join(f"[{json.dumps(t)}] = true" for t in TWO_HAND_MARTIAL_10)
-            damage = f'{{factor = {TWO_HAND_DAMAGE_10!r}, types = {{{types}}}, subTypes = {{["Staff"] = "Warstaff"}}}}'
-            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}}, {damage})", "rules10")
+            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})", "rules10")
+            # (POBA3F sweep, 1.0.0 lines 1399-1429) 1.0's augment text (items10.RUNE_TEXT_10) into PoB's data.itemMods.Runes
+            from builder.data import GameData
+            from builder.search.items10 import lua_rune_overrides
+
+            runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
+            self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
+
+            self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:
@@ -313,9 +344,10 @@ class PobEngine:
         self.sync_rules()
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
-        if self.lua.calls != self._reads_at or (method not in CACHED_READS and method not in PASSING_READS):
+        cached = self._cached_reads
+        if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
-        if method not in CACHED_READS:
+        if method not in cached:
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
                 self._reads_at = self.lua.calls

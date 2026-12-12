@@ -57,6 +57,9 @@
   model: jewel_effect_craft
   match: '^(?:\(\d+-\d+\)|\d+(?:\.\d+)?)% increased Effect of (?:Prefixes|Suffixes)$'
   replace: []
+  # (TESTFIX1) the effect is written into the jewel's text (rares.boosted), so no model reads the line at score time:
+  # an item carrying it gets no real trial of its own (models.item_read_by_models)
+  text_written: true
   confidence: MEDIUM
   notes: >-
     The manager 10 Dec 05:39 (1) / RESEARCH104 R104-22. Carriers (checked: Mods CraftedJewelPrefixEffect /

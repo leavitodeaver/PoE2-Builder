@@ -76,6 +76,7 @@ def test_a_payable_top_level_is_taken_at_once(monkeypatch):
 
 
 def test_a_level_that_pays_but_scores_worse_is_not_taken(monkeypatch):
+    monkeypatch.setenv(gems_module.RELEVEL_NONMONO_SWITCH, "0")  # (SEARCH70: the old stop at a worse top)
     build = Build(level=3, paid_to=20, worse_from=10)
     g = make(build, monkeypatch=monkeypatch)
     assert not g.relevel_added()
@@ -88,3 +89,14 @@ def test_switch_off_keeps_an_imported_groups_level(monkeypatch):
     g = make(build, on=False, monkeypatch=monkeypatch)
     assert not g.relevel_added()
     assert build.group["gems"][0]["level"] == 3 and build.sets == []
+
+
+def test_a_worse_top_level_looks_below_it_for_the_highest_that_scores_no_lower(monkeypatch):
+    """(SEARCH70; MECHD24's mana-cap headline) a gain that rises then falls with the level: 20 scores lower than the own
+    level 3, levels 4-9 higher; the bisection goes on past the worse levels and keeps 9."""
+    monkeypatch.delenv(gems_module.RELEVEL_NONMONO_SWITCH, raising=False)
+    build = Build(level=3, paid_to=20, worse_from=10)
+    g = make(build, monkeypatch=monkeypatch)
+    assert g.relevel_added()
+    assert build.group["gems"][0]["level"] == 9
+    assert "level 20: worse" in g.relevel_notes[0]["why"] and g.relevel_notes[0]["kept"] == 9

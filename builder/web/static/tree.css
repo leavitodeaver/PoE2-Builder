@@ -34,7 +34,6 @@
 .tree.wide .tree-pane-asc { flex: 0 0 34%; height: min(72vh, 600px); }
 
 @media (min-width: 1280px) {
-  .layout { max-width: 1760px; }
   .request-row { grid-template-columns: minmax(0, 1fr) minmax(440px, 40%); }
   .tree-panel { position: sticky; top: 12px; height: calc(100vh - 24px); min-height: 600px; max-height: 940px; }
   .tree-panel .tree { flex: 1; min-height: 0; }
@@ -98,3 +97,21 @@
 /* Ascendancies are always listed by class; the chosen class's group stands out */
 #ascendancies .class-group.current .class-name { color: var(--text); font-weight: 600; }
 #selection-note { margin-top: 10px; }
+
+/* (UI1 slice 6) the game-styled tree panels, and the bigger view over the whole window */
+.tree-stage { background: radial-gradient(ellipse at center, #15110c, #070605 75%); border-color: var(--border-strong); }
+.tree-tip { background: rgba(8, 6, 5, 0.97); border-color: #b9975b; color: #c9c2b6; border-radius: 3px; }
+.tree-tip ul { color: #8888ff; }
+.tree-expand { padding: 4px 12px; font-size: 0.85rem; }
+.tree-expanded {
+  position: fixed !important; inset: 10px; z-index: 50; height: auto !important; max-height: none !important; margin: 0 !important;
+  display: flex; flex-direction: column; padding: 14px; background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6);
+}
+.tree-expanded .tree { flex: 1; min-height: 0; }
+.tree-expanded .tree-body { flex: 1; min-height: 0; flex-direction: row; }
+.tree-expanded .tree-pane-main { flex: 1 1 68%; height: auto; }
+.tree-expanded .tree-pane-asc { flex: 0 0 30%; height: auto; }
+body.tree-expanded-open { overflow: hidden; }
+.result-tree-section .tree-panel-head { margin-bottom: 8px; }
+.result-tree-section .tree-panel-head h3 { margin: 0; padding: 0; border: 0; }

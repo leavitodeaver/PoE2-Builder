@@ -194,9 +194,12 @@ def test_sundered_armour_raises_pobs_fully_broken_effect_at_its_share(monkeypatc
     assert models.sundered_mods(0.0, "") == ([], [])
 
 
-def test_dexterity_gives_the_users_eight_accuracy_a_point():
-    """The user's ruling (21 Nov): +8 a point through PoB's DexAccBonusOverride; none where a line sets the value."""
+def test_dexterity_gives_the_users_eight_accuracy_a_point(monkeypatch):
+    """The user's ruling (21 Nov): +8 a point through PoB's DexAccBonusOverride; none where a line sets the value.
+    Under the 0.5 rules (GAP4: 1.0's game text says +6, test_gap4)."""
     from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     mods, notes = models.dex_accuracy_mods([], 100.0)
     assert mods == [models.raw_mod("DexAccBonusOverride", "OVERRIDE", 8.0, tag=models.DEX_ACCURACY_TAG)]

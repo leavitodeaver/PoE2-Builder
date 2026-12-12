@@ -7,14 +7,14 @@
    "kind": "notable",
    "lines": [
     "Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies",
-    "15% more Damage against Unique enemies",
+    "15% more Damage against Rare and Unique enemies",
     "Reaper's Touch (popup): up to 100; you lose 1 if able when Hitting a Normal or Magic target to give that Hit Culling Strike and infinite Culling Strike threshold; all lost after 10 s without gaining any"
    ],
    "pob_text": [
-    "15% more Damage against Unique enemies"
+    "15% more Damage against Rare and Unique enemies"
    ],
-   "dps": "x1.15 against a Unique boss, always on; its Culling Strike acts on Normal / Magic targets only: nothing against a boss",
-   "model": "PoB reads the 15% line itself once the node is in the tree (ModParser: 'against unique enemies' -> the enemy's RareOrUnique condition); the Reaper's Touch stacks: 0 against a boss (its own words: 'when Hitting a Normal or Magic target')",
+   "dps": "x1.15 against a Rare or Unique target (GGG tree export 73854d1 node 12799, 1.0 PREVIEW: subject to change; the screenshots read Unique only: the boss value unchanged), always on; its Culling Strike acts on Normal / Magic targets only: nothing against a boss",
+   "model": "PoB reads the 15% line itself once the node is in the tree (ModParser 2094: 'against rare and unique enemies' -> the enemy's RareOrUnique condition, as 'against unique enemies' at 2096); the Reaper's Touch stacks: 0 against a boss (its own words: 'when Hitting a Normal or Magic target')",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
@@ -34,12 +34,12 @@
    "lines": [
     "Poisons you inflict deal Damage 30% faster",
     "Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison",
-    "Non-Necrotic Poison you inflict has 20% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 20 seconds"
+    "Non-Necrotic Poison you inflict has 50% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 16 seconds (GGG tree export 73854d1 node 22050, 1.0 PREVIEW: subject to change; the screenshots said 20% / 20 seconds)"
    ],
    "pob_text": [
     "Poisons you inflict deal Damage 30% faster"
    ],
-   "dps": "regular Poison held to ONE on the boss (an OVERCOUNT trap for a build raising its Poison limit), plus 20% of expired Poisons coming back as 20 s Necrotic Poisons beside it (no limit)",
+   "dps": "regular Poison held to ONE on the boss (an OVERCOUNT trap for a build raising its Poison limit), plus 50% of expired Poisons coming back as 16 s Necrotic Poisons beside it (no limit; tree export 73854d1)",
    "model": "assassin.lethal_venom_model: PoB's Poison DPS (its per-Poison part, PoisonDPS / min(stacks, the build's limit)) x min(stacks, 1) x (1 + 0.2 x 20 / the Poison's duration); the 30% faster line PoB's; a new Poison can't replace a weaker one (the first stays: not modelled, small)",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
@@ -60,10 +60,10 @@
    "kind": "notable",
    "lines": [
     "Grants Skill: Bloodstalker",
-    "Bloodstalker (Spell; Attack, Trigger, Projectile, AoE, Duration; level 18): 80 Mana, cooldown 9.00 s, cast 0.60 s; enters Stealth and creates a Shade; a random nearby enemy becomes your Prey; killing it heals and Triggers Death's Dagger (numbers not shown)"
+    "Bloodstalker (Spell; Attack, Trigger, Projectile, AoE, Duration; level 18): 80 Mana, cooldown 9.00 s, cast 0.60 s; enters Stealth and creates a Shade; a random nearby enemy becomes your Prey; killing it heals and Triggers Death's Dagger (level 1: Attack Damage 265%; can't be Evaded; always Chains from Deathmarked targets; 35% less while Dual Wielding, both weapons Hit separately; Hits ignore Enemy Monster Physical Damage Reduction: GGG tree export 73854d1 node 19530)"
    ],
    "dps": "a Stealth entry (an Ambush) and a Shade every 9 s when used on cooldown; Death's Dagger needs the Prey slain: nothing on a lone boss",
-   "model": "assassin.stealth_entries: used on its cooldown as the build's play (a button; row: not used, 0), feeding stealth.ambush_model's Ambush rate and Shades; Death's Dagger a GAP (no numbers)",
+   "model": "assassin.stealth_entries: used on its cooldown as the build's play (a button; row: not used, 0), feeding stealth.ambush_model's Ambush rate and Shades; Death's Dagger 0 on a lone boss (it needs the Prey slain; its level-1 265% from the tree export 73854d1, shown in the note)",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {

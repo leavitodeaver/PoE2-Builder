@@ -112,8 +112,15 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
     forbidden = ctx.compiled.filters.forbidden_item_classes
     offhand_choice = Offhand.ANY if swap else Offhand(ctx.request.offhand)
     archetypes, problems = _with_offhands(skill, mains, problems, rules, forbidden, offhand_choice)
-    if ctx.request.weapon_type and not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
-        archetypes = [a for a in archetypes if a[2] == "Shield"]  # (SEARCHB7: a named main hand beside the skill's Shield)
+    # (SEARCHB7: a named main hand beside the skill's Shield.) (BUILDTEST6 bt3, POE2T20602: with NO weapon named, an Attack
+    # needing a Shield and listing no weapon (Shield Charge, Shield Wall) took every melee fallback with any off hand, so
+    # 7 of its 9 skeletons (a Focus, a Sceptre, a mace off hand, a Warstaff or a Two Hand Mace alone) can't use it: PoB
+    # disables it and bt3 was delivered "all requirements met" with its main at 0 DPS beside a Warstaff. The Shield rule
+    # holds whether or not a weapon is named.)
+    if not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
+        archetypes = [a for a in archetypes if a[2] == "Shield"]
+        if not archetypes and not problems:
+            problems.append(f"{skill} needs a Shield in the off hand, and no weapon setup the request allows holds one")
     off = None if swap else owned_in(ctx, "Weapon 2")
     if off is not None and archetypes:  # (SEARCHB3) the user's own off hand fixes it
         archetypes = [a for a in archetypes if a[2] == off.type]
@@ -170,6 +177,17 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         if not mains:
             problems.append(f"{skill} can't be used with your {owned.name} ({owned.type})")
     rules = game_rules()
+    if not (swap or weapon_unique or owned is not None or request.weapon_type or types or attack
+            or skill in WEAPON_BOUND_NO_TYPES or gem.get("name") in WEAPON_BOUND_NO_TYPES):
+        # (SLOTS1; THE USER 11 Dec: a required Benevolence, a One Hand Sword, went to weapon swap) a skill with no weapon
+        # requirement in the game (CASTER_WEAPONS is where the open search looks, not a rule: SEARCHB7's note above)
+        # also gets the main hand of each required hand item, as a named weapon type gives it, so set 1 can hold it
+        from builder.search.required_items import required_hand_items
+
+        for _, kind, sub in required_hand_items(ctx):
+            held = any(m[0] == kind and (sub is None or m[1] in (None, sub)) for m in mains)
+            if kind not in OFF_HAND_ITEMS and not held:
+                mains.append((kind, sub if kind == "Staff" else None))
     if request.weapon_type and not swap:
         if not rules.weapon_in_game(request.weapon_type):
             problems.append(f"{request.weapon_type}s aren't in the game in patch {rules.patch}")
@@ -313,16 +331,39 @@ def offhand_non_unique(passive: str | None, offhand: str | None) -> bool:
 
 
 def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] = ()) -> bool:
-    """Whether a skill works with a weapon set: attacks need a weapon type they list (in either
-    hand when dual wielding); other skills work with anything."""
+    """Whether a skill works with a weapon set: a skill that lists weapon types needs one of them in the MAIN hand; a
+    skill that lists none works with anything. `offhands` is kept for the callers' signature and no longer decides.
+    (SEARCH68; TRAIN_BINDINGS 8 Dec 23:06 from NEWS1 bcaf5537) PoB disables any skill, Attack or not, whose main hand
+    isn't among its weapon types (CalcActiveSkill.lua ~527-546: "Main Hand weapon is not usable with this skill"; the
+    disable branch carries no attack condition; minion summon skills excepted, which list none here). Before, non-Attacks
+    were let through whatever they listed (a required Contingency Plan, Dagger only, never got its set-2 Dagger) and an
+    Attack whose type sat only in the OFF hand was read as usable (the manager 9 Dec 02:42: PoB disables it, so it got no
+    set 2: an undercount). (checked: every gem's weaponTypes in data/pob-bb52d6b368/gems.json: no off-hand-only type is
+    listed, so the off hand never was a case of its own; PoB's countsAsAll1H / asThoughUsing act on the main-hand item.)"""
     types = gem.get("weaponTypes") or []
-    if "Attack" not in gem["skillTypes"] or not types:
+    if not types:
         return True
-    return (weapon or "None") in types or any(t in types for t in offhands)
+    return (weapon or "None") in types
 
 
 def swap_skills(ctx: Context, skeleton: Skeleton) -> list[str]:
-    """Required skills (besides the main skill) weapon set 1 can't use: they need weapon set 2."""
+    """Required skills (besides the main skill) weapon set 1 can't use: they need weapon set 2. Persistent skills are
+    left out (set_one_skills): on set 2 they are off while set 1 is held (R88-3; the disabled-weapon-set grant was
+    removed in 0.5.5), so set 2 can't carry them."""
+    return [name for name in _unusable_required(ctx, skeleton) if not _persistent(ctx.gems[name])]
+
+
+def set_one_skills(ctx: Context, skeleton: Skeleton) -> list[str]:
+    """(SEARCH68) Required Persistent skills weapon set 1 can't use (a Herald, Wind Dancer, Mirage Archer ... beside a
+    weapon not in its gem's list): set 2 can't carry them (swap_skills), so this skeleton can't run them at all."""
+    return [name for name in _unusable_required(ctx, skeleton) if _persistent(ctx.gems[name])]
+
+
+def _persistent(gem: dict) -> bool:
+    return "Persistent" in (gem.get("skillTypes") or [])
+
+
+def _unusable_required(ctx: Context, skeleton: Skeleton) -> list[str]:
     held = offhand_types(ctx, skeleton.weapon, skeleton.offhand)
     return [name for name in ctx.request.require.skills
             if name != skeleton.main_skill and name in ctx.gems and not usable_with(ctx.gems[name], skeleton.weapon, held)]
@@ -786,6 +827,15 @@ def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton]
         skeleton, found = with_swap(ctx, skeleton)
         swapped.append(skeleton)
         problems += found
+    # (SEARCH68) a required Persistent skill set 1 can't use (set 2 can't carry it): those skeletons go when another
+    # holds it in set 1; when none does, they stay with the problem named (the skill is off there: PoB disables it)
+    runs_all = [s for s in swapped if not set_one_skills(ctx, s)]
+    if swapped and not runs_all:
+        names = sorted({n for s in swapped for n in set_one_skills(ctx, s)})
+        problems.append(f"{', '.join(names)} (persistent) can't be used from weapon set 2, and no weapon setup for the "
+                        f"main skill holds a weapon {'they' if len(names) > 1 else 'it'} can use in weapon set 1")
+    elif runs_all:
+        swapped = runs_all
     # (SEARCHD3) required items before the weapons: only skeletons that hold every required weapon / off-hand item (set 1,
     # else weapon set 2 when the request allows a swap); none can: the closest, and the game rule that stops the rest
     swapped, found = required_items.choose(ctx, swapped)

@@ -29,6 +29,7 @@ def test_a_pick_outside_the_groups_active_gems_keeps_the_first(monkeypatch):
     assert constraints.main_skill(_facts("Tawhoa's Vengeance")) == "Cast on Critical"  # (no such gem in the group)
 
 
-def test_the_switch_defaults_off():
+def test_the_switch_defaults_on():
+    # (SEARCH64: ON by default on the manager's 16:41 5 Dec approval; POE2_MAIN_AUTHOR_PICK=0 turns it off)
     src = open(constraints.__file__, encoding="utf-8").read()
-    assert 'os.environ.get("POE2_MAIN_AUTHOR_PICK", "0") == "1"' in src
+    assert 'os.environ.get("POE2_MAIN_AUTHOR_PICK", "1") != "0"' in src

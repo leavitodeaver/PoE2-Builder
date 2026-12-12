@@ -31,8 +31,55 @@ def live() -> dict:
     if not exports:
         pytest.skip("no game-file export; run `python -m builder.data.gamefiles`")
     out = exports[-1].parents[1]
-    pobs = sorted(DATA.glob("pob-*/gems.json"))
-    return liveness.analyse(out, pobs[-1].parent if pobs else None)
+    pob = liveness.engine_pob_dump()  # (REL3) the engine's own dump, as liveness.write reads: never the newest pob-*
+    return liveness.analyse(out, pob if (pob / "gems.json").exists() else None)
+
+
+def _fake_analyse(seen: list):
+    def analyse(out, pob):
+        seen.append(pob)
+        return {"gems": {}, "passives": {"live": 0, "rows": 0}, "uniques": {"live": []}, "mods": {}}
+    return analyse
+
+
+def test_live_json_reads_the_engines_pob_dump_not_the_newest_folder(tmp_path, monkeypatch):
+    """(REL3, the manager's ruling 11 Dec 19:52) a newer stray data/pob-* dump must not change the gem statuses."""
+    import os
+    import time
+
+    import builder.data
+
+    engine = tmp_path / "pob-aaaaaaaaaa"
+    stray = tmp_path / "pob-aaaaaaaaaa-d10-zzzz"  # sorts after the engine's by name AND is newer by time
+    for folder in (engine, stray):
+        folder.mkdir()
+        (folder / "gems.json").write_text('{"gems": []}', encoding="utf-8")
+    later = time.time() + 60
+    os.utime(stray, (later, later))
+    os.utime(stray / "gems.json", (later, later))
+    out = tmp_path / "game-1"
+    out.mkdir()
+    monkeypatch.setattr(builder.data, "data_dir", lambda: engine)
+    seen: list = []
+    monkeypatch.setattr(liveness, "analyse", _fake_analyse(seen))
+    liveness.write(out)
+    assert seen == [engine]
+    assert (out / "live.json").exists()
+    liveness.write(out, stray)  # an explicit dump is still honoured
+    assert seen == [engine, stray]
+
+
+def test_live_json_refuses_without_the_engines_dump(tmp_path, monkeypatch):
+    import builder.data
+
+    (tmp_path / "pob-other").mkdir()
+    (tmp_path / "pob-other" / "gems.json").write_text('{"gems": []}', encoding="utf-8")
+    monkeypatch.setattr(builder.data, "data_dir", lambda: tmp_path / "pob-missing")
+    monkeypatch.setattr(liveness, "analyse", _fake_analyse([]))
+    out = tmp_path / "game-1"
+    out.mkdir()
+    with pytest.raises(FileNotFoundError):
+        liveness.write(out)
 
 
 def test_meta_gems_from_the_game_files(live):

@@ -182,6 +182,7 @@ def test_the_side_fill_is_on_by_default_and_off_with_its_switch(monkeypatch):
     is "0"."""
     from builder.search import gems
 
+    monkeypatch.setenv(gems.META_FILL_SWITCH, "0")  # (SEARCH69: the meta fill's own switch, pinned in its test)
     monkeypatch.setenv(gems.SIDE_FILL_SWITCH, "0")
     assert gems.fill_kinds() == gems.FILL_KINDS == ("main",)
     monkeypatch.delenv(gems.SIDE_FILL_SWITCH, raising=False)

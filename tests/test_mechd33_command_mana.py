@@ -65,8 +65,9 @@ def test_djinn_commands_are_charged_at_the_djinn_models_presses():
                               "Navira's Fracturing": (0.1, "x")})
     assert spend == pytest.approx(37 * 0.5 + 29 * 0.2 + 35 * 0.1)
     assert "Kelari's Brutality" in how
-    # Kelari's Judgment: a cost type that is not Mana (UNVERIFIED which): not charged, named
-    assert _press_mana({"Kelari's Judgment": (0.5, "x")})[0] == 0.0
+    # (MECHD34) Kelari's Judgment: Mana per minute while channelled (CostTypes 9 = PoB's ManaPerMinute), its 2 s channel
+    spend, how = _press_mana({"Kelari's Judgment": (0.5, "x")})
+    assert spend == pytest.approx(2371 / 60 * 2.0 * 0.5) and "Kelari's Judgment" in how
     # the djinns' level: the tree-granted skill's (taken as 20 without one)
     low, _ = _press_mana({"Kelari's Brutality": (1.0, "x")}, [models.Skill("Kelari's Brutality", group=3, level=1)])
     assert low == pytest.approx(3.0)
@@ -82,3 +83,18 @@ def test_pobs_command_rows_are_left_out_only_where_item_presses_charges_them():
                    "skillId": "CommandWaterDjinnBubblePlayer"}]) == pytest.approx(7.0)
     # a row the bridge gave no id: charged (never left uncharged on a guess)
     assert _side([{"index": 4, "name": "Command", "manaCost": 5.0}]) == pytest.approx(5.0)
+
+
+def test_kelaris_judgment_is_charged_by_the_minute_it_is_channelled():
+    """(MECHD34; the manager 10 Dec 13:35 (6)) CostTypes [9] is PoB's ManaPerMinute (Flameblast's too): a press costs the
+    per-minute amount / 60 x its JUDGMENT_STAGES x JUDGMENT_STAGE_SECONDS channel, by gem level."""
+    per = models.DJINN_CHANNEL_MANA_PER_MINUTE["Kelari's Judgment"]
+    assert len(per) == 40 and per[0] == 232 and per[19] == 2371
+    seconds = models.JUDGMENT_STAGES * models.JUDGMENT_STAGE_SECONDS
+    assert models.command_mana("Kelari's Judgment", 1) == pytest.approx(232 / 60 * seconds)
+    assert models.command_mana("Kelari's Judgment", None) == pytest.approx(2371 / 60 * seconds)
+    assert "CommandSandDjinnHandSlamPlayer" in models.ITEM_CHARGED_COMMAND_IDS  # (one charge if PoB lists it)
+    flame = (Path(__file__).resolve().parents[1] / "vendor/PathOfBuilding-PoE2/src/Data/Costs.lua")
+    if flame.exists():  # (PoB's row 10, 1-based: the game's 0-based 9)
+        text = flame.read_text(encoding="utf-8")
+        assert re.search(r"\[10\] = \{\s*Resource = \"ManaPerMinute\"", text)

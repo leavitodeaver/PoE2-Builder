@@ -104,6 +104,9 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
             calls.append("settle")
             return settles.pop(0)
 
+        def correct_passives(self):  # (SEARCH63: the ledger's passive corrections, right after loadXml; SEARCH73)
+            calls.append("corrections")
+
         def conditions_round(self):
             calls.append("conditions")
 
@@ -154,7 +157,7 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     assert fair.pop("uptime_drift")["flagged"] is False  # (SEARCH55: inner.uptime_drift; a stand-in with no snapshot)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
-    assert calls == ["loadXml", "tick main", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
+    assert calls == ["loadXml", "corrections", "tick main", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
                      "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 

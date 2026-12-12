@@ -1,0 +1,107 @@
+{
+ "status": "ok",
+ "feasible": true,
+ "request": {
+  "schema_version": 1,
+  "name": "BUILDTEST2 build test 15: Ancestral Warrior Totem Warbringer, Armour, totem",
+  "notes": "BUILDTEST2 random build test (9 Dec): Ancestral Warrior Totem (a totem using socketed Attacks, consuming Endurance Charges) on Warbringer, Armour, 4 buttons, 40 divines, life 4500, ele 75; balanced objective.",
+  "league": null,
+  "hardcore": false,
+  "level": 90,
+  "extra_passive_points": 1,
+  "extra_weapon_set_points": 0,
+  "class_name": null,
+  "ascendancies": [
+   "Warbringer"
+  ],
+  "main_skill": "Ancestral Warrior Totem",
+  "max_buttons": 4,
+  "require": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "forbid": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "weapon_type": null,
+  "weapon_unique": null,
+  "owned_uniques": [],
+  "owned_items": [],
+  "offhand": "any",
+  "weapon_swap": "may",
+  "defence": "armour",
+  "floors": {
+   "life": 4500,
+   "energy_shield": null,
+   "life_es": null,
+   "mana": null,
+   "ward": null,
+   "max_hit": {},
+   "resists": {
+    "fire": 75,
+    "cold": 75,
+    "lightning": 75
+   },
+   "block": null,
+   "evade": null,
+   "spare_spirit": null,
+   "recovery": null,
+   "movement_speed": 25,
+   "survive_boss_hits": true
+  },
+  "budget": {
+   "divines": 40.0,
+   "gear_tier": "endgame",
+   "ssf": false
+  },
+  "objective": "balanced",
+  "boss": null,
+  "dps_gate": null,
+  "preview_1_0": false,
+  "allow_exploits": true,
+  "forbid_ledger_entries": [],
+  "seed_code": null,
+  "effort_minutes": 10,
+  "focus": null,
+  "origin": null
+ },
+ "skeleton": {
+  "class_name": "Warrior",
+  "ascendancy": "Warbringer",
+  "main_skill": "Ancestral Warrior Totem",
+  "weapon": "Two Hand Mace",
+  "weapon_sub": null,
+  "offhand": null,
+  "granted_by": null,
+  "swap": false,
+  "swap_weapon": null,
+  "swap_sub": null,
+  "swap_offhand": null,
+  "seeded": false,
+  "import_points": 0,
+  "requires_passive": null,
+  "requires_unique": null
+ },
+ "code": "eNrlXWtT28yS_vzyK1Rs7X6JAd0vLDmnzC2QQCCYQJIvKWEPWCey5Egy4Jw6_32fnpFkSZZsCbJbqbPvW6XIo-6enp7unp6eC3t_f5740iOLYi8M3m4q2_KmxIJhOPKCh7ebn6-Pt-zNv_9tY-_STcYX9_szz6cv6t82_trjPyQ3HrJgdOC7cfzRnbC3m7dudBcBhkWb0nDsRu4wYdEZe2R-f5aE5-EIMPeuHzN8LmFFXggUnyDfbjrgY-J6wSAc_mDJuyicTcHdppS40QNLbjJ-5e8oe_TYk6B7fXV0tAne_tq79N05iwaJm0gxHm83-2ij-8BOvAQIrj8DtKKrzrauWLqjaLZpb-6sxNyfRXFy6E7w2pXCYMrYaIG0bdum1QR7GbGj-3s2TLxHdhB5ycHYDYaLGo1towmzO_T5zE-8qe9RV6UY6rZlNqGcLNFXZLkJ-DpMXP_wcrCgbDomWq44tuw4jrEaL1z0UmMNt14y3vch2RfUQrinD4GXsBciX4ZeHAavaF8RtbGJBzPfhym1gr1iMYse3cQrs9VMO5zcecGLpNePmHtxL9T0yh15s_icJRGLC1qkNOGeu4F7EMYt-pcgL1kE95J0QhiwYQiP1LWOjphn3j1rD9mpHSlCV25e1o6jQVu4zoRfxhBGgg6QnQSbInTh5gruvh3kIJz5LSGThb-1TbXZoH8WIRWjccw4ZM8Ll2-uoFcCbDTR02DRCFNZQa4I2EzukD2G5JXWC-Y68u5mCWsBSE706ORyIRxTVu1tQ1VsWXUax-HL8Tz2hq5_7j57k9kE49m1-4MtGDM0Y4WFPYyTAM64CVlFMNAog2MvYo2ImmaazV7aH72oRozUYdyEaTpyY42HbvQjYHHcdsTBCNIaYzD1omIAJq-B_BxEaR05jtMWI_UM6xHJd-ZQutGs8QjjhrsEfRoMF51gr6Jb04BVNRDKFbwTRZx3PmuN09zqFSIWlT2wIK1xniNpzra2CuuMseH4HaLzK7eNtdIgu2iKba6ULwEX5bulrKRbJ-DmGsoYHWRFiPWyUjABWIXVUVZHAYse5oOxx_xii9qAZ6wduNMWmFzYRfSi0OV29dXJoxVqR6HQuJ1DWc0TFIJr0Gh72141xHdty6MbF0e0NVIW0CWvsYr0iFWmWc1qyTD_6YRxGYX_oMml3w0N7fD97hgvrO2Q3fuEFpJ-YMhtjdG2gn40CWeFSa9iait7UMAXO9A01gUZIlVwxUazYSn6URqryuf9-z6yHm3bkmNxiXdC7SeJO_xxGI4eunVrJ4wyf4PZdAr_S_bQlgDFTgg1vEJobdnrgS9gykVXqKwKsar0zfXAVfr22sixdSUVjGpNmr4y6KtUo5otoKtVrO_Nc7jKCUZPnttC9q2Q3lJVfUV2K0Z6kdVmDRqxjpEGKaYpTIRD27pmGrKpq81i5GjlTAtyb5Yqq6qhm4qdT5VS-oMfnu9LMT0v3QgENqUYZj9k_E1MPNyncej-lzsN4_-OpRuGNGdJiesTKO3pn7tDJmHW5_0oJNlsXd9GxlBzdE2R19GkMfAunAUj6cCNkXndlUhlJW58y_UtoM-9ADa56AxFka1tE0K211R45j1CU6VcZ3elb6RI1ZqqYIu4XJG3FQtTGdvAU2stsqtZ4A2lwRj-7sl9ZFk9-yxOJJHak9b3_LKChk-whDFlmVvMZ4rQmGstLLRRJSMW_Jq3pl8Cb1XBUTCaRaSSreuoYrSqps99AKbhbHLmTbzlpMf-7P4-lu7wPIN7AQIqiJPI9aU00y9xZKwBIA3pJgIIv5BkZ-LHIPCmLMpM7RxzzJT0tTdB2BPHh27iSqM0uXDjRp4bJApfJKgUqrwwZm40HGcVLX4du75_h2FQ6BatNhx7PgznEN9ILFmb9nb4gge9Hbj-MOa8nAbTWSIFfAlj4sXD79RiWosgdYz4GsrR8fHRwfXpzVHKfhGFK_b3YDa5oxS8-HcxUg1EDAQR-b47jdkoXzjx8MpNY8Ao7EFls7tYQL_dvMFyCP94yBLX8-NW1JAiyNY2irQ4ncW3NpTQv8PII80rEjqaTMlW2IiUqB1LfBFgiRnBCcXppAftJCWWX4qkRORDHpLPQNpQOeCZiyIRKmnXlNPJ1PUrok3LWnf19XzKhPCWhZLgW4xA1bv3hu0FXFjPKclmCCt0h_NWNPgCTBlfFLVBFosoZey0rJVUuZevSFWUtdIvNnTnZWxR1AY5n8GWCeTFYUArjW0oHfms7_kUSlV69iMWckjZ4UVygDYEz-GHRJhWIXiRjFmUfWlDCVYiMrLxkvVk5a1kxRNsJTFRSau28NRREZWXtLN6b8li07JW3VJKxJRcWfFLS49YIcFjF17cBj8L6EsUeFnLbkxnu6UuFGWtJJElO0pCSAtbGRp32f3H0Bste5vqx1cT5DPg38AXzXF_A5k8ldGK1jF2RPyoWFta1oieRLMV2J-RffGS-euIkL2-jgKZ7esoUHg6aYV9tRTGXK0MXhaYedBcrfiBxS_GzwPsF1MQ04AXo_NZSuuhAxpLM_S6sSP_9Dpag2QWHEIkq61i0ag1XLXwHe1piYG2U0OF_acLbMuuTXx4PSGEASdt481GSnn65oS5Pu1iCf3XEayuMLbogkZalH-fTd1glFG76BLlN0svTGIQ5bO3Q8rzx6_iEsP_ZF6gs7eTTQf3DsLg3nuQXLF5i_8YsIQmdLy-vIRXQJvZvMRnfIxwsROLA2Xzwzv0DFJLGUdiukjbFjziop8c-GGMLFqQ-bV2ePuMUVwKQUPJ_XkXVN7sA5qej7qgnSA1sxwwtcP9jLr49Kae3xwaQt0P4_gYubP9KOQdlk2ls0RPBUdsqxJ5ts-B93PGrsfIRI5DivUyXH3blO1afEayyKKqDNwxLaMRmKdaswl2Ps_XLWU1Rhb5ZRjqihrAe7UCXTaclQiXRVnJK0GrrOjNrOQBY95QTbEaoSljX2XcdhxtJUJLxotLBy0Yz5OTVX403ZHXY7Vkamk9oAVn5UWlogqZzZJN8x65LShyg_WlXlSgesEhm4TBcRhN6ihP8j2jVWeyYGq7VutgZXGCxKGknyDlFksX99L1GEla5o4-PqBd41mW7LtmfLqTJtDeGFISUlIc2fZk3JHytRu7vhc2Uf5PIs0T5KIzFmFEhxqKSwK1FeQ93qYWbKpikT8bMUn95EEqA2yIDqRLuEE3ipdIgxsJGQQKWpBbXZCPM_pI3Q4ZOTYWpbUcjClxSPmveCnnWAc_GIZIlXZBoJx8B_jc4R-EUTSb0orvQTQHAR7J5gTkZgqjTGOXal2BVOvFbdnU1qDU-nJtMVKsQqua_Dr26ry6YxotsErOSGuBUGXNWMtbYb95jtQCZ0l0bSoi53fLXL7PrNrJ6joC6VI8wjwRMeWY1lrMzFrbV7Y8-inWOrHUjYHru3lpINRaIHTuZn50o2Ag6jr4pkF0fYPqR1KtLVbnpjWNqus5rQytlryiqsWIifAZg1hSTi0uXFUrGocepnBEpT-ZhNSho1Y-tobAOzywKeclNGgGj6MDNUN_G2y-QjSn6P6lBDyaq_O1JCziYPk6wTrYfYHIiu6LvQfPv7jnOZGlISZDO5jFSTjBOh4WVBDoUEYRp6JoS2Y-R6ybu_3FkXdqsPn8byefAIppI_9Fr1gKCqNEYs_0D61zz_OYbBazd9A4JEvY6BQLptfsOUlZ4JNPKovTGSe9p_NNCXOZJ1oJynobEUHGOUiKHfDwp9Mw4BiiNrE-CSrpBJU36gqLqMl8V7rqXx1tXGB0nni_IE2BLCkb_eDR87E-O_M3OCr3F7uSrW58mrk-R1XlDXGOK96VBvT_BhLgbFfCBkxKR0hX4R1EJlHh2i_QWsgiKn3hVWI_-q5kWhsQpu8NPapL3_gnWo4hKvnXPyMA_msfrWajXak_GsWSYlMApclS5gYk4QeoVKwPxu3wyYKk0TrcN7pajGM3DqJZPGaxRBNrLJdKECai6Y03WhnsHVKHSSzpEuVgJayIc4Q5h6WFJsksfOK-SaIpMxttCCZlmcgphizCXNHE9JvKq8J2CNGE8jf6pNpqIXhNv5OOQ7n5UMoVRd-UIvqBcGY7t7wShLEWwlwLYa2FsNdCOGshEDAugeztkGKXjUNbaRz74WguidCSq-19iKzsSHqHDDb83Yb4Av109A0xGEhiNECRvSE2ttDq0C66Qe5sVZmFDBIExHWmc0j7n5N1XxZGpcmtjOqNyVVtIjKCXClbgtLiwJK5aCaf4HDNXMxrlsAUu3GKtfFG1-smeHn5SqRqxW8Ux1xq3xvsWOI2L_r6jV5qV6lvN95gc1gB9t_MSKogSjs70lfa0TsfGz3iogmd48QwhjpsV0uSODck2FHJagy1ndWk6k9Ht6Ak6O_wXrqcjWcYgosGYJcMQFnSQZUrTJoKX1acikdfrX2qUHs-Wyx-WJKwurYPtLUQertOMld2Uh-BGUs2EOeEIwQ-ActKKl2wkKdil-X5RjOWLAtm7QVD-CWEiUs2t-xo3qhOWchibKP0yGK3Qo2arhXR_5KY19t-XUeoKzvihGHxKilaC6TMsAXOFw5-jO-5yWCzZclmVNtuO9JUBo13iLGpjprxpPSpyZ60xlFCbz-g6K0HlKbB4DcNEjU8U8ULXc6GCs2pGU1sZdUI8f8x0DLWBFpY3CtqvMj3ugFXQRo7Mn2nMaGk74rZaYzIVJqHdt30uUtgpL4UlKt8dajRjKLmZVv2JZ69gLYp2lJlirltiPkEPxLFxCo9n1zEfNL4B2llnbpYZXX5eHF13j_buPGQHUfXX8GMC_2mV8Z1o3HMaTNw1LFj17Kz74W0jXqZIYpbSgOjkif5M3YKKf4Xc-XUcjXAbRBP0j7zkw2-10Ya-KFgozAVKDGokscqKdyJi6mjtED_TSNupRHNS-hrkhtY8wdTEnaITk4FPr1e3n2-OqPt3yJDlGU2MuZKKPJKFGnwhLMPnfHUF6A0V6XW4ongoBZBq0UozGFrsfRaLBGx1yIYDdWEST28WQsvYstaBKsWgUysoTPtZoQuXcIRtFoEp77NsLEO9IU5KZ0x1M4YWgcMvkevE1cCowtX_Y7t7nds9Rl76ESf4Bf0eYhwOgJEHex79sR8ScXVUCjBiRBumvSrE7ppYc_HAp__TAlQEMJ5prBA3KKFLeO08xGFHwtGz8MV6T-UDogF4_8t2GoHbOFCXlQtXEkZTwwcIuOOk0MR1jsG_OTPLaOwPhYbuHgSnd4-4kwSP9hDpdmPPZ6Rp5NmT_3RI42819g4Eecpenc6xQ1o-c8R1vC9wE23Wftif90e38eUJerToztJeliJD13vcJJKXH0WIG2X31FS_J7Gp1w5Kb8PbcQxDXxY8MLT_jhii3UElNOREXzrn53R0SZeFO_PcSouWwooFR5Tlqp8L5TYJpdyW1wUEIXVNREET7Rx4TRIT-9l5b57Rw0TN7r1FyLgY1WljG-m4x9iRse5UkYZneLi72KlZQ9sY-Me3y-Qyk3ezAoKOwOHtDrE5Sx4hXLduX5Ot1iolgvzVj0Ij4DDqu4IR86EtuyQ2HY4x3jLT7elh9vSs23pXXZYMuZGTUfJV5yE-5l1L8Hzk2FUbS1pcR5PHHlEz5xiRvAMxfH8clEqS17-KM7CNZJM5YqeLRCQHmj1gY3EttE1zHiCi8xiF6Q4G6-nt0cy_3N6f6dgZ3ApeW8rxc4WX34WDTfr2BSdIF7XnUQhJZaL6s-Szwlm3HPetzHts2QNsqpspApG_JjwKuEVCAsZpuRfJsgCtaxzOLk2loGrqx4e-Jo0Zke0g-voeYotunwHbE71RTbyQsp_rrWIk-B5Wu36KazXh-qJcen0dLU2VAinGkHkOaQ44Z7RLRxEL3xNNWMVSDpyKcuFKbLyUv2r1JrpIBrQSQObxfAa7WtP9Q_TvLigethyMZzxBSSKEuN6vVsASSnUKqWrkHydK68Qy7x6m-5v4OMFXd6S0h_ezchz8k0zolXNPZ3BSXSp6fquzsAJ-vV9XaRWHsL3RGz5W4NtpSnYVuqC7WxGgelVISeWX7-RZtzS3S6bf9JIkwblontSPtUTulqlISQv3bpSqwH8oi1B43W9XsfUb-pxF9dr70qY77uv7vs_dqJFNzZcBOJsbm7SWsmmAUF7qVKY-kkVVVEg9UpDLvC08ycKLb_kJ7_jp9YKau4CqpdelV4uvmKUlQP9HwVPS438I7viik1nvtgeXtsHhe_1sucn8C7uc7jXqe6iupf7oFR-ZSdEt_X8mzmhvA9PcJj04h4J8_nMdxu8EMHQZqIcqr43S6Re15Vlrv5I5Rc3OsX8KqdMbHZRajVXPjUIrkDqdWIr8rRkA-lrtmFb5HDp9RppgSyXyzlPT_jSj-JfxEiX40QJMsdzfrgrcDM3SjkvNf07GOmSl3gvgJlkNHST2zy9uoWvEWBBAC-aqfccxephmygemqH2aIWhp9q61dN03expjmb2dFwf3NMN1erhtKDWM3BpXg_bf-SeKStGz7R0vWfajt2zcH12z8KzZ-uyiYej9WwL9BzD1nrYSQyqiox_6QmSiiZbBp6ag3JTMW08sT7RUyxcwt1TwZSBp2ZbeJqWjKelmHjaNspVR7V7uPoajKu6CVbxNFBuaJaOp26jLZyaasn0bqkOYCwNDVBtWUaJjXM1eOJYI56OgaejGXZPk3GjXE9TFUfvaZqtqJCETOU6rn_D01a0nmboKoRjqjY9TXCrWfxpayq-2ha40sAmCVDWIDdcvq71cNs2yVBF_ZCpYpFkTcPholXxdEx6dxy8m8QJpK0rPRzyBZ-6pZqgYGmQgG5rkIwOAdBTM0DTsTQdT0eze4asgYIh6-AEbdNRAmEreEKsPVxxDs4NiA_lmqU4PUPHVYN4qhq-6jpoQngK4A2b4A1Hoy4nmRgW9aBhQRx4WrJGTyrHhYV6D4BoERpBMI5l0dPRoR-yCkhTNlUoDLY3OfREe02omo2nBf5NTQEFU0db8bQhPdPAleyb6Z4RN5r3y0bBzRCbBljhL7mkO332sAwmvNc4Sabx7s7O09PT9hTb18J79oyrZLdxZdzOVOwD3eIeYYso7fTx3_7D14Phw3HcNz4fJU83pwd38dnJk6Ieqv0rd__d49GPo9uD8beLY812b_ej-cnhKfswOLw9Hcjezfzm8f0vG1ziErznc_nm2g4_3dwcjG_Obj7ryeepf_355ovy7cdxfPb16NvDtXrOvurT8Ntt8MH9uf_TulW8uwfn8UtwdDv8aeiPgXYw_vTzeBLeO97kw8fH0L758ajexMbwl297X-_d9_70dMv_8GH-KQountSzi6vY9JTjyL2Zvd_SlbP589Ppl_6v4ft3T89nR-r5tfas_uO9OwzUuWGdD5KTL7Jyea1-vL5Rxo_ftpKpo_2wmLLVd_Tb-_Hd7HbL-H4Yft-a7JteEH3Y-nVubZ08nV5-8pzBF9V7fPzyfXC_5UFuwvFlkk_XJuPUIdI1DJE3Eitj-J1vqMw-YI3q-aPwSBQhJPk7cvvpO_dQC7-0cEkLH7RwOmUnU3UvqUspOhDhNFo4itQtCIeQOoEW5p-aOTdwYdrCnFNDXjbhJeNtNNglU200zIJJCtNbGF0-dJW6CiMWxiM-dNGAlQ1cdD9gev8h5ry8m5oPC_0Kw2xdUhO_vvAYgt6-pudX93aW_jrU_wAaM_dS",
+ "dps": {
+  "full": 3829.537060952039,
+  "main": 2696.8819809995,
+  "pob_full": 6561.4365064276,
+  "excluded": 0.0,
+  "excluded_from": [],
+  "added": {}
+ },
+ "label": "Warbringer \u00b7 Ancestral Warrior Totem \u00b7 Two Hand Mace",
+ "copied_from": "scratch/r10cv1/bt/results/BUILDTEST2_build_test_15-20261209-165343.json"
+}

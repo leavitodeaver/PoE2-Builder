@@ -12,6 +12,14 @@ import pytest
 
 from builder.data import GameData
 from builder.preview import master_at_arms as maa
+
+
+@pytest.fixture(autouse=True)
+def _card_level(request, monkeypatch):
+    """(RECHECK5B, A80-19) the model tests below pin the level-15 numbers (13 was the Blackguard's screenshot level: its
+    expectations read granted_pct at 15 now); the granted level itself: test_..._read_the_granted_level."""
+    if "read_the_granted_level" not in request.node.name:
+        monkeypatch.setattr(maa, "granted_level_of", lambda build: 15)
 from builder.request.schema import BuildRequest
 
 
@@ -44,9 +52,23 @@ def test_every_choice_stays_within_the_eight_points():
         assert maa.points(option) <= maa.POINTS
     full = {"formative": "Sand of the Dunes", "tradition": "Vaal", "defence": "Deflect", "lessons": None, "fan": [],
             "manifold": True, "mastery": "Malice"}
-    assert maa.points(full) == 7 and not any(o.get("lessons") and o["fan"] for o in maa.options(full))
-    lessons = {**full, "defence": None, "lessons": "Forge of the Molten One", "fan": ["Heat Mirage"]}
-    assert maa.points(lessons) == 8
+    # (R10 NEWD4, GGG tree 73854d1's links: Formative Years 2 behind its travel small, the rest 2 each)
+    assert maa.points(full) == 8 and not any(o.get("lessons") for o in maa.options(full))
+    lessons = {**full, "defence": None, "tradition": None, "lessons": "Forge of the Molten One", "fan": ["Heat Mirage"]}
+    assert maa.points(lessons) == 7
+    assert maa.points({**lessons, "fan": ["Heat Mirage", "Molten Offering"]}) == 8
+
+
+def test_the_travel_smalls_from_ggg_s_tree():
+    """R10 NEWD4: each travel small's line with the choice behind it (GGG tree 73854d1: 45394, 27144, 1276, 42459,
+    34463); Manifold Master's small grants 1 Passive Skill Point (PoB's ExtraPoints)."""
+    lines = {(n, t) for n, t, _ in maa.lines_of({**maa.default_allocation(), "lessons": "Forge of the Molten One"})}
+    assert ("Armour and Evasion", "15% increased Armour and Evasion Rating") in lines
+    assert ("Attack Damage", "15% increased Attack Damage") in lines  # (Karui: a Tradition)
+    assert ("Attack Speed", "4% increased Attack Speed") in lines
+    assert ("Passive Points", "Grants 1 Passive Skill Point") in lines
+    bare = {(n, t) for n, t, _ in maa.lines_of({**maa.default_allocation(), "tradition": None, "manifold": False})}
+    assert not any(n in ("Attack Damage", "Passive Points", "Attack Speed") for n, _ in bare)
 
 
 def test_the_granted_skills_from_the_builds_own_rates():
@@ -73,9 +95,12 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats) == ([], [], 0.0)  # (not a Master at Arms)
     maa.before_call(build, "setClass", {"className": "Duelist"})
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
-    assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4)[0])
+    assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4,
+                                                     maa.granted_pct("Blades of the Blackguard", 15))[0])
     assert any(m.get("line") == "+200 to maximum Life" for m in mods)  # (Karui, PoB parses it)
-    assert any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" and m["scale"] == pytest.approx(6) for m in mods)
+    # (R10 NEWD5) Karui's 15% of the Life Cost: added by the shared Life Cost reader from sourceLines, not here too
+    assert not any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" for m in mods)
+    assert any(n["label"].startswith("Karui Artefacts' added Physical") and n["value"] == "+6.0" for n in notes)
     assert any(m.get("line") == "Physical Damage with Hits is Lucky" for m in mods)  # (Conviction)
     build.maa_alloc = {**maa.default_allocation(), "manifold": False, "tradition": None,
                        "lessons": "Forge of the Molten One", "fan": ["Heat Mirage", "Molten Offering"]}
@@ -158,7 +183,20 @@ def test_the_weapon_mastery_applies_only_with_its_weapon():
     assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, ["One Hand Sword"])]
     assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, [])]
     assert not maa.mastery_applies("Bombardment", ["Crossbow"]) and maa.mastery_applies("Pinpoint", ["Crossbow"])
-    assert not maa.mastery_applies("Consideration", ["Quarterstaff"]) and maa.mastery_applies("Ruin", ["Two Hand Mace"])
+    assert maa.mastery_applies("Ruin", ["Two Hand Mace"])
+    # (R10 NEWD4, the icons in GGG's tree 73854d1) Consideration = Quarterstaff, Malice = Dagger (not Claw / Staff)
+    assert maa.mastery_applies("Consideration", ["Quarterstaff"]) and not maa.mastery_applies("Consideration", ["Staff"])
+    assert maa.mastery_applies("Malice", ["Dagger"]) and not maa.mastery_applies("Malice", ["Claw"])
+    # the Lessons' "Any non-Talisman Melee Martial Weapon"
+    assert maa.lessons_usable(["Two Hand Sword"]) and maa.lessons_usable(["Quarterstaff"])
+    assert not maa.lessons_usable(["Bow"]) and not maa.lessons_usable(["Crossbow"]) and not maa.lessons_usable([])
+    assert not maa.lessons_usable(["Staff"]) and not maa.lessons_usable(["Wand"])
+    # PoB's Quarterstaff is a Staff with subType Warstaff: named Quarterstaff; a caster Staff stays a Staff
+    staves = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="Staff", sub_type="Warstaff")})
+    assert maa.held_weapons(staves) == ["Quarterstaff"]
+    assert maa.held_weapons(SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="Staff", sub_type="")})) == ["Staff"]
+    assert ("Manifold Master", "Martial Weapons have 20% reduced Attribute Requirements", False) in maa.lines_of(
+        maa.default_allocation())
     build = SimpleNamespace(ctx=SimpleNamespace(gems={"Boneshatter": {"tags": ["attack", "slam"]}}),
                             equipped={"Weapon 1": SimpleNamespace(raw="", type="Two Hand Sword")})
     maa.before_call(build, "setClass", {"className": "Duelist"})
@@ -175,12 +213,33 @@ def test_the_thrown_skills_hits_from_the_cards():
     """RESEARCH104 R104-1..3: the rates from the cards; the damage a LOW best judgment (55%, rows 0 / 47 / 66%)."""
     rate, _ = maa.thrown_hits("Forge of the Molten One", [], {"attack", "strike"}, 3.0)
     assert rate == pytest.approx(1 / 0.6)  # (a Flare a Redblade-Forged, one every 0.6 s)
-    assert maa.thrown_hits("Forge of the Molten One", [], {"attack", "slam"}, 3.0)[0] == pytest.approx(0.6)  # (6 / 10 s)
-    assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(0.5)  # (10 / 2 / 10 s)
-    assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(0.9)
-    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(1.0)  # (10 / 10 s)
-    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"strike"}, 3.0)[0] == 0  # (no Lightning Strikes)
-    assert maa.THROWN_PCT == 55 and maa.THROWN_ROWS == (0.0, 47.0, 66.0)
+    assert maa.thrown_hits("Forge of the Molten One", [], {"attack", "slam"}, 3.0)[0] == pytest.approx(1.0)  # (6 / the 6 s cooldown: spent in 2 s; RECHECK5B, was 6 / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(5 / 6)  # (10 / 2 / the 6 s cooldown; was / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(1.5)
+    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(10 / 6)  # (10 / the 6 s cooldown; was 10 / 10 s)
+    # (R10 NEWD4) a Strike on the Conduit makes a Living Conduit (10 Hits a Conduit), 3 Bolts each; no Arc without
+    # Lightning Strikes
+    parts, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0)
+    assert dict(parts) == {"Brinerot Arc": 0.0, "Living Bolt": pytest.approx(5.0)}  # (3 x 10 / 6 s)
+    assert dict(maa.thrown_parts("Conduit of the Stormy Seas", ["Deadly Current"], {"strike"}, 3.0)[0])[
+        "Living Bolt"] == pytest.approx(9.0)  # (two Conduits: 20 Hits in 6.7 s, the supply binds)
+
+
+def test_the_thrown_sub_hits_as_printed_on_ggg_s_tree():
+    """R10 NEWD4 (GGG's 1.0.0 preview tree export 73854d1, node 635's cards, level 1): each sub-hit its own Attack
+    Damage; RECHECK5 (11 Dec, the 1.0 game files 27312575, GrantedEffectStatSetsPerLevel.BaseMultiplier): the tool's
+    level 15 from the files (was the cards' level 1 x2.35, Sand of the Dunes' growth); dual wielding x2 at 30% less on
+    the three sub-hits whose tabs say so."""
+    assert maa.THROWN_L1 == {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0,
+                             "Living Bolt": 15.0, "Brinerot Arc": 60.0}
+    assert maa.THROWN_BY_LEVEL[1] is maa.THROWN_L1  # (the files' level 1 = the cards: -5500 / -1000 / -8500 / -4000)
+    assert maa.THROWN_LEVEL == 15
+    assert {sub: maa.thrown_pct(sub) for sub in maa.THROWN_L1} == {
+        "Flare": 119.0, "Molten Eruption": 238.0, "Ice Burst": 238.0, "Icy Slam": 238.0, "Living Bolt": 33.0,
+        "Brinerot Arc": 147.0}  # (BaseMultiplier 1900 / 13800 / 13800 / - / -6700 / 4700)
+    assert maa.thrown_pct("Brinerot Arc", 20) == 187.0 and maa.thrown_pct("Living Bolt", 20) == 40.0
+    assert maa.dual_wielding(["One Hand Sword", "One Hand Sword"]) and not maa.dual_wielding(["One Hand Sword", "Shield"])
+    assert not maa.dual_wielding(["Two Hand Sword"]) and maa.THROWN_DUAL == {"Flare", "Molten Eruption", "Ice Burst"}
 
 
 class _Bridge(SimpleNamespace):
@@ -205,8 +264,14 @@ def test_vampiric_boost_and_the_thrown_hits_in_the_model(monkeypatch):
     mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
     boost = next(m for m in mods if m.get("name") == "PhysicalDamage")
     assert boost["value"] == pytest.approx(30 / 12, abs=1e-3)  # (one Strike in 12: 2/s over 6 s)
-    assert added == pytest.approx((1 / 0.6) * 550)  # (Flares at 55% of the weapon's 10: 550 in the fake bridge)
-    assert any("BEST JUDGMENT" in n["basis"] for n in notes)
+    # (Flares at 119% of the weapon's 10 in the fake bridge: level 15 in the 1.0 files, RECHECK5)
+    assert added == pytest.approx((1 / 0.6) * 10 * 119)
+    note = next(n for n in notes if n["label"].startswith("Forge of the Molten One's own hits"))
+    assert "GrantedEffectStatSetsPerLevel" in note["basis"]
+    assert f"level 1 {(1 / 0.6) * 10 * 45:,.0f}" in note["basis"] and f"level 20 {(1 / 0.6) * 10 * 163:,.0f}" in note["basis"]
+    build.equipped["Weapon 2"] = SimpleNamespace(raw="", type="One Hand Sword")  # (dual wielding: x2 at 30% less)
+    assert maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)[2] == pytest.approx(
+        (1 / 0.6) * 10 * 119 * 1.4)
 
 
 def test_node_granted_buttons_are_one_list():
@@ -280,3 +345,93 @@ def test_malices_empowered_impale_from_the_builds_empowered_uses(monkeypatch):
     row["LedgerImpaleChance"] = 20.0
     rate["value"] = 0.5
     assert maa.malice_impale(Build(), stats, True)[0] == 0.0  # (1.0.0 line 565: hits that can Impale can't Extract)
+
+
+def test_living_bolts_keep_the_cards_limit_and_attack_speed():
+    """(R10 NEWD5, AUDIT75 A67-117) GGG's tree 73854d1, node 635's Conduit card: Living Bolt "Cooldown Time: 0.25s |
+    Attack Speed: 25% of base": Bolts a second = min(3 x Living Conduits, LIMIT x min(4, 0.25 x the weapon's base
+    rate)); the base unread: the cooldown alone (the old 3 x Strikes). The limit: 8 in the 1.0 files (RECHECK5:
+    BrinerotLivingLightningPlayer base_number_of_living_lightning_allowed; the card's 5 was its StoredUses)."""
+    assert maa.LIVING_LIMIT == 8
+    from types import SimpleNamespace
+
+    assert maa.living_bolt_rate(1.5) == pytest.approx(0.375) and maa.living_bolt_rate(None) == pytest.approx(4.0)
+    assert maa.living_bolt_rate(20.0) == pytest.approx(4.0)  # (the 0.25 s cooldown)
+    parts, how = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 3.0, 1.0)
+    assert dict(parts)["Living Bolt"] == pytest.approx(8 * 0.25)  # (2.0, not 3)
+    assert "25% of the weapon's base 1.00" in how and "no attack-speed bound: 5.00/s" in how
+    slow, _ = maa.thrown_parts("Conduit of the Stormy Seas", [], {"strike"}, 0.2, 1.5)
+    assert dict(slow)["Living Bolt"] == pytest.approx(0.6)  # (few Strikes: the Conduits' own 3 Bolts bind)
+    assert maa.weapon_base_rate(SimpleNamespace(equipped={})) is None
+    try:
+        bases = maa._bases_by_name()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    name = next(n for n, b in bases.items() if isinstance(b.get("weapon"), dict) and b["weapon"].get("AttackRateBase"))
+    held = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(base=name)})
+    assert maa.weapon_base_rate(held) and maa.weapon_base_rate(held) > 0
+
+
+def test_karuis_life_cost_line_reaches_the_shared_reader():
+    """(R10 NEWD5) maa_model no longer adds Karui's 15% itself: the line must reach sourceLines (after_call, an unparsed
+    line) and match the shared reader (r10_mechb3.LIFE_COST_PHYSICAL), so it is counted exactly once."""
+    from builder.search import r10_mechb3
+
+    line = "Attacks gain added Physical damage equal to 15% of their Life Cost"
+    assert (maa.TRADITION_LINES["Karui"][1] == (line, False))
+    assert r10_mechb3.life_cost_percent([line]) == pytest.approx(15.0)
+    build = SimpleNamespace(virtual_ascendancy=maa.ASCENDANCY, equipped={},
+                            maa_alloc={**maa.default_allocation(), "tradition": "Karui"})
+    out = maa.after_call(build, "sourceLines", {"lines": []})
+    assert {"source": "passive:Karui Artefacts", "text": line} in out["lines"]
+
+
+def test_thrown_objects_last_their_own_duration_and_are_rethrown_on_the_cooldown():
+    """RECHECK5B (item 2): the Conduit lasts 30 s, the Sphere / Tempest 10 s; all three a 6 s cooldown (1.0 files
+    27312575: Cooldown 6000). A spent object is thrown again on the cooldown; an unspent one lasts its duration."""
+    assert maa.LESSON_SECONDS["Conduit of the Stormy Seas"] == 30.0 and maa.LESSON_COOLDOWN == 6.0
+    assert maa.spent_cap(10, 3.0, 30.0) == pytest.approx(10 / 6)  # (spent in 3.3 s: the cooldown binds)
+    assert maa.spent_cap(10, 0.5, 30.0) == pytest.approx(0.5)  # (spent in 20 s: the supply)
+    assert maa.spent_cap(10, 0.2, 30.0) == pytest.approx(0.2)  # (expires unspent: the supply)
+    assert maa.spent_cap(6, 0.2, 10.0) == pytest.approx(0.2) and maa.spent_cap(6, 0.0, 10.0) == 0.0
+    for supply in (0.05, 0.2, 0.5, 1.0, 1.5, 3.0, 9.0):  # (never below the old one-a-10-s cap)
+        assert maa.spent_cap(10, supply, 30.0) >= min(supply, 10 / 10.0) - 1e-12
+    assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 3.0) == pytest.approx(1 / 6)
+    assert maa.lesson_throws("Conduit of the Stormy Seas", [], {"projectile"}, 0.1) == pytest.approx(1 / 30)
+    assert maa.lesson_throws("Forge of the Molten One", [], {"slam"}, 0.3) == pytest.approx(1 / 10)  # (6 / 0.3 = 20 s > its 10 s: one a duration)
+
+
+def test_the_master_at_arms_skills_read_the_granted_level():
+    """AUDIT80 A80-19 (an UNDERCOUNT x1.21-1.37 at level 20): every granted skill's Attack Damage at granted_level's
+    level (PoB's rule from the character level, UNVERIFIED for 1.0); the 1.0 files' rows at every level."""
+    from types import SimpleNamespace
+
+    lvl = lambda c: maa.granted_level_of(SimpleNamespace(ctx=SimpleNamespace(level=c)))
+    assert [lvl(c) for c in (52, 64, 78, 90, 95)] == [13, 15, 18, 20, 20]
+    assert maa.granted_pct("Sand of the Dunes", 15) == 47.0 and maa.granted_pct("Sand of the Dunes", 1) == 20.0
+    assert maa.granted_pct("Blades of the Blackguard", 13) == 66.0 and maa.granted_pct("Blades of the Blackguard", 20) == 94.0
+    assert maa.thrown_pct("Flare", 20) == 163.0 and maa.thrown_pct("Living Bolt", 18) == 37.0
+    assert maa.thrown_pct("Molten Eruption", 15) == 238.0 and sorted(maa.THROWN_BY_LEVEL) == list(range(1, 21))
+    assert maa.dunes_dps(0.2, 1000.0, 100.0, maa.granted_pct("Sand of the Dunes", 20)) == pytest.approx(0.2 * 9 * 580)
+
+
+def test_malice_impales_once_a_hit_of_an_empowered_use(monkeypatch):
+    """(RECHECK2, the installed 1.0 27312575) Malice 8478's empowered_attacks_inflict_impale_X_times_on_hit = 1: one
+    Impale per HIT of an Empowered attack (3 hits a use: 3 Impales), each Extracted by a following non-Empowered hit;
+    one per use (the old reading) is the row."""
+    from builder.search import assumptions
+
+    row = {"LedgerImpaleChance": 0.0, "LedgerImpaleChanceCrit": 0.0, "LedgerImpaleExtract": 1.0,
+           "LedgerImpaleEffect": 1.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0, "PhysicalCritAverage": 2000.0,
+           "AverageHit": 1000.0, "TotalDPS": 6000.0, "Speed": 2.0}  # (6 hits a second over 2 uses: 3 a use)
+
+    class Build(SimpleNamespace):
+        def call(self, method, **kwargs):
+            return dict(row)
+
+    monkeypatch.setattr(assumptions, "impale_poisoned_share", lambda build: (0.0, "no Poison"))
+    monkeypatch.setattr(assumptions.Assumptions, "empowered_uses",
+                        lambda self, stats, support="x", only=None: (0.5, "a Warcry"))
+    dps, how, per_use = maa.malice_impale(Build(), {"Speed": 2.0}, True)
+    assert dps == pytest.approx(0.5 * 3 * 0.30 * 1000)  # (1.5 Impales a second Extracted by the 1.5 other uses' hits)
+    assert per_use == pytest.approx(0.5 * 0.30 * 1000) and "3.00 hits a use" in how

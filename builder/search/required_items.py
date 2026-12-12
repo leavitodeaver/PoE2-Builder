@@ -4,8 +4,12 @@ tell you I want in the build'"; memory poe2-build-priorities: "never silently re
 A required unique or item class that goes in a hand (a weapon, a Shield, a Focus, a Quiver) decides which skeletons are
 legal: one whose hands can't hold it is never searched while another one can. In order:
 1. weapon set 1 holds every required hand item (a required Wand: a Wand main hand);
-2. else, when the request allows weapon swap, weapon set 2 holds what set 1 can't (the main skill needs another weapon);
+2. else weapon set 2 holds what set 1 can't, ONLY for an item the user ticked "may go in weapon swap"
+   (request.weapon_swap_items), or the unique a required skill comes from (that skill is then used from set 2);
 3. else no legal arrangement exists, and `no_arrangement` says which rule of the game stops it.
+(SLOTS1; THE USER 11 Dec 2026, of a required Benevolence put in weapon swap: "it put it in as a weapon swap instead of the
+primary". Rule 2 used to take ANY required hand item to set 2 whenever the request allowed a swap: the letter of the
+requirement, not its intent, since an item in set 2 does nothing for a main skill used from set 1.)
 Rings: a third required ring needs the ascendancy passive that adds a ring slot (gear.extra_ring_passive).
 Before this, Gear.setup and Search.setup_seed placed each required unique into whatever skeleton the search happened to pick
 and logged "fits no slot of this skeleton" when it didn't fit (THE USER's Liminal Coil beside a Sceptre + Focus,
@@ -43,6 +47,11 @@ def required_hand_items(ctx) -> list[tuple[str, str, str | None]]:
         option = ctx.unique_option(name)
         if option is not None and option.type in hands:
             found.append((name, option.type, option.sub_type if option.type == "Staff" else None))
+    # (SLOTS1) every pick in a weapon slot (a unique, a base, a pasted item): slot_picks.pick_problem checks its hand
+    from builder.request.slot_picks import picked_hand_items
+
+    listed = {name for name, _, _ in found}
+    found += [(name, kind, sub) for name, kind, sub, _ in picked_hand_items(ctx) if name not in listed]
     held = Counter(kind for _, kind, _ in found)
     for kind in getattr(ctx.compiled.request.require, "item_classes", None) or []:
         if kind in hands and not held[kind]:
@@ -55,22 +64,43 @@ def _set_hands(weapon, sub, offhand) -> list[tuple[str | None, str | None]]:
     return [(weapon, sub), (offhand, None)]
 
 
+def swap_ok(ctx, name: str, kind: str) -> bool:
+    """(SLOTS1) Whether a required hand item may sit in weapon set 2: the user ticked "may go in weapon swap" on it
+    (request.weapon_swap_items: its unique name or its item class), or it is the unique a required skill comes from
+    (skeletons.required_holders: the skill is used from set 2, so the item does its job there)."""
+    from builder.search.skeletons import required_holders
+
+    from builder.request.slot_picks import picked_hand_items
+
+    ticked = set(getattr(ctx.request, "weapon_swap_items", None) or [])
+    ticked |= {n for n, _, _, slot in picked_hand_items(ctx) if slot.endswith(" Swap")}  # (a swap-slot pick: chosen)
+    return (name in ticked or kind in ticked or name.removeprefix("a ") in ticked
+            or name in {unique for _, unique in required_holders(ctx)})
+
+
+def _take(free: list, item) -> bool:
+    _, kind, sub = item
+    at = next((i for i, (t, s) in enumerate(free) if t == kind and (sub is None or s in (None, sub))), None)
+    if at is None:
+        return False
+    free.pop(at)
+    return True
+
+
 def unheld(ctx, skeleton, items: list | None = None) -> list[tuple[str, str, str | None]]:
-    """The required hand items this skeleton's hands can't hold (each hand holds one item; a Staff's sub-type must match)."""
+    """The required hand items this skeleton's hands can't hold (each hand holds one item; a Staff's sub-type must match).
+    (SLOTS1) Weapon set 2's hands hold only items allowed there (swap_ok); every other one needs a set 1 hand, and is
+    placed first so an allowed item never takes its set 1 hand."""
     items = required_hand_items(ctx) if items is None else items
-    hands = _set_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand)
-    if skeleton.swap:
-        hands += _set_hands(skeleton.swap_weapon, skeleton.swap_sub, skeleton.swap_offhand)
-    free = [h for h in hands if h[0] is not None]
-    left = []
-    for item in items:
-        _, kind, sub = item
-        at = next((i for i, (t, s) in enumerate(free) if t == kind and (sub is None or s in (None, sub))), None)
-        if at is None:
-            left.append(item)
-        else:
-            free.pop(at)
-    return left
+    one = [h for h in _set_hands(skeleton.weapon, skeleton.weapon_sub, skeleton.offhand) if h[0] is not None]
+    two = ([h for h in _set_hands(skeleton.swap_weapon, skeleton.swap_sub, skeleton.swap_offhand) if h[0] is not None]
+           if skeleton.swap else [])
+    ok = [swap_ok(ctx, name, kind) for name, kind, _ in items]
+    left = set()
+    for index in sorted(range(len(items)), key=lambda i: ok[i]):  # (set-1-only items first)
+        if not _take(one, items[index]) and not (ok[index] and _take(two, items[index])):
+            left.add(index)
+    return [item for index, item in enumerate(items) if index in left]
 
 
 def line_uniques(ctx, passive: str) -> list[str]:
@@ -177,11 +207,27 @@ def names_pair(ctx, main: str, offhand: str) -> bool:
 
 
 def rings_needed(ctx) -> int:
+    """Ring slots the request fills: its required ring uniques, its ring picks (SLOTS1), and 3 for a pick in Ring 3."""
     count = 0
+    picked = picked_ring_slots(ctx)
+    named = [n for s, n in ((getattr(ctx.compiled, "picks", None) or {}).get("uniques") or {}).items() if s in picked]
     for name in ctx.compiled.request.require.uniques:
+        if name in named:  # (also picked for a ring slot: counted there)
+            named.remove(name)
+            continue
         option = ctx.unique_option(name)
         count += bool(option is not None and option.type == "Ring")
-    return count
+    count += len(picked)
+    return max(count, 3) if "Ring 3" in picked else count
+
+
+def picked_ring_slots(ctx) -> set[str]:
+    """(SLOTS1) The ring slots a slot pick takes (a unique, a base / rare, or a pasted ring)."""
+    picks = getattr(ctx.compiled, "picks", None) or {}
+    found = {s for s in (*(picks.get("uniques") or {}), *(picks.get("rares") or {})) if s.startswith("Ring")}
+    found |= {r.slot for r in getattr(ctx.compiled, "owned", None) or [] if getattr(r, "picked", False)
+              and str(r.slot).startswith("Ring")}
+    return found
 
 
 def ring_problem(ctx, ascendancy: str) -> str | None:
@@ -260,6 +306,10 @@ def fit(ctx, skeleton) -> tuple[object | None, str | None]:
     policy = WeaponSwap(ctx.request.weapon_swap)
     what = ", ".join(f"{name} ({kind})" for name, kind, _ in left)
     rule = rules_text(ctx, [kind for _, kind, _ in left] + [skeleton.weapon])
+    if policy != WeaponSwap.NEVER and (unticked := [f"{n} ({k})" for n, k, _ in left if not swap_ok(ctx, n, k)]):
+        return None, (f"{', '.join(unticked)} can't go beside {_hands_text(skeleton)} ({rule}); a required item goes in "
+                      "weapon set 1, where the main skill uses it (tick 'may go in weapon swap' on it to allow weapon "
+                      "set 2, where it does nothing for the main skill)")
     if policy == WeaponSwap.NEVER:
         return None, f"{what} can't go beside {_hands_text(skeleton)} ({rule}), and the request forbids weapon swap"
     if skeleton.swap:
@@ -339,6 +389,10 @@ def no_arrangement(ctx, skeletons: list, items: list) -> str:
     if WeaponSwap(ctx.request.weapon_swap) == WeaponSwap.NEVER:
         text += ("; weapon set 2 would hold the rest, but the request forbids weapon swap" if swap
                  else "; the request forbids weapon swap")
+    elif swap and (unticked := sorted({n for s in swap for n, k, _ in unheld(ctx, s, items) if not swap_ok(ctx, n, k)})):
+        text += (f"; weapon set 2 would hold the rest, but a required item goes in weapon set 1, where the main skill "
+                 f"uses it: tick 'may go in weapon swap' on {', '.join(unticked)} to allow set 2 (there it does nothing "
+                 "for the main skill)")
     else:
         text += "; weapon set 2 can't hold the rest either"
     return text + ". The closest build is delivered: it holds as many of them as one setup can"
@@ -350,23 +404,32 @@ def choose(ctx, skeletons: list) -> tuple[list, list[str]]:
     items = required_hand_items(ctx)
     if not items and rings_needed(ctx) <= RING_SLOTS:
         return skeletons, []
-    first = [s for s in skeletons if not unheld(ctx, s, items) and not ring_problem(ctx, s.ascendancy)]
+    from builder.request.slot_picks import pick_problem
+
+    first = [s for s in skeletons if not unheld(ctx, s, items) and not ring_problem(ctx, s.ascendancy)
+             and not pick_problem(ctx, s)]
     if first:
         return first, []
-    fitted = [found for found, _ in (fit(ctx, s) for s in skeletons) if found is not None]
+    fitted = [found for found, _ in (fit(ctx, s) for s in skeletons) if found is not None and not pick_problem(ctx, found)]
     if fitted:
         return list({s.label: s for s in fitted}.values()), []
     if not skeletons:
         return skeletons, []
     fewest = min(len(unheld(ctx, s, items)) for s in skeletons)
-    return ([s for s in skeletons if len(unheld(ctx, s, items)) == fewest],
-            [no_arrangement(ctx, skeletons, items)])
+    closest = [s for s in skeletons if len(unheld(ctx, s, items)) == fewest]
+    if any(unheld(ctx, s, items) for s in closest) or not any(pick_problem(ctx, s) for s in closest):
+        return closest, [no_arrangement(ctx, skeletons, items)]
+    # (SLOTS1) every item is held, but not each pick in its own slot: the closest, and which pick sits where
+    return closest, [f"no legal weapon setup for {skeletons[0].main_skill} puts each picked weapon in its slot: "
+                     f"{pick_problem(ctx, closest[0])}. The closest build is delivered"]
 
 
 def carries(gem: dict | None, mechanic: str) -> bool:
     """Whether a gem carries a mechanic: one of its tags or PoB skill types, case-insensitive (the same reading as the
     request's banned mechanics, constraints.compile_request)."""
-    return bool(gem) and mechanic.lower() in {t.lower() for t in (gem.get("tags") or []) + (gem.get("skillTypes") or [])}
+    from builder.request.mechanics_catalog import carries as catalog_carries  # (UI6: a curated entry = any of its raw names)
+
+    return bool(gem) and catalog_carries({t.lower() for t in (gem.get("tags") or []) + (gem.get("skillTypes") or [])}, mechanic)
 
 
 def mechanics_missing(ctx, groups: list[dict]) -> list[str]:

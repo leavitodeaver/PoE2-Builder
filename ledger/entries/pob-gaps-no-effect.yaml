@@ -7,7 +7,7 @@
 - id: no-effect-movement-speed
   title: Movement speed alone (lines naming Attack, Cast, Damage, Energy Shield or Recharge too, or a two-line mod's first half, are left out)
   kind: pob_gap
-  match: '^(?!.*(Attack|Cast|Energy Shield|Recharge|Damage|\balso$)).*Movement Speed'
+  match: '^(?!.*(Attack|Cast|Energy Shield|Recharge|Damage|\balso$))(?!(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced|more|less) Movement Speed Penalty from using Skills while moving$).*Movement Speed'
   replace: []
   confidence: verified_by_you
   notes: >-
@@ -17,6 +17,10 @@
     mods no live 0.5 unique carries: RESEARCH9). The 15 lines it still takes (coverage-report.json) are movement only:
     Movement Speed Penalty lines, Tamed Beasts', Queen of the Forest's, while Sprinting, per Chest opened, on Burning /
     Chilled / Shocked ground. Movement speed doesn't shorten a dodge roll (distance per roll; MEDIUM, RESEARCH9).
+    (RECHECK2, 11 Dec: one owner per line, test_treadm1_overlap) the plain "N% increased / reduced / more / less
+    Movement Speed Penalty from using Skills while moving" lines are model-pobafix5-action-move-penalty-lines' (a model
+    reads them: Volt / Momentum / Plasma Blast's in-action walk), so they are excluded here; before, both entries
+    matched and only the sorted file order kept the model's. Conditional wordings (Actively Blocking ...) stay here.
   sources: ["Movement speed doesn't enter PoB's DPS or the checked defences", "scratch/manager/research/no-effect-movement-speed.md"]
   status: approved
 

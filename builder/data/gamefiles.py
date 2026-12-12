@@ -18,13 +18,30 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = Path(os.environ.get("POE2_PATH", r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"))
+WINDOWS_GAME = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2")
+# (PORT1) Steam's own folders on Linux (native package, its ~/.steam/steam link, the Flatpak); the game runs through
+# Proton there but its files sit in the same steamapps/common/<game> layout, beside the same appmanifest
+LINUX_STEAMS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")
+
+
+def default_game(windows: bool | None = None, home: Path | None = None) -> Path:
+    """The game folder when POE2_PATH doesn't name one: Steam's default library on this OS (on Linux the first of
+    LINUX_STEAMS that holds the game, else the first)."""
+    if os.name == "nt" if windows is None else windows:
+        return WINDOWS_GAME
+    home = Path.home() if home is None else home
+    games = [home / steam / "steamapps" / "common" / "Path of Exile 2" for steam in LINUX_STEAMS]
+    return next((game for game in games if game.is_dir()), games[0])
+
+
+GAME = Path(os.environ.get("POE2_PATH") or default_game())
 APP_ID = 2694490
 SCHEMA_URL = "https://github.com/poe-tool-dev/dat-schema/releases/download/latest/schema.min.json"
 EXPORTER = ROOT / "tools" / "datamine" / "export.mjs"
@@ -58,6 +75,10 @@ TABLES = [
     # All ten are in the dat-schema build 26650308 used (checked: its schema.min.json).
     "MonsterVarieties", "MonsterTypes", "MonsterCategories", "BuffTemplates", "BuffDefinitions", "GeometryAttack",
     "GroundEffectTypes", "Incursion2MutatedUniqueModsClient", "Incursion2Crafting", "PassiveKeystoneList",
+    # (GAP2, 10 Dec) monster damage / armour / evasion / leech resistance by level: boss_hits.BASE_DAMAGE, LEVEL_MORE,
+    # bosses.MONSTER_ARMOUR_82 / _EVASION_82, recovery.MONSTER_LEECH_RESISTANCE copy it (tools/readiness10_numbers.py
+    # re-reads them); in the schema 26744644's snapshot used (checked: its schema.min.json)
+    "DefaultMonsterStats",
 ]
 FILES = ["Metadata/PassiveSkillGraph.psg"]
 FILE_DIRS = ["data/statdescriptions"]  # every stat description file, found by listing the index
@@ -74,11 +95,17 @@ def steam_build() -> tuple[str, str]:
     return build.group(1), flags.group(1) if flags else "?"
 
 
-def node() -> Path:
-    found = sorted((ROOT / "tools" / "node").glob("node-*/node.exe"))
-    if not found:
-        raise SystemExit("no portable Node.js under tools/node/ (see this module's docstring)")
-    return found[-1]
+def node(windows: bool | None = None) -> Path:
+    """The portable Node.js under tools/node/ (node-*/node.exe on Windows, node-*/bin/node on Linux: nodejs.org's
+    layouts), else (PORT1) a `node` on PATH (e.g. a distribution's nodejs package)."""
+    windows = os.name == "nt" if windows is None else windows
+    found = sorted((ROOT / "tools" / "node").glob("node-*/node.exe" if windows else "node-*/bin/node"))
+    if found:
+        return found[-1]
+    system = shutil.which("node")
+    if not system:
+        raise SystemExit("no Node.js: unpack one under tools/node/ or install it (see this module's docstring)")
+    return Path(system)
 
 
 def export(out: Path) -> dict:
@@ -100,13 +127,81 @@ def export(out: Path) -> dict:
     return json.loads((out / "export-report.json").read_text(encoding="utf-8"))
 
 
+FULL_EXPORTER = ROOT / "tools" / "datamine" / "export_full.mjs"
+# (DIFF1) the client's text files a full snapshot keeps: stat descriptions, object / item templates (.ot / .it),
+# passive graphs (.psg), actions, graphs; under data/ and metadata/ only (art, models, sound: the index's sizes only)
+FULL_TEXT_EXTS = [".csd", ".ot", ".it", ".psg", ".json", ".gt", ".act", ".geal", ".slg", ".pjd"]
+FULL_DIRS = ["data/", "metadata/"]
+
+
+# (DIFF1, RESEARCH105 R105-12, 10 Dec) the monsters' / minions' animation timing: a boss skill's GrantedEffects.Animation
+# -> MonsterVarieties.ACTFiles .act (in FULL_TEXT_EXTS) -> the model's rig .amd (animation lengths, ms) -> the
+# MonsterVarieties.AOFiles .ao (event / hit times). All text. Every .amd of monster, pet and npc models, every .ao under
+# metadata/monsters, pet and npc, plus each .ao MonsterVarieties names elsewhere (Effects, Characters, Terrain).
+ANIM_AMD_DIRS = ["art/models/monsters/", "art/models/pet/", "art/models/npc/"]
+ANIM_AO_DIRS = ["metadata/monsters/", "metadata/pet/", "metadata/npc/"]
+
+
+def monster_ao_files(out: Path) -> list[str]:
+    """Every .ao MonsterVarieties.AOFiles names (from the snapshot's tables: run after the tables phase)."""
+    path = out / "tables" / "MonsterVarieties.json"
+    if not path.exists():
+        return []
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return sorted({f for r in rows for f in (r.get("AOFiles") or []) if isinstance(f, str)})
+
+
+def full_requests(out: Path, schema: Path, lib: Path) -> list[dict]:
+    """The export_full.mjs runs of a full snapshot: the file index, every table, the text files, then the animation
+    set (its .ao part lists MonsterVarieties' .ao paths, so it is built once the tables are out: see export_full)."""
+    base = {"game": GAME.as_posix(), "schema": schema.as_posix(), "out": out.as_posix(), "lib": lib.as_posix()}
+    return [{**base, "phase": "list"}, {**base, "phase": "tables"},
+            {**base, "phase": "files", "textExts": FULL_TEXT_EXTS, "dirs": FULL_DIRS},
+            {**base, "phase": "files", "report": "anim-amd", "textExts": [".amd"], "dirs": ANIM_AMD_DIRS},
+            {**base, "phase": "files", "report": "anim-ao", "textExts": [".ao"], "dirs": ANIM_AO_DIRS, "paths": None}]
+
+
+def export_full(out: Path) -> dict:
+    """A FULL snapshot for tools/gamediff.py (DIFF1): every path in the bundle index (index/paths.tsv), every table the
+    dat-schema covers (tables/), the text files (files/). Its folder is data/snapshot-<build>, NOT data/game-<build>:
+    the builder's readers pick the newest data/game-* folder (legality, screen_order, coverage, complements,
+    build_beast_mods, build_cultivated), and a snapshot there would switch their data."""
+    out.mkdir(parents=True, exist_ok=True)
+    schema = out / "schema.min.json"
+    if not schema.exists():
+        urllib.request.urlretrieve(SCHEMA_URL, schema)
+    lib = ROOT / "tools" / "datamine" / "node_modules" / "pathofexile-dat" / "dist"
+    report = {}
+    for body in full_requests(out, schema, lib):
+        name = body.get("report", body["phase"])
+        if "paths" in body:
+            body["paths"] = monster_ao_files(out)
+        request = out / f"export-request-{name}.json"
+        request.write_text(json.dumps(body), encoding="utf-8")
+        subprocess.run([str(node()), "--max-old-space-size=6000", str(FULL_EXPORTER), str(request)],
+                       stdin=subprocess.DEVNULL, check=True, cwd=ROOT)
+        path = out / f"export-report-{name}.json"
+        if path.exists():
+            report[name] = json.loads(path.read_text(encoding="utf-8"))
+    return report
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--analyse-only", action="store_true", help="reuse the exported tables; only redo live.json")
+    parser.add_argument("--full", action="store_true",
+                        help="(DIFF1) a FULL snapshot into data/snapshot-<build> for tools/gamediff.py, nothing else")
     args = parser.parse_args(argv)
     build, flags = steam_build()
     if flags != "4":
         raise SystemExit(f"Steam is updating the game (StateFlags {flags}); try again when it's done")
+    if args.full:
+        report = export_full(ROOT / "data" / f"snapshot-{build}")
+        tables = report.get("tables", {}).get("tables", {})
+        bad = {k: v["error"] for k, v in tables.items() if v.get("error")}
+        print(f"snapshot {build}: {len(tables) - len(bad)} of {len(tables)} tables, "
+              f"{report.get('files', {}).get('files', {}).get('written')} text files; not exported: {bad}")
+        return
     out = ROOT / "data" / f"game-{build}"
     if not args.analyse_only:
         report = export(out)

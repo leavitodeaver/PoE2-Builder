@@ -1,0 +1,107 @@
+{
+ "status": "ok",
+ "feasible": true,
+ "request": {
+  "schema_version": 1,
+  "name": "BUILDTEST2 build test 22: Siege Ballista Deadeye, Evasion, totem",
+  "notes": "BUILDTEST2 random build test (9 Dec): Siege Ballista (a crossbow totem) on Deadeye, Evasion, 4 buttons, 150 divines, life 3500, ele 75; boss objective.",
+  "league": null,
+  "hardcore": false,
+  "level": 92,
+  "extra_passive_points": 1,
+  "extra_weapon_set_points": 0,
+  "class_name": null,
+  "ascendancies": [
+   "Deadeye"
+  ],
+  "main_skill": "Siege Ballista",
+  "max_buttons": 4,
+  "require": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "forbid": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "weapon_type": null,
+  "weapon_unique": null,
+  "owned_uniques": [],
+  "owned_items": [],
+  "offhand": "any",
+  "weapon_swap": "may",
+  "defence": "evasion",
+  "floors": {
+   "life": 3500,
+   "energy_shield": null,
+   "life_es": null,
+   "mana": null,
+   "ward": null,
+   "max_hit": {},
+   "resists": {
+    "fire": 75,
+    "cold": 75,
+    "lightning": 75
+   },
+   "block": null,
+   "evade": null,
+   "spare_spirit": null,
+   "recovery": null,
+   "movement_speed": 25,
+   "survive_boss_hits": true
+  },
+  "budget": {
+   "divines": 150.0,
+   "gear_tier": "endgame",
+   "ssf": false
+  },
+  "objective": "boss",
+  "boss": null,
+  "dps_gate": null,
+  "preview_1_0": false,
+  "allow_exploits": true,
+  "forbid_ledger_entries": [],
+  "seed_code": null,
+  "effort_minutes": 10,
+  "focus": null,
+  "origin": null
+ },
+ "skeleton": {
+  "class_name": "Ranger",
+  "ascendancy": "Deadeye",
+  "main_skill": "Siege Ballista",
+  "weapon": "Crossbow",
+  "weapon_sub": null,
+  "offhand": null,
+  "granted_by": null,
+  "swap": false,
+  "swap_weapon": null,
+  "swap_sub": null,
+  "swap_offhand": null,
+  "seeded": false,
+  "import_points": 0,
+  "requires_passive": null,
+  "requires_unique": null
+ },
+ "code": "eNrtXVtz2ziyfl79CpZP7amZimzzfvFxdkvyPfEtlpPM7EuKlmCJY4pUSMqOZyr_fb8GSIqkSImy85A95-QBEcHuRqPR3Wg0AHr_n9-mvvTIotgLg7dbyo68JbFgGI68YPx26-Pt8ba99c9_dPav3WRydd-fez69Uf_R-ds-f5DceMiC0YHvxvGlO2Vvtw6ZO2LPbEsaTtzIHSYsOmePzO_Nk_AiHAHg3vVjer1AuXGDMYu2JJ8A32456pY0db1gEA4fWHIShfMZONuSEjcas-RTxqv8BXWPHnsSZG9vjo62wNff9q9995lFg8RNpBjF260e-ueO2aE7RQkc158DwVQ1e0fTDHNrdyVafx7Fyaa4gxljoxxc3tFluwn0NkzYFLVDNmVBcutNWQHP0G1N10zF1jWlkcJ1xI7u79kw8R7ZQeQlBxM3GC6oGE14m8JezP3Em_kejVUKrzbBny6RVmR5hQhc__B6sCBrKPKOpaiKbeqKrq7GC5OFwJogP3vJpO9jTF7QCuGejQMvYS9Evg69OAxe0b8iamMXD-a-D9tsBXvDYhY9uolXZquZdji984IXSe_CDdyDMG4xRgR5zSL4k2QjhAEbhnBBm7axIea5d8_aQ27UjxRhU25e1o-jQVu4jQm_jKHPbrQB5EaCTRE24eYGbr4d5CCc-y0hk4XD1KwVRvm1COk0mtQh-1bwqvoKekVIu3GyOgsWnVCtFeSKgIrRzN5jSJ5lvWBuI-9unrAWgOQIj06vF63btm7uOJqmqZZqa40z4-Q59oauf-F-86bzKSalW_eBLTgzdNNoNrHxJAngUZuQVdWyGsfo2ItYIyJcptLsav3RyxAnbhg3dtQytGaf6AWnbjDqDYdzRGzPCyFbTqM2HLrRQ8DiuO1cg7mjNcZg5iHaaBM4CMiPQZS28RKc1KO0QSWvu7Bko9lWEP4N9wj6LBguELRVdGs6saoFQrmBX6MY9c5nrXFe3O8bNmZB2uJCRVTH3FnZrXPGhpMTaNiN28bQaX7OoXTLWClgAi4KeCXVGvmuoF_G2EBUhNggKmXHXoW1oaSOAhaNnwcTj_mjzaAzzg7cWRtbhKCL2EWB63q79urE0YrVDWVC831hgjKsVYD1bFnWjrMqNti0M49uXJwKFdNaI2qBUJSy0hwJAHrEquusxnn-gmEFtBnKdRT-QQtLf0M89MX3X4Dy0vYO2b1PeCFpCubshdXJKlYpa9CqzTS6hV40DedRS6sRwCV7MdYFKiLPcMNG82G7ECpf-Pd9pEsqHVmPxYW-EWovSdzhw2E4GrO2KLyRjTDK_A3msxlcMdlFWwIUfiHw8ArhebOzXwBfwaqLbtE2VoVprRtYAFcbUO214We1FbMlRrUpxVkZOVaaMVoAV1tYP5wXcJuU5eLpMeTtFszt6Iq6Ir8VIynJbtyRN48vWILnhU01jiryIaV8hUYJC01B2k7TTXUlWjnlglyfYiuKpVu6YZmZ_FP6gwfP96WYyms3AoEtKYbZDxn_lebOwji-C5-kwaSQq1JUWXbAj20ZsqbqG1MF5_HUlfr4r6AdmqLvmIYt2xoyM-rGRHsRfK9fCltq0zybUCQvKB19m_lhZSpUrR3FNGWlvUTLfRYN9FmcSCI_J7181M69R1iOlNvQnvQv0uxqb6pghZBwB8tBCMg2UDYvSMMn2MyEMtktFkJFaKzsFl1rVN6IBX8-t6ZfAm_VwFEwwhoRtti6jSpGq2Z63FvwzPi5N_WWcyz9-f19LN2hPIcjwhTjIS6T-i5SoKDQlTiqVK7FngPSmG4iMPCExD5LHwRVSr77mGgO3cSVRmka45MbeW6QKHwPolKp8sqYudFwkpFdPB2j4TtMlkKDaTPj2POxIXJI3ATDvDv7u3wvhX4duP4w5rycBbN5IgV8g2TqxcMv1Fna6iBVjPj2zNHx8dHB7dmno5T9IgpX7S_BfHpH2XrxPzErIAciVoJAfN-dxWyUb8t4-MmNY8AoMkJj87tYQL_d-oTdFv7ykCWu58etqCEXke2eFGlxOot3bSghah9GHildkdDRdEZmwkakP-1Y4lsGS8wITiiw55swrSQltnmKpER8dAAHxdcsbagc8GxHkQjVtOvK2XTm-hXRpnWth_r2ecaE8JaFkuBdjGjWu_eG7QVc2P0pySbLMLWhwbdryviiqg2y2HIpY6d1raTKp5OKVEVdK_1iQ_e5jC2q2iDna94ygbw6DCDdVpSOfNbzfIq3KiN7iW0fUnZ4kRygDcEL-CERy1UIXiUTFmVv2lCClYjcb7xkPVl9K1nxhFxJTFTTqi8801RE5TXtrN5bsti0rtWwlDI3JVdWfNPSI1ZI3MwDb8ir2-BnQX-JAq9rOYzperg0hKKulSSy7EhJCGllK0PjLrv3GHqjZW9Tfflqgnyd_AP4opXwDyCTpzxa0TpGzPxQsba0rhE9ieYrsD9iqeAlz68jQvb6Ogpktq-jQJHptBX2zVIYc7MyeFlg5vFyteExi1-Mn8fWL6YgVgAvRucLlNZTBzSWlvF1c0f-6nW0Bsk8OIRIVlvFolNruGrhO9rTEhPtRh0V9p_u5C27NvHi9YQQBpy2jTcbKeU5nlPm-nTmJfRfR7C6ldliCBppUcJ-PsMeZ0btapMov1l6YRKDKF-9HdLGQPwqLjH9T58LdPZ3s-Xg_kEY3HtjyRVnvPjDgCW0oOPt5TW8ATor5yU-P4x37-LQFgfK1od3GBnmBhlHYrlIByQ84qLPGMWXEBiU1U89QztUWrS8BI93W0TXo43xkFLDwnojvMbuVeA4aaHWixW0Km_SFF9CvVQuH6E3nMAabjHyfSQYj3GCsB-FXKsybrMDihUccVIMh028B2wIe1_n7HaCnOokpIA0w0UeUbZr8RkJPgv9MnDHzPLfNcA8aZxlAfJkhG4pqzGy8DQX_ooWwHu1AV02nJUI10VZyStBq6zozazkUW3eUU2xGqFp86HKuO042kqElowXd0FaMJ5nNav8aLojr8dqydTSxkYLzsrbY0UVMpslmyZncltQmkw3dfUC1QsO2TQMjsNoWkcZthInSE9K-imye7F0dS_dTpB4xqnnyzG4m8z_252F8f_E0i0TOWqRq3tj_F1KQolGRBIdX8QVrVu4dWPX98KVLZCyvqaFp0normwgH782reDEGIv8-YhJ6gcP0hngiHcgXcOpuVG8RBrcSEhaUJzk-gXycUafH5MmN8WitJWDCeUqKeUWL6U56-AHwxDZ2U0QaBbYAH4xHYZRNJ_RZvRB9AwCPHjOCcjNFEaZ_i21ugKp1ifbsqmtQan1zNrC769CqxrwOvbqfLRjGi2wSq5Fa4FQZc1Yy1vhLHyO1AJnSXRtGiJX9pm5_DhcdZDVdQTSIwKILPm9iQWmtRYzs9b2jS3PZYq1Tix1M9r6YV6a1rQWCBsPM7-LUjAQdR1805S4vkP186LWFmvjrjXNkes5rUyUlryiqWl-B-RgHiF5kJSzmQtX1YrGoYfwmqj0ptOQBnTUysfWEDhBgQNDL6FBSQPcbcij7M2w-abUM8XqLyXgUXqAb19h3yic43QE8-8LRFYMX-yNPf_qnqdhlqaYDO1gHifhFFuH2MNhEU9i4o4XnRrNl6V1y8W_ceTdGmy-5NzN15xipcqf6Cd2n8Iokdg3-o8215_zCGsesxNoHPIzbHSGDdpb9i1JWeDrXaqL00Uu_U6XuBJWJk-0-ZSNNiKCjHOQFMf74U9nWHARhmhNbInSNjCtiVXRqRvs2ybPe9JN7-aoc4XZeer9CWkKZEnpIH3O7kMkukbSBRbo8cS7T6Ts_EaHU-MuZE-y1c6HuetzaqrcEZfV4j1pIA04lT0Jp0Zp7SjdhHeQoUSV6RsoK0QQld5wsjhjvycZcgcy9L2hR_S0zl_oMGam5PtfEQC_99FZNtqTeqNRLCkqxU2qLGXWLwnzp1qxExm3w-eB6Wgd7hvVordYObJgnEw6bzS17hnXDtA9iKYjGjFk3gqQeTOCxY6iaH-XvGAIYcB6CoFf2oUnGEbOSJFbWy0EoSkx0lUoKZ8S-YDrW1JED_wWXWYKJQhjLYS5FsJaC2EvQ-zvkiKV9VNZqZ-nDMnDpKidJ4iVMS78TYdv-ki06wN90ewN9TTTxhO4F4_i7mVFLb1aaKpptNLUNzof_6lI6EmU8m8JSrn9JR3UzLqFzrLuLSmnrtcjKjX8USML3UwPMSHXJ6UREag7S0hvdIVXZvvckjiM-h-lnBUIZy0EViWtNFxbqeH9cPScirmo5gjJpzPKpB7MvQgXhkuqrsjkKpt1veBS7aKiKp03OHRXHL0F1WYtSevrlr_5y8ryHqrlmK1Uq1adHLsGcFn-a0dIXQuhrYX4D3OnOp0Y40e0lqb-j5dnHz4edU4ismY6qI1AYtoZuLPZBKPXSU92YfrGUOLi9o68qEpD3o44G4Uxyd-oBWWD4tGZNbxOQvKKBc2TO3-lbO0p39_oq5Me0gx2Ic6NkcMv85vTUb-_MV9B58eoU90QGCvt_R17Yn7naIpg0B9Vjbgoy5L01KJBZIeJJb5-6ShW8WUxhqDNLckd4-wMBVsuxpVEIBLfEu0i4ExZpxyMFNGz8A8wehEmP9Z7w_zQHaVs_Dz2WTco5spBOfEh0rgUZnBtufCSpOJ6Taed5y2HCHKzp1zpXhEqLk-2qlOa3n9uwdu1TqiX_IljQ1m6dZCwWecACjaB5PshNhc7abSBGUzTIFV3PEdUdoyYTArvJawb4YFcv9OHPi58Ea4ozZFelai2-iof2ZoXU5xZpIXowr2VYZTOX3eogOcq8yhq1e_FabsGQPtebKQCUh-iVqLQQ7qOl7w0CFXbB6Hq-iBUsWvVWJNXeKi_uKLsQU--_2LL27gA8GtpASTGOgsaC9BvfrEALsu_LvdgAURnA6XFoaCUjMS-QrSE94sub5vUIjSnuantXxR12_xVzChTykYQfOoOMSUifU-acfdcaKpz4AZBiA0VJsxXSjMqBSg8kBf-XxYJ1xm6VYg8tFqj_y2cTTKTRz4lHHV6lLGResgJYZFXCUC0YgCyUUyiFQNgtRwA_4VkUbznZqctv5eUTYGyGb-WnKuA96FyRVCCrChxWTs51j1s5Psi7umq5dY0eVuXf621pjp8rYxtCMOoR1_ESOksD0alZ1rJZVeKpIn7yCSQWE1AW0dANVYTUNYQeKPU4v9fC_brDMopG9Hl1c1F77zzyUOUi3DkhvzXQs91uaznRqNuthFtbaJG_sn4UWqdzAHu0lwJLyNd4tM90i1d2OikZzalPvOTDj_3KA38kHhT8_CC5teYvH7Px_HCohMpzbRqcdo4dWPpF2Vb-1VaEO2oMp9s-JFLKbszLWGhhbT3SDoLSMmRLy_PdJgV4VNqpjp-85rnjiWD0y2-FWscngiWvHuyMGFXdzjORDOPlCXnS5OwamwbZffFaeWsUmOdclVIyXpEXm4g-hVLQzH5pRCCAk2ed3iUzrE84Nzz2TlP0t5OwiiIs3xrPkUjpthGknOpd-2wFXkZ8f-zBWtsqPnM3JqtBRzyg45LWOdPz4TU6Of13cebc7rvJfZnsn2FjLkSirwSRRo84QLixnjqC1Cam1Jq8UQ2uhZBq0UoJPdqscxaLLEarUWwG5oJk3p4qxZeBFy1CE4tAjn3hsFU5GaMTcaEI2j1TdSPBrnyDRoQ_lnZGEPdGEPbAEPMEcrGGJtw1duw370Ne33OxhvRJ_gFfb7oPRsBog6Wp8skfOwKB3qkALdAubHxx00ImLKlGQsC4jElQNM-55oWuOLDnLgnRtcdUHlZMHweIEj_pWyAWHAAPwRb3QBbuJEXNQt3UsYTk4fY88Z14QgnDgb8uu9nRgvfWJza5tvY9OsSt5D5bV6qzR72-Z44fQvgqTd6pDD_FgcR43yTHPERvqiaP45wis4L3PRulS8O1e_zc8HZVnl6XzdJbyjz6esEN6fF51QDnCTLv4BWfJ_mXLh60g479BF7Vnix4IVvvOPrG9jJRz3dE8W73vk53WfmVXH_Gbfps834UuUxnQgpfzpSnI1PuS1ue4rK6qkEhGV0dPAsSC_tZ_W-e0cdE1-J7S1EwGfhSh0_Qc9fxIzucKeMMrq6zX-Lsw77YBun9fmJvVRu8lZWUbgOMKSMCJez4BXKdef6Od1ipVquzHs1Fj4Bn7FwR7hnLrRll8S2yznGr_wrDIur6-m3cXFgixs05e-rt963pK_ZiBIYvwFOLXGoDEhctRefM8AgnCHj9Q064vnlqlRsvD5dwy6RSkWHwSsgSmMEXJCYODdfbTz_uk_Ghifaz-x5QYwz8CMo7pNof55B3l2Yk_iWRJ7wvn0K82FWiqNc_eaEdHZWGOrSSAvaFcJCMpw8h7zwgvTqXQms9Da1J2W5MtUM5aUqVGk1ZZm42_2pTDEfpvRgIr46w51w4zDx3E0BcO0wVQgXh-lFkq3Q-zklWxCsmNELH4apk-ry52NWibRC8nXOrkIsbeJnVVMcwKMMBz9bl11aqhNoEQ5BFXNXS7QITtCvE2mV2k8u03w7_TgczuN6eS623FOgVdIsE3ydLMu0ypLcF6HED42tlKbYSqmLrbIAEtF0IQ2Sf08pTbKkx_u2fib_lMZgYnBSPrOt_oY4rPKBr1oN4B9fzABfN_L1rP0sI58tBcRA30aM7Rk2LsD9hGPc43-8Akuw5wuP_4WI7G9X1I6ygJFyoIZhTtwSsdcNdZmv3Z_TTvBJtvSLbLVyK3-0rX6NUqBCVwFebR85Sy-3ilSIqVmInPuPNg5BtHFUeccK45o-81HlvyvjulSnluryztbNYw36LFhMx2NJmOnP7BKAyErQTzL7LDvByacX1emh-Ddj0iSzmxsivzAYuLxt8XdhlPRvxaRZdvG7AMXX_HSo5Dn9ABFPeiHDhR-WqnYVHO_tKrrjdFXDVrv4cypKV3Nsgwqra2iy0SX_1LVs2ek6hmZ0HXwxEGiWpaO0VfxWZU2j0rK7iqYrCkpbxW9dNS2UGm9BcwCv6wrq8YVJjUrDRGnIgDEsC3RM3ZSptAGJLx-COUsheEtXUW_ZBuptC8zg-_aKQSU4VmxHBTVHVfWuKps6OiJbFkpFteWuik8OWigt20RJ3Ko6QKk0NXRZNlBjGCZKUwEnqokHlBzestB7UDFAx8GnC1HqoKzJsm6hNA0q8TFJlA4gcY8ZdDSQoxLJx66GT2lSaSlU2poM-crgHELSTJSqDGHj-5ZUWpCJZji8hkSvmQbkhtICpK3QW_Rax7hY6K8uO47c1RV8yxIlzuvy0urqKs6eoUTPUOqK2dXBooqSBlbXLB01JklSNzkFC1UoHbSi43uQvHRslGAUpWWhLUdBv3SHxgtic1DvELwhq5qDUjdQYhiUroF2oTS6gxE0TNNAjenYdtewZHCFLpoqaRM0ybANyASlQ6XpoB4SBjxUDPC4laXx0uqavBVTxp_66fKMbNdUFNlECalTqagodVPpmqpu6igdyNaEsOwufZNT7pqG6pDR8t0qN3rulQ2MuwCc5GCFv52Uns7cR5JYuJ9Jkszivd3dp6ennRn-2lN4z74hrbKDbybuzkAIlrzNvcI2Udrt4V9_fNa__3A-6J9-OFafws-Hn4fXDx-2b4_PHz7Pb8z-u1t7ejTQts__OHrsDez55cmF2j9k1lXvg371x2RwtW1bXw6fb6__5fRuj_oPHy5nB9rDh4ubO-Pd6Uf_y2D47p0px79_fO_fvFcuxr8lzlieHhq_f5pNxurp_e-O4m-rzHbfv4uvPquD4fTTn--0T_cj-1j_fOoZ9_1PX95rX6wx7iPGv3-YTi63jz-fff6Xd8nOA_3J-ePd1dXjmTX2r7d_C2ZxFPZN7-791W1ofH6Yux_fz-4OwsHXafB1_l7rRw9Xc9WznPNvJ483J9uTYe_y6eLPgxP7Qv92-OV9bD9NlPiP0cAxh9pcG4_m5w568aCzT0eGcRo-zB-OzQ9BdLv97dC6_TKP59Aw_fDp-P5Dzxn9YTxcf7348hRCqm_fCiebjUya2Y_TWUI85VsLev12wBJcU9Z_t0h9nz6LEnkjljWWf44te4H08bdL4Vtpzkzy37jJfVnxudzdpg5UOM2iu2xyi8IhFhzfGjdX48gaXJhwXsJh1Tgp7pgKbihzN9zRCLdSciIL95G6A2H23LxToyUTzQVdki3kjpmQT5o0VWZTJn1gM_2AKI5ecbk2X337MwyzHL8mnn7jczf9-j29jb2_u_SX2_4NUR_qUA==",
+ "dps": {
+  "full": 17677.3729466271,
+  "main": 2510.7121864142,
+  "pob_full": 23510.313353462,
+  "excluded": 0.0,
+  "excluded_from": [],
+  "added": {}
+ },
+ "label": "Deadeye \u00b7 Siege Ballista \u00b7 Crossbow",
+ "copied_from": "scratch/r10cv1/bt/results/BUILDTEST2_build_test_22-20261209-222710.json"
+}

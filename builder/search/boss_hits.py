@@ -121,9 +121,31 @@ def shares(stats: dict) -> tuple[float, float]:
     return flagged / total, evadable / total
 
 
+# (POBAFIX5; POBA4 rank 93, an UNDERCOUNT) "N% chance to Block Projectile Attack Damage" is PoB's ProjectileBlockChance
+# BASE, which PoB folds into its own EffectiveProjectileBlockChance (CalcDefence 1039, 1081-1083) but nothing of ours read:
+# every boss hit was blocked at EffectiveBlockChance. Now the block chance is the boss's projectile-attack share
+# (pobafix4.ATTACK_SHARE's second column: RESEARCH9's skill mix, a share of its damaging skills, LOW) at
+# EffectiveProjectileBlockChance and the rest at EffectiveBlockChance; a boss not in the table (the worst-case pinnacle)
+# takes the lowest share (0: the benefit counts nothing there). Only where the stats carry the projectile field (the
+# boss-hit readers' field lists ask for it); a reader without it keeps EffectiveBlockChance. Not read: "N% increased
+# Block chance against Projectiles" (rank 235: PoB's ProjectileBlockChance INC is read by nothing, CalcDefence 1039 sums
+# BASE only): open.
+def projectile_block_share(stats: dict) -> float:
+    """(POBAFIX5, the note above) The boss's projectile attacks as a share of its hits."""
+    from builder.search import pobafix4
+
+    boss = boss_name(stats)
+    if boss in pobafix4.ATTACK_SHARE:
+        return pobafix4.ATTACK_SHARE[boss][1]
+    return min(v[1] for v in pobafix4.ATTACK_SHARE.values())
+
+
 def evade_block(stats: dict) -> tuple[float, float]:
-    return (min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100,
-            min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100)
+    block = min(max(number(stats.get("EffectiveBlockChance")), 0.0), 100) / 100
+    projectile = stats.get("EffectiveProjectileBlockChance")
+    if projectile is not None and number(projectile) / 100 > block:
+        block += projectile_block_share(stats) * (min(number(projectile), 100) / 100 - block)
+    return min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100, block
 
 
 def land_share(stats: dict) -> float:
@@ -132,6 +154,26 @@ def land_share(stats: dict) -> float:
     u, e = shares(stats)
     evade, block = evade_block(stats)
     return (u + e * (1 - evade) + (1 - u - e) * (1 - evade) * (1 - block)) * hit_avoid_kept(stats)
+
+
+# Blocked hits still Stun you (MECHD33 turn 5; the manager 10 Dec 12:58 (2); an UNDERCOUNT of the Light Stuns on every
+# Block build before: the Light Stun readers counted only land_share's hits, after Block). The game: "Blocking completely
+# prevents the damage of an incoming Hit. You will still take any Stun from the Blocked hit" (KeywordPopups Block, game
+# 26650308); patch 0.2.0 (research/patchnotes/0.2.0.md 153-155): "Blocking a hit by raising your shield or parrying now
+# gives you a chance to avoid accumulating heavy stun buildup ..." and "Players can no longer be light stunned while their
+# shield is raised" (the raised-shield exception only; R92-11 / COV72's raised window keeps it: recovery._light_stuns_raised);
+# no later note changes it (checked: every patch note 0.1.0-1.0.0 for block with stun / blocked hits); poe2db agrees (Block:
+# the same sentence verbatim; Light_Stun: "cannot be Light Stunned by hits you Block" only under Raise Shield, Refutation's
+# buff and Runic Reprieve's channel, 10 Dec). Not read here (an OVERCOUNT of Light Stuns for their users, named): the
+# Refutation buff's and Runic Reprieve channel's windows (their Heavy Stun readers are recovery's). So the share of the
+# boss's hits that can Light Stun you is every hit not Evaded ("preventing them from Hitting you at all", KeywordPopups
+# Evasion) and not avoided whole (hit_avoid_kept): blocked ones included, each at its full hit size (the Stun "from the
+# Blocked hit", read as the hit's damage before Block prevents it: MEDIUM). Red-flash hits as land_share's.
+def stun_land_share(stats: dict) -> float:
+    """The share of the boss's hits that can Stun you: Blocked ones included (the note above)."""
+    u, _ = shares(stats)
+    evade, _ = evade_block(stats)
+    return (u + (1 - u) * (1 - evade)) * hit_avoid_kept(stats)
 
 
 # Whole-hit avoidance (MECHD33; POBA4 ranks 611 and the "avoid all" line; an UNDERCOUNT of survival before: nothing of ours
@@ -468,7 +510,7 @@ def elemental_shares(name: str | None = None) -> dict[str, float]:
 AVATAR_PHYSICAL_ADAPTS = False
 AVATAR_ADAPT = re.compile(r"^adaptations have a duration of (\d+(?:\.\d+)?) seconds$", re.I)
 AVATAR_DOUBLE = re.compile(r"^double adaptation effect$", re.I)
-ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance")
+ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance")
 
 
 def poisson_held(mean: float, cap: int) -> float:
@@ -552,11 +594,9 @@ def type_taken(stats: dict) -> float:
 # entries that differ from none (bridge.setDamageShift; pickStats adds them to any {Type}TakenHit reading); with none, the
 # weights are type_shares exactly. PoB's flat taken (takenFlat) and impale part on d stay at d's weight (small, named).
 # Used by the expected-damage sums (type_taken, objective.boss_taken, the companion / blocked hit in assumptions,
-# recovery's Warden chunks). Heavy Stun reads each SOURCE type's hit (recovery.shifted_hit_sizes, MECHD33). NOT yet the
-# other per-hit readers that treat each type as its own hit with a probability (the Light Stun sizes, the Aegis hit
-# shares, the Chill / Freeze / Shock-on-you readers here): their weights must sum to 1, so a shifted hit there still
-# reads at its destination type (a named GAP, mostly conservative; which type's hit inflicts an ailment after a shift
-# is also open, UNVERIFIED). None of the per-hit readers reads avoidance yet (the hit read unavoided: conservative).
+# recovery's Warden chunks). Heavy and Light Stun read each SOURCE type's whole hit (recovery.shifted_hit_sizes /
+# light_stun_sizes, MECHD33); Sorcery Ward's barrier counts the hits carrying a covered part (kinds_share) and the
+# ailments on you the hits carrying their type (kind_hit; the type TAKEN, as PoB: type_parts' note, MEDIUM-LOW).
 SHIFT_FIELD = "DamageShift{}To{}"
 
 
@@ -600,6 +640,79 @@ def taken_weights(stats: dict) -> dict[str, float]:
 def type_avoid_kept(stats: dict) -> dict[str, float]:
     """{type: share of its damage from hits not avoided}."""
     return {t: 1 - _avoid(stats, f"Avoid{t}DamageChance") for t in TYPES}
+
+
+# The per-hit readers after "taken as" (MECHD33 turn 4; the manager 10 Dec 11:44 (1), the per-hit readers' gap after
+# cd569b9cf / e49f8cff6). A boss hit of source type s (share w_s of its hits, size E_s, config_vars) reaches you as
+# parts of each destination type d: E_s x shift[s][d] / 100 x kept_d, kept_d = TakenHit_d / sum over s' of E_s' x
+# shift[s'][d] / 100 (d's mitigation, takenFlat and impale folded in), the same split as recovery.shifted_hit_sizes.
+# Which type the game reads for each effect (checked: KeywordPopups Cold / Fire / Lightning / Freeze / Shock / Ignite /
+# Flammability / Chill, game 26650308: each is by the damage of that type the Hit DEALS; no KeywordPopups entry defines
+# "taken as"; PoB's own on-you ailments read the type TAKEN, CalcDefence 4112-4114 output[<type>TakenDamage], and its own
+# stun the whole hit by the type taken, 2836): the type TAKEN (as PoB), MEDIUM-LOW; whether the game reads the attacker's
+# type before your "taken as" is UNVERIFIED (Ignite's popup leaves out "modifiers on the target that affect how much
+# damage they will take", which may or may not include a type change). So an ailment of type d is rolled on every hit
+# that CARRIES a d part: kind_hit gives (the share of the boss's hits carrying d, the mean d part of those hits), the
+# rate x size kept (the expected d damage unchanged); the mean part stands in for the mix of parts (LOW where a
+# threshold binds). With no shift fields it is (type_shares[d], TakenHit_d) exactly, as before. Not changed: which of
+# the boss's SKILLS a red-flash share reads (kind_land_parts, by the destination type's skills: LOW, named), Bleed's
+# chance (its skill's own), the worst case's per-preset rescale of TakenHit (real_readings: by each type's own ratio).
+# Avoidance in the per-hit readers (MECHD33 turn 4; the manager 10 Dec 11:44 (2)). The game: Stun "depending on the
+# damage dealt", Light Stun's chance and Heavy Stun's buildup "based on the damage dealt", each ailment by the damage of
+# its type the Hit deals (KeywordPopups Stun / LightStun / HeavyStun / Shock / Freeze / Chill / Ignite / Flammability,
+# game 26650308); Evasion prevents the Hit "from Hitting you at all"; Deflect prevents 40% of its damage (KeywordPopups
+# Evasion / Deflect). So damage you avoid deals nothing and stuns or afflicts nothing: Evade, Block and whole-hit
+# avoidance were already in land_share (and Deflect in the readers' sizes); now also
+# - whole-hit avoidance (hit_avoid_kept) in kind_land_parts (the per-use ailment and Light Stun counts read it, not
+#   land_share; the red-flash share counts it where it lands) and in recovery.heavy_buildups' shares (a Blocked hit still
+#   builds Stun, KeywordPopups Block; an AVOIDED one deals no damage, so none: the order of the two rolls UNVERIFIED, LOW);
+# - per-type avoidance (Avoid<Type>DamageChance, type_avoid_kept): an ailment of type d rolls only on hits whose d part
+#   is not avoided (kind_hit's share x the kept share); the stun sizes take each part x its kept share (recovery.
+#   shifted_hit_sizes / light_stun_sizes: Heavy Stun's buildup is linear, so exact on average; Light Stun's chance has a
+#   floor and a cap, so the mean part stands in, LOW); Sorcery Ward's covered hits are those with a covered part not
+#   avoided (kinds_share). Not stacked on the videos' all-in landing share (_type_uses' all_in row, as evade / block).
+def type_parts(stats: dict) -> dict[str, dict[str, float]] | None:
+    """{source: {destination: the destination part of one source hit after your mitigation}}, None with no shift."""
+    table = shift_table(stats)
+    if table is None:
+        return None
+    sizes = config_vars(boss_name(stats))
+    enemy = {t: max(number(sizes.get(f"enemy{t}Damage", 0)), 0.0) for t in TYPES}
+    into = {d: sum(enemy[s] * max(table[s][d], 0.0) / 100 for s in TYPES) for d in TYPES}
+    kept = {d: max(number(stats.get(f"{d}TakenHit")), 0.0) / into[d] if into[d] > 0 else 0.0 for d in TYPES}
+    return {s: {d: enemy[s] * max(table[s][d], 0.0) / 100 * kept[d] for d in TYPES} for s in TYPES}
+
+
+def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, float]:
+    """(share of the boss's hits carrying a `kind` part, the mean `kind` part of those hits after mitigation) (the note
+    above); with no shift (type_shares[kind], PoB's {kind}TakenHit, else the boss's own hit of the type).
+    (MECHD34; AUDIT73's NIT on e847c8ef5) stats["_onyou_ailment_by_source"]: the OTHER reading, the attacker's type
+    before your "taken as" (ailments_on_you's row; UNVERIFIED which the game reads): the hits of SOURCE type `kind`, each
+    at its whole hit after your mitigation (the sum of its parts, as light_stun_sizes)."""
+    name = name or boss_name(stats)
+    shares = type_shares(name)
+    kept = type_avoid_kept(stats)[kind]  # (MECHD33 turn 4: a hit whose `kind` part you avoid deals none of it)
+    key = f"{kind}TakenHit"
+    parts = type_parts(stats) if key in stats else None
+    if parts is None:
+        return (shares.get(kind, 0.0) * kept,
+                max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0))
+    if stats.get("_onyou_ailment_by_source"):
+        return shares.get(kind, 0.0) * kept, sum(parts[kind].values())
+    carry = {s: parts[s][kind] for s in TYPES if parts[s][kind] > 0 and shares.get(s, 0.0) > 0}
+    share = sum(shares[s] for s in carry)
+    return share * kept, (sum(shares[s] * v for s, v in carry.items()) / share if share > 0 else 0.0)
+
+
+def kinds_share(stats: dict, kinds) -> float:
+    """The share of the boss's hits carrying a part of any of `kinds` (the note above): Sorcery Ward's covered hits."""
+    shares = type_shares(boss_name(stats))
+    kept = type_avoid_kept(stats)
+    parts = type_parts(stats)
+    if parts is None:
+        return sum(shares.get(t, 0.0) * kept[t] for t in kinds)
+    return sum(w * (1 - math.prod(1 - kept[d] for d in kinds if parts[s].get(d, 0.0) > 0))
+               for s, w in shares.items() if w > 0 and any(parts[s].get(d, 0.0) > 0 for d in kinds))
 
 
 # The biggest-hit row (MECHC32; the manager's ruling, 16 Nov 03:28: "show the biggest-hit reading as a row where it moves
@@ -801,7 +914,17 @@ CADENCE_NOTE = ("the boss's hits: for defences and recovery one every PoB's enem
 #   exceptions, RESEARCH26 R26-59, at GROUNDS_NOTE).
 # - Bleeding (Olroth) and Poison bypass ES: they don't delay its Recharge.
 # ---------------------------------------------------------------------------------------------------------------------
-IGNITE_SECONDS = 4.0  # KeywordPopups Ignite: Fire damage over time for 4 s by default (HIGH)
+IGNITE_SECONDS = 4.0  # KeywordPopups Ignite: Fire damage over time for 4 s by default (HIGH): the 0.5 rules
+# (GAP3, GAP2 numbers.tsv row boss_hits IGNITE_SECONDS) 1.0's base Ignite is 5 s: KeywordPopups Ignite "lasts for 5 seconds
+# by default" and GameConstants BaseIgniteDuration 5 (0.5: 4) in the installed build 27312575; 1.0.0 line 552 "The base
+# duration of Ignite is now 5 seconds (previously 4 seconds)". The popup and the constant name no player / monster split,
+# so the boss's Ignite on you lasts 5 s too (as RECHECK2's poison_seconds reads Poison).
+IGNITE_SECONDS_10 = 5.0
+
+
+def ignite_seconds() -> float:
+    """An Ignite's base length, s, under the rules in force: 5 under 1.0, 4 under 0.5 (POE2_RULES=0.5)."""
+    return IGNITE_SECONDS_10 if _rules10() else IGNITE_SECONDS
 FLAMMABILITY_PER_THRESHOLD = 0.2  # KeywordPopups Flammability: 1% Ignite chance per 5% of the Ailment Threshold (HIGH)
 # Flammability on the PLAYER lasts 4 s (MECH75, Q-C2 of PATCH_CHECK.md, an OVERCOUNT of the boss Igniting you before,
 # about 2x the stacked chance): patch 0.3.0 (2025-08-29, the body and the 28-08 update): "Flammability is a debuff that
@@ -867,8 +990,7 @@ def ignite_chance(stats: dict, land: float = 0.0) -> tuple[float, str]:
     """Chance a landed Fire hit of the boss Ignites you (before your Ignite avoidance), and how it was worked out.
     `land` is the boss's landed hits per second (their Fire share stacks Flammability over FLAMMABILITY_SECONDS)."""
     name = boss_name(stats)
-    fire = type_shares(name)["Fire"]  # (adds the worst case's IGNITE_INCREASE row: _worst)
-    taken = number(stats.get("FireTakenHit")) if "FireTakenHit" in stats else hit_sizes(name)["Fire"]
+    fire, taken = kind_hit(stats, "Fire", name)  # (adds the worst case's IGNITE_INCREASE row: _worst)
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     if threshold <= 0:
         return 1.0, "no Ailment Threshold read: every landed Fire hit taken to Ignite (LOW)"
@@ -891,14 +1013,14 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
     out = []
     if number(stats.get("DotBypassesEnergyShield")) > 0 and not number(stats.get("DotCannotBypassEnergyShield")) > 0:
         return out  # (MECHC37: The Black Doubt: no damage over time reaches Energy Shield, so none holds its Recharge)
-    fire = type_shares(name)["Fire"]
+    fire = kind_hit(stats, "Fire", name)[0]
     avoid = min(max(number(stats.get("IgniteAvoidChance")), 0.0), 100) / 100
     if ignite and fire > 0 and avoid < 1:
         chance = ignite_chance(stats, land)[0]
         scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
         if chance > 0:
-            out.append((fire * chance * (1 - avoid), IGNITE_SECONDS * scale, "Ignite"))
-    if blood := corrupted_blood(name):
+            out.append((fire * chance * (1 - avoid), ignite_seconds() * scale, "Ignite"))
+    if (blood := corrupted_blood(name)) and not _rules10():  # (MECHD34: under 1.0 it deals no damage over time)
         out.append((blood[0], blood[1] * debuff_scale(stats), "Corrupted Blood"))  # (POBAFIX2: debuff_scale's note)
     # (MECHC35) with Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (objective.DOT_HITS_ES) the
     # boss's Bleeds land on Energy Shield too, so they hold its Recharge off as well (Olroth's, _bleed_share)
@@ -946,6 +1068,80 @@ def corrupted_blood(name: str) -> tuple[float, float] | None:
     if name in CORRUPTED_BLOOD:
         return 1 / sum(hit_table(name)[1].values()), CORRUPTED_BLOOD[name]
     return None
+
+
+def corrupted_blood_from(name: str) -> str:
+    """(MECHD35, AUDIT78 A67-139) Which boss's skill the Corrupted Blood on you comes from, for its visible row: the
+    worst-case pinnacle names the real preset whose share it takes."""
+    if name == _worst():
+        from builder.search import bosses
+        rows = {n: corrupted_blood(n) for n in bosses.REAL if n in CORRUPTED_BLOOD}
+        if rows:
+            source = max(rows, key=lambda n: rows[n])
+            return f"the worst-case pinnacle preset, taking {source}'s share"
+    return name
+
+
+def _rules10() -> bool:
+    from builder import rules10
+
+    return rules10.on()
+
+
+# (MECHD34; the manager's 23:43 item (2), TREAD3's CLAIMS rows 308 / 541) Corrupted Blood ON YOU under the 1.0 rules.
+# 1.0.0 line 544 (HIGH, the note's own rules; models.corrupted_blood_extra reads the same line for the boss's side): "a
+# debuff that causes additional Life Loss when taking damage. By default, a player or monster can only have Corrupted
+# Blood inflicted on them up to half their maximum Life. Losing Life due to taking damage removes an equal amount of
+# Corrupted Blood to double the amount of Life lost. If the damage causes more Life Loss than the amount of Corrupted Blood
+# that can be removed, the excess is not doubled. Excess Life Recovery will harmlessly remove Corrupted Blood. Hits that
+# inflict Corrupted Blood cannot also remove Corrupted Blood." So under 1.0 it deals no damage over time (es_dot drops it:
+# it no longer holds Energy Shield Recharge off) and instead adds Life loss: the Corrupted Blood inflicted a second, while
+# the boss's damage to Life a second can remove it, is lost again as Life: extra = min(inflicted - removed by your lines,
+# Life damage), x (1 - your "reduced additional Life Loss from Corrupted Blood"). Inflicted: corrupted_blood's share of
+# the boss's landed hits (Atziri's BloodSpearPulse, one of her damaging skills: LOW) x landed hits a second x the amount a
+# hit inflicts. That amount is not in the 1.0 notes and the 1.0 game files aren't out (WAITS-1.0-DATA): taken as the
+# default cap, half your maximum Life (CB_CAP_10, the upper reading: the cautious side for a downside, LOW; row: 0). Not
+# read (named, overcounts of the downside): Excess Life Recovery clearing it while you're at full Life; Mind over Matter's
+# share (taken as Life damage); "Remove Corrupted Blood from you when you use a Life Flask" (CLAIMS row 269, open).
+# (UNVERIFIED: whether Atziri's BloodSpearPulse still inflicts it in 1.0; the 0.5 skill is kept until the 11 Dec data.)
+CB_CAP_10 = 0.5
+CB_LESS = re.compile(r"^(\d+(?:\.\d+)?)% reduced additional Life Loss from Corrupted Blood$", re.I)
+CB_REMOVE = re.compile(r"^Remove Corrupted Blood equal to (\d+(?:\.\d+)?)% of your maximum Life per second$", re.I)
+CB_LESS_FIELD, CB_REMOVE_FIELD = "CorruptedBloodLossLess", "CorruptedBloodRemovedLifePercent"
+
+
+def blood_lines(texts: list[str]) -> dict[str, float]:
+    """{CB_LESS_FIELD: the summed "% reduced additional Life Loss from Corrupted Blood", CB_REMOVE_FIELD: the summed "%
+    of your maximum Life per second" removed}, the absent ones left out."""
+    out: dict[str, float] = {}
+    for t in texts:
+        for pattern, field in ((CB_LESS, CB_LESS_FIELD), (CB_REMOVE, CB_REMOVE_FIELD)):
+            if m := pattern.match(t.strip()):
+                out[field] = out.get(field, 0.0) + float(m.group(1))
+    return out
+
+
+def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tuple[float, str]:
+    """(MECHD34) (extra Life lost a second to the boss's Corrupted Blood under 1.0, how); (0.0, "") under 0.5, against a
+    boss without it, or with no landed hit or Life damage. `land`: its landed hits a second; `life_taken`: its damage to
+    your Life a second (the note above)."""
+    blood = corrupted_blood(boss_name(stats)) if _rules10() else None
+    life = number(stats.get("Life"))
+    if not blood or land <= 0 or life_taken <= 0 or life <= 0:
+        return 0.0, ""
+    inflicted = blood[0] * land * CB_CAP_10 * life
+    removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
+    less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
+    extra = min(max(inflicted - removed, 0.0), life_taken) * (1 - less)
+    return extra, (f"Corrupted Blood (1.0): from {corrupted_blood_from(boss_name(stats))} (BloodSpearPulse; the presets "
+                   f"this model gives it: {' and '.join(CORRUPTED_BLOOD)}; whether it still inflicts it in 1.0: "
+                   f"UNVERIFIED); "
+                   f"{blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
+                   f"the cap, half your {life:,.0f} Life (the 1.0 amount unknown: LOW, the upper reading)"
+                   + (f", less {removed:,.0f} a second your lines remove" if removed > 0 else "")
+                   + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
+                   + (f", x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")
+                   + f": +{extra:,.0f} Life lost a second (without it: 0)")
 
 
 def recharge_wait(stats: dict, delay: float, land: float, ignite: bool = True) -> float:
@@ -1047,7 +1243,9 @@ def _bleed_share(name: str) -> float:
 # triggers read these rates). Deflection is kept against red-flash hits too, as the recovery check keeps it (#78, LOW).
 def deflect_kept(stats: dict, what: str) -> tuple[float, str]:
     """(share of landed hits that can still inflict `what`, "Bleed" or "Maim", on you; the note) under the build's
-    "Deflected Hits cannot inflict ... on you" lines."""
+    "Deflected Hits cannot inflict ... on you" lines (and "Immune to Maim": none, POBAFIX4 rank 452, flasks.MAIM_IMMUNE)."""
+    if what == "Maim" and "MaimImmune" in (stats.get("_deflect_stops") or ()):
+        return 0.0, " x 0 (Immune to Maim)"
     if what not in (stats.get("_deflect_stops") or ()):
         return 1.0, ""
     chance = min(max(number(stats.get("DeflectChance")), 0.0), 100.0) / 100
@@ -1091,7 +1289,7 @@ def bleed_share() -> float:
     from builder import rules10
 
     return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
-SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield",
+SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "EnergyShield",
                      "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")  # (POBAFIX2: bleed_seconds)
 
 
@@ -1313,6 +1511,15 @@ SELF_AILMENT_FIELDS = ("IgniteAvoidChance", "ShockAvoidChance", "PoisonAvoidChan
                        "SelfShockDuration", "SelfPoisonDuration", "SelfShockEffect", "FireTakenHit", "LightningTakenHit",
                        "AilmentThreshold", "Life", "ChaosTakenDotMult")
 POISON_SECONDS, POISON_SHARE_PER_SECOND, IGNITE_SHARE_PER_SECOND, SHOCK_ON_PLAYER_SECONDS = 2.0, 0.20, 0.20, 4.0
+# (RECHECK2, 11 Dec) 1.0's base Poison length is 4 s: KeywordPopups Poison "lasts 4 seconds by default" (0.5: 2) and
+# GameConstants BasePoisonDuration 4 (0.5: 2) in the installed build 27312575; the popup names no player / monster split,
+# so it is your Poison length too. PoisonHitDamagePercentPerMinute stays 1200 (20% a second), so the share is unchanged.
+POISON_SECONDS_10 = 4.0
+
+
+def poison_seconds() -> float:
+    """A Poison's base length, s, under the rules in force: 4 under 1.0, 2 under 0.5 (POE2_RULES=0.5)."""
+    return POISON_SECONDS_10 if _rules10() else POISON_SECONDS
 
 
 def self_ailment_chances(texts: list[str]) -> dict[str, float]:
@@ -1336,7 +1543,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
     name = boss_name(stats)
     every = number(stats.get("enemySkillTime")) or 0.7
     land = land_share(stats) / every
-    shares = type_shares(name)
+    shares = {t: kind_hit(stats, t, name)[0] for t in TYPES}
 
     def avoid(kind: str) -> float:
         return 1 - min(max(number(stats.get(f"{kind}AvoidChance")), 0.0), 100.0) / 100
@@ -1359,7 +1566,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
         kept, kept_how = deflect_kept(stats, "Poison")
         reach, _, reach_how = life_reach(stats) if carry > 0 else (1.0, 1.0, "")
         rate = x * land * carry * kept * reach * avoid("Poison")
-        length = seconds("Poison", POISON_SECONDS)
+        length = seconds("Poison", poison_seconds())
         mean = mean_hits(name)
         hit = mean.get("Physical", 0.0) + mean.get("Chaos", 0.0)
         # (MECHD30; RESEARCH102 R102-47, MEDIUM: the boss's Poisons on you are ONE at a time, a per-inflicter cap, no
@@ -1385,7 +1592,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
     if (x := chances.get("Ignite", 0.0)) > 0:
         fire = shares.get("Fire", 0.0)
         own, own_how = ignite_chance(stats, land) if fire > 0 else (0.0, "")
-        length = seconds("Ignite", IGNITE_SECONDS)
+        length = seconds("Ignite", ignite_seconds())
         without = up(land * fire * own * avoid("Ignite"), length)
         with_line = up(land * fire * min(1.0, own + x) * avoid("Ignite"), length)
         hit = mean_hits(name).get("Fire", 0.0)
@@ -1475,10 +1682,9 @@ def own_shock_chance(stats: dict, name: str | None = None) -> float:
     """The chance one of the boss's landed Lightning hits Shocks you, before avoidance: 1% per 4% of your Ailment
     Threshold dealt (KeywordPopups Shock) x the boss's Shock-chance stats (SHOCK_FACTORS)."""
     name = name or boss_name(stats)
-    if type_shares(name).get("Lightning", 0.0) <= 0:
+    share, taken = kind_hit(stats, "Lightning", name)
+    if share <= 0:
         return 0.0
-    key = "LightningTakenHit"
-    taken = max(number(stats.get(key)) if key in stats else hit_sizes(name).get("Lightning", 0.0), 0.0)
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     if threshold <= 0:
         return 1.0
@@ -1510,6 +1716,17 @@ REMOVE_IGNITE_ON_WARCRY = re.compile(r"^Remove Ignite when you Warcry$", re.I)
 # some removals first (not split: a little high on the Ignite cut); Commands models.COMMANDS doesn't map (djinns, ...)
 # not counted (a little low). Row: without the line.
 REMOVE_AILMENT_ON_COMMAND = re.compile(r"^Remove a Damaging Ailment when you use a Command Skill$", re.I)
+# (MECHD34; the manager's 23:43 item (3), TREAD3's CLAIMS row 323) the 1.0 tree's "Remove Ignite on you when you use a Mana
+# Flask" (notables Blackfire Brew 143 and Tempered Chalice 56156, the 1.0 tree export; 1.0 game files not out, so its stat
+# id is unread): each Mana Flask use ends the boss's Ignite on you, at the build's own Mana Flask uses a second
+# (Assumptions.mana_flask_uses, flasks.uses_per_second; no Mana Flask, 0), joining the Warcry's and Command's removal
+# events (removed_length's periodic reading). Row: without the line.
+REMOVE_IGNITE_ON_MANA_FLASK = re.compile(r"^Remove Ignite (?:on you )?when you use a Mana Flask$", re.I)
+# (MECHD34, TREAD3's CLAIMS row 405) the 1.0 tree's "Remove Chill on you when you use a Mana Flask" (Deep Chalice 4914):
+# the boss's Chill on you cut the same way, at the Mana Flask's uses a second (stats[CHILL_REMOVAL_KEY], set by the
+# Assumptions with the line; boss_chill_on_you). Row: without the line.
+REMOVE_CHILL_ON_MANA_FLASK = re.compile(r"^Remove Chill (?:on you )?when you use a Mana Flask$", re.I)
+CHILL_REMOVAL_KEY = "_chill_removal"
 
 
 def removed_length(length: float, rate: float) -> float:
@@ -1541,7 +1758,7 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
     name = boss_name(stats)
     every = number(stats.get("enemySkillTime")) or 0.7
     land = land_share(stats) / every
-    kinds = type_shares(name)
+    kinds = {t: kind_hit(stats, t, name)[0] for t in TYPES}
     out = {"ignite": 0.0, "ignited": 0.0, "shock": 0.0, "shocked": 0.0, "shock_full": 0.0, "notes": []}
 
     def up(rate: float, length: float, immune: float = 0.0) -> float:
@@ -1553,7 +1770,7 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
     if fire > 0 and land > 0:
         chance, how = ignite_chance(stats, land)
         kept = _avoid_share(stats, "Ignite")
-        length = _self_seconds(stats, "Ignite", IGNITE_SECONDS)
+        length = _self_seconds(stats, "Ignite", ignite_seconds())
         rate = land * fire * chance * kept
         ignite_immune = immune_after(texts, "Ignited")
         removal, removal_how = (removals or {}).get("Ignite", (0.0, ""))
@@ -1611,6 +1828,10 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         effect = max(number(stats.get("SelfShockEffect")), 0.0) / 100 if "SelfShockEffect" in stats else 1.0
         rate = land * lightning * chance * kept
         shock_immune = immune_after(texts, "Shocked")
+        unremoved_shock = up(rate, length, shock_immune)
+        shock_removal, shock_removal_how = (removals or {}).get("Shock", (0.0, ""))
+        if shock_removal > 0:  # (R10 MODEL10: 1.0's "Remove Shock on you when you use a Mana Flask", removed_length)
+            length = removed_length(length, shock_removal)
         shocked = up(rate, length, shock_immune)
         # (MECHC90 / MECHC91: AUDIT55 A55-3; MECHD13's ground_on_you; RESEARCH89 R89-8) the boss's own Shocked Ground
         # while you stand in it (Atziri's lane, only with a 'while on Shocked Ground' line that keeps you there): Shocked
@@ -1658,6 +1879,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
             "basis": (f"{name}'s {land:.2f} landed hits/s (the defence cadence) x {lightning:.0%} Lightning x "
                       f"{chance:.0%} to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance "
                       f"stats) x {kept:.0%} not avoided = {rate * 60:.1f} Shocks a minute, {length:g} s each"
+                      + (f" (each removed by {shock_removal_how}: without it Shocked {unremoved_shock:.0%})"
+                         if shock_removal > 0 else "")
                       + (f", then no Shock for {shock_immune:g} s after each (without that: Shocked "
                          f"{up(rate, length):.0%})" if shock_immune else "")
                       + (f"; and the boss's Shocked Ground under you {g_shock:.0%} of the fight ({g_shock_how}; the "
@@ -1778,7 +2001,7 @@ GROUND_CHILL_ROW = 20.0  # (R89-6 row: poe2wiki's default)
 GROUND_CHILL_GAPS = (  # (MECHC91: GROUND_CHILL's GAPS, named in the row when the build has the line)
     (re.compile(r"^Immune to Freeze and Chill while affected by an Archon Buff$", re.I),
      "your 'Immune to Freeze and Chill while affected by an Archon Buff' while the Archon holds (PoB reads nothing)"),
-    (re.compile(r"^Unaffected by Chill during Dodge Roll$", re.I),
+    (re.compile(r"^(?:You are )?Unaffected by Chill (?:during Dodge Roll|while Dodge Rolling)$", re.I),  # (GAP2) 1.0 wording
      "your 'Unaffected by Chill during Dodge Roll' during your rolls (PoB reads nothing)"),
     (re.compile(r"^(?:Immunity to Freeze and Chill during Effect|Grants Immunity to Chill for \(?\d)", re.I),
      "your flask's Chill immunity (PoB reads nothing; the suffix has spawn weight 0)"),
@@ -1800,7 +2023,7 @@ CHILL_REVERSED = re.compile(r"^The Effect of Chill on you is reversed$", re.I)
 # every type Chill you while you're Bleeding (stats["_bleeding"]: bleeding_on_you's share), Cold hits as always
 BLEEDING_CHILLS = re.compile(r"^All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you$", re.I)
 CHILL_FIELDS = ("ChillAvoidChance", "SelfChillDuration", "SelfChillEffect", "AilmentThreshold", "Life", "enemySkillTime",
-                "EvadeChance", "EffectiveBlockChance", "ManaPerSecondCost", "Speed",
+                "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ManaPerSecondCost", "Speed",
                 *(f"{t}TakenHit" for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")))
 
 
@@ -1858,8 +2081,8 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
     use split isn't in the tables: LOW), at most 1. The defence floors keep the skill-count share (the default)."""
     name = boss_name(stats)
     rows = [r for r in skill_hits(name) if kind in (r.get("hit") or {})]
-    if not rows:
-        return 0.0, land_share(stats)
+    if not rows:  # (MECHD33 turn 5: for stuns, Blocked hits count: stun_land_share)
+        return 0.0, stun_land_share(stats) if stats.get("_onyou_blocked_stuns") else land_share(stats)
     red = sum(1 for r in rows if r.get("red")) / len(rows)
     if per_use and red > 0:
         una, _, total, _ = RED_FLASH.get(name, RED_FLASH[DEFAULT_BOSS])
@@ -1867,12 +2090,16 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
         if skill_share > 0:
             red = min(1.0, red * red_use_share(name) / skill_share)
     evade, block = evade_block(stats)
-    return red, (1 - red) * (1 - evade) * (1 - block)
+    if stats.get("_onyou_blocked_stuns"):  # (MECHD33 turn 5, stun_land_share's note: a Blocked hit still Stuns you)
+        block = 0.0
+    # (MECHD33 turn 4) `red` stays the red-flash SHARE (callers avoid it by moving); where it lands, x hit_avoid_kept
+    return red, (1 - red) * (1 - evade) * (1 - block) * hit_avoid_kept(stats)
 
 
 def kind_land_share(stats: dict, kind: str) -> float:
     """The share of the boss's `kind` hits that land (kind_land_parts summed: no dodge)."""
-    return sum(kind_land_parts(stats, kind))
+    red, rest = kind_land_parts(stats, kind)
+    return red * hit_avoid_kept(stats) + rest
 
 
 def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
@@ -1886,11 +2113,14 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
     if name == _worst() or name not in bosses.HIT_EVERY:
         cadence = "defence"  # (resolved to the worst real preset by chill_and_freeze_on_you only)
     dodge = min(max(float(stats.get("_onyou_dodge", ON_YOU_DODGE)), 0.0), 1.0)
-    share = type_shares(name).get(kind, 0.0)
+    # (MECHD33 turn 4) "_onyou_source": count the boss's hits of SOURCE type `kind` (each hit once: the hit counters,
+    # recovery._light_stuns / landed_hits); else the hits carrying a `kind` part you don't avoid (kind_hit: ailments)
+    share = type_shares(name).get(kind, 0.0) if stats.get("_onyou_source") else kind_hit(stats, kind, name)[0]
     scored = number(stats.get("enemySkillTime"))
     if cadence == "defence":
         every = scored or POB_SKILL_TIME
-        land = land_share(stats)
+        # (MECHD33 turn 5: for stuns, Blocked hits count: stun_land_share)
+        land = stun_land_share(stats) if stats.get("_onyou_blocked_stuns") else land_share(stats)
         dodge = 0.0  # (the old reading as it was: no dodge)
         how = f"one hit every {every:.2f} s (the defence cadence: an upper bound on hits)"
     else:
@@ -1900,7 +2130,7 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
         every = base * slowed
         red, rest = kind_land_parts(stats, kind, per_use=True)  # (the headline's per-USE red share)
         red_lands = bool(stats.get("_onyou_red_lands"))
-        land = (red if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
+        land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
         how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
                + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")
                + (" (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze)"
@@ -1942,12 +2172,11 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
 
     sources = []  # (rate a second, magnitude, what)
     bleeding = (stats.get("_bleeding") or (0.0, ""))[0] if any(BLEEDING_CHILLS.match(t) for t in lines) else 0.0
-    for kind, share in type_shares(name).items():
+    for kind in TYPES:
+        share, hit = kind_hit(stats, kind, name)
         part = 1.0 if kind == "Cold" or all_types else bleeding  # (MECHC42: Venopuncture's, while you're Bleeding)
         if share <= 0 or part <= 0:
             continue
-        key = f"{kind}TakenHit"
-        hit = max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
         m = magnitude(hit)
         rate = ailment_hits(stats, kind)[0] * (1 - avoid) * part
         if m > 0 and rate > 0:
@@ -1988,6 +2217,12 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     seconds = CHILL_SECONDS_PLAYER * (number(stats.get("SelfChillDuration")) / 100 if "SelfChillDuration" in stats
                                       else 1.0)
     immune = max((float(m.group(1)) for t in lines if (m := CHILL_IMMUNE_AFTER.match(t))), default=0.0)
+    removal = max(number(stats.get(CHILL_REMOVAL_KEY)), 0.0)  # (MECHD34: REMOVE_CHILL_ON_MANA_FLASK)
+    unremoved = 0.0
+    if removal > 0 and rate > 0:
+        unremoved = (min(1.0, seconds / (max(immune, seconds) + 1 / rate)) if immune > 0
+                     else 1 - math.exp(-rate * seconds))
+        seconds = removed_length(seconds, removal)
     if rate <= 0:
         share, share_how = 0.0, "no hit of the boss's Chills you"
     elif immune > 0:
@@ -1996,6 +2231,9 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
     else:
         share = 1 - math.exp(-rate * seconds)
         share_how = f"{seconds:.3g} s each (2 s on players x your Chill duration on you): Chilled {share:.0%} of the fight"
+    if removal > 0 and rate > 0:
+        share_how += (f" (each removed by your next Mana Flask use, {removal:.3g} a second; without it: Chilled "
+                      f"{unremoved:.0%})")
     ground_basis = ""
     if g_mag > 0:
         # (MECHC90) on the ground: the ground's Chill, a hit's only above it (the strongest applies); hits and ground
@@ -2078,7 +2316,7 @@ def ailment_rate(stats: dict, ailment: str, land: float) -> tuple[float, str]:
         return rate, (f"{land:.2f} landed hits/s x {share:.1%} that Bleed (Olroth's ThrowBack, one of its skills: LOW) x "
                       f"{1 - avoid:.0%} not avoided{kept_how}: {rate * 60:.1f} a minute")
     kind = AILMENT_TYPE[ailment]
-    share = type_shares(name)[kind]
+    share, taken = kind_hit(stats, kind, name)
     if share <= 0:
         return 0.0, f"{name} deals no {kind} hits: no source, 0"
     if avoid >= 1:
@@ -2087,8 +2325,6 @@ def ailment_rate(stats: dict, ailment: str, land: float) -> tuple[float, str]:
     if ailment == "Ignite":
         chance, how = ignite_chance(stats, land)
     else:
-        key = f"{kind}TakenHit"
-        taken = max(number(stats.get(key)) if key in stats else hit_sizes(name)[kind], 0.0)
         threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
         if threshold <= 0:
             chance, how = 1.0, f"no Ailment Threshold read: every landed {kind} hit taken to {ailment} (LOW)"
@@ -2171,7 +2407,7 @@ def slow_rate(stats: dict, land: float) -> tuple[float | None, str]:
     boss has neither (the caller keeps its labelled flat rate). `land`: the boss's landed hits a second; stats as
     ailment_rate's, with ChillAvoidChance."""
     name = boss_name(stats)
-    share = type_shares(name)["Cold"]
+    share, cold_hit = kind_hit(stats, "Cold", name)
     skills, parts = _slow_skills(name, land_share(stats), *deflect_kept(stats, "Maim"))
     if share <= 0 and not parts:
         return None, f"{name} has no Cold hit and no Slow skill found (RESEARCH14 #67; its ground Slows aren't counted)"
@@ -2179,7 +2415,7 @@ def slow_rate(stats: dict, land: float) -> tuple[float | None, str]:
     chill_how = f"{name} deals no Cold hits: no Chill"
     onsets = 0.0
     if share > 0:
-        taken = max(number(stats.get("ColdTakenHit")) if "ColdTakenHit" in stats else hit_sizes(name)["Cold"], 0.0)
+        taken = cold_hit
         threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
         dealt = taken / threshold if threshold > 0 else 1.0
         chills = land * share * (1 - avoid) if dealt >= CHILL_FLOOR else 0.0
@@ -2356,7 +2592,7 @@ FREEZE_PROTECTION = 6.0  # x the threshold after a Freeze: FreezeThresholdModifi
 FREEZE_PROTECTION_SECONDS = 14.0  # FreezeModifierDuration (MEDIUM-LOW that it applies to players)
 FREEZE_THRESHOLD_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Freeze Threshold$", re.I)
 FREEZE_FIELDS = ("FreezeAvoidChance", "SelfFreezeDuration", "AilmentThreshold", "Life", "enemySkillTime",
-                 "EvadeChance", "EffectiveBlockChance", "ColdTakenHit")
+                 "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "ColdTakenHit")
 
 
 FREEZE_HIT_SPREAD = 0.25  # (MECHC40) the Cold hits' size spread, +-25%: MEDIUM-LOW (the presets' Cold skills differ far
@@ -2407,13 +2643,12 @@ def boss_freeze_on_you(stats: dict, texts: list[str], frozen_box: bool = False,
         return 0.0, 0.0, None
     name = boss_name(stats)
     land, cadence_how = ailment_hits(stats, "Cold")  # (MECHC48: landed Cold hits a second at the boss's own cadence)
-    share = type_shares(name).get("Cold", 0.0)
+    share, hit = kind_hit(stats, "Cold", name)
     avoid = min(max(number(stats.get("FreezeAvoidChance")), 0.0), 100.0) / 100
     lines = [t.strip() for t in texts]
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in lines if (m := FREEZE_THRESHOLD_LINE.match(t)))
     threshold = (number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))) * max(1 + inc / 100, 0.0)
-    hit = max(number(stats.get("ColdTakenHit")) if "ColdTakenHit" in stats else hit_sizes(name).get("Cold", 0.0), 0.0)
     # (MECHC40) `hit_scale`: the Cold hit as the round's new boss's-Shock-on-you increase will make it (PoB's ColdTakenHit
     # was read under the last one: (1 + new / 100) / (1 + last / 100)); 1 once the Shock has settled, so the settled
     # Freeze is unchanged, but it settles in one round instead of three or four (POE2T3740's probe: the search
@@ -2695,7 +2930,7 @@ def _type_uses(stats: dict, kind: str, cadence: str, dodge: float, red_lands: bo
     name = boss_name(stats)
     if cadence == "defence" or name == _worst() or name not in bosses.USE_EVERY:
         return ailment_hits({**stats, "_onyou_cadence": "defence"}, kind)
-    share = type_shares(name).get(kind, 0.0)
+    share = kind_hit(stats, kind, name)[0]
     scored = number(stats.get("enemySkillTime"))
     slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
     base = bosses.USE_EVERY[name] if cadence == "use" else bosses.HITS_EVERY[name]  # (MECHD8: USE_EVERY, a combo once)
@@ -2706,7 +2941,7 @@ def _type_uses(stats: dict, kind: str, cadence: str, dodge: float, red_lands: bo
         return rate, (f"{name}: one damaging use every {every:.2f} s, {share:.0%} {kind}, {red:.0%} red-flash avoided, "
                       f"the rest landing {all_in:.0%} (the videos' all-in share, R41-1: your evade / block not stacked "
                       "on it)")
-    land = (red if red_lands else 0.0) + rest * (1 - dodge)
+    land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)
     rate = share / every * land if every > 0 else 0.0
     how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
            + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")
@@ -2745,10 +2980,9 @@ def _ailment_on_you(stats: dict, ailment: str, texts: list[str], cadence: str, d
     k = strikes_per_use(name) if cadence == "use" else 1.0
     kept = 1 - min(max(number(stats.get(f"{ailment}AvoidChance")), 0.0), 100.0) / 100
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
-    taken_key = f"{kind}TakenHit"
-    taken = max(number(stats.get(taken_key)) if taken_key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
+    taken = kind_hit(stats, kind, name)[1]
     immune = immune_after(texts, _AILMENT_VERB[ailment]) if ailment != "Bleed" else 0.0
-    base_seconds = {"Ignite": IGNITE_SECONDS, "Shock": SHOCK_ON_PLAYER_SECONDS, "Chill": CHILL_SECONDS_PLAYER,
+    base_seconds = {"Ignite": ignite_seconds(), "Shock": SHOCK_ON_PLAYER_SECONDS, "Chill": CHILL_SECONDS_PLAYER,
                     "Freeze": FREEZE_SECONDS_PLAYER, "Bleed": BLEED_SECONDS}[ailment]
     length = _self_seconds(stats, ailment, base_seconds)
     if ailment == "Ignite":
@@ -2892,6 +3126,11 @@ def ailments_on_you(stats: dict, texts: list[str] | None = None, worst: str = "l
                      _ailment_on_you(seen, ailment, texts, "strike", ON_YOU_DODGE)["uptime"]))
         rows.append(("the defence cadence (enemySkillTime, no dodge: the old reading)",
                      _ailment_on_you(seen, ailment, texts, "defence", 0.0)["uptime"]))
+        if type_parts(seen) is not None:  # (MECHD34, AUDIT73's NIT: the other reading where a "taken as" line moves types)
+            rows.append(("the game reads the attacker's damage type, before your 'taken as' (UNVERIFIED; the headline "
+                         "reads the type you take, as PoB: MEDIUM-LOW)",
+                         _ailment_on_you({**seen, "_onyou_ailment_by_source": True}, ailment, texts, "use",
+                                         ON_YOU_DODGE)["uptime"]))
         if g := ground_on_you(seen, ailment, texts)[0]:  # (MECHD13: the hit rows with the ground joined, as the headline)
             rows = [(label, 1 - (1 - up) * (1 - g)) for label, up in rows]
         rows.extend(pick.get("ground_rows", []))

@@ -71,7 +71,21 @@ def brittle_cold_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
 # to Critical Hit Chance": no change made (both written down; the note's "previously none" disagrees with the 0.5 data).
 # No double count when PoB 1.0 adds the flat part: the bridge overrides the skill's base damage with ours.
 BATTERSHOUT_FLAT_20 = (215.0, 322.0)  # (1.0.0 line 1180, level 20)
-BATTERSHOUT_FLAT_GROWTH = 1.055  # a level (LOW, provisional: PoB's incrementalEffectiveness 0.055; RE-CHECK at 1.0)
+BATTERSHOUT_FLAT_GROWTH = 1.055  # (the old reading, kept for reference only: no longer used)
+# (RECHECK3, 11 Dec: the 1.0 export settles the other levels, DIFFERENT below 20) TriggeredBattershoutExplosionPlayer's
+# secondary_minimum / maximum_base_physical_damage 0.8 / 1.2 x PoB's effectiveness (CalcTools.lua 189-192: the set's
+# BaseEffectiveness 1, IncrementalEffectiveness / DamageIncrementalEffectiveness at each level's ActorLevel, x
+# SkillDamageBaseEffectiveness 3.885), data/snapshot-27312575: level 20 214.9-322.4 (the note's 215-322, CONFIRMED),
+# level 19 186-280, 10 46-70, 1 3.1-4.7. The 5.5%-a-level reading overcounted every level below 20 (x2.7 at 10).
+# additional_base_critical_strike_chance 500 (5%): CONFIRMED, as PoB's 0.5 data. Its 40% of the broken Armour:
+# support_battershout_physical_damage_equal_to_%_of_broken_armour 40, CONFIRMED.
+BATTERSHOUT_FLAT_BY_LEVEL_1_0 = (
+    (3.1, 4.7), (5.3, 8.0), (8.5, 12.7), (12.0, 18.1), (16.1, 24.2), (20.7, 31.1), (26.0, 39.0), (31.9, 47.9),
+    (38.7, 58.1), (46.4, 69.6), (55.1, 82.7), (65.1, 97.6), (76.4, 114.6), (89.2, 133.8), (103.9, 155.8),
+    (120.6, 180.9), (139.7, 209.5), (161.5, 242.2), (186.4, 279.6), (214.9, 322.4), (247.6, 371.4), (285.1, 427.6),
+    (328.1, 492.1), (377.5, 566.3), (434.4, 651.7), (500.0, 750.0), (575.6, 863.4), (663.0, 994.4), (763.9, 1145.9),
+    (880.9, 1321.3), (1016.4, 1524.6), (1173.7, 1760.6), (1356.6, 2034.8), (1569.4, 2354.0), (1817.4, 2726.0),
+    (2106.8, 3160.2), (2445.0, 3667.6), (2840.9, 4261.4), (3304.9, 4957.3), (3849.4, 5774.1))  # (levels 1-40)
 
 
 def battershout_flat(level: float) -> tuple[float, str]:
@@ -79,10 +93,10 @@ def battershout_flat(level: float) -> tuple[float, str]:
     if not rules10.on():
         return 0.0, ""
     level = max(1.0, min(number(level) or 20.0, 40.0))
-    scale = BATTERSHOUT_FLAT_GROWTH ** (level - 20)
-    low, high = (v * scale for v in BATTERSHOUT_FLAT_20)
-    return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {level:g}; 215-322 at 20, "
-                              f"{BATTERSHOUT_FLAT_GROWTH - 1:.1%} a level otherwise, LOW, RE-CHECK at 1.0)")
+    at = int(level)  # (a gem level is whole: the table's row)
+    low, high = BATTERSHOUT_FLAT_BY_LEVEL_1_0[at - 1]
+    return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {at}; the 1.0 export's "
+                              "TriggeredBattershoutExplosionPlayer table)")
 
 
 # Thunderstep's Thunderous Impact (1.0.0 lines 343-346; an UNDERCOUNT: Shocked Ground the tool never made): "Now grants the
@@ -120,11 +134,13 @@ THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thu
 THUNDEROUS_IMPACT_LEVEL = 20
 THUNDEROUS_IMPACT_19 = {"mult": 4.43, "Physical": (139, 208), "Lightning": (35, 659)}  # (poe2db 1.0, level 19)
 LEVEL_20_CURVE = {"mult": 4.08 / 3.79, "min": 196 / 182, "max": 294 / 273}  # (Blood Explosion, level 19 -> 20)
-THUNDEROUS_IMPACT_MULT = THUNDEROUS_IMPACT_19["mult"] * LEVEL_20_CURVE["mult"]
+# (RECHECK3, 11 Dec: the 1.0 export, TriggeredThunderousImpactPlayer, data/snapshot-27312575) level 20: BaseMultiplier
+# 38700 (487%; level 19's 34300 = 443%, poe2db's: CONFIRMED), main_hand_weapon Physical 0.4-0.6 / Lightning 0.1-1.9 x
+# PoB's effectiveness 373.2 = 149-224 Physical, 37-709 Lightning (the curve's 150-224 / 38-710 within 1; its 4.77
+# multiplier was 2% low: DIFFERENT, now the file's 4.87), SpellCritChance 900 (9%), radius 22, 8 s: CONFIRMED.
+THUNDEROUS_IMPACT_MULT = 4.87
 THUNDEROUS_IMPACT_CRIT = 9.0
-THUNDEROUS_IMPACT_DAMAGE = {kind: (round(THUNDEROUS_IMPACT_19[kind][0] * LEVEL_20_CURVE["min"]),
-                                   round(THUNDEROUS_IMPACT_19[kind][1] * LEVEL_20_CURVE["max"]))
-                            for kind in ("Physical", "Lightning")}
+THUNDEROUS_IMPACT_DAMAGE = {"Physical": (149, 224), "Lightning": (37, 709)}
 LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
 JUMPING = "Jumping"
 
@@ -165,12 +181,44 @@ def thunderous_landings(texts: list[str], leapers: dict[str, tuple[set, float]])
 # the range's top, the level-20 roll)
 GRANTED_LEVEL = r"Level (\d+|\(\d+-\d+\))"
 FLAMEWALKER_SKILL_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Flamewalker\b", re.I)
-FLAMEWALKER_GROUND_SECONDS = 4.0  # (KeywordPopups IgnitedGround's default; LOW, provisional, RE-CHECK at 1.0)
+# (RECHECK3B, 11 Dec; RECHECK3's MECHAB1 213 / 317 verdicts) THE 1.0 EXPORT (data/snapshot-27312575):
+# specific_skill_stat_descriptions/flamewalker.csd: "Drops [IgnitedGround|Ignited Ground] while moving, which lasts 6
+# seconds and [Ignite|Ignites] as though dealing {0} to {1} [Fire] Damage" (0.5's provisional 4 s, Ignited Ground's
+# default, was an UNDERCOUNT; its Ignite's damage was unread); radiance.csd: "[Ignite|Ignites] as though dealing {0} to {1}
+# [Fire] damage" (not the old aura's 200). The {0} / {1}: GrantedEffectStatSets FlamewalkerPlayer (BaseEffectiveness 7.8)
+# / RadiancePlayer (7.5), both IncrementalEffectiveness 0.17, DamageIncrementalEffectiveness 0.0106, the floats
+# secondary_minimum / maximum_base_fire_damage 0.8 / 1.2 at all 40 levels, through PoB's spell-damage formula
+# (CalcTools.lua 189-192) at each level's ActorLevel. The mean of {0} and {1} by gem level 1-40 below (scratch/recheck3b/
+# secondary_fire.py): Flamewalker 24-36 (1), 1011-1516 (19), 1172-1758 (20); Radiance 23-35 (1), 972-1458 (19), 1127-1690
+# (20). The level is the granting line's (granted_level; "(1-20)" reads 20). The build's modifiers aren't applied to it
+# (as for the other "as though dealing" grounds).
+FLAMEWALKER_GROUND_SECONDS = 6.0
+FLAMEWALKER_FIRE_BY_LEVEL_1_0 = (
+    30.3, 44.1, 63.8, 86.3, 112.1, 141.5, 175.2, 213.6, 257.6, 307.8, 365.3, 431.2, 506.6, 593.2, 692.5, 806.7, 938.1,
+    1089.3, 1263.7, 1465.0, 1697.5, 1966.6, 2278.3, 2639.9, 3059.8, 3548.2, 4116.9, 4780.2, 5554.8, 6460.8, 7521.9,
+    8766.6, 10228.8, 11949.3, 13976.8, 16369.7, 19198.5, 22547.9, 26520.4, 31239.5)
+RADIANCE_FIRE_BY_LEVEL_1_0 = (
+    29.1, 42.4, 61.3, 83.0, 107.8, 136.1, 168.4, 205.4, 247.7, 296.0, 351.3, 414.6, 487.1, 570.4, 665.9, 775.7, 902.0,
+    1047.4, 1215.1, 1408.6, 1632.2, 1891.0, 2190.7, 2538.3, 2942.1, 3411.7, 3958.6, 4596.3, 5341.2, 6212.3, 7232.6,
+    8429.4, 9835.4, 11489.7, 13439.2, 15740.1, 18460.1, 21680.7, 25500.4, 30037.9)
+
+
+def level_fire(table: tuple[float, ...], level: int) -> float:
+    """The mean Fire a level-`level` skill Ignites as though dealing (a table above; clamped to 1-40, 20 for 0)."""
+    level = int(level) or 20
+    return table[min(max(level, 1), len(table)) - 1]
 
 
 def flamewalker_trail(text: str) -> float:
     """(R10 MECHAB1) The seconds Birth of Fury's 1.0 Flamewalker trail lasts if `text` grants the skill, else 0."""
     return FLAMEWALKER_GROUND_SECONDS if FLAMEWALKER_SKILL_LINE.search(text or "") else 0.0
+
+
+def flamewalker_fire(text: str) -> float | None:
+    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line."""
+    if not FLAMEWALKER_SKILL_LINE.search(text or ""):
+        return None
+    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, granted_level(text))
 
 
 # Radiant Grief's 1.0 lines (1.0.0 lines 313-317; UNDERCOUNTs). poe2db 8 Dec, Radiant_Grief's 1.0 block: "Increases and
@@ -200,10 +248,9 @@ def granted_level(text: str) -> int:
     """The level a "Grants Skill: Level N" / "Level (a-b)" line grants: N, or b (the level-20 roll); 0 for no line."""
     m = re.search(GRANTED_LEVEL, text or "", re.I)
     return int(re.findall(r"\d+", m.group(1))[-1]) if m else 0
-RADIANCE_BASE_FIRE = 200.0  # (LOW, provisional: the 0.5 aura's 200; RE-CHECK at 1.0)
-# (THE USER's level-20 rule, 8 Dec) Radiance and Flamewalker carry no per-level number here (the 200 above is the old
-# aura's, the trail's 4 s Ignited Ground's default): nothing to carry to level 20 until their 1.0 numbers exist; their
-# lines are read at any level or roll (GRANTED_LEVEL, granted_level gives 20 for "(1-20)").
+RADIANCE_BASE_FIRE = 200.0  # (the 0.5 aura's; no longer read: RADIANCE_FIRE_BY_LEVEL_1_0, RECHECK3B)
+# (THE USER's level-20 rule, 8 Dec) their lines are read at any level or roll (GRANTED_LEVEL, granted_level gives 20 for
+# "(1-20)"), and the 1.0 export's per-level damage (FLAMEWALKER_ / RADIANCE_FIRE_BY_LEVEL_1_0) at that level.
 
 
 def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[dict], list[dict]]:
@@ -229,13 +276,15 @@ def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mo
         return 0.0, "", 0.0
     scale = max(number(light_mod), 0.0) ** 0.5 if number(light_mod) > 0 else 1.0
     radius = number(presence_m) * scale
-    head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0: your {number(presence_m):.1f} m Presence x "
-            f"{scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealt {RADIANCE_BASE_FIRE:g} Base Fire "
-            "Damage, the old aura's; row: a 2 m pulse would " + ("reach" if number(boss_m) <= 2.0 else "miss")
-            + " the boss")
+    level = granted_level(line) or 20
+    fire = level_fire(RADIANCE_FIRE_BY_LEVEL_1_0, level)
+    head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0 (its reach): your {number(presence_m):.1f} m "
+            f"Presence x {scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealing {fire:,.0f} Fire on "
+            f"average at level {level} (the 1.0 export's radiance.csd / RadiancePlayer, RECHECK3B); row: a 2 m pulse "
+            "would " + ("reach" if number(boss_m) <= 2.0 else "miss") + " the boss")
     if radius >= number(boss_m):
-        return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", RADIANCE_BASE_FIRE
-    return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", RADIANCE_BASE_FIRE
+        return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", fire
+    return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", fire
 
 
 # Empire's Grasp's 1.0 line (1.0.0 lines 409-411; an UNDERCOUNT): "Now grants Sundered Armour on Knocking back enemies with
@@ -276,9 +325,16 @@ def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tu
 # from bosses.cull_threshold / PoB's CullMultiplier) and Damage INC under the enemy's LowLife condition (PoB's
 # conditionEnemyLowLife box, which Search.weigh_life weighs at the boss's Low Life share once the build has a "low life"
 # line: the item's 1.0 line must name Low Life (FOR COV75), else the damage part stays off, the lower reading).
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 23) The 1.0 files settle it: the item line is "You have
+# Executioner" (Mods UniqueHasExecutioner1, stat has_executioner_buff 1; the 1.0 PoB overlay's ModItemExclusive.lua 2964),
+# held while worn (no trigger; the 20 s is the Guillotine's), and the 1.0 KeywordPopups Executioner reads "The Executioner
+# Buff grants 100% increased Culling Strike Threshold and 100% increased Damage with Hits against Enemies that are on Low
+# Life" (both 100s CONFIRMED). The damage part is Hits only: PoB's ModFlag.Hit (before: all damage, so a DoT or ailment
+# build's Low Life damage was an OVERCOUNT). Its Low Life weighing: Search.weigh_life now also runs for this line (the
+# real line names no Low Life, so the damage part was never weighed on a real copy: an UNDERCOUNT there).
 EXECUTIONER_LINE = re.compile(r"\b(?:grants?|you have)(?: the)? Executioner\b", re.I)
 EXECUTIONER_CULL_INC = 100.0  # (1.0.0 line 462)
-EXECUTIONER_LOW_LIFE_INC = 100.0  # (best judgment: the note's 100% read as both parts; RE-CHECK at 1.0)
+EXECUTIONER_LOW_LIFE_INC = 100.0  # (the 1.0 KeywordPopups Executioner: "100% increased Damage with Hits"; RECHECK3D)
 
 
 def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
@@ -286,13 +342,13 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
     if not any(EXECUTIONER_LINE.search(t) for t in texts):
         return [], []
     return ([models.raw_mod("CullPercent", "INC", EXECUTIONER_CULL_INC),
-             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife")],
+             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife", mod_flags=["Hit"])],
             [{"label": "Executioner (Myris Uxor, 1.0)*",
               "value": f"{EXECUTIONER_CULL_INC:g}% increased Culling Strike Threshold, {EXECUTIONER_LOW_LIFE_INC:g}% "
-                       "increased Damage against the boss on Low Life",
-              "confidence": "MEDIUM-LOW (1.0.0 line 462; RE-CHECK at 1.0: the damage part's size)",
-              "basis": "the buff held all fight while worn; its damage part read as the note's 100% (row: 50% if smaller, "
-                       "not scored); the Low Life part weighed at the boss's Low Life share (Search.weigh_life)"}])
+                       "increased Damage with Hits against the boss on Low Life",
+              "confidence": "HIGH (the 1.0 KeywordPopups Executioner; Mods UniqueHasExecutioner1)",
+              "basis": "the buff held all fight while worn ('You have Executioner'); its damage part on Hits only, "
+                       "weighed at the boss's Low Life share (Search.weigh_life)"}])
 
 
 # The Sentry's 1.0 line (1.0.0 lines 516-517; an UNDERCOUNT): "No longer grants Accuracy Rating. It now grants your ignites
@@ -306,8 +362,14 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # Ignite's damage a second up and its duration down by the same factor, so PoB's average Ignite DPS rises only where the
 # Ignite is kept up: a rarely-up Ignite deals the same total, sooner; POE2T16100). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
 # bonus (both MEDIUM, small). No Ignite: 0, said.
-SENTRY_LINE = re.compile(r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?"
-                         r"(\d+)%", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHAB1 27) The REAL 1.0 line: the 1.0 export's Mods
+# UniqueIgnitesFasterBurnPerRecentIgnite1, stat ignites_you_inflict_deal_damage_+%_faster_per_ignite_inflicted_recently_up_
+# to_200% 10, "Ignites you inflict deal Damage 10% faster per Ignite you\nhave inflicted Recently, up to a maximum of 200%"
+# (the 1.0 PoB overlay's ModItemExclusive.lua 6400: two item lines). The note's wording had no "you inflict" and one line,
+# so a real 1.0 Sentry counted 0 (an UNDERCOUNT). Now "you inflict" is optional and the two lines are joined
+# (models.join_split_lines). PoB applies neither fragment (Item.lua skips a line with leftover text), so no double count.
+SENTRY_LINE = re.compile(r"Ignites (?:you inflict )?deal Damage (\d+)% faster per Ignite you\s+have inflicted Recently, "
+                         r"up to (?:a maximum of )?(\d+)%", re.I)
 RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds; conditions.RECENTLY)
 
 
@@ -327,7 +389,7 @@ def ignites_a_second(stats: dict) -> tuple[float, str]:
 
 def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for The Sentry's 1.0 line at `rate` Ignites inflicted a second (the note above)."""
-    m = next((m for t in texts if (m := SENTRY_LINE.search(t))), None)
+    m = next((m for t in models.join_split_lines(list(texts)) if (m := SENTRY_LINE.search(t))), None)
     if m is None:
         return [], []
     each, cap = float(m.group(1)), float(m.group(2))
@@ -380,13 +442,31 @@ GAS_ARROW_10_LEVELS = (7, 20)
 GAS_ARROW_10_FIELDS = ("TotalDPS", "AverageDamage", "PoisonDPS", "IgniteDPS", "BleedDPS")
 
 
+# (RECHECK3B, 11 Dec; RECHECK3's MECHBB3 890 verdict: the geometric curve read ~5% over at 13, 4.43 vs 4.22) THE 1.0
+# EXPORT (data/snapshot-27312575, GrantedEffectStatSetsPerLevel BaseMultiplier) at every gem level 1-40:
+# GasArrowGasDegenPlayer (the Cloud) and GasArrowGasExplosionPlayer (the Explosion); the notes' 7 / 20 ends to the %.
+GAS_ARROW_10_BY_LEVEL = {
+    "Poison Cloud": (
+    1.60, 1.76, 1.94, 2.13, 2.32, 2.52, 2.73, 2.94, 3.14, 3.37, 3.62, 3.90, 4.22, 4.57, 4.96, 5.40, 5.90, 6.45,
+    7.08, 7.79, 8.57, 9.42, 10.37, 11.40, 12.54, 13.80, 15.18, 16.70, 18.37, 20.20, 22.22, 24.45, 26.89, 29.58,
+    32.54, 35.79, 39.37, 43.31, 47.64, 52.41),
+    "Explosion": (
+    1.80, 1.98, 2.18, 2.39, 2.60, 2.83, 3.07, 3.30, 3.53, 3.79, 4.07, 4.39, 4.74, 5.14, 5.58, 6.08, 6.63, 7.26,
+    7.97, 8.76, 9.64, 10.60, 11.66, 12.83, 14.11, 15.52, 17.08, 18.78, 20.66, 22.73, 25.00, 27.50, 30.25, 33.28,
+    36.61, 40.27, 44.30, 48.73, 53.60, 58.96)}
+
+
 def gas_arrow_10_multiplier(label: str, level: float) -> float:
-    """Gas Arrow's 1.0 Attack Damage multiplier for set `label` at gem `level` (0.0 for a set the line doesn't name)."""
-    ends = GAS_ARROW_10.get(label)
-    if not ends or level <= 0:
+    """Gas Arrow's 1.0 Attack Damage multiplier for set `label` at gem `level` (0.0 for a set the line doesn't name):
+    the export's (GAS_ARROW_10_BY_LEVEL), linear between whole levels, clamped to 1-40."""
+    table = GAS_ARROW_10_BY_LEVEL.get(label)
+    if not table or level <= 0:
         return 0.0
-    low, high = GAS_ARROW_10_LEVELS
-    return ends[0] * (ends[1] / ends[0]) ** ((level - low) / (high - low))
+    at = min(max(float(level), 1.0), float(len(table)))
+    low = int(at)
+    if low >= len(table):
+        return table[-1]
+    return table[low - 1] + (table[low] - table[low - 1]) * (at - low)
 
 
 def gas_arrow_10_sets(sets: list[dict], scored: str | None) -> tuple[list[dict], float, list[dict]]:

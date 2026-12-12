@@ -44,13 +44,15 @@ def test_10_rows(pools, monkeypatch):
     mods, _ = pools
     item = _by_id(items10.mods_10(mods["Item"]))
     assert item["SpellDamage6"]["1"] == "(39-45)% increased Spell Damage"
-    assert item["SpellDamage5"]["1"] == "(34-39)% increased Spell Damage"  # (23-26) x 45/30, round half to even
+    assert item["SpellDamage5"]["1"] == "(33-38)% increased Spell Damage"  # (RECHECK1: the 1.0 export row; the x 45/30 guess gave (34-39))
     assert item["FireDamagePercent6"]["1"] == "(35-40)% increased Fire Damage"
     assert item["CastSpeedJewellery6"]["1"] == "(21-24)% increased Cast Speed"
     assert item["IncreasedCastSpeedTwoHand7"]["1"] == "(43-48)% increased Cast Speed"
     assert item["DamageWithBows6"]["1"] == "(41-45)% increased Damage with Bow Skills"
     assert item["IncreasedLife13"]["1"] == "+(225-250) to maximum Life"
-    assert item["IncreasedLife12"]["1"] == "+(222-232) to maximum Life" and item["IncreasedLife11"]["1"] == "+(175-189) to maximum Life"
+    # (RECHECK1: the 1.0 export's rows replace the guesses: the shared rows changed too)
+    assert item["IncreasedLife12"]["1"] == "+(200-224) to maximum Life" and item["IncreasedLife11"]["1"] == "+(180-199) to maximum Life"
+    assert item["IncreasedLife9"]["1"] == "+(140-159) to maximum Life"
     crit = dict(zip(item["CriticalMultiplier5"]["weightKey"], item["CriticalMultiplier5"]["weightVal"]))
     assert crit["gloves"] == 0
     fire9 = dict(zip(item["AddedFireDamage9"]["weightKey"], item["AddedFireDamage9"]["weightVal"]))
@@ -70,6 +72,7 @@ def test_implicits(pools, monkeypatch):
     _, bases = pools
     by = {b["name"]: b for b in bases}
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (ITEMS4: Wide Belt's (1-3) -> (1-2) again: the manager's 11 Dec 18:55 ruling, revised on live evidence: the live game outranks the export: RESEARCH110, 0 of 340 live 1.0 belts show 3 Charm Slots, the trade site's stat range is 1-2; the export's (1-3) is a labelled row, items10._charm_slot_rows)
     for name, (old, new) in [("Wide Belt", ("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")),
                              ("Fine Belt", ("0.17 charges", "(0.25-0.33) charges")),
                              ("Rawhide Belt", ("(20-30)% increased Life", "(30-40)% increased Life")),
@@ -78,7 +81,7 @@ def test_implicits(pools, monkeypatch):
         assert old in by[name]["implicit"], name  # (0.5's text is what the table names)
         assert new in items10.base_10(by[name])["implicit"] and old not in items10.base_10(by[name])["implicit"], name
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert items10.base_10(by["Wide Belt"]) == by["Wide Belt"]
+    assert items10.base_10(by["Wide Belt"]) == by["Wide Belt"] and items10.base_10(by["Fine Belt"]) == by["Fine Belt"]
 
 
 def test_weapon_implicits(pools, monkeypatch):
@@ -90,12 +93,19 @@ def test_weapon_implicits(pools, monkeypatch):
     for (name, kind), swaps in items10.BASE_IMPLICITS_10.items():
         if name == "*":
             continue
+        if name == "Bladed Spear":  # (RECHECK6: 1.0's name for Sword Spear, renames_1_0.yaml line 1555; both keyed)
+            assert "Sword Spear" in by
+            continue
         assert by[name]["type"] == kind, name
         new = items10.base_10(by[name])["implicit"]
         for old, line in swaps:
             assert old is None or old in by[name]["implicit"], name
             assert line in new and (old is None or old not in new), name
-    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "Loads an additional bolt"
+    # (RECHECK6: the 1.0 export / GGG's 11 Dec edit: Construct trades the bolt for Cooldown Recovery; Bleak keeps it)
+    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "(15-25)% increased Cooldown Recovery Rate"
+    assert items10.base_10(by["Bleak Crossbow"])["implicit"] == "Loads an additional bolt"
+    assert items10.base_10(by["Blackfire Crossbow"])["implicit"] == "20% more Ignite duration"
+    assert items10.base_10(by["Artillery Bow"])["implicit"] == "Bow Rain Skills fire 50% increased number of Projectiles"
 
 
 def test_crit_lines(pools, monkeypatch):
@@ -104,9 +114,13 @@ def test_crit_lines(pools, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     mods, _ = pools
     item = _by_id(items10.mods_10(mods["Item"]))
-    assert item["LocalCriticalStrikeChance6"]["1"] == "(57-66)% increased Critical Hit Chance"
-    assert item["LocalCriticalStrikeChance5"]["1"] == "(50-58)% increased Critical Hit Chance"  # (3.81-4.4) x 66/5
-    assert item["LocalCriticalStrikeChance1"]["1"] == "(13-20)% increased Critical Hit Chance"
+    # (RECHECK1: the 1.0 export: new LocalIncreasedCriticalStrikeChance1-6 rows, the old "+%" rows weight 0)
+    assert item["LocalIncreasedCriticalStrikeChance6"]["1"] == "(57-66)% increased Critical Hit Chance"
+    assert item["LocalIncreasedCriticalStrikeChance5"]["1"] == "(47-56)% increased Critical Hit Chance"
+    assert item["LocalIncreasedCriticalStrikeChance1"]["1"] == "(10-16)% increased Critical Hit Chance"
+    assert dict(zip(item["LocalIncreasedCriticalStrikeChance1"]["weightKey"],
+                    item["LocalIncreasedCriticalStrikeChance1"]["weightVal"]))["weapon"] == 1
+    assert not any(any(item[f"LocalCriticalStrikeChance{n}"]["weightVal"]) for n in range(1, 7))
     assert item["CriticalStrikeChance6"]["1"] == "(35-40)% increased Critical Hit Chance"
     assert item["AttackCriticalStrikeChance6"]["1"] == "(35-38)% increased Critical Hit Chance for Attacks"
     for n in range(1, 6):

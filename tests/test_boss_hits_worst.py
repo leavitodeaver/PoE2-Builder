@@ -7,7 +7,7 @@ import pytest
 from builder.search import boss_hits, bosses
 
 
-def test_worst_case_reads_its_own_hits_red_flash_ignite_and_corrupted_blood():
+def test_worst_case_reads_its_own_hits_red_flash_ignite_and_corrupted_blood(monkeypatch):
     worst = bosses.WORST
     counts = boss_hits.hit_table(worst)[1]
     assert counts == bosses.WORST_HIT_COUNTS and all(counts[t] > 0 for t in boss_hits.TYPES)
@@ -25,7 +25,11 @@ def test_worst_case_reads_its_own_hits_red_flash_ignite_and_corrupted_blood():
     assert "+8.0% increased" in how and chance == pytest.approx(0.2 * 1.08)
     # Corrupted Blood: the real preset with the largest share (one of the Fell Serpent's 11 damaging skills, 3 s)
     assert boss_hits.corrupted_blood(worst) == pytest.approx((1 / 11, 3.0))
+    # (MECHD34) under 0.5 it holds Energy Shield Recharge off; under 1.0 it deals no damage over time (1.0.0 line 544)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert ("Corrupted Blood" in [w for _, _, w in boss_hits.es_dot({**stats, "IgniteAvoidChance": 100})])
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert ("Corrupted Blood" not in [w for _, _, w in boss_hits.es_dot({**stats, "IgniteAvoidChance": 100})])
     # a real preset is unchanged
     assert boss_hits.hit_table("Arbiter of Ash")[1] == {"Fire": 17, "Physical": 7}
     assert boss_hits.corrupted_blood("Arbiter of Ash") is None

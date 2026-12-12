@@ -12,7 +12,7 @@
   title: N% of Physical Damage prevented Recouped as Energy Shield per enemy Power (Scarred Faith), recovery model
   kind: pob_gap
   model: recovery
-  match: '^(\(\d+-\d+\)|\d+)% of Physical Damage prevented Recouped as Energy Shield per (?:enemy|target) Power$'
+  match: '^(\(\d+-\d+\)|\d+)% of Physical Damage prevented Recouped as Energy Shield per (?:enemy|target|monster) Power$'
   replace: []
   confidence: reported
   notes: >-

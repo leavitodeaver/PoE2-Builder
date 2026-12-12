@@ -1,0 +1,17 @@
+{
+ "snapshot": "snapshot-26744644",
+ "pob_pin": "bb52d6b368307457eb9c54bb13f1829993d390b1",
+ "rows": 593,
+ "blocks": 514,
+ "forms": {
+  "fit": 387,
+  "unparsed": 128,
+  "empty": 3
+ },
+ "conflicts": [
+  "remnant_effect_+%"
+ ],
+ "partial_blocks": [
+  "abyss_socketable_movement_speed_is_only_base_+%_per_15_spirit_up_to_+40%"
+ ]
+}

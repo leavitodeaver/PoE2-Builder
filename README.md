@@ -5,13 +5,45 @@ and roadmap are in [PLAN.md](PLAN.md). The old Rust attempt lives untracked in `
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and git. Windows only for now: the engine runs on
-PoB's bundled 64-bit LuaJIT DLL.
+Runs on Windows and Linux. On Windows it needs [uv](https://docs.astral.sh/uv/) and git; the
+engine runs on PoB's bundled 64-bit LuaJIT DLL.
 
 ```
 uv sync
 uv run python scripts/fetch_pob.py
 ```
+
+### Run it on Linux
+
+Tested on Ubuntu 24.04 (x86-64); Ubuntu 22.04, Debian and other apt-based systems use the same
+steps. Once, in the project folder:
+
+```
+./setup-linux.sh
+```
+
+It installs what is missing (a C compiler, make, git, curl, zlib: through apt, asking for your
+password; uv and Python 3.14 in your home folder), checks out the pinned Path of Building, and
+builds Path of Building's own LuaJIT for Linux into `vendor/luajit-linux/` (the same LuaJIT
+commit PoB's Windows DLL is built from). On a system without apt, install those packages
+yourself and run it again. Then, each time:
+
+```
+./start.sh
+```
+
+It starts the local server and opens the page in your browser (keep the terminal open; Ctrl+C
+stops it). `./start.sh --no-browser --port 8770` passes options to the server.
+
+Game data: copy the `data/` folder of a Windows install of PoE2 Builder into this folder (its
+`game-*`, `game-art-*`, `tree-art-*`, `prices` and `trade` folders; the `pob-*` folder can be
+copied too or made on Linux with `uv run python -m builder.data dump`).
+
+The Linux engine gives the same numbers as Windows: on the gate's reference builds and test
+builds every one of PoB's 66,281 answers matched exactly (`tools/port_compare.py`, PORT1,
+10 Dec 2026). The only difference found is in the last bit of a few passive tree positions
+(the two systems' C math libraries round sin / cos differently), far too small to move any
+node in or out of a jewel's radius.
 
 ## Use
 

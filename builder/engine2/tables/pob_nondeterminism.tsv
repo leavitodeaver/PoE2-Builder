@@ -1,0 +1,11 @@
+# ENGINE3: what two PoB runs of the SAME calls are proven to answer differently, and how both sides are normalised before a
+# comparison (builder/engine2/compare.py normalise). Only proven rows; any other difference counts. path: a dotted path to
+# the value inside the answer ("" = the whole answer); for drop_key, the key dropped at every depth.
+# rules: order_free (one list's order), order_free_deep (every list's order at any depth), xml_table_lines
+# (replay.table_order_free), drop_key.
+method	path	rule	evidence
+sourceLines	lines	order_free	replay.py ORDER_FREE: filled in pairs(build.itemsTab.slots) (bridge.lua sourceLines); POE2T2607, 38 answers the same lines in another order
+unsupportedInBuild	lines	order_free	replay.py ORDER_FREE: pairs(allocNodes) then pairs(slots); PERF6 POE2T2621 (99 of 120 builds), PERF7 POE2T2635 / 2636
+auditCoverage		order_free_deep	replay.py ORDER_FREE_DEEP: pairs(itemMods) / pairs(mods); POE2T2808, 2860, 2861, 2862
+exportXml	xml	xml_table_lines	replay.py TABLE_ORDER_LINES ({base:, <StatSetIndex, <StatSetCalcsIndex): Item.lua 2034 / 2064, SkillsTab.lua 527-536; POE2T2621, 2765 / 2766
+*	seconds	drop_key	replay.py TIMING_KEYS: the bridge's stopwatch, never equal twice

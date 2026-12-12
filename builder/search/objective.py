@@ -22,7 +22,8 @@ import os
 import re
 
 from builder.request.schema import DefenceStyle, Objective as Goal
-from builder.search import boss_hits, flasks, recovery
+from builder.search import boss_hits, flasks, involvement, recovery
+from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
 from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
@@ -196,6 +197,12 @@ MAIN_COST_POOLS = {
     "ESCostWarningList": ("EnergyShield", "ESCost"), "WardCostWarningList": ("Ward", "WardCost"),
     "RageCostWarningList": ("Rage", "RageCost"),
 }
+# (SEARCH69; COV78's bt01 F2 via the manager 9 Dec 05:37) PoB's "You cannot pay Life costs of skills while You have Energy
+# Shield and have Eternal Life allocated" (Build.lua 2503): output.EternalLifeWarning, set in the same main-mode cost pass
+# as the lists above (Calcs.lua 561: the EternalLife flag, a skill with a LifeCost > 0, EnergyShieldRecoveryCap > 0). A
+# skill you can't pay for can't be used: a hard limit like COST_WARNINGS. bt01 (Lich, 400 div) ended INFEASIBLE on it:
+# no step read it, so nothing removed the Life-cost source or Eternal Life. Seen on a commit (main mode), not in a what-if.
+ETERNAL_LIFE_WARNING = "EternalLifeWarning"
 MAIN_COST_FIELDS = sorted({f for pair in MAIN_COST_POOLS.values() for f in pair}
                           | {"EnergyShieldProtectsMana", "LifeReservedPercent", "ManaReservedPercent"})
 
@@ -492,7 +499,7 @@ def self_bleed_taken(stats: dict) -> float:
     return (bleed * (number(stats.get("PhysicalTakenDotMult")) if "PhysicalTakenDotMult" in stats else 1.0)
             * _heart(stats, "Bleed", boss_hits.BLEED_SECONDS)
             + poison * (number(stats.get("ChaosTakenDotMult")) if "ChaosTakenDotMult" in stats else 1.0)
-            * _heart(stats, "Poison", boss_hits.POISON_SECONDS))
+            * _heart(stats, "Poison", boss_hits.poison_seconds()))
 
 
 # (MECHC37) The boss's Ignites on you (boss_hits.boss_ailments_on_you, every build; plus the extra a "+N% chance to be
@@ -511,7 +518,7 @@ def boss_ignite_taken(stats: dict) -> float:
     if burn <= 0:
         return 0.0
     return (burn * (number(stats.get("FireTakenDotMult")) if "FireTakenDotMult" in stats else 1.0)
-            * _heart(stats, "Ignite", boss_hits.IGNITE_SECONDS))  # (MECHD22: Heartstopper; MECHD30: together)
+            * _heart(stats, "Ignite", boss_hits.ignite_seconds()))  # (MECHD22: Heartstopper; MECHD30: together)
 
 
 # (MECHC35; COV38's sweep, an UNDERCOUNT) Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (PoB
@@ -653,6 +660,40 @@ def life_reserved_open(stats: dict, hits: float) -> float | None:
     return math.exp(-max(hits, 0.0) * window)
 
 
+# (MECHD35, AUDIT78 A67-139) the 1.0 Corrupted Blood reading is LOW (each hit inflicts the half-Life cap) and moves every
+# build fought against a preset with it, the default worst-case pinnacle included (the Fell Serpent's 1 of 11 skills):
+# boss_recovery's "no_blood_share" is the share without it (the 0.5 rules' reading has no such Life loss either), shown
+# beside the headline in the Recovery row (run.recovery_text). NO_BLOOD in the stats turns the Life loss off.
+NO_BLOOD = "_no_corrupted_blood"
+
+
+def corrupted_blood_taken(stats: dict, taken: dict[str, float], hits: float) -> tuple[float, str]:
+    """(MECHD34) The extra Life lost a second to the boss's Corrupted Blood under 1.0 (boss_hits.corrupted_blood_loss_10),
+    its Life damage the boss's damage after mitigation x each type's share reaching Life (boss_hits.life_reach's
+    headline; all of it without Energy Shield)."""
+    if stats.get(NO_BLOOD) or not boss_hits.corrupted_blood(boss_hits.boss_name(stats)) or not boss_hits._rules10():
+        return 0.0, ""
+    life_taken = sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
+    return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken)
+
+
+def nonhit_split(stats: dict, own: float) -> tuple[float, float]:
+    """(MODEL15, ruling 4) (the non-hit loss a second that lands on Energy Shield, that bypasses it): the build's own
+    degen and Bleed `own` (boss_recovery's) split as own_loss splits them (each type's Energy Shield bypass, Decree of
+    Loyalty, The Black Doubt; all on Life where own_loss reads none of it: Heartbound's per-event damage, LOW), and the
+    boss's Ignites (boss_ignite_taken) as Fire damage over time: Energy Shield first but for its Fire bypass (all on Life
+    under The Black Doubt). Without Energy Shield, all on Life."""
+    ignite = boss_ignite_taken(stats)
+    if number(stats.get("EnergyShield")) <= 0:
+        return 0.0, own + ignite
+    split = own_loss(stats)
+    total = split["EnergyShield"] + split["Life"]
+    own_es = own * split["EnergyShield"] / total if total > 0 else 0.0
+    bypass = 1.0 if number(stats.get(DOT_BYPASSES_ES)) > 0 else (
+        min(max(number(stats.get("FireEnergyShieldBypass")), 0.0), 100.0) / 100)
+    return own_es + ignite * (1 - bypass), (own - own_es) + ignite * bypass
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -660,14 +701,29 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     (cProfile inflates Python calls), run at every score (boss_hits.biggest_reading's mean_hits rebuilds every real
     preset's hit tables for the worst-case pinnacle)."""
     taken, hits, deflect = boss_taken(stats)
-    own = max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)  # (MECHC32: your own item's Bleed)
+    own = own_nonhit_loss(stats)  # (MECHC32: your own item's Bleed)
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
+    blood, blood_how = corrupted_blood_taken(stats, taken, hits)  # (MECHD34: 1.0's Corrupted Blood on you)
+    incoming += blood
     parts = {}
+    # (R10 MODEL14, the manager's 11:12 ruling) Mana recovery counts only up to the damage Mind over Matter puts on Mana:
+    # the boss's hits PAST Energy Shield (recovery.mom_mana_drain, the same figure the Mana cost cap takes off; PoB's
+    # order, CalcDefence 588-620) + MoM x the non-hit loss (own degen, your items' Bleed, the boss's Ignites; PoB puts
+    # degens through Energy Shield first too, CalcDefence 3938-3950: split since MODEL15, below).
+    # Before: MoM x ALL landed hits, also those Energy Shield took (an OVERCOUNT of the Mana drain, so of Mana's part).
+    # (MODEL15, the manager's ruling 4 of 11 Dec 13:21: YES) the non-hit loss now goes through Energy Shield first as
+    # the hits do (recovery.past_energy_shield's `nonhit`, one shared function: CalcDefence 3938-3950), so only what
+    # bypasses Energy Shield or what its recovery doesn't refill reaches Mind over Matter (before: MoM x all of it)
+    # (R10 MODEL16, A67-163: recovery.mom_mana_drain's note) the one shared drain, and only the cost the cap lets the
+    # build pay (cost_paid: Mind over Matter's draw first, the casts from what is left, the cap's order); before,
+    # the FULL cost came off first and Mana's part was then capped at the drain: the same Mana spent twice
+    mom_drain = recovery_module.mom_mana_drain(stats)[0]
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
-        net = max(sum(number(stats.get(f)) for f in fields) + back - (number(stats.get(cost)) if cost else 0.0), 0.0)
+        net = max(sum(number(stats.get(f)) for f in fields) + back - (cost_paid(stats, pool) if cost else 0.0),
+                  0.0)
         if pool == "Mana":
-            net = min(net, incoming * min(number(stats.get("sharedMindOverMatter")), 100) / 100)
+            net = min(net, mom_drain)
         parts[pool] = net
     recharged, recharging = es_recharge(stats, hits)
     if recharged > 0:  # (it refills only what was lost: at most the incoming damage)
@@ -684,7 +740,8 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     share = recovery / incoming if incoming > 0 else float("inf")
     result = {"recovery": recovery, "incoming": incoming, "share": share, "parts": parts, "hits": hits,
               "deflect": 1 - deflect, "no_deflect_share": share, "own_degen": own, "recharging": recharging,
-              "life_recharging": life_share, "life_reserved_open": reserved,
+              "life_recharging": life_share, "life_reserved_open": reserved, "corrupted_blood": blood,
+              "corrupted_blood_how": blood_how,
               "recharge_stopped": [name for pool, name, field in (("EnergyShield", "Energy Shield", "EnergyShieldRecharge"),
                                                                   ("Life", "Life", "LifeRecharge"))
                                    if number(stats.get(field)) > 0 and own_loss(stats)[pool] > 0]}
@@ -695,12 +752,33 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     # bound beside the headline's average hit (boss_hits.biggest_reading; None when no type's biggest differs)
     if rows and not stats.get("_biggest") and (big := boss_hits.biggest_reading(stats)) is not None:
         result["biggest_share"] = boss_recovery(big)["share"]
+    if rows and blood > 0:  # (MECHD35, A67-139: the reading without 1.0's Corrupted Blood, beside the headline)
+        result["no_blood_share"] = boss_recovery({**stats, NO_BLOOD: True}, rows=False)["share"]
     return result
 
 
 def with_life_es(stats: dict) -> dict:
     """LifePlusEnergyShield: maximum Life + maximum Energy Shield, the Life + ES floor's stat (Floors.life_es)."""
     stats["LifePlusEnergyShield"] = number(stats.get("Life")) + number(stats.get("EnergyShield"))
+    return stats
+
+
+# (SEARCH68; COV78's Jarngreipr, the manager 9 Dec 00:34) A model that lowers an attribute requirement PoB can't
+# (models.dex_satisfied_requirements: Jarngreipr as Way of the Stonefist transforms it) computes it at a models() pass,
+# from the build's sources then. Laid over later readings as it is, a what-if or commit that RAISES the requirement (a new
+# gem, a heavier weapon) would read as met: a build that can't use its gear or gems. So the build carries
+# {"ReqStr" / "ReqDex" / "ReqInt": (PoB's number it was computed from, the lowered need)} (Build.req_overrides, through
+# added_stats under this key), and a reading takes the lowered need only while PoB's own number still equals the one it
+# was computed from; otherwise PoB's stands until the next resolve recomputes it (never an unmet requirement read as met).
+REQ_OVERRIDES_FIELD = "_req_overrides"
+REQ_MATCH = 0.5  # (attribute requirements are whole numbers: "the same number" within rounding)
+
+
+def with_req_overrides(stats: dict) -> dict:
+    for key, pair in (stats.get(REQ_OVERRIDES_FIELD) or {}).items():
+        at, lowered = number(pair[0]), number(pair[1])
+        if key in stats and abs(number(stats.get(key)) - at) <= REQ_MATCH and lowered < number(stats.get(key)):
+            stats[key] = lowered
     return stats
 
 
@@ -827,6 +905,29 @@ MAIN_COST_SHARE = "MainCostShare"
 # (MECHBB4) the Mana a second a main the totem USES (Shockwave Totem's slam) costs the player in placing the totems it
 # keeps up (Assumptions.mana_cap: the summoner's cost a placement x the placements a second): PoB's main skill holds none
 TOTEM_PLACING_MANA = "TotemPlacingManaPerSecond"
+# (R10 MODEL16, AUDIT82 A67-163) the share of the main's costs the Mana cost cap lets the build pay (Assumptions.
+# cost_scale: its casts slowed to what its pools pay, a DPS MORE line, so PoB's cost fields stay at the full pace;
+# Build.added_stats publishes it below 1). Absent: 1.
+COST_CAP_PAID = "CostCapPaidShare"
+
+
+def own_nonhit_loss(stats: dict) -> float:
+    """The build's own loss a second that isn't a boss hit: its degen (TotalBuildDegen) + its own items' Bleed
+    (self_bleed_taken; MECHC32), boss_recovery's `own` (the boss's Ignites are nonhit_split's)."""
+    return max(number(stats.get(BUILD_DEGEN)), 0.0) + self_bleed_taken(stats)
+
+
+def cost_paid(stats: dict, pool: str) -> float:
+    """(R10 MODEL16, A67-163: recovery.mom_mana_drain's note) a pool's skill cost a second the build really pays: PoB's
+    cost field x MAIN_COST_SHARE (+ TOTEM_PLACING_MANA for Mana), x the share the cost cap lets it pay (COST_CAP_PAID),
+    the cap having taken Mind over Matter's drain off first. boss_recovery and recovery.black_doubt_cap net this."""
+    field = {"Mana": "ManaPerSecondCost", "Life": "LifePerSecondCost"}.get(pool)
+    if field is None:
+        return 0.0
+    share = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
+    capped = min(max(number(stats.get(COST_CAP_PAID)), 0.0), 1.0) if COST_CAP_PAID in stats else 1.0
+    return (max(number(stats.get(field)), 0.0) * share
+            + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)) * capped
 
 
 def sustain(stats: dict) -> tuple[float, str | None]:
@@ -842,6 +943,58 @@ def sustain(stats: dict) -> tuple[float, str | None]:
             if share < worst:
                 worst, pool_name = share, pool
     return worst, pool_name
+
+
+# (SEARCH73; TRAIN176B's 19147 via the manager 10 Dec 20:59: "any cost the build can't pay") A per-second cost the build
+# can't keep up. PoB's cost check (Calcs.lua 545-560; cost_short here) reads one use's cost (LifeCost, ManaCost ...)
+# against the pool; a channelled skill's cost is per second (LifePerSecondCost, CalcOffence 6217), which no PoB check
+# reads. 19147's 2b75d delivered Resonating Shield (channelled) with The Covenant ("Skills Gain 100% of Mana Cost as
+# Extra Life Cost") on Chaos Inoculation (KeywordPopups: "Maximum Life is 1"): 91 Life a second from 1 Life, no Life
+# recovery, and PoB warned nothing (POE2T16997, real PoB: every per-use cost 0, warnings []). The rule: the main skill's
+# per-second cost from a pool (x MAIN_COST_SHARE) is unpayable when the pool's unreserved amount plus what the build
+# regains in it in one second (the sustain fields and hit recovery) is under it: a hard limit, like PoB's per-use
+# warning. The one-second window is an ASSUMPTION (MEDIUM-LOW: how often a channel takes its cost isn't in the data);
+# the game rule for a Life cost above current Life is UNVERIFIED in the game's own words (checked: KeywordPopups for
+# Chaos Inoculation / Blood Magic, the patch-notes archive 0.1.0-1.0.0 for "life cost" / "enough life", poe2db's Chaos
+# Inoculation / The Covenant / Blood Magic pages: none says; poe2wiki refused the fetch); PoB's own per-use rule (a cost
+# above the pool can't be used) is the model applied. Energy Shield paying a cost (ESPerSecondCost) is not read here
+# (Energy Shield protects Mana adds Energy Shield to Mana's pool, as cost_short does). Only the MAIN skill's costs are in
+# a what-if's output: a side skill's per-second cost isn't checked. POE2_SEARCH_UNPAYABLE_COST=0: off.
+UNPAYABLE_COST = os.environ.get("POE2_SEARCH_UNPAYABLE_COST", "1") != "0"
+# (AUDIT75 A67-115 via the manager 10 Dec 22:03) PoB fills the per-second cost for ordinary per-use skills too (one use's
+# cost x uses a second, CalcOffence 6183-6217): a build whose every use is affordable (200 Mana, 30 regen, 20 a use at 12
+# uses a second) isn't unpayable, only unsustained, which the sustain score already weighs. So a pool whose PER-USE cost
+# is above 0 is skipped: PoB's per-use check (cost_short) covers it; this guard is for costs that check can't see (a
+# channelled skill's, per second only: 19147's LifeCost 0 / LifePerSecondCost 91).
+UNPAYABLE_POOLS = {"Life": ("LifePerSecondCost", "LifeUnreserved", "LifeCost"),
+                   "Mana": ("ManaPerSecondCost", "ManaUnreserved", "ManaCost")}
+
+
+def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
+    """[(pool, shortfall share of the cost)] for each pool whose main-skill per-second cost one second of the pool and
+    its recovery can't pay (UNPAYABLE_POOLS' note). Read only when the stats carry both fields."""
+    if not UNPAYABLE_COST:
+        return []
+    paid = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
+    back = None
+    out = []
+    for pool, (cost_field, pool_field, use_field) in UNPAYABLE_POOLS.items():
+        if cost_field not in stats or pool_field not in stats or cost_replaced(stats, pool):
+            continue
+        if number(stats.get(use_field)) > 0:
+            continue  # (A67-115: a per-use cost: PoB's per-use check and the sustain score cover it)
+        cost = number(stats.get(cost_field)) * paid
+        if cost <= 0:
+            continue
+        have = number(stats.get(pool_field))
+        if pool == "Mana" and number(stats.get("EnergyShieldProtectsMana")):
+            have += number(stats.get("EnergyShield"))
+        if back is None:
+            back = hit_recovery_rates(stats)
+        regained = sum(number(stats.get(f)) for f in SUSTAIN_POOLS[pool][1]) + back[pool]
+        if have + regained < cost:
+            out.append((pool, (cost - have - regained) / cost))
+    return out
 
 
 # Fields only an EHP pass fills in; gem what-ifs skip that pass and keep the build's values
@@ -909,7 +1062,12 @@ def clear_estimate(stats: dict, damage: float) -> dict:
 
 def goal_value(goal: str, dps: float, clear: float) -> float:
     """A goal's value from boss DPS and the clear score: what a search maximizes, and what results
-    from searches run on different goals are ranked by."""
+    from searches run on different goals are ranked by.
+    DEFENCE PAST THE FLOORS IS WORTH 0 (the manager's ruling 10 Dec 10:23 on THE USER's standing 'DPS first' rule:
+    defence is floors; boss-hit / defence modelling is secondary): no goal reads Armour, Evasion, Life or the like, and
+    defence enters the score only through deficits (Objective.penalty: request floors, the soft survive floor). A build
+    meeting every floor gains nothing from more defence, and there is no defence tie-break (SEARCHT2's bt15: +12% Armour
+    scored exactly 0 with every floor met, as intended)."""
     if goal == Goal.BOSS:
         return dps
     if goal == Goal.MAPPING:
@@ -930,6 +1088,40 @@ def alloy_scale(stats: dict) -> float:
     return number(value) if value is not None and number(value) > 0 else 1.0
 
 
+# (SEARCH73; SEARCHD14's Finding A, an OVERCOUNT in the ranking) The models that replace PoB's flat rate for a triggered
+# damage skill cut that skill's Full DPS entry (entry_scales: magma_spray's Magma Spray, side_trigger_cuts' Volcanic
+# Eruption / Steps and Combust, child_entry_cuts ...) and add their own DPS (added). Before, only the Full DPS branch read
+# the cuts (rescaled), so a main whose OWN entry is cut was ranked outside Full DPS (the probe stage, the main-DPS focus
+# rounds, the screens) at PoB's rate plus the model's added DPS: Magma Barrier 2,077 searched vs 0 in Full DPS, Ancestral
+# Cry 147 vs 0 (SEARCHD14's replays POE2T17186-17197). Now the main-skill branch scales the main's DPS by its own entry's
+# cut, as Full DPS does every entry of that name (entry_scales is per SkillDPS name, so the main's copy is cut alike
+# there). The main's entry name is the calculated main skill's (the bridge's summary mainSkill: the active effect's
+# granted effect, the name PoB's SkillDPS rows carry), set at each resolve (Assumptions) into main_entry.
+# POE2_SEARCH_MAIN_ENTRY_CUT ("0" = off, as before). The placed-skill / wall models cut a main by a DPS MORE instead
+# and set no entry scale for the main's name (checked: voltaic_wall, placed_skills, side_sparks, side_delayed_landing,
+# side_toxic_impacts, mark_model's Pounce slam (guarded "is not main"), Manifest Rune (needs an Attack main): each
+# sets entry_scales only for a group that isn't the main, by code read), so nothing is cut twice. A model that scales a
+# side copy whose name the main shares cuts the main too: the same as Full DPS (entry_scales is by name).
+MAIN_ENTRY_CUT_SWITCH = "POE2_SEARCH_MAIN_ENTRY_CUT"
+
+
+# (SEARCH73; SEARCHD14's POE2T19000 via the manager 10 Dec 13:26) Full DPS minus the cuts that take ALL of it (an entry
+# scaled to 0: 262.365 - 262.365) leaves a float residue (~3e-13), not 0, so NO_DAMAGE_OFFSET missed it: Ancestral Cry's
+# build read -43.70 in Full DPS and -1,000,043.70 in the main-skill score (whose cut is an exact x0) on the same state.
+# The offset is intended in both (a 0-damage build ranks below every damaging one: the 22 Nov ruling); a remainder
+# under ZERO_RESIDUE of PoB's Full DPS is that residue and reads 0.
+ZERO_RESIDUE = 1e-9
+
+
+def no_residue(value: float, scale: float) -> float:
+    """max(value, 0), with a remainder under ZERO_RESIDUE x `scale` (PoB's Full DPS) read as 0 (a float residue)."""
+    return value if value > ZERO_RESIDUE * max(abs(number(scale)), 1.0) else 0.0
+
+
+def main_entry_cut_on() -> bool:
+    return os.environ.get(MAIN_ENTRY_CUT_SWITCH, "1") != "0"
+
+
 class Objective:
     def __init__(self, ctx: Context, full: bool = False, multipliers: dict[str, float] | None = None,
                  goal: str | None = None) -> None:
@@ -940,9 +1132,12 @@ class Objective:
         # each such source by name (SEARCH14; MECHB20 sums several in the bridge's LedgerAddedDPS: Melting Maelstrom's pulses,
         # Eternal Hunt): set_added keeps added_dps their sum, which every score reads; the parts are for the report
         self.added_parts: dict[str, float] = {}
+        self.added_named: list[tuple[str, float]] = []  # (SEARCH71: the added inputs by source, involvement.added_named)
         # Full DPS entries (SkillDPS, by name) counted x this, set at each resolve: Pounce's slam at its real use, its
         # carried wolves (models.mark_model, MECH36)
         self.entry_scales: dict[str, float] = {}
+        # (SEARCH73) the calculated main skill's SkillDPS name, set at each resolve: main_entry_scale reads its cut
+        self.main_entry: str | None = None
         # and pressed non-main skills at their real use, the main skill at the time they leave it (models.press_model,
         # set by Assumptions.rate_presses; MECH37)
         self.press_scales: dict[str, float] = {}
@@ -990,7 +1185,7 @@ class Objective:
         # The request's goal unless overridden: balanced runs some searches on boss DPS (run.py)
         self.goal = Goal(goal or ctx.request.objective)
         # Clear fields in every mode, so a boss result can still show its clear estimate
-        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
+        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | {ETERNAL_LIFE_WARNING} | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
         if any(p.stat == "BossRecoveryPercent" for p in self.penalties):
             fields |= set(RECOVERY_INPUTS)
         fields |= {"Missing" + p.stat for p in self.penalties if p.stat in RESIST_FIELDS}  # (maximum_resist)
@@ -1008,6 +1203,10 @@ class Objective:
         # count). SEARCH48's seeded-line rule read groups_enforced False as "an imported build", and fair_reference sets
         # False for every reference: 2b75b's read 11 groups of 9, a hard shortfall, 255,587 -> 173,366
         self.slots_hard = True
+        # (SEARCH71; THE USER 9 Dec: a NAMED main must be involved in the majority of the damage) {"main", "weights",
+        # "main_gems"} set at each resolve (Assumptions.involvement_round; involvement.classify), None with no main named:
+        # _deficits then holds the involved share above involvement.INVOLVED_SHARE as a request floor
+        self.involvement: dict | None = None
 
     @property
     def full(self) -> bool:
@@ -1020,7 +1219,7 @@ class Objective:
     @staticmethod
     def prepare(stats: dict) -> dict:
         """Corrections to PoB's stats that every score and check sees (Darkness in max hit, recovery against a boss)."""
-        return with_movement(with_life_es(with_boss_recovery(with_darkness(stats))))
+        return with_movement(with_life_es(with_boss_recovery(with_darkness(with_req_overrides(stats)))))
 
     def set_added(self, parts: dict[str, float]) -> None:
         """The build's damage computed outside PoB, by source (Assumptions.models at each resolve): added_dps is their sum
@@ -1043,9 +1242,9 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                full = max(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), 0.0)
+                full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
-        main = main_dps(stats) * self.main_cull(stats)
+        main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale()
         # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
         # side skills and the busy already in it), else the busy alone as before
         time = (self.press_scales or {}).get(MAIN_TIME)
@@ -1061,6 +1260,14 @@ class Objective:
         prefix = "Minion." if per_second(stats, "Minion.") > per_second(stats) else ""
         m = number(stats.get(prefix + "CullMultiplier"))
         return (1.0 + (m - 1.0) * max(scale, 0.0)) / m if m > 1.0 else 1.0
+
+    def main_entry_scale(self) -> float:
+        """(SEARCH73) The cut a model put on the main skill's own Full DPS entry (entry_scales[main_entry]), for the
+        main-skill score; 1.0 with none, no main_entry or the switch off."""
+        name = getattr(self, "main_entry", None)
+        if not name or not main_entry_cut_on():
+            return 1.0
+        return max(number((getattr(self, "entry_scales", None) or {}).get(name, 1.0)), 0.0)
 
     def whole(self) -> float:
         """The product of whole_scales (1.0 with none): the gains a model counts on all of the build's damage."""
@@ -1093,8 +1300,8 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                return max(full + self.rescaled(stats), 0.0)
-        return main_dps(stats)
+                return no_residue(full + self.rescaled(stats), full)
+        return main_dps(stats) * self.main_entry_scale()
 
     def clear(self, stats: dict) -> dict:
         """The clear-speed estimate and its parts (clear_estimate)."""
@@ -1177,6 +1384,10 @@ class Objective:
             count = cost_short(stats, field)
             if count > 0:
                 found.append((f"Skill costs: not enough {pool}", count, True))
+        if number(stats.get(ETERNAL_LIFE_WARNING)) > 0:
+            found.append(("Skill costs: Life costs can't be paid with Eternal Life and Energy Shield", 1.0, True))
+        for pool, short in unpayable_per_second(stats):  # (SEARCH73: a per-second cost the pool can't keep up)
+            found.append((f"Skill costs: the main skill's {pool} cost a second is more than the build has", short, True))
         over = number(stats.get(POINTS_OVER)) - self.points_slack
         if over > 0:
             found.append(("Passive points over the level's budget", over, True))
@@ -1191,6 +1402,9 @@ class Objective:
         if unreserved < 0:
             found.append(("Spirit", -unreserved / max(number(stats.get("Spirit")), 1.0), True))
         found += reservation_short(stats)
+        short = Objective.involved_short(self, stats) if getattr(self, "involvement", None) else 0.0
+        if short > 0:  # (SEARCH71: the named main's share of the damage, a request floor)
+            found.append((involvement.LABEL, short, False))
         if self.style != DefenceStyle.ANY:
             layers = DEFENCE_LAYERS[self.style]
             values = {name: number(stats.get(name)) for name in ("Armour", "Evasion", "EnergyShield")}
@@ -1203,6 +1417,30 @@ class Objective:
                 elif biggest > 0 and value >= 0.1 * biggest:
                     found.append((f"Defence style: no {name}", (value - 0.1 * biggest) / biggest + 0.05, False))
         return found
+
+    def involved_rows(self, stats: dict) -> list[dict] | None:
+        """(SEARCH71) The boss DPS by source with the named main's part of each (involvement.entry_rows); None with no
+        main named or the switch off."""
+        inv = getattr(self, "involvement", None)
+        if not inv or not involvement.NAMED_MAIN_SHARE:
+            return None
+        # (the added sources as dps() counts them: the stats' own total when they carry it, split as the last resolve's
+        # parts; else the last resolve's)
+        total = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
+        parts = {k: number(v) for k, v in (getattr(self, "added_parts", None) or {}).items() if number(v) > 0}
+        # (SEARCH71; bt8 POE2T16957) the parts named as the result names them: an added input no set_added part
+        # carries (Living Lightning's) under its own source, not "computed outside PoB" (counted 0 for the main)
+        parts = involvement.complete_parts(parts, getattr(self, "added_named", None) or [], total)
+        whole = sum(parts.values())
+        added = ({k: v * total / whole for k, v in parts.items()} if whole > 0 else
+                 {"computed outside PoB": total}) if total > 0 else {}
+        return involvement.entry_rows(self, stats, added, inv["main"], inv.get("weights") or {}, inv.get("main_gems") or ())
+
+    def involved_short(self, stats: dict) -> float:
+        """(SEARCH71) The named main's involved-share floor's normalized shortfall (0 when met, no main named, or no
+        damage)."""
+        rows = Objective.involved_rows(self, stats)
+        return involvement.deficit(involvement.share(rows)) if rows else 0.0
 
     def penalty(self, stats: dict) -> float:
         return self._weight(self.deficits(stats))

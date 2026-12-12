@@ -1,0 +1,107 @@
+{
+ "status": "ok",
+ "feasible": true,
+ "request": {
+  "schema_version": 1,
+  "name": "COV76 build test 5: Tame Beast companion Tactician, Armour + Evasion",
+  "notes": "COV76 random build test (9 Dec): a companion (Tame Beast) as the main skill on Tactician, Armour + Evasion, 5 buttons, 200 divines, life 3000, ele 75.",
+  "league": null,
+  "hardcore": false,
+  "level": 90,
+  "extra_passive_points": 1,
+  "extra_weapon_set_points": 0,
+  "class_name": null,
+  "ascendancies": [
+   "Tactician"
+  ],
+  "main_skill": "Tame Beast",
+  "max_buttons": 5,
+  "require": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "forbid": {
+   "skills": [],
+   "supports": [],
+   "passives": [],
+   "uniques": [],
+   "item_classes": [],
+   "augments": [],
+   "mechanics": []
+  },
+  "weapon_type": null,
+  "weapon_unique": null,
+  "owned_uniques": [],
+  "owned_items": [],
+  "offhand": "any",
+  "weapon_swap": "may",
+  "defence": "armour_evasion",
+  "floors": {
+   "life": 3000,
+   "energy_shield": null,
+   "life_es": null,
+   "mana": null,
+   "ward": null,
+   "max_hit": {},
+   "resists": {
+    "fire": 75,
+    "cold": 75,
+    "lightning": 75
+   },
+   "block": null,
+   "evade": null,
+   "spare_spirit": null,
+   "recovery": null,
+   "movement_speed": 25,
+   "survive_boss_hits": true
+  },
+  "budget": {
+   "divines": 200.0,
+   "gear_tier": "endgame",
+   "ssf": false
+  },
+  "objective": "boss",
+  "boss": null,
+  "dps_gate": null,
+  "preview_1_0": false,
+  "allow_exploits": true,
+  "forbid_ledger_entries": [],
+  "seed_code": null,
+  "effort_minutes": 10,
+  "focus": null,
+  "origin": null
+ },
+ "skeleton": {
+  "class_name": "Mercenary",
+  "ascendancy": "Tactician",
+  "main_skill": "Tame Beast",
+  "weapon": "Sceptre",
+  "weapon_sub": null,
+  "offhand": "Focus",
+  "granted_by": null,
+  "swap": false,
+  "swap_weapon": null,
+  "swap_sub": null,
+  "swap_offhand": null,
+  "seeded": false,
+  "import_points": 0,
+  "requires_passive": null,
+  "requires_unique": null
+ },
+ "code": "eNrtXelz2ziy_7z6K1h-ta9mK4rN-_BL9pXveOJrLCeZzJcULcES1xQpk5SPTOV_f78GeIuUKDuzLzO1SRVMgd2NRgPdaDQOvvnfx6kv3bMo9sLg7YayKW9ILBiGIy8Yv934cHX42t7433_23ly4yeT8Znfu-fRG_Wfvb2_4D8mNhywY7fluHJ-5U_Z248odJt7Qc4MNaThxI_xi0Qm7Z_7OPAlPwxFAblw_ZnhdIJ2yCGTc6GlD8gn27YYDRqauFwzC4S1LjqJwPgN7G1LiRmOWfMwYlr8g795jD4Ly1eXBwQaY-9ubwYwNk4hJ3oioJ-7ITdyt0zCIwU68dcLc8ZwdPM7YyEtA6Iw9bBW_1K0d8D0JvNEhVSYMtq7m03AeDWbeiEUF3MYWL-rCd59YNEjcRIqRvN3YgTzdMXvnJeDN9edgTF4BuzuP4mTfneJxNQ7qxkYF2KbuKKYqG3Yb_F7kJadzP_FmvseiHFHd1FpRwPvexA2GBTeK3MrPVZi4_v7FYDXnAjLsIJdPXjLZ9VHPTnQJ-ngceAnrDH4RenEYrMV1J-C9ue9DRTrBXrKYRfcu9aVutMPptRd0lMmpG7h7YVzI2nGWgV5wFUwqGPIKhAEbhlD-Mopub5qWrGuWrnYorZlGa7En3g3rDrlWjVKEdbl5Xj0OBl3h1ib8PIY-udEakGsJNkVYh5tLWMFukINw7neETArDp1tLNPKuDGkZbYD77LEwjaa2hF4F0rDaII-Doha2sYReGXAZf_chH6NWW7fIu54nrKMZPHh3UdRGs01rUzdtWdcdS2_Du5g8xd7Q9U_dR286n2JouXJvWcGZruhau46NJ0kAe9qGDNmrShv2oRexZyHuhf7oeYgTN4zbMC1bN1vby41uAxbHXQcNDAKdMeC3RCVfRJVXQH4IorSMHMcwu6KkxqEozV5mP3MwTTGX-TvDbYI-DoYlVVpGt6EKy0oglEtYKHLGrn3WGae92kvcJVHYmAVpiU-lOm0uldYJY8PJEbziS7eLwtJAW2pBZal8Cbgs39fKUrqNfUTphrGGrAixWVbqElkR1pqyOghYNH4aTDzmj9aDzjjbc2edXPfhdhm7LPKOxTVJoxPqmiKhkbvURpa6DLCZLUPbNJeN8utW5t6Ny2Oas6JPp_BlGRvLiI_YwqSntYsxTE7WQ7mIwn9hUur5a-KhKr7_DJTnlrfPbnzG573oJxh6cxRTb2_NFKleSOu0N6IJdWFnVW1pQwrwcju22-XM3RCz6Us2mg8rjlCrn3Jwc0PVvme7PoIOtZrIK7G4zNdC3UkSd3i7H47GrCsKL2QtjCp_g_lsBjNMWtGVADlR8Dm8uIvbWQCfQ6XLJrHdDyBnq3MBBXC9gHbfKnciO5dSw6gXZS11_2ql6HYH6HoJq5vzFDZzilGUB4MQ_Sp0blNxrHYbhDEYzX7pjrx5jMAYfhecbrbiHSKqUY46qJquK5u2pVmOoinKUrRq4MRQlU3VQHjAtFRDy1ogpT-49Xxfiim9cKN0aLkO58FI2nMpdLctUQeQeF_ekGIYhSFobpQGIgF96gXo4kXVFNsw4TAommEbq8p8H4G4dDWJQjcZB248oWJ3MZIMJaGxiwWn0cZtqQG3kJliQWSObCo2_V_BxYl3j_4n5T1xW_qN-ke95DpYUWNFVjcN03FMSNlSVpS2SJggpTSYJZUbUJFteVPTVcUxDD2f-a4mfMlmc58Mj_TJvWdZMbssTiQe6KsUoinapuyYlmZQy5nP434_vKoQRYx005Ady_gePItwY5X-pgnyumJojunI7fPh8AHKPqFAdofJWxkaE8tCQq06F7Hg61Nn-hXwTgUcBKN5RGNH5zLqGE3F7M5vbmLpGukJ7CHqPce08kkKbyQaU7BagNinm4h3-IV4ORM_9tnQfaJO-o499qUDn1tF15c-MZfPj_sSjB7C_2H03-4sjP8nlk4xc05LvfKmcOTieB_LA9IojZl8dCOsXyQKX3CoZao8M2ZuNJxkzBS_Dl3fv4aFEH2IVi4OPR9max_vqP6ZjN5s8dUTetpz_WHMeTkOZvNECviCyNSLh19IGLSuQf0u4gsyB4eHB3tXxx8PUvbLKLwDfwnm02uyOeJv4YENhEcHMfq-O4vZKF-GoRUSrgIDRh4cCptfxwL67cZHLK3wl_tYQ_H8uBM1BD6ypYwyLU6neNeFEgz6MPKoi5UJHUxnpBRsRF2sG0t8zWGBGcEJTT6oH3STlFh7KZMSgwKNT3xe1YXKHo_HlIlQTreqHE9nrl8TbZrXuamvnmZMCG9RKAnexRjPvBtv2F3ApQWjimyG0FR3-NSJBh8GqvgiqwuyWM-pYqd5naTKzXlNqiKvU_8iI1TFFlldkPN5eZVAnh0GtJTYhRKs347nkwGstewZVpios8OK5ABdCJ7CDgmXs0bwPIFrk73pQglaIgLN8YL2ZPmdZMWDhhUxUU6nuvBwWBmV53TTem9BY9O8Ts1SCS5VTFn5TUeLWCNxOQ-8Ic_ugp9NTioUeF7HZkwn7pUmFHmdJJFFcCpCSDM7KRo32Tv3oTdatDb1ly8myKfz34EvmrB_BzJ5YKYTrUPsr7itaVua14qeRPMl2B8QTIJT9jIipK8vo0Bq-zIK5IdOO2FfLrgxl0udlwIz947rBY9Z_Gz83JN-NgXh7z8bnU9HOg8d6LEUbWgaO_JXL6M1SObBPkSyXCuKSq3gqoPt6E5LDLRrVVTof7psuGjaxIuXE4Ib8K6rv9lKKQ9FvWOuTxtqQv9lBOvrph2aoJUWLSrMZ24wyqidr-Plt0svTGIQ5bO3fVq8iF_EJYb_6VOJzputbDr4Zi8Mbryx5HIJix8DltCEjpeX5_ACaGOcl_iMjxEutnpxoGx-eI2WYW6QcSSmi7Qdg-9i22WM_EsIDJ3VTy1DN1TO_t4Ek4bMSV8DT3jXa-E9k80PaA4-tWlGzqEh0N0wjrHpj-1GIW-sbBqdrX_XcER4DDtGvFusBXt3c4bQH4snIfl5GS5WTWS7EZ-RHDKPKgNH1MtoBeYh42xync_x9Sy-14aReX0ZhrqkBPBeL0CXDWcpwkVZVvJS0DorejsrubOYV1RTrFZoChPVGbcdR1uK0JHx8hpIB8bzaGydH0135NVYHZlaWNbowFl1cazchcx2yaYxj1wXFLlF-1ILKlC9YJ9Nw-AwjKZNlKf5htS6ASqY2tT1JlSoWZzsDBNJP3hiFCF8h02Rt2Hk0lYmRP5OsT93iKwibqbJf5e8YBgxF6ZAOvJDAhOKh5Ch6GYS7Lok5mNSeULWVvY7xPpi6fwG0X6EgZk7OhtDqJN5FmW8YnyelXLwyvi7lIQ8limJ9iq8jM4lXLmx63thWwlUAHaHYQXCG7PnUH-YhO4y4tjKhmAmZgCtlKn4yJ-PmKT-4kEaA-zmDqQL2F43igtyilpujz30n1H4EEjZTgCpCKTxaPKQkUVlUVoSH3EGFHSLFwKdTfCDYYj47DoIE0z71oDPR5q9MIrmM1o034ueQIC7zzkBuZ3CKFOVhVKXIDUOH7ZsaitQGgcRrRiilqHVbc0q9pqGEyxJdcCqWEGtA0KdNWMlb1ERtMyROuAsiK5LQWR1syWJeiOrqwikexngW166QbloayVmZmm6F7Y47CrWKrE0Db6rm3lhBNY6IKzdzPz0SUlB1FXwbaP36go1D-FaV6y1q9Y2nK_mtDamW_KSooqhem8eIXyQVOOZhanqRGPfw7yRqOxMpyE16KiTjW0gcIQEG5ueQ4PCBjhI0eBzdMHmy1JPNK14LgGPAgR8AQsrR9ixkGDx7aZEZEnzxd7Y889veCBmYYjJ0PbmcRJOsXiIVRx4WBTGxLku2tuaT0ybJox_48hbDdh80rmVzzrFXJX_okesP4VRIrFH-kOL6E-5MziP2RF6HCI0bHScsOkVfIiUBT7jpbw4nebSczrJlTCJeqDlp6y1EUHJOAdJcZwA9nQWBhxDlCYWRUElnRXzSl265LJsS5c7lwe9c4zOU-8rpCmQJbWHADq7CRHqGtHq8RiLvNJhOJzHPR5Zlyi0vi3BBPY4YW5NtiVb7f0yd31OWJV74phavC0N6D8nuS1hnytFSMjfC_17-H3Irb3apy2xyao3vExs_d-WDLUHWftwb6kwvfc7BIMRLPn2ewTAb7sQCgO3r0yZ_LWpCKhIFHLtCEqx1TroK2XBtVwA0fUm_7b3SlMXUFth03y-w6eUr5llZ7HioYP-Ive23Q5vKRXHkzwaSRjPXuq7sRHXAXR-PtTyjmRsSBH9oMN2uWZWIMyVENZKCHslhLMSAu7iShBlEeTNFvXtqvaoS7XnHUNwMynrDqYQyQQtEN9WFEfT7K6KU9OAI5g-D_O0BuWovCq0wzTK2qG1dnm9u3boq7Wjpduuys9H_QZ9ySdavVeKaS0wW9OItvkrqDkLuDXtaMVd6Df6yp7151aTJh3Ql-rAbjh6SqMIZUXYiWMcbPYC6ciNriu6YCjmM3VhgO1L0yZNKL0o9MDSuo0Sf4geNPZro9zpsq2rEndC11UIVVnk-pVqCl3jBr197FhLU_6jAQKuogJn55enOyc9hCpuqaV2mZ_0-GqqNPBD6m1KqR9qFW9F7e2MRrGkkKBVo9TcIz4AU7bYShX33rkEV9Bt4H9lDdWOFVzuJf7MHpjfG7iz2QTuSl17i6rK5ZrKvXT_MXYPYpSqRrtSdyODmGBjqaRW42FpuCAFhZ0J4I1WELQyvJAa79W0Cy1Vq-8jshqE1k2oWlWmH86Of_lw0Duae3R7hHTh-lMK22IOBD8Cs4XeYIK4IJMGQzbDNuqe2FqDviTLPXFVwzZkgQBhhoQJU4vlXOZ6tzkKaieHl9d7W8YObt36doRfSSzxVaVt0SGkn5TXqvwPqbpxtUcbuNDd_04ZaXuicx88JpErPOC0P-T0jW87KJTFaGDpCUOLlO3ZF53pJ8V4rWr_IP5-Uu3XmvEPyR2Nil5QpmnIvFhOBRvYGbdrEj90xcSSueTF0pjqAgKkf80ll5l79ZMqv9ZkzgAWvlgwTiY9tWLfuWZL4ohBL5UU44vFxA31AhoEWMLCCEOjaPvlnZFk3rU__ihGu0kvjKW2BusS9yzuXYS-h4MDI2kXOydxW0kvHbbIf3C6-Q-pFiBAgml3JO2MoFd1HbDlbs6y2t1JUDtMJevDuWbUHd4Gr0RXmoZxcTwN_sOih_xK0XhmHZQMbZOfgPG_0Vn_jw8guLkXu98XZoWpZd_1Isz9yOTNo6eyLwz3FHad-iH1bOErw66bcsUv1rUeN0_pHvttMlFzrBhxo1V_lRNveDHlh4TwSuxlJx2qwKi9_BG2TZI3cViqyEqjmwVyCe_3axDaVr5VKyRy1W-tNRYA2rcyczWQsgaXXCet6lD8nrYAWFCWOdM5nPpNlZfBlS26Lr82hUWvqnlRZgVckWmga4zhlIpvGDMaUfajcJaepsHSbMSPbz1ghY9J05DONvXp13AiYRsfxhEbpy0o9Bdzd0egxTSiJpNwPp7wMZJ8jNIwKLE7iJiKVkrj4XJX_w_ylb6HMWnSUHPpuLKDwDNiNQPyZtz8Z6srq-rlrqf0XpkkO6wWS8VebRhMPmXjjg9ESm_5oTzhEsU9zV7t0WpaIwz2AkhiWa6nV_zirMlWBCr-ZG1nL227S-rMSu89XCRIh__s7eGwkv8Uwy6dsWGE00nDPCs3Jrrc3sC6XG3g37GKEG_P0rWkL2I61k__ZNl9l_uX3_gczubapEnZ-lPWrqUpnCA65ZOWGkmR-a0yR6ru0Mh8Yk5jyO1mf8ymcB-W97oywpeYDF1aWPpD1KGfUiwDfKtMrxR59fyqXMH-MO28VTK6uqqDCyIsO7RWE1Se37-BOau0gMr1D84TN3SjFvF3I_yt6r6XZxB_JuX6o5x2Z7WCqlUF7ax5XZVptapU-p39Y0cHFPX_J-TSpc6N_Gp_Gn7bNwSvWDXFDmbE2SR4U9Nj0ZL0eHH94fKEDrOKped0yTRfZa6gyEtRpMEDjq834SnL8NT1i1Lbi1Ib8cRSViOC3ohQivs3YhmNWGJ234hgtRQTJs3wZiO88OsaEexGBOFbNCI47QjrNAlH0JqbvRmDAsprFCBCxMraGOraGNoaGPzI0VpcCYx1uNpZs947a9b6hI3Xok_wBX0eiToeAaIJlltMzDMc6H6AA-5cN-nXWuim4pglfP5zPQK4gaRMwCq2xdN8nVeaolbijmIcoaUdxcg8K5kNHnaQ_ktZA7FkPr4LtroGtjBCzyoWxqiKJ4YesRkINylE2Io14DchfGIUAI7FgRa-v4eezkLMGwmUcrMfb_hmIUzlwoed0T25xFfYDBznu4cwqOJ66fznCFuMvcBNj5364rzRG-H8p3uI0qsMkvTyBj74HbHpibhWOsBqaX4TZfl9OnHivZu2HqE749g6XhS88B1JuD8JW5yQT0fo8W7n5ISueuBZ8e4TrgPJdilVMg9pqlq9wFccG0q5Le9XEpn17VrwDmhf9XGQ3lqS5fvuNVVM3Ja9U4iA17-Wxw8XpRdY0PUWKaOMbrXgz2IT2BuwjYNMfDtMKjd5I8sonZQa0sY1Tk7wKvbV53TLmWo1M6_VWJiU_IZu3lu2UP4WZ5jkjO63C7coya8GxwZWrsd06Q7dNz5FPEEA3GWNSCD8PgwinlMQ95KIW1wg82NErR_RJTy_mpVKieen4awKmUxrBIvPbzIXF6JvS7Ah7l-t8eK89WjGcR6I889Z--Hqo1L78TkJ3LYUprkJqYgSqZc1ZJmnrR9RaPk1VvktVo09v-G2q2bp1enl4iMAkVcCquQXvbGeWeqOz2qFhUr-kE2RXwDV0gal982y36OLis5vcriXdd2iuB9LWvmomB7cwL1y4kR2rvMVladFtgrUXXn0zUSXUq2RbOy84ha00iVoz7QM1aJSBn5cWQe0-ZzvrBZnsdvEXcDBc2TuKnkX4AT9xwq8WtYPLvFDRM5Q2_QKhUZhpyCSgJGOl8u6QvCPFHSloKqUn-PHpHKvOjJ0q9pf1pH5FPo4cjHnJ6ka_ZjsZcsQnKM3D754LZ7_XaNvUZ3v6s3ye_n-snOR_HLB7CBf0RcqRmDxEsK2frFA8WX-wSKDWz-SGHNDmt3Z-I6-jdFkRsuXOi43oSVSL5NdidAPOAyVhPfOfQofvRhqOE1jIc0yFHDZee4K-DKBpuR3vYBGjJfJdJHVH3yExwoN4_XeD8Nps1hzEEnANMryI5Z5wnlc9KWXybHC1o_dO2sOy9VD2CzG-sXF0vEKX6lGWAiUk1_hMP07xtNaqSnLxN2P2Up75ZtrWtsou_5ZgK1soQrRcvs8b25QprYg0O_kr8zoQ4LYDEJfI_mruq6DOQ5aB-kV5S0ey_ILzJt9lwrdRrf2D_vwYrmYtE3-LWX9cQak2kjfa2b24k6dLX1gHai0_J_fj069bVvbbj3Y0ZeqJzt-SP0QBzbOb8Q945l66JXJXe0y8kYrWKbzsuG-wtFCX0gfs1P4YvWLHq8ixrJVMM62UnwLtfyh1nTXhcjBmtsTv7UncNNQe_opViX9Qmu6HUA8lwAd6kikaU_pNcB8fRWLqXiwTLWPby2ofVrV7WuWqvV1VTf6uqFafcPU1b5hWVbfslQFia70bVOW-45ha31FxqkfpJpsIHVkB4RkC8-arih9HA7QAKNbJp5NxbSR6opGqSlTagOeFnL7iiWreLb4sy1bgKHPVfQVR5H1vioritFX8QU7q0_fZTCR2jblODa4VvGRgL6qoWDUQFdlpCgAqQ1q-GyFBQqGTpC06tznS8d91ZIpx9I1p6_asoxnWyE6tkYl2rg3i1ID8LiXDG9xqAWQqLXa12TFgKAUR9b6-LycoyM1wS1OT6MWGi5gs5EqmonUMABjOOBcM1XIGKmNfNMkSDACSEuXkdoW-NdQLZNSC6ljgQfIUUOqagalhkypCenho52WjdSh1sIPBamJVkBqOEgtSAAf-gOfaEaFGtNAubqBjx1QihrhcxAoHeAqni1UACk-odbXbYgVqS4D18HnKJBamo7U0WxKUQtDRsFIwRdSB5QNakKkNjoJClSRg4ax-xC_4vQNAOKtrqPV0BToG0iJAupuUPeCJMEfuDUcDXU3HAvShthsynHAP1J0SVPGt3ORWuDERPdyKBXPlkqpg7f4xIneR-eSrY10_zkUZKeqUVyJYeNY6ePE6XmfN9h9ICzfJElm8fbW1sPDw-YM5-XDG_aIre6b-LrB1oxODd-z19ygvCZKWzv4tzu-3WXjE3P3w_jn-YN5cvDzh8vo8fP7w9kBe3-pO8e_jf3rp5H8_uDgLrg6vTo7OlXlq-ns4mmy8-7D7ukvR_7uxw_vDy-vlKPph9vHwd3u-a1yfvLx7PLjzcdf2adr53pPcW4_H_w2fv3plH3WZ9OPRxOcsJ9FJ6riXY-d-e2Rw671x8df3p0GQ91QHrWnm5vhz19uPv_iT365O_x0fG386-fzs_vQ_nj7-W5w_PPwq297v2o_xyx8f-df330-mN0Nop27-VX08Xx-4Rpfo_ju3rf2buLJ-6-31-chbs9XYPdu5mcD-zKSLx9Otb3L-HTw8LR_oJ5eocTr99fDOft6EF0qzsVn5ezXT0fOb7G-r01-e_3h2viyPxu_Dmbm-P7uPft6an04udfZl9f23v7D6b37_stgCGm-fSusadYi6VaROB2YxK9ik5LauEFlEU5r3oiyCKi0bDjZKvPxhi4rjeCHZGzlG--zF9i58HgmbC15AUn-jBvW0mduawvjmtlVYVG5Lc3sZ81yVmxjxRKWrF93W8etXMWyla1Z2Wq12auypRK2SNgcYW2EnWmxLak9SW3IovXgdkPYitRKpPaBLENmBzILkLdVpXnQdBhf-VBMA3A2ENOXM9Ivg2AKw5um_Uabr5jWp46QJn79yn0LevqcXrL2ZmvhI-z_B_w5WNU=",
+ "dps": {
+  "full": 26251.294060086155,
+  "main": 0.0,
+  "pob_full": 23441.873791311,
+  "excluded": 0.0,
+  "excluded_from": [],
+  "added": {}
+ },
+ "label": "Tactician \u00b7 Tame Beast \u00b7 Sceptre + Focus",
+ "copied_from": "scratch/r10cv1/bt/results/COV76_build_test_5-20261209-090017.json"
+}

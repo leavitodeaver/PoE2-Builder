@@ -37,30 +37,31 @@ PRIMED_MORE = 2.0  # "Primed blade explosions deal 100% more damage"
 AIMED_SHARE = 1.0 / FISSURES  # the headline: the aimed fissure's Blade on the boss (LOW); the row: all of them
 
 
-def channel_units(n: int) -> float:
-    """Explosion damage of a channel of n plunges, in unprimed explosions: the Blades of all but the last plunge primed."""
-    made, primed = min(LIMIT, FISSURES * n), min(LIMIT, FISSURES * (n - 1))
+def channel_units(n: int, limit: int = LIMIT) -> float:
+    """Explosion damage of a channel of n plunges, in unprimed explosions: the Blades of all but the last plunge primed.
+    `limit`: the Buried Blade Limit (10, + the build's '+N to Buried Blade Limit': r10_models10.blade_limit_bonus)."""
+    made, primed = min(limit, FISSURES * n), min(limit, FISSURES * (n - 1))
     return PRIMED_MORE * primed + (made - primed)
 
 
-def best_channel(speed: float) -> tuple[int, float]:
+def best_channel(speed: float, limit: int = LIMIT) -> tuple[int, float]:
     """(plunges a channel, unprimed-explosion units an attack time) for the most explosion damage per attack time, the
     channel (n plunges, each an attack time) within MAX_CHANNEL_S at `speed` attacks a second."""
     if speed <= 0:
         return 0, 0.0
     best = (0, 0.0)
-    for n in range(1, LIMIT + 1):
+    for n in range(1, limit + 1):
         if n / speed > MAX_CHANNEL_S:
             break
-        per = channel_units(n) / n
+        per = channel_units(n, limit) / n
         if per > best[1] + 1e-9:
             best = (n, per)
     return best
 
 
-def plunge_dps(uses: float, hit: float, share: float = AIMED_SHARE) -> tuple[float, int, float]:
+def plunge_dps(uses: float, hit: float, share: float = AIMED_SHARE, limit: int = LIMIT) -> tuple[float, int, float]:
     """(added DPS, plunges a channel, explosion units an attack) for `uses` plunge attacks a second of hit `hit`."""
-    n, per = best_channel(uses)
+    n, per = best_channel(uses, limit)
     each = max(0.0, hit) * EXPLOSION_PCT / PLUNGE_PCT
     return uses * per * share * each, n, per
 
@@ -74,12 +75,18 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     uses = models.number(models.at_main_share(stats).get("Speed"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
-    dps, k, per = plunge_dps(uses, hit)
-    every, _, _ = plunge_dps(uses, hit, 1.0)
+    from builder.search import r10_models10  # (R10 MODEL10: 1.0's '+N to Buried Blade Limit')
+
+    bonus = r10_models10.blade_limit_bonus(r10_models10.build_lines(build))
+    limit = LIMIT + bonus
+    dps, k, per = plunge_dps(uses, hit, limit=limit)
+    every, _, _ = plunge_dps(uses, hit, 1.0, limit)
     note = {"label": f"Blade Plunge's Buried Blade explosions{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
             "basis": (f"a channel of {k} plunge(s) (each attack time a plunge, PoB's hit, 3 fissures, Blades up to "
-                      f"{LIMIT}); Blades made before the last attack time are primed (100% more): "
-                      f"{min(LIMIT, FISSURES * (k - 1))} primed + {min(LIMIT, FISSURES * k) - min(LIMIT, FISSURES * (k - 1))} "
+                      f"{limit}" + (f", {LIMIT} + {bonus} from the build's Buried Blade Limit lines, "
+                                    f"{r10_models10.PREVIEW}" if bonus else "")
+                      + f"); Blades made before the last attack time are primed (100% more): "
+                      f"{min(limit, FISSURES * (k - 1))} primed + {min(limit, FISSURES * k) - min(limit, FISSURES * (k - 1))} "
                       f"unprimed, {per:.2f} unprimed-explosion units an attack at {uses:.2f} attacks a second. Each "
                       f"explosion {EXPLOSION_PCT:g}% against the plunge's {PLUNGE_PCT:g}%, from its hit {hit:,.0f}. On the "
                       f"boss: the aimed fissure's Blade only (1 of 3, LOW: where fissures end isn't published). Row: all 3 "

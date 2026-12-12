@@ -45,7 +45,8 @@ def test_counterstancing_ranged_half_takes_the_lowest_melee_share_on_the_worst_c
     assert inc["scale"] == pytest.approx(40 * (1 / models.PARRY_EVERY) * 0.12 / 2.0)
 
 
-def test_queens_procession_stacks_follow_your_stun_threshold_and_it_counts_only_when_it_beats_the_main_skill():
+def test_queens_procession_stacks_follow_your_stun_threshold_and_it_counts_only_when_it_beats_the_main_skill(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: 0.5's swarm tables; 1.0's: test_gap3)
     assert models.queens_procession_level(90) == 20 and models.queens_procession_level(84) == 19
     assert models.queens_procession_level(1) == 1
     # level 20: self-hit 42.5; no Armour, threshold 1105: 0.65 x 42.5 x 1.5 x 2 / 1105 = 7.5% a tick -> stun at tick 14
@@ -124,7 +125,8 @@ def test_a_zero_use_skills_ailment_leaves_pobs_best_ailment_row():
     assert models.zero_use_ailment_scales(rows, set(), rates) == ({}, [])
 
 
-def test_queens_procession_takes_your_plus_levels_and_cooldown_recovery():
+def test_queens_procession_takes_your_plus_levels_and_cooldown_recovery(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: 0.5's swarm tables; 1.0's: test_gap3)
     texts = ["+3 to Level of all Attack Skills", "+1 to Level of all Skills", "+2 to Level of all Spell Skills",
              "30% increased Cooldown Recovery Rate"]
     rows = models.queens_procession_model(92, {"StunThreshold": 1105.0}, 50_000.0, texts)
