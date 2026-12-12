@@ -10729,6 +10729,74 @@ def swarm_cap_1_0(level: float | None) -> float:
     return 3.0 + (at - 1) // 8
 
 
+# (R10 MODEL20; the manager 12 Dec 07:21; MODEL19's open item) Ravenous Swarm's 1.0 Armour Break: RavenousSwarmAttack, the
+# swarm's own attack, carries apply_X_armour_break_on_hit in 1.0 (PoB 1.0 minion.lua, from the game; 0.5's carried
+# global_poison_on_hit alone: new in 1.0), "Hits Break X Armour" (conditions.BREAK_STATS), by the attack's level: 1 at
+# level 1 to 500 at 40 (SWARM_BREAK_10). Which level the swarm's attack is at is UNVERIFIED (checked: the game's
+# MonsterVarieties RavenousSwarmPlayerSummoned names the effect with no level; GrantedEffectsPerLevel's rows give each
+# level an ActorLevel, 97.7 at 20). Taken: the gem's level (127 at gem 20; the manager's reading). Rows in the note: PoB's
+# level 40 (every level's requirement is 0, so PoB takes the last: probe POE2T21274, "RavenousSwarmAttack level 40") =
+# 500, and the level whose ActorLevel fits the swarm's monster level (minionLevelTable[gem level], 40 at gem 20: level 10)
+# = 23. Hits on the boss: the side minion row's (PoB's one swarm x its Speed, 1.43 a second at 20: POE2T21274) x the
+# swarms alive (repeat_interval_model's reading: the 1.0 cap, swarm_cap_1_0 / ravenous_swarm_maximum_swarm_count), x0
+# where the boss stands beyond their reach (the swarm's 4 m + its hit radius from you, as repeat_interval_model). Beside
+# the build's other Breaks (conditions.beast_break_others -> the Fully Broken box). An UNDERCOUNT before (0). LOW (the
+# level), MEDIUM otherwise.
+SWARM_BREAK_STAT = "apply_X_armour_break_on_hit"
+SWARM_BREAK_10 = (1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127, 135, 144, 154, 164, 174,
+                  185, 197, 210, 223, 238, 253, 269, 286, 304, 322, 341, 372, 405, 445, 500)  # (levels 1-40)
+SWARM_ACTOR_LEVELS = (1, 3.5, 6.8, 10.3, 14.1, 18.1, 22.3, 26.7, 31.4, 36.3, 41.4, 46.8, 52.3, 58.1, 64.2, 70.4, 76.9,
+                      83.6, 90.5, 97.7, 105.1, 112.7, 120.5, 128.6, 136.9, 145.4, 154.1, 163.1, 172.3, 181.7, 191.3, 201.2,
+                      211.3, 221.6, 232.2, 242.9, 253.9, 265.2, 276.6, 288.3)  # (GrantedEffectsPerLevel ActorLevel 1-40)
+SWARM_REACH_METRES = 4.0  # (RavenousSwarmPlayer active_skill_base_area_of_effect_radius 40, 1.0 and 0.5)
+SWARM_BREAK_ENTRY = "model-model20-swarm-break"
+
+
+def swarm_break_at(level: float) -> float:
+    """RavenousSwarmAttack's Armour Break a hit at attack level `level` (1-40, SWARM_BREAK_10)."""
+    return float(SWARM_BREAK_10[int(min(max(number(level) or 20.0, 1.0), 40.0)) - 1])
+
+
+def swarm_breaks(side_rows: list[dict], skills: list[Skill], main: Skill | None, stats: dict,
+                 config: dict | None = None) -> list[tuple[str, float, str]]:
+    """[(name, Armour broken a second, how)] for Ravenous Swarm's 1.0 swarms (above), from the side minion rows."""
+    from builder.search import conditions
+    from builder.search.conditions import MELEE_DISTANCE, RANGED_DISTANCE
+
+    if not rules10.on():
+        return []
+    out = []
+    for row in side_rows or ():
+        if str(row.get("name") or "").removesuffix(conditions.SIDE_MINION_LABEL) != RAVENOUS_SWARM:
+            continue
+        index = row.get("index")
+        group = index[0] if isinstance(index, tuple) else index
+        skill = next((s for s in skills if s.name == RAVENOUS_SWARM and s.group == group), None)
+        hits = number(row.get("hits") or row.get("speed"))
+        if skill is None or hits <= 0:
+            continue
+        hits /= max(number((skill.summon or {}).get("limit")), 1.0)  # (the row counts PoB's limit of swarms: one's hits)
+        level = skill.gem_level or 20.0
+        per = swarm_break_at(level)
+        duration = number((skill.summon or {}).get("duration"))
+        cap = swarm_cap_1_0(level) if duration > 0 else (number(skill.level_stats.get(SWARM_MAX_STAT))
+                                                          or swarm_cap_1_0(level))
+        units = number((config or {}).get("enemyDistance"))
+        metres = units / 10 if units > 0 else (MELEE_DISTANCE if main is not None and main.melee else RANGED_DISTANCE)
+        reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10 or SWARM_REACH_METRES
+        near = metres <= reach + bosses.hit_radius(stats)[0]
+        rate = per * hits * cap if near else 0.0
+        monster = 2 * int(min(max(level, 1), 40))  # (minionLevelTable: 2 x the gem level)
+        fit = next((n for n in range(40, 0, -1) if SWARM_ACTOR_LEVELS[n - 1] <= monster), 1)
+        out.append((f"{RAVENOUS_SWARM}'s swarms", rate,
+                    f"{RAVENOUS_SWARM}: {cap:g} swarms x {hits:.2f} hits a second each (PoB's one swarm's) x {per:g} "
+                    f"Armour a hit (Hits Break X Armour, RavenousSwarmAttack at the gem's level {level:g}: UNVERIFIED; "
+                    f"rows: PoB's level 40 = {swarm_break_at(40):g}, the level fitting the swarm's monster level {monster} "
+                    f"= {swarm_break_at(fit):g}) = {rate:,.0f} Armour broken a second ({SWARM_BREAK_ENTRY})"
+                    + ("" if near else f"; the boss is {metres:g} m away, beyond their {reach:g} m: none reaches it")))
+    return out
+
+
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Ravenous Swarm's swarms alive and Hollow Focus's bells a second at their repeat interval (see above)."""

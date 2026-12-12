@@ -16507,6 +16507,11 @@ class Conditions:
 
             out += models.minion_hit_breaks(rows, self.build.call("groups")["groups"], hit_of,
                                             getattr(self.build, "monster_skill_index", None))
+            # (R10 MODEL20: models.swarm_breaks) Ravenous Swarm's 1.0 "Hits Break X Armour", at its swarms alive
+            if any(models.RAVENOUS_SWARM in str(r.get("name") or "") for r in rows):
+                found, main, minion_stats = self._minion_inputs()
+                config = (self.build.call("getConfig") or {}).get("input") or {}
+                out += models.swarm_breaks(rows, found, main, {**minion_stats, **(stats or {})}, config)
         return out
 
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:
