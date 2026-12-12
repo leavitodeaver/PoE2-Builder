@@ -5111,6 +5111,62 @@ local function installConcoctionsNotUnarmed()
 	end
 end
 
+-- (R10 ITEMS6; an UNDERCOUNT) The Feral keystone (Dreadroar, Fellflight, Nighthowl; KeywordPopups Feral, game-27335028):
+-- "Shapeshifting Skills may be used with any Martial Melee Weapon / Cannot Dual Wield". PoB parses nothing for it; the
+-- ledger's items-feral-keystone gives the item the raw flag Feral. PoB's Shapeshift skills carry weaponTypes { Talisman },
+-- so with a mace or sword held getWeaponFlags fails and the skill is disabled. While such a skill's modifier list is
+-- built for the player with the flag, each held martial melee weapon counts as a Talisman through PoB's own
+-- asThoughUsing route (CalcActiveSkill 300-335; Hollow Palm's, CalcSetup 2125-2135), then the weapon is restored; its
+-- damage and flags stay the weapon's own. Martial melee (KeywordPopups MartialWeapon less Bows, Crossbows, Traps): the
+-- types below, and "Staff" only for a Quarterstaff (its base's subType Warstaff; PoB gives caster staves the same type).
+-- Two martial weapons held (dual wielding, which Feral forbids): nothing given. A bridge field (200-locals rule).
+function bridge.installFeral()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerFeral or not calcs.buildActiveSkillModList then
+		return
+	end
+	calcs.ledgerFeral = true
+	local martial = { Claw = true, Dagger = true, Spear = true, Flail = true, ["One Hand Axe"] = true,
+		["One Hand Mace"] = true, ["One Hand Sword"] = true, ["Thrusting One Hand Sword"] = true, ["Two Hand Axe"] = true,
+		["Two Hand Mace"] = true, ["Two Hand Sword"] = true, Talisman = true }
+	local function isMartial(env, slot, weapon)
+		if not (weapon and weapon.type) then
+			return false
+		end
+		if weapon.type == "Staff" then
+			local item = env.player and env.player.itemList and env.player.itemList[slot]
+			return item and item.base and item.base.subType == "Warstaff" or false
+		end
+		return martial[weapon.type] or false
+	end
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		local actor = activeSkill.actor
+		if not (effect and effect.weaponTypes and effect.weaponTypes.Talisman and effect.skillTypes
+				and effect.skillTypes[SkillType.Shapeshift] and actor and actor == env.player and actor.modDB
+				and actor.modDB:Flag(nil, "Feral")) then
+			return buildModList(env, activeSkill, ...)
+		end
+		local w1, w2 = actor.weaponData1, actor.weaponData2
+		local m1, m2 = isMartial(env, "Weapon 1", w1), isMartial(env, "Weapon 2", w2)
+		if not m1 or m2 then  -- (no martial melee main hand, or dual wielding: as PoB has it)
+			return buildModList(env, activeSkill, ...)
+		end
+		local before = w1.asThoughUsing
+		local using = copyTable(before or { })
+		using.Talisman = true
+		w1.asThoughUsing = using
+		local ok, result = pcall(buildModList, env, activeSkill, ...)
+		w1.asThoughUsing = before
+		activeSkill.ledgerFeral = ok and not (activeSkill.skillFlags and activeSkill.skillFlags.disable) or nil
+		if not ok then
+			error(result, 0)
+		end
+		return result
+	end
+end
+
 -- (BEAST13, R10; 1.0.0 lines 874-875, OVERCOUNT) "Calculations intended to set the base Physical Attack Damage of a
 -- Spectre or Tamed Beast were instead applying to all of their damage ... approximately 25% less at gem level 10, 55%
 -- less at gem level 20, and 70% less at gem level 30." PoB holds that calculation as "Hidden Level Scaling"
@@ -5309,6 +5365,7 @@ local function installDerived()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
 	installConcoctionsNotUnarmed()
+	bridge.installFeral()  -- (R10 ITEMS6: the Feral keystone's martial melee weapons for Shapeshift skills)
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
 	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's
@@ -10260,7 +10317,8 @@ function bridge.activeSkills(args)
 			-- a weapon type it needs that NEITHER weapon set holds (PoB disables only Attacks for that; Ferocious Roar needs a
 			-- Talisman). (MECHB98) Before, the main set's hands alone: a skill used from the weapon swap read as unusable
 			-- (MECHC89: ea626b4bac's roar with its Talisman on set 2)
-			wrongWeapon = effect.weaponTypes and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
+			-- (R10 ITEMS6) not where the Feral keystone lets the held martial melee weapon stand for its Talisman
+			wrongWeapon = effect.weaponTypes and not activeSkill.ledgerFeral and not (meetsWeapon(effect.weaponTypes, setWeapons[1])
 				or meetsWeapon(effect.weaponTypes, setWeapons[2])
 				or meetsWeapon(effect.weaponTypes, { activeSkill.actor and activeSkill.actor.weaponData1,
 					activeSkill.actor and activeSkill.actor.weaponData2 })) or nil,

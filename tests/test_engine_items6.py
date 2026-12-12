@@ -95,3 +95,27 @@ def test_arbalest_halves_the_ballista_reservation(engine, monkeypatch):
     print("PROBE arbalest", before, after, flush=True)
     assert before.get("Spirit") == after.get("Spirit")
     assert after.get("SpiritUnreserved", 0) > before.get("SpiritUnreserved", 0)
+
+
+def test_feral_lets_shapeshift_skills_use_a_martial_melee_weapon(engine, monkeypatch):
+    """(ITEMS6) Nighthowl's "Feral" (the ledger's flag, bridge.installFeral): its granted Shred (weaponTypes Talisman) is
+    usable with a One Hand Mace held; without the flag (the raw text) PoB disables it."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    ctx, search = _search(engine, "Spark")  # (any skeleton: the mace is equipped below)
+    row, corrected = _unique(ctx, "Nighthowl")
+    assert "LedgerMod:Feral FLAG 1" in corrected.split("\n")
+    build = search.build
+    build.call("equip", slot="Weapon 1", raw="Rarity: Normal\nWooden Club\n", fields=[])
+
+    def shred():
+        return [(s.get("skillId"), s.get("disabled"), s.get("wrongWeapon")) for s in build.call("activeSkills")["skills"]
+                if s.get("name") == "Shred"]
+
+    build.call("equip", slot="Amulet", raw=row["raw"], fields=[])
+    before = shred()
+    build.call("equip", slot="Amulet", raw=corrected, fields=[])
+    after = shred()
+    print("PROBE feral", before, after, flush=True)
+    assert before and after
+    assert all(d or w for _, d, w in before)  # (the raw text: Shred unusable off a Talisman)
+    assert any(not d and not w for _, d, w in after)

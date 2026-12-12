@@ -65,3 +65,27 @@
             "data/pob-data-1_0/game-27335028/Data/StatDescriptions/stat_descriptions.lua 144624"]
   test_in_game: "An amulet with the mod shows Unleash on the skill bar."
   status: proposed
+
+- id: items-feral-keystone
+  title: '"Feral" (Dreadroar, Fellflight, Nighthowl): Shapeshifting Skills may be used with any Martial Melee Weapon; PoB doesn''t parse it'
+  kind: pob_gap
+  match: '^Feral$'
+  replace: ['mod:Feral FLAG 1']
+  confidence: datamined
+  notes: >-
+    The keystone's text (KeywordPopups Feral, game-27335028 row 226): "Shapeshifting Skills may be used with any Martial
+    Melee Weapon / Cannot Dual Wield". Martial Weapons (KeywordPopups MartialWeapon): Axes, Bows, Claws, Crossbows,
+    Daggers, Flails, Maces, Quarterstaves, Spears, Swords, Talismans, Traps; the melee ones exclude Bows, Crossbows and
+    Traps. PoB parses nothing for it (probe POE2T15230) and its Shapeshift skills carry weaponTypes { Talisman } (the
+    granted Shred, other.lua; Cross Slash), so with a mace or sword held PoB disables them ("Main Hand weapon is not
+    usable with this skill"): the three amulets' own grants (Maul, Rend, Shred) and every Shapeshift skill scored 0 off
+    a Talisman, an UNDERCOUNT. The flag is read by engine/bridge.lua bridge.installFeral, which lets a Shapeshift skill
+    treat a held martial melee weapon as a Talisman (PoB's own asThoughUsing route, Hollow Palm's) while its modifier
+    list is built. "Cannot Dual Wield": the hook gives nothing while two martial weapons are held (the build would be
+    illegal); the search isn't stopped from dual wielding with the amulet (UNVERIFIED that it ever tries: a legality
+    gap, named).
+  sources: ["data/game-27335028/tables/KeywordPopups.json (Feral, MartialWeapon, DualWield)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 300-335, 527-545 (getWeaponFlags, asThoughUsing)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 2125-2135 (Hollow Palm's asThoughUsing)"]
+  test_in_game: "With Dreadroar and a One Hand Mace, Maul can be used and shapeshifts you."
+  status: proposed
