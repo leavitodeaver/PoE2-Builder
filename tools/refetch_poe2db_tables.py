@@ -7,7 +7,7 @@ The parsers are COV33's (scratch/cov33/parse_unique_runeforging.py + build_runef
 COV34's (scratch/cov34/parse_fists.py), folded into one script: run on COV33's / COV34's saved pages (--from-saved) they
 rebuild today's two files exactly (tests/test_refetch_poe2db_tables.py), so a diff after a re-fetch shows only what
 poe2db changed (1.0: Aerisvane's Wings -> Pledge of Absolution, Kingsguard -> The Biting Gale, The Dancing Mirage -> Vow
-of Noama, base moves, Radiant Grief's Runemastered Lace Hood: PATCH1 item 8).
+of Naoma, base moves, Radiant Grief's Runemastered Lace Hood: PATCH1 item 8).
 
 Run (from the repo root):
     python tools/refetch_poe2db_tables.py fetch  [--dl <folder>]        # download both pages (one at a time), then build

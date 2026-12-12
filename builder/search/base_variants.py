@@ -219,8 +219,12 @@ def recipes() -> tuple[dict, dict]:
     """({(unique, result base): [recipe, ...]}, {result base: [recipe, ...]}) from runeforging.json."""
     doc = json.loads(RUNEFORGING.read_text(encoding="utf-8"))
     unique: dict = {}
+    from builder.search.items10 import UNIQUE_NAMES_10
+
     for r in doc["unique_recipes"]:
         unique.setdefault((ascii_name(r["unique"]), r["to"]), []).append(r)
+        if r["unique"] in UNIQUE_NAMES_10:  # (ITEMS5) the same item under its 1.0 name (Horns of Brynden, Vow of Naoma)
+            unique.setdefault((ascii_name(UNIQUE_NAMES_10[r["unique"]]), r["to"]), []).append(r)
     base: dict = {}
     for r in doc["base_recipes"]:
         base.setdefault(r["to"], []).append(r)

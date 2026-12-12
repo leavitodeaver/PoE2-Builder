@@ -132,6 +132,19 @@
     "int": 23
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27327997/Data/Bases (PBEXPORT's export of game build 27327997, made 11 Dec 2026 18:06). Its implicit is written in the unique's text, so the row keeps none (ITEMS3)"
+  },
+  {
+   "name": "Destroyer Mitts",
+   "like": "Titan Mitts",
+   "type": "Gloves",
+   "armour": {
+    "Armour": 153
+   },
+   "req": {
+    "level": 61,
+    "str": 76
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/gloves.lua (PBEXPORT's export; Destroyer Mitts: Armour 153, level 61, 76 Str, no implicit, 3 sockets; the same in game-27327997). 'like' Titan Mitts for the rest (ITEMS5)"
   }
  ],
  "uniques": [
@@ -424,6 +437,20 @@
    "sources": [
     "ITEMS3 (11 Dec 2026): live trade listing 11 Dec (2 listings; ranges from the listed item data); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them."
+   ],
+   "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "The Celestial Brace",
+   "base": "Destroyer Mitts",
+   "type": "Gloves",
+   "key": "The Celestial Brace, Destroyer Mitts",
+   "raw": "The Celestial Brace\nDestroyer Mitts\nLevelReq: 61\nImplicits: 0\n(140-200)% increased Armour\nAdds (12-16) to (24-30) Physical Damage to Attacks\n(10-15)% increased Block chance\nGain Fortified when you Block a Hit while your Shield is Raised\nYour Armour cannot be Broken\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS5 (12 Dec 2026): live trade listings 11 Dec (Conquerors of Wraeclast, 2 listings; every line on every listing; ranges from the listed item data: scratch/research109/dl/trade); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111, game build 27312575; the name diff workers/ITEMS4.namediff.txt / missing20.txt)",
+    "ITEMS5 (12 Dec 2026): a 1.0 unique the tool lacked (the trade site's unique list against the tool's); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Destroyer Mitts is a 1.0 base 0.5 lacks: the preview's base row (ITEMS5)"
    ],
    "confidence": "HIGH (live listings: ranges)"
   }

@@ -406,17 +406,22 @@ class GameData:
         """PoB's uniques, then the ones the game drops that PoB's list lacks (tool_uniques.json: The Master's Reach),
         each only while PoB has no unique of that name; and (GEM59) an entry marked "replaces" in place of PoB's copy of
         that name, whose text is out of date (Nightfall's Glacial Fortress and Soaring Midnight, Nebuloch's base, ...)."""
-        uniques = list(self._part("uniques")["uniques"])
-        names = {u["name"] for u in uniques}
+        from builder.search.items10 import unique_name_10, unique_10  # (ITEMS1: 1.0's delta-specified unique text changes)
+
         extras = tool_uniques_for_rules()
+        # (ITEMS5) a tool entry naming a PoB unique in "replaces_1_0" is that unique's 1.0 item under its 1.0 name
+        # (Aerisvane's Wings -> Pledge of Absolution, Kingsguard -> The Biting Gale: renames_1_0.yaml): PoB's 0.5 row
+        # leaves the pool. Those entries are "only_1_0", so under the 0.5 rules nothing is replaced. Then (ITEMS5) a 1.0
+        # rename that keeps the text (items10.UNIQUE_NAMES_10: Horns of Brynden, Vow of Naoma) renames PoB's row.
+        gone = {extra["replaces_1_0"] for extra in extras if extra.get("replaces_1_0")}
+        uniques = [unique_name_10(u) for u in self._part("uniques")["uniques"] if u["name"] not in gone]
+        names = {u["name"] for u in uniques}
         newer = {extra["name"]: extra for extra in extras if extra.get("replaces")}
         uniques = [{key: newer[u["name"]][key] for key in ("base", "key", "name", "raw", "type")}
                    if u["name"] in newer else u for u in uniques]
         for extra in extras:
             if extra["name"] not in names:
                 uniques.append({key: extra[key] for key in ("base", "key", "name", "raw", "type")})
-        from builder.search.items10 import unique_10  # (ITEMS1: 1.0's delta-specified unique text changes)
-
         return [unique_10(u) for u in uniques]
 
     @property

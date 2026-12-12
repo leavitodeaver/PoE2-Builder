@@ -310,6 +310,8 @@ def add_bases(data: Any) -> Any:
         base.update(name=row["name"], type=row["type"], req=row["req"], hidden=True, preview=True)
         if row.get("weapon"):
             base["weapon"] = {**base["weapon"], **row["weapon"]}
+        if row.get("armour"):  # (ITEMS5: Destroyer Mitts' own Armour, not its template's)
+            base["armour"] = {**base.get("armour", {}), **row["armour"]}
         new.append(base)
     if new:
         data.__dict__["bases"] = list(data.bases) + new  # (this copy's list only, as add_gems does)

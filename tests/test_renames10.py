@@ -32,7 +32,8 @@ def test_table_is_consistent_and_its_old_names_exist_in_0_5():
     olds = {renames10._key(r["old"]) for r in rows}
     news = {renames10._key(r["new"]) for r in rows}
     assert not olds & news, "a name is both an old and a new name: the lookup would chain"
-    assert all(isinstance(r["line"], int) for r in rows)
+    # (ITEMS5) a rename the notes don't list carries not_in_notes and its evidence instead of a line
+    assert all(isinstance(r["line"], int) or (r.get("not_in_notes") and r.get("note")) for r in rows)
     # merged gems (Armour Break -> Break Endurance, line 1174) stay out of the rename lookup
     assert renames10.new_name("Armour Break I") is None and renames10.merged()[0]["into"] == "Break Endurance"
     # every 0.5 skill / support name in the table is a 0.5 gem (Empowered Sparks II: added by the tool, tool_gems.json)
