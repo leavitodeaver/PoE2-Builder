@@ -989,10 +989,11 @@ def test_rage_on_melee_axe_hit_needs_an_axe():
     assert rage_held(["Gain 2 Rage on Melee Hit"], {**melee, "_weapon_types": ["One Handed Mace"]})[0] > 0
 
 @pytest.mark.usefixtures("arbiter_default", "pob_cadence")  # (its numbers are the Arbiter of Ash's: MECHD5; cadence pinned: MECHC11)
-def test_rage_held_from_gains_spends_and_its_decay():
+def test_rage_held_from_gains_spends_and_its_decay(monkeypatch):
     """KeywordPopups Rage: 1 lost per 0.2 s, the loss paused 4 s on a gain or a hit taken, one Hit per 0.5 s gains.
     (MECHC92, R90-2: under conditions.RAGE_AVERAGE, the default, the held count is the fight's average unfloored; the
     old whole-Rage readings, the floor of the same averages, stay checked under POE2_RAGE_EDGE=hold / 0)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     from builder.search.conditions import RAGE_AVERAGE, rage_held
 
     def at(average: float, whole: float):

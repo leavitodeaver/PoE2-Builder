@@ -2016,10 +2016,11 @@ def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits(monke
     assert blizzard(dict(base, EvadeChance=100)).wait > 4.0  # the Arbiter's red-flash hits still land
 
 
-def test_the_bosss_ignites_delay_energy_shield_recharge(arbiter_default):
+def test_the_bosss_ignites_delay_energy_shield_recharge(arbiter_default, monkeypatch):
     """MECHC6 (RESEARCH21 #126): an Ignite from a landed Fire hit keeps removing Energy Shield for 4 s x your Ignite
     duration, so Recharge needs delay + 4 s after it; headline every landed Fire hit Ignites (LOW), less your Ignite
     avoidance, with the "none" figure in the text."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     import math
     from builder.search import boss_hits
 
@@ -2044,11 +2045,12 @@ def test_a_flask_or_charm_counts_whole_only_at_full_uptime():
 
 
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
-def test_the_bosss_fire_hits_ignite_you_by_flammability_against_your_ailment_threshold():
+def test_the_bosss_fire_hits_ignite_you_by_flammability_against_your_ailment_threshold(monkeypatch):
     """MECHC7 (AUDIT21 A21-1): KeywordPopups Flammability: 1% Ignite chance per 5% of your Ailment Threshold dealt as Fire,
     stacking over 8 s, raised by the boss skill's increased Ignite chance; a CI build with no other Ailment Threshold
     source (threshold ~0) Ignites every time (A22-4: Energy Shield, Evasion, Dexterity and flat threshold lines raise it,
     and ignite_chance reads PoB's AilmentThreshold, so those builds are computed right)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     import math
     from builder.search import boss_hits
 
@@ -2364,9 +2366,10 @@ def test_divinity_from_the_builds_divine_charge_gain():
     assert conditions._divinity(lines[1:], {"Speed": 2.0})[0] == 0.0
 
 
-def test_a_granted_skill_pob_builds_nothing_for_is_noted_not_dropped():
+def test_a_granted_skill_pob_builds_nothing_for_is_noted_not_dropped(monkeypatch):
     """MECH49: Dark Pact, Queen's Procession, His Dark Horizon, His Grave Command (no skill file in PoB) counted 0 in
     silence; now each granted one PoB built nothing for gets a labelled 'not counted' note."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     from types import SimpleNamespace
 
     from builder.search.assumptions import Assumptions
