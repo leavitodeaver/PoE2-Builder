@@ -147,8 +147,8 @@ def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
     for step in ("gem levels", "open sockets", "press rates", "granted presses", "fillers"):
         assert f'owed(light, "{step}")' in src
     assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")' in src
-    assert '"light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"]}' in inspect.getsource(
-        run_module.finalize_costs_args)
+    assert '"light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"],' in inspect.getsource(
+        run_module.finalize_costs_args)  # (FINALIZE7: "why items" follows it)
 
 
 def test_the_fillers_fallback_fill_and_the_export_are_read_and_reserved(tmp_path, monkeypatch):

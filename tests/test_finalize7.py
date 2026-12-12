@@ -103,3 +103,24 @@ def test_a_cut_audit_index_is_no_reading_and_old_zero_readings_are_read_past(mon
     row = [["recovery / checks' stats", 1.0, 10.0, 10.0, 0], ["not-modeled list: cut by the run's time limit", 1.0, 10.0,
                                                                10.0, 0], ["blind spots", 1.0, 10.1, 10.1, 0]]
     assert "audit index" not in inner.tail_costs(row, 1)  # (a cut: no reading)
+
+
+def test_the_per_item_explanations_are_read_and_cut_by_their_measured_cost(monkeypatch, tmp_path):
+    # (FINALIZE7; POE2T20738: "why items" 8.1 s from 5.4 s before the hard end, 3.9 s past it)
+    import json
+
+    from builder.search import tail_costs
+
+    rows = [["notes / 1.0 item rows", 1.0, 207.9, 207.9, 0], ["why items", 1.0, 216.0, 216.0, 0]]
+    assert inner.tail_costs(rows, 1)["why items"] == pytest.approx(8.1)
+    record = tmp_path / "costs.json"
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(record))
+    monkeypatch.delenv("POE2_SEARCH_REQUIRED_TAIL", raising=False)
+    assert tail_costs.costs(1)["why items"] == tail_costs.DEFAULTS["why items"]  # (no reading: the default, LOW)
+    tail_costs.record(1, {"why items": 8.1})
+    tail_costs.record(1, {"why items": 5.0})
+    assert json.loads(record.read_text())["1"]["why items"] == [8.1, 5.0]
+    assert tail_costs.costs(1)["why items"] == 8.1  # (the slowest recent)
+    src = inspect.getsource(inner.finalize_task)
+    assert "if hard.past(why_ahead):" in src
+    assert '"why items": c["why items"]' in inspect.getsource(run_module.finalize_costs_args)

@@ -6624,6 +6624,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["opening"] = out.get("opening", 0.0) + took
         elif row[0] == "blind spots (index built)":  # (FINALIZE6: the coverage audit's one-time index build)
             out["audit index"] = took
+        elif row[0] == "why items":  # (FINALIZE7: the per-item explanations, made; a cut has its own row)
+            out["why items"] = took
         elif row[0] in ("play", "resolve") or row[0].startswith("weapon sets"):  # (FINALIZE6 (3): one form)
             out["play"] = out.get("play", 0.0) + took
         elif row[0] == "choices":  # (FINALIZE6 (3): final_choices, one form)
@@ -7389,7 +7391,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     trace.append(["notes / 1.0 item rows", round(build.score, 4)])  # (FINALIZE3)
-    if hard.past():  # (FINALIZE3, F41: an explanation, not a check: past the hard end it is cut, said)
+    # (FINALIZE7; POE2T20738: the per-item explanations took 8.1 s from 5.4 s before the hard end, 3.9 s past it) with
+    # TAIL_LOOKAHEAD cut when their measured cost (tail_costs' "why items", the slowest recent) won't end by the hard end
+    why_ahead = float(light.get("why items", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    if hard.past(why_ahead):  # (FINALIZE3, F41: an explanation, not a check: past the hard end it is cut, said)
         why_items, why_items_error = {}, "not made: the run's time limit came first"
         hard.cut(build, "why each item", "the run's time limit came before the per-item explanations (what each item "
                  "adds, against a plain base and the next best) were made", trace)
