@@ -187,7 +187,8 @@ def test_finalize_task_is_wired_to_the_hard_end():
     from builder.search import run as run_module
 
     source = inspect.getsource(inner.finalize_task)
-    for wired in ("hard = FinalizeClock(hard_end)", "hard.past()", "hard.clamp(clock.now() + fill_seconds)",
+    for wired in ("hard = FinalizeClock(hard_end)", "hard.past(fresh_ahead)",  # (FINALIZE7: each cut by its measured cost)
+                  "hard.clamp(clock.now() + fill_seconds)",
                   "hard_end=None if hard.end is None else hard.before(", "finish_to_rest(search, finished_pass, done=1, hard=hard,",  # (FINALIZE6)
                   'hard.cut(build, "reapply check"', "finish_relevel(search, hard, trace"):
         assert wired in source, wired

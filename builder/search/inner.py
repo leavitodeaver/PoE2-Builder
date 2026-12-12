@@ -7456,14 +7456,20 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
                             press=delivered_press))  # (FINALIZE5: FRESH_PRESS)
-    if fresh is not None and hard.past():  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
+    # (FINALIZE7; POE2T20739: the fresh score took 32.8 s from 10.4 s before the hard end, 22 s past it) with
+    # TAIL_LOOKAHEAD cut when its measured cost (tail_costs' "reapply fresh", the slowest recent) won't end by the hard end
+    fresh_ahead = float(light.get("reapply fresh", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    if fresh is not None and hard.past(fresh_ahead):  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
         fresh = None
         result["reapply_fresh_skipped"] = "the run's time limit"
         hard.cut(build, "reapply check", "the run's time limit came before the exported code was scored afresh, so the "
                  "delivered number is UNVERIFIED against a fresh load of its code (the same state settled again was "
                  "still checked)", trace)
         result["unfinished"] = unfinished.rows(build)
+    fresh_started = clock.now()
     result["reapply_drift"] = reapply_drift(search, fresh)
+    if fresh is not None and isinstance(result.get("tail_costs"), dict):  # (FINALIZE7: its cost, when it ran)
+        result["tail_costs"]["reapply fresh"] = round(clock.now() - fresh_started, 2)
     if settle_note(build, result["reapply_drift"]):  # (FINALIZE4: a delivered build that moves on one re-settle, said)
         result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)

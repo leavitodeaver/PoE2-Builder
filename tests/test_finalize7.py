@@ -124,3 +124,18 @@ def test_the_per_item_explanations_are_read_and_cut_by_their_measured_cost(monke
     src = inspect.getsource(inner.finalize_task)
     assert "if hard.past(why_ahead):" in src
     assert '"why items": c["why items"]' in inspect.getsource(run_module.finalize_costs_args)
+
+
+def test_the_fresh_reapply_is_recorded_when_it_runs_and_cut_by_its_measured_cost(monkeypatch, tmp_path):
+    # (FINALIZE7; POE2T20739: the fresh score 32.8 s from 10.4 s before the hard end, 22 s past it)
+    from builder.search import tail_costs
+
+    monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "costs.json"))
+    monkeypatch.delenv("POE2_SEARCH_REQUIRED_TAIL", raising=False)
+    assert tail_costs.costs(1)["reapply fresh"] == tail_costs.DEFAULTS["reapply fresh"]
+    tail_costs.record(1, {"reapply fresh": 32.8})
+    assert tail_costs.costs(1)["reapply fresh"] == 32.8
+    src = inspect.getsource(inner.finalize_task)
+    assert "if fresh is not None and hard.past(fresh_ahead):" in src
+    assert src.index("fresh_started = clock.now()") < src.index('result["tail_costs"]["reapply fresh"]')
+    assert '"reapply fresh": c["reapply fresh"]' in inspect.getsource(run_module.finalize_costs_args)

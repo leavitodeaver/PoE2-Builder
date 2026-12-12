@@ -46,9 +46,12 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             # (FINALIZE7, LOW: the per-item explanations, not a required step: cut when they won't end by the hard end;
             # 8.1 s in POE2T20738)
             "why items": 10.0,
+            # (FINALIZE7, LOW: the reapply check's fresh load and score of the exported code, a check, not a required
+            # step: cut when it won't end by the hard end (said in Not finished); 32.8 s in POE2T20739)
+            "reapply fresh": 35.0,
             # (FINALIZE6, LOW: POE2T20731 / 20733: play + resolve (+ weapon sets) 5.3 / 5.0 s, choices 11.2 / 11.2 s)
             "play": 6.0, "choices": 11.0}
-EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items")  # (recorded and read, not part of the required tail's sum)
+EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
 # STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
@@ -59,7 +62,7 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
-WORST = ("finish pass", "bare fill", "audit index", "why items")
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh")
 RECENT = 5
 # (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
 # it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
