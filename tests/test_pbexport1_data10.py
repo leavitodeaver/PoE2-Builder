@@ -103,7 +103,8 @@ def test_lua_hook_serves_overlay_files_only(tmp_path, monkeypatch):
                                      "Data/Skills/act_str.lua": 'return "1.0 act_str"'})
     monkeypatch.chdir(src)
     lua = LuaState(POB_DIR / "runtime")
-    lua.run((ROOT / "engine" / "data10.lua").read_text(encoding="utf-8"), "data10.lua", over.as_posix())
+    hook = ROOT / "engine" / "data10.lua"  # (MODEL20: its own path, as engine.py runs it: data10_patch.lua sits beside it)
+    lua.run(hook.read_text(encoding="utf-8"), hook.as_posix(), over.as_posix())
     got = lua.run("""
         local out = { }
         out[1] = loadfile("Data/Gems.lua")()

@@ -59663,7 +59663,8 @@ def acidic_necrotic_model(throws: float, h: float, limit: float, duration: float
     """(the factor on the main skill's Poison DPS, note) for 1.0's Acidic Concoction (above) at the best cadence."""
     steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
     gap = ("Not counted (a GAP, an UNDERCOUNT): its Poisonous cloud (6 s, its own Necrotic Poison, 30% more per Poison) "
-           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only")
+           "and the cloud's Detonator explosion: PoB's 1.0 data has the Flask set only (with engine/data10_patch.lua's "
+           "sets: acidic_cloud_10_model counts them)")
     if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0:
         why = "no throws (no Mana Flask charge generation)" if throws <= 0 else "the main skill lays no Poison"
         return 1.0, {"label": "Acidic Concoction (1.0): Necrotic Poison", "value": "x1.000", "confidence": "MEDIUM",
@@ -59700,6 +59701,108 @@ def acidic_burst_mods(factor: float, burst: float) -> list[dict]:
     if burst > 0:
         mods.append(added_input("AcidicBurst", burst))
     return mods
+
+
+# (R10 MODEL20; the manager 12 Dec 07:21: "Acidic Concoction's cloud + Detonator") 1.0's Acidic Concoction cloud and its
+# Detonator explosion, on the sets engine/data10_patch.lua gives PoB's 1.0 data from the game files (engine/
+# data10_sets.lua: AcidicConcoctionCloudPlayer "Gas Cloud", BaseMultiplier x6.53 at 20, base_skill_effect_duration 6000,
+# poisonous_concoction_damage_+%_final_per_active_poison_consumed 30; AcidicConcoctionCloudExplosionPlayer "Explosion",
+# x7.35 at 20, 100% Physical to Fire; game 27335028, the same in 27312575 / 27331740). The game (ActiveSkills
+# acidic_concoction): a throw "creat[es] a cloud of flammable Poisonous gas if hitting a target that is Poisoned. The cloud
+# will explode if hit by a [Detonator] Skill, creating a fiery blast". Per throw that makes a cloud:
+# - the cloud's Poison: a gas cloud's single Necrotic Poison, held while the boss is inside and running its duration D
+#   after (GEM77's 1.0 rule, necrotic_cloud_poisons, NECROTIC_CLOUD_CAP_10: the clouds together hold ONE on the boss),
+#   at PoB's per-Poison DPS of the Gas Cloud set (its PoisonDPS over its stacks, min(PoisonStackPotential x
+#   PoisonStacksMax, PoisonStacksMax), as cloud_poison_scale reads them), x (1 + 30% x n): n the regular Poisons the
+#   throw turns Necrotic (acidic_necrotic_model's min(h P, steady)), the stat's "per active poison consumed" read as those
+#   (poe2db: "per poison removed from the target with the most poisons"; the game's text says transformed: MEDIUM-LOW,
+#   the row without it given). Periodic throws every P s hold it min(1, (L' s + D) / P) of the fight: L' the cloud's life
+#   on the boss (its Duration, cut short by Detonations: (1 - e^(-r L)) / r at the build's Detonator uses r a second,
+#   detonator_rate), s the share of it the boss stays inside (bosses.stay_share at ACIDIC_CLOUD_RADIUS);
+# - the explosion: PoB's Explosion set AverageDamage (a Fire hit) each time a Detonator use finds the cloud, 1 - e^(-r L)
+#   of the clouds, x the share the boss is still inside at the Detonator's wait (the caller's stay).
+# The cadence: every k-th throw the flask allows (k = 1..ACIDIC_MAX_SKIP) or never, whichever gives the most with the
+# Necrotic transform (acidic_necrotic_model's cycle) and these together (CLAUDE.md's play strategy). A cloud needs the
+# boss Poisoned when the throw lands: by the main skill's Poisons (h a second; after a throw the transformed ones are
+# Necrotic Poisons and still Poison him for D), 1 - e^(-h P) where P > D; with no Poisoning main skill, none (a GAP: the
+# flask's own Poisons and other groups' are not read). Not read (named in the note): the cloud's growth (+20% area a second
+# to +80%: the lower reading), the throws' own time (as before: the side presses' ledger), a throw's miss chance.
+ACIDIC_CLOUD_ENTRY_10 = "model-model20-acidic-cloud"
+ACIDIC_CLOUD_SET, ACIDIC_BLAST_SET = "Gas Cloud", "Explosion"
+ACIDIC_CLOUD_RADIUS = 1.5  # (metres: AcidicConcoctionCloudPlayer active_skill_base_secondary_area_of_effect_radius 15)
+ACIDIC_CLOUD_MORE_PER_POISON = 30.0  # (poisonous_concoction_damage_+%_final_per_active_poison_consumed)
+ACIDIC_CLOUD_SECONDS = 6.0  # (base_skill_effect_duration 6000, where PoB gives no Duration)
+
+
+def acidic_cloud_poison(cloud: dict) -> tuple[float, float]:
+    """(PoB's per-Poison DPS of the Gas Cloud set, its Poison duration D) from its setRates row."""
+    dps = number(cloud.get("PoisonDPS"))
+    limit, potential = number(cloud.get("PoisonStacksMax")), number(cloud.get("PoisonStackPotential"))
+    stacks = min(potential * limit, limit) if limit > 0 and potential > 0 else 1.0
+    return (dps / stacks if stacks > 0 else dps), number(cloud.get("PoisonDuration")) or GAS_POISON_EVERY
+
+
+def acidic_cloud_10_model(throws: float, h: float, limit: float, duration: float, poison_dps: float, cloud: dict,
+                          blast: dict, det_rate: float, stay_cloud: float, stay_det: float, throws_how: str = "",
+                          det_how: str = "", stay_how: str = "") -> tuple[float, float, list[dict]]:
+    """(the factor on the main skill's Poison DPS, the cloud's and explosion's added DPS, notes) for 1.0's Acidic
+    Concoction with its cloud (above), at the best cadence."""
+    steady = min(max(limit, 0.0), h * duration) if h > 0 else 0.0
+    one, d_cloud = acidic_cloud_poison(cloud)
+    life = number(cloud.get("Duration")) or ACIDIC_CLOUD_SECONDS
+    hit = number(blast.get("AverageDamage"))
+    r = max(number(det_rate), 0.0)
+    found = 1.0 - math.exp(-r * life) if r > 0 else 0.0
+    on_boss = (found / r if r > 0 else life) * min(max(stay_cloud, 0.0), 1.0)
+    label = "Acidic Concoction (1.0): its Poisonous cloud and Detonated blast*"
+    if throws <= 0 or poison_dps <= 0 or steady <= 0 or duration <= 0 or (one <= 0 and hit <= 0):
+        why = ("no throws (no Mana Flask charge generation)" if throws <= 0 else
+               "the main skill lays no Poison: no throw finds the boss Poisoned, so no cloud" if steady <= 0 else
+               "PoB gives the Gas Cloud / Explosion sets no damage (no 1.0 data patch: engine/data10_patch.lua)")
+        return 1.0, 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10,
+                           "basis": why, "play": ""}]
+
+    def cycle(period: float) -> float:  # (acidic_necrotic_model's)
+        rise = min(period, steady / h)
+        regular = h * rise * rise / 2 + steady * (period - rise)
+        return (regular + min(h * period, steady) * duration) / (period * steady)
+
+    def at(period: float, per_poison: bool = True) -> tuple[float, float, float, float, float]:
+        poisoned = 1.0 if period <= duration else 1.0 - math.exp(-h * period)
+        n = min(h * period, steady)
+        more = 1.0 + ACIDIC_CLOUD_MORE_PER_POISON / 100.0 * n if per_poison else 1.0
+        held = min(1.0, (on_boss + d_cloud) / period) * poisoned
+        gas = one * more * held
+        boom = hit * found * poisoned / period * min(max(stay_det, 0.0), 1.0)
+        factor = cycle(period)
+        return poison_dps * (factor - 1.0) + gas + boom, factor, gas, boom, n
+
+    best, k = (0.0, 1.0, 0.0, 0.0, 0.0), 0
+    for n in range(1, ACIDIC_MAX_SKIP + 1):
+        got = at(n / throws)
+        if got[0] > best[0] + 1e-9:
+            best, k = got, n
+    gain, factor, gas, boom, removed = best
+    if k == 0:
+        return 1.0, 0.0, [{"label": label, "value": "+0 DPS", "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10,
+                           "basis": "no cadence gains: never thrown at the boss", "play": ""}]
+    period = k / throws
+    plain = at(period, per_poison=False)[2]
+    every = f"every {period:.2f} s (one in {k} of the {throws:.2f} throws a second the flask allows)"
+    basis = (f"1.0 (game 27335028): a throw that hits the Poisoned boss turns its regular Poisons Necrotic (x{factor:.3f} "
+             f"on the main skill's {poison_dps:,.0f} Poison DPS) and leaves a {life:.1f} s cloud whose one Necrotic "
+             f"Poison ({one:,.0f} DPS, PoB's Gas Cloud set, +30% for each of the {removed:.2f} Poisons it turned) is held "
+             f"{min(1.0, (on_boss + d_cloud) / period):.0%} of the fight (inside {on_boss:.2f} s a cloud{stay_how}, then "
+             f"its {d_cloud:.1f} s): +{gas:,.1f} DPS (without the 30% a Poison: +{plain:,.1f}); "
+             + (f"the build's Detonators ({r:.2f} a second{': ' + det_how if det_how else ''}) blast {found:.0%} of the "
+                f"clouds for {hit:,.0f} Fire a hit (PoB's Explosion set) x{stay_det:.2f} still inside: +{boom:,.1f} DPS"
+                if r > 0 else "no Detonator in the build: the cloud never explodes")
+             + f". Best cadence: {every}" + (f"; throws: {throws_how}" if throws_how else "")
+             + ". Not read: the cloud's growth (the lower reading), the throws' own time, a throw's miss chance")
+    play = (f"Throw Acidic Concoction at the Poisoned boss {every}: its Poisons turn Necrotic and it leaves a Poisonous "
+            f"cloud under him" + ("; set the cloud off with your Detonator" if r > 0 else ""))
+    return factor, gas + boom, [{"label": label, "value": f"+{gas + boom:,.1f} DPS (Poison x{factor:.3f})",
+                                 "confidence": "MEDIUM", "entry": ACIDIC_CLOUD_ENTRY_10, "basis": basis, "play": play}]
 
 
 # (BEAST11; AUDIT62 A62-40, the manager 03:38: BEAST10's 03:17 'RE-VERIFIED 0' for hinder_chance_%_on_spreading_poioson

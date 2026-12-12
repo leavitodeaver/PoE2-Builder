@@ -25374,6 +25374,15 @@ class Assumptions:
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
         last = getattr(self, "acidic_factor", 1.0) or 1.0
         if rules10.on():  # (MODEL15, GAP3: 1.0's rework, models.acidic_necrotic_model; the 0.5 burst is gone)
+            cloud = self.acidic_cloud_inputs(number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0,
+                                                                              100.0) / 100)
+            if cloud is not None:  # (MODEL20: its cloud + Detonated blast, on the 1.0 data patch's sets)
+                factor, added, notes = models.acidic_cloud_10_model(
+                    throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
+                    number(stats.get("PoisonDPS")) / last, *cloud[:5], throws_how=how, det_how=cloud[5],
+                    stay_how=cloud[6])
+                self.acidic_factor = factor
+                return models.acidic_burst_mods(factor, added), notes
             factor, note = models.acidic_necrotic_model(
                 throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
                 number(stats.get("PoisonDPS")) / last, how)
@@ -25384,6 +25393,37 @@ class Assumptions:
             number(stats.get("PoisonDPS")) / last, how)
         self.acidic_factor = factor
         return models.acidic_burst_mods(factor, burst), [note]
+
+    def acidic_cloud_inputs(self, main_hits: float) -> tuple | None:
+        """(R10 MODEL20, models.acidic_cloud_10_model) (Gas Cloud row, Explosion row, Detonations a second, the share of a
+        cloud's life the boss stays inside, the share still inside at a Detonator's wait, how the Detonations, how the
+        stay) for the first enabled Acidic Concoction group, from setRates; None where PoB's data has no Gas Cloud set
+        (no 1.0 data patch: the Necrotic transform alone, acidic_necrotic_model). Detonations: the other groups' Detonator
+        uses (detonator_rate) + the main skill's own hits `main_hits` a second when its gem is a Detonator (PoB's type)."""
+        from builder.search import bosses
+        build = self.build
+        spot = next(((g["index"], n) for g in build.groups() if g.get("enabled", True)
+                     for n, x in enumerate(g.get("skills") or [], 1) if x.get("name") == models.ACIDIC_CONCOCTION), None)
+        if spot is None:
+            return None
+        sets = {x.get("label"): x for x in (build.call("setRates", index=spot[0], active=spot[1]).get("sets") or [])}
+        if models.ACIDIC_CLOUD_SET not in sets:
+            return None
+        cloud, blast = sets[models.ACIDIC_CLOUD_SET], sets.get(models.ACIDIC_BLAST_SET) or {}
+        main_group = build.main_group() or {}
+        rate, det_how = self.detonator_rate(main_group.get("index"))
+        main = self.main_skill()
+        if main and conditions_mod.DETONATOR in ((build.ctx.gems.get(main) or {}).get("skillTypes") or ()):
+            rate += max(main_hits, 0.0)
+            det_how = f"{main} (a Detonator) {main_hits:.2f} hits a second; {det_how}"
+        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+                bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        life = number(cloud.get("Duration")) or models.ACIDIC_CLOUD_SECONDS
+        stay, stay_how = bosses.stay_share(boss, models.ACIDIC_CLOUD_RADIUS, life)
+        wait = models.detonated_wait(rate, life) if rate > 0 else 0.0
+        stay_det = bosses.stay_share(boss, models.ACIDIC_CLOUD_RADIUS, wait)[0] if wait > 0 else 1.0
+        return (cloud, blast, rate, stay, stay_det, det_how,
+                f" (the boss inside {stay:.0%} of its life: {stay_how})" if stay_how else "")
 
     def bear_slam_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST10; models.bear_slam_model) Wild Protector's bear's Slam, PoB scoring its Maul only: the bridge's

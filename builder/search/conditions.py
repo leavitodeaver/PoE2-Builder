@@ -15512,8 +15512,14 @@ STAT_SET_NEEDS = [
 # Arrow's "Poison Burst", which carry the same flags (UNVERIFIED whether PoB scores them as Hits). Tornado Shot's
 # "Tornado" and Vine Arrow's "Vines" score the arrow's own impact (the same Hit as their Impact set) plus their DoT:
 # the whole skill, left a choice
+# (R10 MODEL20) Acidic Concoction's 1.0 "Gas Cloud" (AcidicConcoctionCloudPlayer, engine/data10_patch.lua's set): a gas
+# cloud's fake hit (display_fake_attack_hit_gas_poison; the game's text: "a cloud of flammable Poisonous gas"), which PoB
+# scores as a 6.53x Attack hit (1,782 DPS on POE2T21269 at level 20): never scored; its Poison is
+# models.acidic_cloud_10_model's, beside the Flask set. (The game set doesn't carry display_statset_no_hit_damage as
+# Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
+# display_statset_no_hit_damage) are left a choice: no model reads their cloud's Poison yet (MODEL20's report).
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
-                    "Poison Cloud": {"Gas Arrow"}}
+                    "Poison Cloud": {"Gas Arrow"}, "Gas Cloud": {"Acidic Concoction"}}
 
 
 def stat_set_needs(label: str | None) -> list[str | None]:

@@ -31,8 +31,55 @@ local function overlaid(path)
 	return candidate
 end
 
+-- (R10 MODEL20) engine/data10_patch.lua: fixes to the 1.0 data as it loads (its note); POE2_DATA10_PATCH=off: none.
+local patch
+if (os.getenv("POE2_DATA10_PATCH") or ""):lower() ~= "off" then
+	local here = (debug.getinfo(1, "S").source or ""):gsub("^@", ""):gsub("\\", "/"):match("^(.*)/[^/]*$") or "."
+	BRIDGE_DATA10_PATCH_DIR = here
+	local chunk, err = l_loadfile(here .. "/data10_patch.lua")
+	if not chunk then
+		error("data10_patch.lua: " .. tostring(err))
+	end
+	patch = chunk()
+	BRIDGE_DATA10.patch = patch.applied
+end
+
+local function patched(path, chunk)
+	if not patch or not chunk or type(path) ~= "string" then
+		return chunk
+	end
+	local rel = path:gsub("\\", "/"):gsub("^%./", "")
+	if rel == "Data/SkillStatMap.lua" then
+		return function(...)
+			local make = chunk(...)
+			if type(make) ~= "function" then
+				return make
+			end
+			return function(mod, flag, skill)
+				return patch.statMap(make(mod, flag, skill), mod, flag, skill)
+			end
+		end
+	end
+	local file = rel:match("^Data/Skills/([%w_]+)%.lua$")
+	if file then
+		return function(...)
+			local fill = chunk(...)
+			if type(fill) ~= "function" then
+				return fill
+			end
+			return function(skills, ...)
+				local out = fill(skills, ...)
+				patch.skills(file, skills)
+				return out
+			end
+		end
+	end
+	return chunk
+end
+
 function loadfile(path, ...)
-	return l_loadfile(overlaid(path) or path, ...)
+	local chunk, err = l_loadfile(overlaid(path) or path, ...)
+	return patched(path, chunk), err
 end
 
 function dofile(path, ...)
