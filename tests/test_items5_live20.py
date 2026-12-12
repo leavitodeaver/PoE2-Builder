@@ -179,8 +179,8 @@ def test_the_unread_lines_are_gap_rows():
     assert "(51-63)% more Spell Cold Damage" not in gaps["Shattered Moon"]
     assert "Grants Skill: Level (1-20) Maul" not in gaps["Dreadroar"]
     assert "Melee Skills have (25-75)% reduced Detonation Time" not in gaps["Caged Mammoth"]
-    # ... and these stay: PoB resolves Unleash to the support gem's id; it has no "slower" revive form (an OVERCOUNT)
-    assert "Grants Skill: Level (1-20) Unleash" in gaps["Screamcatcher"]
+    # ... and this stays: PoB has no "slower" revive form (the ledger's ranged stand-in applies it: ITEMS6)
+    assert "Grants Skill: Level (1-20) Unleash" not in gaps["Screamcatcher"]  # (ITEMS6: the ledger re-maps it)
     assert "Minions Revive (30-50)% slower" in gaps["Bonemeld"]
     assert "Grants Skill: Level (1-20) Blazing Vortex" in gaps["The Flame of Hope"]  # (no 0.5 gem: 1.0 overlay)
 
@@ -210,4 +210,4 @@ def test_the_probed_parses_cite_pobs_own_reading():
 
     assert PROBED_PARSES["#% more Spell Damage"] == "Damage MORE"
     assert PROBED_PARSES["#% more Spell Cold Damage"] == "ColdDamage MORE"
-    assert "Grants Skill: Level # Unleash" not in PROBED_PARSES
+    assert PROBED_PARSES["Grants Skill: Level # Unleash"].startswith("ExtraSkill LIST (re-mapped")  # (ITEMS6)

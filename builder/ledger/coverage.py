@@ -866,9 +866,9 @@ TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Varia
 # (ITEMS5, 12 Dec 2026) Lines of the tool's / the preview's uniques whose exact template no 0.5 ModCache line has, yet
 # PoB's own parser reads (the bridge-wrapped modLib.parseMod, tools/engine2/probe_tree.py's Lua): probe POE2T15229
 # (scratch/items5/probe_gap_parse.py on the probe server, 12 Dec 06:20; every gap line rolled at its whole-number midpoint;
-# 33 of 255 supported; raw: scratch/items5/gap_parse.json). Template -> PoB's parse (modifier name and type). Left out:
+# 33 of 255 supported; raw: scratch/items5/gap_parse.json). Template -> PoB's parse (modifier name and type).
 # "Grants Skill: Level # Unleash", which PoB resolves to SupportUnleashPlayer (the support gem's id: ModParser's
-# gem-name lookup holds one id per name; FOR the GEM lane), so it stays a gap row.
+# gem-name lookup holds one id per name), is here since ITEMS6's ledger entry re-maps it to the castable UnleashPlayer.
 PROBED_PARSES = {
     '# to Level of all Trap Skills': 'GemProperty LIST',  # Rune Gear
     '#% chance to inflict Bleeding on Critical Hit with Spells': 'BleedChance BASE',  # Shattered Moon
@@ -902,6 +902,12 @@ PROBED_PARSES = {
     'Mana Leech recovers based on Lightning Damage as well as Physical Damage': 'ManaLeechBasedOnLightningDamage FLAG',  # The Thaumic Draw
     'Melee Skills have #% reduced Detonation Time': 'DetonationTime INC',  # Caged Mammoth
     'You are Cursed with Despair': 'ExtraCurse LIST',  # Coward's Legacy
+    # (ITEMS6, probe POE2T15230: scratch/items6/probe6.py, raw scratch/items6/probe6.json) PoB's parse: PhysicalMin /
+    # PhysicalMax BASE, local to the weapon's hits (Condition:{Hand}Attack), PerStat Spirit div 10
+    'Hits with this weapon have # to # Added Physical Damage per # Spirit': 'PhysicalMin BASE; PhysicalMax BASE',  # Ancestral Arbalest
+    # (ITEMS6) PoB parses it to an ExtraSkill of the support's id; the ledger's pob_wrong granted-roaring-staff-unleash
+    # (items-items6.yaml) re-maps it to UnleashPlayer through installLedgerSkill, so it is no longer a gap row
+    'Grants Skill: Level # Unleash': 'ExtraSkill LIST (re-mapped: granted-roaring-staff-unleash)',  # Screamcatcher
 }
 
 

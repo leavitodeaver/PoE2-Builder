@@ -2306,6 +2306,20 @@
     "the flask line is one two-line mod (one stat); written as its two lines, as PoB writes two-line mods",
     "Feast of Entropy was its preview name (renames_1_0.yaml, unique_preview: never in a 0.5 game)"
    ]
+  },
+  {
+   "name": "Ancestral Arbalest",
+   "base": "Piercing Crossbow",
+   "type": "Crossbow",
+   "key": "Ancestral Arbalest, Piercing Crossbow",
+   "only_1_0": true,
+   "raw": "Ancestral Arbalest\nPiercing Crossbow\nLevelReq: 50\nImplicits: 1\nBolts Pierce 1 additional target\n(75-110)% increased Physical Damage\n+(30-50) to Spirit\n(25-50)% increased Totem Life\nHits with this weapon have (1-2) to (3-4) Added Physical Damage per 10 Spirit\n100% increased Reservation Efficiency of Totem Skills\nPlace up to your Totem Limit when placing a Ballista Totem\nAncestral Bond\n",
+   "sources": [
+    "live trade listing 11 Dec (Conquerors of Wraeclast, 1 listing; every line; ranges from the listed item data: scratch/research109/dl/trade/Ancestral_Arbalest.json): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109-111)",
+    "the 1.0 game export's mod rows agree line for line (data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua 6307-6310; the added Physical per 10 Spirit as (1-2) to (3-4)); base Piercing Crossbow (0.5 and 1.0 Bases/crossbow.lua: 17-78 Physical, 8.5% crit, 1.55 APS, 0.85 s reload, level 50, 49 Str / 49 Dex; implicit 'Bolts Pierce 1 additional target')",
+    "ITEMS6 (12 Dec 2026): a 1.0 unique the tool lacked (the manager 12 Dec 06:14); CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Ancestral Bond: the keystone (KeywordPopups AncestralBond, game-27335028: 'Your Totem Limit is doubled / No cost or Charges requirement for placing Totems / Totems reserve 75 Spirit each'); PoB adds it as a Keystone LIST mod, and bridge.sourceLines gives the keystone's tree lines to the models (MECHB34's doubling)"
+   ]
   }
  ]
 }
