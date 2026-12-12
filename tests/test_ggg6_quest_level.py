@@ -125,17 +125,15 @@ def test_a_level_20_character_gets_the_quests_it_has_reached(engine, monkeypatch
     assert all(q["reached"] for q in full["quests"]) and all(r["reached"] for r in full["fixed"])
     budget90 = build.call("pointBudget")
     assert budget90["questPoints"] == full["questPoints"] > 0
-    # (GGG6 turn 3) 1.0's Books of Specialisation: PoB's 24 less Clearing the Way's and Siege of Oriath's 2 each (the
-    # quests 1.0 disabled, 1.0.0.md line 1603), plus the 3 new Act 5 / 6 books with a QuestRewardType row, 2 each: 26
-    # (Oriana's book listed, not counted: the manager 12 Dec 09:56); PoB's 24 under 0.5
-    assert full["questPoints"] == 26
-    assert [b["label"] for b in full["uncounted"]] == ["Act 6: Oriana's Dream (Book of Specialisation (OrianaSkillBook))"]
+    # (GGG6 turns 3-5) 1.0 moved the four Interlude books' points to Act 5 / 6 bosses (QuestStaticRewards / QuestFlags
+    # 1001-1004, engine/bridge.lua BRIDGE_QUEST.GONE_10 / NEW_10): 24, as PoB's 24 under 0.5
+    assert full["questPoints"] == 24 and full["uncounted"] == []
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert build.call("pointBudget")["questPoints"] == 24
     assert build.call("questOptions")["uncounted"] == []
     monkeypatch.delenv("POE2_RULES", raising=False)
-    for level, points in ((59, 16), (60, 20), (63, 22), (64, 26)):  # (Acts 1-4: 16; Act 5's two books at 60;
-        build.call("setLevel", level=level)  # the Yeti's 62; Oswin's and the Beast's 64)
+    for level, points in ((55, 16), (56, 18), (58, 18), (59, 20), (62, 20), (63, 22), (64, 24)):  # (Acts 1-4: 16;
+        build.call("setLevel", level=level)  # Thrax 56, Armando 59, Oriana 63, the Beast 64)
         assert build.call("pointBudget")["questPoints"] == points, level
     build.call("setLevel", level=90)
     cold90, light90 = resist()

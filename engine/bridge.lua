@@ -109,32 +109,33 @@ function BRIDGE_QUEST.ascendancyPoints()
 	return points
 end
 
--- (GGG6 turn 3, the manager 08:11; AUDIT82's open "1.0 quest weapon-set point total") The 1.0 game's Books of
--- Specialisation (PoB's "+2 Weapon Set Passive Skill Points" rewards: the 0.5 game has 12 campaign book items,
--- BaseItemTypes Metadata/Items/QuestItems/Gallows/<act>/*SkillBook, *BossDrop, Mist-shrouded Tome, Warden's Ledger,
--- against PoB's 12 such rewards: read as one book a reward, MEDIUM; which book is which reward is not in the exported
--- tables, past the names, e.g. Act1/CrowbellSkillBook, Act1/UnaSkillBook). Under the 1.0 rules:
--- - GONE_10: two rewards whose quests 1.0 disabled (1.0.0.md line 1603: "The following Quests have been disabled due to
---   the removal of the Interludes: Recruit the Ezomytes, Recruit the Maraketh, Recruit the Vaal, Clearing the Way,
---   Howling Winds, and Siege of Oriath"): PoB's "Clearing The Way" (Interlude 2) and "Siege Of Oriath" (Epilog), named
---   alike in both. "Howling Winds" and the Recruit quests match no PoB reward by name: Oswin's and the Yeti's books stay
---   (UNVERIFIED that 1.0 still gives them; their items are still in the 1.0 game).
--- - NEW_10: the four Books of Specialisation 1.0 adds in its new Acts 5 and 6 (game-27335028 BaseItemTypes
---   Act5/CyclopsBossSkillBook, Act5/DwarvenPipeBossSkillBook, Act6/OrianaSkillBook, Act6/BeastKilledSkillBook; the 0.5
---   game has none; QuestRewardType BookOfSpecialisation7 / 8 / 9 give the Cyclops', the Beast's and the Dwarven Pipe's,
---   Oriana's has no row), +2 each like every other book (the item text isn't exported). (The manager's ruling 12 Dec
---   09:56: overcounts first) only the three with a QuestRewardType row count; Oriana's book is listed, `counted =
---   false`, NOT counted until a second source (a clip, a forum post, the item text) shows it gives points. Their area levels (BRIDGE_QUEST.areaLevel's gate): Oriana's Dream 63 and Domain of the Beast
---   64 by name (WorldAreas G6_5 / G6_6_1); the two Act 5 bosses' areas aren't known: Act 5's last area, 60 (G5_16;
---   the act spans 54 .. 60), so a low-level request is never credited early (UNVERIFIED).
--- Net on 1.0: PoB's 24 - 4 + 6 = 26 quest passive / weapon-set points (28 if Oriana's book gives its 2).
-BRIDGE_QUEST.GONE_10 = { ["Clearing The Way"] = true, ["Siege Of Oriath"] = true }
+-- (GGG6 turns 3-5; the manager 08:11 / 09:56 / 10:31; AUDIT82's open "1.0 quest weapon-set point total") The quest
+-- passive / weapon-set points under the 1.0 rules. The game's own grants: QuestStaticRewards, one row a "<book>Used"
+-- quest flag giving 2 passive and 2 weapon-set points (columns _unnamed1 / _unnamed7). They are the SAME 12 book rows in
+-- 0.5 (snapshot-26744644) and 1.0 (snapshot-27335028), 24 points each, PoB's 12 rewards. 1.0 kept the four Interlude
+-- books' flag rows and gave them to new Act 5 / 6 bosses (QuestFlags, same rows, renamed):
+--   1001 InterludeFrozenPrisonerBossSkillBookUsed (PoB "Oswin", Interlude 1)    -> CyclopsBoss-InterludePart1SkillBookUsed
+--   1002 InterludePart2SkillBookUsed (PoB "Clearing The Way", Interlude 2)      -> DwarvenPipeBoss-InterludePart2SkillBookUsed
+--   1003 IceTusksSkillBookUsed (PoB "Abominable Yeti", Interlude 3)             -> Oriana-InterludePart3SkillBookUsed
+--   1004 InterludeFinalSkillBookUsed (PoB "Siege Of Oriath", Epilog)            -> BeastKilled-InterludeFinalSkillBookUsed
+-- (the 1.0 QuestRewardType BookOfSpecialisation4 / 5 / 6 point at flags 1002 / 1003 / 1004, 7 / 8 / 9 at the Cyclops',
+-- the Beast's and the Dwarven Pipe's own "Used" flags; 1.0.0.md line 1603 disables Clearing the Way, Howling Winds and
+-- Siege of Oriath, the quests of the old slots). Second source: poe2db's Book of Specialisation page lists the
+-- Cyclops', Dwarven Pipe's, Oriana's and the Beast's books, "Grants two Weapon Set Passive Skill Points" (no version
+-- marker; it still lists the Interlude items, as it keeps deprecated entries). So under 1.0:
+-- - GONE_10: PoB's four Interlude rewards, whose points moved;
+-- - NEW_10: the four Act 5 / 6 books at their bosses' area levels (WorldAreas Bosses): Thrax, Cyclops of Trarthus in
+--   The Grand Arena 56 (G5_6), Armando, the Showman (DwarvenPipeBoss) in Den of Pleasure 59 (G5_4), the Countess in
+--   Oriana's Dream 63 (G6_5), the Beast in Nexus of Nightmare 64 (G6_6_2).
+-- Net on 1.0: 24, as PoB's 0.5. Not counted, in both builds alike (as before): LogbookQuestRune1Used 1 / 1 (an
+-- Expedition logbook) and G5_6_7_FishCaught 1 passive point (UNVERIFIED what they are).
+-- (`counted = false` on a NEW_10 row would list it in questOptions.uncounted, not counted: none now.)
+BRIDGE_QUEST.GONE_10 = { ["Oswin"] = true, ["Clearing The Way"] = true, ["Abominable Yeti"] = true, ["Siege Of Oriath"] = true }
 BRIDGE_QUEST.NEW_10 = {
-	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (CyclopsBossSkillBook)", AreaLevel = 60, questPoints = 2 },
-	{ Description = "Act 5", Area = "Act 5 boss", Info = "Book of Specialisation (DwarvenPipeBossSkillBook)", AreaLevel = 60, questPoints = 2 },
-	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (OrianaSkillBook)", AreaLevel = 63, questPoints = 2,
-		counted = false, why = "an item in the 1.0 game but no QuestRewardType row: not counted until a second source confirms its points" },
-	{ Description = "Act 6", Area = "Domain of the Beast", Info = "Book of Specialisation (BeastKilledSkillBook)", AreaLevel = 64, questPoints = 2 },
+	{ Description = "Act 5", Area = "The Grand Arena", Info = "Book of Specialisation (Thrax, Cyclops of Trarthus)", AreaLevel = 56, questPoints = 2 },
+	{ Description = "Act 5", Area = "Den of Pleasure", Info = "Book of Specialisation (Armando, the Showman)", AreaLevel = 59, questPoints = 2 },
+	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (Oriana)", AreaLevel = 63, questPoints = 2 },
+	{ Description = "Act 6", Area = "Nexus of Nightmare", Info = "Book of Specialisation (the Beast)", AreaLevel = 64, questPoints = 2 },
 }
 
 -- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10's

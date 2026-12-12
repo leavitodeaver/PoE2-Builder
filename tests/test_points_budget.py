@@ -41,11 +41,9 @@ def test_an_over_budget_tree_is_a_hard_deficit_and_a_seed_is_trimmed(engine):
     row = json.loads(OVER.read_text(encoding="utf-8"))["rows"][0]
     engine.call("loadXml", xml=codes.decode(row["code"]))
     budget = engine.call("pointBudget")
-    # (GGG6: level 93 = 92 points + the quests' points: PoB's 24 under 0.5, 1.0's 26 under the 1.0 rules: Clearing the
-    # Way's and Siege of Oriath's books gone, 3 new Act 5 / 6 books, engine/bridge.lua BRIDGE_QUEST.pointRewards)
-    from builder import rules10
-
-    passives = 92 + (26 if rules10.on() else 24)
+    # (GGG6: level 93 = 92 points + the quests' 24 points, under 0.5 and 1.0 alike: 1.0 moved the four Interlude books
+    # to Act 5 / 6 bosses, engine/bridge.lua BRIDGE_QUEST.pointRewards)
+    passives = 92 + 24
     assert (budget["used"], budget["passives"]) == (135, passives)
     assert engine.call("treeCheck")["overBudget"] == 135 - passives
     stats = engine.call("stats", fields=[objective.POINTS_OVER])
