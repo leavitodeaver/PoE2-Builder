@@ -6134,8 +6134,39 @@ def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
     return send
 
 
+# (FINALIZE5; MODEL15 section 13 option (b), the manager 11 Dec 23:25 (3); BUILDTEST9's bt32, POE2T21256) the delivered
+# press split is a PLAY the search chose (the objective's PRESS_CHOICES: each side skill's chosen uses per second, and the
+# time share they leave the main), but the exported code doesn't hold it: fresh_score re-ran press_round from the default
+# share and landed on another split (bt32: delivered 420 with Plague Bearer 0.0% / Poisonburst Arrow x1.000; fresh 149.6
+# with 71.3% / x0.287), so the reapply check read a different play, not a different model. Now the result carries the
+# delivered choices (result["press_choices"]) and fresh_score, given them, applies them after its own press round (each
+# one whose skill the fresh build has a press row for; the rest named in fresh.press_dropped) and settles the build on
+# them, so a re-score of the delivered build reproduces the delivered play. The play guide already reads the delivered
+# search's own choices (it never re-runs press_round). POE2_SEARCH_FRESH_PRESS=0: fresh_score chooses its own (before)
+FRESH_PRESS = os.environ.get("POE2_SEARCH_FRESH_PRESS", "1") != "0"
+
+
+def apply_press_choices(search: "Search", press: dict) -> list[str]:
+    """(FINALIZE5) Put the delivered press choices `press` on `search`'s objective (Search.press_sync keeps those whose
+    skill has a press row here) and settle the build on them (to rest, DISTANCE_SETTLES at most), then the Life and
+    uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build)."""
+    build = search.build
+    setattr(build.objective, PRESS_CHOICES, dict(press))
+    search.press_sync()
+    kept = press_choices(build)
+    dropped = sorted(name for name in press if name not in kept)
+    for _ in range(DISTANCE_SETTLES):
+        if not search.settle():
+            break
+    search.weigh_life()
+    search.weigh_uptimes()
+    if search.gems.refresh_infused():
+        search.weigh_uptimes()
+    return dropped
+
+
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
-                virtual: dict | None = None) -> float:
+                virtual: dict | None = None, press: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
@@ -6164,6 +6195,8 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.weigh_uptimes()
     if fresh.gems.refresh_infused():
         fresh.weigh_uptimes()
+    if press is not None and FRESH_PRESS and press != press_choices(build):  # (FINALIZE5: the delivered play)
+        fresh.press_dropped = apply_press_choices(fresh, press)
     return build.objective.dps(build.stats)
 
 
@@ -7102,6 +7135,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],
                                      number(build.stats.get("LedgerAddedDPS")) if "LedgerAddedDPS" in build.stats
                                      else number(build.objective.added_dps))
+    delivered_press = press_choices(build)  # (FINALIZE5: the delivered press split, FRESH_PRESS)
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
         # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
@@ -7130,6 +7164,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "corpse_pairs": list(getattr(search.gems, "corpse_pair_log", []))[-20:],  # (SEARCH72: the pair's trials)
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
+        "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
     }
     # The search's config inputs the reload dropped come back first, so the check below re-settles the build as delivered
     # (SEARCH33, probe POE2T5455): PoB writes an input equal to its own default as a Placeholder, so the chosen "Boss at
@@ -7142,7 +7177,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
     virtual = _virtual_state(build)
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
-        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual))
+        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
+                            press=delivered_press))  # (FINALIZE5: FRESH_PRESS)
     if fresh is not None and hard.past():  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
         fresh = None
         result["reapply_fresh_skipped"] = "the run's time limit"

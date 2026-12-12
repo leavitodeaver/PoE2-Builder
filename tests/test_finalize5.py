@@ -178,3 +178,54 @@ def test_execute_warms_before_it_plans():
 
     src = inspect.getsource(run_module.Run.execute)
     assert src.index("self.warm_before_plan(pool)") < src.index("probe, finalize = self.plan(len(skeletons))")
+
+
+# (FINALIZE5, task 3; MODEL15 section 13 (b), bt32) the delivered press split rides in the result and a re-score applies it
+
+class PressSearch:
+    """A search whose objective holds PRESS_CHOICES; press_sync keeps the names it has press rows for."""
+
+    def __init__(self, rows):
+        from builder.search.models import PRESS_CHOICES
+
+        self.key, self.rows, self.calls = PRESS_CHOICES, set(rows), []
+        self.build = SimpleNamespace(objective=SimpleNamespace(**{PRESS_CHOICES: {}}))
+        self.gems = SimpleNamespace(refresh_infused=lambda: False)
+        self.settles = 0
+
+    def press_sync(self):
+        choices = getattr(self.build.objective, self.key)
+        setattr(self.build.objective, self.key, {k: v for k, v in choices.items() if k in self.rows})
+        self.calls.append("sync")
+        return True
+
+    def settle(self):
+        self.settles += 1
+        self.calls.append("settle")
+        return self.settles < 2  # (at rest on the second)
+
+    def weigh_life(self):
+        self.calls.append("life")
+
+    def weigh_uptimes(self):
+        self.calls.append("uptimes")
+
+
+def test_the_delivered_press_split_is_applied_and_the_build_settled_on_it():
+    from builder.search.models import press_choices
+
+    search = PressSearch({"Poisonburst Arrow", "Plague Bearer"})
+    delivered = {"Poisonburst Arrow": 1.25, "Plague Bearer": 0.0, "Gone Skill": 2.0}
+    dropped = inner.apply_press_choices(search, delivered)
+    assert press_choices(search.build) == {"Poisonburst Arrow": 1.25, "Plague Bearer": 0.0}
+    assert dropped == ["Gone Skill"]  # (no press row in this build: named, not silently kept)
+    assert search.calls == ["sync", "settle", "settle", "life", "uptimes"]  # (settled to rest, then weighed)
+
+
+def test_finalize_carries_the_split_and_hands_it_to_the_fresh_score():
+    src = inspect.getsource(inner.finalize_task)
+    assert '"press_choices": dict(delivered_press)' in src and "press=delivered_press" in src
+    assert src.index("delivered_press = press_choices(build)") < src.index("result = {")
+    fresh = inspect.getsource(inner.fresh_score)
+    assert fresh.index('fresh.press_round(float("inf"))') < fresh.index("apply_press_choices(fresh, press)")
+    assert "FRESH_PRESS" in fresh  # (POE2_SEARCH_FRESH_PRESS=0: its own choice, as before)
