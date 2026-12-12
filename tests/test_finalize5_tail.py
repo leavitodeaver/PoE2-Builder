@@ -65,7 +65,7 @@ def test_the_late_press_rounds_end_their_trials_by_the_hard_end(monkeypatch):
     monkeypatch.setattr(inner, "PRESS_HARD", False)
     assert inner.press_end(hard) == float("inf")
     src = inspect.getsource(inner.finalize_task)
-    assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(hard))") == 2
+    assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(hard))") == 1 and 'press_round(press_end(hard, owed(light, "press rates")))' in src  # (FINALIZE6: the late round less the rest)
     assert '"tail_costs": tail_costs(trace, finish_here,' in src and 'hard_at=None if hard.end is None else hard.end - started' in src  # (FINALIZE6: the light forms)
 
 

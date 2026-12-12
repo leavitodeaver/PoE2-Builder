@@ -84,3 +84,67 @@ def test_the_hint_stays_the_whole_light_tail_not_the_capped_reserve(tmp_path, mo
                                                  tail / tail_costs.RESERVE_SHARE)  # (the reserve uncapped there)
     assert tail_costs.required_tail_seconds(1, run_seconds=tail_costs.shortest_seconds(1)) == tail
     assert tail_costs.shortest_seconds(1, measured=False) > tail_costs.shortest_seconds(1)  # (the gates: defaults)
+
+
+def test_a_full_form_leaves_the_later_steps_light_forms_before_the_hard_end(monkeypatch):
+    # (POE2T20730: the open-socket fill and the fillers ran to the hard end; the finish pass then ran past it)
+    now = [1000.0]
+    monkeypatch.setattr(inner.clock, "now", lambda: now[0])
+    light = {"gem levels": 5.0, "open sockets": 20.0, "press rates": 1.0, "granted presses": 6.0, "uptimes": 6.0,
+             "fillers": 30.0, "finish pass": 40.0}
+    assert inner.owed(light, "fillers") == 40.0 and inner.owed(light, "finish pass") == 0.0
+    assert inner.owed(light, "open sockets") == 1.0 + 6.0 + 6.0 + 30.0 + 40.0
+    hard = inner.FinalizeClock(200.0)  # (the hard end at 1200)
+    owe = inner.owed(light, "open sockets")
+    assert inner.light_end(hard, 1500.0, 20.0, owe) == 1200.0 - owe  # (the full form ends before the rest's light forms)
+    assert inner.light_end(hard, 1050.0, 20.0, owe) == 1050.0  # (its own window, when that's earlier)
+    now[0] = 1150.0  # (no room left: its light form, never less)
+    assert inner.light_end(hard, 1500.0, 20.0, owe) == 1170.0
+    assert inner.press_end(hard, 50.0) == 1150.0 and inner.press_end(hard) == 1200.0  # (never before now)
+    assert hard.past(60.0) and not hard.past() and not hard.past(40.0)
+    monkeypatch.setattr(inner, "TAIL_LOOKAHEAD", False)
+    assert inner.owed(light, "open sockets") == 0.0
+    monkeypatch.setattr(inner, "TAIL_LOOKAHEAD", True)
+    assert inner.owed({}, "fillers") == 0.0  # (no costs given: a quick retry, the gates)
+
+
+def test_the_finish_pass_that_would_end_past_the_hard_end_is_the_capped_last_one(monkeypatch):
+    from types import SimpleNamespace
+
+    now = [1000.0]
+    monkeypatch.setattr(inner.clock, "now", lambda: now[0])
+    hard = inner.FinalizeClock(30.0)  # (the hard end at 1030; a pass costs 40 s)
+    dps = iter([100.0, 140.0, 100.0, 140.0, 100.0])
+
+    class Objective:
+        def dps(self, stats):
+            return stats["dps"]
+
+    build = SimpleNamespace(score=0.0, stats={"dps": 100.0}, objective=Objective(), snapshot=lambda: None,
+                            restore=lambda s: None)
+    search = SimpleNamespace(build=build)
+
+    def one_pass():
+        now[0] += 40.0
+        build.stats = {"dps": next(dps)}
+        build.score = build.stats["dps"] / 1000
+
+    inner.finish_to_rest(search, one_pass, done=1, hard=hard, ahead=40.0)
+    assert search.finish_passes == 2 and search.finish_cut  # (one pass here, the capped last one: 40 s, not 80)
+    now[0] = 1000.0
+    dps = iter([140.0, 100.0, 140.0, 100.0, 140.0])
+    build.stats, build.score = {"dps": 100.0}, 0.1
+    inner.finish_to_rest(search, one_pass, done=1, hard=inner.FinalizeClock(30.0))  # (no look-ahead: FINALIZE5's two)
+    assert search.finish_passes == 3
+
+
+def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
+    import inspect
+
+    from builder.search import run as run_module
+
+    src = inspect.getsource(inner.finalize_task)
+    for step in ("gem levels", "open sockets", "press rates", "granted presses", "fillers"):
+        assert f'owed(light, "{step}")' in src
+    assert 'ahead=float(light.get("finish pass", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0' in src
+    assert '"light": {k: c[k] for k in tail_costs.STEPS}' in inspect.getsource(run_module.finalize_costs_args)

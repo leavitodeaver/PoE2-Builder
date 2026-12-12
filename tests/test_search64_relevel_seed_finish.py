@@ -72,7 +72,7 @@ def test_the_finish_pass_runs_after_the_gear_polish_and_before_the_open_socket_f
     # (SEARCH65 / GEM74: moved before the fill, so the fill's supports are tried on the delivered levels)
     source = inspect.getsource(inner.finalize_task)
     polish, relevel, fill, play, finish = _order(source, "polish_finished(search, seconds, trace)",
-                                                 "finish_relevel(search, hard, trace)", '"open sockets"',
+                                                 "finish_relevel(search, hard, trace", '"open sockets"',  # (FINALIZE6: its owe)
                                                  "    search.choose_play()\n", "finish_to_rest(search, finished_pass")
     assert polish < relevel < fill < play < finish
 

@@ -492,7 +492,8 @@ LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
 
 
-def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None) -> list[float]:
+def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
+                   ahead: float = 0.0) -> list[float]:
     """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
     by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
     the start). search.finish_passes gets the count; returns the DPS after each pass run here.
@@ -514,7 +515,8 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
     cut = False
     while passes < FINISH_PASSES:
-        final = passes + 1 == FINISH_PASSES or (hard is not None and hard.past() and passes > 0)  # (FINALIZE3)
+        # (FINALIZE3; FINALIZE6: `ahead`, one pass's light cost: a pass that would end past the hard end is the last)
+        final = passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
         if final and last is not None and hasattr(build, "snapshot"):
             before_last = build.snapshot()
         one_pass()
@@ -6350,7 +6352,7 @@ def relevel_all(search: "Search", where: str, main_first: bool = False) -> bool:
 RELEVEL_ALWAYS = os.environ.get("POE2_SEARCH_RELEVEL_ALWAYS", "1") != "0"
 
 
-def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list) -> None:
+def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list, owe: float = 0.0) -> None:
     """(SEARCH65 / GEM74; FINALIZE4) finalize's relevel of the finished build (RELEVEL_FINISH / RELEVEL_ALL), with its
     trace row (its own work and wall time). Past `hard`'s end it still runs (RELEVEL_ALWAYS), main group first, with no
     weigh before it, and its row says so; with RELEVEL_ALWAYS off it is cut there and said ("Not finished")."""
@@ -6366,6 +6368,7 @@ def finish_relevel(search: "Search", hard: "FinalizeClock", trace: list) -> None
         return
     try:
         relevel_work, relevel_wall = clock.now(), time.perf_counter()
+        late = late or hard.past(owe)  # (FINALIZE6: the light form when the full one leaves no room for the rest)
         if not late:
             search.weigh_uptimes()  # (the trials compare scores: the part-time effects weighed on the finished build)
         raised = relevel_all(search, "finish", main_first=late)
@@ -6457,6 +6460,23 @@ PRESS_HARD = os.environ.get("POE2_SEARCH_PRESS_HARD", "1") != "0"
 # guard and is never cut (FINALIZE3), only reserved. POE2_SEARCH_LIGHT_FORMS=0: the steps as before. LOW: LIGHT_GRACE
 LIGHT_FORMS = os.environ.get("POE2_SEARCH_LIGHT_FORMS", "1") != "0"
 LIGHT_GRACE = 1.0
+# (FINALIZE6; POE2T20730, bt3 300 s on 1 worker: finalize ended 92 s past its hard end. The open-socket fill (40 s) and
+# the fillers' trials (80 s) ran their full forms right up to the hard end, so the finish pass started 1 s before it, ran
+# a full pass (43 s) and then its capped last one (43 s), all past the end) "full form only when time allows" (the manager
+# 11 Dec 00:44) means: a required step's full form ends by the hard end LESS the light forms of the required steps still
+# to come (owed: tail_costs' light costs, run.finalize_costs_args `light`), and the finish's first pass is its capped last
+# one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
+# runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
+TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
+TAIL_ORDER = ("gem levels", "open sockets", "press rates", "granted presses", "uptimes", "fillers", "finish pass")
+
+
+def owed(light: dict, step: str) -> float:
+    """(FINALIZE6) The light forms' seconds of the required steps after `step` in finalize's order (0: the switch off,
+    or no costs given: a quick retry, the gates)."""
+    if not TAIL_LOOKAHEAD or step not in TAIL_ORDER:
+        return 0.0
+    return sum(float(light.get(s, 0.0) or 0.0) for s in TAIL_ORDER[TAIL_ORDER.index(step) + 1:])
 
 
 def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
@@ -6482,15 +6502,19 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
         build.stop_at, build.stopped = armed, stopped
 
 
-def light_end(hard: "FinalizeClock", full_end: float, light: float) -> float:
+def light_end(hard: "FinalizeClock", full_end: float, light: float, owe: float = 0.0) -> float:
     """(FINALIZE5) A required step's window: its full form's end inside the hard end when time allows, and never less
-    than its LIGHT form's measured seconds (`light`) from now: past the hard end, only that."""
-    return max(hard.clamp(full_end), clock.now() + max(0.0, light))
+    than its LIGHT form's measured seconds (`light`) from now: past the hard end, only that. (FINALIZE6) `owe`: the light
+    forms still to come (owed), kept before the hard end."""
+    return max(min(hard.clamp(full_end), hard.before(owe)), clock.now() + max(0.0, light))
 
 
-def press_end(hard: "FinalizeClock") -> float:
-    """(FINALIZE5) The deadline of finalize's late press rounds: the hard end (PRESS_HARD), else none."""
-    return hard.clamp(float("inf")) if PRESS_HARD else float("inf")
+def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
+    """(FINALIZE5) The deadline of finalize's late press rounds: the hard end (PRESS_HARD), else none. (FINALIZE6)
+    `owe`: less the light forms still to come; never before now (the round's guards run whatever its deadline)."""
+    if not PRESS_HARD:
+        return float("inf")
+    return max(min(hard.clamp(float("inf")), hard.before(owe)), clock.now()) if owe > 0 else hard.clamp(float("inf"))
 
 
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
@@ -6772,8 +6796,13 @@ class FinalizeClock:
         self.end = None if hard_end is None else clock.now() + max(0.0, hard_end)
         self.cuts: list[str] = []
 
-    def past(self) -> bool:
-        return self.end is not None and clock.now() > self.end
+    def past(self, ahead: float = 0.0) -> bool:
+        """Past the hard end, or (FINALIZE6) within `ahead` seconds of it."""
+        return self.end is not None and clock.now() + max(0.0, ahead) > self.end
+
+    def before(self, owe: float) -> float:
+        """(FINALIZE6) The hard end less `owe` seconds (inf: no hard end)."""
+        return float("inf") if self.end is None else self.end - max(0.0, owe)
 
     def clamp(self, end: float) -> float:
         return end if self.end is None else min(end, self.end)
@@ -7053,7 +7082,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
     # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
-    finish_relevel(search, hard, trace)
+    finish_relevel(search, hard, trace, owed(light, "gem levels"))
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
@@ -7062,7 +7091,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     try:
         # (SEARCH65: finalize_windows; FINALIZE3: ends by the hard end too: what it can't try is said per socket)
         if LIGHT_FORMS:  # (FINALIZE5: the light window at least, a hard stop that keeps what it found)
-            end = light_end(hard, clock.now() + fill_seconds, light.get("open sockets", 0.0))
+            end = light_end(hard, clock.now() + fill_seconds, light.get("open sockets", 0.0),
+                            owed(light, "open sockets"))  # (FINALIZE6: the rest's light forms kept)
             gained, cut = kept_stop(search, end + LIGHT_GRACE, "open sockets", search.gems.fill_open, end)
             trace.append(["open sockets" + (" (cut at its window: what it found kept)" if cut else ""),
                           round(build.score, 4)])
@@ -7098,10 +7128,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           + (f"; ranked fallback {fb['name']} {number(fb.get('dps')):,.0f}"
                              f" {'kept' if fb.get('kept') else 'not kept'}" if (fb := row.get("ranked_fallback")) else "")
                           + ")", round(build.score, 4)])
-    search.press_round(press_end(hard))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end)
+    search.press_round(press_end(hard, owed(light, "press rates")))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
     trace.append(["press rates", round(build.score, 4)])
     if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
-        end = light_end(hard, float("inf"), light.get("granted presses", 0.0))
+        end = light_end(hard, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
         gained, cut = kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted)
         if gained or cut:
             trace.append(["granted presses" + (" (cut at its window: what it found kept)" if cut else ""),
@@ -7120,7 +7150,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
     # (FINALIZE3, F41: the trials end by the hard end too, and past their window bare_fill tries a short list)
-    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds, hard_end=hard.end):
+    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds,  # (FINALIZE6: the finish pass's light form kept)
+                              hard_end=None if hard.end is None else hard.before(owed(light, "fillers"))):
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
         parts = getattr(search.gear, "fill_seconds", None) or {}  # (FINALIZE3: where the step's time went)
         trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
@@ -7145,7 +7176,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
         try:
             if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
-                           hard.clamp(clock.now() + late_support_fill_seconds(seconds))):  # (FINALIZE3: hard end)
+                           min(hard.clamp(clock.now() + late_support_fill_seconds(seconds)),  # (FINALIZE3: hard end)
+                               hard.before(owed(light, "fillers")))):  # (FINALIZE6: the finish pass's light form kept)
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
@@ -7165,7 +7197,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if search.gems.refresh_infused():
             search.weigh_uptimes()
 
-    finish_to_rest(search, finished_pass, done=1, hard=hard)  # (FINALIZE3: past the hard end, its capped last pass)
+    finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
+                   ahead=float(light.get("finish pass", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6)
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
