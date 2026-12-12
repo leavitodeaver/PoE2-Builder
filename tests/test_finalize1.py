@@ -40,6 +40,7 @@ def _plan(monkeypatch, seconds, spend):
 def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
     """The reserve comes out of the search's time (THE USER's time rule: the run ends near the seconds asked) and leaves
     the polish's own share (execute's `base`) as it was."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     on, f_on = _plan(monkeypatch, 300.0, True)
     off, f_off = _plan(monkeypatch, 300.0, False)
     assert on.spend_seconds == 30.0 and off.spend_seconds == 0.0
@@ -79,6 +80,9 @@ class _Tree:
     def points_left(self):
         return self.left
 
+    def quick_fill(self, deadline, rank=40):  # (FINALIZE4: the greedy fill spends nothing here: grow's tests as before)
+        return 0
+
 
 def _search(tree):
     build = _Build()
@@ -114,6 +118,7 @@ def test_unspent_points_are_spent_and_leave_no_row():
     s, trace = _search(_Tree(110)), []
     inner.spend_points_round(s, 30.0, trace)
     assert s.tree.left == 0 and s.tree.calls >= 1
+    # (FINALIZE5, A67-180: grow first in its window; it spent every point, so no closer row)
     assert len(trace) == 1 and trace[0][0].startswith("unspent points (") and "points left 110 -> 0" in trace[0][0]
     assert inner.spent_points_row(s) is None
 
@@ -348,8 +353,8 @@ def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
     SPEND_POINTS_POLISH_SHARE of the polish's window; spent, or stopped for no gain, borrow nothing."""
     calls = []
 
-    def fake_round(search, seconds, trace, label="tree pass"):
-        calls.append((seconds, label))
+    def fake_round(search, seconds, trace, label="tree pass", weigh_first=True):  # (FINALIZE4: weigh_first)
+        calls.append((round(seconds, 2), label))  # (FINALIZE4: the quick fill took a few microseconds first)
         search.tree.left = max(0, search.tree.left - 50)
         search.points_stop = "time"
 

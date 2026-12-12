@@ -558,6 +558,9 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 # with the time finalize hands it (fill_empty's `seconds`: at most LATE_FILL_SECONDS and LATE_FILL_RATIO x finalize's own)
 SWITCH_LATE_FILL = "POE2_SEARCH_LATE_FILL"
 LATE_FILL_SECONDS = 60.0  # (LOW, a search-effort setting, as POLISH_SECONDS)
+# (FINALIZE5) Gear.late_fill's hard stop at its window (POE2_SEARCH_LATE_FILL_HARD=0: none); its slack past the window
+LATE_FILL_HARD = os.environ.get("POE2_SEARCH_LATE_FILL_HARD", "1") != "0"
+LATE_FILL_GRACE = 1.0
 LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO)
 
 
@@ -576,11 +579,25 @@ NO_EMPTY_SLOT = os.environ.get("POE2_SEARCH_NO_EMPTY_SLOT", "1") != "0"
 FILLERS_BOUND = os.environ.get("POE2_SEARCH_FILLERS_BOUND", "1") != "0"
 FILLERS_MIN_SECONDS = 20.0
 FILLERS_RATIO = 1.0
+# (FINALIZE3; F41 (b), the manager's ruling 11 Dec 10:27) past the trials' window (or finalize's hard end), bare_fill
+# scores a SHORT list per slot instead of every candidate: POE2T20709's "fillers" step took 734 s with the trials' window
+# already ended, bare_fill's what-if batches over every base and unique being most of it. The list: the BARE_SHORT
+# candidates with the highest item level (the higher bases carry more defence), cheapest first among equals. A slot is
+# still never left empty for it (partial beats empty); the row says the short list was used. A time budget (LOW).
+# POE2_SEARCH_BARE_SHORT=0: every candidate (before)
+BARE_SHORT = 6
+BARE_SHORT_FALLBACK = os.environ.get("POE2_SEARCH_BARE_SHORT_FALLBACK", "1") != "0"  # (FINALIZE4, A67-166: bare_fill)
 
 
 def hard_count(deficits) -> int:
     """How many game-limit deficits (hard True) a deficits list holds."""
     return sum(1 for d in deficits if d[2] is True)
+
+
+def bare_short_list(options: list) -> list:
+    """(FINALIZE3, F41 (b)) bare_fill's short list: the BARE_SHORT options with the highest item level, cheapest first
+    among equals, then by name (a fixed order)."""
+    return sorted(options, key=lambda o: (-(o.level or 0), o.price or 0.0, o.name))[:BARE_SHORT]
 
 
 # (SEARCHB28; the manager 11 Dec 10:28: every slot visited within a run) THE LATE FILL'S ORDER SCREEN GETS A SHARE OF ITS
@@ -4021,6 +4038,36 @@ class Gear:
 
     def late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
                   rescore: Callable[[], object] | None = None) -> list[dict]:
+        """(FINALIZE5; the manager 11 Dec 23:58 / 00:44: a hard stop at its window that keeps what it found) _late_fill
+        under the build's hard stop at `deadline` + LATE_FILL_GRACE: POE2T20729's late fill took 71.3 s with ~38 s left
+        (its slots' gear rounds and weighs watch the end only between slots). On the stop, the slot being tried goes back
+        as it was (its snapshot), every slot already decided is kept, and the slots not reached are named ("Not
+        finished"); self.late_cut says so. POE2_SEARCH_LATE_FILL_HARD=0: no stop (before)."""
+        build = self.build
+        if not LATE_FILL_HARD or not hasattr(build, "snapshot"):
+            return self._late_fill(deadline, reweigh, rescore)
+        from builder.search.state import OutOfTime
+
+        self.late_cut, self._late_at = False, None
+        start = build.snapshot()
+        armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+        end = deadline + LATE_FILL_GRACE
+        build.stop_at = end if armed is None else min(armed, end)
+        try:
+            return self._late_fill(deadline, reweigh, rescore)
+        except OutOfTime:
+            at = self._late_at  # (slot, its snapshot, the slots from it on) or None: cut before the first slot
+            build.restore(at[1] if at else start)
+            self.late_cut = True
+            for left in (at[2] if at else []):
+                unfinished.note(self, "gear", left, detail=(
+                    "time ran out before real items were built and scored for this slot on the finished build"))
+            return self.late_rows
+        finally:
+            build.stop_at, build.stopped = armed, stopped
+
+    def _late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
+                  rescore: Callable[[], object] | None = None) -> list[dict]:
         """(SEARCHB16) Each slot of late_slots gets a full gear round's work on it alone (gear_round's `only` form), then is
         kept only if the exact score rises, the build is no further from the request and the budget holds; else the build
         goes back as it was. Why: gate lines end with slots no gear round reached (2b75b POE2T0242: Ring 2 and Belt empty,
@@ -4058,12 +4105,18 @@ class Gear:
 
         slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
         log_start = clock.now() if slot_log else 0.0
-        weigh()  # (the starting score read as each slot's cheap after-score is)
+        # (the starting score read as each slot's cheap after-score is; FINALIZE3, F41: not when the deadline has
+        # already passed, POE2T20721's 85.5 s "late fill" with no slot tried: the loop below only notes the slots.
+        # POE2T20722's 94.9 s left after that was late_order's screen of every slot's candidates: skipped too)
+        in_time = clock.now() < deadline or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0"
+        if in_time:
+            weigh()
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
         log_weighed = clock.now() if slot_log else 0.0
         screen_from = clock.now()  # (SEARCHB28, LATE_SCREEN_CAP: the order screen's share of the window left)
-        slots = self.late_order(self.late_slots(flasks=rescore is not None),
-                                until=screen_from + LATE_SCREEN_SHARE * max(0.0, deadline - screen_from))
+        slots = self.late_slots(flasks=rescore is not None)
+        slots = (self.late_order(slots, until=screen_from + LATE_SCREEN_SHARE * max(0.0, deadline - screen_from))
+                 if in_time else slots)
         if slot_log:  # (SEARCHB28: the late fill's window and what its weigh and its order screen took of it)
             round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "late_fill": True,
                                  "given": round(deadline - log_start, 2), "weigh": round(log_weighed - log_start, 2),
@@ -4077,6 +4130,7 @@ class Gear:
                 break
             was = build.equipped.get(slot)
             snap = build.snapshot()
+            self._late_at = (slot, snap, slots[i:])  # (FINALIZE5: where a hard stop puts the build back to)
             cheap = (build.score, shortfall_of(build), build.spent())
             if was is not None:
                 # A white item comes off first: gear_round scores its candidates bare against what the slot holds, and
@@ -4117,28 +4171,36 @@ class Gear:
                          "gate_before": checked, "seconds": round(clock.now() - now, 2)})
             if not kept and (found is not None or was is not None):
                 build.restore(snap)
+            self._late_at = None  # (FINALIZE5: this slot decided)
         if log_weighs:  # (SEARCHB28: the weighs in order, with the rows' keep decisions, for the cheaper-weigh question)
             round_log(os.environ[SWITCH_SLOT_LOG], {"pid": os.getpid(), "wall": round(time.time(), 1),
                                                     "late_weighs": weighs, "rows": rows})
         return rows
 
     def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None,
-                   rescore: Callable[[], object] | None = None) -> list[dict]:
+                   rescore: Callable[[], object] | None = None, hard_end: float | None = None) -> list[dict]:
         """The filler pass: returns {slot, name, price, ...} for each slot filled (play_guide's filler rows, filler_rows).
         `reweigh` refreshes the part-time weighing after a put (Search.weigh_uptimes), so the check reads the exact score.
         `seconds`: finalize's own time; with it, late_fill's real tries run first (SEARCHB16), and only the slots no real
-        item raised the score in are filled here. `rescore`: the gate's finished scoring, late_fill's keep test (its note)."""
+        item raised the score in are filled here. `rescore`: the gate's finished scoring, late_fill's keep test (its note).
+        `hard_end`: (FINALIZE3, F41) finalize's hard end (a clock time): late_fill and the trials end by it too."""
         from builder.search.objective import number
 
         build, objective = self.build, self.build.objective
         self.late_rows = []
+        self.fill_seconds = {}  # (FINALIZE3: each part's seconds, finalize's "fillers" trace row)
+        mark = clock.now()
         if seconds and late_fill_on():
-            self.late_fill(clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds), reweigh, rescore)
+            late_end = clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds)
+            self.late_fill(late_end if hard_end is None else min(late_end, hard_end), reweigh, rescore)
         tried = {row["slot"] for row in self.late_rows}
+        self.fill_seconds["late fill"], mark = clock.now() - mark, clock.now()
         filled = []
         # (FINALIZE2, F41) the scored trials' window; None: unbounded (the switch off, or no finalize seconds given)
         stop = (clock.now() + max(FILLERS_MIN_SECONDS, FILLERS_RATIO * seconds)
                 if FILLERS_BOUND and seconds is not None else None)
+        if hard_end is not None:  # (FINALIZE3, F41: and by finalize's hard end)
+            stop = hard_end if stop is None else min(stop, hard_end)
         self.fillers_cut = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
@@ -4199,19 +4261,29 @@ class Gear:
                 self.settle()
                 if reweigh is not None:
                     reweigh()
-        if NO_EMPTY_SLOT:
-            filled += self.bare_fill(reweigh)
+        self.fill_seconds["trials"], mark = clock.now() - mark, clock.now()
+        if NO_EMPTY_SLOT:  # (FINALIZE3, F41 (b): past the trials' window, a short list)
+            filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
+            self.fill_seconds["bare fill"] = clock.now() - mark
         self.fillers = filled
         return filled
 
-    def bare_fill(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
+    def bare_fill(self, reweigh: Callable[[], None] | None = None, short: bool = False) -> list[dict]:
         """(SEARCH71, NO_EMPTY_SLOT) Each gear slot fill_empty left empty gets the best-scoring item it can afford that
         adds no game-limit shortfall, its score kept or not (a bare base beats an empty slot: the manager's rule, 9 Dec);
-        self.empty_left {slot: reason} for a slot nothing fits."""
+        self.empty_left {slot: reason} for a slot nothing fits. `short` (FINALIZE3, F41 (b)): the time ran out, so only
+        bare_short_list's candidates are scored (self.bare_short: the slots it was used for)."""
         from builder.search.objective import number
 
         build, objective = self.build, self.build.objective
         self.empty_left: dict[str, str] = {}
+        self.bare_short: list[str] = []
+        short = short and os.environ.get("POE2_SEARCH_BARE_SHORT", "1") != "0"
+        # (FINALIZE3, F41: POE2T20719's "fillers" took 538 s with the short list, 7 slots x a ~70 s uptime reweigh: past
+        # the window the keep test reads only game limits and the budget, which the part-time weighing doesn't move, so
+        # the reweigh runs once after the last slot; the finish passes weigh the build again after it)
+        weigh, reweigh = reweigh, (None if short else reweigh)
+        put_any = False
         out = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
@@ -4223,17 +4295,46 @@ class Gear:
                 self.empty_left[slot] = (f"no item for it is within the budget left ({self.left_for(slot):.2f} divine) "
                                          "and allowed by the request")
                 continue
+            rest: list = []
+            if short and len(options) > BARE_SHORT:
+                listed = bare_short_list(options)
+                rest = [o for o in options if o not in listed]
+                options = listed
+                self.bare_short.append(slot)
             before, base_stats, spent = build.score, dict(build.stats), build.spent()
             hard = hard_count(objective.deficits(base_stats))
-            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
-                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
-                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            def rank(options: list) -> list:
+                mark = clock.now()
+                scored = self.deltas(slot, [o.raw for o in options])
+                times = getattr(self, "fill_seconds", None)
+                if isinstance(times, dict):  # (FINALIZE3: the what-ifs' share of the step, in finalize's trace)
+                    times["bare what-ifs"] = times.get("bare what-ifs", 0.0) + clock.now() - mark
+                return sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                               for o, (score, stats) in zip(options, scored)
+                               if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            ranked = rank(options)
+            if not ranked and rest and BARE_SHORT_FALLBACK:
+                # (FINALIZE4; AUDIT82 A67-166, BUILDTEST6's bt12, POE2T20615: gloves and boots left EMPTY because every
+                # base of the 6-item short list (the highest item levels) needed Str / Dex the build lacked, Str 7,
+                # Dex 17, Int 316; the short list is taken before any attribute check) the rest of the slot's list is
+                # scored in one more what-if batch before the slot is left empty: partial beats empty.
+                # POE2_SEARCH_BARE_SHORT_FALLBACK=0: as before
+                options = options + rest
+                self.bare_short.remove(slot)
+                self.bare_fallback = getattr(self, "bare_fallback", []) + [slot]
+                ranked = rank(rest)
             if not ranked:
-                self.empty_left[slot] = (f"every one of the {len(options)} items it could take adds a game-limit "
-                                         "shortfall (an attribute requirement the build can't meet)")
+                self.empty_left[slot] = (f"every one of the {len(options)} items "
+                                         + ("of the short list the time left (the highest item levels) "
+                                            if slot in self.bare_short else "")
+                                         + "it could take adds a game-limit shortfall (an attribute requirement the "
+                                         "build can't meet)")
                 continue
             option = ranked[0][3]
             self.put(slot, option)
+            put_any = True
             self.settle()
             if reweigh is not None:
                 reweigh()
@@ -4246,7 +4347,13 @@ class Gear:
                 continue
             out.append({"slot": slot, "name": option.name, "price": option.price or 0.0, "tried": False,
                         "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
-                        "dps_with": objective.dps(build.stats), "bare": True})
+                        "dps_with": objective.dps(build.stats), "bare": True,
+                        **({"short": len(options)} if slot in self.bare_short else {})})
+        if short and weigh is not None and put_any:
+            mark = clock.now()
+            weigh()
+            if isinstance(getattr(self, "fill_seconds", None), dict):
+                self.fill_seconds["bare reweigh"] = clock.now() - mark
         return out
 
     def filler_rows(self) -> list[dict]:
@@ -4269,6 +4376,9 @@ class Gear:
                 play = f"no plain base or unique raised the score here; {cheapest}"
             if not f["tried"]:
                 play += ". No rare was tried here on the finished build: this slot may have room for a better item"
+            if f.get("short"):  # (FINALIZE3, F41 (b))
+                play += (f". The time ran out before this slot's full fill: only the {f['short']} highest-level items "
+                         "it could take were scored")
             rows.append({"var": f"filler:{f['slot']}", "label": f"{f['slot']}: {f['name']} is a filler", "kind": play_guide.BUILD,
                          "counted": False, "play": play, "dps_with": with_, "dps_without": without, "change": change,
                          "confidence": "theory"})

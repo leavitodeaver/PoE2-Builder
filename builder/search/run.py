@@ -20,6 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from builder import clock
+from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
@@ -116,6 +117,37 @@ FINALIZE_WRAP = 10.0
 # A time budget (LOW), not a game number; POE2_SEARCH_FINALIZE_TAIL=0 is the old plan
 FINALIZE_TAIL_SHARE = 0.18
 FINALIZE_TAIL_MAX = 150.0
+
+
+# (FINALIZE3; UIBREAK3 F41, the manager's ruling 11 Dec 10:27 (a)) finalize's HARD END: the user's time plus a grace of
+# FINALIZE_GRACE_SHARE of it, at least FINALIZE_GRACE_MIN. A 120 s run on 1 worker finalized for 438-1,551 s past its
+# search (POE2T20708 / 20709 / 20716: the filler and bare fills, gem levels, finish passes, the reapply check have no
+# window). finalize_task gets the seconds left to it at dispatch (`hard_end`) and inner.FinalizeClock gates its untimed
+# steps on it: a cut step is named in "Not finished"; an overcount guard is never skipped silently. Time budgets (LOW),
+# not game numbers. POE2_SEARCH_FINALIZE_HARD=0: no hard end (before); none under the gates' CPU clock.
+FINALIZE_GRACE_SHARE = 0.10
+FINALIZE_GRACE_MIN = 30.0
+
+
+def finalize_costs_args(run: "Run", quick: bool) -> dict:
+    """(FINALIZE5, A67-180) finalize_task's measured costs: `tail` (the plan's required tail), `fill_cost` (the quick
+    fill's) and `opening` (the steps before the spend), from tail_costs at the run's workers ({} for a quick retry, or
+    the switch off)."""
+    if quick or not tail_costs.on():
+        return {}
+    c = tail_costs.costs(getattr(run, "workers", 1) or 1, measured=not getattr(run, "cpu_clock", False))
+    return {"tail": getattr(run, "required_tail_seconds", 0.0), "fill_cost": c["quick fill"], "opening": c["opening"],
+            # (the 00:44 ruling's light windows; FINALIZE6: every required step's light form, inner.owed's look-ahead)
+            "light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"],
+                      "why items": c["why items"], "reapply fresh": c["reapply fresh"]}}  # (FINALIZE7: their look-ahead cuts)
+
+
+def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
+    """(FINALIZE3, F41) The seconds finalize has left to its hard end, at dispatch (never below 0), or None (off)."""
+    if cpu_clock or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0":
+        return None
+    grace = max(FINALIZE_GRACE_MIN, FINALIZE_GRACE_SHARE * max(0.0, seconds))
+    return max(0.0, seconds + grace - elapsed)
 
 
 def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
@@ -280,9 +312,14 @@ MAX_PROBE = 60.0
 # CPU clock; POE2_SEARCH_PROBE_FIT=0: every skeleton probed (before). OFF BY DEFAULT ("1" = on): on POE2T20709 (bt3,
 # 120 s, 1 worker) it probed 1 of 6 skeletons, unranked (100 DPS against POE2T20708's 169), to save ~90 s of a run whose
 # finalize tail alone took ~1,400 s: the overrun is finalize's untimed steps, not the probes (the manager's call)
-PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "0") == "1"
+# (FINALIZE3; the manager's RULING 11 Dec 13:03) ON by default again ("0" = every skeleton probed): fitted at MIN_PROBE
+# since 23b843c7b (AUDIT79-OK), it cuts only a round that can't fit even at 15 s probes, so no skeleton that fits is
+# dropped; with finalize's hard end in place the probe round was the run's biggest overrun (POE2T20719-20722: 6 x 15 s
+# probes walled 228-264 s of a 120 s run on 1 loaded worker). The result names how many were probed and how long
+PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
 PROBE_FIT_SHARE = 0.5
 PROBE_OVERRUN = 1.45
+WARM_NOTE_SECONDS = 10.0  # (FINALIZE5: a warm-up this long is said in the result's notes; LOW, a wording threshold)
 
 
 def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
@@ -894,7 +931,7 @@ class Run:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
 
-    def warm_workers(self, pool: Any) -> None:
+    def warm_workers(self, pool: Any, purpose: str = "the skill screen") -> None:
         """(FINALIZE3; the slow screen cut) Each worker pays its first-task cost (imports, the payload's Context:
         inner.warm_task) before the skill screen's share is counted: POE2T20718's fresh worker sent its first progress
         16.8 s into its first screen task, a stretch with no cancel check, so a short run's share went on that and a cut
@@ -905,11 +942,34 @@ class Run:
         if (os.environ.get("POE2_SEARCH_SCREEN_WARM", "1") == "0" or self.cpu_clock or not size
                 or self.should_cancel()):
             return
+        started = clock.now()
         took = pool.run_tasks([("builder.search.inner:warm_task", {"payload": self.payload})] * size,
                               should_cancel=self.should_cancel)
+        self.warmed = True
+        # (FINALIZE5: the wall the parent waited, which holds the imports too: warm_task's own seconds start after them)
+        self.warm_seconds = clock.now() - started
         seconds = [t for t in took if isinstance(t, (int, float))]
         if seconds:
-            self.emit("status", message=f"Workers warmed for the skill screen in {max(seconds):.1f}s")
+            self.emit("status", message=f"Workers warmed for {purpose} in {self.warm_seconds:.1f}s")
+
+    def warm_before_plan(self, pool: Any) -> None:
+        """(FINALIZE5; POE2T20723, the manager 11 Dec 23:25 (2)) A run that skips the skill screen (a named main skill, a
+        seed's) warmed no worker, so each worker's first-task cost (the search modules' imports and the payload's
+        Context) landed inside the first probe round, AFTER the plan: POE2T20723 (bt3, 120 s, 1 loaded worker) planned 2
+        x 18 s probes at 2.9 s, but the first probe task started 80 s later (its 'ran' stamps: the two tasks walled 25.2
+        and 25.9 s, back to back, 51 s; the round ended at 133.7 s), so finalize started with 16 s to its hard end. The
+        cost is mostly compiling builder/search/models.py (4.8 MB): 43.5 s of `python -X importtime` here, every
+        process, while PYTHONDONTWRITEBYTECODE=1 (the Claude sessions' environment, inherited by the probe server) keeps
+        any .pyc from being written. Warmed here, the plan reads the time that is really left, so the probe fit cuts the
+        round to fit and finalize keeps its share. Same switch and limits as warm_workers (POE2_SEARCH_SCREEN_WARM=0: no
+        warm-up; off under the gates' CPU clock); POE2_SEARCH_WARM_BEFORE_PLAN=0: only the screen warms (before)."""
+        if getattr(self, "warmed", False) or os.environ.get("POE2_SEARCH_WARM_BEFORE_PLAN", "1") == "0":
+            return
+        self.warm_workers(pool, "the probes")
+        if getattr(self, "warm_seconds", 0.0) >= WARM_NOTE_SECONDS:
+            self.notes.append(f"Starting the PoB workers' search code took {self.warm_seconds:.0f} s of the time asked "
+                              "(loading the search modules on a busy PC); the probes and finalize were planned on the "
+                              "time left after it.")
 
     def seeded_past_screen(self, skeletons: list) -> None:
         """(FINALIZE3; AUDIT79 A67-146) A screen that ran out of time with no damaging setup sets screen_unfinished, so the
@@ -1003,6 +1063,19 @@ class Run:
         # to the polish in finalize_task, so the polish's window leaves it out too)
         self.spend_seconds = spend_points_seconds(self.seconds)
         finalize += self.spend_seconds
+        # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
+        # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
+        # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
+        # (FINALIZE6; the manager 12 Dec 00:51: each step's LIGHT form, and never more than half the asked time; a run
+        # asked for less than the shortest workable time says so under "Not finished": its required steps beyond the
+        # reserve run past the hard end, each in its light form)
+        measured = not getattr(self, "cpu_clock", False)
+        self.required_tail_seconds = (tail_costs.required_tail_seconds(
+            getattr(self, "workers", 1) or 1, measured=measured, run_seconds=self.seconds) if tail_costs.on() else 0.0)
+        finalize += self.required_tail_seconds
+        if tail_costs.on() and (short := tail_costs.short_note(self.seconds, getattr(self, "workers", 1) or 1,
+                                                                measured)):
+            unfinished.note(self, "run time", "finalize's required steps", detail=short)
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
@@ -1054,6 +1127,7 @@ class Run:
         self.emit("status", message=f"Time for {fit} of {len(skeletons)} skeletons: probing "
                                     + ", ".join(s.label for s in kept))
         probe, finalize = self.plan(fit)
+        self.notes.append(f"Probe round: {fit} of {len(skeletons)} skeletons probed for {probe:.0f} s each.")
         return kept, probe, finalize
 
     def execute(self) -> dict:
@@ -1084,6 +1158,7 @@ class Run:
             self.emit("skeletons", count=len(skeletons), labels=[s.label for s in skeletons], problems=problems)
             if not skeletons:
                 return self.result_infeasible(problems)
+            self.warm_before_plan(pool)  # (FINALIZE5: the workers' first-task cost before the plan reads the time)
             probe, finalize = self.plan(len(skeletons))
             skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
@@ -1191,7 +1266,7 @@ class Run:
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
                 spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned - spend_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0))  # (FINALIZE5)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -1220,12 +1295,15 @@ class Run:
                 # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
                 spec, helpers = scatter_helpers(self, len(finalists) + int(with_floor), quick, tree_pass, best)
                 final_tasks = []
+                hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
                         **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
+                        **({"hard_end": hard_end} if hard_end is not None else {}),
+                        **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
@@ -1252,6 +1330,8 @@ class Run:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
+            if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
+                tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)
             if isinstance(final, WorkerError):
                 return self.result_infeasible(problems + [f"finalizing failed: {error_text(final)}"])
@@ -1516,6 +1596,9 @@ class Run:
         elif self.request.main_skill and final.get("involvement_error"):
             self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
                                  f"read ({final['involvement_error']}), so the search didn't hold it over half")
+        unpaid_row, named_unpaid = named_main_unpaid(self.request.main_skill, final)  # (FINALIZE7: can't be cast)
+        if unpaid_row is not None:
+            checks.append(unpaid_row)
         failing = [c for c in checks if c["ok"] is False]
         reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
@@ -1575,6 +1658,10 @@ class Run:
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
         named_zero = named_main_zero(self.request.main_skill, final)
+        # (FINALIZE7) a named main its costs hold at x0: its WARNING in named_zero's place (it says why it deals none)
+        named_zero = named_unpaid or named_zero
+        if named_zero is None and (own_zero := named_main_own_zero(self.request.main_skill, final)):
+            self.notes.append(own_zero)
         # (FINALIZE1) a named main the involvement check fails: its own WARNING, said first (below)
         named_short = None if named_zero else named_main_short(self.request.main_skill, failing, final)
         if named_zero and not NAMED_MAIN_FIRST:
@@ -1631,6 +1718,7 @@ class Run:
             "requirement_weights": final.get("multipliers"),
             "radius_jewels": final.get("radius_jewels") or [], "tree_check": final.get("tree_check"),
             "reapply_drift": final.get("reapply_drift"),  # (SEARCH32: inner.reapply_drift)
+            "press_choices": final.get("press_choices") or {},  # (FINALIZE5: the delivered press split, FRESH_PRESS)
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
             "corpse_pairs": final.get("corpse_pairs") or [],  # (SEARCH72: Sacrifice + undead minion trials)
@@ -1948,7 +2036,62 @@ def named_main_short(named: str | None, failing: list[dict], final: dict) -> str
             )
 
 
+# (FINALIZE7; POE2T20736, the manager 12 Dec 02:01 (2): "a named main that does 0 itself cannot be right if Living
+# Lightning is something Arc triggers (no Arc cast, no trigger) ... the headline must FLAG a named main at 0 own DPS
+# regardless of its involvement share") Arc read 0 own DPS because the cost cap (Assumptions.mana_cap) held it at
+# x0.000: its Mana income read -4,556/s (regeneration 48.4 less 4,585.7/s of the boss's landed damage Mind over Matter
+# takes from Mana), so it can't be cast. Living Lightning, made by Arc's own Lightning hits, was still credited 187.6
+# DPS (assumptions.living_lightning reads the source skill's PoB Speed, which the cap's DPS line doesn't slow), and that
+# carried the involvement share to 51%. A named main its costs hold at or below CAST_CUT of its pace can't be used, so
+# nothing it triggers or grants happens either: a FAILING row ("Named main skill can be used") and the first note, as
+# the involvement check's. CAST_CUT 0.01 (LOW: x0.01 is one cast in a hundred; the fired case is x0.000).
+# POE2_SEARCH_MAIN_UNPAID=0: as before (no row, no note).
+MAIN_UNPAID = os.environ.get("POE2_SEARCH_MAIN_UNPAID", "1") != "0"
+CAST_CUT = 0.01
+UNPAID_LABEL = "Named main skill can be used"
+
+
+def named_main_unpaid(named: str | None, final: dict) -> tuple[dict | None, str | None]:
+    """(FINALIZE7) (failing check row, WARNING) for a named main the cost cap holds at or below CAST_CUT of its pace
+    (final["main_cost_cut"], inner.main_cost_cut); (None, None) otherwise, or with the switch off."""
+    cut = final.get("main_cost_cut")
+    if not MAIN_UNPAID or not named or cut is None or number(cut) > CAST_CUT:
+        return None, None
+    inv = final.get("involvement") or {}
+    credited = [x for x in inv.get("sources") or [] if number(x.get("involved")) > 0 and number(x.get("dps")) > 0]
+    via = ("; the damage counted as its own (" + ", ".join(f"{x['name']} {number(x['dps']):,.0f}" for x in credited[:3])
+           + f") needs {named} to be used, so it doesn't happen either") if credited else ""
+    row = {"label": UNPAID_LABEL, "requested": f"its costs paid (above x{CAST_CUT:g} of its pace)",
+           "delivered": f"x{number(cut):.3f}", "ok": False,
+           "note": "the cost cap ('Mana paid a second: the use rate the build can sustain' and the other pools' rows) "
+                   "slows the main to what its pools pay; at this share it is almost never cast"}
+    return row, (f"WARNING: you asked for {named} as the main skill, but the build can't pay its costs: it is used at "
+                 f"x{number(cut):.3f} of its pace, so it deals none of the boss DPS above ({number(final.get('dps')):,.0f}) "
+                 f"itself{via}. This build fails the request; the skill cost rows below say which pool runs dry and why.")
+
+
+def named_main_own_zero(named: str | None, final: dict) -> str | None:
+    """(FINALIZE7; the manager 12 Dec 02:01 (2): flag a named main at 0 own DPS regardless of its share) A plain note
+    (not a WARNING: THE USER's 9 Dec rule counts what its group triggers or grants as its own) when a named main's own
+    entry reads 0 and named_main_zero / named_main_unpaid haven't said so (a totem's placing skill, BUILDTEST9's bt30)."""
+    if not MAIN_UNPAID or not named or number(final.get("dps")) <= 0 or number(final.get("main_dps")) > 0:
+        return None
+    inv = final.get("involvement") or {}
+    credited = [x for x in inv.get("sources") or [] if number(x.get("involved")) > 0 and number(x.get("dps")) > 0]
+    if not credited:
+        return None
+    return (f"{named}'s own entry reads 0 DPS: the damage counted as {named}'s is "
+            + ", ".join(f"{x['name']} {number(x['dps']):,.0f} ({x.get('why') or 'involved'})" for x in credited[:3]) + ".")
+
+
 MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled
+# (FINALIZE4; BUILDTEST6's bt10, POE2T20613: Lich, Essence Drain, labelled "damage mostly from Full DoT DPS (100%)" with a
+# WARNING that the main dealt 0%) PoB's combined Full DPS rows name no skill (involvement.POOLED: Calcs.lua puts every
+# skill's plain damage over time in one "Full DoT DPS" row, and "Full Impale DPS" / "Full Decay DPS" likewise), so the
+# name match gave a DoT main none of its own DoT. A pooled row is now split as the named rows are (the main's part of the
+# named rows; all of it when no named row deals damage), as the involvement check splits it (LOW), and is never named as
+# the build's "real source". POE2_SEARCH_POOLED_SPLIT=0: as before.
+POOLED_SPLIT = os.environ.get("POE2_SEARCH_POOLED_SPLIT", "1") != "0"
 
 
 def damage_source(label: str, main: str | None, final: dict, named_zero: str | None = None) -> tuple[str | None, str]:
@@ -1965,6 +2108,15 @@ def damage_source(label: str, main: str | None, final: dict, named_zero: str | N
     # summoning skill (Calcs.lua 373-380) and an ailment's "Best Bleed DPS (<source skill>)")
     ours = lambda name: main.lower() in name.lower()  # noqa: E731
     mine = sum(s["share"] for s in sources if ours(s["name"]))
+    if POOLED_SPLIT:  # (FINALIZE4: a pooled row split as the named rows are, never the "real source")
+        named = [s for s in sources if s["name"] not in involvement_mod.POOLED]
+        pooled = sum(s["share"] for s in sources if s["name"] in involvement_mod.POOLED)
+        named_total = sum(s["share"] for s in named)
+        split = mine / named_total if named_total > 0 else 1.0
+        mine += split * pooled
+        if not named:
+            return None, label
+        top = dict(named[0], share=named[0]["share"] * (1.0 + (pooled / named_total if named_total > 0 else 0.0)))
     if mine >= MAIN_SOURCE_SHARE or ours(top["name"]) or top["share"] < MAIN_SOURCE_SHARE:
         return None, label
     source = top["name"].replace(" (computed outside PoB)", "")

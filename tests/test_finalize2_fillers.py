@@ -52,7 +52,7 @@ def make(clock, put_seconds=15.0):
                         allowed=lambda slot, o: True, left_for=lambda slot: 10.0,
                         deltas=lambda slot, raws: [(o.score, o.stats) for o in options],
                         adjusted=lambda score, o: score, put=put, settle=lambda: None)
-    g.bare_fill = lambda reweigh=None: Gear.bare_fill(g, reweigh)
+    g.bare_fill = lambda reweigh=None, short=False: Gear.bare_fill(g, reweigh, short)  # (FINALIZE3: its short list)
     return g, puts
 
 
