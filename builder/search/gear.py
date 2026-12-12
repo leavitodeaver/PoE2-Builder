@@ -500,6 +500,9 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 # with the time finalize hands it (fill_empty's `seconds`: at most LATE_FILL_SECONDS and LATE_FILL_RATIO x finalize's own)
 SWITCH_LATE_FILL = "POE2_SEARCH_LATE_FILL"
 LATE_FILL_SECONDS = 60.0  # (LOW, a search-effort setting, as POLISH_SECONDS)
+# (FINALIZE5) Gear.late_fill's hard stop at its window (POE2_SEARCH_LATE_FILL_HARD=0: none); its slack past the window
+LATE_FILL_HARD = os.environ.get("POE2_SEARCH_LATE_FILL_HARD", "1") != "0"
+LATE_FILL_GRACE = 1.0
 LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO)
 
 
@@ -3451,6 +3454,36 @@ class Gear:
 
     def late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
                   rescore: Callable[[], object] | None = None) -> list[dict]:
+        """(FINALIZE5; the manager 11 Dec 23:58 / 00:44: a hard stop at its window that keeps what it found) _late_fill
+        under the build's hard stop at `deadline` + LATE_FILL_GRACE: POE2T20729's late fill took 71.3 s with ~38 s left
+        (its slots' gear rounds and weighs watch the end only between slots). On the stop, the slot being tried goes back
+        as it was (its snapshot), every slot already decided is kept, and the slots not reached are named ("Not
+        finished"); self.late_cut says so. POE2_SEARCH_LATE_FILL_HARD=0: no stop (before)."""
+        build = self.build
+        if not LATE_FILL_HARD or not hasattr(build, "snapshot"):
+            return self._late_fill(deadline, reweigh, rescore)
+        from builder.search.state import OutOfTime
+
+        self.late_cut, self._late_at = False, None
+        start = build.snapshot()
+        armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+        end = deadline + LATE_FILL_GRACE
+        build.stop_at = end if armed is None else min(armed, end)
+        try:
+            return self._late_fill(deadline, reweigh, rescore)
+        except OutOfTime:
+            at = self._late_at  # (slot, its snapshot, the slots from it on) or None: cut before the first slot
+            build.restore(at[1] if at else start)
+            self.late_cut = True
+            for left in (at[2] if at else []):
+                unfinished.note(self, "gear", left, detail=(
+                    "time ran out before real items were built and scored for this slot on the finished build"))
+            return self.late_rows
+        finally:
+            build.stop_at, build.stopped = armed, stopped
+
+    def _late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
+                  rescore: Callable[[], object] | None = None) -> list[dict]:
         """(SEARCHB16) Each slot of late_slots gets a full gear round's work on it alone (gear_round's `only` form), then is
         kept only if the exact score rises, the build is no further from the request and the budget holds; else the build
         goes back as it was. Why: gate lines end with slots no gear round reached (2b75b POE2T0242: Ring 2 and Belt empty,
@@ -3496,6 +3529,7 @@ class Gear:
                 break
             was = build.equipped.get(slot)
             snap = build.snapshot()
+            self._late_at = (slot, snap, slots[i:])  # (FINALIZE5: where a hard stop puts the build back to)
             cheap = (build.score, shortfall_of(build), build.spent())
             if was is not None:
                 # A white item comes off first: gear_round scores its candidates bare against what the slot holds, and
@@ -3536,6 +3570,7 @@ class Gear:
                          "gate_before": checked, "seconds": round(clock.now() - now, 2)})
             if not kept and (found is not None or was is not None):
                 build.restore(snap)
+            self._late_at = None  # (FINALIZE5: this slot decided)
         return rows
 
     def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None,

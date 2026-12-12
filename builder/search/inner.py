@@ -6449,6 +6449,43 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
 # the bypass, upkeep and fit-trim guards still set the main's share; POE2T20727's late round took 16.4 s past the end).
 # POE2_SEARCH_PRESS_HARD=0: the press rounds unbounded (before)
 PRESS_HARD = os.environ.get("POE2_SEARCH_PRESS_HARD", "1") != "0"
+# (FINALIZE5; the manager 11 Dec 00:44) the required steps (THE USER's rules) each get their LIGHT form's measured cost in
+# the plan's reserve (tail_costs.STEPS), their full form only when time allows, and a hard stop at their window that
+# keeps what they found (kept_stop): the open-socket fill and the granted presses here (light_end: past the hard end,
+# only the light window); the gem relevel has its light form already (FINALIZE4: main first, not reweighed); unspent
+# Spirit runs inside the point spend's planned window, bounded per round (_bounded); the uptime weigh is an overcount
+# guard and is never cut (FINALIZE3), only reserved. POE2_SEARCH_LIGHT_FORMS=0: the steps as before. LOW: LIGHT_GRACE
+LIGHT_FORMS = os.environ.get("POE2_SEARCH_LIGHT_FORMS", "1") != "0"
+LIGHT_GRACE = 1.0
+
+
+def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
+    """(FINALIZE5; the manager 11 Dec 00:44: every required step gets a hard stop at its window that keeps what it
+    found) search.step(phase, fn, *args) under the build's hard stop at `end`. On the stop (OutOfTime: raised at an
+    evaluation, after its score is set) the state it reached is KEPT when it scores no worse and moves no floor
+    (gear.shortfall_of) than where the step began, else the step's start comes back (a trial cut half-way may read
+    lower). The finish passes after it settle whatever it left. Returns (the step's gain or None when cut, cut)."""
+    from builder.search.gear import shortfall_of
+
+    build = search.build
+    start = build.snapshot()
+    base = (build.score, shortfall_of(build))
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at = end if armed is None else min(armed, end)
+    try:
+        return search.step(phase, fn, *args), False
+    except OutOfTime:
+        if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9:
+            build.restore(start)
+        return None, True
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+
+
+def light_end(hard: "FinalizeClock", full_end: float, light: float) -> float:
+    """(FINALIZE5) A required step's window: its full form's end inside the hard end when time allows, and never less
+    than its LIGHT form's measured seconds (`light`) from now: past the hard end, only that."""
+    return max(hard.clamp(full_end), clock.now() + max(0.0, light))
 
 
 def press_end(hard: "FinalizeClock") -> float:
@@ -6471,6 +6508,10 @@ def tail_costs(trace: list, passes: int) -> dict[str, float]:
             out["fillers"] = took
         elif row[0].startswith("finish passes") and passes > 0:
             out["finish pass"] = took / passes
+        elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
+            out[row[0].split(" (")[0]] = took
+        elif row[0] == "uptimes":
+            out["uptimes"] = took
         elif row[0].startswith("quick point fill"):  # (A67-180: the closer's cost)
             out["quick fill"] = took
         elif row[0] in ("full dps", "weighed"):  # (A67-180: the opening steps before the spend)
@@ -6868,7 +6909,7 @@ def spent_jewels_row(search: "Search") -> dict | None:
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
-                  fill_cost: float = 0.0, opening: float = 0.0) -> dict:
+                  fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6893,7 +6934,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
     search.include_in_full_dps()
-    # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs)
+    # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
+    # required steps' light forms' measured seconds, the manager 00:44)
+    light = dict(light or {})
     grow_first = spend_points_on() and tree_spend_first(search, spend, hard.end, tail, fill_cost, opening)
     if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on() and not grow_first:
         # (FINALIZE5: unspent passive points first, inside the hard end; the ruling 11 Dec 23:25)
@@ -7007,7 +7050,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # short run's finalize stays short: a 600 s gate's is 60 s, so 90); what it can't try is said in the result
     try:
         # (SEARCH65: finalize_windows; FINALIZE3: ends by the hard end too: what it can't try is said per socket)
-        if search.step("open sockets", search.gems.fill_open, hard.clamp(clock.now() + fill_seconds)):
+        if LIGHT_FORMS:  # (FINALIZE5: the light window at least, a hard stop that keeps what it found)
+            end = light_end(hard, clock.now() + fill_seconds, light.get("open sockets", 0.0))
+            gained, cut = kept_stop(search, end + LIGHT_GRACE, "open sockets", search.gems.fill_open, end)
+            trace.append(["open sockets" + (" (cut at its window: what it found kept)" if cut else ""),
+                          round(build.score, 4)])
+        elif search.step("open sockets", search.gems.fill_open, hard.clamp(clock.now() + fill_seconds)):
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
@@ -7041,7 +7089,13 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           + ")", round(build.score, 4)])
     search.press_round(press_end(hard))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end)
     trace.append(["press rates", round(build.score, 4)])
-    if search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
+    if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
+        end = light_end(hard, float("inf"), light.get("granted presses", 0.0))
+        gained, cut = kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted)
+        if gained or cut:
+            trace.append(["granted presses" + (" (cut at its window: what it found kept)" if cut else ""),
+                          round(build.score, 4)])
+    elif search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
         trace.append(["granted presses", round(build.score, 4)])
     search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
     search.weigh_uptimes()  # exact for the finished build

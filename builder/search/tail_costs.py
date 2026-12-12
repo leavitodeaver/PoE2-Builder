@@ -20,13 +20,19 @@ import statistics
 import tempfile
 from pathlib import Path
 
-STEPS = ("finish pass", "fillers", "press rates")
+STEPS = ("finish pass", "fillers", "press rates",
+         # (the manager 11 Dec 00:44: every step THE USER's rules require; each its form as it ran, an upper bound for
+         # its light form: LOW)
+         "gem levels", "open sockets", "granted presses", "uptimes")
 # (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
 # fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
 DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
             # (A67-180, LOW: the quick fill took 4 s twice, POE2T20727 / 20728; the opening steps 7-11 s there, 32 s on
             # POE2T20723's slower worker)
-            "quick fill": 10.0, "opening": 15.0}
+            "quick fill": 10.0, "opening": 15.0,
+            # (LOW: the middle of POE2T20727 / 20728 / 20729: gem levels 8.1 / 5.7 / 5.7, open sockets 20.6 / 14.4 /
+            # 40.4, granted presses 13.6 / 12.3 / 6.5, uptimes 8.9 / 8.1 / 7.5 s)
+            "gem levels": 6.0, "open sockets": 20.0, "granted presses": 12.0, "uptimes": 8.0}
 EXTRA = ("warm", "quick fill", "opening")  # (recorded and read, not part of the required tail's sum)
 RECENT = 5
 MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not recorded)
