@@ -17419,6 +17419,23 @@ class Conditions:
                     found.append(n)
         return found
 
+    def _ngamahu_skills(self, gem_types: dict) -> list[str]:
+        """(R10 MODEL20) The Fire Spells an enabled Ngamahu's Fire supports: those sharing its enabled group that it can
+        support (r10_models10.boost_support_skill: Hit AND Spell AND Fire, not Triggered / Persistent / used by proxy)."""
+        from builder.search import r10_models10
+
+        found = []
+        for g in self.build.call("groups")["groups"]:
+            if g.get("enabled") is False:
+                continue
+            names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+            if r10_models10.NGAMAHUS_FIRE not in names:
+                continue
+            for n in names:
+                if r10_models10.boost_support_skill(gem_types.get(n) or ()) and n not in found:
+                    found.append(n)
+        return found
+
     def _creeping_chill_skills(self) -> list[str]:
         """(MECH93) The Ice Crystal skills sharing an enabled group with an enabled Creeping Chill support
         (CREEPING_CHILL_MAKERS), Midnight Zenith left out (CREEPING_CHILL's note)."""
@@ -18103,6 +18120,11 @@ class Conditions:
             if name not in (consumers.get("Power") or {}):
                 consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                            if name == self.main_skill else None)
+        for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
+            # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
+            if name not in (consumers.get("Endurance") or {}):
+                consumers.setdefault("Endurance", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                               if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems

@@ -8346,6 +8346,12 @@ class Assumptions:
         r10fr_mods, r10fr_notes = r10_models10.fragment_mods(line_texts, found)  # (R10 MODEL13: 1.0 Fragment Skills lines)
         stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
         build.boosted_share = None  # (R10 MODEL13: 1.0 Boosted Skills lines at the main's Boosted share; r10_models10)
+        r10bs_shares = (r10_models10.boost_support_shares(build, main.name, number(stats.get("Speed")))
+                        if main is not None else [])  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno)
+        if r10bs_shares:
+            r10bs_mods, r10bs_notes = r10_models10.boost_support_mods(main.name, r10bs_shares, forbidden)
+            stat_mods, stat_notes = stat_mods + r10bs_mods, stat_notes + r10bs_notes
+            build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
         if main is not None and r10_models10.boosted_lines(line_texts):
             # (R10 MODEL16, A67-173: r10_models10.main_boosted_share, the one Boosted-share function)
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)

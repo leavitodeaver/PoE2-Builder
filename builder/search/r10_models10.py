@@ -1009,9 +1009,91 @@ def boosted_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in BOOSTED_LINES)
 
 
+# (R10 MODEL20; the manager 12 Dec 08:52, from GAP4: "Ngamahu's Fire and Ancestral Inferno are not modelled") Two 1.0
+# supports that Ancestrally Boost Fire Spells (overlay game-27335028 sup_str.lua 10197 / 10229; requireSkillTypes Hit AND
+# Spell AND Fire, excludeSkillTypes UsedByProxy / Triggered / Persistent: "Fire Spells you cast yourself"):
+# - Ngamahu's Fire (Lineage): spells_consume_x_endurance_charges_to_become_ancestrally_boosted 1, "consume an Endurance
+#   Charge if possible to provide a powerful Ancestral Boost": the supported spell is an Endurance Charge consumer in the
+#   charge model (conditions' consumers, as Potential's Power Charges), and its boosted share is the charges reaching it
+#   over its casts (conditions.charges_reaching; THE USER's no-flat-rates rule: no charge source, 0);
+# - Ancestral Inferno: support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms 6000, "providing a
+#   powerful Ancestral Boost every few seconds": one boosted cast every 6 s, min(1, 1 / (6 x casts a second)).
+# What the boost gives a spell: KeywordPopups AncestralBoost (game 27335028): "Other Ancestrally Boosted Skills have 30%
+# more damage and 25% increased area of effect" (Strikes get the Echo instead; these supports take spells only), and a
+# Boosted skill counts for the 1.0 Boosted lines (KeywordPopups Boosted: "considered Empowered"; main_boosted_share).
+# PoB maps neither stat (checked: the overlay's SkillStatMap and Skills/*.lua hold them on the two supports only) and
+# applies Ancestral Boost's 30% only through its own Fist of War uptime (CalcOffence 3351-3700), so the 30% more / 25%
+# area here come at the supports' share alone (PoB's own uptime stays PoB's). MEDIUM (the share's reading of "if
+# possible": a charge when one is held, the charge model's flow).
+NGAMAHUS_FIRE, ANCESTRAL_INFERNO = "Ngamahu's Fire", "Ancestral Inferno"
+INFERNO_EVERY = 6.0  # (support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms 6000)
+ANCESTRAL_SPELL_MORE, ANCESTRAL_SPELL_AREA = 30.0, 25.0
+BOOST_SUPPORT_ENTRY = "model-model20-ancestral-boost-supports"
+
+
+def boost_support_skill(types: Iterable[str]) -> bool:
+    """Whether a skill of these types can take Ngamahu's Fire / Ancestral Inferno (their 1.0 require / exclude types)."""
+    t = set(types or ())
+    # ("Hit" or "Damage": the gem data's static types carry "Damage" where PoB's run-time skill holds SkillType.Hit, e.g.
+    # Fireball's on the 1.0 overlay, POE2T21293)
+    return ({"Spell", "Fire"} <= t and bool(t & {"Hit", "Damage"})
+            and not t & {"UsedByProxy", "Triggered", "Persistent"})
+
+
+def boost_support_shares(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """[(share of the main's casts Ancestrally Boosted, how)] from Ngamahu's Fire / Ancestral Inferno in the main's group
+    (see above); `uses` its casts a second."""
+    from builder.search import conditions
+    from builder.search.context import skill_types_of
+
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not main_name or not group or not boost_support_skill(skill_types_of(build.ctx, main_name)):
+        return []
+    names = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+    u, out = max(_num(uses), 0.0), []
+    if ANCESTRAL_INFERNO in names:
+        s = min(1.0, 1 / (INFERNO_EVERY * u)) if u > 0 else 0.0
+        out.append((s, f"Ancestral Inferno: one cast every {INFERNO_EVERY:g} s at {u:.2f} casts/s: {s:.0%}"))
+    if NGAMAHUS_FIRE in names:
+        got, how = conditions.charges_reaching(build, "Endurance", main_name)
+        s = min(1.0, max(_num(got), 0.0) / u) if u > 0 else 0.0
+        out.append((s, f"Ngamahu's Fire: an Endurance Charge a boosted cast, {_num(got):.3f}/s reaching it ({how}) of "
+                       f"{u:.2f} casts/s: {s:.0%}"))
+    return out
+
+
+def boost_support_mods(main_name: str | None, shares: list[tuple[float, str]],
+                       forbidden: Iterable[str] = ()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Ancestral Boost's 30% more Damage and 25% increased Area at the supports' share (see above)."""
+    from builder.search.models import raw_mod
+
+    if not main_name or not shares or BOOST_SUPPORT_ENTRY in set(forbidden or ()):
+        return [], []
+    a = 1.0 - math.prod(1.0 - min(max(_num(x), 0.0), 1.0) for x, _ in shares)
+    how = "; ".join(h for _, h in shares)
+    if a <= 0:
+        return [], [{"label": f"{main_name}: Ancestral Boost from its supports*", "value": "x1.000",
+                     "confidence": "MEDIUM", "entry": BOOST_SUPPORT_ENTRY,
+                     "basis": f"{how}: no cast Boosted (no source: 0, no flat rate)", "play": ""}]
+    mods = [raw_mod("Damage", "MORE", ANCESTRAL_SPELL_MORE * a, skill=main_name, tag=BOOST_SUPPORT_ENTRY),
+            raw_mod("AreaOfEffect", "INC", ANCESTRAL_SPELL_AREA * a, skill=main_name, tag=BOOST_SUPPORT_ENTRY)]
+    return mods, [{"label": f"{main_name}: Ancestral Boost from its supports*",
+                   "value": f"x{1 + ANCESTRAL_SPELL_MORE / 100 * a:.3f} Damage", "confidence": "MEDIUM",
+                   "entry": BOOST_SUPPORT_ENTRY,
+                   "basis": (f"{how} -> {a:.0%} of its casts Ancestrally Boosted: {ANCESTRAL_SPELL_MORE:g}% more Damage and "
+                             f"{ANCESTRAL_SPELL_AREA:g}% increased Area of Effect on those (KeywordPopups AncestralBoost, "
+                             "1.0; PoB maps neither support stat) = x"
+                             f"{1 + ANCESTRAL_SPELL_MORE / 100 * a:.3f} Damage, +{ANCESTRAL_SPELL_AREA * a:.1f}% Area. "
+                             "The same share counts for the 1.0 Boosted lines"),
+                   "play": f"Cast {main_name} with its Ancestral Boost support"
+                           + (" and keep Endurance Charges coming for Ngamahu's Fire" if any(
+                               h.startswith("Ngamahu") for _, h in shares) else "")}]
+
+
 def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Iterable[str], uses: float,
                   flask_uses: float = 0.0, ancestral_ratio: float = 0.0, runic: float = 0.0,
-                  flask_how: str = "", strike: bool | None = None) -> tuple[float, str]:
+                  flask_how: str = "", strike: bool | None = None,
+                  supports: list[tuple[float, str]] | None = None) -> tuple[float, str]:
     """(b, how): the share of the main skill's uses that are Boosted (the comment above). `uses` the main's uses a
     second (PoB Speed), `flask_uses` the Life Flask's uses a second, `ancestral_ratio` PoB's Ancestral Boost uptime (0-1),
     `runic` the main's Runic share, `strike` whether the main is a Strike (PoB's gem tag "strike", as
@@ -1051,6 +1133,9 @@ def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Itera
     if runic > 0:
         shares.append(min(1.0, runic))
         parts.append(f"Runic {runic:.0%} (kalguur_boost)")
+    for s, h in supports or ():  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno, boost_support_shares)
+        shares.append(min(max(_num(s), 0.0), 1.0))
+        parts.append(h)
     b = 1.0 - math.prod(1.0 - s for s in shares) if shares else 0.0
     how = (("; ".join(parts) + f" -> {b:.0%} of {main_name or 'the main skill'}'s uses Boosted (independent sources)")
            if parts else f"no Boost source for {main_name or 'the main skill'}: 0")
@@ -1087,7 +1172,8 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
     ratio = max(min(max(_num(seen.get(k)), 0.0), 100.0) for k in conditions.BOOSTED_FIELDS) / 100
     return boosted_share(lines, main_name, types, _num(seen.get("Speed")), _num(flask[0]), ratio,
                          _num((getattr(build, "kalguur_boosted", None) or {}).get(main_name)), flask[1],
-                         strike=attack and "strike" in {str(t).lower() for t in tags})
+                         strike=attack and "strike" in {str(t).lower() for t in tags},
+                         supports=boost_support_shares(build, main_name, _num(seen.get("Speed"))))
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:
