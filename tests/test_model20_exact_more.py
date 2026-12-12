@@ -67,7 +67,7 @@ def test_two_lines_multiply_exact_and_cancel(engine):
 def test_speed_keeps_pobs_own_rounding_of_the_whole_speed_multiplier(engine, value):
     # (NOT the MORE layer: CalcOffence ~2950 sets output.Speed = 1 / (baseTime / round((1 + inc / 100) * more, 2) ...),
     # so the whole speed multiplier is rounded once more, after More() handed ours back exact (POE2T21278: 0.3% -> x1.00,
-    # 0.7% -> x1.01). Pinned, OPEN for the manager: whether our Speed lines should pass that rounding too.)
+    # 0.7% -> x1.01). Pinned: the manager 12 Dec 08:52 (1), left as PoB has it (it may match the game's display; UNVERIFIED).)
     base = _stats(engine, [])
     moved = _stats(engine, [raw_mod("Speed", "MORE", value)])
     engine.call("setAssumptions", mods=[], fields=[])

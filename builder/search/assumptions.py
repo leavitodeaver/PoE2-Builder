@@ -11631,6 +11631,13 @@ class Assumptions:
                                                                  "detonationTime")) or models.GAS_GRENADE_FUSE)
                 # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
                 det_cloud = (det_poisons, main_time_share(build, main, cost=False))  # (MODEL17: PoB's cap line cuts the cloud)
+            elif main.name in models.GAS_CLOUD_10:  # (R10 MODEL20: DETONATED_SETS' note on 1.0's three gas clouds)
+                # (one Poison application a cloud, the lower reading; Pestilent Volley's cloud forms only on a boss
+                # already Poisoned, its knives cannot_poison: the Poisoned box the resolver sets from the build's sources)
+                poisoned = 1.0
+                if main.name in models.GAS_CLOUD_10_POISONED:
+                    poisoned = 1.0 if build.call("getConfig")["input"].get("conditionEnemyPoisoned") else 0.0
+                det_cloud = (1.0, main_time_share(build, main, cost=False) * poisoned)
             fh_row = None
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
                 fh_row = next(iter(build.call("useRates", indices=[group["index"]],
@@ -12890,6 +12897,9 @@ class Assumptions:
                                    # (GEM73: Gas Grenade's cloud Poison beside its Impact / Explosion, models.NO_HIT_PLAIN)
                                    "Gas Grenade's cloud Poison": sum(number(m.get("value")) / 100 for m in hand_mods
                                                                      if m.get("name") == "Added" + models.GAS_GRENADE_CLOUD_INPUT),
+                                   # (R10 MODEL20: 1.0's Poison Trap / Release Toxins / Pestilent Volley clouds, the same)
+                                   "1.0 gas clouds' Poison": sum(number(m.get("value")) / 100 for m in hand_mods
+                                                                 if m.get("name") == "Added" + models.GAS_CLOUD_10_INPUT),
                                    # (BEAST6, the manager's item 2 of 2 Dec: the beasts' own novas, grounds and Beacons
                                    # (beast_damage_line) were in the score (LedgerAddedDPS) but not in this list)
                                    "Tamed beasts' novas, grounds and Beacons": sum(

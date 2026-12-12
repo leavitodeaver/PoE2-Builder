@@ -16405,6 +16405,25 @@ DETONATED_SETS = {
     # under the cloud with nothing Burning (LOW-MEDIUM, R48-5); the Ignite's size scaling the explosion (UNVERIFIED: the Explosion set's own damage kept). The
     # plain part is PoB's best plain set (the cloud's DoT or the impact).
     "Gas Grenade": (("Impact", "Poison Cloud"), "Explosion", 6, 6.0, "model-gem35-gas-grenade-cloud-explosion"),
+    # (R10 MODEL20; the manager 12 Dec 08:52 (3)) 1.0's three other gas clouds, which PoB scores as Attack hits the game
+    # never deals (their "Gas Cloud" set: display_statset_no_hit_damage, display_fake_attack_hit_gas_poison,
+    # display_skill_poisons_without_hit; overlay game-27335028 act_dex.lua / other.lua) and which explode only when a
+    # Detonator hits them (the 1.0 descriptions: Release Toxins "Releases a cloud of Poisonous gas when a Trap is
+    # Triggered. The cloud will explode if hit by a Detonator Skill, creating a fiery blast"; Pestilent Volley "Knives
+    # lodged in a Poisoned enemy create a Gas Cloud ... The cloud will explode if hit by a Detonator Skill"; Poison Trap's
+    # sets the same: a Gas Cloud and an Explosion). So, as Gas Grenade's (NO_HIT_PLAIN): the cloud set is never the
+    # scored hit (conditions.NO_HIT_STAT_SETS["Gas Cloud"]), its Poison (the fake hit's, which engine/data10_patch.lua maps
+    # to PoisonChance 100 as 0.5's display_fake_attack_hit_poison) is added beside the scored set, and the Explosion
+    # counts at the share the build's Detonators set off. Poison Trap's and Release Toxins' only plain set IS the cloud, so
+    # their plain hit is 0 (detonated_set_model's cloud-only case). The clouds' seconds: base_skill_effect_duration
+    # (Poison Trap 8 s, Release Toxins 4 s, Pestilent Volley 8 s). Their cloud count: no number_of_..._allowed stat on the
+    # sets (UNVERIFIED: these three sets' stats only; GAS_CLOUD_10_LIMIT, a number no fight reaches, as the lower reading
+    # of a cap is none). Not read (said in the note): a cloud's re-application of its Poison while it lasts (one a cloud:
+    # the lower reading), its growth, Pestilent Volley's spread of the strongest Poison as Necrotic.
+    "Poison Trap": (("Gas Cloud",), "Explosion", 1000, 8.0, "model-model20-poison-trap-cloud"),
+    "Release Toxins": (("Gas Cloud",), "Explosion", 1000, 4.0, "model-model20-release-toxins-cloud"),
+    "Pestilent Volley": (("Projectiles", "Hidden", "Gas Cloud"), "Gas Explosion", 1000, 8.0,
+                         "model-model20-pestilent-volley-cloud"),
     # (MECHB48) Forge Hammer: "Hurl a fiery hammer that Slams into the ground and lodges there. While the hammer is
     # lodged in the ground, reusing this Skill recalls the hammer and resets the Skill's cooldown. Alternatively, using a
     # Warcry near the lodged hammer causes it to shatter, releasing a number of Molten Fissures in a spiral" (ActiveSkills
@@ -16439,8 +16458,20 @@ GAS_GRENADE_FUSE = 2.0  # (GEM76: s, the Impact set's base_skill_detonation_time
 # (done), the Skeletal Sniper's cloud (MECHB66's sniper_gas_arrow_model), Poisonburst Arrow's "Poison Burst" (GEM73's
 # probe POE2T12326 pending: not changed here) and monster sets (checked: GrantedEffectStatSets rows holding the stat's
 # index, game 26650308: 7, three of them RogueExile monster sets).
-NO_HIT_PLAIN = {"Gas Grenade": "Poison Cloud"}
+NO_HIT_PLAIN = {"Gas Grenade": "Poison Cloud", "Poison Trap": "Gas Cloud", "Release Toxins": "Gas Cloud",
+                "Pestilent Volley": "Gas Cloud"}  # (R10 MODEL20: DETONATED_SETS' note on the three 1.0 clouds)
+GAS_CLOUD_10 = ("Poison Trap", "Release Toxins", "Pestilent Volley")
+GAS_CLOUD_10_POISONED = {"Pestilent Volley"}  # (its cloud needs the boss already Poisoned: its knives cannot_poison)
+# (R10 MODEL20) Pestilent Volley's knives each hit AND explode after their 0.6 s delay (base_skill_detonation_time 600):
+# the game's PestilentVolleyPlayer (PoB "Projectiles") and PestilentVolleyExplodePlayer (PoB "Hidden": is_area_damage,
+# no multiplier of its own, the knife's) both happen every throw, so its plain part is their sum, not the larger one.
+# Its PestilentVolleyGasExplosionPlayer (PoB "Gas Explosion": 100% Physical to Fire, x8.98 at 20, x5.5 near 13 = the
+# poe2db card's "Explosion 548%") is the cloud's "fiery blast" when a Detonator hits it (the 1.0 description), not the
+# knives' own explosion (NEWS1's preview read it as theirs: an OVERCOUNT where no Detonator plays) (checked: the four
+# GrantedEffectStatSets rows of game 27335028, scratch/model20/dumpset.py; MEDIUM: which explosion the card's 548% is).
+PLAIN_SUM = {"Pestilent Volley": ("Projectiles", "Hidden")}
 GAS_GRENADE_CLOUD_INPUT = "GasGrenadeCloud"  # (its added Poison: the bridge's LedgerAddedDPS name, Added<this>)
+GAS_CLOUD_10_INPUT = "GasCloud10"  # (R10 MODEL20: the three 1.0 gas clouds' added Poison, the same way)
 # (GEM39, COV55's fixed-Limit list; probe POE2T7318, level 90) The table's limit / seconds above are the base stats; the
 # build's own come from PoB (Assumptions.set_limit_and_duration: the bridge's instanceLimit, the stat + "+N to Limit" /
 # Overabundance's base_limit_+, and useRates' duration, with Overabundance's less Skill Effect Duration and the build's
@@ -16581,7 +16612,11 @@ RAPID_ASSAULT_LIMIT_STAT = "rapid_assault_attached_spear_limit"
 DETONATED_TEXT = {"Gas Grenade": ("the boss is Ignited or Burning inside the cloud or a Detonator skill hits it",
                                   "an Ignite on the boss in the cloud (a Fire skill that Ignites) or a Detonator skill "
                                   "(Explosive Grenade, Explosive Shot, ...)")}
-DETONATED_WORD = {"Stormblast Bolts": "bolts", "Earthshatter": "spikes", "Forge Hammer": "hammers", "Gas Grenade": "clouds"}
+DETONATED_WORD = {"Stormblast Bolts": "bolts", "Earthshatter": "spikes", "Forge Hammer": "hammers", "Gas Grenade": "clouds",
+                  "Poison Trap": "clouds", "Release Toxins": "clouds", "Pestilent Volley": "clouds"}
+DETONATED_TEXT.update({name: ("a Detonator skill hits the cloud",
+                              "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")
+                       for name in ("Poison Trap", "Release Toxins", "Pestilent Volley")})
 # (GEM20) Earthshatter's quality stat earthshatter_damage_+%_final_per_spike, "{0}% more Damage with [Hit|Hits] for each
 # Spike" (0.3% a quality, GrantedEffectQualityStats 90; came in 0.3.0 in place of "+0-3 to maximum Spikes"; PoB doesn't
 # read it: act_str.lua's qualityStats, no SkillStatMap entry). RESEARCH30 R30-5 (2), UNVERIFIED, best reading
@@ -16763,7 +16798,16 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     no_hit = NO_HIT_PLAIN.get(main.name)  # (GEM73: a set PoB scores as Hits the game doesn't deal: never the plain part)
     plain_label = max(tuple(k for k in plain_labels if k != no_hit) or plain_labels, key=lambda k: dps.get(k, 0.0))
     plain, det = dps.get(plain_label, 0.0), dps.get(det_label, 0.0)
-    if plain <= 0:
+    if main.name in PLAIN_SUM:  # (R10 MODEL20: PLAIN_SUM's note, every part happens each use)
+        plain = sum(dps.get(k, 0.0) for k in PLAIN_SUM[main.name])
+    # (R10 MODEL20) the cloud-only skills (Poison Trap, Release Toxins): no plain hit at all, the cloud's Poison added
+    # below; the cloud itself is never the scored set (conditions.NO_HIT_STAT_SETS: the search moves off it)
+    cloud_only = bool(no_hit) and all(k == no_hit for k in plain_labels)
+    if cloud_only:
+        if scored == no_hit or det <= 0:
+            return [], []
+        plain = 0.0
+    elif plain <= 0:
         return [], []
     per_use = max(number(per_use), 1.0)  # (GEM69: Rapid Assault's spearheads a use, spearheads_a_use)
     s = (detonated_share(main.name, number(uses), number(detonations), limit, seconds, per_use) if share is None
@@ -16781,7 +16825,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     still_total = (plain + det_own * s) * spikes_more  # (GEM47: the boss standing still, the old reading: a row)
     total = (plain * zap + det_own * s * there) * spikes_more
     factor = total / dps[scored]
-    steer = scored == det_label and s <= 0
+    steer = scored == det_label and s <= 0 and not cloud_only
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN  # (steer the search to the plain set)
     # (steered: "Damage" rather than "DPS", so the ailments PoB derives from the detonation's hit shrink with it: probe
@@ -16823,6 +16867,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                  f"{plain * (1.0 + per_spike / 100.0 * spike_standing(main.name, number(uses), 0.0, limit, seconds) if per_spike > 0 else plain):,.0f}; with "
                  f"this build's: {total:,.0f}; every {word[:-1]}: {(plain + det_own) * spikes_more:,.0f}.")}
     if no_hit:  # (GEM73: NO_HIT_PLAIN's note: the cloud's Hits out, its Poison in, as gas_arrow_model's)
+        cloud_input = GAS_CLOUD_10_INPUT if main.name in GAS_CLOUD_10 else GAS_GRENADE_CLOUD_INPUT
         cloud_set = next((x for x in sets if x.get("label") == no_hit), {})
         applied, time_share = cloud if cloud is not None else (1.0, 1.0)
         time_share = min(max(number(time_share), 0.0), 1.0)
@@ -16834,8 +16879,14 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         if scored == no_hit and abs(scale - 1.0) > 1e-9:
             mods.append(raw_mod("AilmentMagnitude", "MORE", 100 * (max(scale, 0.0) - 1), main.name))
         if added > 0:
-            mods.append(added_input(GAS_GRENADE_CLOUD_INPUT, added))
-        note["poison_pool"] = (f"Added{GAS_GRENADE_CLOUD_INPUT}", one, added / one if one > 0 else 0.0)  # (MECH115)
+            mods.append(added_input(cloud_input, added))
+        note["poison_pool"] = (f"Added{cloud_input}", one, added / one if one > 0 else 0.0)  # (MECH115)
+        if cloud_only or main.name in GAS_CLOUD_10:  # (R10 MODEL20: DETONATED_SETS' note on the three 1.0 clouds)
+            note["basis"] += (". 1.0 gas cloud (MODEL20): " + ("no plain hit, the cloud's Poison and the Detonated "
+                              "Explosion only; " if cloud_only else "")
+                              + "one Poison application a cloud (its re-application while it lasts, its growth"
+                              + (", the spread of the strongest Poison as Necrotic" if main.name == "Pestilent Volley"
+                                 else "") + " not read: the lower reading)")
         note["poison_limit"] = limit
         note["basis"] += (
             f". Its {no_hit} set is a Hit only in PoB ({dps.get(no_hit, 0.0):,.0f} DPS as a Hit; the game: no Hit, its "
@@ -24854,7 +24905,8 @@ def block_poison_model(texts: list[str], stats: dict, chaos_resist: float, own_p
 POISON_POOL_ENTRY = "model-mech115-poison-limit-pool"
 POISON_POOL_NAMES = {"AddedGasArrowCloud": "Gas Arrow's cloud", "AddedBlockPoison": "Lycosidae's Block Poison",
                      "AddedHeraldOfPlague": "Herald of Plague's spread", "AddedSniperGasArrow": "the Skeletal Sniper's cloud",
-                     "AddedGasGrenadeCloud": "Gas Grenade's cloud"}  # (GEM73: NO_HIT_PLAIN's note)
+                     "AddedGasGrenadeCloud": "Gas Grenade's cloud",  # (GEM73: NO_HIT_PLAIN's note)
+                     "AddedGasCloud10": "the gas cloud"}  # (R10 MODEL20: Poison Trap / Release Toxins / Pestilent Volley)
 POISON_POOL_MINIONS = {"AddedSniperGasArrow"}
 # (MECH115; MECHB71's find, probe POE2T9101: PoB's Full DPS keeps 3,090,274 of b11's 3,379,472 Poison sum, its "max"
 # dropping Chayula's Will's and Toxic Growth's) At a RAISED limit the N strongest act across sources, so where the

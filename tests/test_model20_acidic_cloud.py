@@ -56,7 +56,7 @@ def test_never_when_nothing_gains():
 
 
 def test_the_cloud_set_is_never_scored_as_hits():
-    assert conditions.NO_HIT_STAT_SETS["Gas Cloud"] == {"Acidic Concoction"}
+    assert "Acidic Concoction" in conditions.NO_HIT_STAT_SETS["Gas Cloud"]
 
 
 def test_acidic_burst_lines_reads_the_patched_sets_and_a_detonator_main(monkeypatch):

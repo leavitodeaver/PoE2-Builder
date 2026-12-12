@@ -26,16 +26,19 @@ def engine10():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    engine = PobEngine()
+    try:
+        engine = PobEngine()  # (the overlay env is read as PoB boots: put back at once, so under -n 3 the other modules'
+        # tests this worker runs while the module's engine lives don't see the 1.0 data forced on: MODEL20's leak)
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     yield engine
     engine.close()
     if enabled:
         faulthandler.enable()
-    for k, v in keep.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
 
 
 def _sets(engine, text, item=None):

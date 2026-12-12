@@ -15517,9 +15517,11 @@ STAT_SET_NEEDS = [
 # scores as a 6.53x Attack hit (1,782 DPS on POE2T21269 at level 20): never scored; its Poison is
 # models.acidic_cloud_10_model's, beside the Flask set. (The game set doesn't carry display_statset_no_hit_damage as
 # Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
-# display_statset_no_hit_damage) are left a choice: no model reads their cloud's Poison yet (MODEL20's report).
+# display_statset_no_hit_damage; the manager 12 Dec 08:52 (3)) are blocked too: their cloud's Poison is added beside the
+# scored set and their Explosion counted at the share Detonated (models.DETONATED_SETS' note, NO_HIT_PLAIN).
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
-                    "Poison Cloud": {"Gas Arrow"}, "Gas Cloud": {"Acidic Concoction"}}
+                    "Poison Cloud": {"Gas Arrow"},
+                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"}}
 
 
 def stat_set_needs(label: str | None) -> list[str | None]:
