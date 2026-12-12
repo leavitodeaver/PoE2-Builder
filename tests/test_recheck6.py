@@ -176,3 +176,10 @@ def test_flesh_crucible_keystones_05_unchanged(rules05):
     from builder.search import cultivated
 
     assert cultivated.keystone_table() == cultivated.KEYSTONE_TABLE and "Dance with Death" in cultivated.KEYSTONE_TABLE
+
+
+def test_raging_spirits_raise_husk_and_dead_ringer_are_undead_in_1_0():
+    # the 1.0 data's CreatesUndeadMinion skills (the notes' 10 Dec edit added Raging Spirits to line 873's list)
+    for name in ("Raging Spirits", "Raise Husk", "Dead Ringer", "Raise Zombie", "Unearth"):
+        assert models.undead_minion(models.Skill(name=name, summon={"limit": 1}))
+    assert not models.undead_minion(models.Skill(name="Azmerian Wolf", summon={"limit": 1}))

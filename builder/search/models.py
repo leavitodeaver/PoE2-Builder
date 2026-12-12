@@ -769,7 +769,13 @@ UNDEATH_LIMIT_MORE = 100.0
 # in line 873's list: the note's own word "currently as follows"; checked: 1.0.0.md every "Undead" line (354, 525,
 # 571, 758, 873, 1288); second source: poe2db's 1.0 Undead type not yet exported (UNVERIFIED for any skill line 873
 # leaves out, e.g. a unique's own skeleton skill: matched by its "Skeletal" / "Skeleton" name, LOW)).
-UNDEAD_MINION_SKILLS = ("Raise Zombie", "Soul Crystal", "Skeletal ", "Skeleton ", "Spectre", "Unearth")
+# (RECHECK6, 11 Dec) The 1.0 data's own list, from the skill type CreatesUndeadMinion (ActiveSkillType 120): every 1.0
+# PoB overlay skill carrying it (checked: data/pob-data-1_0/game-27312575/Data/Skills/*.lua, the export of build
+# 27312575): Raise Zombie, the eight Skeletal X, Summon Spectre, Unearth, and three line 873 left out: Raging Spirits
+# (the notes' 10 Dec edit added it: "Raging Spirits was added"; an UNDERCOUNT before), Raise Husk and Dead Ringer (new 1.0
+# skills). Soul Crystal: by group, as before (its Tamed Companion has no such skill row).
+UNDEAD_MINION_SKILLS = ("Raise Zombie", "Soul Crystal", "Skeletal ", "Skeleton ", "Spectre", "Unearth", "Raging Spirits",
+                        "Raise Husk", "Dead Ringer")
 ARCHON_UNDEATH_COMMAND_INC = 100.0  # (1.0.0 line 571: 100% increased Cooldown recovery, Undead Minion Commands only)
 
 
