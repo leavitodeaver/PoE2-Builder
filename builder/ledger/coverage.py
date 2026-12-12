@@ -869,44 +869,64 @@ TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Varia
 # 33 of 255 supported; raw: scratch/items5/gap_parse.json). Template -> PoB's parse (modifier name and type).
 # "Grants Skill: Level # Unleash", which PoB resolves to SupportUnleashPlayer (the support gem's id: ModParser's
 # gem-name lookup holds one id per name), is here since ITEMS6's ledger entry re-maps it to the castable UnleashPlayer.
-PROBED_PARSES = {
-    '# to Level of all Trap Skills': 'GemProperty LIST',  # Rune Gear
-    '#% chance to inflict Bleeding on Critical Hit with Spells': 'BleedChance BASE',  # Shattered Moon
-    '#% increased Block chance while Sprinting': 'BlockChance INC',  # Legionstride
-    '#% increased Damage while on Low Life': 'Damage INC',  # Redbeak
-    '#% increased Damage while on Low Mana': 'Damage INC',  # Bluetongue
-    '#% increased Hazard Critical Hit Chance': 'CritChance INC',  # The Infinite Pursuit
-    '#% increased Immobilisation Buildup': 'EnemyImmobilisationBuildup INC',  # Agnar
+# (ITEMS7, 12 Dec 2026; AUDIT89 A67-199 / A67-200: PARSE != APPLY) A parse alone retires nothing: every row below was
+# MEASURED APPLIED on real PoB, the unique's own text with the line against the same text without it, equipped raw (no
+# ledger) on a build where the line should matter, PoB's whole main output diffed (scratch/items7/probe7.py; probe
+# server POE2T15237 / POE2T15238 with the 1.0 overlay 27335028, POE2T15239 with 1.0 rules and the overlay off; raw
+# scratch/items7/probe7_10.json / probe7_05.json). The number after each row is the measured with / without.
+# Three of ITEMS5's 33 were NOT applied and are gap rows again (MEASURED_NOT_APPLIED below). Agnar's three weapon lines
+# and Caged Mammoth's Detonation Time moved nothing with the overlay off only because PoB 0.5's data has no skill they
+# reach (no sword attack; no melee skill with a detonation time: grep of Data/Skills/act_*.lua weaponTypes /
+# base_skill_detonation_time, 12 Dec); with the overlay on they apply.
+MEASURED_NOT_APPLIED = {
+    # AUDIT89 POE2T11980 / 11981 and here: IgniteDPS x1.000 in both data modes, on Benevolence's own Commander Sword
+    # (Charged Slash) and on AUDIT89's Flanged Mace (Boneshatter): PoB tags it ModFlag.Weapon and never applies it.
+    # UNIQ10's ledger stand-in (uniq10-ignite-magnitude-this-weapon) applies x3.5 and needs the gap row to be added.
     '#% increased Magnitude of Ignite inflicted with this weapon': 'AilmentMagnitude INC',  # Benevolence
-    '#% more Spell Cold Damage': 'ColdDamage MORE',  # Shattered Moon
-    '#% more Spell Damage': 'Damage MORE',  # Screamcatcher
-    '#% more Spell Physical Damage': 'PhysicalDamage MORE',  # Ervig's Cane
-    '#% of Physical Attack Damage Leeched as Life': 'PhysicalDamageLifeLeech BASE',  # Carnage Heart
-    'Allies in your Presence deal # to # added Attack Physical Damage': 'ExtraAura LIST; ExtraAura LIST',  # Hand of Weeping Black
-    'Cannot be Frozen': 'FreezeImmune FLAG',  # Shiversting
-    'Cold Damage also Contributes to Bleeding Magnitude': 'ColdCanBleed FLAG',  # Shattered Moon
-    'Every Rage also Grants #% increased Freeze Buildup': 'EnemyFreezeBuildup INC',  # Nighthowl
-    'Every Rage also grants #% increased physical Damage Taken': 'PhysicalDamageTaken INC',  # Abyssus
-    'Grants Skill: Level # Archmage': 'ExtraSkill LIST',  # The Thaumic Draw
-    'Grants Skill: Level # Galvanic Field': 'ExtraSkill LIST',  # Grasp of Undeath
-    'Grants Skill: Level # Mana Tempest': 'ExtraSkill LIST',  # The Thaumic Draw
-    'Grants Skill: Level # Maul': 'ExtraSkill LIST',  # Dreadroar
-    'Grants Skill: Level # Rend': 'ExtraSkill LIST',  # Fellflight
-    'Grants Skill: Level # Shred': 'ExtraSkill LIST',  # Nighthowl
-    'Grants Skill: Level # Untether': 'ExtraSkill LIST',  # The Master's Reach
-    'Has # Charm Slots': 'CharmLimit BASE',  # Molten Tenet
-    'Hits with this Weapon have # to # Added Cold Damage per Player Level': 'ColdMin BASE; ColdMax BASE',  # Agnar
-    'Leech #% of Physical Attack Damage as Life against Ignited Enemies': 'PhysicalDamageLifeLeech BASE',  # Corona of the Red Sun
-    'Life Leech recovers based on your Cold damage as well as Physical damage': 'LifeLeechBasedOnColdDamage FLAG',  # Agnar
-    'Life Leech recovers based on your Fire damage as well as Physical damage': 'LifeLeechBasedOnFireDamage FLAG',  # Corona of the Red Sun
-    'Mana Leech recovers based on Lightning Damage as well as Physical Damage': 'ManaLeechBasedOnLightningDamage FLAG',  # The Thaumic Draw
-    'Melee Skills have #% reduced Detonation Time': 'DetonationTime INC',  # Caged Mammoth
-    'You are Cursed with Despair': 'ExtraCurse LIST',  # Coward's Legacy
+    # GemProperty LIST, keyword "trap": Fire Trap (1.0 overlay) 9.6096 DPS with and without; 0.5 data has no player
+    # trap skill. An UNDERCOUNT of +1 level for trap builds until a reader or a stand-in exists.
+    '# to Level of all Trap Skills': 'GemProperty LIST',  # Rune Gear
+    # CritChance INC tagged SkillType Hazard: Fire Trap (a Hazard in the overlay) moved nothing; Ice Shards (0.5) didn't
+    # run. UNVERIFIED either way (no measured effect): kept a gap row.
+    '#% increased Hazard Critical Hit Chance': 'CritChance INC',  # The Infinite Pursuit
+}
+PROBED_PARSES = {
+    '#% chance to inflict Bleeding on Critical Hit with Spells': 'BleedChance BASE',  # Shattered Moon: BleedChanceOnCrit 38 / 0
+    '#% increased Block chance while Sprinting': 'BlockChance INC',  # Legionstride: BlockChanceOverCap 62 / 6 (Sprinting)
+    '#% increased Damage while on Low Life': 'Damage INC',  # Redbeak: CombinedDPS 40.5 / 20.4 (1.0), 176.7 / 88.4 (0.5)
+    '#% increased Damage while on Low Mana': 'Damage INC',  # Bluetongue: CombinedDPS 26.3 / 13.1 (1.0), 176.7 / 88.4
+    '#% increased Immobilisation Buildup': 'EnemyImmobilisationBuildup INC',  # Agnar: FreezeBuildupAvg 0.0123 / 0.0070
+    '#% more Spell Cold Damage': 'ColdDamage MORE',  # Shattered Moon: TotalDPS 197.75 / 126 (both modes)
+    '#% more Spell Damage': 'Damage MORE',  # Screamcatcher: TotalDPS 22.19 / 11.68 (spell Physical: it deals no Elemental)
+    '#% more Spell Physical Damage': 'PhysicalDamage MORE',  # Ervig's Cane: PhysicalHitAverage 11.6 / 7.5
+    '#% of Physical Attack Damage Leeched as Life': 'PhysicalDamageLifeLeech BASE',  # Carnage Heart: LifeLeechRate 23.8 / 0
+    'Allies in your Presence deal # to # added Attack Physical Damage': 'ExtraAura LIST; ExtraAura LIST',  # Hand of Weeping Black: Minion.TotalDPS 39.83 / 37.42
+    'Cannot be Frozen': 'FreezeImmune FLAG',  # Shiversting: FreezeAvoidChance 100 / 0
+    'Cold Damage also Contributes to Bleeding Magnitude': 'ColdCanBleed FLAG',  # Shattered Moon: BleedDPS 77.3 / none
+    'Every Rage also Grants #% increased Freeze Buildup': 'EnemyFreezeBuildup INC',  # Nighthowl: FreezeBuildupAvg 0.0041 / 0.0025 (30 Rage)
+    'Every Rage also grants #% increased physical Damage Taken': 'PhysicalDamageTaken INC',  # Abyssus: PhysicalTakenHitMult 1.183 / 0.91 (30 Rage)
+    'Grants Skill: Level # Archmage': 'ExtraSkill LIST',  # The Thaumic Draw: +ArchmagePlayer
+    'Grants Skill: Level # Galvanic Field': 'ExtraSkill LIST',  # Grasp of Undeath: +GalvanicFieldBuffPlayer
+    'Grants Skill: Level # Mana Tempest': 'ExtraSkill LIST',  # The Thaumic Draw: +ManaTempestPlayer
+    'Grants Skill: Level # Maul': 'ExtraSkill LIST',  # Dreadroar: +BearMaulPlayer
+    'Grants Skill: Level # Rend': 'ExtraSkill LIST',  # Fellflight: +WyvernRendPlayer
+    'Grants Skill: Level # Shred': 'ExtraSkill LIST',  # Nighthowl: +WolfShredPlayer
+    'Grants Skill: Level # Untether': 'ExtraSkill LIST',  # The Master's Reach: +AbyssalLivingBomb
+    'Has # Charm Slots': 'CharmLimit BASE',  # Molten Tenet: CharmLimit 2 / 0
+    'Hits with this Weapon have # to # Added Cold Damage per Player Level': 'ColdMin BASE; ColdMax BASE',  # Agnar: CombinedDPS 373.3 / 15.6 (1.0)
+    'Leech #% of Physical Attack Damage as Life against Ignited Enemies': 'PhysicalDamageLifeLeech BASE',  # Corona of the Red Sun: LifeLeechRate 4.5 / 0 (enemy Ignited)
+    'Life Leech recovers based on your Cold damage as well as Physical damage': 'LifeLeechBasedOnColdDamage FLAG',  # Agnar: LifeLeechRate 76.6 / 0.49 (1.0)
+    'Life Leech recovers based on your Fire damage as well as Physical damage': 'LifeLeechBasedOnFireDamage FLAG',  # Corona of the Red Sun: LifeLeechRate 5.63 / 2.21
+    'Mana Leech recovers based on Lightning Damage as well as Physical Damage': 'ManaLeechBasedOnLightningDamage FLAG',  # The Thaumic Draw: ManaLeechRate 5.29 / 0.089
+    'Melee Skills have #% reduced Detonation Time': 'DetonationTime INC',  # Caged Mammoth: Earthquake DetonationTime 2 / 4 (1.0)
+    'You are Cursed with Despair': 'ExtraCurse LIST',  # Coward's Legacy: ChaosResist -35 / 0
     # (ITEMS6, probe POE2T15230: scratch/items6/probe6.py, raw scratch/items6/probe6.json) PoB's parse: PhysicalMin /
     # PhysicalMax BASE, local to the weapon's hits (Condition:{Hand}Attack), PerStat Spirit div 10
-    'Hits with this weapon have # to # Added Physical Damage per # Spirit': 'PhysicalMin BASE; PhysicalMax BASE',  # Ancestral Arbalest
+    'Hits with this weapon have # to # Added Physical Damage per # Spirit': 'PhysicalMin BASE; PhysicalMax BASE',  # Ancestral Arbalest: CombinedDPS 128.3 / 85.5 (1.0)
     # (ITEMS6) PoB parses it to an ExtraSkill of the support's id; the ledger's pob_wrong granted-roaring-staff-unleash
-    # (items-items6.yaml) re-maps it to UnleashPlayer through installLedgerSkill, so it is no longer a gap row
+    # (items-items6.yaml) re-maps it to UnleashPlayer through installLedgerSkill, so it is no longer a gap row. (ITEMS7)
+    # Raw, it moves nothing (POE2T15238 / 15239: no skill added); applied through the re-map: POE2T15232 / POE2T15236
+    # (the corrected text adds UnleashPlayer)
     'Grants Skill: Level # Unleash': 'ExtraSkill LIST (re-mapped: granted-roaring-staff-unleash)',  # Screamcatcher
 }
 
