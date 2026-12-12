@@ -54,3 +54,36 @@ def test_the_1_0_line_translates_to_pobs_own_wording(line, entry, lines):
 def test_near_misses_are_not_taken_by_these_entries(line):
     found = ledger.translate(line)
     assert found is None or not found[0].id.startswith("parse1-")
+
+
+def test_ambush_side_stats_count_at_the_ambush_share():
+    from builder.preview import stealth
+
+    shares = stealth.stealth_side_shares(0.1, 2.0, 1.5)  # an Ambush every 10 s, 2 uses/s (as test_tread_c)
+    texts = ["40% increased Critical Hit chance with Ambushing Skills",
+             "35% increased Immobilisation Buildup with Ambushing Skills",
+             "Ambushing Hits with this weapon inflict Bleeding", "Ambushing Hits with this weapon inflict Bleeding"]
+    mods, notes = stealth.stealth_side_lines(texts, shares, "Shadow Assault")
+    by = {(m["line"], m.get("skill")): m["scale"] for m in mods}
+    share = 0.1 / 1.5
+    assert by[("1% increased Critical Hit Chance", "Shadow Assault")] == pytest.approx(40 * share, abs=1e-3)
+    assert by[("1% increased Immobilisation Buildup", "Shadow Assault")] == pytest.approx(35 * share, abs=1e-3)
+    # (a line without a number: its fixed 100%, once however many items say it)
+    assert by[("1% chance to inflict Bleeding", "Shadow Assault")] == pytest.approx(100 * share, abs=1e-3)
+    assert stealth.stealth_side_lines(texts, stealth.stealth_side_shares(0.0, 2.0, 1.5), "x")[0] == []
+    assert all(ledger.translate(t)[0].id == "parse1-ambush-side-stats" for t in texts)
+
+
+def test_flat_armour_break_lines_feed_the_armour_broken_model():
+    from builder.search import conditions
+
+    line = "Breaks 150 Armour on Hit"
+    assert conditions.ARMOUR_BREAK_LINE.search(line) and not conditions.ARMOUR_BREAK_NOT_SOURCE.search(line)
+    assert ledger.translate(line)[0].id == "parse1-model-flat-armour-break-on-hit"
+    assert ledger.translate("Breaks (100-150) Armour on Hit")[0].id == "parse1-model-flat-armour-break-on-hit"
+
+
+def test_projectile_speed_to_damage_is_pobs_bow_flag():
+    found = ledger.translate("Increases and reductions to Projectile speed also apply to Projectile Damage")
+    assert found[0].id == "parse1-projectile-speed-to-damage-bows"
+    assert found[1] == ["Increases and reductions to Projectile Speed also apply to Damage with Bows"]
