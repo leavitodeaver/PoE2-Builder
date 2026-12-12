@@ -198,7 +198,13 @@ def test_a_granted_skill_without_gem_data_is_reported_not_crashed():
     assert skeletons == [] and any("no gem data" in p for p in problems)
     ctx = context(main_skill="Skeletal Warrior Minion", ascendancies=["Infernalist"])
     skeletons, problems = enumerate_skeletons(ctx, ["Skeletal Warrior Minion"])
-    assert {s.granted_by for s in skeletons} == {"bases:Sceptre", "unique:The Dark Defiler"} and not problems
+    # (TRAIN176E) under the 1.0 rules COV75's Hand of Weeping Black (tool_uniques.json, only_1_0: "Grants Skill: Level
+    # (1-20) Skeletal Warrior Minion") is a source too, since ITEMS2's Context.unique_price prices the only_1_0 uniques
+    # as the preview's (before, no price entry meant never offered)
+    from builder import rules10
+
+    expected = {"bases:Sceptre", "unique:The Dark Defiler"} | ({"unique:Hand of Weeping Black"} if rules10.on() else set())
+    assert {s.granted_by for s in skeletons} == expected and not problems
     # PoB grants an item's skill from any slot (CalcSetup 1214-1250): an off-hand Sceptre beside a Wand is a source
     off = next(s for s in skeletons if s.granted_by == "bases:Sceptre" and s.weapon == "Wand")
     assert off.offhand == "Sceptre" and slot_bases(ctx, off)[0] == () and "Rattling Sceptre" in slot_bases(ctx, off)[1]
