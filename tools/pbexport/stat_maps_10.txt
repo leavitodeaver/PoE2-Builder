@@ -1,0 +1,80 @@
+# (PBEXPORT4, AUDIT85 A80-43) PoB statMap entries for the stats a build gives a skill IN PLACE OF a stat PoB maps.
+# Applied by regen_pob_data.apply_stat_maps_10 to the work copy before the export; the overlay then carries them (its
+# Skills' statMaps, or its Data/SkillStatMap.lua). An entry applies only when its new stat is in the build's Stats table
+# and its scope doesn't map that stat yet.
+#
+#   @@ <new stat> | SkillStatMap | from <old stat>      the old key's own entry, copied (the old id still exists in the
+#                                                     build, so stat_renames.txt would take it from its other carriers)
+#   @@ <new stat> | skill:<SkillId>                     the Lua lines below go inside ["<new stat>"] = { ... } in that
+#   <Lua lines>                                       skill's template statMap (first set)
+#
+# Found by scratch/pbexport4/swapped.py (every skill in PoB 0.5 data and the 27331740 overlay that lost a mapped stat
+# and gained an unmapped one) and gone_by_meaning.py; wording from both builds' stat_descriptions (wording.py). Left
+# out on purpose (other lanes count them over the overlay already, so an entry would count them twice; checked by
+# grepping t178b, gemmap-1 and pbexport2-flag for each new id): Uhtred's Rite (GAP6 flasks.py), Rakiata's Flow
+# (RECHECK5B conditions.py), the channel end (GAP3 models.channel_end_pct; PoB reads channelPercentOfAttackTime
+# nowhere), Decaying Hex's Decay (RECHECK4), Derange (bridge.lua, PBEXPORT2). The rest are listed in
+# scratch/manager/workers/PBEXPORT4.report.md.
+
+# Rapid Casting III: 1.0 gives the support a support_ id (same text, 10); the old id stays in 1.0 (the Kurgal suffix)
+@@ support_cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds | SkillStatMap | from cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds
+
+# Tempestuous Tempo: "for each Skill used Recently of a different Elemental type" -> "for each Elemental Type of Skills
+# used in the past 8 seconds": PoB's same multiplier (set by its config boxes)
+@@ support_elemental_damage_+%_final_per_different_elemental_skill_used_in_the_past_8_seconds | skill:SupportTempestuousTempoPlayer | from support_elemental_damage_+%_final_per_different_elemental_skill_used_recently
+
+# Parried (KeywordPopups ParriedDebuff, 27331740: "a Debuff which makes targets take 50% more Attack Damage and cannot
+# Evade Attacks. Parried lasts 2 seconds by default"). 0.5's skills carried the 50 as base_parry_buff_damage_taken_+%_
+# final_to_apply (PoB's Parry Debuff); 1.0's carry base_skill_applies_parry ("Inflicts Parried on Hit": Parry,
+# Refutation, Arcane Parry Explosion, Perfect Draw, Redirection) and the 50 is the keyword's. The duration (PoB's
+# parryDebuffDuration: its output only) is left out.
+@@ base_skill_applies_parry | SkillStatMap
+mod("DamageTaken", "MORE", nil, ModFlag.Attack, 0, { type = "GlobalEffect", effectType = "Debuff", effectName = "Parry Debuff", effectCond = "ParryActive" }, { type = "Condition", var = "Effective" }),
+skill("parryDebuffBaseMagnitude", nil),
+flag("CanParry"),
+value = 50,
+
+# Impale on Hit (1.0: "inflict_impale_X_times_on_hit": the Impale support 1, Bonestorm, His Vile Intrusion, Ethereal
+# Knives, Whirling Blades, Bonespear Field, Impaling Blade, Shrapnel Trap, Cluster Trap 3): every hit Impales, X Impales
+# a hit (the bridge's LedgerImpaleCount reads X). 0.5's impale_on_hit_%_chance 100 / spells_impale_on_hit_%_chance 100
+@@ inflict_impale_X_times_on_hit | SkillStatMap
+mod("ImpaleChance", "BASE", nil, 0, 0),
+value = 100,
+
+# Incendiary Shot: "Ignites ... deal Damage {0}% faster" (PoB IgniteFaster INC) -> "{0}% more rapidly" (200): MORE
+@@ active_skill_faster_burn_%_final | SkillStatMap
+mod("IgniteFaster", "MORE", nil),
+
+# Overwhelming Presence: "{0}% increased" -> "{0}% more" Stun / Elemental Ailment Threshold for enemies in your Presence
+@@ skill_overwhelming_pressure_aura_enemy_stun_threshold_+%_final | SkillStatMap
+mod("EnemyStunThreshold", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "AuraDebuff", effectName = "Overwhelming Presence" }, { type = "Limit", limit = 90, neg = true }),
+@@ skill_overwhelming_pressure_aura_enemy_ailment_threshold_+%_final | SkillStatMap
+mod("EnemyAilmentThreshold", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "AuraDebuff", effectName = "Overwhelming Presence" }, { type = "Limit", limit = 90, neg = true }),
+
+# Crescendo II: "{0}% more Attack Speed" -> "{0}% increased Attack Speed" for attacks that aren't Final Strikes (25)
+@@ support_crescendo_non_final_strike_attack_speed_+% | skill:SupportCrescendoPlayerTwo
+mod("Speed", "INC", nil, ModFlag.Attack, 0, { type = "Condition", var = "FinalStrike", neg = true }),
+
+# Leylines: "more Spell damage while on a Leyline" -> "more damage while on a Leyline"
+@@ skill_leylines_damage_+%_final | skill:LeylinesPlayer
+mod("Damage", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "Buff" }, { type = "Condition", var = "OnLeyline" }),
+
+# Mysticism I / II: 0.5's "{0}% increased Spell Damage while on full Energy Shield" -> 1.0's "You have Mysticism while on
+# full Energy Shield while a Supported Skill is active"; KeywordPopups Mysticism (27331740): "a Buff that grants: 15% more
+# Spell Damage; Spells have Mana costs Converted to Energy Shield costs". Mysticism II adds skill_mysticism_effect_+% 35
+# (its constant): 15 x 1.35 = 20.25. The cost conversion and the 250 ms linger are not modelled (labelled).
+@@ you_have_mysticism_while_on_full_energy_shield | skill:SupportMysticismPlayer
+mod("Damage", "MORE", nil, ModFlag.Spell, 0, { type = "Condition", var = "FullEnergyShield" }, { type = "GlobalEffect", effectType = "Buff", effectName = "Mysticism I" }),
+value = 15,
+@@ you_have_mysticism_while_on_full_energy_shield | skill:SupportMysticismPlayerTwo
+mod("Damage", "MORE", nil, ModFlag.Spell, 0, { type = "Condition", var = "FullEnergyShield" }, { type = "GlobalEffect", effectType = "Buff", effectName = "Mysticism II" }),
+value = 20.25,
+
+# Charge Regulation: "{0}% more Critical Hit Chance while you have a Power Charge" -> "{0}% increased"
+@@ charge_mastery_crit_chance_+%_with_power_charges | skill:ChargeRegulationPlayer
+mod("CritChance", "INC", nil, 0, 0, { type = "StatThreshold", stat = "PowerCharges", threshold = 1 }, { type = "GlobalEffect", effectType = "Buff", effectName = "Charge Infusion" }),
+
+# Glacial Cascade: "Consumes Freeze on Unique enemies to deal {0}% more Damage" (and a non-Unique twin) -> "Consumes
+# Freeze on enemies to deal {0}% more Damage": PoB's Unique-row mod without the Unique condition
+@@ active_skill_consume_enemy_freeze_to_gain_damage_+%_final | skill:GlacialCascadePlayer
+mod("Damage", "MORE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),

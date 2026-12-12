@@ -63,11 +63,90 @@ def test_stat_renames_move_the_statmap_key_only_when_the_build_renamed_the_stat(
     assert regen.apply_stat_renames(src, None, tables, pairs)[0] == []  # a reused --work: nothing left to move
 
 
-def test_the_real_stat_renames_are_pursuit_and_retreat_iii():
+def test_the_real_stat_renames_are_pursuit_retreat_and_a80_43s():
     lines = [x for x in (ROOT / "tools" / "pbexport" / "stat_renames.txt").read_text(encoding="utf-8").splitlines()
              if x.strip() and not x.startswith("#")]
-    assert len(lines) == 2 and all(x.split(" -> ")[0].endswith("_in_past_2_seconds") for x in lines)
-    assert all(x.split(" -> ")[1].endswith("_in_past_4_seconds") for x in lines)
+    pairs = dict(x.split(" -> ") for x in lines)
+    assert len(pairs) == 11 and sum(k.endswith("_in_past_2_seconds") for k in pairs) == 2
+    # (PBEXPORT4, AUDIT85 A80-43) Rearm, Multiple Traps, Culling Strike, Uhtred's Constellation, then Arakaali's cap,
+    # Loyalty, Medved's Felling x2, Muster
+    assert pairs["hazard_rearm_%_chance"] == "hazard_rearm_surpassing_%_chance"
+    assert pairs["number_of_additional_traps_to_throw"] == "base_number_of_additional_traps_to_attempt_to_throw"
+    assert pairs["support_culling_strike_vs_rare_or_unique_enemy"] == "culling_strike_vs_rare_or_unique_enemy"
+    assert pairs["support_added_cooldown_count_if_not_instant"] == "added_cooldown_count_if_not_instant"
+    assert pairs["support_debilitate_hit_damage_max_poison_stacks"] == "support_debilitate_hit_damage_+%_final_max"
+
+
+def test_stat_renames_also_move_skillstatmap_keys(tmp_path):
+    """(PBEXPORT4, A80-43) 3 of the 4 renames are keys in PoB's global Data/SkillStatMap.lua, not in a template."""
+    src = tmp_path / "src"
+    (src / "Export" / "Skills").mkdir(parents=True)
+    (src / "Data").mkdir()
+    ssm = src / "Data" / "SkillStatMap.lua"
+    ssm.write_bytes(b'return function(mod, flag, skill)\r\nreturn {\r\n["hazard_rearm_%_chance"] = {\r\n'
+                    b'\tmod("HazardRearmChance", "BASE", nil),\r\n},\r\n}\r\nend\r\n')
+    pairs = tmp_path / "pairs.txt"
+    pairs.write_text("hazard_rearm_%_chance -> hazard_rearm_surpassing_%_chance\n")
+    tables = tmp_path / "t"
+    tables.mkdir()
+    (tables / "Stats.json").write_text(json.dumps([{"Id": "hazard_rearm_surpassing_%_chance"}]))
+    applied, skipped = regen.apply_stat_renames(src, None, tables, pairs)
+    assert applied == ["SkillStatMap.lua: hazard_rearm_%_chance -> hazard_rearm_surpassing_%_chance"] and skipped == []
+    assert b'["hazard_rearm_surpassing_%_chance"] = {\r\n' in ssm.read_bytes()
+
+
+def test_stat_maps_10_copy_or_write_the_entry_once(tmp_path):
+    """(PBEXPORT4, A80-43) a copy of the old key's entry under the new key (the old stays: it still exists), a body
+    into a skill's template statMap, a body into SkillStatMap; a reused --work adds nothing; a stat the build lacks is
+    skipped."""
+    src = tmp_path / "src"
+    (src / "Export" / "Skills").mkdir(parents=True)
+    (src / "Data").mkdir()
+    ssm = src / "Data" / "SkillStatMap.lua"
+    ssm.write_bytes(b'return function(mod, flag, skill)\r\nreturn {\r\n["cast_speed_old"] = {\r\n'
+                    b'\tmod("Speed", "INC", nil, ModFlag.Cast),\r\n},\r\n}\r\nend\r\n')
+    tpl = src / "Export" / "Skills" / "other.txt"
+    tpl.write_bytes(b'#skill LeylinesPlayer\r\n#set LeylinesPlayer\r\nstatMap = {\r\n\t["leylines_spell"] = {\r\n'
+                    b'\t\tmod("Damage", "MORE", nil, ModFlag.Spell),\r\n\t},\r\n},\r\n#mods\r\n#skillEnd\r\n\r\n'
+                    b'#skill MysticismPlayer\r\n#set MysticismPlayer\r\n#mods\r\n#skillEnd\r\n')
+    (src / "Export" / "Skills" / "SkillGemsExport.txt").write_bytes(b'#skill MysticismPlayer\r\n#set MysticismPlayer\r\n'
+                                                                   b'#mods\r\n#skillEnd\r\n')
+    maps = tmp_path / "maps.txt"
+    maps.write_text("# c\n@@ cast_speed_new | SkillStatMap | from cast_speed_old\n\n"
+                    "@@ leylines_all | skill:LeylinesPlayer\nmod(\"Damage\", \"MORE\", nil),\n"
+                    "@@ mysticism | skill:MysticismPlayer\nmod(\"Damage\", \"MORE\", nil, ModFlag.Spell),\nvalue = 15,\n"
+                    "@@ parry | SkillStatMap\nflag(\"CanParry\"),\nvalue = 50,\n"
+                    "@@ not_in_build | SkillStatMap\nflag(\"X\"),\n")
+    tables = tmp_path / "t"
+    tables.mkdir()
+    (tables / "Stats.json").write_text(json.dumps([{"Id": i} for i in
+                                                   ("cast_speed_old", "cast_speed_new", "leylines_all", "mysticism", "parry")]))
+    applied, skipped = regen.apply_stat_maps_10(src, tables, maps)
+    assert applied == ["SkillStatMap: cast_speed_new (from cast_speed_old)", "skill:LeylinesPlayer: leylines_all",
+                       "skill:MysticismPlayer: mysticism", "SkillStatMap: parry"]
+    assert skipped == ["not_in_build (SkillStatMap): absent from this build's Stats"]
+    s = ssm.read_bytes().decode()
+    assert '["cast_speed_old"] = {' in s  # (kept: the old id still exists)
+    assert '["cast_speed_new"] = {\r\n\tmod("Speed", "INC", nil, ModFlag.Cast),\r\n},\r\n' in s
+    assert '["parry"] = {\r\n\tflag("CanParry"),\r\n\tvalue = 50,\r\n},\r\n}\r\nend\r\n' in s
+    t = tpl.read_bytes().decode()
+    assert 'statMap = {\r\n\t["leylines_all"] = {\r\n\t\tmod("Damage", "MORE", nil),\r\n\t},\r\n\t["leylines_spell"]' in t
+    assert ('#set MysticismPlayer\r\nstatMap = {\r\n\t["mysticism"] = {\r\n\t\tmod("Damage", "MORE", nil, ModFlag.Spell),'
+            '\r\n\t\tvalue = 15,\r\n\t},\r\n},\r\n#mods') in t
+    assert b"statMap" not in (src / "Export" / "Skills" / "SkillGemsExport.txt").read_bytes()
+    again, skipped2 = regen.apply_stat_maps_10(src, tables, maps)
+    assert again == [] and len(skipped2) == 5 and all("already mapped" in x for x in skipped2[:4])
+
+
+def test_the_real_stat_maps_10_parse_and_name_1_0_stats():
+    """Every entry of the real file names a stat of the 1.0 overlay's build (27331740) when its tables are on disk."""
+    tables = ROOT.parent.parent.parent / "data" / "game-27331740" / "tables"
+    text = (ROOT / "tools" / "pbexport" / "stat_maps_10.txt").read_text(encoding="utf-8")
+    news = [ln[2:].split("|")[0].strip() for ln in text.splitlines() if ln.startswith("@@")]
+    assert "base_skill_applies_parry" in news and "inflict_impale_X_times_on_hit" in news and len(news) == 13
+    if (tables / "Stats.json").is_file():
+        have = {r["Id"] for r in json.loads((tables / "Stats.json").read_text(encoding="utf-8"))}
+        assert [n for n in news if n not in have] == []
 
 
 def test_unique_template_fixes_rename_and_add_once(tmp_path):

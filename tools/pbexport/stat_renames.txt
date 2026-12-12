@@ -12,3 +12,30 @@
 # none of their MORE. The 4 s window is the game's "recently" (PoB's HitProjectileRecently / HitMeleeRecently conditions).
 support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds -> support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_4_seconds
 support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds -> support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_4_seconds
+#
+# (PBEXPORT4, AUDIT85 A80-43) the 49 statMap keys whose 0.5 stat is gone from 1.0, checked BY MEANING (their carriers in
+# PoB's 0.5 skills, Mods and PassiveSkills; the same skills in the 27331740 overlay and the stats they gained; both builds'
+# stat_descriptions wording: scratch/pbexport4/gone_by_meaning.py / .txt). These 9 are the same stat on the same skill,
+# same wording (or its 1.0 equivalent) and value; the pair now also renames keys in Data/SkillStatMap.lua. The rest, and
+# the stats a 1.0 skill carries in place of one PoB maps whose old id still exists (stat_maps_10.txt), are in
+# scratch/manager/workers/PBEXPORT4.report.md.
+# Rearm I / II, Spearfield, Bonespear Field ("rearm" -> "{0}% Surpassing Chance to Rearm"; 25 / 35): PoB's HazardRearmChance
+hazard_rearm_%_chance -> hazard_rearm_surpassing_%_chance
+# Multiple Traps ("throw up to 1 additional Trap" -> "throw an additional Trap"): PoB's TrapThrowCount
+number_of_additional_traps_to_throw -> base_number_of_additional_traps_to_attempt_to_throw
+# Culling Strike I / II (same text): CanCull vs a Rare / Unique enemy
+support_culling_strike_vs_rare_or_unique_enemy -> culling_strike_vs_rare_or_unique_enemy
+# Uhtred's Constellation (same text, 2): AdditionalCooldownUses for non-Instant skills
+support_added_cooldown_count_if_not_instant -> added_cooldown_count_if_not_instant
+# Arakaali's Lust ("8% more Damage with Hits for each Poison, up to 40%": the cap stat; over the overlay without it PoB's
+# limitVar ArakaaliMaxHitDamage is 0 and limitTotal caps the whole MORE at 0)
+support_debilitate_hit_damage_max_poison_stacks -> support_debilitate_hit_damage_+%_final_max
+# Loyalty / Romira's Requital (10% of Damage from Hits taken from the Companion's Life first)
+companion_takes_%_damage_before_you_from_support -> support_loyalty_parent_damage_takes_%_from_companion_life
+# Medved's Felling (20% of maximum Rage on melee hit; 5% attack speed per 5 Rage; 1.0 gives both a gem-named id)
+gain_x%_of_maximum_rage_on_melee_hit -> support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit
+supported_skill_attack_speed_+%_per_5_rage -> support_medveds_felling_attack_speed_+%_per_5_rage
+# Muster (7% more per different Reviving Minion type -> per different Reviving UNDEAD Minion type; 1.0's gem requires
+# CreatesUndeadMinion). PoB's PersistentMinionTypes counts every Reviving type: a non-undead Reviving Minion beside it
+# counts once too many (an OVERCOUNT where a build has one; labelled, BEST JUDGMENT)
+support_varied_troops_damage_+%_final_per_different_persistent_ominion -> support_undead_minion_damage_+%_final_per_different_persistent_undead_minion

@@ -402,16 +402,130 @@ def apply_stat_renames(src: Path, old_tables: Path | None, new_tables: Path | No
         else:
             pairs.append((old, new))
     applied = []
-    for f in sorted((src / "Export" / "Skills").glob("*.txt")):
+    # (PBEXPORT4, AUDIT85 A80-43) and PoB's global map, Data/SkillStatMap.lua, which the overlay then carries (publish
+    # copies every Data file that differs from PoB's): 3 of A80-43's 4 renames (Rearm, Multiple Traps, Uhtred's
+    # Constellation) are keys there, not in a template
+    stat_map = src / "Data" / "SkillStatMap.lua"
+    for f in sorted((src / "Export" / "Skills").glob("*.txt")) + ([stat_map] if stat_map.is_file() else []):
         raw = f.read_bytes().decode("utf-8")
         text = raw
         for old, new in pairs:
             key = f'["{old}"]'
             if key in text:
+                if f == stat_map and f'["{new}"]' in text:
+                    skipped.append(f"{old} -> {new}: {f.name} already maps {new}")
+                    continue
                 text = text.replace(key, f'["{new}"]')
                 applied.append(f"{f.name}: {old} -> {new}")
         if text != raw:
             f.write_bytes(text.encode("utf-8"))
+    return applied, skipped
+
+
+def _entry_body(text: str, key: str) -> str | None:
+    """The inside of PoB's statMap entry ["key"] = { ... } in `text` (a template section or SkillStatMap.lua), or None."""
+    m = re.search(r'^([ \t]*)\["' + re.escape(key) + r'"\] = \{\r?\n(.*?)^\1\},?\r?$', text, re.S | re.M)
+    return m.group(2) if m else None
+
+
+def _skill_sections(src: Path, skill: str) -> list[tuple[Path, int, int]]:
+    """(file, start, end) of every `#skill <skill>` ... `#skillEnd` section in the work copy's templates."""
+    out = []
+    for f in sorted((src / "Export" / "Skills").glob("*.txt")):
+        text = f.read_bytes().decode("utf-8")
+        for m in re.finditer(r'^#skill ' + re.escape(skill) + r'\r?$(.*?)^#skillEnd', text, re.S | re.M):
+            out.append((f, m.start(), m.end()))
+    return out
+
+
+def apply_stat_maps_10(src: Path, new_tables: Path | None, maps_file: Path | None = None) -> tuple[list[str], list[str]]:
+    """(PBEXPORT4, AUDIT85 A80-43) add PoB statMap entries for the stats a build gave a skill IN PLACE OF one PoB maps
+    (tools/pbexport/stat_maps_10.txt): the new key gets the old key's own entry ("from <old>": the old id still exists
+    in the build, so a rename would take its mapping from its other carriers) or the file's body (the build changed the
+    meaning: more -> increased, spell -> all damage, a keyword's fixed value). Scope "SkillStatMap" adds it to
+    Data/SkillStatMap.lua (before its closing brace), "skill:<Id>" to that skill's template statMap. An entry applies only
+    when its new stat is in the build's Stats table and the scope doesn't map it yet (idempotent on a reused --work).
+    Returns (applied "scope: new", skipped with the reason)."""
+    maps_file = maps_file or TOOLS / "stat_maps_10.txt"
+    path = new_tables / "Stats.json" if new_tables else None
+    have = ({r.get("Id") for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+            if path and path.is_file() else set())
+    entries, cur = [], None
+    for line in maps_file.read_text(encoding="utf-8").splitlines():
+        if line.startswith("@@"):
+            parts = [p.strip() for p in line[2:].split("|")]
+            cur = {"new": parts[0], "scope": parts[1], "from": None, "body": []}
+            for p in parts[2:]:
+                if p.startswith("from "):
+                    cur["from"] = p[5:].strip()
+            entries.append(cur)
+        elif cur is not None and line.strip() and not line.startswith("#"):
+            cur["body"].append(line.rstrip())
+    stat_map = src / "Data" / "SkillStatMap.lua"
+    applied, skipped = [], []
+    for e in entries:
+        new, scope = e["new"], e["scope"]
+        if not have:
+            skipped.append(f"{new}: no Stats table for this build")
+            continue
+        if new not in have:
+            skipped.append(f"{new} ({scope}): absent from this build's Stats")
+            continue
+        if scope == "SkillStatMap":
+            targets = [(stat_map, 0, None)] if stat_map.is_file() else []
+        elif scope.startswith("skill:"):
+            secs = _skill_sections(src, scope[6:])
+            with_map = [s for s in secs if "statMap = {" in s[0].read_bytes().decode("utf-8")[s[1]:s[2]]]
+            plain = [s for s in secs if s[0].name != "SkillGemsExport.txt"]
+            targets = with_map[:1] or plain[:1]
+        else:
+            skipped.append(f"{new}: unknown scope {scope}")
+            continue
+        if not targets:
+            skipped.append(f"{new} ({scope}): no such file or template section")
+            continue
+        f, start, end = targets[0]
+        text = f.read_bytes().decode("utf-8")
+        nl = "\r\n" if "\r\n" in text else "\n"
+        section = text[start:end] if end is not None else text
+        if f'["{new}"]' in section:
+            skipped.append(f"{new} ({scope}): already mapped")
+            continue
+        if e["from"]:
+            # (the old entry: in the scope itself, else PoB's global map)
+            body = _entry_body(section, e["from"])
+            if body is None and stat_map.is_file():
+                body = _entry_body(stat_map.read_bytes().decode("utf-8"), e["from"])
+            if body is None:
+                skipped.append(f"{new} ({scope}): PoB maps no {e['from']} to copy")
+                continue
+            body_lines = [ln.rstrip("\r") for ln in body.splitlines()]
+            indent_from = len(body_lines[0]) - len(body_lines[0].lstrip("\t")) if body_lines else 1
+            body_lines = [ln[indent_from:] if ln.startswith("\t" * indent_from) else ln.lstrip("\t") for ln in body_lines]
+        else:
+            body_lines = e["body"]
+        tab = "" if scope == "SkillStatMap" else "\t"
+        block = nl.join([f'{tab}["{new}"] = {{'] + [tab + "\t" + ln for ln in body_lines] + [f"{tab}}},"]) + nl
+        if scope == "SkillStatMap":
+            at = text.rstrip().rfind("}" + nl + "end") if text.rstrip().endswith("end") else -1
+            if at < 0:
+                skipped.append(f"{new}: {f.name} doesn't end in '}}' + 'end'")
+                continue
+            text = text[:at] + block + text[at:]
+        else:
+            m = re.search(r'^statMap = \{\r?\n', section, re.M)
+            if m:
+                pos = start + m.end()
+                text = text[:pos] + block + text[pos:]
+            else:
+                m = re.search(r'^#set [^\r\n]*\r?\n', section, re.M)
+                if not m:
+                    skipped.append(f"{new} ({scope}): its section has no #set")
+                    continue
+                pos = start + m.end()
+                text = text[:pos] + "statMap = {" + nl + block + "}," + nl + text[pos:]
+        f.write_bytes(text.encode("utf-8"))
+        applied.append(f"{scope}: {new}" + (f" (from {e['from']})" if e["from"] else ""))
     return applied, skipped
 
 
@@ -804,12 +918,21 @@ def main() -> int:
         # --work still holds the blocks skill_renames.txt carries
         subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Skills"], creationflags=NO_WINDOW,
                        capture_output=True, check=True)
+    # (PBEXPORT4) no export script writes Data/SkillStatMap.lua: start from PoB's own (the work copy's first commit), so
+    # a reused --work gets the renames below once
+    subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Data/SkillStatMap.lua"],
+                   creationflags=NO_WINDOW, capture_output=True, check=True)
     # (PBEXPORT3, AUDIT85 A80-40) PoB's statMap keys for stats the build renamed (idempotent on a reused --work)
     stat_renamed, stat_rename_skipped = apply_stat_renames(src, a.old_bases.parent if a.old_bases.is_file() else None,
                                                            new_bases.parent if new_bases else None)
     print(f"PBEXPORT3 statMap keys moved to the stats the build renamed: {len(stat_renamed)}"
           + (" (" + "; ".join(stat_renamed) + ")" if stat_renamed else "")
           + (f"; skipped: {'; '.join(stat_rename_skipped)}" if stat_rename_skipped else ""), flush=True)
+    # (PBEXPORT4, AUDIT85 A80-43) statMap entries for the stats the build put in place of one PoB maps
+    stat_maps_added, stat_maps_skipped = apply_stat_maps_10(src, new_bases.parent if new_bases else None)
+    print(f"PBEXPORT4 statMap entries added for the build's replacement stats: {len(stat_maps_added)}"
+          + (" (" + "; ".join(stat_maps_added) + ")" if stat_maps_added else "")
+          + (f"; skipped: {'; '.join(stat_maps_skipped)}" if stat_maps_skipped else ""), flush=True)
     result = 0
     absent = []  # (PBEXPORT2) files a script asks for that the game itself doesn't hold (PoB's own export can't have them)
     for rnd in range(1, a.rounds + 2):
@@ -962,7 +1085,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "skill_types_gone_unmatched": types_unmatched, "skill_type_aliases_by_meaning": by_meaning, "stat_renames": stat_renamed, "unique_template_fixes": unique_fixed, "unique_template_fixes_skipped": unique_fix_skipped, "unique_lines_bare_id": raw_unique, "stat_renames_skipped": stat_rename_skipped, "stat_maps_10": stat_maps_added, "stat_maps_10_skipped": stat_maps_skipped,"vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
