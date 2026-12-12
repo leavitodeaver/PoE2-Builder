@@ -337,8 +337,16 @@ class PobEngine:
             from builder.data import GameData
             from builder.search.items10 import lua_rune_overrides
 
-            runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
-            self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            # (PBEXPORT3) the dump this reads is the one `builder.data dump` is MAKING when a new overlay's first dump
+            # runs (data_dir is -d10-<stamp>, absent until then): every dump of a regenerated overlay failed here
+            # (FileNotFoundError, 27331740). With no dump yet the rune text is left as PoB's data has it (the dump
+            # records PoB's own rows); an engine started once the dump exists applies it as before.
+            try:
+                runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
+            except FileNotFoundError:
+                runes = None
+            if runes is not None:
+                self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:
