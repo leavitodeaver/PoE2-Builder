@@ -26706,6 +26706,12 @@ class Assumptions:
             return True  # its disasters' rates and Full DPS share only arrive with the assumptions (MECHB8)
         if gem_name in models.MONSTER_GEM_NAMES:
             return True  # its monster is chosen with the assumptions (MECHB51, Spectre step 3)
+        # (SEARCHB30; SYNERGY8's bt7 Raise Zombie: Sacrifice affordable, usable, 210 Spirit spare, never added by
+        # Gems.persistent_round) Sacrifice's only effect is the corpses its undead Reviving minions stand in for, which
+        # the assumptions count (models.SACRIFICE: own_uses / minion_deaths / zombies_alive); PoB's what-if alone reads
+        # no change, and no condition's skills / skill_text matched it (checked: conditions() on its gem description)
+        if gem_name == models.SACRIFICE:
+            return True
         # (GGG4, HELD by the manager 10:12) Temporal Rift is NOT given a real trial yet. bt10's 0.295 -> 1.302 with
         # Footprints in the Sand (POE2T20470) came from its reset income lifting Comet's Mana cap (POE2T20474 / 20475:
         # 2,494 Mana/s on a 1,405 pool, now capped at one pool a use, recovery.rift_income), and what's left rests on the
