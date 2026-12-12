@@ -306,3 +306,42 @@
   sources: ["data/game-27340507/tables/Mods.json (HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles1-3)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3722", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 953-958"]
   status: proposed
+
+- id: parse1-rage-effect-increased
+  title: 'Rune of Confrontation (bonded, Quarterstaff or Spear), "N% increased effects of Rage"'
+  kind: pob_gap
+  match: '^(\d+)% increased effects of Rage$'
+  replace: ['{1}% increased Rage Effect']
+  confidence: datamined
+  notes: >-
+    1.0 stat rage_effect_+% ("{0}% increased effects of [Rage]", stat_descriptions.csd). PoB reads "rage effect"
+    (ModParser 512: RageEffect) but not the game's plural "effects of Rage" (POE2T24311: "10% increased effect of Rage"
+    leaves "LocalEffect", unsupported). PoB applies RageEffect to the stacks (CalcPerform 789: floor(stacks x
+    (1 + inc))), which feed Rage's own more Attack damage (797) and every "Every Rage also grants" line
+    (Multiplier:RageEffect). The Rage is the build's own (the tool's Rage model). Real PoB (POE2T24311, Boneshatter at
+    30 Rage): raw 85.34 -> 85.34 (nothing), stand-in 88.65. The rune's "Quarterstaff or Spear:" condition is the
+    rune's, not this line's: the line counts only where it is on the item.
+  sources: ["data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (rage_effect_+%)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 512", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789-797",
+            "scratch/parse1/p24311.log (POE2T24311)", "scratch/parse1/p24313.log (POE2T24313: through our ledger, the same)"]
+  status: proposed
+
+- id: parse1-non-fire-taken-as-fire
+  title: "Xoph's Blood (1.0), \"N% of Non-Fire Damage is taken as Fire Damage\""
+  kind: pob_gap
+  match: '^(\d+)% of Non-Fire Damage is taken as Fire [Dd]amage$'
+  replace: ['{1}% of Physical Damage taken as Fire Damage', '{1}% of Cold Damage taken as Fire Damage',
+            '{1}% of Lightning Damage taken as Fire Damage', '{1}% of Chaos Damage taken as Fire Damage']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueAllDamageTakenAsFire1 (10-20), stat all_damage_taken_%_as_fire_damage. The game's damage types are
+    Physical, Fire, Cold, Lightning and Chaos (checked: KeywordPopups DamageTypes "The damage types are
+    Physical, Fire, Cold, Lightning and Chaos", game 27340507), so "Non-Fire" is the other four; PoB reads each
+    "N% of X Damage taken as Fire Damage" (POE2T24311: PhysicalDamageTakenAsFire / Cold / Lightning / Chaos, each
+    supported) but not the whole line (nothing parsed). Real PoB (POE2T24311): the raw line moves nothing; each stand-in
+    line moves PoB's damage shift X -> Fire and the hits taken (EHP outputs). Whether the game's stat also shifts
+    damage over time, and whether PoB's "taken as" shifts reach it, is not checked (UNVERIFIED either way).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueAllDamageTakenAsFire1)",
+            "scratch/patch1/dl/1.0.0.txt 361-362 (Xoph's Blood)", "scratch/parse1/p24311.log (POE2T24311)",
+            "scratch/parse1/p24313.log (POE2T24313: through our ledger, the same four shifts)"]
+  status: proposed
