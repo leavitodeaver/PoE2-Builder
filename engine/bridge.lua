@@ -2780,7 +2780,7 @@ function bridge.installSocketCompanions()
 				weaponType1 = "None", monsterCategory = "Demon" } },
 		ChayulaClonePlayer = { minion = "KeeperOfTheFlameMeta", types = { "Melee" }, more = 20, label = "Keeper of the Flame",
 			reason = "Socketed in Keeper of the Flame: only the Keeper uses it",
-			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0.2,
+			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
 				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff" } },
 	}
 	for id, kind in pairs(kinds) do

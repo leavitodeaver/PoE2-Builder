@@ -4269,6 +4269,52 @@ COMPANION_ASSUMED = {
 }
 
 
+
+# (META1, R10 1.0) Flame Training (KeywordPopups ChayulasTeachings: "Flame Training causes Attacks to Gain 4% of Damage
+# as Extra Chaos Damage, and stacks up to 5 times"; BuffDefinitions chayulas_teachings "You Gain Chaos damage with
+# Attacks"). Who has it: the Acolyte of Chayula notable Shared Teachings ("You and your Keeper of the Flame Melee Hits
+# grant the other Flame Training"; its stats chayulas_teachings_%_damage_to_gain_as_chaos 4, maximum_chayulas_teachings
+# 5, melee_attack_hits_grant_your_clone_chayulas_teachings) and the Keeper's own melee_attack_hits_grant_owner_
+# chayulas_teachings (ChayulaClonePlayer). (checked: every stat holding "chayulas_teachings" in game 27340507: the four
+# above, used only by ChayulaClonePlayer and AscendancyMonk3Notable7 (scratch/meta1/research/statuse.py); poe2db
+# Acolyte_of_Chayula / Keeper_of_the_Flame agree.) With no Shared Teachings the maximum is 0 (no other source of
+# maximum_chayulas_teachings): nothing. PoB parses none of it (no reader of the stats; the node line is not a mod).
+# Stacks on you: one a Keeper Melee Hit (PoB's minion Speed x its hit chance, the group's useRates row), each lasting
+# FLAME_TRAINING_SECONDS: min(5, hits a second x seconds). The DURATION IS IN NO TABLE OR PAGE (BuffDefinitions has
+# none; the grant stats carry none; poe2db gives none): 4 s (as "Recently"), LOW, a named flat number (the manager is
+# told; rows at 8 s and 0). The gain goes on your main skill when it is an Attack (other Attack groups: not counted,
+# said). NOT modelled (an UNDERCOUNT, said): the Keeper's own Flame Training from YOUR melee hits.
+SHARED_TEACHINGS = re.compile(r"^You and your Keeper of the Flame Melee Hits grant the other Flame Training$", re.I)
+FLAME_TRAINING_PER_STACK = 4.0  # chayulas_teachings_%_damage_to_gain_as_chaos (Shared Teachings)
+FLAME_TRAINING_MAX = 5  # maximum_chayulas_teachings (Shared Teachings)
+FLAME_TRAINING_SECONDS = 4.0  # LOW: a stack's duration is in no data (see above)
+
+
+def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | None, how: str = ""
+                         ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): your Flame Training stacks from the Keeper of the Flame's Melee Hits (see above)."""
+    if not any(SHARED_TEACHINGS.search(t.strip()) for t in texts):
+        return [], []
+    stacks = lambda secs: min(float(FLAME_TRAINING_MAX), max(keeper_hits, 0.0) * secs)
+    held = stacks(FLAME_TRAINING_SECONDS)
+    gain = FLAME_TRAINING_PER_STACK * held
+    on_main = main is not None and main.attack
+    note = {"label": "Flame Training from your Keeper of the Flame*", "value": f"{held:.2f} stacks, +{gain:.1f}%",
+            "confidence": "LOW",
+            "basis": (f"Shared Teachings: the Keeper's Melee Hits grant you Flame Training ({FLAME_TRAINING_PER_STACK:g}% "
+                      f"of Attack Damage as extra Chaos a stack, up to {FLAME_TRAINING_MAX}); its hits {keeper_hits:.2f}/s "
+                      f"({how or 'no Keeper of the Flame group using a skill'}); a stack lasting "
+                      f"{FLAME_TRAINING_SECONDS:g} s (in no data: LOW), so {held:.2f} held. Rows: "
+                      f"{stacks(8.0):.2f} stacks at 8 s; 0 with no Keeper hitting. "
+                      + ("On the main Attack" if on_main else "The main skill isn't an Attack: no gain counted")
+                      + "; other Attack groups and the Keeper's own stacks from your hits not counted (UNDERCOUNTS)"),
+            "play": (f"Keep your Keeper of the Flame hitting the boss: without it +0%; with it +{gain:.0f}% of Damage "
+                     "as Chaos on your Attacks" if gain > 0 else "No Keeper of the Flame hits: Flame Training +0%")}
+    if gain <= 0 or not on_main:
+        return [], [note]
+    return [line("Gain 1% of Damage as Extra Chaos Damage", gain, skill=main.name)], [note]
+
+
 # Unearth's Bone Constructs (MECHB21; AUDIT28 A28-5, an UNDERCOUNT, and an OVERCOUNT found probing it). The game
 # (ActiveSkills unearth): "The bones of Corpses and dead Reviving Minions in the area are ripped out and reassembled into
 # short-lived Bone Construct Minions that fight for you. Larger Corpses create more than one Bone Construct." PoB scores

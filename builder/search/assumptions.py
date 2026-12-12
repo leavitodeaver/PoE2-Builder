@@ -12995,6 +12995,8 @@ class Assumptions:
         faerie_mods, faerie_notes = faerie_fire(build, found)  # (MECHB31, MB-11: Periphery's Azmerian Swarms)
         mods, notes = mods + faerie_mods, notes + faerie_notes
         notes += corpse_notes + models.spirit_vessel_notes(skills)
+        ft_mods, ft_notes = self.flame_training(main, source_lines)  # (META1: Shared Teachings' Flame Training)
+        mods, notes = mods + ft_mods, notes + ft_notes
         notes += models.granted_level_notes([(o.name, o.raw, o.granted_basis) for o in build.equipped.values() if o is not None and o.unique])
         if faced := [o.raw for o in build.equipped.values() if o is not None and FACEBREAKER_LINE.search(o.raw)]:
             notes += facebreaker_notes(faced, build.call("getConfig")["input"].get("configBossFaceBroken"))  # (COV32)
@@ -13242,6 +13244,23 @@ class Assumptions:
             if name:
                 out.append((name, conditions_mod.skill_use_rate(row, choices)[0], stages.get(name, models.WHIRL_STAGES)))
         return out
+
+    def flame_training(self, main, source_lines: list[dict]) -> tuple[list[dict], list[dict]]:
+        """(META1, models.flame_training_model) Flame Training from the Keeper of the Flame's Melee Hits: its hits a second
+        are PoB's minion Speed x hit chance in its group's useRates row (the companion's first socketed skill)."""
+        texts = [e["text"] for e in source_lines]
+        if not any(models.SHARED_TEACHINGS.search(t.strip()) for t in texts):
+            return [], []
+        build = self.build
+        keepers = [g["index"] for g in build.call("groups")["groups"] if g.get("enabled") and g.get("gems")
+                   and g["gems"][0].get("name") == "Keeper of the Flame" and len(g["gems"]) > 1]
+        hits, how = 0.0, ""
+        if keepers:
+            for row in build.call("useRates", indices=keepers)["rates"]:
+                each = max(number(row.get("minionSpeed")), 0.0) * (number(row.get("minionHitChance")) or 100.0) / 100
+                hits += each
+                how = f"PoB's Keeper rate {each:.3f}/s with {row.get('name')}"
+        return models.flame_training_model(texts, hits, main, how)
 
     def slam_feed(self, main) -> tuple[float, str]:
         """(MECHB60, models.volcano_channel_model's spray rows) (the Slams a second the build's other groups use, their
