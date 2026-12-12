@@ -123,3 +123,58 @@ def test_the_switch_off_gives_finalize4s_order(monkeypatch):
     search, calls = _slow_search(now, cost=0.0)
     inner.spend_points_round(search, 0.0, [])  # (no window: FINALIZE4's fill inside the spend, as before)
     assert calls[0] == "quick point fill" and search.tree.points_left() == 3
+
+
+# (FINALIZE5, task 2; POE2T20723) a run that skips the skill screen warms its workers BEFORE the plan reads the time
+
+class SlowWarmPool:
+    """A pool whose warm tasks take `cost` seconds of the run's clock (the first-task imports on a busy PC)."""
+
+    def __init__(self, size, now, cost):
+        self.size, self.calls, self.now, self.cost = size, [], now, cost
+
+    def run_tasks(self, tasks, should_cancel=None, **kw):
+        self.calls.append([name for name, _ in tasks])
+        self.now.t += self.cost
+        return [1.0 for _ in tasks]
+
+
+def test_a_named_main_run_warms_its_workers_before_the_plan_and_says_so(monkeypatch):
+    from tests.test_finalize3 import make_run
+    from builder.search import run as run_module
+
+    now = Now()
+    monkeypatch.setattr(run_module.clock, "now", now)
+    run = make_run()
+    pool = SlowWarmPool(2, now, 80.0)
+    run.warm_before_plan(pool)
+    assert pool.calls == [["builder.search.inner:warm_task"] * 2] and run.warmed
+    assert run.warm_seconds == 80.0 and any("took 80 s of the time asked" in n for n in run.notes)
+    run.warm_before_plan(pool)  # (warmed already, by the screen or before: not again)
+    assert len(pool.calls) == 1
+
+
+def test_a_quick_warm_adds_no_note_and_the_switch_off_warms_nothing(monkeypatch):
+    from tests.test_finalize3 import make_run
+    from builder.search import run as run_module
+
+    now = Now()
+    monkeypatch.setattr(run_module.clock, "now", now)
+    run = make_run()
+    run.warm_before_plan(SlowWarmPool(2, now, 2.0))
+    assert run.warmed and not any("search code took" in n for n in run.notes)
+    monkeypatch.setenv("POE2_SEARCH_WARM_BEFORE_PLAN", "0")
+    run2, pool = make_run(), SlowWarmPool(2, now, 2.0)
+    run2.warm_before_plan(pool)
+    assert pool.calls == []
+    monkeypatch.delenv("POE2_SEARCH_WARM_BEFORE_PLAN")
+    run3, pool = make_run(cpu_clock=True), SlowWarmPool(2, now, 2.0)  # (the gates' CPU clock: unchanged)
+    run3.warm_before_plan(pool)
+    assert pool.calls == []
+
+
+def test_execute_warms_before_it_plans():
+    from builder.search import run as run_module
+
+    src = inspect.getsource(run_module.Run.execute)
+    assert src.index("self.warm_before_plan(pool)") < src.index("probe, finalize = self.plan(len(skeletons))")

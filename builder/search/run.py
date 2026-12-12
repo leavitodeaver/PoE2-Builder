@@ -301,6 +301,7 @@ MAX_PROBE = 60.0
 PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
 PROBE_FIT_SHARE = 0.5
 PROBE_OVERRUN = 1.45
+WARM_NOTE_SECONDS = 10.0  # (FINALIZE5: a warm-up this long is said in the result's notes; LOW, a wording threshold)
 
 
 def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
@@ -885,7 +886,7 @@ class Run:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
 
-    def warm_workers(self, pool: Any) -> None:
+    def warm_workers(self, pool: Any, purpose: str = "the skill screen") -> None:
         """(FINALIZE3; the slow screen cut) Each worker pays its first-task cost (imports, the payload's Context:
         inner.warm_task) before the skill screen's share is counted: POE2T20718's fresh worker sent its first progress
         16.8 s into its first screen task, a stretch with no cancel check, so a short run's share went on that and a cut
@@ -896,11 +897,34 @@ class Run:
         if (os.environ.get("POE2_SEARCH_SCREEN_WARM", "1") == "0" or self.cpu_clock or not size
                 or self.should_cancel()):
             return
+        started = clock.now()
         took = pool.run_tasks([("builder.search.inner:warm_task", {"payload": self.payload})] * size,
                               should_cancel=self.should_cancel)
+        self.warmed = True
+        # (FINALIZE5: the wall the parent waited, which holds the imports too: warm_task's own seconds start after them)
+        self.warm_seconds = clock.now() - started
         seconds = [t for t in took if isinstance(t, (int, float))]
         if seconds:
-            self.emit("status", message=f"Workers warmed for the skill screen in {max(seconds):.1f}s")
+            self.emit("status", message=f"Workers warmed for {purpose} in {self.warm_seconds:.1f}s")
+
+    def warm_before_plan(self, pool: Any) -> None:
+        """(FINALIZE5; POE2T20723, the manager 11 Dec 23:25 (2)) A run that skips the skill screen (a named main skill, a
+        seed's) warmed no worker, so each worker's first-task cost (the search modules' imports and the payload's
+        Context) landed inside the first probe round, AFTER the plan: POE2T20723 (bt3, 120 s, 1 loaded worker) planned 2
+        x 18 s probes at 2.9 s, but the first probe task started 80 s later (its 'ran' stamps: the two tasks walled 25.2
+        and 25.9 s, back to back, 51 s; the round ended at 133.7 s), so finalize started with 16 s to its hard end. The
+        cost is mostly compiling builder/search/models.py (4.8 MB): 43.5 s of `python -X importtime` here, every
+        process, while PYTHONDONTWRITEBYTECODE=1 (the Claude sessions' environment, inherited by the probe server) keeps
+        any .pyc from being written. Warmed here, the plan reads the time that is really left, so the probe fit cuts the
+        round to fit and finalize keeps its share. Same switch and limits as warm_workers (POE2_SEARCH_SCREEN_WARM=0: no
+        warm-up; off under the gates' CPU clock); POE2_SEARCH_WARM_BEFORE_PLAN=0: only the screen warms (before)."""
+        if getattr(self, "warmed", False) or os.environ.get("POE2_SEARCH_WARM_BEFORE_PLAN", "1") == "0":
+            return
+        self.warm_workers(pool, "the probes")
+        if getattr(self, "warm_seconds", 0.0) >= WARM_NOTE_SECONDS:
+            self.notes.append(f"Starting the PoB workers' search code took {self.warm_seconds:.0f} s of the time asked "
+                              "(loading the search modules on a busy PC); the probes and finalize were planned on the "
+                              "time left after it.")
 
     def seeded_past_screen(self, skeletons: list) -> None:
         """(FINALIZE3; AUDIT79 A67-146) A screen that ran out of time with no damaging setup sets screen_unfinished, so the
@@ -1045,6 +1069,7 @@ class Run:
             self.emit("skeletons", count=len(skeletons), labels=[s.label for s in skeletons], problems=problems)
             if not skeletons:
                 return self.result_infeasible(problems)
+            self.warm_before_plan(pool)  # (FINALIZE5: the workers' first-task cost before the plan reads the time)
             probe, finalize = self.plan(len(skeletons))
             skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
