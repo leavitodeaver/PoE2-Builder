@@ -3122,17 +3122,14 @@ NOT_MODELED_YET = {
     # Infernalist notable Vassal of K'Tash (AscendancyWitch1Notable7). A demon companion casting the socketed Spells: PoB
     # 0.5 has no such minion and its 1.0 export has no Minions.lua entry wired for it (GEMMAP1: minions and commands need
     # Minions.lua), so nothing can price its casts yet. An UNDERCOUNT for builds that take the notable: said, not dropped.
-    "Demon Magus": "Infernalist (Vassal of K'Tash) demon companion that casts the socketed Spells, 15% more damage per "
-                   "socketed skill, half their Mana cost: a minion's casts, which need a PoB minion definition (none yet)",
+    # (META1) Demon Magus moved to OTHER_METAS: engine/bridge.lua installSocketCompanions prices its casts
     # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
     # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills, which no model prices yet
     # (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
     "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
                      "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
                      "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
-    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving Companion using socketed "
-                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana: a "
-                           "companion's uses, which need a PoB minion definition (none yet)",
+    # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
     "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
                      "round doesn't group traps under a Meta gem yet",
 }
@@ -3156,6 +3153,17 @@ OTHER_METAS = {
                      "bridge adds its monster to PoB (210% damage and life, 1 s attacks, 25% increased attack speed, 5% "
                      "crit), so PoB prices the companion (spirit_vessel_notes); the gear round tries Forgotten Warden with the best "
                      "shapeshift skills, then supports, in its group (gems.spirit_vessel_round)",
+    # (META1, R10 1.0; MODEL14's named UNDERCOUNTS) the companions that use their socketed skills, as Spirit Vessel's
+    "Demon Magus": "Infernalist notable Vassal of K'Tash: a Reviving demon companion that casts the socketed Spells, 15% "
+                   "more damage per different socketed skill, its Spells' costs paid by you at 50% less (game files "
+                   "27340507). The bridge adds its monster to PoB (installSocketCompanions: 300% life, 1 s, 5% crit; a "
+                   "Spell's damage is its own base), the copies at the socketed gems' own levels; the companion round "
+                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs are NOT yet charged to your Mana (a GAP, said in its note)",
+    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving companion that uses the socketed "
+                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana "
+                           "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
+                           "life, 0.72 s attacks, 5% crit, a monster's base damage as a Quarterstaff: ASSUMED); the "
+                           "companion round fills its group (gems.spirit_vessel_round)",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4126,8 +4134,38 @@ def add_corpses_note(stats: dict | None) -> str:
 
 SPIRIT_VESSEL = "Spirit Vessel"
 SPIRIT_VESSEL_TYPES = {"Bear", "Wolf", "Wyvern"}  # the skill types its companion copies (engine/bridge.lua)
-# Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, Spirit Vessel's skills
-GRANTED_FILLED = {*META_GEMS, SPIRIT_VESSEL}
+# (META1, R10 1.0) Every companion Meta gem whose companion uses the group's socketed skills (engine/bridge.lua
+# installSpiritVessel and installSocketCompanions): gem name -> (PoB's skill name, the skill types its companion uses,
+# the weapon types those skills must allow or None). Game files 27340507: SupportDemonMagusPlayer requires Spell and
+# excludes Triggered / Persistent / Meta / CreatesMinion / HasUsageCondition / InbuiltTrigger; ChayulaCloneSupport requires
+# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). Summon Squire (Knight) is NOT here: its companion
+# wears its own equipment (mercenary_companion_*), a gear choice of its own; an UNDERCOUNT, said in NOT_MODELED_YET.
+SOCKET_COMPANIONS_05 = {SPIRIT_VESSEL: (SPIRIT_VESSEL, frozenset(SPIRIT_VESSEL_TYPES), None)}
+SOCKET_COMPANIONS_10 = {**SOCKET_COMPANIONS_05,
+                        "Demon Magus": ("Summon Demon Magus", frozenset({"Spell"}), None),
+                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"}))}
+COMPANION_EXCLUDED = frozenset({"Meta", "Persistent", "Triggered", "CreatesMinion", "HasUsageCondition", "InbuiltTrigger"})
+
+
+def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
+    """The companion Metas of the rules in force (the two 1.0 gems exist only in 1.0's data)."""
+    return SOCKET_COMPANIONS_10 if rules10.on() else SOCKET_COMPANIONS_05
+
+
+def companion_uses(companion: str, gem: dict) -> bool:
+    """`gem` (a Context gem row) is a skill `companion`'s companion would use: the bridge's rule, read from the row."""
+    row = socket_companions().get(companion)
+    if row is None or gem.get("support"):
+        return False
+    types = set(gem.get("skillTypes") or [])
+    excluded = {"Meta"} if companion == SPIRIT_VESSEL else COMPANION_EXCLUDED  # (Spirit Vessel's rule unchanged)
+    if not row[1] & types or types & excluded:
+        return False
+    return row[2] is None or bool(row[2] & set(gem.get("weaponTypes") or []))
+
+
+# Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, a companion's skills
+GRANTED_FILLED = {*META_GEMS, *SOCKET_COMPANIONS_10}
 SPIRIT_VESSEL_ASSUMED = (
     "the companion is PoB's minion for the game files' monster (210% damage and life, 1 s attacks, 25% increased attack "
     "speed, 5% crit chance), 20% more damage per different socketed skill. Its level: the game files' "
@@ -4187,22 +4225,48 @@ def granted_level_notes(items: list[tuple]) -> list[dict]:
 
 
 def spirit_vessel_groups(skills: list[dict]) -> set[int]:
-    """Spirit Vessel groups holding a skill its companion uses: extra damage groups, counted through Full DPS."""
-    return {v["group"] for v in skills if v["name"] == SPIRIT_VESSEL and not v["disabled"]
-            and any(s.get("group") == v.get("group") and s["name"] != SPIRIT_VESSEL for s in skills)}
+    """Companion groups (Spirit Vessel, and under 1.0 Demon Magus / Keeper of the Flame: socket_companions) holding a
+    skill the companion uses: extra damage groups, counted through Full DPS."""
+    names = {row[0] for row in socket_companions().values()}
+    return {v["group"] for v in skills if v["name"] in names and not v["disabled"]
+            and any(s.get("group") == v.get("group") and s["name"] not in names for s in skills)}
 
 
 def spirit_vessel_notes(skills: list[dict]) -> list[dict]:
     """The guide's note for each Spirit Vessel group holding something it uses (engine/bridge.lua installSpiritVessel
     adds the companion to PoB; the socketed skills show as disabled for you)."""
     notes = []
-    for vessel in (s for s in skills if s["name"] == SPIRIT_VESSEL and not s["disabled"]):
-        copied = sorted({s["name"] for s in skills if s.get("group") == vessel.get("group") and s["name"] != SPIRIT_VESSEL})
-        if copied:
+    names = {row[0] for row in socket_companions().values()}
+    for vessel in (s for s in skills if s["name"] in names and not s["disabled"]):
+        copied = sorted({s["name"] for s in skills if s.get("group") == vessel.get("group") and s["name"] not in names})
+        if not copied:
+            continue
+        if vessel["name"] == SPIRIT_VESSEL:
             notes.append({"label": f"Spirit Vessel's companion uses {', '.join(copied)}", "value": len(copied),
                           "basis": SPIRIT_VESSEL_ASSUMED + "; you can't use them yourself (its hidden support)",
                           "confidence": "theory"})
+        else:
+            notes.append({"label": f"{vessel['name']}'s companion uses {', '.join(copied)}*", "value": len(copied),
+                          "basis": COMPANION_ASSUMED.get(vessel["name"], "") + "; you can't use them yourself (its "
+                                   "hidden support)", "confidence": "MEDIUM"})
     return notes
+
+
+# (META1) what the 1.0 companions' prices rest on (engine/bridge.lua installSocketCompanions has the evidence)
+COMPANION_ASSUMED = {
+    "Summon Demon Magus": (
+        "the Demon Magus is PoB's minion for the game files' monster (300% life, 1 s, 5% crit); it casts the FIRST "
+        "socketed Spell (PoB's minion main skill; how its AI picks among several is in no data: RE-CHECK at 1.0), at that "
+        "gem's own level and quality (the game clones the socketed gem: MEDIUM), scaled by minion modifiers, not yours, "
+        "with the group's supports as PoB gives any minion's skills; 15% more damage per different socketed skill; its "
+        "Spells cost YOU their Mana at 50% less in the game, which is NOT yet charged to your Mana here (a GAP: an "
+        "OVERCOUNT where your Mana can't pay them; routed to the Mana cap's owner)"),
+    "Keeper of the Flame": (
+        "the Keeper is PoB's minion for the game files' monster (150% life, 0.72 s attacks, 5% crit) hitting with a "
+        "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
+        "the FIRST socketed Quarterstaff skill at that gem's own level (MEDIUM), scaled by minion modifiers; 20% more "
+        "damage per different socketed skill; its Attacks cost no Mana"),
+}
 
 
 # Unearth's Bone Constructs (MECHB21; AUDIT28 A28-5, an UNDERCOUNT, and an OVERCOUNT found probing it). The game

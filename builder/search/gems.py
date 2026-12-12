@@ -3722,7 +3722,7 @@ class Gems:
         for group in self.granted_meta_groups():
             if clock.now() > deadline:
                 break
-            if group["gems"][0]["name"] == models.SPIRIT_VESSEL:
+            if group["gems"][0]["name"] in models.socket_companions():  # (META1: the 1.0 companions too)
                 improved = self.spirit_vessel_round(group, deadline) or improved
                 continue
             spells = self.meta_spells({g["name"] for grp in build.groups() for g in grp["gems"]}, self.budget_left(),
@@ -3762,12 +3762,15 @@ class Gems:
         """Spirit Vessel (Forgotten Warden): its companion uses copies of the Bear, Werewolf and Wyvern skills socketed
         with it, 20% more damage per different one (engine/bridge.lua installSpiritVessel), so they go in one at a time,
         the best of the META_TRIALS PoB's what-if ranks first, while the build scores better; then its supports. The
-        socketed skills aren't yours to use (nor buttons: buttons()). The group counts in Full DPS while it holds one."""
+        socketed skills aren't yours to use (nor buttons: buttons()). The group counts in Full DPS while it holds one.
+        (META1, R10 1.0) The same round fills a Demon Magus group with Spells and a Keeper of the Flame group with
+        Quarterstaff skills (models.socket_companions / companion_uses: engine/bridge.lua installSocketCompanions)."""
         from builder.search import models
 
         build = self.build
         index, start, full = group["index"], build.score, group["fullDPS"]
-        if models.SPIRIT_VESSEL in self.ctx.compiled.filters.forbidden_gems:
+        companion = group["gems"][0]["name"]
+        if companion in self.ctx.compiled.filters.forbidden_gems:
             return False
         build.set_group(index=index, fullDPS=True)  # (first: PoB's what-if counts the companion only then)
         added = False
@@ -3778,8 +3781,7 @@ class Gems:
             present = {g["name"] for grp in build.groups() for g in grp["gems"]}
             left, usage = self.budget_left(), self.usage_stats()
             skills = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
-                      and models.SPIRIT_VESSEL_TYPES & set(gem["skillTypes"]) and "Meta" not in gem["skillTypes"]
-                      and self._offered(n, left, usage)]
+                      and models.companion_uses(companion, gem) and self._offered(n, left, usage)]
             if len(gems) - 1 >= SUPPORT_SLOTS or not skills:
                 break
             before = build.score
