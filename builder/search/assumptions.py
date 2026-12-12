@@ -8706,6 +8706,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_conflux_mods, hand_notes + gem77_conflux_notes
         gem77_conv_mods, gem77_conv_notes = converted_gems_10(self.build)  # (R10 GEM77, lines 1209 / 1250 / 1281)
         hand_mods, hand_notes = hand_mods + gem77_conv_mods, hand_notes + gem77_conv_notes
+        rework1_trig_mods, rework1_trig_notes = triggered_level_10(self.build)  # (REWORK1: 0.5 data under 1.0 rules)
+        hand_mods, hand_notes = hand_mods + rework1_trig_mods, hand_notes + rework1_trig_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
@@ -26995,3 +26997,44 @@ def chain_after_10(build: object, name: str | None) -> tuple[float, str]:
         if row.get("name") == name and not row.get("disabled"):
             return models.chain_after_factor(row.get("supportStats"), True)
     return 1.0, ""
+
+
+def triggered_level_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(REWORK1, models.TRIGGERED_LEVEL_SCALING_10's note) (mods, notes): under the 1.0 rules over PoB's 0.5 data, the
+    five triggered skills that now scale with the supported skill's level, brought from level 1 to that level, each in
+    its own group; ([], []) under 0.5's rules, over the 1.0 overlay (PoB's data and installGrantedLevel score them) or
+    with none of them."""
+    from builder import rules10
+
+    if not rules10.on() or not models.pob_data_05():
+        return [], []
+    rows = [r for r in build.call("activeSkills")["skills"]
+            if r.get("name") in models.TRIGGERED_LEVEL_SCALING_10 and not r.get("disabled") and r.get("group")]
+    if not rows:
+        return [], []
+    groups = {g["index"]: g for g in build.groups()}
+    mods, parts, done = [], [], set()
+    for row in rows:
+        group = groups.get(row["group"])
+        if group is None or (row["name"], row["group"]) in done:
+            continue
+        done.add((row["name"], row["group"]))
+        level = next((number(n.get("level")) for n in group.get("gems") or []
+                      if n.get("enabled", True) and not n.get("support")), 0.0)
+        more = models.triggered_level_more_10(row["name"], level or 1)
+        if more <= 0:
+            continue
+        mods += models.in_group([models.raw_mod("Damage", "MORE", more, skill=row["name"], tag=models.TRIGGERED_LEVEL_TAG)],
+                                row["group"], {row["name"]})
+        parts.append(f"{row['name']} at the supported skill's level {level:g}: x{1 + more / 100:.2f}")
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Triggered support skills scale with the supported skill's level (1.0)*",
+        "value": "; ".join(parts),
+        "basis": ("1.0.0 Support Gem Changes: Brambleslam, Caltrops, Crater, Stomping Ground and Volcanic Eruption's "
+                  "triggered skills lost 0.5's fixed % of Default Attack Damage and scale with the supported skill's level "
+                  "(the 1.0 export's 40 levels of base damage; level 20: 109%, 234%, 109%, 156%, 62%). PoB's 0.5 data "
+                  "has them at one level; brought to the level of the group's first active gem, as the bridge's "
+                  "installGrantedLevel does over the 1.0 data. POE2_RULES=0.5 keeps 0.5's fixed %"),
+        "confidence": "HIGH (1.0 notes and export agree)"}]

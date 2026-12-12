@@ -56,3 +56,52 @@ def test_shockchain_rod_waves_keep_chains_penalty():
     mods, notes = models.shockchain_rod_model(sc, 1.0, 3, 5000.0, 2000.0, "t", after_chain=0.5, after_how="Chain II")
     assert models.added_total(mods) == pytest.approx(plain * 0.5)
     assert "x0.50, Chain II" in notes[0]["basis"]
+
+
+# --- the five triggered skills that scale with the supported skill's level (1.0) ---------------------------------------
+
+class FakeGroupsBuild:
+    def __init__(self, rows, groups):
+        self.rows, self._groups = rows, groups
+
+    def call(self, what, **kw):
+        assert what == "activeSkills"
+        return {"skills": self.rows}
+
+    def groups(self):
+        return self._groups
+
+
+def test_triggered_level_tables_match_the_1_0_notes_at_level_20():
+    t = models.TRIGGERED_LEVEL_SCALING_10
+    assert {k: len(v) for k, v in t.items()} == dict.fromkeys(t, 40)
+    # 1.0.0 Support Gem Changes: 109% / 234% / 109% / 156% / 62% at level 20; level 1 = 0.5's fixed %
+    assert [t[k][19] for k in ("Brambles", "Caltrops", "Crater", "Stomping Ground Shockwave", "Volcanic Eruption")] \
+        == [1.09, 2.34, 1.09, 1.56, 0.62]
+    assert [t[k][0] for k in ("Brambles", "Caltrops", "Crater", "Stomping Ground Shockwave", "Volcanic Eruption")] \
+        == [0.35, 0.75, 0.35, 0.5, 0.2]
+    assert models.triggered_level_more_10("Brambles", 20) == pytest.approx(100 * (1.09 / 0.35 - 1))
+    assert models.triggered_level_more_10("Brambles", 99) == pytest.approx(100 * (2.9 / 0.35 - 1))  # clamped to 40
+    assert models.triggered_level_more_10("Brambles", 1) == 0.0
+    assert models.triggered_level_more_10("Spark", 20) == 0.0
+
+
+def _bramble_build():
+    rows = [{"name": "Brambles", "group": 2}, {"name": "Boneshatter", "group": 2}]
+    groups = [{"index": 2, "gems": [{"name": "Brambleslam", "support": True, "level": 1},
+                                    {"name": "Boneshatter", "support": False, "level": 20}]}]
+    return FakeGroupsBuild(rows, groups)
+
+
+def test_triggered_level_10_only_over_0_5_data_under_1_0_rules(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    mods, notes = assumptions.triggered_level_10(_bramble_build())
+    assert len(mods) == 1 and mods[0]["skill"] == "Brambles" and mods[0]["group"] == 2
+    assert mods[0]["value"] == pytest.approx(100 * (1.09 / 0.35 - 1), abs=0.01)
+    assert "level 20: x3.11" in notes[0]["value"]
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # the overlay: PoB's 40 levels + installGrantedLevel
+    assert assumptions.triggered_level_10(_bramble_build()) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.triggered_level_10(_bramble_build()) == ([], [])

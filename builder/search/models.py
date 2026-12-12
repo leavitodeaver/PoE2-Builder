@@ -61441,3 +61441,46 @@ def chain_after_factor(support_stats: dict | None, on10: bool) -> tuple[float, s
     if not -100 < v < 0:
         return 1.0, ""
     return 1 + v / 100, f"Chain I-III (1.0): {v:g}% less Hit damage after Chaining"
+
+
+# (REWORK1) Triggered skills that lost "Attack Damage of this skill is N% of Default Attack Damage" in 1.0 and now scale
+# with the level of the supported skill (1.0.0 Support Gem Changes: Brambleslam "dealing 50-109% Weapon Damage at level
+# 20", Caltrops "75-234%", Crater "50-109%", Stomping Ground "Weapon Damage of 50-156% at levels 1-20", Volcanic
+# Eruption "20-62%"). 0.5: active_skill_has_%_standard_scaling_attack_damage 35 / 75 / 35 / 50 / 20 (PoB: baseMultiplier
+# = N / 100) on a one-level skill. 1.0 (the overlay 27331740, from GrantedEffectsPerLevel): 40 levels of baseMultiplier,
+# level 1 = 0.5's N / 100, the tables below (levels 1-40). Over the overlay PoB scores them right: bridge.lua's
+# installGrantedLevel gives a support-granted skill with more than one level the level of its group's first active gem
+# (MECHB16). Over PoB's 0.5 data (one level) it stays at level 1: an UNDERCOUNT under the 1.0 rules (x3.1 for Brambles at
+# 20), so while pob_data_05() each takes Damage MORE 100 x (table[level] / table[1] - 1), the level found as
+# installGrantedLevel finds it (the group's first enabled active gem's level, clamped 1-40). Not here (their 1.0 levels
+# scale other stats, or they aren't support-granted, or another lane owns them; checked: every PoB skill with one level in
+# 0.5 and several in the overlay, scratch/rework1/tools/lvscan.py): Parry, Raise Shield (item-granted: FOR the manager),
+# Battershout, Elemental Discharge (RECHECK3B's discharge_base_10), Skittering Stone I / II.
+TRIGGERED_LEVEL_SCALING_10 = {
+    "Brambles": (0.35, 0.38, 0.42, 0.46, 0.5, 0.54, 0.57, 0.61, 0.64, 0.67, 0.7, 0.74, 0.78, 0.81, 0.86, 0.9, 0.94, 0.99,
+                 1.04, 1.09, 1.15, 1.2, 1.26, 1.33, 1.39, 1.46, 1.54, 1.61, 1.69, 1.78, 1.87, 1.96, 2.06, 2.16, 2.27, 2.38,
+                 2.5, 2.63, 2.76, 2.9),
+    "Caltrops": (0.75, 0.82, 0.91, 0.99, 1.07, 1.15, 1.23, 1.3, 1.37, 1.44, 1.51, 1.58, 1.66, 1.75, 1.83, 1.92, 2.02, 2.12,
+                 2.23, 2.34, 2.46, 2.58, 2.71, 2.84, 2.99, 3.13, 3.29, 3.46, 3.63, 3.81, 4, 4.2, 4.41, 4.63, 4.86, 5.11,
+                 5.36, 5.63, 5.91, 6.21),
+    "Crater": (0.35, 0.38, 0.42, 0.46, 0.5, 0.54, 0.57, 0.61, 0.64, 0.67, 0.7, 0.74, 0.78, 0.81, 0.86, 0.9, 0.94, 0.99,
+               1.04, 1.09, 1.15, 1.2, 1.26, 1.33, 1.39, 1.46, 1.54, 1.61, 1.69, 1.78, 1.87, 1.96, 2.06, 2.16, 2.27, 2.38,
+               2.5, 2.63, 2.76, 2.9),
+    "Stomping Ground Shockwave": (0.5, 0.55, 0.6, 0.66, 0.71, 0.77, 0.82, 0.87, 0.91, 0.96, 1.01, 1.06, 1.11, 1.16, 1.22,
+                                  1.28, 1.35, 1.41, 1.49, 1.56, 1.64, 1.72, 1.81, 1.9, 1.99, 2.09, 2.19, 2.3, 2.42, 2.54,
+                                  2.67, 2.8, 2.94, 3.09, 3.24, 3.4, 3.57, 3.75, 3.94, 4.14),
+    "Volcanic Eruption": (0.2, 0.22, 0.24, 0.26, 0.28, 0.31, 0.33, 0.35, 0.36, 0.38, 0.4, 0.42, 0.44, 0.47, 0.49, 0.51,
+                          0.54, 0.57, 0.59, 0.62, 0.65, 0.69, 0.72, 0.76, 0.8, 0.84, 0.88, 0.92, 0.97, 1.02, 1.07, 1.12,
+                          1.18, 1.24, 1.3, 1.36, 1.43, 1.5, 1.58, 1.66),
+}
+TRIGGERED_LEVEL_TAG = "REWORK1TriggeredLevel"
+
+
+def triggered_level_more_10(name: str, level: float) -> float:
+    """(REWORK1, TRIGGERED_LEVEL_SCALING_10's note) the % MORE that brings PoB 0.5's level-1 damage of triggered skill
+    `name` to its 1.0 level `level` (clamped 1-40); 0 for a skill not in the table."""
+    table = TRIGGERED_LEVEL_SCALING_10.get(name)
+    if not table:
+        return 0.0
+    k = int(max(1, min(len(table), round(number(level) or 1))))
+    return 100.0 * (table[k - 1] / table[0] - 1)
