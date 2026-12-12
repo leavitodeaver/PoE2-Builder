@@ -43,7 +43,9 @@ def test_no_two_handed_reading_row_on_the_overlay(monkeypatch):
     assert items10._two_hand_rows(crossbow) == []
 
 
-OVERLAY = data10.OUT_DIR / "game-27312575"
+# (PBEXPORT3) the newest regenerated overlay (27331740: the pre-switch fixes), else the 27312575 one
+OVERLAY = next((data10.OUT_DIR / f"game-{b}" for b in ("27331740", "27312575")
+                if (data10.OUT_DIR / f"game-{b}" / "manifest.json").is_file()), data10.OUT_DIR / "game-27312575")
 
 
 @pytest.fixture(scope="module", params=["plain", "overlay"])
@@ -151,5 +153,33 @@ def test_renamed_skill_types_read_by_pobs_names(engine):
     assert "RequiresShield" in charge["skillTypes"] and "ShieldSkill" not in charge["skillTypes"]
     if engine.kind == "overlay":
         flag = _run(engine, "return tostring(SkillType.ShieldSkill == SkillType.RequiresShield and "
-                            "SkillType.Hit == SkillType.Damage)", "alias")
+                            "SkillType.Hit == SkillType.Damage and "
+                            "SkillType.Strike == SkillType.MeleeSingleTarget)", "alias")  # (PBEXPORT3, A80-36)
         assert flag == "true"
+
+
+def test_a_crossbow_pays_its_mana_on_every_shot_over_the_overlay(engine):
+    """(PBEXPORT3, RECHECK6 item 2) 1.0 charges a crossbow ammo skill's cost on each shot (the firing effect's own level
+    cost; its Ammo effect costs nothing). Over the overlay the bridge hands PoB the per-shot cost and the shot rate:
+    ManaCost = the firing effect's level-20 cost (Ice Shards 9, no cost mods here), ManaPerSecondCost = ManaCost x Speed.
+    Over PoB's 0.5 data the bridge leaves PoB's once-per-reload cost alone (GAP6's model corrects that side)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    raw = "\n".join(["Rarity: RARE", "Shot Probe", "Makeshift Crossbow", "Item Level: 80", "Implicits: 0"])
+    engine.call("equip", slot="Weapon 1", raw=raw, fields=[])
+    engine.call("addSkillGroup", text="Ice Shards 20/0 1", main=True)
+    out = engine.call("stats", fields=["ManaCost", "ManaPerSecondCost", "Speed", "EffectiveReloadTime",
+                                       "LedgerCrossbowShotCost", "AverageHit"])
+    print(engine.kind, out)
+    # (the manager 18:09, point 3) the overlay's Ice Shards is typed Hit, not Damage: through the alias PoB still sets
+    # its hit flag (CalcActiveSkill 179), so it deals hit damage on either data
+    assert out["AverageHit"] > 0
+    if engine.kind == "overlay":
+        shot = float(_run(engine, "return tostring(data.skills.IceShardsPlayer.levels[20].cost.Mana)", "shot"))
+        assert shot == 9
+        assert out["ManaCost"] == pytest.approx(shot)
+        assert out["Speed"] > 0 and out["EffectiveReloadTime"] > 0
+        assert out["ManaPerSecondCost"] == pytest.approx(out["ManaCost"] * out["Speed"], rel=1e-6)
+        assert out.get("LedgerCrossbowShotCost") == 1
+    else:
+        assert not out.get("LedgerCrossbowShotCost")

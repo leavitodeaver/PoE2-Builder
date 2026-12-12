@@ -5281,6 +5281,93 @@ function bridge.setBeastDamage10(args)
 	return { live = bridge.rules10Live(), swap = bridge.BEAST_SWAP_10_VALUE }
 end
 
+-- (PBEXPORT3, RECHECK6 20:29 item 2, GAP6's shared table; BRIDGE_POB_DATA_10 only) 1.0 puts a crossbow ammo skill's cost
+-- on EACH SHOT: the firing effect's own level cost (overlay act_str.lua IceShardsPlayer [20] cost Mana 9; GAP6's
+-- builder/data/crossbow_shot_cost_1_0.json "perShot10" is read from the same rows), and the Ammo effect's cost is empty.
+-- PoB 0.5 pays once per reload: CalcOffence 1276 overwrites the bolt skill's cost with the Ammo effect's (empty on the
+-- overlay: the skill cost 0, an OVERCOUNT for Mana-bound builds; "after spending N Mana" lines read 0), and 6208 uses
+-- 1 / (TotalFiringTime + EffectiveReloadTime) as the use rate. Over the overlay: for that pass the Ammo effect carries
+-- the firing effect's own per-shot cost (so PoB's cost mods apply to it as to any cost), and afterwards each upfront
+-- cost's per-second figure uses the shot rate, output.Speed (CalcOffence 3037: bolts / (firing + reload)), in place of
+-- the reload rate. Over PoB's 0.5 data nothing changes here (GAP6's recovery.crossbow_shot_cost_10 corrects that side
+-- and returns nothing while the overlay is active, so the shot cost is counted once either way). PoB's breakdown text
+-- for the per-second cost stays its own (reload rate); output.LedgerCrossbowShotCost = 1 marks the per-shot reading.
+do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
+	local shotCost = setmetatable({ }, { __mode = "k" })  -- a firing effect's level row -> its own cost as the data gave it
+	local function hasCost(cost)
+		for _, v in pairs(type(cost) == "table" and cost or { }) do
+			if type(v) == "number" and v > 0 then
+				return true
+			end
+		end
+		return false
+	end
+	local function crossbowBoltSkill(skill)
+		local t = skill and skill.skillTypes
+		return t and t[SkillType.CrossbowSkill] and not (t[SkillType.Grenade] or t[SkillType.CrossbowAmmoSkill])
+	end
+	local wrappedOffence
+	function bridge.installCrossbowShotCost(calcs)
+		if not BRIDGE_POB_DATA_10 or not calcs.offence or calcs.offence == wrappedOffence then
+			return
+		end
+		local offence = calcs.offence
+		wrappedOffence = function(env, actor, activeSkill, ...)
+			local lvl = crossbowBoltSkill(activeSkill) and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffectLevel
+			if not lvl then
+				return offence(env, actor, activeSkill, ...)
+			end
+			if shotCost[lvl] == nil then
+				shotCost[lvl] = lvl.cost or false  -- (the first pass sees the data's own row; PoB overwrites it at 1276)
+			end
+			local shot = shotCost[lvl]
+			local ammoLvl, ammoCost
+			local set = activeSkill.activeEffect.statSet
+			local flags = activeSkill.skillFlags or (set and set.skillFlags) or { }
+			-- (a totem, trap or mine use takes PoB's own placement / throw rate at 6199-6205, not the reload one: left alone)
+			if shot and hasCost(shot) and not (flags.totem or flags.trap or flags.mine) then
+				for _, skill in ipairs(actor and actor.activeSkillList or { }) do
+					if skill.skillTypes[SkillType.CrossbowAmmoSkill] and skill.skillCfg.skillGem == activeSkill.skillCfg.skillGem then
+						local l = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+						if l and not hasCost(l.cost) then
+							ammoLvl, ammoCost, l.cost = l, l.cost, shot
+						end
+						break
+					end
+				end
+				if not ammoLvl then
+					lvl.cost = shot  -- (no Ammo effect: PoB's dummy path keeps the skill's own cost; make it the shot's)
+				end
+			else
+				shot = nil
+			end
+			local function finish(...)
+				if ammoLvl then
+					ammoLvl.cost = ammoCost
+				end
+				local out = actor and actor.output
+				if shot and out and type(out.EffectiveReloadTime) == "number" and type(out.Speed) == "number" then
+					local cycle = (out.TotalFiringTime or 0) + out.EffectiveReloadTime
+					local perReload = (out.EffectiveBoltCount and cycle > 0) and 1 / cycle or 0
+					local es = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
+					for _, res in ipairs({ "Mana", "Life", "ES", "Ward", "Soul", "Rage", "ManaPercent", "LifePercent", "WardPercent" }) do
+						local cost = out[res .. "Cost"]
+						local key = (res == "Mana" and es) and "ES" or res
+						if type(cost) == "number" and cost > 0 and out[key .. "PerSecondHasCost"]
+								and type(out[key .. "PerSecondCost"]) == "number" then
+							out[key .. "PerSecondCost"] = out[key .. "PerSecondCost"] - cost * perReload + cost * out.Speed
+							out.LedgerCrossbowShotCost = 1
+						end
+					end
+				end
+				return ...
+			end
+			return finish(offence(env, actor, activeSkill, ...))
+		end
+		calcs.offence = wrappedOffence
+	end
+end
+
 local function installDerived()
 	-- (GEM51, the manager 27 Nov 10:42; an UNDERCOUNT) Catalysing Discharge, the skill Catalysing Elements grants
 	-- (TriggeredCatalysingDischargePlayer), has in PoB one stat set and NO damage, so it scored 0. The game gives it three
@@ -5447,6 +5534,7 @@ local function installDerived()
 		end
 	end
 	local calcs = require("Modules.CalcBase")
+	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return
 	end
