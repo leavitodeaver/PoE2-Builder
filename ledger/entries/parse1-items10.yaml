@@ -212,3 +212,66 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1444-1445",
             "scratch/parse1/p24304.log (POE2T24304)"]
   status: proposed
+
+# ---- batch 3 (12 Dec ~13:40; the manager 12:35: the Ambush lines that are plain stats are PARSE1's) ---------------------
+
+- id: parse1-ambush-side-stats
+  title: 'Ambushing Skills crit chance / Immobilisation Buildup, and the dagger implicit "Ambushing Hits with this weapon inflict Bleeding" (stealth.STEALTH_SIDE_LINES, at the Ambush share)'
+  kind: pob_gap
+  model: ambush
+  match: '^(?:\d+(?:\.\d+)?% increased (?:Critical Hit chance|Immobilisation Buildup) with Ambushing Skills|Ambushing Hits with this weapon inflict Bleeding)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stats ambushing_skill_critical_strike_chance_+% (Abyss trap suffix (30-40)%, Seske's Spoon and its Bonded Soul
+    Core, two Domhan rows), ambushing_skill_immobilisation_buildup_+% (Abyss trap suffix (25-35)%) and
+    local_chance_to_inflict_bleeding_%_with_ambushing_skills 100 (DaggerImplicitBleedFromStealth1): plain stats of the
+    Ambushing uses, which PoB has no condition for (checked: ModParser has no "ambush" key). stealth.stealth_side_lines
+    counts each as PoB's own line ("1% increased Critical Hit Chance" / "1% increased Immobilisation Buildup" / "1% chance
+    to inflict Bleeding", x the value, the Bleed line x 100) on the main skill at its Ambush share (the main skill's
+    uses that Ambush, from the build's own Stealth entries: stealth_side_shares), as TREAD3's "Critical Damage Bonus
+    with Ambushing Skills" row. The three PoB lines apply on real PoB (POE2T24307: each moves the probe build's outputs). The lines are read from PoB's sourceLines, which lists every equipped item's lines,
+    unparsed ones too (bridge.sourceLines). No Stealth source: share 0, nothing counted. The dagger's local "with this
+    weapon" is read as the main skill's (an OVERCOUNT only for an off-hand dagger's Ambushes, LOW).
+  sources: ["data/game-27340507/tables/Mods.json (AbyssModTrapUlamanSuffixAmbushingSkillCriticalHitChance, AbyssModTrapAmanamuSuffixAmbushingSkillImmobilisationBuildup, DaggerImplicitBleedFromStealth1, UniqueIncreasedCriticalStrikeChanceForAmbushingHits1/2)",
+            "builder/preview/stealth.py (STEALTH_SIDE_LINES, stealth_side_lines)"]
+  status: proposed
+
+- id: parse1-model-flat-armour-break-on-hit
+  title: 'Sword / mace implicits and uniques, "Breaks N Armour on Hit" (the Armour Broken model reads it)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Breaks (\(\d+-\d+\)|\d+) Armour on Hit$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 stat local_apply_X_armour_break_on_hit: SwordImplicitLocalArmourBreakOnHit1/2 ((10-15), (100-150)),
+    MaceImplicitLocalArmourBreakOnHit1/2 ((15-25), (150-250)), UniqueLocalBreakArmourOnHit2 (Elysium (100-150)),
+    UniqueDomhanQueenOfFilthEndgame6. PoB has no flat per-hit break line (ModParser's break keys 3345-4344 are
+    %-of-damage, increased or condition flags), but conditions.py already counts it for the Armour Broken box:
+    ARMOUR_BREAK_LINE matches "Breaks N Armour" and _armour_break_source takes N per landing hit x the main skill's hits
+    a second (checked: tests/test_parse1_items10.py runs it on the line; PoB's sourceLines lists the item line, unparsed
+    too). As uniques-model-sculpted-suffering-armour-break: the local "with this weapon" isn't kept (a spell main skill
+    would count the breaks, an OVERCOUNT for that rare case, LOW; routed there to MECH-A).
+  sources: ["data/game-27340507/tables/Mods.json (SwordImplicitLocalArmourBreakOnHit1/2, MaceImplicitLocalArmourBreakOnHit1/2, UniqueLocalBreakArmourOnHit2)",
+            "builder/search/conditions.py (ARMOUR_BREAK_LINE, _armour_break_source)"]
+  status: proposed
+
+- id: parse1-projectile-speed-to-damage-bows
+  title: 'Hand wraps, "Increases and reductions to Projectile speed also apply to Projectile Damage" (counted for Bow hits)'
+  kind: pob_gap
+  match: '^Increases and reductions to Projectile speed also apply to Projectile Damage$'
+  replace: ['Increases and reductions to Projectile Speed also apply to Damage with Bows']
+  confidence: datamined
+  notes: >-
+    1.0 stat projectile_speed_additive_modifiers_also_apply_to_projectile_damage (HandWrapsMarksmanInfluence
+    SurpassingChanceAdditionalProjectiles1-3): the build's increased / reduced Projectile Speed also counts as increased /
+    reduced Damage of its projectiles. PoB has this conversion only for Bows (ModParser 3722, the flag
+    ProjectileSpeedAppliesToBowDamage; CalcOffence 953-958 adds each INC ProjectileSpeed modifier as INC Damage of Bow
+    hits), so the stand-in counts the line in full for Bow attacks and, as before, not for other projectiles (spells,
+    crossbows, thrown: an UNDERCOUNT left, never an overcount; a non-bow conversion needs a bridge flag: PARSE1 report). Real PoB (POE2T24307,
+    the rare path, Lightning Arrow with a 30% increased Projectile Speed ring): raw 85.74 -> 85.74 (nothing), through our
+    ledger 111.45 (x1.30); Frostbolt with the same ring: 126 -> 126 (not a Bow hit, as said).
+  sources: ["data/game-27340507/tables/Mods.json (HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles1-3)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3722", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 953-958"]
+  status: proposed
