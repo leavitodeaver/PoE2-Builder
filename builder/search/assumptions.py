@@ -602,7 +602,7 @@ def siphon_rates(build) -> tuple[float, str, dict[str, float]]:
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[SIPHON])["skills"]
                   if r.get("name") == SIPHON and r.get("levelStats")), {})
     chances = {e: number(level[stat]) / 100 for e, (stat, _f, _d) in SIPHON_NON_AILED.items() if stat in level}
-    return siphon_freezes(build.call("stats", fields=list(SIPHON_FIELDS)), chances)
+    return siphon_freezes(models.at_paid(build, build.call("stats", fields=list(SIPHON_FIELDS))), chances)  # (MODEL18)
 
 
 def duplicate_pickups(texts: list[str]) -> float:
@@ -2257,7 +2257,8 @@ def briarpatch(build: Build, main: models.Skill | None, found: list[models.Skill
     physical = 0.0
     if main is not None and main.attack:
         # (PoB sets the per-type hit average on each hand's output: MainHand.PhysicalHitAverage, probe POE2T1198)
-        got = build.call("stats", fields=["MainHand.PhysicalHitAverage", "PhysicalHitAverage", "Speed", "HitChance"])
+        got = models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS, the main's paid attacks)
+            "stats", fields=["MainHand.PhysicalHitAverage", "PhysicalHitAverage", "Speed", "HitChance"]))
         hit = number(got.get("MainHand.PhysicalHitAverage")) or number(got.get("PhysicalHitAverage"))
         physical = (hit * number(got.get("Speed"))
                     * models.hit_fraction(got))
@@ -2273,7 +2274,7 @@ def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], li
         return [], []
     stats = build.call("stats", fields=[*HIT_REMNANT_FIELDS, "Dex"])
     share, named = elemental_ailment_share(stats)
-    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
+    hits = number(models.at_paid(build, stats).get("Speed")) * models.hit_fraction(stats)  # (R10 MODEL18: COST_CUT_READERS)
     from builder.search import bosses  # (BEAST8: the on-kill swarms, at the preset's add kills)
 
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
@@ -5032,7 +5033,12 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
     chance = models.hit_fraction(row)
     # (GEM22: the main group's skill also loses the time objective.busy() takes, as objective.dps scores it)
     busy = build.objective.busy() if group["index"] == build.call("groups")["mainSocketGroup"] else 0.0
-    return models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy), row
+    # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT) the main skill's row at what its pools pay (1 for any other skill)
+    skills = group.get("skills") or []
+    name = (skills[position - 1].get("name") if 0 < position <= len(skills) else None) or row.get("name")
+    paid = main_use_cut(build, name, group.get("index"))
+    return (models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy)
+            * paid), row
 
 
 def press_add(build: Build, group: dict, source: str, press: dict, what: str, at, main_index: int | None = None) -> None:
@@ -5232,14 +5238,13 @@ def publish_cost_cut(build, mods) -> None:
 def main_use_cut(build, name: str | None = None, group=None) -> float:
     """(COST_CUT_READERS' note) The cost cap's cut on the main's uses as PoB holds it (build.main_cost_cut; 1.0 unset).
     With `name` (and `group`): that skill's, 1.0 unless it is the main the cut is on (build.main_cost_cut_of)."""
-    cut = getattr(build, "main_cost_cut", None)
-    if cut is None:
+    if getattr(build, "main_cost_cut", None) is None:
         return 1.0
     if name is not None:
         of = getattr(build, "main_cost_cut_of", None) or (None, None)
         if name != of[0] or (group is not None and of[1] is not None and group != of[1]):
             return 1.0
-    return max(0.0, min(1.0, models.number(cut)))
+    return models.main_paid_cut(build)  # (R10 MODEL18: the one shared reading)
 
 
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
@@ -5975,7 +5980,8 @@ def stomping_ground(build: Build, cut=None) -> tuple[float, list[dict]]:
             continue
         source = skills[src - 1]["name"]
         _, src_row = _skill_hits(build, group, src, press)
-        uses = models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+        uses = (models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+                * main_use_cut(build, source, group["index"]))  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
         if group["index"] == main_index:
             uses *= 1.0 - build.objective.busy()
         speed = models.number(row.get("speed"))
@@ -6021,7 +6027,8 @@ def caltrops_support(build: Build, stats: dict, cut=None) -> tuple[float, list[d
             continue
         source = skills[src - 1]["name"]
         hits, src_row = _skill_hits(build, group, src, press)
-        uses = models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+        uses = (models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+                * main_use_cut(build, source, group["index"]))  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
         flight = (build.call("setRates", index=group["index"], active=src)["sets"] or [{}])[0]
         end, parts, chain = 1.0, [], 0.0
         for field, what in (("PierceCount", "Pierce"), ("ForkCountMax", "Fork"), ("SplitCount", "Split")):
@@ -6089,7 +6096,8 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
             continue
         source = skills[src - 1]["name"]
         hits, src_row = _skill_hits(build, group, src, press)
-        uses = models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+        uses = (models.number(src_row.get("speed")) * models.number(press.get(source, 1.0))
+                * main_use_cut(build, source, group["index"]))  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
         if group["index"] == main_index:
             uses *= 1.0 - build.objective.busy()
         kills = models.number(stats.get("AddKillsPerSecond"))
@@ -7081,7 +7089,9 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
     Bleed, as consume_ignite scales that entry), and the build's "causes Blood Loss" lines on its Physical hits."""
     if main is None or main.name != models.BLOOD_HUNT:
         return 0.0, []
-    stats = build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage", "MainHand.PhysicalHitAverage"])
+    # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
+    stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
+                                                             "MainHand.PhysicalHitAverage"]))
     hits = models.number(stats.get("Speed")) * models.hit_fraction(stats)
     bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
                  if e.get("name") == "Best Bleed DPS"), default=0.0)
@@ -7336,7 +7346,8 @@ def crackling_palm(build: Build) -> tuple[float, list[dict]]:
                  for position, skill in enumerate(g["skills"], start=1) if skill["name"] == CRACKLING_PALM), None)
     if spot is None:
         return 0.0, []
-    stats = build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"])
+    # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's unarmed hits at what its pools pay)
+    stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"]))
     rate, how = crackling_palm_rate(stats, stats)
     if rate <= 0:
         return 0.0, [{"label": "Crackling Palm bolts*", "value": "0", "basis": how, "confidence": "MEDIUM"}]
@@ -7367,7 +7378,8 @@ def gelid_palm(build: Build) -> tuple[float, list[dict]]:
                  for position, skill in enumerate(g["skills"], start=1) if skill["name"] == GELID_PALM), None)
     if spot is None:
         return 0.0, []
-    stats = build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"])
+    # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's unarmed hits at what its pools pay)
+    stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "LedgerUnarmedMelee"]))
     rate, how = crackling_palm_rate(stats, stats)
     if rate <= 0:
         return 0.0, [{"label": "Gelid Palm Ice Bursts*", "value": "0", "basis": how, "confidence": "MEDIUM"}]
@@ -8226,6 +8238,7 @@ class Assumptions:
                        for r in rated_rows(build, side)} if side else None  # (MECHB87: the rated active's row)
         stat_stats = {**stats, "_archon_x": {k: inputs.total(k) for k in models.ARCHON_TIMING},  # (GEM28: overgrown_model)
                       "_main_share": main_time_share(build, main), models.COMBO_FACTS: combo,
+                      models.MAIN_PAID_KEY: main_use_cut(build),  # (R10 MODEL18: _skill_rate's main branch)
                       # (GEM54: Bhatair's Vengeance's share of the boss's one Freeze bar, the other groups' buildup)
                       models.BHATAIR_OTHERS: dict(getattr(build, "buildup_others", None) or {}),
                       # (GEM56: the Primed-Freeze uses a second, for its Freeze rate and a supported Howl's own Freezes)
@@ -8334,9 +8347,10 @@ class Assumptions:
             r10pm_more = max((number((s_.get("supportStats") or {}).get(r10_models10.PREMEDITATION_STAT))
                               for s_ in build.call("activeSkills", supportStats=[r10_models10.PREMEDITATION_STAT])["skills"]
                               if not s_.get("disabled")), default=0.0) or r10_models10.PREMEDITATION_MORE
-            r10pm_uses, r10pm_how = self.empowered_uses(stats, r10_models10.PREMEDITATION)
+            r10pm_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+            r10pm_uses, r10pm_how = self.empowered_uses(r10pm_paid, r10_models10.PREMEDITATION)
             r10pm_mods, r10pm_notes = r10_models10.premeditation_mods(
-                main.name, r10pm_uses, number(stats.get("Speed")), r10pm_more, r10pm_how)
+                main.name, r10pm_uses, number(r10pm_paid.get("Speed")), r10pm_more, r10pm_how)
             stat_mods, stat_notes = stat_mods + r10pm_mods, stat_notes + r10pm_notes
         if main is not None and any(g.get("index") == main.group for g in r10_has(r10_models10.POTENTIAL)):
             # (R10 MODEL14: the 1.0 Potential support on the main skill; its Power Charges from the charge model's flow,
@@ -8981,8 +8995,9 @@ class Assumptions:
                                              "MEDIUM; Ignite magnitude on you applied, R32-7 MEDIUM-LOW)"})
         if (emp_buildup := conditions_mod.empowered_buildup(texts)) and main is not None:
             # (MECH86: Bravado / cold49 / cold50: buildup on Empowered Attacks at the main skill's Empowered share)
-            emp_uses, emp_how = self.empowered_uses(stats, None) if main.attack else (0.0, "the main skill isn't an Attack")
-            emp_speed = models.number(stats.get("Speed"))
+            emp_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+            emp_uses, emp_how = self.empowered_uses(emp_paid, None) if main.attack else (0.0, "the main skill isn't an Attack")
+            emp_speed = models.number(emp_paid.get("Speed"))
             emp_share = min(1.0, emp_uses / emp_speed) if emp_speed > 0 else 0.0
             for kind, inc in emp_buildup.items():
                 if emp_share > 0:
@@ -8999,8 +9014,9 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + keep_mods, hand_notes + keep_notes
         if (emp_gain := models.empowered_gain(texts)) and main is not None:
             # (MECHB41: Hail / Cremating Cries' "Empowered Attacks Gain N% of ... as Extra ..." at the Empowered share; PoB 0)
-            gain_uses, gain_how = self.empowered_uses(stats, None) if main.attack else (0.0, "the main skill isn't an Attack")
-            gain_speed = models.number(stats.get("Speed"))
+            gain_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+            gain_uses, gain_how = self.empowered_uses(gain_paid, None) if main.attack else (0.0, "the main skill isn't an Attack")
+            gain_speed = models.number(gain_paid.get("Speed"))
             gain_share = min(1.0, gain_uses / gain_speed) if gain_speed > 0 else 0.0
             gain_mods, gain_notes = models.empowered_gain_model(emp_gain, main.name, gain_share, gain_how)
             hand_mods, hand_notes = hand_mods + gain_mods, hand_notes + gain_notes
@@ -9088,8 +9104,9 @@ class Assumptions:
             rk_old = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.INVERT_STAT))
             rk_new = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.RAKIATA_10_STAT))
             if rk_old > 0 or rk_new > 0:
-                rk_uses, rk_how = self.empowered_uses(stats, None)
-                rk_speed = models.number(stats.get("Speed"))
+                rk_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+                rk_uses, rk_how = self.empowered_uses(rk_paid, None)
+                rk_speed = models.number(rk_paid.get("Speed"))
                 rk_share = min(1.0, rk_uses / rk_speed) if rk_speed > 0 else 0.0
                 # (R10 MODEL16, A67-173) the one Boosted-share function (1.0's timer / Life Flask / Bell sources too)
                 boost, boost_how = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
@@ -10191,7 +10208,7 @@ class Assumptions:
             # (MECH104: PoB's own Aggravated bonus on, or a Bleed that takes no such extra: the model's line would multiply it)
             bleed_extra = build.call("bleedExtra")
             moving = bool(bleed_extra.get("aggravated") or bleed_extra.get("blocked"))
-            empowered = self.empowered_uses(stats, None) if any(
+            empowered = self.empowered_uses(models.at_paid(build, stats), None) if any(  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
                 models.AGGRAVATE_EMPOWERED.match(t.strip()) for t in texts) else None
             entries = None
             if any(models.BEETLEBITE.match(t.strip()) for t in texts):  # (MECH82, R26-34: re-entries from your rolls)
@@ -10320,7 +10337,7 @@ class Assumptions:
             hit_cut(build, app_mods, main.name if main else None)
         if tread_a.price_of_power_more(texts) > 0:
             pop_types = set(skill_types_of(build.ctx, name))
-            pop_stats = {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)}
+            pop_stats = models.at_paid(build, {**stats, **build.call("stats", fields=conditions_mod.EVIDENCE_FIELDS)})  # (MODEL18)
             pop_gains, pop_found = 0.0, []
             for t in texts:
                 if not tread_a.PRICE_OF_POWER.match(t.strip()) and not models.APPARITION_LINE.match(t.strip()) and (
@@ -11061,8 +11078,9 @@ class Assumptions:
             howl_row = (build.call("useRates", indices=[howl.group])["rates"] or [{}])[0] if howl is not None else {}
             if howl is not None and main is not None and main.attack and main is not howl:
                 # (MECHB41: Arctic Howl's Empowered attacks' added Cold, PoB 0: no Warcry buff for the Howl)
-                howl_uses, howl_how = self.empowered_uses(stats, None, only=models.ARCTIC_HOWL)
-                howl_mods, howl_notes = models.arctic_howl_cold(howl, main, models.number(stats.get("Speed")),
+                howl_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+                howl_uses, howl_how = self.empowered_uses(howl_paid, None, only=models.ARCTIC_HOWL)
+                howl_mods, howl_notes = models.arctic_howl_cold(howl, main, models.number(howl_paid.get("Speed")),
                                                                 howl_uses, howl_how,
                                                                 models.number(howl_row.get("warcryPower")))
                 hand_mods, hand_notes = hand_mods + howl_mods, hand_notes + howl_notes
@@ -11070,10 +11088,11 @@ class Assumptions:
                 s.support_stats.get(models.pob_audit2.ROAR_EMPOWERED_STAT)) > 0), None)
             if roar is not None and main is not None and main.attack:
                 # (POBA2B, POBA1 rank 538: Ferocious Roar's Empowered attacks' increased damage, PoB 0: pob_audit2's note)
-                roar_uses, roar_how = self.empowered_uses(stats, None, only=models.FEROCIOUS_ROAR)
+                roar_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+                roar_uses, roar_how = self.empowered_uses(roar_paid, None, only=models.FEROCIOUS_ROAR)
                 roar_mods, roar_notes = models.pob_audit2.roar_empowered_lines(
                     models.number(roar.support_stats.get(models.pob_audit2.ROAR_EMPOWERED_STAT)), roar_uses,
-                    models.number(stats.get("Speed")), main.name, roar_how, group=main.group)
+                    models.number(roar_paid.get("Speed")), main.name, roar_how, group=main.group)
                 hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
             howl_minions = sorted({s.name for s in found if s.summon})
             if howl is not None and howl_minions:
@@ -11190,8 +11209,9 @@ class Assumptions:
             seismic = (0.0, "")
             if any(s_.name == models.SEISMIC_CRY and s_.group is not None for s_ in found) and main.attack:
                 # (GEM44: Seismic Cry's Empowered Slams, one more Aftershock each; MECH-B's aftershock_model takes it)
-                seis_uses, seis_how = self.empowered_uses(stats, None, only=models.SEISMIC_CRY)
-                seismic = models.seismic_aftershocks(seis_uses, number(stats.get("Speed")), seis_how)
+                seis_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+                seis_uses, seis_how = self.empowered_uses(seis_paid, None, only=models.SEISMIC_CRY)
+                seismic = models.seismic_aftershocks(seis_uses, number(seis_paid.get("Speed")), seis_how)
             # (MECHB71: Seismic Cry's quality, its Empowered slams' Aftershocks x (1 + 0.5% a point))
             seis_quality = max((number(x.get("quality")) for g_ in build.groups() if g_.get("enabled") is not False
                                 for x in g_.get("gems") or [] if x.get("name") == models.SEISMIC_CRY
@@ -13097,7 +13117,8 @@ class Assumptions:
             metres = None
             if any(s.name == models.PREDATORS_MARK for s in found):
                 metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(set())
-            _, probe = models.mark_model(found, build.call("stats", fields=models.MODEL_FIELDS), head,
+            _, probe = models.mark_model(found, models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)
+                                             "stats", fields=models.MODEL_FIELDS)), head,
                                          [{"text": SIPHON_PROBE_LINE}], metres, off,
                                          rates=getattr(build, "trigger_rates", None))
             note = next((n for n in probe if str(n.get("label", "")).startswith("Lines while the boss is Marked")), None)
@@ -13681,8 +13702,9 @@ class Assumptions:
         if entry is None and unticked is None and not on_block and not murderous:
             return []
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-        stats = build.call("stats", fields=list(conditions_mod.CULL_WINDOW_FIELDS)
-                           + (list(conditions_mod.CULL_ON_BLOCK_FIELDS) if on_block else []))
+        # (R10 MODEL18: COST_CUT_READERS) the main's hits, Empowered uses and Heavy Stuns at what its pools pay
+        stats = models.at_paid(build, build.call("stats", fields=list(conditions_mod.CULL_WINDOW_FIELDS)
+                                                 + (list(conditions_mod.CULL_ON_BLOCK_FIELDS) if on_block else [])))
         full = number((build.stats or {}).get("FullDPS")) or number(stats.get("FullDPS"))
         culled = number(entry.get("dps")) if entry is not None else 0.0
         base = full - culled
@@ -13693,7 +13715,7 @@ class Assumptions:
             m, own = unticked
             if full <= 0:  # (no group in Full DPS: the objective scores the main skill alone)
                 base = own["dps"] / m
-            heavy = models.heavy_stun_rate({**build.call("stats", fields=models.MODEL_FIELDS),
+            heavy = models.heavy_stun_rate({**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)),
                                             **models.dazed_stats(build)})[0] if split.get("heavyOnly") else 0.0
             empowered = self.empowered_uses(stats) if split.get("empowerOnly") else None
             scale, how, confidence = conditions_mod.cull_window_scale(
@@ -13709,7 +13731,7 @@ class Assumptions:
         if entry is not None:
             mult = 1.0 + culled / max(base, 1e-9)
             # (MECH59: a Cull only Heavy Contact gives lands on the main skill's Heavy Stuns of the boss)
-            heavy = models.heavy_stun_rate({**build.call("stats", fields=models.MODEL_FIELDS),
+            heavy = models.heavy_stun_rate({**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)),
                                             **models.dazed_stats(build)})[0] if split.get("heavyOnly") else 0.0
             # (MECH63: a Cull only Murderous Intent gives lands on the main skill's Empowered uses)
             empowered = self.empowered_uses(stats) if split.get("empowerOnly") else None
@@ -13740,7 +13762,7 @@ class Assumptions:
         build = self.build
         inc = number(split.get("inc")) or 1.0
         threshold = bosses.cull_threshold(boss) / 100.0 * inc
-        rate, rate_how = self.empowered_uses(stats)
+        rate, rate_how = self.empowered_uses(stats)  # (R10 MODEL18: stats at the main's paid uses already, the caller's)
         share, how = conditions_mod.empowered_cull_saving(threshold / conditions_mod.life_bars(boss),
                                                           conditions_mod.boss_pool(boss), base, rate)  # (MECHC31)
         gain = share / (1.0 - share) if share < 1.0 else 0.0
@@ -14133,7 +14155,7 @@ class Assumptions:
             if consumer is None and side is None:
                 continue
             fields = ["Speed", "HitChance", f"{ailment}ChancePerHit", f"{ailment}Duration", f"{ailment}StackPotential"]
-            stats = build.call("stats", fields=fields)
+            stats = models.at_paid(build, build.call("stats", fields=fields))  # (R10 MODEL18: COST_CUT_READERS)
             hits = number(stats.get("Speed")) * models.hit_fraction(stats)
             chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
             for entry in entries:
@@ -15528,7 +15550,7 @@ class Assumptions:
         rates = build.call("useRates", indices=[tri["group"]], actives=[position])["rates"] if position else []
         ward_cost = number((rates[0] if rates else {}).get("wardCost"))  # (activeSkills' wardCost is only a flag)
         return models.triskelion_cascade_model(
-            skill, types, number(stats.get("Speed")), tri.get("levelStats") or {},
+            skill, types, number(stats.get("Speed")) * main_use_cut(build), tri.get("levelStats") or {},  # (R10 MODEL18)
             number(stats.get("AreaOfEffectRadius")) / 10, distance, boss_radius, boss_how,
             cooldown_recovery=number(tri.get("cooldownRecovery")) or 1.0,
             empowers=1.0 + number((tri.get("supportStats") or {}).get(models.OLROTH_EMPOWERS)),
@@ -18696,12 +18718,17 @@ class Assumptions:
         return models.meteor_landing(mods, {"_boss": boss, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
                                      fall, radius or models.METEOR_RADIUS)
 
-    def side_uses(self, name: str, group: int | None, main: str | None) -> tuple[float, str]:
+    def side_uses(self, name: str, group: int | None, main: str | None, paid: bool = True) -> tuple[float, str]:
         """(MECHD17) (uses a second, how) of a skill: the main skill's Speed, else its group's use rate
-        (conditions.skill_use_rate with the search's press choices: a cooldown, a duration, the chosen rate, else 0)."""
+        (conditions.skill_use_rate with the search's press choices: a cooldown, a duration, the chosen rate, else 0).
+        (R10 MODEL18, COST_CUT_READERS) the main at what its pools pay; `paid` False for an income the cost cap reads
+        (build.extra_income: Mana Drain's Leech, Feast of Flesh, Descent), kept at the full pace as MODEL17's
+        life_mana_income is: cut, the paid share would move with the held cut on each settle (A67-178). Survival's share of
+        those incomes is not cut yet (OPEN: they aren't in recovery.MAIN_HIT_TAGS / objective.MAIN_HIT_INCOME)."""
         build = self.build
         if main == name:
-            return number(build.call("stats", fields=["Speed"]).get("Speed")), "the main skill's uses"
+            return (number(build.call("stats", fields=["Speed"]).get("Speed")) * (main_use_cut(build) if paid else 1.0),
+                    "the main skill's uses")
         uses, how = 0.0, "not in a group with a use rate"
         for row in build.call("useRates", indices=[group])["rates"] if group else []:
             each, why, low = conditions_mod.skill_use_rate(row, models.press_choices(build))
@@ -18782,7 +18809,7 @@ class Assumptions:
             other = number(build.call("stats", fields=["ManaLeechRate"]).get("ManaLeechRate"))
             entry, _ = models.mana_drain_income(number(own.get(models.MANA_DRAIN_AMOUNT_STAT)),
                                                 number(own.get(models.MANA_DRAIN_RATE_STAT)),
-                                                *self.side_uses(models.MANA_DRAIN, drain.get("group"), main),
+                                                *self.side_uses(models.MANA_DRAIN, drain.get("group"), main, paid=False),
                                                 recovery_mod.leech_resistance(enemy_level(build)), other)
             added += [entry] if entry else []
         feast = next((s for s in raw if s.get("name") == models.FEAST_OF_FLESH), None)
@@ -18797,7 +18824,7 @@ class Assumptions:
                 number(own.get(models.FEAST_LIFE_STAT)), number(own.get(models.FEAST_MANA_STAT)),
                 number(own.get(models.FEAST_CORPSES_STAT)) or 5.0,
                 number(own.get(models.FEAST_DURATION_STAT)) / 1000 or 3.0,
-                *self.side_uses(models.FEAST_OF_FLESH, feast.get("group"), main),
+                *self.side_uses(models.FEAST_OF_FLESH, feast.get("group"), main, paid=False),
                 models.corpse_supply({n for n in names if n}, stats), max(users, 1), models.add_corpses_note(stats))
             added += entries
         descent = next((s for s in raw if s.get("name") == models.DESCENT), None)
@@ -18805,7 +18832,7 @@ class Assumptions:
             own = descent.get("levelStats") or {}
             texts = [e["text"] for e in build.call("sourceLines")["lines"]]
             fragments, fragments_how = models.descent_fragment_rate(texts)
-            side = None if main == models.DESCENT else self.side_uses(models.DESCENT, descent.get("group"), main)
+            side = None if main == models.DESCENT else self.side_uses(models.DESCENT, descent.get("group"), main, paid=False)
             maxima = build.call("stats", fields=["Life", "Mana"])
             entries, _ = models.descent_fragment_income(
                 {pool: number(own.get(stat)) or models.DESCENT_RECOVER_PCT
@@ -19067,7 +19094,9 @@ class Assumptions:
         held = getattr(self, "cap_pass", None)
         totem = held is not None and held[0] is not None and (bool(getattr(held[0], "by_totem", False))
                                                               or number(getattr(held[0], "totem_limit", 0)) > 0)
-        paid = min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0)
+        # (R10 MODEL18: COST_CUT_READERS' one shared reading, the cut PoB holds; mana_cap_scale only before a pass sets it)
+        paid = (main_use_cut(build) if getattr(build, "main_cost_cut", None) is not None
+                else min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0))
         unpaid = uses
         if casts is None and not totem and paid < 1.0:
             uses *= paid
@@ -20824,8 +20853,9 @@ class Assumptions:
         stats = self.build.call("stats", fields=["Speed", "ExertedAttackUptimeRatio"])
         other = 0.0
         if models.empowered_gain(texts):
-            uses, _ = self.empowered_uses(stats, None)
-            speed = number(stats.get("Speed"))
+            paid = models.at_paid(self.build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
+            uses, _ = self.empowered_uses(paid, None)
+            speed = number(paid.get("Speed"))
             other = min(1.0, uses / speed) if speed > 0 else 0.0
         return models.kalguur_empowered_model(texts, main, boosted,
                                               number(stats.get("ExertedAttackUptimeRatio")) / 100, other,
@@ -24145,7 +24175,8 @@ class Assumptions:
         counted than dealt (LOW; each cast taken to land, as PoB's own DPS takes it)."""
         if "Spell" not in main_types:
             return 0.0, "the main skill isn't a Spell"
-        stats = self.build.call("stats", fields=models.MODEL_FIELDS)
+        # (R10 MODEL18: COST_CUT_READERS) the main's casts at what its pools pay
+        stats = models.at_paid(self.build, self.build.call("stats", fields=models.MODEL_FIELDS))
         rate = models.crits_per_second(stats)
         return rate * window, (f"{rate:.2f} Critical Hits a second (the main skill: {number(stats.get('Speed')):.2f} uses/s x "
                                f"{number(stats.get('HitChance')):.0f}% hit x {number(stats.get('CritChance')):.1f}% "
@@ -26125,7 +26156,8 @@ class Assumptions:
             if not skill.corpses or skill.group is None:
                 continue
             if main is not None and skill.name == main.name and skill.group == main.group:
-                consumers.append((skill.name, number(stats.get("Speed"))))
+                # (R10 MODEL18: COST_CUT_READERS) the main's paid uses
+                consumers.append((skill.name, number(stats.get("Speed")) * main_use_cut(self.build)))
                 continue
             spot = self.skill_spot(skill.group, skill.name)
             rate = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}

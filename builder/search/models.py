@@ -533,6 +533,20 @@ def at_cost_cut(stats: dict, cut: float) -> dict:
     return out
 
 
+def main_paid_cut(build) -> float:
+    """(R10 MODEL18; assumptions.COST_CUT_READERS) The cost cap's cut on the main skill's uses as PoB holds it
+    (build.main_cost_cut, published by assumptions.publish_cost_cut / the models pass), in [0, 1]; 1.0 unset. The one
+    shared reading for the modules that can't import assumptions (conditions, usage, the r10 / mech modules)."""
+    cut = getattr(build, "main_cost_cut", None)
+    return 1.0 if cut is None else max(0.0, min(1.0, number(cut)))
+
+
+def at_paid(build, stats: dict) -> dict:
+    """(R10 MODEL18) at_cost_cut(stats, main_paid_cut(build)): PoB's plain stats with the main's uses at what its
+    pools pay, for a reader that takes the main's Speed / HitSpeed straight (not through stats["_main_share"])."""
+    return at_cost_cut(stats, main_paid_cut(build))
+
+
 def hits_per_second(stats: dict) -> float:
     # (R10 MECH148) a main skill whose damage is all "as though dealing" (Incinerate, Flame Wall, Solar Orb's and Volatile
     # Dead's Ignite sets, Bitter Dead's Chill set: the bridge's setNoHitDamage, by the stat set's own game text) never
@@ -12203,12 +12217,26 @@ def _full_dps_damage(skill: Skill, row: dict) -> bool:
     return number(row.get("TotalDPS")) > 0 or (row.get("name") or skill.name) != skill.name
 
 
+# (R10 MODEL18; assumptions.COST_CUT_READERS) the cost cap's cut PoB holds on the main's uses, carried in a pure model's
+# stats (the models pass's stat_stats) for the readers that take the main's uses from PoB's Speed: _skill_rate's main
+# branch (Volt, Bhatair, Rising Tempest, Vruun, Uhtred, Frost Bomb). Unset: 1 (PoB's Speed as before).
+MAIN_PAID_KEY = "_main_paid"
+
+
+def _main_paid_rate(main: Skill, stats: dict) -> tuple[float, str]:
+    """(the main skill's uses a second, how): PoB's Speed x the cost cap's cut (MAIN_PAID_KEY)."""
+    paid = stats.get(MAIN_PAID_KEY)
+    paid = 1.0 if paid is None else max(0.0, min(1.0, number(paid)))
+    return (max(number(stats.get("Speed")), 0.0) * paid,
+            f"{main.name} (main) at PoB's Speed" + (f" x the cost cap's x{paid:.3f}" if paid < 1.0 else ""))
+
+
 def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
     """(uses a second, how) of a skill: PoB's Speed if it's the main skill; a pressed side group's useRates rate x the
     press share, a triggered one's or a Full DPS one's PoB rate; any other side group conditions.skill_use_rate (GEM57,
     above)."""
     if main is not None and skill.group is not None and skill.group == main.group:
-        return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
+        return _main_paid_rate(main, stats)
     row = groups.get(skill.group) or {}
     press = row.get("_press")
     if press is not None or skill.triggered or row.get("triggered") or (row.get(IN_FULL_DPS) and _full_dps_damage(skill, row)):
@@ -12222,7 +12250,7 @@ def _skill_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> 
 def _pob_rate(skill: Skill, stats: dict, main: Skill | None, groups: dict) -> tuple[float, str]:
     """(uses a second, how) at PoB's rate x the press share (1 with none): _skill_rate's reading before GEM57 (rows)."""
     if main is not None and skill.group is not None and skill.group == main.group:
-        return max(number(stats.get("Speed")), 0.0), f"{main.name} (main) at PoB's Speed"
+        return _main_paid_rate(main, stats)
     row = groups.get(skill.group) or {}
     press = row.get("_press")
     rate = max(number(row.get("speed")) * number(press if press is not None else 1.0), 0.0)
