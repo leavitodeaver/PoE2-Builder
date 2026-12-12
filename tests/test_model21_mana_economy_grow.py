@@ -41,3 +41,20 @@ def test_the_switch_turns_it_off(monkeypatch):
 def test_a_cap_of_exactly_zero_binds():
     """(R10 MODEL22, AUDIT90 A67-213) a main held at x0 (cost_cap_paid 0.0) read as not binding ('0.0 or 1.0')."""
     assert tree_mod.Tree.mana_before_life(_tree(0.0), list(LINES)) == {1, 2, 3, 4, 5, 6, 7, 9, 10, 11}
+
+
+def test_cost_lines_that_name_no_mana_are_judged_too():
+    """(R10 MODEL22, AUDIT90 A67-214) the 1.0 tree's cost lines without the word Mana."""
+    lines = {21: ["12% increased Cost [Efficiency] of [Attack|Attacks]"],
+             22: ["8% increased Life Cost of Skills"],
+             23: ["[Storm|Storm] and [Plant|Plant] [Spell|Spells]:\n• deal 20% more damage\n• cost 10% less"],
+             24: ["Skills have +2 to [Rage] cost"],
+             25: ["10% increased [Reservation] [Efficiency] of [Herald] Skills"],
+             26: ["15% increased [Spell] Damage with [Spell|Spells] that cost Life"]}
+
+    def tree(paid):
+        return SimpleNamespace(ctx=SimpleNamespace(nodes={i: {"stats": v} for i, v in lines.items()}),
+                               conquered_lines=lambda: {}, build=SimpleNamespace(cost_cap_paid=paid))
+
+    assert tree_mod.Tree.mana_before_life(tree(1.0), list(lines)) == {22}  # (worse: always; 23's "cost 10% less" is a cut)
+    assert tree_mod.Tree.mana_before_life(tree(0.5), list(lines)) == {21, 22, 23}

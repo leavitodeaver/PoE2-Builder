@@ -101,6 +101,12 @@ MANA_WORSE = re.compile(r"\b(increased|more)\b.*\bCosts?\b(?!\W*Efficiency)|\bCo
                         r"|\b(reduced|less)\b.*\bCosts?\W*Efficiency"
                         r"|\b(reduced|less)\b.*\b(Recovery|Regeneration|Leech|Recoup|maximum Mana)\b"
                         r"|^\s*-\d+(\.\d+)? to maximum Mana", re.I)
+# (R10 MODEL22, AUDIT90 A67-214) a skill-cost line that names no Mana (1.0 tree, ggg-tree 1.0.0-preview data.json,
+# scratch/model22/a214.py: 8 nodes cut costs, "N% increased Cost [Efficiency] [of Attacks]", "Storm and Plant Spells ...
+# cost N% less", "Blue: Skills have N% less cost", the totem and Attribute ones; 9 raise the Life cost, "N% increased Life
+# Cost of Skills", which the cost cap reads for a Life-cost main): judged as MANA_ECONOMY's lines (MANA_WORSE gives the
+# direction). Not: Reservation lines (Spirit), Rage costs (no cost cap pool), "Damage with ... that cost Life" lines.
+COST_ECONOMY = re.compile(r"^(?!.*\b(Reservation|Rage\W*cost|Damage with)\b).*\bCosts?\b", re.I | re.S)
 MANA_ECONOMY_JUDGED = os.environ.get("POE2_SEARCH_MANA_ECONOMY_JUDGED", "1") != "0"  # ("0": BLOCK178's rule alone)
 
 
@@ -202,7 +208,8 @@ class Tree:
         for i in ids:
             for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
                 line = line or ""
-                if MANA_BEFORE_LIFE.search(line) or (MANA_ECONOMY_JUDGED and MANA_ECONOMY.search(line)
+                if MANA_BEFORE_LIFE.search(line) or (MANA_ECONOMY_JUDGED and (MANA_ECONOMY.search(line)
+                                                                             or COST_ECONOMY.search(line))
                                                      and (binding or MANA_WORSE.search(line))):
                     out.add(i)
                     break
