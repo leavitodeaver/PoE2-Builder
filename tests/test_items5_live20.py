@@ -173,6 +173,41 @@ def test_the_unread_lines_are_gap_rows():
     from builder.ledger.coverage import preview_unique_gaps, tool_unique_gaps
 
     gaps = tool_unique_gaps()
-    assert "(83-97)% more Spell Damage" in gaps["Screamcatcher"]
-    assert "(51-63)% more Spell Cold Damage" in gaps["Shattered Moon"]
     assert "Gain Fortified when you Block a Hit while your Shield is Raised" in preview_unique_gaps()["The Celestial Brace"]
+    # (probe POE2T15229) PoB reads these, so they are no longer gap rows (coverage.PROBED_PARSES) ...
+    assert "(83-97)% more Spell Damage" not in gaps["Screamcatcher"]
+    assert "(51-63)% more Spell Cold Damage" not in gaps["Shattered Moon"]
+    assert "Grants Skill: Level (1-20) Maul" not in gaps["Dreadroar"]
+    assert "Melee Skills have (25-75)% reduced Detonation Time" not in gaps["Caged Mammoth"]
+    # ... and this stays: PoB has no "slower" revive form (the ledger's ranged stand-in applies it: ITEMS6)
+    assert "Grants Skill: Level (1-20) Unleash" not in gaps["Screamcatcher"]  # (ITEMS6: the ledger re-maps it)
+    assert "Minions Revive (30-50)% slower" in gaps["Bonemeld"]
+    assert "Grants Skill: Level (1-20) Blazing Vortex" in gaps["The Flame of Hope"]  # (no 0.5 gem: 1.0 overlay)
+
+
+def test_the_more_spell_lines_are_left_to_pobs_own_parser():
+    # (ITEMS5, the manager 06:05) Screamcatcher's "(83-97)% more Spell Damage" and Shattered Moon's "(51-63)% more Spell
+    # Cold Damage" get NO reader of ours: PoB's ModParser reads the "N% more" form with the "spell" damage flag (its own
+    # parses below; RECHECK1's 1.0 "N% more Spell Damage" weapon prefixes rely on the same parse, RECHECK6), so a second
+    # reader would count them twice. They were coverage gap rows only because 0.5's ModCache never held that exact template
+    # (PROVEN since: probe POE2T15229 parses "90% more Spell Damage" as Damage MORE 90 flags=2 and "57% more Spell
+    # Cold Damage" as ColdDamage MORE 57 flags=2; coverage.PROBED_PARSES). The ledger adds no
+    # stand-in for them (none here: a gap row moves no number). These pins break if PoB's parse of the pieces changes.
+    from builder.ledger import translate
+    from builder.ledger.coverage import POB_SRC
+
+    cache = (POB_SRC / "Data" / "ModCache.lua").read_text(encoding="utf-8")
+    assert ('c["3% more Spell Damage per Power Charge"]={{[1]={[1]={type="Multiplier",var="PowerCharge"},flags=2,'
+            'keywordFlags=0,name="Damage",type="MORE",value=3}},nil}') in cache
+    assert 'c["130% increased Spell Physical Damage"]={{[1]={flags=2,keywordFlags=0,name="PhysicalDamage",type="INC",value=130}},nil}' in cache
+    parser = (POB_SRC / "Modules" / "ModParser.lua").read_text(encoding="utf-8")
+    assert '["^(%d+)%% more"] = "MORE",' in parser and '["spell"] = { flags = ModFlag.Spell },' in parser
+    assert translate("90% more Spell Damage") is None and translate("57% more Spell Cold Damage") is None
+
+
+def test_the_probed_parses_cite_pobs_own_reading():
+    from builder.ledger.coverage import PROBED_PARSES
+
+    assert PROBED_PARSES["#% more Spell Damage"] == "Damage MORE"
+    assert PROBED_PARSES["#% more Spell Cold Damage"] == "ColdDamage MORE"
+    assert PROBED_PARSES["Grants Skill: Level # Unleash"].startswith("ExtraSkill LIST (re-mapped")  # (ITEMS6)

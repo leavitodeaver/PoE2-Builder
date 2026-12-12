@@ -1,0 +1,109 @@
+# R10 ITEMS6, 12 Dec 2026: item lines of the 1.0 uniques (Ancestral Arbalest, Screamcatcher / every Roaring Staff) PoB
+# reads wrongly or in part. Probe POE2T15230 (scratch/items6/probe6.py on the probe server; raw scratch/items6/probe6.json).
+
+- id: granted-roaring-staff-unleash
+  title: '"Grants Skill: Level N Unleash" (every Roaring Staff, Screamcatcher; the Conquerors amulet mod): PoB grants the Unleash SUPPORT gem''s id'
+  kind: pob_wrong
+  match: '^Grants Skill: Level (\d+|\(\d+-\d+\)) Unleash$'
+  replace: ['{tags:LedgerSkill_UnleashPlayer}Grants Skill: Level {1} Unleash']
+  confidence: datamined
+  notes: >-
+    PoB's ModParser maps a granted skill by lower-case name to ONE gem id (gemIdLookup, ModParser 2191-2197: the last of
+    the gems of that name in its sorted list), and "unleash" ends on SupportUnleashPlayer, the support gem (ITEMS5's probe
+    POE2T15229; ITEMS6's POE2T15230 parses the line to an ExtraSkill), so the Roaring Staff's castable Unleash was never
+    granted. The game grants the active skill: ItemInherentSkills (game-27335028) Roaring Staff -> SkillGems 290
+    Metadata/items/Gems/SkillGemStaffUnleash, PoB's UnleashPlayer (Gems.lua "Metadata/Items/Gems/SkillGemUnleash",
+    grantedEffectId UnleashPlayer: act_int.lua "Unleash", fromItem, Spell / Cooldown / Buff / EmpowersOtherSkill; the
+    models' UNLEASH reads it). Every carrier (checked: the 1.0 tables' ItemInherentSkills and ModGrantedSkills rows whose
+    skill is one of the three SkillGems named Unleash (154 SupportGemUnleash, 290 SkillGemStaffUnleash, 628
+    SkillGemAscendancyUnleash): Roaring Staff (inherent, 290) and the 1.0 mod ConquerorsAmuletUnleash1 (290); 628, the
+    Chronomancer's, comes from the tree, not an item line; PoB's Data/Bases staff.lua 91 is the only "Unleash" grant in
+    its Bases / Uniques / ModItem files; the tool's Screamcatcher is a Roaring Staff). The replacement keeps the text and
+    tags the line; engine/bridge.lua installLedgerSkill makes the ExtraSkill PoB parsed grant UnleashPlayer at the same
+    level, as for the Voltaic Staff's Lightning Bolt (granted-voltaic-staff-lightning-bolt).
+  sources: ["data/game-27335028/tables/ItemInherentSkills.json, ModGrantedSkills.json, SkillGems.json 154 / 290 / 628",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2191-2205 (gemIdLookup, grantedExtraSkill)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Gems.lua (two gems named Unleash), Data/Bases/staff.lua 91",
+            "https://poe2db.tw/us/Roaring_Staff (Grants Skill: Unleash)"]
+  test_in_game: "Equip a Roaring Staff: Unleash is a skill on the skill bar that Empowers the next Spell."
+  status: proposed
+
+- id: items-totem-reservation-efficiency
+  title: '"N% increased Reservation Efficiency of Totem Skills" (Ancestral Arbalest): PoB part-parses it, so nothing applied'
+  kind: pob_gap
+  match: '^(\d+(?:\.\d+)?|\(\d+-\d+\))% increased Reservation Efficiency of Totem Skills$'
+  replace: ['LedgerSkillType:SummonsTotem {1}% increased Reservation Efficiency of Skills']
+  confidence: datamined
+  notes: >-
+    PoB's parse (probe POE2T15230): ReservationEfficiency INC 100 with keywordFlags Totem and the words "of Skills" left
+    over, so PoB applies none of it (a part-parsed line never applies). The game mod UniqueTotemReservationEfficiency1
+    (game-27335028 ModItemExclusive 6310, the 1.0 export) is Ancestral Arbalest's only. The stand-in is PoB's own
+    "N% increased Reservation Efficiency of Skills" (ModCache 2025 / 2409: ReservationEfficiency INC) tagged with
+    SkillType SummonsTotem (the bridge's LedgerSkillType tagged-line form, TREAD4), as PoB tags "of Minion Skills"
+    (SkillType Minion) and "of Herald Skills". "Totem Skills" read as the skills that summon a totem (PoB's SummonsTotem,
+    the game's Totem tag), MEDIUM. Under Ancestral Bond ("Totems reserve 75 Spirit each") it halves the totem skill's
+    reservation PoB charges.
+  sources: ["data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua 6310",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 1683, 2025, 2408 (the 'of Minion / Herald Skills' and plain forms)",
+            "scratch/items6/probe15230.log"]
+  test_in_game: "With Ancestral Bond and the crossbow, a Ballista's Spirit reservation is halved (37.5 rounded, not 75)."
+  status: proposed
+
+- id: granted-unleash-no-level
+  title: '"Grants Skill: Unleash" (the 1.0 Conquerors amulet mod ConquerorsAmuletUnleash1, "of Blood"): the same Unleash collision'
+  kind: pob_wrong
+  match: '^Grants Skill: Unleash$'
+  replace: ['{tags:LedgerSkill_UnleashPlayer}Grants Skill: Unleash']
+  confidence: datamined
+  notes: >-
+    The level-less form of granted-roaring-staff-unleash: the 1.0 mod ConquerorsAmuletUnleash1 (Mods row 18106, level 65,
+    one stat at 1; ModGrantedSkills -> SkillGems 290, SkillGemStaffUnleash, the castable Unleash) shows "Grants Skill:
+    Unleash" (game-27335028 stat_descriptions 144624). PoB's "grants skill: (%D+)" maps it by name as the levelled form
+    (ModParser 3599, level 1), to the support gem's id; the tag makes it UnleashPlayer. No item in the tool's pool
+    carries it yet (the Conquerors mods aren't crafted by the search): it is here for when they are.
+  sources: ["data/game-27335028/tables/Mods.json (ConquerorsAmuletUnleash1), ModGrantedSkills.json",
+            "data/pob-data-1_0/game-27335028/Data/StatDescriptions/stat_descriptions.lua 144624"]
+  test_in_game: "An amulet with the mod shows Unleash on the skill bar."
+  status: proposed
+
+- id: items-feral-keystone
+  title: '"Feral" (Dreadroar, Fellflight, Nighthowl): Shapeshifting Skills may be used with any Martial Melee Weapon; PoB doesn''t parse it'
+  kind: pob_gap
+  match: '^Feral$'
+  replace: ['mod:Feral FLAG 1']
+  confidence: datamined
+  notes: >-
+    The keystone's text (KeywordPopups Feral, game-27335028 row 226): "Shapeshifting Skills may be used with any Martial
+    Melee Weapon / Cannot Dual Wield". Martial Weapons (KeywordPopups MartialWeapon): Axes, Bows, Claws, Crossbows,
+    Daggers, Flails, Maces, Quarterstaves, Spears, Swords, Talismans, Traps; the melee ones exclude Bows, Crossbows and
+    Traps. PoB parses nothing for it (probe POE2T15230) and its Shapeshift skills carry weaponTypes { Talisman } (the
+    granted Shred, other.lua; Cross Slash), so with a mace or sword held PoB disables them ("Main Hand weapon is not
+    usable with this skill"): the three amulets' own grants (Maul, Rend, Shred) and every Shapeshift skill scored 0 off
+    a Talisman, an UNDERCOUNT. The flag is read by engine/bridge.lua bridge.installFeral, which lets a Shapeshift skill
+    treat a held martial melee weapon as a Talisman (PoB's own asThoughUsing route, Hollow Palm's) while its modifier
+    list is built. "Cannot Dual Wield": the hook gives nothing while two martial weapons are held (the build would be
+    illegal); the search isn't stopped from dual wielding with the amulet (UNVERIFIED that it ever tries: a legality
+    gap, named).
+  sources: ["data/game-27335028/tables/KeywordPopups.json (Feral, MartialWeapon, DualWield)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 300-335, 527-545 (getWeaponFlags, asThoughUsing)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 2125-2135 (Hollow Palm's asThoughUsing)"]
+  test_in_game: "With Dreadroar and a One Hand Mace, Maul can be used and shapeshifts you."
+  status: proposed
+
+- id: items-ignite-faster-on-blinded
+  title: '"Ignites you inflict on Blinded targets deal Damage N% faster" (Solerai''s Radiance): PoB doesn''t parse it'
+  kind: pob_gap
+  match: '^Ignites you inflict on Blinded targets deal Damage (\d+(?:\.\d+)?|\(\d+-\d+\))% faster$'
+  replace: ['LedgerEnemyCond:Blinded Ignites you inflict deal Damage {1}% faster']
+  confidence: datamined
+  notes: >-
+    PoB parses the unconditional form, "Ignites you inflict deal Damage N% faster" -> IgniteFaster INC (ModCache
+    8270-8274), and has the enemy's Blinded condition ("against Blinded Enemies": ActorCondition enemy Blinded, ModParser
+    2134); the "on Blinded targets" form is in no ModCache line (a coverage gap row of Solerai's Radiance, ITEMS5). The
+    stand-in is that line tagged with the enemy's Blinded condition (the bridge's LedgerEnemyCond tagged-line form,
+    TREAD4), so it counts only where the build Blinds the boss (conditions' Blinded box, set from the build's own Blind
+    sources: MECH109): no flat rate.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8270-8274", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2134",
+            "scratch/research109/dl/trade/Solerai_s_Radiance.json (the live line)"]
+  test_in_game: "Against a Blinded enemy an Ignite's duration is shorter by 1 / (1 + N/100), its damage a second higher."
+  status: proposed

@@ -52,4 +52,5 @@ def test_the_unread_lines_are_gap_rows():
 
     gaps = tool_unique_gaps()["Caged Mammoth"]
     assert "Aftershocks of Slam skills have (10-20)% chance to create Jagged Ground" in gaps
-    assert "Melee Skills have (25-75)% reduced Detonation Time" in gaps
+    # (ITEMS5, probe POE2T15229) PoB DOES read the Detonation line (DetonationTime INC -50 at the midpoint): not a gap
+    assert "Melee Skills have (25-75)% reduced Detonation Time" not in gaps

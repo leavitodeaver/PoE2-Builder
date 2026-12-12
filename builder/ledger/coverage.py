@@ -863,6 +863,54 @@ TOOL_UNIQUE_SKIP = re.compile(r"^(?:Implicits: \d+|Requires .*|Quality: .*|Varia
                               r"(?:Selected )?Base Variant: .*)$")
 
 
+# (ITEMS5, 12 Dec 2026) Lines of the tool's / the preview's uniques whose exact template no 0.5 ModCache line has, yet
+# PoB's own parser reads (the bridge-wrapped modLib.parseMod, tools/engine2/probe_tree.py's Lua): probe POE2T15229
+# (scratch/items5/probe_gap_parse.py on the probe server, 12 Dec 06:20; every gap line rolled at its whole-number midpoint;
+# 33 of 255 supported; raw: scratch/items5/gap_parse.json). Template -> PoB's parse (modifier name and type).
+# "Grants Skill: Level # Unleash", which PoB resolves to SupportUnleashPlayer (the support gem's id: ModParser's
+# gem-name lookup holds one id per name), is here since ITEMS6's ledger entry re-maps it to the castable UnleashPlayer.
+PROBED_PARSES = {
+    '# to Level of all Trap Skills': 'GemProperty LIST',  # Rune Gear
+    '#% chance to inflict Bleeding on Critical Hit with Spells': 'BleedChance BASE',  # Shattered Moon
+    '#% increased Block chance while Sprinting': 'BlockChance INC',  # Legionstride
+    '#% increased Damage while on Low Life': 'Damage INC',  # Redbeak
+    '#% increased Damage while on Low Mana': 'Damage INC',  # Bluetongue
+    '#% increased Hazard Critical Hit Chance': 'CritChance INC',  # The Infinite Pursuit
+    '#% increased Immobilisation Buildup': 'EnemyImmobilisationBuildup INC',  # Agnar
+    '#% increased Magnitude of Ignite inflicted with this weapon': 'AilmentMagnitude INC',  # Benevolence
+    '#% more Spell Cold Damage': 'ColdDamage MORE',  # Shattered Moon
+    '#% more Spell Damage': 'Damage MORE',  # Screamcatcher
+    '#% more Spell Physical Damage': 'PhysicalDamage MORE',  # Ervig's Cane
+    '#% of Physical Attack Damage Leeched as Life': 'PhysicalDamageLifeLeech BASE',  # Carnage Heart
+    'Allies in your Presence deal # to # added Attack Physical Damage': 'ExtraAura LIST; ExtraAura LIST',  # Hand of Weeping Black
+    'Cannot be Frozen': 'FreezeImmune FLAG',  # Shiversting
+    'Cold Damage also Contributes to Bleeding Magnitude': 'ColdCanBleed FLAG',  # Shattered Moon
+    'Every Rage also Grants #% increased Freeze Buildup': 'EnemyFreezeBuildup INC',  # Nighthowl
+    'Every Rage also grants #% increased physical Damage Taken': 'PhysicalDamageTaken INC',  # Abyssus
+    'Grants Skill: Level # Archmage': 'ExtraSkill LIST',  # The Thaumic Draw
+    'Grants Skill: Level # Galvanic Field': 'ExtraSkill LIST',  # Grasp of Undeath
+    'Grants Skill: Level # Mana Tempest': 'ExtraSkill LIST',  # The Thaumic Draw
+    'Grants Skill: Level # Maul': 'ExtraSkill LIST',  # Dreadroar
+    'Grants Skill: Level # Rend': 'ExtraSkill LIST',  # Fellflight
+    'Grants Skill: Level # Shred': 'ExtraSkill LIST',  # Nighthowl
+    'Grants Skill: Level # Untether': 'ExtraSkill LIST',  # The Master's Reach
+    'Has # Charm Slots': 'CharmLimit BASE',  # Molten Tenet
+    'Hits with this Weapon have # to # Added Cold Damage per Player Level': 'ColdMin BASE; ColdMax BASE',  # Agnar
+    'Leech #% of Physical Attack Damage as Life against Ignited Enemies': 'PhysicalDamageLifeLeech BASE',  # Corona of the Red Sun
+    'Life Leech recovers based on your Cold damage as well as Physical damage': 'LifeLeechBasedOnColdDamage FLAG',  # Agnar
+    'Life Leech recovers based on your Fire damage as well as Physical damage': 'LifeLeechBasedOnFireDamage FLAG',  # Corona of the Red Sun
+    'Mana Leech recovers based on Lightning Damage as well as Physical Damage': 'ManaLeechBasedOnLightningDamage FLAG',  # The Thaumic Draw
+    'Melee Skills have #% reduced Detonation Time': 'DetonationTime INC',  # Caged Mammoth
+    'You are Cursed with Despair': 'ExtraCurse LIST',  # Coward's Legacy
+    # (ITEMS6, probe POE2T15230: scratch/items6/probe6.py, raw scratch/items6/probe6.json) PoB's parse: PhysicalMin /
+    # PhysicalMax BASE, local to the weapon's hits (Condition:{Hand}Attack), PerStat Spirit div 10
+    'Hits with this weapon have # to # Added Physical Damage per # Spirit': 'PhysicalMin BASE; PhysicalMax BASE',  # Ancestral Arbalest
+    # (ITEMS6) PoB parses it to an ExtraSkill of the support's id; the ledger's pob_wrong granted-roaring-staff-unleash
+    # (items-items6.yaml) re-maps it to UnleashPlayer through installLedgerSkill, so it is no longer a gap row
+    'Grants Skill: Level # Unleash': 'ExtraSkill LIST (re-mapped: granted-roaring-staff-unleash)',  # Screamcatcher
+}
+
+
 @lru_cache(maxsize=1)
 def tool_unique_gaps() -> dict[str, frozenset[str]]:
     """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}. (ITEMS2, R10) And a replacing
@@ -918,7 +966,7 @@ def _unique_gaps_of(uniques: list[dict]) -> dict[str, frozenset[str]]:
             if not text or TOOL_UNIQUE_SKIP.match(text) or any(rx.match(text) for rx, _ in ITEM_TEXT_READS):
                 continue
             rolled = RANGE_ROLL.sub(lambda m: m.group(2), text)
-            if cached.get(template(rolled)) or cached.get(template(text)):
+            if cached.get(template(rolled)) or cached.get(template(text)) or template(rolled) in PROBED_PARSES:
                 continue
             out.setdefault(unique["name"], set()).add(text)
     return {name: frozenset(lines) for name, lines in out.items()}
