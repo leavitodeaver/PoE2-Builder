@@ -36,3 +36,8 @@ def test_worse_lines_always_better_ones_only_while_the_cap_binds():
 def test_the_switch_turns_it_off(monkeypatch):
     monkeypatch.setattr(tree_mod, "MANA_ECONOMY_JUDGED", False)
     assert tree_mod.Tree.mana_before_life(_tree(0.6), list(LINES)) == {1}
+
+
+def test_a_cap_of_exactly_zero_binds():
+    """(R10 MODEL22, AUDIT90 A67-213) a main held at x0 (cost_cap_paid 0.0) read as not binding ('0.0 or 1.0')."""
+    assert tree_mod.Tree.mana_before_life(_tree(0.0), list(LINES)) == {1, 2, 3, 4, 5, 6, 7, 9, 10, 11}

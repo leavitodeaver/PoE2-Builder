@@ -231,7 +231,9 @@ class Tree:
         A67-187: MANA_ECONOMY's note) with the nodes that move the Mana economy the cost cap reads, a worse one always,
         a better one while the cap binds now."""
         nodes, conquered = self.ctx.nodes, self.conquered_lines()
-        binding = MANA_ECONOMY_JUDGED and (getattr(getattr(self, "build", None), "cost_cap_paid", None) or 1.0) < 1.0
+        # (R10 MODEL22, AUDIT90 A67-213) a cap of exactly 0 (the main held at x0: the hardest-binding case) binds too
+        cap = getattr(getattr(self, "build", None), "cost_cap_paid", None)
+        binding = MANA_ECONOMY_JUDGED and cap is not None and cap < 1.0
         out = set()
         for i in ids:
             for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
