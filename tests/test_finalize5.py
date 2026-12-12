@@ -229,3 +229,9 @@ def test_finalize_carries_the_split_and_hands_it_to_the_fresh_score():
     fresh = inspect.getsource(inner.fresh_score)
     assert fresh.index('fresh.press_round(float("inf"))') < fresh.index("apply_press_choices(fresh, press)")
     assert "FRESH_PRESS" in fresh  # (POE2_SEARCH_FRESH_PRESS=0: its own choice, as before)
+
+
+def test_the_run_result_forwards_the_press_split():
+    from builder.search import run as run_module
+
+    assert '"press_choices": final.get("press_choices")' in inspect.getsource(run_module)  # (POE2T20727: dropped before)
