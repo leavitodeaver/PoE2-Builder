@@ -152,7 +152,7 @@ class PickMod(Model):
 
     group: str = Field(min_length=1)
     line: str = ""  # its text as the page shows it (display only)
-    min: float | None = None  # at least this value on the line's first number (not enforced yet: said in the result)
+    min: float | None = None  # at least this value on the line's first number (not enforced yet: no result row says so; the page does)
 
 
 class SlotPick(Model):

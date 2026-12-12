@@ -215,7 +215,9 @@ def options() -> dict:
         "preview_classes": preview_classes(shown),
         "lists": {
             "skills": data.active_skills, "supports": data.supports, "passives": passives,
-            "uniques": data.unique_names, "item_classes": data.item_classes, "augments": data.augments,
+            # (UI12; AUDIT84 A67-176) the uniques and item classes from the form's data (form_data: under the 1.0 rules
+            # with the preview uniques, e.g. Benevolence, the data the request check uses); 0.5: the plain data
+            "uniques": shown.unique_names, "item_classes": shown.item_classes, "augments": data.augments,
             "mechanics": mechanics,
         },
         "weapon_types": data.weapon_types,
@@ -235,14 +237,14 @@ def options() -> dict:
         "release_league": RELEASE_LEAGUE,
         # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
         # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
-        "unobtainable": unobtainable_names(),
+        "unobtainable": unobtainable_names(shown),
         # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
         "support_slots": SUPPORT_SLOTS,
         # (UI2, additive) each unique's item class, so the weapon field lists weapons only
-        "unique_types": {u["name"]: u.get("type") for u in data.uniques},
+        "unique_types": {u["name"]: u.get("type") for u in shown.uniques},  # (UI12; A67-176: form_data)
         # (UI12, additive) the item classes that sit in a hand (weapons, Shield / Focus / Quiver: the search's
         # required_items._hand_types), for the 'may go in weapon swap' tick on required weapons / off-hands
-        "hand_classes": sorted(set(data.weapon_types) | set(OFF_HAND_ITEMS)),
+        "hand_classes": sorted(set(data.weapon_types) | set(shown.weapon_types) | set(OFF_HAND_ITEMS)),
         # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
         # (uniques and augments are all priced)
         "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),
@@ -265,6 +267,20 @@ def form_data():
     """(UI7) The game data the form offers: the data a default request is checked against (preview.data_for: with the
     1.0 classes, ascendancies, gems and uniques the preview modules add while the 1.0 rules are on)."""
     return preview.data_for(BuildRequest(), data)
+
+
+_shown_lore: dict[int, Lore] = {}
+
+
+def shown_lore() -> Lore:
+    """(UI12; AUDIT84 A67-176) The game's words for the form's data (form_data): the plain `lore` under the 0.5 rules,
+    else one Lore of the 1.0 copy (with the preview uniques and gems), made once when first asked."""
+    shown = form_data()
+    if shown is data:
+        return lore
+    if id(shown) not in _shown_lore:
+        _shown_lore[id(shown)] = Lore(shown, lore.root)
+    return _shown_lore[id(shown)]
 
 
 def preview_classes(shown) -> dict[str, list[str]]:
@@ -295,7 +311,7 @@ def theme_options() -> list[dict]:
     return themes.catalog()
 
 
-def unobtainable_names() -> dict[str, dict[str, str]]:
+def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
     LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
     from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
@@ -315,9 +331,10 @@ def unobtainable_names() -> dict[str, dict[str, str]]:
         out["supports" if gem["support"] else "skills"][name] = why
     for key in ("skills", "supports"):  # a name one gem offers stays (four names are shared by two gems: COV30)
         out[key] = {name: why for name, why in out[key].items() if name not in offered}
-    kept = {u["name"] for u in data.uniques if not gone_unique(u["name"], u.get("raw"))}
+    uniques = (game or data).uniques  # (UI12; A67-176: the form's data, with the 1.0 preview uniques)
+    kept = {u["name"] for u in uniques if not gone_unique(u["name"], u.get("raw"))}
     out["uniques"] = {u["name"]: "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
-                      for u in data.uniques if u["name"] not in kept}
+                      for u in uniques if u["name"] not in kept}
     return out
 
 
@@ -453,7 +470,8 @@ def search_text() -> dict:
     from builder.web import search_text as st
     from builder.web.lore import tables_dir
 
-    return st.cached(data, lore.index(), tables_dir(lore.root))
+    shown = shown_lore()  # (UI12; AUDIT84 A67-176: the form's data: a 1.0 preview unique is found by its lines too)
+    return st.cached(shown.data, shown.index(), tables_dir(shown.root))
 
 
 @app.get("/api/lore/keywords")
@@ -465,7 +483,7 @@ def lore_keywords() -> dict:
 @app.get("/api/lore/{kind}/{name:path}")
 def lore_entry(kind: str, name: str) -> dict:
     """A gem, keyword, passive, unique or base, in the game's words (builder/web/lore.py)."""
-    entry = lore.get(kind, name)
+    entry = shown_lore().get(kind, name)  # (UI12; A67-176: a 1.0 preview unique's card text too)
     if entry is None:
         raise HTTPException(404, f"no {kind} called {name}")
     return entry
@@ -536,7 +554,8 @@ def slots_layout(body: dict) -> dict:
     SLOTS1's slot_picks.slot_layout (each slot's state yes / if / no, why, and whether PoB can score it) plus its notes."""
     from builder.request import slot_picks
 
-    return slot_picks.slot_layout(parse_request(body), data)
+    request = parse_request(body)
+    return slot_picks.slot_layout(request, preview.data_for(request, data))  # (UI12; A67-176: the request check's data)
 
 
 @app.get("/api/slots/options")
@@ -547,7 +566,13 @@ def slots_options(slot: str, base: str | None = None) -> dict:
 
     if slot not in slot_picks.pick_slots():
         raise HTTPException(404, detail=f"no slot named {slot!r}")
-    return slot_picks.slot_options(data, slot, base)
+    # (UI12; AUDIT84 A67-176) the form's data: under the 1.0 rules its uniques include the preview ones (Benevolence);
+    # the preview's own bases are hidden (they carry their uniques and are never offered as rares: preview.add_bases),
+    # so they are left out of the slot's base list
+    shown = form_data()
+    got = slot_picks.slot_options(shown, slot, base)
+    hidden = {b["name"] for b in shown.bases if b.get("hidden")}
+    return {**got, "bases": [b for b in got["bases"] if b["name"] not in hidden]}
 
 
 class SlotCardBody(BaseModel):
@@ -566,20 +591,21 @@ def slots_card(body: SlotCardBody) -> dict:
     from builder.request.itemtext import parse
     from builder.request.owned import read_item
 
+    shown = form_data()  # (UI12; AUDIT84 A67-176: the form's data, with the 1.0 preview uniques and their bases)
     if body.text:
-        read = read_item(body.text, data, body.slot)
+        read = read_item(body.text, shown, body.slot)
         return {"card": read.card, "error": read.error, "slot": read.slot, "slots": read.slots}
     if body.unique:
-        found = next((u for u in data.uniques if u.get("name") == body.unique), None)
+        found = next((u for u in shown.uniques if u.get("name") == body.unique), None)
         if found is None:
             return {"card": None, "error": f"no unique named {body.unique!r}", "slot": body.slot}
-        return {"card": parse(found.get("raw") or "", data).card(), "error": None, "slot": body.slot}
+        return {"card": parse(found.get("raw") or "", shown).card(), "error": None, "slot": body.slot}
     lines = [str(m.get("line") or m.get("group") or "") for m in body.mods]
     if body.base:
         rarity = "Rare" if lines else "Normal"
         name = "Rare: the optimizer fills the rest" if lines else body.base
         text = "\n".join([f"Rarity: {rarity}", *([name] if lines else []), body.base, *lines])
-        return {"card": parse(text, data).card(), "error": None, "slot": body.slot}
+        return {"card": parse(text, shown).card(), "error": None, "slot": body.slot}
     if lines:
         return {"card": {"rarity": "RARE", "name": "Rare: the optimizer fills the rest", "base": f"any {body.slot} base",
                          "properties": [], "requires": {}, "mods": [{"text": line, "kind": "explicit"} for line in lines],
@@ -599,7 +625,7 @@ def read_owned(body: OwnedBody) -> dict:
     "Your own items" box (builder/request/owned.py)."""
     from builder.request.owned import read_item
 
-    return read_item(body.text, data, body.slot or None, body.taken).describe()
+    return read_item(body.text, form_data(), body.slot or None, body.taken).describe()
 
 
 class InspectBody(BaseModel):

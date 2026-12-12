@@ -158,3 +158,100 @@ def test_the_request_takes_a_mods_minimum():
 
     got = BuildRequest(slot_picks=[{"slot": "Boots", "mods": [{"group": "MovementVelocity", "line": "#% increased Movement Speed", "min": 20}]}])
     assert got.slot_picks[0].mods[0].min == 20
+
+
+def _plain_without_preview_uniques(monkeypatch, web):
+    """The plain data as on t178b (ITEMS4 dropped its copy of the 1.0 tool uniques, Benevolence among them): none of the preview uniques, so the
+    page offers them only if it reads the form's data (form_data), as the request check does."""
+    from builder import preview
+
+    names = set(preview.unique_names()) | {"Benevolence"}  # (on ui-inv Benevolence is a plain-data copy: ITEMS2)
+    plain = [u for u in web.data.uniques if u["name"] not in names]
+    monkeypatch.setitem(web.data.__dict__, "uniques", plain)
+    monkeypatch.setitem(web.data.__dict__, "unique_names", sorted({u["name"] for u in plain}))
+    return names
+
+
+def test_the_page_offers_the_1_0_preview_uniques(monkeypatch):
+    # (AUDIT84 A67-176, THE USER's Benevolence) the Requirements list, each unique's class (the swap tick), the slot
+    # pickers and the item card read the form's data; under 0.5 nothing changes (form_data is the plain data)
+    from builder import rules10
+    from builder.web import app as web
+
+    if not rules10.on():
+        pytest.skip("the 1.0 rules are off (POE2_RULES=0.5): form_data is the plain data")
+    names = _plain_without_preview_uniques(monkeypatch, web)
+    shown = web.form_data()
+    assert "Benevolence" in shown.unique_names and "Benevolence" not in web.data.unique_names
+    got = web.options()
+    assert set(shown.unique_names) <= set(got["lists"]["uniques"])
+    assert names & set(shown.unique_names) <= set(got["unique_types"])
+    assert got["unique_types"]["Benevolence"] in got["hand_classes"]
+    weapon = web.slots_options("Weapon 1")
+    assert "Benevolence" in weapon["uniques"]
+    from builder.request import slot_picks
+
+    fitting = {u["name"] for u in shown.uniques if u["name"] in names
+               and slot_picks.fits(shown, "Weapon 1", u.get("type") or "", u.get("subType"))}
+    assert fitting <= set(weapon["uniques"]), fitting - set(weapon["uniques"])
+    hidden = {b["name"] for b in shown.bases if b.get("hidden")}
+    assert not hidden & {b["name"] for b in weapon["bases"]}, "a preview base is never offered as a rare"
+    card = web.slots_card(web.SlotCardBody(slot="Weapon 1", unique="Benevolence"))
+    assert card["error"] is None and card["card"]["name"] == "Benevolence", card
+    assert web.lore_entry("unique", "Benevolence")["name"] == "Benevolence"
+    assert "Benevolence" in web.search_text()["uniques"]
+
+
+def test_benevolence_picked_on_the_page_with_real_input(tmp_path, monkeypatch):
+    # (A67-176) with the plain data lacking every preview unique: Benevolence typed in Requirements is offered and
+    # picked, gets its 'may go in weapon swap' tick, and the Weapon 1 slot's unique picker lists it
+    import threading
+    import time
+
+    import uvicorn
+
+    from builder import rules10
+    from builder.web import app as web
+    from test_ui8 import _edge
+    from test_ui9 import _free_port
+
+    if not rules10.on():
+        pytest.skip("the 1.0 rules are off")
+    if _edge() is None or _node() is None:
+        pytest.skip("no Edge or Node.js to drive the page with")
+    _plain_without_preview_uniques(monkeypatch, web)
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(web.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    row = ".picker-panel .picker-row"
+    visible = "[...[...document.querySelectorAll('.picker-panel')].find(p => p.getClientRects().length)?.querySelectorAll('.picker-row') || []].map(r => r.dataset.name || r.textContent)"
+    plan = {"url": f"http://127.0.0.1:{port}/#/build", "width": 1400, "height": 1100, "settle": 15000, "steps": [
+        {"click": "input[placeholder^='Add a unique']"}, {"type": "Benevolence"}, {"wait": 1200},
+        {"eval": f"'OFFERED ' + JSON.stringify({visible})"},
+        {"click": row}, {"wait": 2000},
+        {"eval": "'REQUIRED ' + JSON.stringify(readForm().require.uniques)"},
+        {"eval": "'TICK ' + JSON.stringify([...document.querySelectorAll('#inventory .inv-swap-ticks input')].map(b => b.getAttribute('aria-label')))"},
+        {"click": "#inventory [data-slot='Weapon 2']"}, {"wait": 1200},
+        {"click": "#inventory .inv-unique"}, {"type": "Benevolence"}, {"wait": 1200},
+        {"eval": f"'SLOTLIST ' + JSON.stringify({visible})"},
+    ]}
+    try:
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(0.1)
+        plan_file = tmp_path / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        done = subprocess.run([str(_node()), str(ROOT / "tests" / "edge_drive.mjs"), str(plan_file)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=300, stdin=subprocess.DEVNULL)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    out = json.loads(done.stdout[done.stdout.index("["):])
+    said = {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in out if isinstance(line, str) and " " in line}
+    assert not [line for line in out if isinstance(line, str) and line.startswith("no ")], out
+    assert any("Benevolence" in r for r in json.loads(said["OFFERED"])), said
+    assert json.loads(said["REQUIRED"]) == ["Benevolence"], said
+    assert json.loads(said["TICK"]) == ["Benevolence may go in weapon swap"], said
+    assert any("Benevolence" in r for r in json.loads(said["SLOTLIST"])), said
