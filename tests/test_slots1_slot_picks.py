@@ -14,9 +14,14 @@ BASE = dict(level=95, class_name="Monk", ascendancies=["Acolyte of Chayula"])
 
 @pytest.fixture(scope="module")
 def data():
+    from builder import preview
     from builder.data import GameData
 
-    return GameData()
+    # (TRAIN176E) the data a request is checked against (web/app.py: preview.data_for; the search: context.py's
+    # preview.add_uniques): under the 1.0 rules it holds the preview uniques, UNIQ10's Benevolence among them. Plain
+    # GameData() had Benevolence only through ITEMS2's duplicate tool_uniques.json copy, which ITEMS4's resolution
+    # (items3-probe-m16 9e0e17b2e) dropped so the unique is defined once.
+    return preview.data_for(BuildRequest(**BASE), GameData())
 
 
 def problems(data, *picks, **fields):
