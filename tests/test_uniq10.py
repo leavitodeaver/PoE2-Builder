@@ -238,3 +238,20 @@ def test_wildwood_notes_ask_the_bridge_only_when_the_build_has_the_line():
             raise KeyError(method)  # (a stand-in build: no bridge read)
 
     assert wildwood10.notes(Silent(), ["+20% to Fire Resistance"]) == []
+
+
+# ---- AUDIT82 nit C3: Benevolence's base at 1.0's numbers (items10.BASE_GAME_10) ---------------------------------------
+
+def test_the_commander_sword_has_its_1_0_numbers_under_1_0_only(monkeypatch):
+    from builder.data import GameData
+
+    def numbers():
+        base = next(b for b in GameData().bases if b["name"] == "Commander Sword")
+        weapon = items10.base_10(base)["weapon"]
+        return weapon["PhysicalMin"], weapon["PhysicalMax"], weapon["AttackRateBase"]
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert numbers() == (40, 54, 1.45)  # (game WeaponTypes 18: 690 ms; PoB 1.0 export Bases/sword.lua 136)
+    assert items10.base_overrides_10()["Commander Sword"] == {"PhysicalMin": 40, "PhysicalMax": 54, "AttackRateBase": 1.45}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert numbers() == (36, 60, 1.5) and items10.base_overrides_10() == {}

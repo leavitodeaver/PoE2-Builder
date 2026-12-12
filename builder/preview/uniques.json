@@ -158,7 +158,7 @@
    "assumptions": [
     "the lines and their roll ranges are the 1.0 game files' (build 27312575: Mods rows UniqueGrantsTearThroughReality1, UniqueKeeperOfTheFlame1 and the unique's local rows; checked line by line against the friend's card in scratch/manager/research/uniques-1-0-GAME.md 114-130), not one card's rolls",
     "'Rallies for (10-12)% of Weapon Damage' is the Commander Sword's BASE implicit (SwordImplictRallyAura1 / 2; data/pob-data-1_0 Bases/sword.lua 134), so it is the item's implicit here",
-    "the base's weapon numbers are PoB 0.5's Commander Sword (36-60 Physical, 1.5 attacks a second); 1.0's is 40-54 at 1.45 (pob-data-1_0 Bases/sword.lua 136; the card: 40-54, 1.45): x1.06 on the base's Physical part, all of it converted to Chaos, until the 1.0 base data is live (RE-CHECK at the overlay)",
+    "the base's weapon numbers are 1.0's Commander Sword under the 1.0 rules: 40-54 Physical at 1.45 attacks a second (items10.BASE_GAME_10: game WeaponTypes 18; pob-data-1_0 Bases/sword.lua 136; the card), not PoB 0.5's 36-60 at 1.5 (that was a ~5.6% OVERCOUNT of the base's Physical a second, AUDIT82 nit C3)",
     "THE USER's rule (8 Dec): an item-granted skill level rolls up to 20: 'Level (1-20)'"
    ],
    "not_modelled": [

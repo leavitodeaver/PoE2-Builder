@@ -743,12 +743,29 @@ BASE_OVERRIDES_10 = {
 }
 
 
+# (R10 UNIQ10, AUDIT82 nit C3) A base the notes don't list whose 1.0 numbers a modelled 1.0 item needs, read from the
+# 1.0 game files themselves (build 27312575; not the notes, so not in BASE_OVERRIDES_10): name -> (where, {field: value}).
+# Commander Sword (Benevolence's base, the Rally implicit's): WeaponTypes row 18 (BaseItemTypes 1978): DamageMin 40,
+# DamageMax 54, Speed 690 ms (1.45 attacks a second), CritChance 500 (5%, unchanged); second source PoB's 1.0 export
+# Bases/sword.lua 136 (40-54, 1.45). PoB 0.5's base is 36-60 at 1.5: 72 Physical a second against 1.0's 68.2, a ~5.6%
+# OVERCOUNT of every Commander Sword's (and Benevolence's) Physical before. The values REPLACE the base's fields (they
+# don't scale them), and they equal the PoB 1.0 overlay's own (data10), so they count once with or without it.
+BASE_GAME_10 = {
+    "Commander Sword": ("WeaponTypes 18", {"PhysicalMin": 40, "PhysicalMax": 54, "AttackRateBase": 1.45}),
+}
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
-    engine's base reads use."""
+    engine's base reads use (BASE_OVERRIDES_10 from the notes, BASE_GAME_10 from the game files)."""
     from builder import rules10
 
-    return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
+    if not rules10.on():
+        return {}
+    table = {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()}
+    for name, (_, values) in BASE_GAME_10.items():
+        table[name] = {**table.get(name, {}), **values}
+    return table
 
 
 # (R10 UNIQ10) the ledger entry uniq10-rally's replacement for "Rallies for (10-12)% of Weapon Damage" (a test keeps
