@@ -798,6 +798,28 @@ def main() -> int:
         if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
             print(line)
 
+    # (PBEXPORT3, the 27331740 regen in a fresh --work) Run All's order puts uModsToText BEFORE bases, so each round's
+    # unique text loads the PREVIOUS round's Data/Bases: in a fresh work folder round 3's bases stopped at a trap .it file
+    # not yet extracted, and round 4's uModsToText failed on that half-written traptool.lua although round 4's own bases
+    # came out whole (a reused --work hid it). When the last round's only failed script is uModsToText and its bases are
+    # ok, run uModsToText once more alone, over the finished bases.
+    text = log.read_text(encoding="utf-8", errors="replace")
+    failed = set(re.findall(r"^\[(.+?)\] error", text, re.M))
+    if failed == {"uModsToText"} and re.search(r"^\[bases\] ok", text, re.M) and "uModsToText" not in a.scripts:
+        again = work / "export_uniques_again.log"
+        rc_u = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, "uModsToText"],
+                   again, env)
+        again_text = again.read_text(encoding="utf-8", errors="replace")
+        ok = rc_u == 0 and not re.search(r"^\[uModsToText\] error", again_text, re.M)
+        print(f"PBEXPORT3 uModsToText re-run over the finished bases: {'ok' if ok else 'failed'} (exit {rc_u})", flush=True)
+        for line in again_text.splitlines():
+            if line.startswith("[") or "ERROR" in line:
+                print(line)
+        if ok:
+            log = again  # (the Uniques check below reads the re-run's log)
+            if result == 3 and (not miss or absent):
+                result = 0  # (the round's one failure was this script; the files it missed aren't in the game)
+
     # (PBEXPORT2) uModsToText writes Data/Uniques/<type>.lua one by one; if it fails midway the overlay must not carry
     # a half-written file: put PoB's own back (the work copy's first commit is vendor's src)
     if re.search(r"^\[uModsToText\] error", log.read_text(encoding="utf-8", errors="replace"), re.M):
