@@ -87,3 +87,29 @@ def test_flame_training_needs_shared_teachings_and_keeper_hits():
 def test_flame_training_is_for_attacks():
     mods, notes = models.flame_training_model([SHARED], 2.0, models.Skill(name="Fireball", spell=True))
     assert mods == [] and "isn't an Attack" in notes[0]["basis"]
+
+
+def storm_caster(group=4, recovery=1.0):
+    return [models.Skill(name="Storm Caster", group=group, spell=True, triggered=True),
+            models.Skill(name="Storm Caster", group=group, cooldown_recovery=recovery)]
+
+
+def test_storm_caster_tornado_rate_from_its_interval_and_duration():
+    main = models.Skill(name="Fireball", group=1, spell=True)
+    mods, notes, groups = models.storm_caster_model(storm_caster(), main, 6.0, 58.0)
+    assert groups == {4}
+    # one every 6 s lasting 6 s: 1 up, a hit every 0.2 s = 5 hits a second
+    assert notes[0]["value"] == pytest.approx(5.0) and "58.0" in notes[0]["basis"]
+    assert mods == models.trigger_rate("Storm Caster", 5.0)
+    # 50% more Cooldown Recovery and a 9 s duration: one every 4 s, 2.25 up, 11.25 hits a second
+    _, notes, _ = models.storm_caster_model(storm_caster(recovery=1.5), main, 9.0)
+    assert notes[0]["value"] == pytest.approx(11.25)
+    # no duration from PoB: the data's 6 s
+    _, notes, _ = models.storm_caster_model(storm_caster(), main, None)
+    assert notes[0]["value"] == pytest.approx(5.0)
+
+
+def test_storm_caster_needs_its_group_and_is_not_the_main():
+    assert models.storm_caster_model([models.Skill(name="Fireball", group=1, spell=True)], None, 6.0) == ([], [], set())
+    main = models.Skill(name="Storm Caster", group=4, spell=True)
+    assert models.storm_caster_model(storm_caster(), main, 6.0) == ([], [], set())

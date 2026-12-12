@@ -9216,6 +9216,9 @@ class Assumptions:
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
+        sc_mods, sc_notes, sc_groups = self.storm_caster(found, main)  # (META1: Byrnabas' tornado)
+        storm_mods, storm_notes = storm_mods + sc_mods, storm_notes + sc_notes
+        storm_groups = {**storm_groups, **{g: None for g in sc_groups}}
         bell_mods, bell_notes, bell_groups = self.hollow_resonance(texts, stats, found, main)  # (MECHB78)
         wave_mods, wave_notes = self.concussive_runes(  # (MECHB79: Concussive Runes' shockwave)
             stats, found, main, models.rates_by_name(storm_mods + bell_mods))
@@ -9949,7 +9952,9 @@ class Assumptions:
         if any(recovery_mod.PER_RUNE_LINE.search(t.strip()) for t in texts):  # (MECHC40, R31-14: a row only)
             swap_row = recovery_mod.swap_runes_row(texts, build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([swap_row] if swap_row else [])
-        if rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts):  # (RECHECK3E: a named GAP)
+        # (RECHECK3E: a named GAP; META1: not where its grant line made the Storm Caster group, storm_caster_model's)
+        if (rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts)
+                and not any(s.name == models.STORM_CASTER and s.group is not None for s in found)):
             storm_row = models.storm_caster_gap_row(build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([storm_row] if storm_row else [])
         if any(flasks_mod.NO_LIFE_USES.match(t.strip()) for t in texts):  # (MECHC42: Last Stand, MECH89's never-on)
@@ -25893,6 +25898,20 @@ class Assumptions:
                 notes[0]["basis"] if notes else "no storm counted", tc_stay[0])
             setattr(build, models.STORM_RATES_ATTR, rates)
         return mods, notes, {g: storm.get("set") for g in groups}
+
+    def storm_caster(self, found: list[models.Skill], main: models.Skill | None
+                     ) -> tuple[list[dict], list[dict], set[int]]:
+        """(META1, models.storm_caster_model) Byrnabas' Storm Caster with the tornado's duration and hit from PoB."""
+        tornado = next((s for s in found if s.name == models.STORM_CASTER and s.spell and s.group is not None), None)
+        if tornado is None:
+            return [], [], set()
+        spot = self.skill_spot(tornado.group, models.STORM_CASTER)
+        if spot is None:
+            return models.storm_caster_model(found, main, None)
+        row = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+        sets = self.build.call("setRates", index=spot[0], active=spot[1]).get("sets") or []
+        hit = number((sets[0] if sets else {}).get("AverageDamage"))
+        return models.storm_caster_model(found, main, number(row.get("duration")) or None, hit)
 
     def storm_stay(self, radius: float | None, duration: float | None) -> tuple[float, float, str]:
         """(MECHB116, models.storm_stay) the share of an Elemental Storm's life the boss stays in it, the every-move

@@ -4315,6 +4315,46 @@ def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | Non
     return [line("Gain 1% of Damage as Extra Chaos Damage", gain, skill=main.name)], [note]
 
 
+
+# (META1, R10 1.0) Byrnabas' Storm Caster (1.0.0 line 230: "grants the Storm Caster Skill, which creates a Lightning
+# Tornado or Cold Tornado periodically sweeping through enemies"). Game 27340507: ByrnabasLightningPlayer (the Buff that
+# conjures) base_cooldown_modifiable_repeat_interval_ms 6000 with cooldown_recovery_modifiers_also_apply_to_repeat_
+# interval; ByrnabasTornadoLightningPlayer (the tornado: Spell, Triggered, InbuiltTrigger) base_skill_effect_duration
+# 6000, a hit every archon_of_chayula_tornado_attack_interval_ms 200 to enemies in its area, chasing them (archon_of_
+# chayula_chase_enemies_for_ms 1000; tornado_movement_speed_+%_final -50). PoB computes the tornado's hit (the overlay's
+# stub, lightning 11-202 at level 20) but gives it no rate (probe POE2T24411: Speed 0, TotalDPS 0): the UNDERCOUNT.
+# Rate: tornadoes up = its duration (PoB's, with the build's duration modifiers) / its interval (6 s / the Buff's
+# Cooldown Recovery), each hitting 1 / 0.2 s: hits a second = up x 5. No limit stat sits on the tornado (checked: every
+# "max_number_of_storms" / "storm_skill_limit" stat in game 27340507 sits on other storms, Morgana's Tempest's support
+# and Byrnabas' own UniqueStormLimit1 "+1 to Limit of Storm Skills"; statuse.py): uncapped overlap (UNVERIFIED).
+# The boss is in the tornado's area each hit (it chases the boss; the area radius 2.5 m: MEDIUM); no stay cut.
+STORM_CASTER = "Storm Caster"
+STORM_CASTER_INTERVAL = 6.0  # base_cooldown_modifiable_repeat_interval_ms 6000 (ByrnabasLightningPlayer)
+STORM_CASTER_HIT_INTERVAL = 0.2  # archon_of_chayula_tornado_attack_interval_ms 200 (the tornado)
+STORM_CASTER_DURATION = 6.0  # base_skill_effect_duration 6000 (the tornado), where PoB gives none
+
+
+def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0
+                       ) -> tuple[list[dict], list[dict], set[int]]:
+    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above)."""
+    tornado = next((s for s in found if s.name == STORM_CASTER and s.spell and s.group is not None), None)
+    if tornado is None or (main is not None and main.group == tornado.group):
+        return [], [], set()
+    conjurer = next((s for s in found if s.name == STORM_CASTER and not s.spell and s.group == tornado.group), None)
+    recovery = max(number(conjurer.cooldown_recovery) if conjurer is not None else 1.0, 1e-9)
+    every = STORM_CASTER_INTERVAL / recovery
+    lasts = number(duration) or STORM_CASTER_DURATION
+    up = lasts / every
+    rate = up / STORM_CASTER_HIT_INTERVAL
+    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "MEDIUM",
+            "basis": (f"a tornado every {every:.2f} s ({STORM_CASTER_INTERVAL:g} s / Cooldown Recovery x{recovery:.2f}), "
+                      f"each lasting {lasts:.2f} s (PoB's duration), so {up:.2f} up at once, each hitting every "
+                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {rate:.2f} hits a second"
+                      + (f" of {hit:,.1f}" if hit > 0 else "") + ". It chases the boss: every hit lands (MEDIUM); no "
+                      "limit on overlapping tornadoes (no limit stat on it: UNVERIFIED). PoB gave it no rate (0 before)")}
+    return trigger_rate(STORM_CASTER, rate), [note], {tornado.group}
+
+
 # Unearth's Bone Constructs (MECHB21; AUDIT28 A28-5, an UNDERCOUNT, and an OVERCOUNT found probing it). The game
 # (ActiveSkills unearth): "The bones of Corpses and dead Reviving Minions in the area are ripped out and reassembled into
 # short-lived Bone Construct Minions that fight for you. Larger Corpses create more than one Bone Construct." PoB scores

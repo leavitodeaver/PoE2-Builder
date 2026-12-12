@@ -114,3 +114,53 @@ def test_shared_teachings_reads_the_tree_granted_keepers_hits(engine10):
     after = engine10.call("setAssumptions", mods=mods, fields=["AverageDamage"])["stats"]["AverageDamage"]
     engine10.call("setAssumptions", mods=[])
     assert mods and after > before
+
+
+class _Build:
+    """The two Build calls Assumptions.storm_caster makes, on the bare engine."""
+
+    def __init__(self, engine):
+        self.engine = engine
+
+    def call(self, method, **args):
+        return self.engine.call(method, **args)
+
+    def groups(self):
+        return self.engine.call("groups")["groups"]
+
+
+def test_byrnabas_storm_caster_tornado_counts_in_full_dps(engine10):
+    """The 1.0 Byrnabas text's grant line makes the Storm Caster group; storm_caster reads the tornado's duration and hit
+    from PoB, and its rate gives the group's damage in Full DPS (PoB alone: Speed 0, probe POE2T24411)."""
+    import json
+
+    from builder.search import granted_rolls, models
+    from builder.search.assumptions import Assumptions
+
+    rows = json.loads((Path(__file__).resolve().parents[1] / "builder" / "data" / "tool_uniques.json")
+                      .read_text(encoding="utf-8"))
+    rows = rows["uniques"] if isinstance(rows, dict) else rows
+    raw = next(u["raw_1_0"] for u in rows if u["name"] == "Byrnabas")
+    assert "Grants Skill: Level (1-20) Storm Caster" in raw
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("equip", slot="Belt", raw=granted_rolls.with_level(raw, 20))
+    engine10.call("addSkillGroup", text="Fireball 20/0 1", main=True)
+    storm = next(g for g in engine10.call("groups")["groups"] if any(x["name"] == "Storm Caster" for x in g["gems"]))
+    engine10.call("setGroup", index=storm["index"], fullDPS=True, fields=[])
+    found = [models.Skill(name=s["name"], group=s.get("group"), spell=bool(s.get("spell")),
+                          cooldown_recovery=models.number(s.get("cooldownRecovery")) or 1.0)
+             for s in engine10.call("activeSkills")["skills"]]
+    main = next(s for s in found if s.name == "Fireball")
+    a = Assumptions.__new__(Assumptions)
+    a.build = _Build(engine10)
+    mods, notes, groups = a.storm_caster(found, main)
+    assert groups == {storm["index"]}
+    rate = notes[0]["value"]
+    assert rate == pytest.approx(5.0, rel=0.02)  # (6.006 s up / 6 s apart, a hit every 0.2 s)
+    hit = float(notes[0]["basis"].split(" of ")[1].split(".")[0].replace(",", "") or 0)
+    assert hit > 40  # (level 20: 58.04, probe POE2T24411)
+    before = engine10.call("stats", fields=["FullDPS"])["FullDPS"]
+    after = engine10.call("setAssumptions", mods=mods, fields=["FullDPS"])["stats"]["FullDPS"]
+    engine10.call("setAssumptions", mods=[])
+    assert after - before == pytest.approx(rate * hit, rel=0.1)
