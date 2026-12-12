@@ -15083,7 +15083,8 @@ SHOCKCHAIN_CHAINS, SHOCKCHAIN_WAVE_RADIUS = 3.0, 2.5
 def shockchain_rod_model(main: Skill | None, shocked_hits: float, chains: float, wave_hit: float, arrow_hit: float,
                          shock_how: str, boss: dict | None = None, rod_life: float = ROD_LIFE,
                          rod_limit: float = ROD_LIMIT, rod_chains: float = ROD_CHAINS,
-                         radius: float = SHOCKCHAIN_WAVE_RADIUS, forbidden: set[str] = frozenset()
+                         radius: float = SHOCKCHAIN_WAVE_RADIUS, forbidden: set[str] = frozenset(),
+                         after_chain: float = 1.0, after_how: str = ""
                          ) -> tuple[list[dict], list[dict]]:
     """(COV77, R101-74) A Shockchain Arrow main skill's chains to its own lodged rods at the boss, each releasing its
     Shockwave at the rod (see above): (an added source, notes). `shocked_hits`: its arrows a second hitting a Shocked
@@ -15094,7 +15095,10 @@ def shockchain_rod_model(main: Skill | None, shocked_hits: float, chains: float,
     bursts, up = rod_chain_bursts(shocked_hits, 1.0, chains - 1, shocked_hits, rod_life, rod_limit, rod_chains)
     stay, stay_how, fixed = rod_stay(boss, radius, bursts, up, rod_life, rod_chains) if boss is not None else (
         1.0, "", 1.0)
-    added = bursts * max(wave_hit, 0.0) * stay
+    after = max(0.0, number(after_chain)) if after_chain is not None else 1.0  # (REWORK1: CHAIN_AFTER_10's note)
+    wave_hit = max(wave_hit, 0.0) * after
+    arrow_hit = max(arrow_hit, 0.0) * after
+    added = bursts * wave_hit * stay
     if added <= 0:
         return [], []
     return [added_input("ShockchainRodChains", added)], [{
@@ -15104,7 +15108,9 @@ def shockchain_rod_model(main: Skill | None, shocked_hits: float, chains: float,
         "basis": (f"{shocked_hits:.2f} arrows a second hit the boss Shocked ({shock_how}); each chains {chains:g} times, "
                   f"to the rods lodged at the boss ({up:.1f} up: Limit {rod_limit:g}, {rod_life:g} s, at most "
                   f"{rod_chains:g} chains a rod): {bursts:.2f} chains a second, each a {wave_hit:,.0f} Shockwave at "
-                  f"its rod" + (f" x{stay:.3f} in reach ({stay_how})" if stay_how else "") + f" = +{added:,.1f} DPS "
+                  f"its rod" + (f" x{stay:.3f} in reach ({stay_how})" if stay_how else "")
+                  + (f" (each a chained hit: x{after:.2f}, {after_how or 'Chain I-III: less Hit damage after Chaining'})"
+                     if abs(after - 1.0) > 1e-9 else "") + f" = +{added:,.1f} DPS "
                   f"(PoB scores no chain to a rod). Rows: the burst as the projectile's hit "
                   f"+{bursts * max(arrow_hit, 0.0) * stay:,.1f}; the rods only extending chains, never bursting +0"
                   + (f"; the boss standing still +{bursts * max(wave_hit, 0.0):,.1f}; every move its mean length "
@@ -57559,26 +57565,33 @@ def command_life_loss(texts: Iterable[str], tribute: float, presses: dict, lives
 # ChainCountMax read when it gives one).
 ROLLING_MAGMA = "Rolling Magma"
 MAGMA_CHAINED_MORE = "active_skill_damage_+%_final_per_time_chained"
+# (REWORK1) 1.0 gives Rolling Magma's quality (0.5 a point, the overlay's RollingMagmaPlayer qualityStats) a new id;
+# its 27331740 description words only a negative value ("{0}% less Damage per Chain"); read as 0.5's "more a chain"
+# (the same quality, the same 0.5: UNVERIFIED, poe2db not checked). Over the overlay the 0.5 id is 0.
+MAGMA_CHAINED_MORE_10 = "skill_damage_+%_final_per_chain_from_skill_specific_stat"
 MAGMA_BOUNCE_METRES = 1.0  # magma_orb_base_bounce_range 10
 MAGMA_ENTRY = "model-covp2-rolling-magma-bounces"
 
 
 def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: float, boss_radius: float,
                         forbidden: set | frozenset = frozenset(), distance: float | None = None,
-                        level: dict | None = None) -> tuple[list[dict], list[dict]]:
+                        level: dict | None = None, after_chain: float = 1.0,
+                        after_how: str = "") -> tuple[list[dict], list[dict]]:
     """(ROLLING_MAGMA's note) `chains` its bounces (ChainCountMax / number_of_chains), `more` the % more a chain
     (MAGMA_CHAINED_MORE), `area` the impact radius in metres, `boss_radius` the boss's hit radius in metres;
     `distance` (COVP3) the boss's distance in metres (None: the lob lands on its centre), `level` its level stats (the
-    lob's target-distance limits, MAGMA_AIM's note)."""
+    lob's target-distance limits, MAGMA_AIM's note). `after_chain` (REWORK1, CHAIN_AFTER_10's note): x on each chained
+    impact's hit (k >= 1), Chain I-III's 1.0 "less Hit damage after Chaining"; 1 = none; `after_how` says where from."""
     if main is None or main.name != ROLLING_MAGMA or MAGMA_ENTRY in forbidden:
         return [], []
     reach = max(0.0, number(area)) + max(0.0, number(boss_radius))
     level = level or {}
     aim, aim_how = magma_aim(distance, level)
+    after = max(0.0, number(after_chain)) if after_chain is not None else 1.0
 
     def hits_at(start: float, hop: float) -> tuple[float, int]:  # (COV77: R93-1's hop and first impact, MAGMA_HOP's note)
         on = [k for k in range(int(max(0.0, number(chains))) + 1) if abs(start + k * hop) <= reach + 1e-9]
-        return sum(1 + k * number(more) / 100 for k in on), len(on)
+        return sum((1 + k * number(more) / 100) * (after if k else 1.0) for k in on), len(on)
 
     hits, count = hits_at(aim, MAGMA_HOP_METRES)
     top = (number(level.get(MAGMA_RANGE_STAT)) or 25.0) / 10
@@ -57594,6 +57607,8 @@ def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: 
                       f"{reach:.1f} m (the boss's {number(boss_radius):.1f} m hit radius + the {number(area):.1f} m impact) "
                       f"land on it, each chained one {number(more):g}% more a chain: x{hits:.2f} over PoB's one impact"
                       + (f"; {aim_how}" if aim_how else "; no distance given: the first impact on the boss's centre")
+                      + (f"; each chained impact x{after:.2f} ({after_how or 'Chain I-III: less Hit damage after Chaining'})"
+                         if abs(after - 1.0) > 1e-9 else "")
                       + "; rows: " + "; ".join(f"{label} x{v:.2f}" for label, v in rows)),
             "play": "Lob Rolling Magma at the boss's centre so its bounces roll on through it"}
     if abs(hits - 1.0) <= 1e-9:  # (COVP3: below one when the lob lands out of reach of a far boss, magma_aim)
@@ -61387,3 +61402,42 @@ def equal_resist_rows(texts: Iterable[str], parts: dict | None, minions: dict | 
                           "no minion cap, the minion at your resistance whole"),
                 "play": "Minion maximum-resistance passives let your minions take more of your resistances."})
     return rows
+
+
+# ===================================================================================================================
+# REWORK1 (12 Dec 2026): the 1.0 gem REWORKS PoB's 1.0 data (the overlay) counts nothing for, or wrongly (PBEXPORT4's
+# "Still UNMAPPED" list). Each counts once on both paths: over the overlay, and over PoB's 0.5 data under the 1.0
+# rules (pob_data_05()). New REWORK1 models go below.
+# ===================================================================================================================
+
+# (REWORK1) Chain I / II / III, 1.0 (1.0.0 line 1206: "The Damage penalty now does not apply to the first hit, only the
+# chains"; gem_stat_descriptions.csd 27331740: support_chain_hit_damage_+%_final_after_chaining "Supported Skills deal
+# {0}% less [Hit] damage after [Chain|Chaining]", -30 / -50 / -40 at Chain I / II / III, the overlay's sup_dex.lua;
+# 0.5's support_chain_hit_damage_+%_final "less Damage with Hits", the same three values, gone from the 1.0 gems).
+# The first hit: GEM77's assumptions.chain_first_hit_10 takes PoB 0.5's every-hit penalty back under the 1.0 rules;
+# over the overlay PoB maps nothing to the 1.0 stat, so no penalty either (right for a first hit). The CHAINED hits the
+# tool counts on the boss keep it, on both paths, x CHAIN_AFTER_10 = (1 + v / 100):
+#   - Rolling Magma's bounces (rolling_magma_model, k >= 1): "The skill Chains, bouncing forward" (its 1.0 description);
+#   - Shockchain Arrow's Shockwaves at its lodged rods (shockchain_rod_model): "those Chaining Hits also releasing a
+#     shockwave" (its 1.0 description): the Shockwave read as the chained hit's (MEDIUM-LOW; a row in the report).
+# Other chained hits on the boss the tool counts (checked: models.py / assumptions.py / bridge.lua for ChainCountMax,
+# ChainMax, number_of_chains, "chain" in the boss-hit models: Lightning Arrow / Lightning Spear's beams and bolts go to
+# OTHER targets (LONE_BOSS_SETS); Lightning Rod's bursts are the Rod's own hits, not the chain's; terrain chains and
+# Mirror of Refraction's chained copies are rows, not counted; KeywordPopups Chain 27331740 "Enemies cannot be targeted
+# more than once in the same Chain"): none beyond these two (checked: that grep; second source the 1.0.0 note line 1206;
+# UNVERIFIED on poe2db). A model that ever counts a chained hit on the boss must take chain_after_factor too.
+CHAIN_AFTER_STAT_10 = "support_chain_hit_damage_+%_final_after_chaining"  # (overlay: the 1.0 gems' stat)
+CHAIN_HIT_STAT_05 = "support_chain_hit_damage_+%_final"  # (PoB 0.5 data: the same value on every hit)
+
+
+def chain_after_factor(support_stats: dict | None, on10: bool) -> tuple[float, str]:
+    """(REWORK1, the note above) (x on a chained hit, how) from a skill's summed support stats under the 1.0 rules
+    (`on10`): the 1.0 stat (over the overlay) or 0.5's (over PoB's 0.5 data, the same value); (1.0, "") under 0.5's
+    rules (PoB 0.5 applies 0.5's penalty to every hit already) or with no Chain support."""
+    if not on10:
+        return 1.0, ""
+    stats = support_stats or {}
+    v = number(stats.get(CHAIN_AFTER_STAT_10)) or number(stats.get(CHAIN_HIT_STAT_05))
+    if not -100 < v < 0:
+        return 1.0, ""
+    return 1 + v / 100, f"Chain I-III (1.0): {v:g}% less Hit damage after Chaining"

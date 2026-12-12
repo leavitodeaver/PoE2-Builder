@@ -8467,12 +8467,15 @@ class Assumptions:
                 "activeSkills", levelStats=[models.ROLLING_MAGMA])["skills"]
                 if r.get("name") == models.ROLLING_MAGMA and not r.get("disabled") and r.get("levelStats")), {})
             covp2_seen = build.call("stats", fields=["ChainMax", "AreaOfEffectRadius"])
+            covp2_after, covp2_after_how = chain_after_10(build, main.name)  # (REWORK1: models.CHAIN_AFTER_STAT_10)
             covp2_mods, covp2_notes = models.rolling_magma_model(
                 main, number(covp2_seen.get("ChainMax")) or number(covp2_level.get("number_of_chains")) or 3,
-                number(covp2_level.get(models.MAGMA_CHAINED_MORE)), number(covp2_seen.get("AreaOfEffectRadius")) / 10,
+                number(covp2_level.get(models.MAGMA_CHAINED_MORE))
+                or number(covp2_level.get(models.MAGMA_CHAINED_MORE_10)),  # (REWORK1: the 1.0 quality id)
+                number(covp2_seen.get("AreaOfEffectRadius")) / 10,
                 covp2_bosses.hit_radius({**stats, "_boss": boss})[0], forbidden,
                 (number(build.call("getConfig")["input"].get("enemyDistance")) / 10) or None,  # (COVP3: magma_aim)
-                covp2_level)
+                covp2_level, after_chain=covp2_after, after_how=covp2_after_how)
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.ECHOED_AREA.match(t.strip()) for t in texts):  # (COVP2: models.ECHOED_AREA's note)
             covp2_mods, covp2_notes = models.echoed_area_model(texts, main, forbidden)
@@ -22279,7 +22282,7 @@ class Assumptions:
             dps.get(plain, 0.0) / speed, f"{shock:.0%} Shocked: {shock_how}", boss,
             rod_limit=number(level.get("number_of_lightning_rods_allowed")) or models.ROD_LIMIT,
             rod_chains=number(level.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
-            forbidden=forbidden)
+            forbidden=forbidden, **dict(zip(("after_chain", "after_how"), chain_after_10(build, main.name))))
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)
@@ -26973,3 +26976,22 @@ def ledger_uses(build: object, name: str | None) -> float | None:
     key = models.TIME_USES + str(name or "")
     return number(scales[key]) if key in scales else None
 
+
+
+# ===================================================================================================================
+# REWORK1 (12 Dec 2026): readers for the 1.0 gem reworks' models (models.py's REWORK1 section). New ones go below.
+# ===================================================================================================================
+
+def chain_after_10(build: object, name: str | None) -> tuple[float, str]:
+    """(REWORK1, models.CHAIN_AFTER_STAT_10's note) x on the chained hits the tool counts for skill `name` on the boss
+    (Rolling Magma's bounces, Shockchain Arrow's rod Shockwaves): Chain I-III's 1.0 after-Chaining penalty read from the
+    skill's own supports, on both data paths; (1.0, "") under 0.5's rules or with no Chain support on it."""
+    from builder import rules10
+
+    if not name or not rules10.on():
+        return 1.0, ""
+    stats = [models.CHAIN_AFTER_STAT_10, models.CHAIN_HIT_STAT_05]
+    for row in build.call("activeSkills", supportStats=stats)["skills"]:
+        if row.get("name") == name and not row.get("disabled"):
+            return models.chain_after_factor(row.get("supportStats"), True)
+    return 1.0, ""
