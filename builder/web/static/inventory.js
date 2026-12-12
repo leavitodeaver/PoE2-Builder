@@ -348,13 +348,15 @@ const Inventory = (() => {
     const baseInput = el("input", { class: "inv-rare-base", value: draft.base, placeholder: "Any base (optional)", "aria-label": `${slot}: rare's base` });
     const modInput = el("input", { class: "inv-mod", placeholder: "Find a mod (e.g. maximum life)", "aria-label": `${slot}: must-have mod` });
     // (UI12; the manager 11 Dec 22:14, item 2) each chosen mod's MINIMUM-VALUE box: at least this on the line's first
-    // number (its first '#'). Sent as PickMod.min. The search accepts it but doesn't hold the item to it yet (SLOTS1's
-    // schema.PickMod: "not enforced yet"; checked: no builder/search or builder/request code reads a pick mod's min,
-    // grep 11 Dec), so the box says so
+    // number (its first '#'), sent as PickMod.min. (UI12; A67-177, the manager 11 Dec 23:20) SLOTS2 e5bbc7ab2 ENFORCES
+    // it: Check request refuses a minimum the group's best tier can't roll; the search rolls the affix up to it, and the
+    // end check names any pick left below it. The box shows the best tier's top roll (the options' `top`)
+    const topOf = new Map(opts.mods.map((m) => [m.group, m.top]));
     const chosen = el("ul", { class: "inv-mods" }, draft.mods.map((m, i) => el("li", {}, m.line || m.group, " ",
-      el("label", { class: "inv-mod-min", title: "At least this value on the mod's first number (#). Noted with the pick; "
-        + "the search doesn't hold the item to it yet" }, "at least ",
-      el("input", { type: "number", step: "any", class: "inv-min", value: m.min ?? "", placeholder: "#",
+      el("label", { class: "inv-mod-min", title: "At least this value on the mod's first number (#): the search rolls the mod "
+        + `up to it${topOf.get(m.group) != null ? `; its best tier rolls at most ${topOf.get(m.group)}` : ""}` }, "at least ",
+      el("input", { type: "number", step: "any", class: "inv-min", value: m.min ?? "",
+        placeholder: topOf.get(m.group) != null ? `≤ ${topOf.get(m.group)}` : "#", ...(topOf.get(m.group) != null ? { max: topOf.get(m.group) } : {}),
         "aria-label": `${m.line || m.group}: at least`, oninput: (event) => { m.min = event.target.value; } })),
       " ",
       el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${m.line || m.group}`, onclick: () => { draft.mods.splice(i, 1); draw(); } }, "×"))));
@@ -364,7 +366,7 @@ const Inventory = (() => {
         mods: draft.mods.map((m) => ({ group: m.group, line: m.line, ...(minOf(m) != null ? { min: minOf(m) } : {}) })) }) },
     "Use this rare");
     body.append(el("p", { class: "hint" }, "A rare with these mods; the optimizer picks their tiers and fills the rest. "
-      + "'At least' is noted with the pick; the search doesn't hold the item to it yet."),
+      + "'At least': the search rolls that mod at least this high (Check request says if no tier can)."),
       el("label", {}, "Base ", baseInput), chosen, el("label", {}, "Must-have mod ", modInput), el("p", {}, use));
     Picker.attach(baseInput, { items: () => opts.bases?.map((b) => ({ name: b.name, note: b.type })) ?? [], kind: null, single: true,
       ariaLabel: `${slot}: rare's base`, onPick: (name) => { draft.base = name; draft.mods = []; draw(); } });
@@ -394,9 +396,11 @@ const Inventory = (() => {
       if (!draft.text) { result.replaceChildren(el("p", { class: "notice" }, "Paste an item first.")); return; }
       try {
         const got = await api("/api/slots/card", { method: "POST", body: { slot, text: draft.text } });
-        const wrong = !got.error && got.slots?.length && !got.slots.includes(slot);
+        // (a swap slot's paste reads as its set 1 twin: slot_picks.read_slot; AUDIT82 A67-156)
+        const wrong = !got.error && got.slots?.length && !got.slots.includes(slot) && !got.slots.includes(slot.replace(/ Swap$/, ""));
         const problem = got.error || (wrong ? `it goes in ${got.slots.join(" / ")}, not ${slot}` : null);
         result.replaceChildren(...(got.card && globalThis.ItemCard ? [ItemCard.render(got.card)] : []),
+          ...(!problem && got.card ? [readLine(got.card)] : []),
           ...(problem ? [el("p", { class: "error-text" }, `Can't use it here: ${problem}`)] : []));
         use.disabled = !!problem;
       } catch (error) {
@@ -405,7 +409,27 @@ const Inventory = (() => {
     } }, "Read");
     use.addEventListener("click", () => setPick(slot, { text: draft.text, owned: true }));
     area.addEventListener("input", () => { use.disabled = true; });
-    body.append(area, el("p", {}, read, " ", use), result);
+    body.append(el("p", { class: "hint inv-paste-what" }, pasteWhat(slot)), area, el("p", {}, read, " ", use), result);
+  }
+
+  // (UI12; SLOTS2 e5bbc7ab2, the manager 12 Dec 06:09) pasted flasks and charms are read now: say what the tool reads
+  // from a paste in this slot (itemtext.card's properties, SLOTS2's list), and after reading, what it read
+  function pasteWhat(slot) {
+    if (slot === "Flask 1" || slot === "Flask 2") {
+      return `A ${slot === "Flask 1" ? "Life" : "Mana"} flask. Read: its quality, how much it recovers and over how long, `
+        + "its charges (used per drink and held), and its mod lines.";
+    }
+    if (slot.startsWith("Charm")) {
+      return "A charm. Read: how long it lasts, its charges (used and held), its effect, the 'Used when ...' condition "
+        + "that sets it off, and its mod lines.";
+    }
+    return "Read: its name, base, properties and mod lines.";
+  }
+  function readLine(card) {
+    const props = (card.properties || []).map((p) => `${p.name} ${p.value}`.trim());
+    const mods = (card.mods || []).length;
+    return el("p", { class: "hint inv-paste-readline" }, `Read: ${[card.name || card.base, ...props].filter(Boolean).join("; ")}`
+      + `${mods ? `; ${mods} mod line${mods > 1 ? "s" : ""}` : ""}.`);
   }
 
   function setup() {

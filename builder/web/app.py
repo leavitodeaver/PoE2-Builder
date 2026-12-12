@@ -572,7 +572,11 @@ def slots_options(slot: str, base: str | None = None) -> dict:
     shown = form_data()
     got = slot_picks.slot_options(shown, slot, base)
     hidden = {b["name"] for b in shown.bases if b.get("hidden")}
-    return {**got, "bases": [b for b in got["bases"] if b["name"] not in hidden]}
+    # (UI12; SLOTS2 e5bbc7ab2) each mod group's best-tier top roll (mod_groups' 'top'), for the 'at least' box
+    base_row = next((b for b in slot_picks.slot_bases(shown, slot) if b["name"] == base), None) if base else None
+    tops = {g: row.get("top") for g, row in slot_picks.mod_groups(shown, slot, base_row).items()}
+    return {**got, "bases": [b for b in got["bases"] if b["name"] not in hidden],
+            "mods": [{**m, "top": tops.get(m["group"])} for m in got["mods"]]}
 
 
 class SlotCardBody(BaseModel):
@@ -593,7 +597,10 @@ def slots_card(body: SlotCardBody) -> dict:
 
     shown = form_data()  # (UI12; AUDIT84 A67-176: the form's data, with the 1.0 preview uniques and their bases)
     if body.text:
-        read = read_item(body.text, shown, body.slot)
+        from builder.request import slot_picks
+
+        # (UI12; AUDIT82 A67-156) the slot read_item knows: a swap slot reads as its set 1 twin (slot_picks.read_slot)
+        read = read_item(body.text, shown, slot_picks.read_slot(body.slot) if body.slot else None)
         return {"card": read.card, "error": read.error, "slot": read.slot, "slots": read.slots}
     if body.unique:
         found = next((u for u in shown.uniques if u.get("name") == body.unique), None)
