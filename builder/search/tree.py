@@ -83,6 +83,25 @@ TRAVELLER_OPTIONS = (4, 5, 6)
 # slot-restricting passives' rule above it), from a snapshot so the cut goes back with it.
 MANA_BEFORE_LIFE = re.compile(r"taken from Mana before Life", re.I)
 MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", "1") != "0"  # ("0": the old commit)
+# (R10 MODEL21, AUDIT89 A67-187: BLOCK178 closed only the Mind over Matter lines) Any passive that moves the Mana economy
+# the cost cap reads (Assumptions.mana_cap: Mana costs, Mana regeneration / recovery / leech / recoup, maximum Mana for
+# the fight's starting pool) is also scored on the held cut until the next resolve. One that makes it WORSE (increased
+# or more cost, reduced or less recovery / regeneration / maximum Mana, a "-N to maximum Mana") can start or deepen a
+# cut: an OVERCOUNT, so it is always judged resolved; one that makes it better matters only while the cap binds now
+# (build.cost_cap_paid under 1: an UNDERCOUNT of its gain), so it is judged resolved only then (otherwise the resolve buys
+# nothing, and Mana regeneration notables are common). Removals likewise (recap_removed). The words: MANA_ECONOMY finds
+# the line, MANA_WORSE its direction (LOW-MEDIUM: a line naming both reads as worse, the cautious side). 1.0 words a
+# cost cut as "N% increased Mana Cost [Efficiency]" (better) and a cost rise "reduced ... Cost Efficiency" (worse): the
+# Efficiency lines read the other way round (1.0 tree: 224 economy nodes, 17 Mind over Matter ones; ggg-tree
+# 1.0.0-preview data.json, scratch/model21/cnt.py).
+MANA_ECONOMY = re.compile(r"\bMana\b.*\b(Costs?|Recovery|Regeneration|Regenerated?|Leech(ed)?|Recoup(ed)?)\b"
+                          r"|\b(Costs?|Leech(ed)?|Recoup(ed)?|Regenerat\w*|Recover\w*)\b.*\bMana\b|\bmaximum Mana\b",
+                          re.I)
+MANA_WORSE = re.compile(r"\b(increased|more)\b.*\bCosts?\b(?!\W*Efficiency)|\bCosts?\b(?!\W*Efficiency).*\b(increased|more)\b"
+                        r"|\b(reduced|less)\b.*\bCosts?\W*Efficiency"
+                        r"|\b(reduced|less)\b.*\b(Recovery|Regeneration|Leech|Recoup|maximum Mana)\b"
+                        r"|^\s*-\d+(\.\d+)? to maximum Mana", re.I)
+MANA_ECONOMY_JUDGED = os.environ.get("POE2_SEARCH_MANA_ECONOMY_JUDGED", "1") != "0"  # ("0": BLOCK178's rule alone)
 
 
 @dataclass
@@ -172,11 +191,20 @@ class Tree:
                 if line in SLOT_RESTRICTIONS}
 
     def mana_before_life(self, ids) -> set[int]:
-        """(BLOCK178: MANA_BEFORE_LIFE's note) the nodes here whose lines put damage on Mana before Life."""
+        """(BLOCK178: MANA_BEFORE_LIFE's note) the nodes here whose lines put damage on Mana before Life; (R10 MODEL21,
+        A67-187: MANA_ECONOMY's note) with the nodes that move the Mana economy the cost cap reads, a worse one always,
+        a better one while the cap binds now."""
         nodes, conquered = self.ctx.nodes, self.conquered_lines()
-        return {i for i in ids
-                for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or [])
-                if MANA_BEFORE_LIFE.search(line or "")}
+        binding = MANA_ECONOMY_JUDGED and (getattr(getattr(self, "build", None), "cost_cap_paid", None) or 1.0) < 1.0
+        out = set()
+        for i in ids:
+            for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
+                line = line or ""
+                if MANA_BEFORE_LIFE.search(line) or (MANA_ECONOMY_JUDGED and MANA_ECONOMY.search(line)
+                                                     and (binding or MANA_WORSE.search(line))):
+                    out.add(i)
+                    break
+        return out
 
     def conquered_lines(self) -> dict[int, list[str]]:
         """The lines of the nodes a socketed Timeless jewel conquered (bridge conqueredNodes: PoB replaces a conquered
