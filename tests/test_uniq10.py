@@ -72,7 +72,7 @@ def test_each_line_pob_ignores_on_benevolence_has_its_stand_in():
     assert found["(200-300)% increased Magnitude of Ignite inflicted with this weapon"] == \
         "uniq10-ignite-magnitude-this-weapon"
     assert translate("(200-300)% increased Magnitude of Ignite inflicted with this weapon")[1] == \
-        ["LedgerSkillType:Attack (200-300)% increased Magnitude of Ignite"]
+        ["Attacks with this Weapon have (200-300)% increased Magnitude of Ignite"]  # (A67-160: its own hand only)
 
 
 def test_rally_is_pobs_main_hand_weapon_damage_aura_for_allies():
@@ -238,3 +238,37 @@ def test_wildwood_notes_ask_the_bridge_only_when_the_build_has_the_line():
             raise KeyError(method)  # (a stand-in build: no bridge read)
 
     assert wildwood10.notes(Silent(), ["+20% to Fire Resistance"]) == []
+
+
+# ---- AUDIT82 nit C3: Benevolence's base at 1.0's numbers (items10.weapon_bases_10; A67-174: BASE_GAME_10 dropped) ------
+
+def test_the_commander_sword_has_its_1_0_numbers_under_1_0_only(monkeypatch):
+    from builder.data import GameData
+
+    def numbers():
+        base = next(b for b in GameData().bases if b["name"] == "Commander Sword")
+        weapon = items10.base_10(base)["weapon"]
+        return weapon["PhysicalMin"], weapon["PhysicalMax"], weapon["AttackRateBase"]
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert numbers() == (40, 54, 1.45)  # (game WeaponTypes 18: 690 ms; PoB 1.0 export Bases/sword.lua 136)
+    row = items10.base_overrides_10()["Commander Sword"]  # (A67-174: RECHECK1B's whole row also has CritChanceBase / Range)
+    assert {k: row[k] for k in ("PhysicalMin", "PhysicalMax", "AttackRateBase")} == {"PhysicalMin": 40, "PhysicalMax": 54,
+                                                                                   "AttackRateBase": 1.45}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert numbers() == (36, 60, 1.5) and items10.base_overrides_10() == {}
+
+
+# ---- AUDIT82 R1: the Rally implicit once, with or without PoB's 1.0 bases (the data10 overlay) -------------------------
+
+def test_the_rally_implicit_is_added_once_whether_or_not_the_base_already_carries_it(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rally = "Rallies for (10-12)% of Weapon Damage"
+    plain = {"name": "Commander Sword", "type": "One Hand Sword", "weapon": {}}  # (PoB 0.5's base: no implicit)
+    overlay = {**plain, "implicit": rally}  # (pob-data-1_0 Bases/sword.lua 134: the 1.0 base carries it)
+    for base in (plain, overlay):
+        lines = items10.implicit_10(base)["implicit"].split("\n")
+        assert lines.count(rally) == 1 and lines.count(items10.RALLY_STANDIN_10) == 1, lines
+    # applied twice (a base read through implicit_10 again): still once each
+    again = items10.implicit_10(items10.implicit_10(plain))["implicit"].split("\n")
+    assert again.count(rally) == 1 and again.count(items10.RALLY_STANDIN_10) == 1
