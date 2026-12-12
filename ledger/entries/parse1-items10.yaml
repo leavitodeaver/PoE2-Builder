@@ -118,17 +118,21 @@
   title: Abyssus, Every Rage also grants N to M Added Physical Damage to Melee Attacks
   kind: pob_gap
   match: '^Every Rage also grants (\d+) to (\d+) Added Physical Damage to Melee Attacks$'
-  replace: ['Melee Attacks have Adds {1} to {2} Physical Damage per Rage']
+  replace: ['Every Rage also grants {1} to {2} Added Physical Damage with Melee Attacks']
   confidence: datamined
   notes: >-
     1.0 mod UniqueRageAlsoGrantsAddedPhysicalDamage1 (Abyssus, 1 to 3), stats minimum / maximum
-    physical_melee_attack_damage_+_per_rage (global: every Melee Attack). PoB's "^melee attacks have " (ModParser
-    1310: the Melee flag), its "adds N to M physical damage" and its "per rage" (ModParser 1474: Multiplier Rage) make
-    the same modifier. Real PoB (POE2T24300, Boneshatter at 30 Rage): raw 85.34 -> 85.34 (nothing), stand-in 193.49.
-    The Rage is the build's own (the tool's Rage model sets PoB's Rage multiplier).
+    physical_melee_attack_damage_+_per_rage (global: every Melee Attack). "Every Rage also grants" is an effect OF
+    Rage: PoB's "^every rage also grants " (ModParser 1422) scales by Multiplier:RageEffect (CalcPerform 789: the
+    stacks x the build's Rage effect, 0 under "No Rage effect", ModParser 2847), and "added physical damage with melee
+    attacks" keeps the Melee flag; the stand-in parses whole (POE2T24308). (AUDIT90 A67-225, FIXED: the first stand-in,
+    "Melee Attacks have Adds N to M Physical Damage per Rage", read Multiplier:Rage, so it counted in full under Primal
+    Hunger's "No Rage effect": 54.75 -> 128.07.) Real PoB (POE2T24308, Boneshatter at 30 Rage, through our ledger):
+    raw 85.34 -> 85.34 (nothing), stand-in 193.49; with "No Rage Effect": 54.75 -> 54.75; a bow: unchanged.
   sources: ["data/game-27340507/tables/Mods.json (UniqueRageAlsoGrantsAddedPhysicalDamage1)",
-            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1310, 1474",
-            "scratch/parse1/p24300.log (POE2T24300)"]
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1422, 2847",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789",
+            "scratch/parse1/p24300.log (POE2T24300)", "scratch/parse1/p24308.log (POE2T24308)"]
   test_in_game: "At 20 Rage, a Melee Attack's added Physical Damage on its tooltip rises by 20 to 60."
   status: proposed
 
@@ -153,19 +157,25 @@
   title: One-hand sword implicit, Culling Strike against Unique Enemies
   kind: pob_gap
   match: '^Culling Strike against Unique (?:Enemies|Targets)$'
-  replace: ['Culling Strike']
+  replace: ['Melee Weapon Attacks have Culling Strike']
   confidence: datamined
   notes: >-
-    1.0 base implicit SwordImplicitCullingStrikeAgainstUnique1, stat local_culling_strike_vs_unique_enemy. PoB parses no
-    "against unique" Culling line (checked: ModParser.lua's every "culling strike" key, 5455-5466, and every "unique
-    enem" key, 1234-1454: the unique ones tag RareOrUnique and none of them is Culling); its plain "Culling Strike" (ModParser 5455, CanCull) is the stand-in. The tool scores
-    against Unique bosses (its boss presets), where the line's condition always holds; the stand-in also Culls Rare /
-    Magic enemies and a second weapon's hits, which a fight against a Unique boss doesn't reach (LOW, an OVERCOUNT only against non-Unique
-    enemies, which the tool's boss presets don't score). Real PoB (POE2T24300, Boneshatter): raw CombinedDPS 54.75 -> 54.75 (nothing), stand-in 57.63
-    (PoB's CullMultiplier, which the tool's cull assumptions read).
+    1.0 base implicit SwordImplicitCullingStrikeAgainstUnique1, stat local_culling_strike_vs_unique_enemy (local: this
+    weapon's hits). PoB parses no "against unique" Culling line (checked: ModParser.lua's every "culling strike" key,
+    5455-5466, and every "unique enem" key, 1234-1454: the unique ones tag RareOrUnique and none of them is Culling),
+    and no "with this weapon" Culling wording either (POE2T24308: "Attacks / Hits with this Weapon have Culling
+    Strike" unparsed). The stand-in is PoB's "melee weapon attacks have culling strike" (ModParser 5457: CanCull with
+    the Attack and WeaponMelee flags), so only melee weapon attacks Cull. (AUDIT90 A67-224, FIXED: the first stand-in,
+    plain "Culling Strike", Culled every skill: Frostbolt with the sword 147 -> 154.74, the overcount POBA3E fixed for
+    two other local Culling lines.) Real PoB (POE2T24309, through our ledger's rare path): Boneshatter 54.75 -> 57.63
+    (PoB's CullMultiplier, which the tool's cull assumptions read); Frostbolt 147 -> 147; Infernal Cry no Cull.
+    Left (LOW, OVERCOUNTs): an OFF-HAND melee weapon's attacks also Cull when dual wielding (PoB's {Hand}Attack tag
+    needs the bridge, as POBA3E's parseMod wrapper, engine/bridge.lua 601-626, did for two exact lines); Rare / Magic
+    enemies (the tool's boss presets are Unique, where the line's condition holds).
   sources: ["data/game-27340507/tables/Mods.json (SwordImplicitCullingStrikeAgainstUnique1)",
-            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5455 (culling strike)",
-            "scratch/parse1/p24300.log (POE2T24300)"]
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5455-5457 (culling strike)",
+            "scratch/parse1/p24300.log (POE2T24300)", "scratch/parse1/p24308.log (POE2T24308)",
+            "scratch/parse1/p24309.log (POE2T24309)"]
   status: proposed
 
 # ---- batch 2 (12 Dec ~13:00) -----------------------------------------------------------------------------------------
