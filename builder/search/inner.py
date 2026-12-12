@@ -6347,6 +6347,54 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
 TREE_PASS_GUARD = os.environ.get("POE2_SEARCH_TREE_PASS_GUARD", "1") != "0"
 
 
+TREE_PASS_HALF_TRIES = 4  # (SEARCHB29: tree_pass_halves; LOW, a search-effort setting: each try is a grow and a weigh)
+TREE_PASS_HALF_SECONDS = 20.0  # (SEARCHB29: the halves' window at least, past an undone pass that used the whole one; LOW)
+
+
+def tree_pass_halves(search: "Search", deadline: float) -> str:
+    """(SEARCHB29, TREE_PASS_GUARD) After an undone pass: spend a SHARE of the points left (half at first), the rest held
+    back from Tree.grow (its points_left read less them), keep it when the weighed score doesn't fall, else put it back and
+    try half that share; up to TREE_PASS_HALF_TRIES tries within the pass's deadline. 21030 (bt6) kept all 116 points
+    unspent after its undone pass: Life, resistances and attributes all short. Returns the trace's words."""
+    from builder.pob.pool import Cancelled
+
+    build, tree = search.build, search.tree
+    share, kept, tries = 0.5, 0, 0
+    own = "points_left" in tree.__dict__
+    plain = tree.points_left
+    try:
+        while tries < TREE_PASS_HALF_TRIES and deadline - clock.now() > 1.0:
+            left = plain()
+            spend = int(left * share)
+            if spend < 1:
+                break
+            tries += 1
+            before, snap, reserve = build.score, build.snapshot(), left - spend
+            tree.points_left = lambda: plain() - reserve
+            try:
+                search.step("tree pass", tree.grow, deadline)
+            except Cancelled:
+                pass
+            finally:
+                if own:
+                    tree.points_left = plain
+                else:
+                    del tree.points_left
+            search.weigh_uptimes()
+            if build.score < before - EPSILON:
+                build.restore(snap)
+                search.weigh_uptimes()
+                share /= 2
+            else:
+                kept += left - plain()
+    finally:
+        if own:
+            tree.points_left = plain
+        elif "points_left" in tree.__dict__:
+            del tree.points_left
+    return f"; then {kept} of them spent in parts ({tries} tr{'ies' if tries != 1 else 'y'})" if tries else ""
+
+
 def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass") -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
@@ -6381,6 +6429,7 @@ def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = 
         search.weigh_uptimes()
         search.points_stop = "no gain"
         undone = f"; UNDONE: the weighed score fell {guard[0]:.4f} -> {lost:.4f}"
+        undone += tree_pass_halves(search, max(deadline, clock.now() + TREE_PASS_HALF_SECONDS))
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
     trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "

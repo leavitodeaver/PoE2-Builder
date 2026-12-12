@@ -54,3 +54,33 @@ def test_a_gaining_pass_is_kept_and_the_switch_off_keeps_the_loss(monkeypatch):
     s, _ = _search(-60.0, -1000066.0)
     inner.tree_pass_round(s, 60.0, [])
     assert s.build.score == -1000066.0
+
+
+def test_after_an_undone_pass_the_points_are_spent_in_parts_that_weigh_no_worse(monkeypatch):
+    """A fake where spending past 40 of the 114 points zeroes the weighed build: the whole pass is undone, then half
+    (57) fails, a quarter of what's left (28) is kept, and so on within the tries."""
+    monkeypatch.setattr(inner, "TREE_PASS_GUARD", True)
+    build = B()
+    tree = SimpleNamespace(reclaim_rows=[])
+    tree.points_left = lambda: build.points
+
+    def grow(deadline):
+        left = tree.points_left()  # (reads the reserve the halves set)
+        if left <= 0:
+            return False
+        build.points -= left
+        build.score += 0.1 * left
+        return True
+
+    tree.grow = grow
+
+    def weigh():
+        if 114 - build.points > 40:
+            build.score = -1000066.0
+
+    s = SimpleNamespace(build=build, tree=tree, weigh_uptimes=weigh, step=lambda phase, fn, *a: bool(fn(*a)))
+    trace = []
+    inner.tree_pass_round(s, 60.0, trace, label="unspent points")
+    spent = 114 - build.points
+    assert 0 < spent <= 40 and build.score > -68.57 and "spent in parts" in trace[0][0]
+    assert tree.points_left() == build.points  # (the reserve gone again)
