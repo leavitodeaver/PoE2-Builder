@@ -235,9 +235,18 @@ class Tree:
         deadline run out; then the next frontier the same way. grow's full re-ranking is the refinement after it
         (POE2T20723: grow's opening evaluation of the whole frontier never finished in its 16 s on 1 loaded worker,
         114 points left). No jewel socket (its fill is grow's) and no slot-restricting node (grow's enforce step).
-        Returns the points spent."""
+        Returns the points spent.
+
+        (FINALIZE5; the manager 11 Dec 23:25: inside the run's hard end) under the build's hard stop (Build.stop_at, set
+        by the caller), an OutOfTime ends the fill and keeps what it committed (partial beats empty): raised inside the
+        what-if batch, nothing was committed; raised by a commit's own recalculation (Build.tick runs after the score is
+        set, and clears stop_at), that node is still checked and taken back if the build scores worse. self.quick_cut
+        says the stop fired."""
+        from builder.search.state import OutOfTime
+
         start = self.points_left()
         rejected: set[int] = set()
+        self.quick_cut = False
         while clock.now() < deadline:
             left = self.points_left()
             if left <= 0:
@@ -249,7 +258,11 @@ class Tree:
             if not candidates:
                 break
             pool = sorted(candidates, key=lambda c: (c.cost, c.id))[:rank]
-            self.evaluate(pool)
+            try:
+                self.evaluate(pool)
+            except OutOfTime:
+                self.quick_cut = True
+                break
             took = False
             for c in sorted(pool, key=lambda c: (-c.value, c.cost, c.id)):
                 left = self.points_left()
@@ -259,17 +272,24 @@ class Tree:
                     continue
                 before = self.build.score
                 allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
-                self.build.allocate(add=[c.id], attribute=self.attribute)
+                try:
+                    self.build.allocate(add=[c.id], attribute=self.attribute)
+                except OutOfTime:  # (FINALIZE5: committed and scored; stop_at is cleared, so the take-back runs)
+                    self.quick_cut = True
                 self.round += 1
                 if self.build.worse(before):
                     added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
                     self.build.allocate(remove=sorted(added))
                     rejected.add(c.id)
+                    if self.quick_cut:
+                        break
                     continue
                 took = True
                 if self.checkpoint is not None:
                     self.checkpoint()
-            if not took:
+                if self.quick_cut:
+                    break
+            if not took or self.quick_cut:
                 break
         return start - self.points_left()
 
