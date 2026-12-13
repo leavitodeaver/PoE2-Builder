@@ -125,3 +125,19 @@ def test_a_merge_past_the_sockets_drops_the_weakest_support():
     build = _Build(main, {(want, ()): 140.0}, others=[[_gem("Poison Trap")]])
     assert _gems(build).weaver_round(deadline=float("inf"))
     assert tuple(x["name"] for x in build.group["gems"]) == want
+
+
+def test_weaver_cost_note_names_the_literal_reading_and_the_other_as_a_row():
+    """(META2, AUDIT93 A67-293) the result note says the literal reading is scored (UNVERIFIED) and gives META1's
+    reading (each trap 70% of its own base cost) as a row only where it differs by more than 1%."""
+    from builder.search import models
+
+    (note,) = models.weaver_cost_notes({"manaCost": 66, "speed": 0.2, "weaverOwnShare": 51 / 94},
+                                       ["Fire Trap", "Poison Trap"])
+    assert note["confidence"] == "UNVERIFIED" and note["value"] == 66
+    assert "70% of the SUM" in note["basis"] and "Fire Trap, Poison Trap" in note["basis"]
+    assert "13.2 Mana a second" in note["basis"] and "Row, the other reading" in note["basis"]
+    assert "36 Mana a use, 7.2 a second" in note["basis"] and "RE-CHECK in game" in note["basis"]
+    (alone,) = models.weaver_cost_notes({"manaCost": 36, "speed": 0.2, "weaverOwnShare": 1.0}, ["Fire Trap"])
+    assert "Row" not in alone["basis"]
+    assert models.weaver_cost_notes(None, ["Fire Trap"]) == []

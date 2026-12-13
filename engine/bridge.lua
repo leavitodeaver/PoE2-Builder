@@ -3054,6 +3054,72 @@ end
 -- PoB already prices the rest right (POE2T24420): each socketed trap at its throw's cooldown rate with the hidden
 -- SupportWeaverTrapPlayer's base_cooldown_speed_+% (10 at level 20), and the Weaver's own Throw set deals no damage
 -- (SEARCH35's noDamageSets: POE2T24424).
+-- (META2, AUDIT93 A67-293, the manager 15:55 / 16:42) THE GAME'S WORDING READ LITERALLY: "This Skill's base cost is
+-- equal to 70% of the base costs of Socketed Skills" (meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_
+-- skills): ONE Weaver use costs 70% of the SUM of every socketed trap's base cost, then the use's own cost modifiers.
+-- META1's reading charged each throw 70% of its OWN base cost; the main trap's (PoB's ManaPerSecondCost, which the Mana
+-- cap and the cost readers take) left the other socketed traps' costs uncharged (the side-spend readers skip the main
+-- group): an OVERCOUNT where Mana binds, larger since META2's weaver_merge puts traps with different cooldowns in one
+-- group. Now each socketed throw also carries the OTHER socketed throws' level costs as <Resource>CostBase (CalcOffence
+-- 2231 adds it to the base before the supports' multiplier, INC and MORE), so a throw's cost is 70% of the sum x its
+-- own cost modifiers: the Weaver use's are taken as the main throw's (the same supports and global lines; a support
+-- that can't support one of the traps, or a line naming one trap, differs: MEDIUM). The use rate stays the main
+-- throw's (one Weaver press throws them all). UNVERIFIED (not in-game tested; poe2db Weavers_Trap carries the same
+-- line). "Base cost" here is the level table's cost (as PoB's own base), the supports' multiplier then applied to the
+-- sum, which equals MECH140's Animus reading (base x multiplier, summed) where the traps share the group's supports.
+-- The other reading (each throw 70% of its own) is the result note's row (models.weaver_cost_notes) via useRates'
+-- weaverOwnShare. Costs are summed per env: a throw rebuilt in a copied env (CalcActiveSkill copyActiveSkill) sees only
+-- the throws built in it (its own: the old reading there).
+function bridge.weaverLevelCosts(activeSkill)  -- (not a local: the main chunk is at Lua's 200-local limit)
+	local effect = activeSkill.activeEffect
+	local grantedEffect = effect and effect.grantedEffect
+	local level = effect and (effect.grantedEffectLevel
+		or (grantedEffect and grantedEffect.levels and grantedEffect.levels[effect.level]))
+	local out = { }
+	for resource, value in pairs(level and level.cost or { }) do
+		local cost = data.costs and data.costs[resource]
+		if type(value) == "number" and cost then
+			out[resource] = value / (cost.Divisor or 1)
+		end
+	end
+	return out
+end
+
+function bridge.weaverSumCosts(env, activeSkill)
+	if not (env and activeSkill.socketGroup and activeSkill.skillModList) then
+		return
+	end
+	env.weaverThrows = env.weaverThrows or { }
+	local list = env.weaverThrows[activeSkill.socketGroup] or { }
+	env.weaverThrows[activeSkill.socketGroup] = list
+	for k = #list, 1, -1 do  -- (a rebuilt throw: its old mod list is gone)
+		if list[k].skill == activeSkill then
+			table.remove(list, k)
+		end
+	end
+	table.insert(list, { skill = activeSkill, costs = bridge.weaverLevelCosts(activeSkill), mods = { } })
+	local total = { }
+	for _, entry in ipairs(list) do
+		for resource, value in pairs(entry.costs) do
+			total[resource] = (total[resource] or 0) + value
+		end
+	end
+	for _, entry in ipairs(list) do
+		for resource, value in pairs(total) do
+			local mod = entry.mods[resource]
+			if not mod then
+				mod = modLib.createMod(resource .. "CostBase", "BASE", 0,
+					"Weaver's Trap: the other socketed traps' base costs (one use pays 70% of their sum)")
+				entry.mods[resource] = mod
+				entry.skill.skillModList:AddMod(mod)
+			end
+			mod.value = value - (entry.costs[resource] or 0)
+		end
+		local mana = total.Mana or 0
+		entry.skill.weaverOwnShare = mana > 0 and (entry.costs.Mana or 0) / mana or nil
+	end
+end
+
 function bridge.installWeaverTrapCost()
 	if bridge.weaverTrapCost or not (data and data.skills and data.skills.WeaverTrapThrowPlayer) then
 		return
@@ -3079,6 +3145,7 @@ function bridge.installWeaverTrapCost()
 				if gem.enabled ~= false and granted and granted.id == "WeaverTrapThrowPlayer" then
 					activeSkill.skillModList:NewMod("Cost", "MORE", bridge.weaverTrapCost - 100,
 						"Weaver's Trap: its use costs " .. bridge.weaverTrapCost .. "% of the socketed skills' base costs")
+					bridge.weaverSumCosts(env, activeSkill)
 					break
 				end
 			end
@@ -9842,6 +9909,9 @@ function bridge.useRates(args)
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
+				-- (META2, A67-293) a Weaver-socketed throw's own share of the socketed traps' summed base Mana cost
+				-- (bridge.weaverSumCosts): the other reading's cost is manaCost x this
+				weaverOwnShare = skill.weaverOwnShare and jsonNumber(skill.weaverOwnShare) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316

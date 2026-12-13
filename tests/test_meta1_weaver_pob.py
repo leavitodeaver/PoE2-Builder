@@ -102,3 +102,26 @@ def test_two_trap_groups_merged_into_one_weaver_group_keep_both_traps_in_full_dp
     speed = {r.get("skillId"): float(r.get("speed") or 0) for r in rates}
     assert speed["FireTrapPlayer"] == pytest.approx(1.1 / 6, rel=1e-3)
     assert speed["PoisonTrapPlayer"] == pytest.approx(1.1 / 3, rel=1e-3)
+
+
+def test_one_weaver_use_costs_70_percent_of_the_socketed_traps_summed_base_costs(engine10):
+    """(META2, AUDIT93 A67-293: the game's wording read literally, UNVERIFIED) "This Skill's base cost is equal to 70% of
+    the base costs of Socketed Skills": with Fire Trap and Poison Trap socketed, each throw (the main one is the one the
+    Mana cap reads) costs 70% of BOTH base costs, not of its own (META1's reading); useRates' weaverOwnShare gives the
+    other reading's row."""
+    fire, _ = _rows(engine10, "Fire Trap 20/0 1")
+    poison, _ = _rows(engine10, "Poison Trap 20/0 1")
+    woven, _ = _rows(engine10, "Weaver's Trap 20/0 1\nFire Trap 20/0 1\nPoison Trap 20/0 1")
+    base = {k: float(next(r for i, r in rows.items() if i.endswith("ThrowPlayer") and "Weaver" not in i)["manaCost"])
+            for k, rows in (("fire", fire), ("poison", poison))}
+    throws = {i: r for i, r in woven.items() if i.endswith("ThrowPlayer") and "Weaver" not in i}
+    assert len(throws) == 2 and base["fire"] > 0 and base["poison"] > 0
+    for skill_id, row in throws.items():
+        assert float(row["manaCost"]) == pytest.approx(0.7 * (base["fire"] + base["poison"]), abs=1.01)
+        own = base["fire"] if "Fire" in skill_id else base["poison"]
+        assert float(row["weaverOwnShare"]) == pytest.approx(own / (base["fire"] + base["poison"]), rel=1e-3)
+    # a throw on its own in a Weaver group: its own share is 1 (the two readings agree)
+    alone, _ = _rows(engine10, "Weaver's Trap 20/0 1\nFire Trap 20/0 1")
+    row = next(r for i, r in alone.items() if i.endswith("ThrowPlayer") and "Weaver" not in i)
+    assert float(row["weaverOwnShare"]) == pytest.approx(1.0)
+    assert float(row["manaCost"]) == pytest.approx(0.7 * base["fire"], abs=1.01)

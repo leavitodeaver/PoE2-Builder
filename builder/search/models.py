@@ -3151,8 +3151,8 @@ NOT_MODELED_YET = {
 # NOT_MODELED_YET, OTHER_METAS or DEPRECATED (tests/test_models.py), so none is dropped silently.
 OTHER_METAS = {
     # (META1) moved from NOT_MODELED_YET: the search's Weaver round (gems.Gems.weaver_round) + its cost (bridge)
-    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs (bridge "
-                     "installWeaverTrapCost); PoB prices each socketed trap at its throw rate with the hidden support's "
+    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of the SUM of their base "
+                     "costs a use (bridge installWeaverTrapCost / weaverSumCosts; UNVERIFIED, weaver_cost_notes); PoB prices each socketed trap at its throw rate with the hidden support's "
                      "+10% cooldown speed; the weaver round (gems.weaver_round) tries it in front of the main traps",
     "Blasphemy": "turns socketed Curses into Auras (60 Spirit per Curse): a Spirit choice, not a trigger (the Spirit step, gems.blasphemy_option)",
     "Pounce": "a Werewolf slam that triggers a socketed Mark on the highest-rarity enemy hit (the marks round, gems.mark_round)",
@@ -4316,6 +4316,34 @@ def spirit_vessel_notes(skills: list[dict]) -> list[dict]:
                           "basis": COMPANION_ASSUMED.get(vessel["name"], "") + "; you can't use them yourself (its "
                                    "hidden support)", "confidence": "MEDIUM"})
     return notes
+
+
+WEAVER_COST_READING = (
+    "Weaver's Trap's cost, the game's wording read literally (\"This Skill's base cost is equal to 70% of the base costs "
+    "of Socketed Skills\"; poe2db Weavers_Trap the same; UNVERIFIED: not in-game tested): one use pays 70% of the SUM "
+    "of its socketed traps' base costs, then the use's own cost modifiers (here the main trap's: the same supports and "
+    "global lines), at the main trap's use rate (engine/bridge.lua weaverSumCosts; AUDIT93 A67-293)")
+
+
+def weaver_cost_notes(row: dict | None, traps: list[str]) -> list[dict]:
+    """(META2, AUDIT93 A67-293) The result note naming the Weaver cost reading scored (WEAVER_COST_READING) for a main
+    trap thrown by Weaver's Trap. `row`: the main trap's useRates row (manaCost: one use's Mana under the literal reading;
+    speed: uses a second; weaverOwnShare: its own share of the summed base Mana cost, from the bridge); `traps`: the
+    socketed traps' names. The other reading (each throw pays 70% of its OWN base cost) is a row only where it differs
+    by more than 1% (the manager's ruling, 15:55)."""
+    if not row:
+        return []
+    cost, speed = number(row.get("manaCost")), number(row.get("speed"))
+    share = number(row.get("weaverOwnShare")) if row.get("weaverOwnShare") is not None else 1.0
+    per_second = cost * speed
+    basis = (f"{WEAVER_COST_READING}: {', '.join(traps)}, {cost:,.0f} Mana a use x {speed:.3g} uses a second = "
+             f"{per_second:,.1f} Mana a second")
+    if 0 < share < 0.99:
+        basis += (f". Row, the other reading (each trap pays 70% of its own base cost, the main one's {share:.0%} of the "
+                  f"sum): {cost * share:,.0f} Mana a use, {per_second * share:,.1f} a second")
+    return [{"label": "Weaver's Trap: Mana a use (70% of the socketed traps' summed base costs)", "value": round(cost, 1),
+             "basis": basis + ". RE-CHECK in game: one Weaver use's Mana cost with two traps socketed",
+             "confidence": "UNVERIFIED"}]
 
 
 # (META1) what the 1.0 companions' prices rest on (engine/bridge.lua installSocketCompanions has the evidence)
