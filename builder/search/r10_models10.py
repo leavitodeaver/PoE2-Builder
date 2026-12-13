@@ -339,6 +339,48 @@ def graven_stakes_rate(firing: float, free: float, interval: float, second: bool
                   f"fired at PoB's {firing:.2f}/s: {rate:.2f} shots/s, in use {rate / firing:.0%} of the fight")
 
 
+# --- Bloodwell (Cradle of Blood) ---------------------------------------------------------------------------------------
+# (ITEMS14; RESEARCH112 13 Dec ~08:05, the manager 07:51 "then Cradle of Blood") Cradle of Blood (1.0 unique Anemic Flask):
+# "Gains (2-5) Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost", "(200-400)% increased
+# maximum Charges", "Requires no charge to use", "Consumes all charges when used to grant Bloodwell for (8-12) seconds"
+# (1.0 PoB data ModItemExclusive 39-40). Bloodwell (KeywordPopups, game 27353744): "Gain 1% of Damage as Extra Physical
+# damage per 10 Flask charges consumed to grant it" (Misc BloodwellMagnitudePerChargesMultiplier 0.1). PoB reads only the
+# maximum Charges (FlaskCharges INC); the rest: here.
+# - Charges a second r: each skill use with an upfront Life cost gains g x floor(100 x cost / maximum Life) charges
+#   (whole 1%s: the lower reading, UNVERIFIED), at the build's own uses: the main skill's (PoB's LifePerSecondCost /
+#   LifeCost) and each other group's at its press rate (useRates lifeCost). No Life cost: 0 (CLAUDE.md: no flat rate).
+# - The play: drink it as each Bloodwell ends (every D s; it needs no charges), so each drink consumes r x D charges, up to
+#   the flask's maximum C, for a Bloodwell held all fight at min(rD, C) / 10 % (waiting to fill it gives the same average
+#   where rD < C: C / 10 for D s every C / r s). As DamageGainAsPhysical BASE (PoB's "Gain N% of Damage as Extra
+#   Physical Damage", ModCache). Not read: "increased Flask Charges gained" on these charges (UNVERIFIED whether it
+#   applies: the lower reading); the first fill's ramp (MEDIUM).
+LIFE_COST_CHARGES = re.compile(r"^Gains (\d+(?:\.\d+)?) Charges? when you use a skill per 1% of maximum Life in that "
+                               r"Skill's Upfront Cost$", re.I)
+BLOODWELL_LINE = re.compile(r"^Consumes all charges when used to grant Bloodwell for (\d+(?:\.\d+)?) seconds$", re.I)
+BLOODWELL_PER_CHARGE = 0.1  # % of Damage as Extra Physical per charge consumed (Misc BloodwellMagnitudePerChargesMultiplier)
+
+
+def bloodwell_gain(per_pct: float, uses: list[tuple[str, float, float]], life: float, cap: float,
+                   duration: float) -> tuple[float, str]:
+    """(% of Damage as Extra Physical held, how) for Cradle of Blood (the note above). `uses`: (skill, uses a second, its
+    upfront Life cost a use); `cap`: the flask's maximum charges; `duration`: Bloodwell's seconds."""
+    if life <= 0 or duration <= 0 or per_pct <= 0:
+        return 0.0, "no maximum Life or Bloodwell duration read"
+    rate, parts = 0.0, []
+    for name, per_second, cost in uses:
+        steps = math.floor(100.0 * cost / life + 1e-9)
+        got = per_second * per_pct * steps
+        if got > 0:
+            rate += got
+            parts.append(f"{name} {per_second:.2f}/s x {cost:,.0f} Life ({steps:g}% of {life:,.0f}) x {per_pct:g}")
+    if rate <= 0:
+        return 0.0, "no skill of the build has an upfront Life cost of 1% of maximum Life or more: no charges, no Bloodwell"
+    held = min(rate * duration, cap) if cap > 0 else rate * duration
+    pct = held * BLOODWELL_PER_CHARGE
+    return pct, (f"{rate:.2f} charges a second ({'; '.join(parts)}); drunk as each {duration:g} s Bloodwell ends: "
+                 f"{held:.0f} charges a drink (maximum {cap:.0f}) = {pct:.1f}% of Damage as Extra Physical all fight")
+
+
 # --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------
 # (ITEMS13; the manager 13 Dec 05:11 / 05:20 (2), ITEMS12's design, ITEMS8's both-sides rule) Powertread's 1.0 line "20%
 # chance when you spawn a Remnant for it to be a Power Charge Remnant instead" (1.0 PoB data ModItemExclusive

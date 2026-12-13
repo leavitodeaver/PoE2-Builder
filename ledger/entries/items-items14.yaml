@@ -18,3 +18,21 @@
   sources: ["builder/search/r10_models10.py (OVERLOAD_LINE, graven_stakes_rate)", "builder/search/assumptions.py (graven_reload)", "scratch/manager/held_inbox/ITEMS14.txt (RESEARCH112, 13 Dec ~07:05)"]
   test_in_game: "Equip Penance with a second Ammunition skill; empty Load Graven Stakes and check it doesn't Reload; time how many stakes it holds after 5 s on the other skill."
   status: proposed
+
+- id: model-items14-cradle-of-blood-bloodwell
+  title: "Cradle of Blood (1.0): charges from the build's upfront Life costs, Bloodwell's 1% of Damage as Extra Physical per 10 charges (assumptions.cradle_of_blood)"
+  kind: model
+  model: cradle_of_blood
+  match: '^Consumes all charges when used to grant Bloodwell for (\d+(?:\.\d+)?) seconds$'
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH112 (13 Dec, one live listing) and the 1.0 PoB data (ModItemExclusive 39-40; Misc
+    BloodwellMagnitudePerChargesMultiplier 0.1; KeywordPopups Bloodwell). Charges a second from each skill use's upfront
+    Life cost (whole 1%s of maximum Life: the lower reading), the main's (LifePerSecondCost / LifeCost) and the other
+    groups' at their press rates (bridge useRates lifeCost). Drunk as each Bloodwell ends: min(charges a second x its
+    duration, the flask's maximum) / 10 % of Damage as Extra Physical, DamageGainAsPhysical BASE. No Life cost: 0.
+    Bridge flaskData: "No Mana Recovery" zeroes its Mana, "Requires no charge to use" makes a use cost 0 charges
+    (flasks.charges_per_use).
+  sources: ["builder/search/r10_models10.py (BLOODWELL_LINE, bloodwell_gain)", "builder/search/assumptions.py (cradle_of_blood)", "data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua"]
+  test_in_game: "With Cradle of Blood and a skill costing 5% of Life, use the skill 10 times, drink: Bloodwell should read (10 x 5 x g) / 10 % Extra Physical."
+  status: proposed

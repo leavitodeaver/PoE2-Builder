@@ -149,3 +149,35 @@ def test_powertread_cuts_grim_feasts_stored_life():
     cut = models.minion_alive_model([warriors, main, feast], main, stats, [line])
     assert alive(plain) < alive(cut) < alive(fed)
     assert "Power Charge Remnants instead (Powertread)" in cut[1][0]["basis"]
+
+
+def test_bloodwell_from_life_costs():
+    # (ITEMS14: Cradle of Blood) 2 uses/s at 300 Life of 5,000 (6%) x 4 = 48 charges/s; 10 s Bloodwell: 480, capped at 200
+    pct, how = r10_models10.bloodwell_gain(4.0, [("Bone Cage", 2.0, 300.0)], 5000.0, 200.0, 10.0)
+    assert pct == pytest.approx(20.0) and "200 charges a drink" in how
+    pct, _ = r10_models10.bloodwell_gain(4.0, [("Bone Cage", 0.5, 300.0)], 5000.0, 200.0, 10.0)  # (12/s x 10 = 120)
+    assert pct == pytest.approx(12.0)
+    assert r10_models10.bloodwell_gain(4.0, [("Spark", 2.0, 49.0)], 5000.0, 200.0, 10.0)[0] == 0.0  # (under 1%: none)
+    assert r10_models10.bloodwell_gain(4.0, [], 5000.0, 200.0, 10.0)[0] == 0.0
+    assert r10_models10.LIFE_COST_CHARGES.match(
+        "Gains 4 Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost")
+    assert r10_models10.BLOODWELL_LINE.match("Consumes all charges when used to grant Bloodwell for 10 seconds")
+
+
+def test_cradle_of_blood_is_a_preview_flask_with_its_base():
+    from builder import preview
+    from builder.search import flasks
+
+    row = next(r for r in preview.unique_rows() if r["name"] == "Cradle of Blood")
+    assert row["base"] == "Anemic Flask" and "No Mana Recovery" in row["raw"]
+    base = next(b for b in preview.base_rows() if b["name"] == "Anemic Flask")
+    assert base["flask"]["mana"] == 333 and base["flask"]["chargesMax"] == 50
+    assert flasks.charges_per_use({"kind": "Flask", "chargesUsed": 10, "noChargeNeeded": True}, None) == 0.0
+    penance = next(r for r in preview.unique_rows() if r["name"] == "Penance")
+    assert not any(x.startswith("'Inactive Ammunition") for x in penance["not_modelled"])
+
+
+def test_cradle_of_blood_ledger_entry():
+    from builder.ledger import entries
+
+    assert assumptions.BLOODWELL_ENTRY in {e.id for e in entries()}

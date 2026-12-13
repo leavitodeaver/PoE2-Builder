@@ -1804,6 +1804,8 @@ def charges_per_use(info: dict, gain: Charges) -> float:
     only shows it; its charmData.chargesUsed has only the charm's own local line): before, Zerphi's Genesis's increase
     was missed (an OVERCOUNT) and belt affixes', passives' and Ryslatha's Coil's reductions (an undercount). Not rounded
     (the game's rounding of the total is UNVERIFIED; PoB floors the local line)."""
+    if info.get("noChargeNeeded"):  # (ITEMS14: "Requires no charge to use", Cradle of Blood; bridge flaskData)
+        return 0.0
     used = info.get("chargesUsed") or 0
     if info.get("kind") == "Flask":
         # (POBAFIX3, rank 103 / #966: Charges.life_used_inc's note) the build's "increased / reduced Flask Charges used"

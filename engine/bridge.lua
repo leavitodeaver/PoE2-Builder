@@ -9568,6 +9568,8 @@ function bridge.useRates(args)
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
+				-- (ITEMS14, Cradle of Blood's charges per 1% of maximum Life in a skill's Upfront Cost) PoB's LifeCost
+				lifeCost = type(output.LifeCost) == "number" and jsonNumber(output.LifeCost) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316
@@ -13119,8 +13121,20 @@ function bridge.flaskData(args)
 			end
 			-- a flask that "cannot be Used but applies its Effect constantly" (Lavianga's Spirits): PoB has no rule for it
 			for _, modLine in ipairs(item.explicitModLines or { }) do
-				if modLine.line and modLine.line:lower():find("cannot be used but applies its effect constantly", 1, true) then
+				local text = modLine.line and modLine.line:lower() or ""
+				if text:find("cannot be used but applies its effect constantly", 1, true) then
 					entry.constant = true
+				end
+				-- (ITEMS14: Cradle of Blood, 1.0) "No Mana Recovery" / "No Life Recovery": PoB parses neither (no ModParser
+				-- form), so its flask data kept the base's 333 Mana; the flask recovers nothing
+				if text == "no mana recovery" then
+					entry.manaTotal, entry.noRecovery = 0, true
+				elseif text == "no life recovery" then
+					entry.lifeTotal, entry.noRecovery = 0, true
+				end
+				-- (ITEMS14) "Requires no charge to use" (PoB: no form): usable at any charge count
+				if text == "requires no charge to use" then
+					entry.noChargeNeeded = true
 				end
 			end
 		end

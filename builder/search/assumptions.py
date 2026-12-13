@@ -2612,6 +2612,49 @@ def graven_reload(build: Build, found: list, main, texts: list[str]) -> tuple[li
     return models.copy_only([mod], found, main, lambda c: True), [note]
 
 
+BLOODWELL_ENTRY = "model-items14-cradle-of-blood-bloodwell"
+
+
+def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(ITEMS14; r10_models10.BLOODWELL_LINE's note) Cradle of Blood's Bloodwell from the build's upfront Life costs."""
+    if not rules10.on() or BLOODWELL_ENTRY in set(build.ctx.request.forbid_ledger_entries):
+        return [], []
+    gain_m = next((m for t in texts if (m := r10_models10.LIFE_COST_CHARGES.match((t or "").strip()))), None)
+    well_m = next((m for t in texts if (m := r10_models10.BLOODWELL_LINE.match((t or "").strip()))), None)
+    if gain_m is None or well_m is None:
+        return [], []
+    flask = next((o for o in (getattr(build, "equipped", None) or {}).values()
+                  if getattr(o, "raw", None)
+                  and any(r10_models10.BLOODWELL_LINE.match(line.strip()) for line in o.raw.splitlines())), None)
+    cap = number(((build.call("flaskData", raws=[flask.raw])["results"] or [{}])[0] or {}).get("chargesMax")) \
+        if flask is not None else 0.0
+    row = build.call("stats", fields=["Life", "LifeCost", "LifePerSecondCost"])
+    life = number(row.get("Life"))
+    uses: list[tuple[str, float, float]] = []
+    if main is not None and number(row.get("LifeCost")) > 0:
+        uses.append((main.name, number(row.get("LifePerSecondCost")) / number(row.get("LifeCost")), number(row.get("LifeCost"))))
+    indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
+                      and (main is None or g["index"] != main.group)})
+    if indices:
+        choices = models.press_choices(build)
+        for rate in build.call("useRates", indices=indices)["rates"]:
+            cost = number(rate.get("lifeCost"))
+            if cost > 0:
+                per_second = number(rate.get("speed")) if rate.get("triggered") else models.press_use_rate(
+                    rate, models.press_choice(rate, choices))[0]
+                uses.append((str(rate.get("name") or "another skill"), per_second, cost))
+    pct, how = r10_models10.bloodwell_gain(float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
+    note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
+            "confidence": "MEDIUM", "value": f"{pct:.1f}% of Damage as Extra Physical",
+            "basis": how + ". PoB reads only its maximum Charges; whole 1%s of maximum Life a use (the lower reading, "
+                           "UNVERIFIED); increased Flask Charges gained not applied to these (UNVERIFIED)",
+            "play": ("Drink Cradle of Blood each time Bloodwell ends (it needs no charges); its charges come from your "
+                     "skills' Life costs. Without Life costs: nothing." + f" This build: {pct:.1f}%.")}
+    if pct <= 0:
+        return [], [note]
+    return [models.raw_mod("DamageGainAsPhysical", "BASE", pct, tag="Bloodwell")], [note]
+
+
 def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
     """(MECHB87, models.lifelong_friend's note) {Temporary non-Companion minion skill: its uses a second} (its group's
     useRates row: PoB's trigger rate when triggered, else skill_use_rate at the search's press choices); {} without the
@@ -11428,6 +11471,9 @@ class Assumptions:
         # (ITEMS14: Graven Stakes can't Reload; its bolts from Penance's Overload, r10_models10.OVERLOAD_LINE)
         gsr_mods, gsr_notes = graven_reload(build, found, main, line_texts)
         hand_mods, hand_notes = hand_mods + gsr_mods, hand_notes + gsr_notes
+        # (ITEMS14: Cradle of Blood's Bloodwell, r10_models10.BLOODWELL_LINE)
+        cob_mods, cob_notes = cradle_of_blood(build, main, line_texts)
+        hand_mods, hand_notes = hand_mods + cob_mods, hand_notes + cob_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))
