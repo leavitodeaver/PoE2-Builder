@@ -274,6 +274,7 @@
    "type": "Amulet",
    "key": "Rondel of Fragility, Lunar Amulet",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:30; RECHECK3E's pre-switch note): over the 1.0 PoB overlay PoB's own export carries this entry's raw_1_0 text line for line (checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(30-50)% increased Damage"
    ],
@@ -294,6 +295,7 @@
    "type": "Ring",
    "key": "Seed of Cataclysm, Lazuli Ring",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(30-50)% increased Critical Hit Chance for Spells"
    ],
@@ -334,6 +336,7 @@
    "type": "Spear",
    "key": "The Ordained, Grand Spear",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(150-250)% increased Physical Damage"
    ],
@@ -397,6 +400,7 @@
    "type": "Gloves",
    "key": "Candlemaker, Sombre Gloves",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(20-40)% increased Fire Damage"
    ],
@@ -418,6 +422,7 @@
    "type": "Two Hand Mace",
    "key": "Tidebreaker, Pointed Maul",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(120-150)% increased Physical Damage"
    ],
@@ -555,6 +560,7 @@
    "type": "Belt",
    "key": "Ryslatha's Coil, Ornate Belt",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(30-40)% less minimum Physical Attack Damage"
    ],
@@ -596,6 +602,7 @@
    "type": "Ring",
    "key": "Glowswarm, Lazuli Ring",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "Mana Flasks gain (0.17-0.25) charges per Second"
    ],
@@ -616,6 +623,7 @@
    "type": "Amulet",
    "key": "Revered Resin, Amber Amulet",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "Life Flasks gain (0.17-0.25) charges per Second"
    ],
@@ -811,6 +819,7 @@
    "type": "Amulet",
    "key": "Surefooted Sigil, Jade Amulet",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "+(5-15) to Dexterity"
    ],
@@ -831,6 +840,7 @@
    "type": "Boots",
    "key": "Trampletoe, Trimmed Greaves",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "{variant:2}15% increased Movement Speed"
    ],
@@ -893,6 +903,7 @@
    "type": "Charm",
    "key": "Arakaali's Gift, Antidote Charm",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "Recover Life equal to (15-20)%"
    ],
@@ -974,6 +985,7 @@
    "type": "Body Armour",
    "key": "Enfolding Dawn, Pilgrim Vestments",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "+(5-15)% to all Elemental Resistances"
    ],
@@ -1035,6 +1047,7 @@
    "type": "Belt",
    "key": "Headhunter, Heavy Belt",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "+(20-40) to Strength"
    ],
@@ -1056,6 +1069,7 @@
    "type": "Body Armour",
    "key": "Irongrasp, Vagabond Armour",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "{variant:2}{range:0.5}+(20-30) to Strength"
    ],
@@ -1186,6 +1200,7 @@
    "type": "Wand",
    "key": "Runeseeker's Call, Runic Fork",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "200% increased effect of Socketed Runes"
    ],
@@ -1271,6 +1286,7 @@
    "type": "Amulet",
    "key": "Immaculate Adherence, Solar Amulet",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "20% reduced maximum Divinity per Corrupted Item Equipped"
    ],
@@ -1479,6 +1495,7 @@
    "type": "Jewel",
    "key": "The Adorned, Diamond",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(0-150)% increased Effect of Jewel Socket Passive Skills"
    ],
@@ -1537,6 +1554,7 @@
    "type": "Staff",
    "key": "The Unborn Lich, Ravenous Staff",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "{variant:10}{desecrated}(20-30)% chance to inflict Bleeding on Hit"
    ],
@@ -1602,6 +1620,7 @@
    "type": "Ring",
    "key": "Blackflame, Amethyst Ring",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:41): PoB's 1.0 overlay export carries this entry's 1.0 text EXACT-LINE identical (every line with its variant / tag prefix; checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744, scratch/pbexport6/check21b.py), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "Withered you inflict also increases Fire Damage taken"
    ],

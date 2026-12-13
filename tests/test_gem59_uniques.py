@@ -57,7 +57,10 @@ def test_the_replacing_entries_win_over_pobs_copies():
     except FileNotFoundError:
         pytest.skip("no game-data dump")
     newer = {e["name"]: e for e in tool_uniques_for_rules() if e.get("replaces")}  # (COV75: the 1.0 text under rules10)
-    assert set(newer) == REPLACED
+    from builder.pob import data10
+
+    retired = {e["name"] for e in tool_uniques() if e.get("retire_with_overlay")} if data10.active() else set()
+    assert set(newer) == REPLACED - retired  # (PBEXPORT6: over the 1.0 overlay a retired entry is PoB's own copy)
     by_name = {}
     for u in data.uniques:
         by_name.setdefault(u["name"], []).append(u)
@@ -76,11 +79,17 @@ def test_the_replacing_entries_win_over_pobs_copies():
 def test_pob_has_not_caught_up_yet():
     """Fails once PoB's export holds the current version (its stale text gone, or every line of ours in it): PoB caught
     up, so remove that entry from tool_uniques.json."""
+    from builder.pob import data10
+
     pob = pob_export()
     for entry in (e for e in tool_uniques() if e.get("replaces")):
         theirs = pob.get(entry["name"])
         assert theirs is not None, f"{entry['name']}: PoB dropped it; check the entry"
-        if entry["stale"]:
+        if entry.get("retire_with_overlay") and data10.active():
+            # (PBEXPORT6) retired over the 1.0 overlay because PoB's 1.0 export carries every line of its 1.0 text
+            missing = {line for line in lines(entry["raw_1_0"]) if line not in lines(theirs)}
+            assert not missing, f"{entry['name']}: retired over the overlay, but PoB's copy lacks {sorted(missing)}"
+        elif entry["stale"]:
             assert any(s in theirs for s in entry["stale"]), f"{entry['name']}: PoB caught up (stale text gone)"
         else:
             ours = entry.get("raw_1_0") or entry["raw"]  # (COV75: a 1.0 text is caught up once PoB carries its lines)

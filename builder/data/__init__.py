@@ -93,9 +93,15 @@ def tool_uniques_for_rules() -> list[dict]:
     Nebuloch, 1.0.0 line 286-288; a NEW league's character can find only the new text, memory league-obtainable-only),
     so the search, prices and the audit see the 1.0 item. POE2_RULES=0.5 keeps "raw" (0.5 builds, regression tests).
     An entry with "only_1_0" (a NEW 1.0 unique from its poe2db 1.0 card, PROVISIONAL) is left out under the 0.5 rules.
-    An imported item keeps its own text either way (its legacy lines still read by their models)."""
+    An imported item keeps its own text either way (its legacy lines still read by their models).
+    From PoB's 1.0 data on, an entry marked "retire_with_overlay" (PoB's own export carries its text: Rondel of
+    Fragility) is left out while the overlay is the data in use (builder.pob.data10.active(); PBEXPORT6)."""
     from builder import rules10
+    from builder.pob import data10
+
     rows = tool_uniques()
+    if data10.active():
+        rows = [row for row in rows if not row.get("retire_with_overlay")]
     if not rules10.on():  # ("only_1_0": a NEW 1.0 unique, 1.0.0 lines 125-189: not in 0.5)
         return [row for row in rows if not row.get("only_1_0")]
     return [_base_names_10({**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row) for row in rows]

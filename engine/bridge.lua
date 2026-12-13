@@ -1520,6 +1520,72 @@ do
 			end
 		end
 		BRIDGE_DATA10.trapThrowRate = patched
+		-- (PBEXPORT6, A80-47 follow-up) the game's ActiveSkills rows for both halves of every 1.0 trap carry
+		-- WeaponRequirements 61 = ActiveSkillWeaponRequirement 'Trap' (item class TrapTool, "Traps"), but PoB's
+		-- exporter maps weapon classes through Export/Scripts/skills.lua's weaponClassMap, which has no TrapTool, so
+		-- the overlay's trap skills carry no weaponTypes and PoB scored them with ANY weapon (Fire Trap L13 with a
+		-- Cinquedea: 5.79 DPS, an OVERCOUNT: a trap skill needs a trap). Only over the overlay and only where the
+		-- skill has no weaponTypes of its own: the throw and the damage halves it grants take PoB's TrapTool type (the
+		-- overlay's Data/Bases/traptool.lua type; the preview's traps.TRAP_TYPE on 0.5).
+		local trapTool = { }
+		for _, gem in pairs(data.gems) do
+			local throw = type(gem) == "table" and gem.grantedEffect
+			if throw and throw.skillTypes and throw.skillTypes[SkillType.ThrowsTrap] then
+				local halves = { throw }
+				for _, effect in ipairs(gem.additionalGrantedEffects or { }) do
+					local types = effect.skillTypes or { }
+					if not effect.support and (types[SkillType.TriggeredByTrap] or types[SkillType.InbuiltTrigger]) then
+						table.insert(halves, effect)
+					end
+				end
+				for _, effect in ipairs(halves) do
+					if not effect.weaponTypes and not trapTool[effect] then
+						effect.weaponTypes = { ["TrapTool"] = true }
+						trapTool[effect] = throw.id or true
+					end
+				end
+			end
+		end
+		BRIDGE_DATA10.trapWeapon = trapTool
+		-- (PBEXPORT6, AUDIT88 A80-47; the manager 13 Dec 07:44) Rearm I / II ("Hazards created by Supported Skills have
+		-- a chance to be rearmed", hazard_rearm_surpassing_%_chance 25 / 35) require SkillType.Hazard, which in the 1.0
+		-- split only the THROW carries; so they never linked to the trap's DAMAGE half (TriggeredByTrap), whose re-arm
+		-- PoB alone prices (CalcOffence 1647-1649: DPS MORE by HazardRearmChance, behind CanCreateHazards): over the
+		-- overlay a trap main lost x1.25 / x1.35 (an UNDERCOUNT; AUDIT88 pass 36, queue AUDIT88 07:35: Fire Trap + Rune Gear 6.59
+		-- with and without Rearm I). A re-armed trap goes off again, so its damage repeats: here the two Rearm supports
+		-- also take TriggeredByTrap skills (the game's own pattern: Delayed Reaction's requireSkillTypes list Hazard and
+		-- TriggeredByTrap, Data/Skills/sup_dex.lua), and their stat's re-arm reaches that half with CanCreateHazards
+		-- (as traps.py's base Rearm line does, RECHECK2B bbdf09d0c). The damage half is NOT given the Hazard type, so
+		-- Controlled Hazard (Hazard only) and every other Hazard-tagged line stay as the export has them.
+		local rearmStat = "hazard_rearm_surpassing_%_chance"
+		if data.skillStatMap and data.skillStatMap[rearmStat] and SkillType.TriggeredByTrap then
+			local damage = { type = "SkillType", skillType = SkillType.TriggeredByTrap }
+			data.skillStatMap[rearmStat] = {
+				{ name = "HazardRearmChance", type = "BASE", flags = 0, keywordFlags = 0,
+					{ type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.TriggeredByTrap } } },
+				{ name = "CanCreateHazards", type = "FLAG", flags = 0, keywordFlags = 0, damage },
+			}
+			local widened = { }
+			for _, id in ipairs({ "SupportRearmPlayer", "SupportRearmPlayerTwo" }) do
+				local support = data.skills[id]
+				if support and support.requireSkillTypes then
+					local has = false
+					for _, t in ipairs(support.requireSkillTypes) do
+						has = has or t == SkillType.TriggeredByTrap
+					end
+					if not has then
+						table.insert(support.requireSkillTypes, SkillType.TriggeredByTrap)
+					end
+					for _, set in pairs(support.statSets or { }) do
+						if set.statMap then
+							rawset(set.statMap, rearmStat, nil)  -- (a copy made before this patch: read again from the map)
+						end
+					end
+					widened[#widened + 1] = id
+				end
+			end
+			BRIDGE_DATA10.rearmToTrapDamage = widened
+		end
 		-- PoB gives a skill its Trap keyword only from skillFlags.trap (CalcActiveSkill 651), which no 1.0 trap skill
 		-- sets (the export's baseFlags: attack / area), so "increased Trap Damage" (jewels) and "increased Cooldown
 		-- Recovery Rate for throwing Traps" (trap weapons, jewels; ModParser: KeywordFlag.Trap) reached neither half
