@@ -868,6 +868,13 @@ def light_stun_seconds(stats: dict) -> tuple[float, str]:
 
 def heavy_stun_seconds(stats: dict) -> tuple[float, str]:
     """(seconds one Heavy Stun of the boss lasts, how): its own Heavy Stun x the build's Stun Duration lines (above)."""
+    from builder.search import packs  # (R10 MAP3: a mapping request's map monsters, packs.MAP_HEAVY_STUN_S)
+
+    if packs.MAP_ENEMY and packs.active(stats or {}):
+        scale, inc, double = stun_duration_scale(stats)
+        each = packs.MAP_HEAVY_STUN_S * scale
+        return each, (f"a map monster's {packs.MAP_HEAVY_STUN_S:g} s (the pack members' .ot files, 1.0, MEDIUM)"
+                      + (f" x your Stun Duration lines ({inc:+g}%, {double:g}% to double)" if scale != 1.0 else ""))
     boss = of(stats)
     scale, inc, double = stun_duration_scale(stats)
     each = boss.heavy_stun_s * scale
@@ -1140,6 +1147,16 @@ SOURCE ="poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; MEDIUM
 def of(stats: dict | None = None) -> Boss:
     """The preset a calculation is scored against: stats["_boss"], else the default."""
     return PRESETS.get((stats or {}).get("_boss") or DEFAULT, PRESETS[DEFAULT])
+
+
+def heavy_stun_base(stats: dict | None = None) -> float:
+    """(R10 MAP3) The Heavy Stun's own length before the build's lines: a map monster's on mapping stats, else the
+    preset's heavy_stun_s."""
+    from builder.search import packs
+
+    if packs.MAP_ENEMY and packs.active(stats or {}):
+        return packs.MAP_HEAVY_STUN_S
+    return of(stats).heavy_stun_s
 
 
 def threshold_scale(stats: dict | None = None) -> float:

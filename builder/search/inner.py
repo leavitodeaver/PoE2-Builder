@@ -4900,6 +4900,7 @@ class Search:
         changed = self.choose_curse_lapse() or changed
         changed = self.choose_remnant_walk() or changed
         changed = self.choose_communion_feed() or changed
+        changed = self.choose_roll_pace() or changed
         self.weigh_life()
         self.note_curse_reach()
         return changed
@@ -4995,6 +4996,53 @@ class Search:
                       "'Vile Communion: Mana Flask charges for Chaos damage over time')"),
             "confidence": "theory"}
         return chosen != before
+
+    def choose_roll_pace(self) -> bool:
+        """(R10 MAP4; THE USER 12 Dec: "if a build requires you to dodge roll you're going to do it more often") A build
+        whose dodge-timed readers read it as relying on rolling (assumptions.roll_rate sets ROLL_PACE_OFFERED) rolls on
+        purpose every models.DODGE_EVERY s (THE USER's default); rolling faster (assumptions.roll_paces: down to the roll's own duration, the manager 18:38) is a play
+        strategy: each tried, the higher full score kept (defence floors included; the extra rolls charged as time away
+        from the main skill, assumptions.roll_pace_charge), ties to the slower pace. The play note gives "without it /
+        with it": the DPS at the default pace and at the chosen one. True if the choice changed."""
+        from builder.search import assumptions as assumptions_module
+        from builder.search import models as models_module
+
+        attr = assumptions_module.ROLL_PACE
+        objective = self.build.objective
+        before = getattr(objective, attr, None)
+        self.play_notes.pop(attr, None)
+        if not getattr(self.build, assumptions_module.ROLL_PACE_OFFERED, False):
+            if before is not None:  # (no longer offered: back to the default)
+                setattr(objective, attr, None)
+                self.settle()
+                return True
+            return False
+        setattr(objective, attr, None)
+        self.settle()
+        best, best_score = None, self.build.score
+        default_dps = objective.dps(self.build.stats)
+        tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
+        best_dps = default_dps
+        for pace in assumptions_module.roll_paces(self.build):
+            setattr(objective, attr, pace)
+            self.settle()
+            dps = objective.dps(self.build.stats)
+            tried.append(f"every {pace:g} s: {dps:,.0f} DPS")
+            if self.build.score > best_score + EPSILON:
+                best, best_score, best_dps = pace, self.build.score, dps
+        setattr(objective, attr, best)
+        self.settle()
+        shown = models_module.DODGE_EVERY if best is None else best
+        self.play_notes[attr] = {
+            "label": f"Dodge roll on purpose every {shown:g} s",
+            "value": f"{best_dps:,.0f} DPS",
+            "basis": ("the build's roll effects feed on (or are set by) its dodge rolls, so it rolls on purpose; "
+                      + "; ".join(tried) + " (the search's choice on the full score, defence floors included; rolls "
+                      "on purpose charged as time away from the main skill, except those that dodge the fight's own "
+                      "hits or are the walk between map packs: AUDIT92 A67-260). Without it (the default pace): "
+                      f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
+            "confidence": "theory"}
+        return best != before
 
     def choose_curse_lapse(self) -> bool:
         """Letting a hand-cast curse run out before each recast is a play strategy (MECH75's model, models.CURSE_LAPSE;

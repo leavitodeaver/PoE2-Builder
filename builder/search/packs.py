@@ -147,6 +147,13 @@ MAP_BASE_RESISTS = {
 MAP_ARMOUR_PCT, MAP_EVASION_PCT = 17.5, 14.9
 MONSTER_MAX_RESIST = 75.0
 MOD_SUFFIXES = {"Normal": 0, "Magic": 1, "Rare": 2}  # (LOW) monster mod suffixes rolled
+# (R10 MAP3; the manager 18:08 (b)) A Magic monster's ONE mod (poe2db Monster_Modifiers: "Magic Monsters will normally
+# have a single Monster Modifier") is drawn from the prefixes and suffixes together: the 1.0 monster pool (Mods Domain 3,
+# not the tamed-beast PlayerMonster twins) holds 40 prefixes and 29 suffixes, each at weight 1 under "default", no spawn
+# tag limiting either to a rarity (checked: scratch/map3/monster_mod_gen.py, snapshot-27340507; poe2db gives no split:
+# second source UNVERIFIED), so it is a suffix MAGIC_SUFFIX_SHARE of the time (was: always, an overcount of the Magic
+# monsters' resistance suffix, so of the map's resistance).
+MAGIC_SUFFIX_SHARE = 29 / 69
 MOD_PREFIXES_RARE = 2  # (LOW) a Rare's prefixes
 SUFFIX_POOL_WEIGHT, PREFIX_POOL_WEIGHT = 30.0, 40.0  # (1.0 Mods domain 3, spawnable: suffix / prefix default weights)
 OWN_RESIST, OWN_MAX, AURA_RESIST = 50.0, 10.0, 35.0
@@ -178,6 +185,8 @@ def map_resists(level: float, juice_value: object = None) -> dict[str, float]:
         for rarity, share in shares.items():
             weight = share * RARITY_LIFE[rarity]
             p_own = _pick(1.0, MOD_SUFFIXES[rarity], SUFFIX_POOL_WEIGHT)
+            if rarity == "Magic":  # (R10 MAP3: its one mod a suffix only MAGIC_SUFFIX_SHARE of the time)
+                p_own *= MAGIC_SUFFIX_SHARE
             for b, h in hist.items():
                 for own in (0, 1):
                     for aura in ((0, 1) if typ in ELEMENTS else (0,)):
@@ -229,6 +238,47 @@ def poise_scale(stats: dict | None) -> float | None:
     if not (MAP_ENEMY and active(stats or {})):
         return None
     return 100.0 / map_poise((stats or {}).get(JUICE_KEY))
+
+
+# (R10 MAP3; the manager 17:43: the map Heavy Stun OVERCOUNT) A map monster's Heavy Stun lasts MAP_HEAVY_STUN_S: the
+# pack members' .ot chain (set_base_heavy_stun_duration_ms, else Monster.ot's base_heavy_stun_duration_ms 2000; the
+# boss's BossBase.ot 4000 is a boss's), weighted by the pack entries x expected size x Life over every ordinary pack
+# (1,930 member rows; by count 2.51 s; the 34 packs naming a real map 2.45 / 2.47 s; 15% at Monster.ot's 2.0 s, the most
+# common override 3.0 s) (1.0 export snapshot-27340507, scratch/map3/stun_members.py; MEDIUM: rarity's effect on the
+# duration not read, UNVERIFIED whether Magic / Rare mods change it). MAP_PRIMED: the Primed-for-Stun share of the bar
+# (KeywordPopups PrimedStun: Normal 40% / Magic 50% / Rare 60%), Life-weighted over the juice's rarity mix.
+MAP_HEAVY_STUN_S = 2.54
+PRIMED_BY_RARITY = {"Normal": 0.40, "Magic": 0.50, "Rare": 0.60}
+ALIVE_KEY = "_map_alive"  # stats key (models.dazed_stats): seconds a map monster lives under the build's damage
+
+
+def map_primed(juice_value: object = None) -> float:
+    shares = mix({JUICE_KEY: juice_value})[0]
+    life = {r: s * RARITY_LIFE[r] for r, s in shares.items()}
+    return sum(w * PRIMED_BY_RARITY[r] for r, w in life.items()) / sum(life.values())
+
+
+def monster_alive(build) -> float | None:
+    """(R10 MAP3) Seconds a map monster lives under the build's damage on a mapping build: an average map monster's
+    Life (monster_life) / the main skill's damage on it (objective.main_dps of build.stats: an area hit lands its whole
+    damage on each monster it reaches; the Cull's earlier end not taken off, the longer side). None when not mapping or
+    nothing is read."""
+    from builder.search import objective, recovery
+
+    if not (MAP_ENEMY and is_mapping_build(build)):
+        return None
+    stats = {**(getattr(build, "stats", None) or {}), **build.boss_stats}
+    life = monster_life(_num(stats.get(recovery.MAPPING_KEY)), stats)
+    damage = objective.main_dps(stats)
+    return life / damage if life > 0 and damage > 0 else None
+
+
+def stun_cycles(alive: float, first: float, d: float, every: float) -> float:
+    """Heavy Stuns of one map monster in its `alive` s: the first when its bar first fills (`first` s), then one every
+    `every` s (the stun's `d` s + the refill); 0 when it dies first."""
+    if alive <= 0 or first >= alive:
+        return 0.0
+    return 1.0 + max(0.0, alive - first - d) / every if every > 0 else 1.0
 
 
 def cull_target(build) -> dict | None:
@@ -527,12 +577,26 @@ def exposure(size: float, targets: float, fight: float, delay: float) -> float:
     return total
 
 
+USE_SHARE = "LedgerUseShare"  # (the bridge's share of the main's uses its cost cap / Combo cuts leave: [0, 1], absent 1)
+
+
+def use_share(stats: dict) -> float:
+    """(R10 MAP4, AUDIT91 A67-246) The share of PoB's uses a second the main skill really makes under the search's cuts
+    on its USES (the cost cap, Assumptions.mana_cap; the Combo / walking share): the bridge's LedgerUseShare. The cap
+    reaches the clear's damage already (a "DPS" MORE line PoB holds, read a pass behind as every model reads PoB), but
+    PoB's Speed stays uncut, so a capped build's time a use read too short. A minion main isn't capped: 1."""
+    from builder.search import objective
+
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    return objective.use_share(stats, "Minion." if minion else "")  # (one reading: clear_estimate's, A67-259)
+
+
 def clear_cycle(stats: dict) -> dict | None:
     """The build's map clear, from its own damage and reach (the note above): {"fight": s a pack's fight lasts,
     "travel": s to the next pack, "targets", "size", "on_you": monsters hitting you on average during the fight (the
     ranged share from the start, the melee ones after APPROACH_S), "kills": kills a second, "life": an average monster's
     Life, "damage", "shares", "juice"}; None without the level, the tables or any damage."""
-    from builder.search import objective, recovery
+    from builder.search import objective, recovery, usage
 
     level = _num((stats or {}).get(recovery.MAPPING_KEY))
     life = monster_life(level, stats) if level > 0 else 0.0
@@ -542,13 +606,15 @@ def clear_cycle(stats: dict) -> dict | None:
     shares, size, density = mix(stats)
     parts = objective.clear_estimate(stats, damage)
     targets = min(max(_num(parts["targets"]), 1.0), size)
-    speed = _num(parts["uses_per_second"]) or 1.0
+    speed = _num(parts["uses_per_second"]) or 1.0  # (the cap's use share already in it: objective.use_share)
     movement = max(_num(parts["movement_speed"]) or 1.0, 0.1)
     fight = size / targets * (life / damage + 1.0 / speed)
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
+    # (R10 MAP4) metres walked to the next pack: the travel time at the base run speed x the build's movement speed
+    walk = travel * usage.BASE_RUN * movement
     seconds = RANGED_SHARE * exposure(size, targets, fight, 0.0) + (1 - RANGED_SHARE) * exposure(size, targets, fight,
                                                                                                  APPROACH_S)
-    return {"fight": fight, "travel": travel, "targets": targets, "size": size, "on_you": seconds / fight,
+    return {"fight": fight, "travel": travel, "walk": walk, "targets": targets, "size": size, "on_you": seconds / fight,
             "kills": size / (fight + travel), "life": life, "damage": damage, "shares": shares,
             "juice": juice(stats.get(JUICE_KEY))[0]}
 
@@ -650,14 +716,16 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
         return {**base, **cached}
     fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
     try:
-        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod"]), **build.boss_stats}
+        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE]), **build.boss_stats}
     except Exception:  # (a test double without a bridge: the boss preset's, said)
         return {**base, "_map_kills_how": "map packs: the build's stats couldn't be read (the boss preset's kills)"}
     rate, how = kill_rate(stats)
     cycle = clear_cycle(stats)
     out = {bosses.KILLS_STAT: rate, bosses.CULLS_STAT: rate, bosses.ADD_LIFE_STAT: cycle["life"] if cycle else 0.0,
            "_map_kills_how": how, "_map_targets": cycle["targets"] if cycle else 0.0,
-           "_map_size": cycle["size"] if cycle else 0.0}
+           "_map_size": cycle["size"] if cycle else 0.0,
+           "_map_fight": cycle["fight"] if cycle else 0.0, "_map_travel": cycle["travel"] if cycle else 0.0,
+           "_map_walk": cycle["walk"] if cycle else 0.0}  # (R10 MAP4: the walk between packs, assumptions.roll_rate)
     try:
         setattr(build, KILLS_CACHE, out)
     except Exception:
@@ -710,7 +778,11 @@ def note(build) -> dict | None:
                       f"packs, none dodged. The survive floor: {burst_count(name)} hits landing together, one a Rare's "
                       f"with its damage modifiers (x{RARE_HIT_MULT:.2f}), {floor.get('Fire', 0):,.0f} in one type "
                       f"(Chaos {floor.get('Chaos', 0):,.0f}). Faster clear means fewer hits taken and more kills. Not "
-                      f"read: atlas passives, extra monster levels, map monsters' telegraphed attacks. {SOURCE}."),
+                      f"read: atlas passives, extra monster levels, map monsters' telegraphed attacks. Heavy Stuns: each "
+                      f"monster its own bar from empty, stunned {MAP_HEAVY_STUN_S:g} s (the 1.0 monster files), never "
+                      f"if it dies first. Dodge-roll effects (Mirror of Refraction, Volcanic Steps, Walking Calamity, "
+                      f"the channel wind-up, Volcano, Visage, Corpsewade) keep the pinnacle's dodge pace: no figure for "
+                      f"how often you roll through map packs (UNVERIFIED; asked). {SOURCE}."),
             "confidence": "LOW-MEDIUM"}
 
 

@@ -4496,8 +4496,8 @@ def decompose_travel_note(texts: list[str], supply: float, every: float, dodge_m
              "confidence": "LOW", "entry": DECOMPOSE_ENTRY,
              "basis": (f"its line triggers Decompose every {step:g} m travelled; how far you move in a boss fight is the "
                        "game's (no data gives it), so no uses are added (the Decompose you press is counted, held to "
-                       f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll on {dodge_share:.0%} "
-                       f"of the boss's attacks ({1 / every if every > 0 else 0:.2f}/s; {dodge_how}) makes "
+                       f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll "
+                       f"{dodge_share / every if every > 0 else 0:.2f} a second ({dodge_how}) makes "
                        f"{steps:.2f} Decompose/s, each needing a corpse ({supply:.3g}/s there): {row:.2f}/s{rows}"),
              "play": "Keep moving through the corpses: each 1.2 m sets off a Decompose on one."}]
 
@@ -24537,9 +24537,24 @@ def dazed_stats(build) -> dict:
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
-            # (R10 MAP3) a mapping request's level and juice, so bosses.threshold_scale reads the map monsters' Poise
-            **{k: v for k, v in (getattr(build, "boss_stats", None) or {}).items()
-               if k in ("_mapping_level", "_map_juice")}}  # (recovery.MAPPING_KEY, packs.JUICE_KEY)
+            **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
+
+
+def map_keys(build) -> dict:
+    """(R10 MAP3) The keys a reader of the build's own PoB stats needs to score a mapping request's map monsters: the
+    level and juice (recovery.MAPPING_KEY, packs.JUICE_KEY: bosses.threshold_scale reads the map monsters' Poise,
+    heavy_stun_seconds their stun length) and a map monster's life under the build's damage (packs.ALIVE_KEY: the
+    per-monster bars of heavy_stun_rate / _immobilised_share). {} when not mapping."""
+    from builder.search import packs
+
+    out = {k: v for k, v in (getattr(build, "boss_stats", None) or {}).items() if k in ("_mapping_level", "_map_juice")}
+    if not out:
+        return {}
+    try:
+        alive = packs.monster_alive(build)
+    except Exception:  # (a test double without stats)
+        alive = None
+    return {**out, **({packs.ALIVE_KEY: alive} if alive else {})}
 
 
 # His Winnowing Flame's Grisly Pyres (MECH71; GEM5's verdict 14 Nov: The Unborn Lich is league-obtainable, an Abyss core
@@ -28782,6 +28797,40 @@ def brink_mods(groups: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     """Heavy Stuns of the boss per second from the main skill's hits, and how it was worked out."""
+    return heavy_stun_reading(stats)[:2]
+
+
+def heavy_stun_reading(stats: dict) -> tuple[float, str, dict | None]:
+    """heavy_stun_rate's (rate, how) and, on a mapping request's per-monster bar, {"alive", "first", "n", "d", "every"}
+    (one map monster's life, its first Heavy Stun, its stuns, their length, the cycle) for the readers of the TIME it is
+    stunned (map_stun_held); None otherwise."""
+    out = _heavy_stun(stats)
+    return out if len(out) == 3 else (*out, None)
+
+
+def map_stun_life(stats: dict) -> dict | None:
+    """heavy_stun_reading's per-monster life alone (None off a mapping request's per-monster bar): the time readers
+    take the RATE from heavy_stun_rate (which tests and callers may stand in for) and this beside it."""
+    from builder.search import packs
+
+    if not (number(stats.get(packs.ALIVE_KEY)) > 0 and packs.MAP_ENEMY and packs.active(stats)):
+        return None
+    return heavy_stun_reading(stats)[2]
+
+
+def map_stun_held(life: dict | None) -> float | None:
+    """(R10 MAP4; AUDIT92 A67-258, the HOLD: an OVERCOUNT) The share of one map monster's life it is Heavy Stunned: its
+    stuns' time cut at its death, min(n x d, alive - first) / alive, as the Freeze / Electrocute / Pin path
+    (_immobilised_share). Before, the readers took d x the per-monster rate, so a stun just before the monster died
+    counted its whole length (a 2 s monster stunned at 1.99 s read 100%; truth ~0.5%). None off the map bar."""
+    if not life or number(life.get("alive")) <= 0:
+        return None
+    alive, first, n, d = (number(life.get(k)) for k in ("alive", "first", "n", "d"))
+    held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+    return min(1.0, held / alive)
+
+
+def _heavy_stun(stats: dict) -> tuple:
     stats = at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if stats.get("Flag:CannotStun"):  # (MECH84: PoB's CannotHeavyStun beside it zeroes the buildup too)
         return 0.0, "Your Hits cannot Stun enemies: no Heavy Stuns"
@@ -28865,6 +28914,22 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
              + (f"; {crush_how}: Heavy Stunned once Primed at {PRIMED_UNIQUE:.0%} of the bar, by the hit that Primes it "
                 f"(R30-8, MEDIUM; on the next hit instead: one every {next_every:.1f} s)"
                 if crushing else "") + side_how + f": one every {every:.1f} s")
+    from builder.search import packs  # (R10 MAP3; the manager 17:43: the map Heavy Stun OVERCOUNT)
+
+    alive = number(stats.get(packs.ALIVE_KEY))
+    if alive > 0 and packs.MAP_ENEMY and packs.active(stats):
+        # each map monster has its OWN bar, from empty, and dies in `alive` s: its first Heavy Stun at the first fill (a
+        # Crushing Blow's at the map's Primed share), then one a cycle; the rate is per monster you hit (several monsters
+        # stunned at once not added: an undercount of on-Heavy-Stun events for area builds, LOW-MEDIUM)
+        primed = packs.map_primed(stats.get(packs.JUICE_KEY))
+        first = t * (primed if crushing and not brink else 1.0)
+        n = packs.stun_cycles(alive, first, d, every)
+        basis += (f"; MAP MONSTERS: each its own bar from empty, living {alive:.2f} s under your damage: the first Heavy "
+                  f"Stun after {first:.2f} s" + (f" (Primed at {primed:.0%}, the map's rarity mix)" if first < t else "")
+                  + (f", {n:.2f} per monster: one every {alive / n:.1f} s of a monster's life" if n > 0 else
+                     ": it dies first, no Heavy Stun (without the per-monster bar: one every " f"{every:.1f} s)")
+                  + " (per monster you hit; stuns on several monsters at once not added, LOW-MEDIUM)")
+        return (n / alive if n > 0 else 0.0), basis, {"alive": alive, "first": first, "n": n, "d": d, "every": every}
     return 1 / every, basis
 
 
@@ -29009,10 +29074,35 @@ def heavy_stunned_share(stats: dict) -> tuple[float, str]:
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
+    life = map_stun_life(stats)
     d, d_how = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, ruling (a))
-    share = min(1.0, d * rate)  # (d / (d + refill) < 1 since MECH80)
+    held = map_stun_held(life)  # (R10 MAP4, A67-258: a map monster's stuns end at its death)
+    share = min(1.0, d * rate) if held is None else held  # (d / (d + refill) < 1 since MECH80)
+    if held is not None:
+        how += "; each stun cut at the monster's death"
     return share, (f"{how}; each lasts {d:.3g} s ({d_how}): Heavy Stunned {share:.0%} of the fight"
                    + bosses.poise_row(stats, lambda s: heavy_stunned_share(s)[0]))  # (MECHD13, R88-10's row)
+
+
+def map_stunned_or_primed(life: dict, plain_life: dict | None, stats: dict) -> tuple[float, str]:
+    """(R10 MAP4, A67-258) stunned_or_primed_share for one map monster: Heavy Stunned (map_stun_held) or Primed (its
+    bar at the map's Primed share or more, packs.map_primed: 40 / 50 / 60% by rarity, Life-weighted) of its life. Its
+    first bar: Primed from that share of the plain fill (plain_life's first) until the first stun; each later cycle the
+    same part of its refill as on a boss; all of it cut at the monster's death (MEDIUM-LOW)."""
+    from builder.search import packs
+
+    alive, first, n, d, every = (number(life.get(k)) for k in ("alive", "first", "n", "d", "every"))
+    p = packs.map_primed(stats.get(packs.JUICE_KEY))
+    plain_first = number((plain_life or {}).get("first")) or first
+    held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+    primed = max(0.0, min(first, alive) - min(p * plain_first, alive))
+    plain_every = number((plain_life or {}).get("every")) or every
+    refill, plain_refill = max(0.0, every - d), max(0.0, plain_every - d)
+    later = max(0.0, n - 1) * max(0.0, refill - p * plain_refill)
+    primed += min(later, max(alive - first - held, 0.0))
+    share = min(1.0, (held + primed) / alive)
+    return share, (f"MAP MONSTERS: Heavy Stunned {held:.2f} s and Primed ({p:.0%}+ of the bar) {primed:.2f} s of each "
+                   f"monster's {alive:.2f} s: {share:.0%} (cut at its death, MEDIUM-LOW)")
 
 
 def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
@@ -29023,8 +29113,13 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
-    plain_rate, _ = heavy_stun_rate({**stats, "_crushing": (False, ""), "_primed_stun": None, "_syzygy": None})
+    plain_stats = {**stats, "_crushing": (False, ""), "_primed_stun": None, "_syzygy": None}
+    plain_rate, _ = heavy_stun_rate(plain_stats)
+    life, plain_life = map_stun_life(stats), map_stun_life(plain_stats)
     d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: the same length heavy_stun_rate's cycle used)
+    if life is not None:  # (R10 MAP4, A67-258: one map monster's life, its stuns and Primed time cut at its death)
+        share, map_how = map_stunned_or_primed(life, plain_life, stats)
+        return share, f"{how}; {map_how}"
     every = 1.0 / rate
     refill = max(0.0, every - d)
     plain = max(0.0, 1.0 / plain_rate - d) if plain_rate > 0 else refill
@@ -30939,6 +31034,26 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         return 0.0, (f"{fill * 100:.1f}% of the bar per s, {bosses.of(stats).name}'s threshold"
                      f"{immobilise_decay(stats, ailment)[1]}: the bar never fills, no {ailment}")
     share = min(1.0, d / period)
+    from builder.search import packs  # (R10 MAP3; the manager 17:43: the map bar OVERCOUNT, as heavy_stun_rate's)
+
+    alive = number(stats.get(packs.ALIVE_KEY))
+    if alive > 0 and packs.MAP_ENEMY and packs.active(stats):
+        # each map monster its own bar from empty, dying in `alive` s: the first at the first fill (a Primed Freeze /
+        # Electrocute at the map's Primed share), then one every `period`; immobilised time clipped to its life after
+        # the first (it keeps taking your damage and dies on time)
+        primed = packs.map_primed(stats.get(packs.JUICE_KEY))
+        early = ((ailment == "Freeze" and stats.get("_primed_freeze")) or
+                 (ailment == "Electrocute" and electrocute_primed(stats)))
+        first = (primed if early else 1.0) / fill
+        n = packs.stun_cycles(alive, first, d, period)
+        held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+        share = min(1.0, held / alive)
+        return share, (f"{fill * 100:.1f}% of the bar per s (PoB's buildup per hit x {hits_per_second(stats):.2f} "
+                       f"hits/s, the map monsters' threshold); MAP MONSTERS: each its own bar from empty, living "
+                       f"{alive:.2f} s under your damage, the first {ailment} after {first:.2f} s"
+                       + (f" (Primed at {primed:.0%}, the map's rarity mix)" if early else "")
+                       + (f", {n:.2f} per monster of {d:g} s: {share:.0%} of a monster's life" if n > 0 else
+                          f": it dies first, no {ailment} (without the per-monster bar: {min(1.0, d / period):.0%})"))
     longer = f" ({pin_duration_scale(stats)[1]})" if ailment == "Pin" and pin_duration_scale(stats)[1] else ""
     longer += immobilise_decay(stats, ailment)[1]  # (MECHD13: Poise decay, '' with hits within 8 s)
     if ailment == "Freeze" and (primed := stats.get("_primed_freeze")):
@@ -31385,7 +31500,11 @@ def aggravate_cycles(supports: set[str], stats: dict) -> list[tuple[str, float, 
     hits = hits_per_second(stats)
     if set(RUPTURE_NAMES) & set(supports):
         stuns, how = heavy_stun_rate(stats)
-        stun_s = bosses.of(stats).heavy_stun_s
+        life = map_stun_life(stats) if stuns > 0 else None
+        stun_s = bosses.heavy_stun_base(stats)  # (R10 MAP3: a map monster's on mapping stats)
+        held = map_stun_held(life)  # (R10 MAP4, A67-258: each stun's window cut at the monster's death)
+        if held is not None and stuns > 0:
+            stun_s = min(stun_s, held * number(life["alive"]) / max(number(life["n"]), 1e-9))
         if stuns > 0 and stun_s > 0:
             out.append((RUPTURE, 1.0 / stuns, stun_s, hits,
                         False, f"the boss Heavy Stunned {stun_s:g} s every {1 / stuns:.1f} s ({how}), the main "
@@ -37246,9 +37365,8 @@ def channel_windup_model(main: Skill | None, speed: float, every: float, every_r
         "label": f"{main.name}: a channel wind-up each dodge*", "value": f"x{head:.3f}", "confidence": "LOW",
         "entry": CHANNEL_WINDUP_ENTRY,
         "basis": (f"PoB scores the channel's hits nonstop and never reads channel_start_duration_as_%_of_{kind}_time "
-                  f"{pct}. The player holds it and restarts it after each dodge: {dodge_share:.0%} of the boss's "
-                  f"attacks ({dodge_how}: one rate for every telegraphed attack), one every "
-                  f"{every:.2f} s (the fewest hits the boss tables allow), each restart a {windup:.3f} s wind-up "
+                  f"{pct}. The player holds it and restarts it after each dodge roll: "
+                  f"{dodge_share / every:.3f} a second ({dodge_how}), each restart a {windup:.3f} s wind-up "
                   f"({pct}% of its {1 / speed:.3f} s {kind} time) with no hit: x{head:.3f}{rows}"),
         "play": (f"Hold {main.name} through the fight and restart it only after a dodge: each restart costs "
                  f"{windup:.2f} s of wind-up.")}]
@@ -51607,7 +51725,7 @@ def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
 
 def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list[str], rolls: float, attack_rate: float,
                          forbidden: set[str] = frozenset(), forced: float = 0.0, distance: float | None = None,
-                         radius: float = 0.0) -> tuple[list[dict], list[dict]]:
+                         radius: float = 0.0, rolls_how: str = "") -> tuple[list[dict], list[dict]]:
     """Vivid Stampede's Stags a second (see above) as its trigger rate (landings a second) and the per-leap more.
     `rolls` the dodge rolls a second the build makes anyway, `attack_rate` the main skill's uses a second, `forced`
     (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`; `distance` / `radius`
@@ -51656,7 +51774,8 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
         "stags": head, "landings": count,  # (MECHB110: the trigger rate is Stags x the landings that reach, not x4)
         "reach": list(hits),  # (MECHB112, MECH139's held note 18:27: WHICH leaps (1..4) reach the boss, for conditions'
         # Mórrigan per-leap Shock; before, readers took the first N leaps)
-        "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway (the user's rate)"
+        "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway "
+                  + (f"({rolls_how})" if rolls_how else "(the user's rate)")
                   + (f" + {forced:.3f} out of the boss's forced moves (one roll each, those the dodge rate doesn't "
                      f"already roll for, MECHB55)" if forced > 0 else "")
                   + f" x {DODGE_ROLL_METRES:g} m / {VIVID_METRES_PER_WISP:g} m a Wisp = {moved:.3f} (walking not "

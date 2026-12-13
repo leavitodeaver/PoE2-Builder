@@ -840,7 +840,8 @@ TRAVEL_SECONDS = 2.0  # walking to the next pack at base movement speed
 PIERCE_VALUE = 0.5  # a pierce only finds the enemies standing behind the first
 FORK_VALUE = 1.0  # a fork's two projectiles leave at an angle; count one new target
 CLEAR_PARTS = ["AreaOfEffectRadius", "ProjectileCount", "ChainMax", "PierceCount", "ForkCountMax", "Speed"]
-CLEAR_FIELDS = [*CLEAR_PARTS, *(f"Minion.{f}" for f in CLEAR_PARTS), "EffectiveMovementSpeedMod"]
+CLEAR_FIELDS = [*CLEAR_PARTS, *(f"Minion.{f}" for f in CLEAR_PARTS), "EffectiveMovementSpeedMod",
+                "LedgerUseShare"]  # (R10 MAP4, A67-246: the cap's share of the main's uses, packs.use_share)
 
 
 # (SEARCH48; SEARCHD5's b15 hand-back, the manager 29 Nov ~18:30: what still blocks b15's free-main result) A pool that
@@ -1074,6 +1075,21 @@ def main_dps(stats: dict) -> float:
     return max(per_second(stats), per_second(stats, "Minion."))
 
 
+USE_SHARE = "LedgerUseShare"  # (the bridge's share of the main's uses its cost cap / Combo cuts leave: [0, 1], nil 1)
+
+
+def use_share(stats: dict, prefix: str = "") -> float:
+    """(R10 MAP4; AUDIT91 A67-246 / AUDIT92 A67-259) The share of PoB's uses a second the main skill really makes under
+    the search's cuts on its USES (the cost cap, Assumptions.mana_cap; the Combo / walking share): the bridge's
+    LedgerUseShare. The cap reaches the clear's damage already (a "DPS" MORE line PoB holds), but PoB's Speed stays
+    uncut, so a capped build's time a use read too short and its clear score high. A minion main ("Minion." prefix) isn't
+    capped (Assumptions.mana_cap's docstring): 1; nil (no cut) reads 1."""
+    value = (stats or {}).get(USE_SHARE)
+    if prefix or value is None:
+        return 1.0
+    return min(max(number(value), 1e-6), 1.0)
+
+
 def clear_estimate(stats: dict, damage: float) -> dict:
     """Clear speed from a build's damage per target and the main skill's reach (module constants):
     the score (monster life cleared per second) and the parts behind it."""
@@ -1091,7 +1107,7 @@ def clear_estimate(stats: dict, damage: float) -> dict:
     # at first one for one, approaching PACK_SIZE
     span = PACK_SIZE - 1
     targets = 1.0 + span * -math.expm1(-(min(reach, 1e6) - 1.0) / span)
-    speed = part("Speed") or 1.0  # skills PoB gives no use rate count as one use per second
+    speed = (part("Speed") or 1.0) * use_share(stats, prefix)  # skills PoB gives no use rate count as one use per second
     movement = number(stats.get("EffectiveMovementSpeedMod")) or 1.0
     score = 0.0
     if damage > 0:
@@ -1348,8 +1364,17 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                return no_residue(full + self.rescaled(stats), full)
-        return main_dps(stats) * self.main_entry_scale()
+                return no_residue(full + self.rescaled(stats), full) * self.map_rares()
+        return main_dps(stats) * self.main_entry_scale() * self.map_rares()
+
+    def map_rares(self) -> float:
+        """(R10 MAP4; AUDIT92 A67-261) The map Rares' "against Rare or Unique" credit (packs.rare_credit's whole_scales
+        entry) on the CLEAR damage too: before, it scaled only dps(), so a mapping search's clear score never saw it
+        while the report row showed it. Only that entry: the other whole_scales are the boss fight's (a named gap: the
+        clear also leaves out added / life_factor / uptime_factor, older, AUDIT92)."""
+        from builder.search import packs
+
+        return max(number((getattr(self, "whole_scales", None) or {}).get(packs.RARE_CREDIT_KEY, 1.0)), 0.0)
 
     def clear(self, stats: dict) -> dict:
         """The clear-speed estimate and its parts (clear_estimate)."""
