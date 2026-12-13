@@ -493,8 +493,19 @@ do
 					return { mod }, nil
 				end
 			end
-			if text:match("^extracts? an additional impale on hit$") then
-				return { modLib.createMod("LedgerImpaleExtraExtract", "BASE", 100, "Impale extract") }, nil
+			-- (R10 MODEL24, AUDIT92 A67-255, an OVERCOUNT) "Extracts ..." is the LOCAL stat
+			-- (local_extract_up_to_X_additional_impale_stacks_on_hit: the dagger implicit, group
+			-- ExtractAdditionalImpaleLocal), so it counts for that weapon's hits only ({Hand}Attack, read through the
+			-- skill's weapon cfgs in setImpale); "Extract ..." is the global stat (extract_up_to_X_..., gem text; no 1.0
+			-- item mod carries it: checked, grep of game-27335028 Mod*.lua)
+			local whole = text:match("^extracts? an additional impale on hit$") and 1
+				or tonumber(text:match("^extracts? up to (%d+) additional impales on hit$"))
+			if whole then
+				local mod = modLib.createMod("LedgerImpaleExtraExtract", "BASE", 100 * whole, "Impale extract")
+				if text:match("^extracts ") then
+					mod[#mod + 1] = copyTable(hand)
+				end
+				return { mod }, nil
 			end
 		end
 		return list, extra
@@ -3937,7 +3948,20 @@ local function setImpale(env)
 			extraWhole = extraWhole + (ok and built and num(built["extract_up_to_X_additional_impale_stacks_on_hit"]) or 0)
 		end
 	end
-	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")) / 100 + extraWhole
+	-- (R10 MODEL24, AUDIT92 A67-255) the weapon's own line ("Extracts ...", tagged {Hand}Attack by the parse hook) counts
+	-- on that weapon's hits: the main hand's, averaged with the off hand's when the skill strikes with both (PoB combines
+	-- a dual-wield skill's per-hit stats as the AVERAGE of the two passes, CalcOffence combineStat)
+	local localExtra = 0
+	if attack and skill.weapon1Cfg then
+		local mh = mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleExtraExtract") - mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")
+		localExtra = mh
+		if skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack then
+			local oh = mods:Sum("BASE", skill.weapon2Cfg, "LedgerImpaleExtraExtract") - mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")
+			localExtra = (mh + oh) / 2
+		end
+	end
+	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract") + localExtra) / 100
+		+ extraWhole
 	if chance <= 0 and crit <= 0 then
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return

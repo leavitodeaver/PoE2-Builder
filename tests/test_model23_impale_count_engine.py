@@ -26,11 +26,24 @@ def test_a_weapon_that_impales_5_times_sets_the_count_and_the_chance(engine):
 
 
 def test_extracts_an_additional_impale_is_one_more_an_extracting_hit(engine):
+    # (R10 MODEL24, A67-255) "Extracts ..." is the weapon's LOCAL line: +1 on that weapon's hits
     build = _build(engine, "Boneshatter")
     before = float(build.call("stats", fields=FIELDS)["LedgerImpaleExtractEach"])
-    after = _with_line(build, "Amulet", "Extracts an additional Impale on Hit")
+    after = _with_line(build, "Weapon 1", "Extracts an additional Impale on Hit")
     print("PROBE MODEL23 extract", before, after, flush=True)
     assert float(after["LedgerImpaleExtractEach"]) == pytest.approx(before + 1)
+
+
+def test_a_local_extract_line_off_the_weapon_adds_nothing_the_global_one_does(engine):
+    # (R10 MODEL24, AUDIT92 A67-255) the local line counts for its own weapon's hits only; the global "Extract ..."
+    # form (a gem's text) counts from any item
+    build = _build(engine, "Boneshatter")
+    before = float(build.call("stats", fields=FIELDS)["LedgerImpaleExtractEach"])
+    local = float(_with_line(build, "Amulet", "Extracts an additional Impale on Hit")["LedgerImpaleExtractEach"])
+    build2 = _build(engine, "Boneshatter")
+    glob = float(_with_line(build2, "Amulet", "Extract an additional Impale on Hit")["LedgerImpaleExtractEach"])
+    print("PROBE MODEL24 extract local / global", before, local, glob, flush=True)
+    assert local == pytest.approx(before) and glob == pytest.approx(before + 1)
 
 
 def test_his_vile_intrusion_counts_its_own_impales_under_1_0(engine):
