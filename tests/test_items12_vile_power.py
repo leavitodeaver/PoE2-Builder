@@ -73,3 +73,18 @@ def test_tidebreakers_anchor_drop_fires_on_the_boss_heavy_stuns_capped_by_its_co
     assert notes[0]["value"] == 0 and full == {}
     entry = ledger.model_entry("Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies")
     assert entry is not None and entry.raw["model"] == "anchor_drop"
+
+
+def test_penance_is_in_the_preview_pool_and_its_grant_names_the_gem():
+    import json
+    from pathlib import Path
+
+    from builder.ledger import item_lines, translate
+
+    rows = json.loads((Path(__file__).resolve().parents[1] / "builder" / "preview" / "uniques.json")
+                      .read_text(encoding="utf-8"))["uniques"]
+    penance = next(u for u in rows if u["name"] == "Penance")
+    assert penance["base"] == "Conscripted Instrument" and "Load Graven Stakes" in penance["raw"]
+    entry, lines = translate("Grants Skill: Level (1-20) Load Graven Stakes")
+    assert entry.id == "granted-items12-load-graven-stakes"
+    assert item_lines(lines) == ["Grants Skill: Level (1-20) Graven Stakes"]

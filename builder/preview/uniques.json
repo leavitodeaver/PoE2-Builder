@@ -589,6 +589,24 @@
     "the charm-slot, Grenade and Bolts lines are Loaded Belt's own implicits (the 1.0 export), the charm slots at the live listings' (1-2), not the export's (1-3)"
    ],
    "confidence": "HIGH (live listings: ranges)"
+  },
+  {
+   "name": "Penance",
+   "base": "Conscripted Instrument",
+   "type": "Crossbow",
+   "key": "Penance, Conscripted Instrument",
+   "raw": "Penance\nConscripted Instrument\nLevelReq: 65\nImplicits: 0\nGrants Skill: Level (1-20) Load Graven Stakes\n(250-300)% increased Physical Damage\n(30-50)% increased Projectile Speed\n(20-30)% reduced Attack Speed\nYou can apply +(10-15) Maximum Impales on targets\nInactive Ammunition Skills Overload a bolt every second\nEnemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on them to targets within 2 metres\n",
+   "not_modelled": [
+    "'Inactive Ammunition Skills Overload a bolt every second' (Overloaded Ammunition: load up to 1.5x the maximum bolts; KeywordPopups Overload, game 27353744): what it gives depends on the build swapping between Ammunition skills; not modelled yet (UNVERIFIED whether PoB reads it: see the probe in ITEMS12's report)",
+    "'Enemies killed with this Weapon explode ... per Impale on them': kills only, so nothing on a lone boss (its death ends the fight); the boss preset's adds' explosions not modelled yet (an undercount there)"
+   ],
+   "sources": [
+    "ITEMS12 (13 Dec 2026): 1 live trade listing (Conquerors of Wraeclast, item level 82, not corrupted; ranges from the listed item data); RESEARCH112 (13 Dec ~04:55; held_inbox ITEMS12.txt; THE USER's uniques page scratch/manager/research/uniques-1-0-READABLE.md '### Penance'; raw scratch/research109/dl/trade/Penance.json). No poe2db card yet.",
+    "ITEMS12 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Conscripted Instrument is in the 1.0 PoB data (Bases/crossbow.lua, no implicit): the listing's 103-352 Physical and 1.20 attacks/s match its 28-96 and 1.65 with the 267% / 27% rolls",
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the listing's 'Level 18 Load Graven Stakes' is written 'Level (1-20)' (one listing only: UNVERIFIED whether it rolls)"
+   ],
+   "confidence": "MEDIUM (one live listing: ranges from its item data)"
   }
  ],
  "left_out_for_now": {
