@@ -1,0 +1,46 @@
+# ITEMS11 (13 Dec 2026): Reins of the Lord's Corrupted Blood -> Petrified Blood cycle (the manager 13 Dec 03:34 (1);
+# boss_hits' Reins of the Lord note; PoB reads none of the three lines: POE2T24120).
+
+- id: model-items11-reins-corrupted-blood
+  title: "Reins of the Lord: \"Losing Life causes you to gain that much Corrupted Blood\" (boss_hits.reins_extra_loss, assumptions.reins_petrified)"
+  kind: model
+  model: reins_corrupted_blood
+  match: '^Losing Life causes you to gain that much Corrupted Blood$'
+  confidence: MEDIUM
+  notes: >-
+    From the build's own Life loss (no flat rate). The harm, at its worst (Corrupted Blood always held): every Life loss
+    to damage (the boss's hits reaching Life at the defence pace, your damage over time and the boss's Ignites) is lost
+    again x (1 - "reduced additional Life Loss"), less what the boss's own Corrupted Blood already doubles (one pool),
+    counted in objective.boss_recovery's incoming damage. The gain: Petrified Blood (model-items11-petrified-blood).
+    Game definitions: KeywordPopups CorruptedBlood / PetrifiedBlood (game 27340507). An OVERCOUNT of the build's safety
+    before (PoB reads none of it).
+  sources: ["builder/search/boss_hits.py (reins_extra_loss)", "builder/search/objective.py (reins_taken)", "data/game-27340507/tables/KeywordPopups.json (CorruptedBlood, PetrifiedBlood)"]
+  status: proposed
+
+- id: model-items11-petrified-blood
+  title: "Reins of the Lord: \"When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood\" (assumptions.reins_petrified)"
+  kind: model
+  model: reins_corrupted_blood
+  match: '^When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood$'
+  confidence: MEDIUM
+  notes: >-
+    Corrupted Blood's net growth a second = Life lost to damage x (1 - reduced) + Life costs - excess Life recovery,
+    the boss's hits at the "when hit" benefit pace; one Petrified Blood every half maximum Life / growth seconds, up 10 s,
+    none in the first cycle of the build's own fight (its kill time). Its Armour (equal to Unreserved maximum Life) x
+    the uptime goes to PoB as Armour BASE (increased Armour scales it, as PoB's own "armour equal to your reserved mana":
+    UNVERIFIED in game); its 20% delay of hit Life loss then 150% of it lost: +10% of hit Life loss x the uptime on the
+    harm side. A gain left out before (an UNDERCOUNT), beside the harm above.
+  sources: ["builder/search/assumptions.py (reins_petrified)", "builder/search/boss_hits.py (reins_petrified_uptime)"]
+  status: proposed
+
+- id: model-items11-corrupted-blood-reduced-loss
+  title: "\"N% reduced additional Life Loss from Corrupted Blood\" (Reins of the Lord; boss_hits.CB_LESS)"
+  kind: model
+  model: reins_corrupted_blood
+  match: '^(\d+(?:\.\d+)?|\(\d+-\d+\))% reduced additional Life Loss from Corrupted Blood$'
+  confidence: MEDIUM
+  notes: >-
+    Read by boss_hits.blood_lines (MECHD34) for the boss's own Corrupted Blood on you, and by the Reins of the Lord
+    model above for the Corrupted Blood its gain line makes (both the harm and the growth toward Petrified Blood).
+  sources: ["builder/search/boss_hits.py (blood_lines, reins_less)"]
+  status: proposed

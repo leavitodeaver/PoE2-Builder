@@ -4662,6 +4662,60 @@ def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) ->
     return total, "; ".join(parts) or "no press rate"
 
 
+def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(ITEMS11; boss_hits' Reins of the Lord note) (mods, notes): Petrified Blood's "additional Armour equal to your
+    Unreserved maximum Life" x the share of the fight it is up, from the build's own Life loss: the boss's hits reaching
+    Life at the "when hit" benefit pace (objective.benefit_every) + the build's own damage over time, Life costs (PoB's
+    LifePerSecondCost, the main skill's), less excess Life recovery (Life recovery and recharge past the Life lost); over
+    the build's own fight (flasks.fight_length). Sets build.petrified_uptime (Build.added_stats' PetrifiedBloodUptime: the
+    harm side's 150% delayed loss, objective.reins_taken)."""
+    from builder.search import boss_hits, objective
+
+    if boss_hits.REINS_ENTRY in forbidden:
+        return [], []
+    wanted = [*objective.RECOVERY_INPUTS, *objective.SUSTAIN_FIELDS, "LifeUnreserved", "LifePerSecondCost", "Life"]
+    if missing := [f for f in dict.fromkeys(wanted) if f not in stats]:  # (the request's objective may not ask for them)
+        stats = {**stats, **build.call("stats", fields=missing)}
+    every = objective.benefit_every(stats)
+    taken, landed, _ = objective.boss_taken(stats, every)
+    hit = objective.life_hit_loss(stats, taken)
+    dot = max(number(stats.get(objective.BUILD_DEGEN)), 0.0) + objective.self_bleed_taken(stats)
+    damage = hit + dot
+    costs = max(number(stats.get("LifePerSecondCost")), 0.0)
+    less = boss_hits.reins_less(stats)
+    rec = objective.boss_recovery(stats, rows=False)
+    life_back = rec["parts"].get("Life", 0.0) + rec["parts"].get("Life recharge", 0.0)  # (net of Life costs)
+    excess = max(life_back - damage * (2 - less), 0.0)
+    growth = boss_hits.reins_growth(less, damage, costs, excess)
+    life = number(stats.get("Life"))
+    fight, fight_how = flasks_mod.fight_length(build)
+    up, cycle = boss_hits.reins_petrified_uptime(life, growth, fight)
+    build.petrified_uptime = up
+    unreserved = number(stats.get("LifeUnreserved")) or life
+    armour = up * unreserved
+    every_how = (f"one every {cycle:,.1f} s (half your {life:,.0f} Life / {growth:,.0f} a second)"
+                 if cycle != float("inf") else "never (no net Corrupted Blood growth)")
+    note = {"label": "Reins of the Lord: Petrified Blood*", "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
+            "value": f"+{armour:,.0f} Armour ({up:.0%} uptime)" if armour > 0 else "0 (never reached)",
+            "basis": (f"Corrupted Blood gained a second: your Life lost to damage {damage:,.0f} (the boss's hits reaching "
+                      f"Life {hit:,.0f} at {landed:.2f} landed hits a second, the 'when hit' pace; your damage over time "
+                      f"{dot:,.0f}) x {1 - less:.0%} (it removes as much as it adds, less the reduced additional loss) + "
+                      f"Life costs {costs:,.0f} - excess Life recovery {excess:,.0f} = {growth:,.0f}; {every_how}; each "
+                      + (f"up 10 s, none in the first cycle of the {fight:,.0f} s fight ({fight_how}): up {up:.0%} of it; "
+                         if fight > 0 else f"up 10 s; no fight length ({fight_how}): the steady share, {up:.0%}; ")
+                      + f"Armour equal to your {unreserved:,.0f} Unreserved maximum Life x {up:.0%} = {armour:,.0f} "
+                      "(to PoB as Armour BASE, so increased Armour scales it, as PoB's own 'armour equal to your reserved "
+                      "mana': UNVERIFIED in game). Not counted (each a lower uptime): the boss's own Corrupted Blood, "
+                      "other skills' Life costs, Petrified Blood's delayed loss; nor its 20% hit-loss delay against one "
+                      "big hit. PoB reads none of the three lines (0 before)"),
+            "play": ("Petrified Blood comes from losing Life: Life costs (the Scarlet Pendant's Mana-to-Life cost), "
+                     "taking hits and lower 'reduced additional Life Loss' rolls fill Corrupted Blood faster; "
+                     f"without them: never; this build: {every_how}")}
+    if armour <= 0:
+        return [], [note]
+    return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], [note]
+
+
 def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
              up_notes: list[dict], strongest: float, legion: dict | None = None) -> tuple[float, float, list[dict]]:
     """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (models.torchoak_model, ITEMS8): each totem skill's
@@ -12238,6 +12292,11 @@ class Assumptions:
             ew_mods, ew_notes = models.entropic_wasting_model(texts, pt_rate, pt_how, fight, fight_how, number(low),
                                                               low_how, forbidden)
             hand_mods, hand_notes = hand_mods + ew_mods, hand_notes + ew_notes
+        build.petrified_uptime = 0.0  # (ITEMS11: Reins of the Lord's Petrified Blood, Build.added_stats; a round behind)
+        if (any(boss_hits.REINS_GAIN.match((t or "").strip()) for t in texts)
+                and any(boss_hits.REINS_PETRIFY.match((t or "").strip()) for t in texts)):
+            pb_mods, pb_notes = reins_petrified(build, self.cap_stats(build), forbidden)
+            hand_mods, hand_notes = hand_mods + pb_mods, hand_notes + pb_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

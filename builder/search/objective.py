@@ -676,6 +676,22 @@ def corrupted_blood_taken(stats: dict, taken: dict[str, float], hits: float) -> 
     return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken)
 
 
+def life_hit_loss(stats: dict, taken: dict[str, float]) -> float:
+    """The boss's hit damage a second that reaches Life: each type's damage after mitigation x its share reaching Life
+    (boss_hits.life_reach's headline; all of it without Energy Shield)."""
+    return sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
+
+
+def reins_taken(stats: dict, taken: dict[str, float], dot: float, boss_extra: float) -> tuple[float, str]:
+    """(ITEMS11) The extra Life lost a second with Reins of the Lord's "Losing Life causes you to gain that much Corrupted
+    Blood" (boss_hits.reins_extra_loss, at its worst): the boss's hits reaching Life + `dot` (your own damage over time
+    and the boss's Ignites), `boss_extra` the boss's own Corrupted Blood's part (one pool)."""
+    if not number(stats.get(boss_hits.CB_GAIN_FIELD)):
+        return 0.0, ""
+    hit = life_hit_loss(stats, taken)
+    return boss_hits.reins_extra_loss(stats, hit + max(dot, 0.0), hit, boss_extra)
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -687,6 +703,8 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
     blood, blood_how = corrupted_blood_taken(stats, taken, hits)  # (MECHD34: 1.0's Corrupted Blood on you)
     incoming += blood
+    reins, reins_how = reins_taken(stats, taken, own + boss_ignite_taken(stats), blood)  # (ITEMS11: Reins of the Lord)
+    incoming += reins
     parts = {}
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
@@ -710,7 +728,7 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     result = {"recovery": recovery, "incoming": incoming, "share": share, "parts": parts, "hits": hits,
               "deflect": 1 - deflect, "no_deflect_share": share, "own_degen": own, "recharging": recharging,
               "life_recharging": life_share, "life_reserved_open": reserved, "corrupted_blood": blood,
-              "corrupted_blood_how": blood_how,
+              "corrupted_blood_how": blood_how, "reins_blood": reins, "reins_blood_how": reins_how,
               "recharge_stopped": [name for pool, name, field in (("EnergyShield", "Energy Shield", "EnergyShieldRecharge"),
                                                                   ("Life", "Life", "LifeRecharge"))
                                    if number(stats.get(field)) > 0 and own_loss(stats)[pool] > 0]}
