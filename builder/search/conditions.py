@@ -1267,6 +1267,10 @@ def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] 
             return None
         got = stats.get("_power_remnants") or (0.0, "")
         return number(got[0]), (got[1] or "no Remnant source the tool reads on this build: 0, said")
+    if r10_models10.POWER_LEYLINE_TEXT in text.lower():  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
+        if kind != "Power":
+            return None
+        return r10_models10.power_leyline_rate(stats.get("_power_leylines"), LEYLINE_UPTIME)
     if PERFECTED_ENDURANCE_TEXT.search(text):  # (MECHC65: PERFECTED_ENDURANCE's note)
         return perfected_endurance_rate(stats) if kind == "Endurance" else None
     if kind in THAUMATURGY_ATTR and THAUMATURGY.match(text.strip()):
@@ -16744,6 +16748,18 @@ class Conditions:
                                 * models.per_use_factor(stats),  # (MECHC52: MECH99's per-use cut)
                                 grant)  # (MECHC45: the main skill's hits at its share of the fight)
 
+    def _power_leyline_stats(self) -> dict | None:
+        """(ITEMS13) Power Leylines' level stats when the build has it enabled (Powertread grants it), else None."""
+        from builder.search import r10_models10
+
+        name = r10_models10.POWER_LEYLINES
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups) or not any(x.get("name") == name and x.get("enabled", True) for g in groups()
+                                           if g.get("enabled", True) for x in g.get("gems") or []):
+            return None
+        return next((s.get("levelStats") or {} for s in self.build.call("activeSkills", levelStats=[name])["skills"]
+                     if s.get("name") == name and not s.get("disabled")), None)
+
     def _infusion_supply(self, lines: list[dict], bomb: bool = False) -> tuple[dict[str, float], list[str]]:
         """assumptions.infusion_supply for the build as it stands: Infusions per second by element and what makes them
         (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
@@ -18201,6 +18217,7 @@ class Conditions:
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
                  "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")

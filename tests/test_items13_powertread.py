@@ -64,3 +64,15 @@ def test_the_power_charges_box_takes_the_line_as_a_generator():
     assert any(p.search(LINE) for p in gens)
     frenzy = next(c for c in conditions.CONDITIONS if c.var == "useFrenzyCharges")
     assert not any(p.search(LINE) for p in frenzy.patterns()[0])
+
+
+def test_power_leylines_give_power_charges_at_the_users_75_percent():
+    text = ("While active, the earth offers its lifeforce to you, revealing areas of latent Power. Standing over the area "
+            "for the full duration causes the energy to dissipate and grants you a Power Charge.")
+    got = conditions._charge_rate(text, "Power", {"_power_leylines": {"skill_leylines_lifetime_ms": 900,
+                                                                       "skill_leylines_respawn_time_ms": 6000}})
+    assert got[0] == pytest.approx(0.75 / 6.9) and "75%" in got[1] and "never standing on one: 0" in got[1]
+    assert conditions._charge_rate(text, "Power", {})[0] == pytest.approx(0.75 / 6.9)  # (level 9's own numbers)
+    assert conditions._charge_rate(text, "Frenzy", {}) is None
+    box = next(c for c in conditions.CONDITIONS if c.var == "usePowerCharges")
+    assert any(p.search(text) for p in box.patterns()[0])

@@ -320,6 +320,36 @@ def typed_remnant_keep(lines: Iterable[str]) -> tuple[float, str]:
     return 1.0 - share, f"x{1 - share:.2f}: {share:.0%} of your Remnants are Power Charge Remnants instead (Powertread)"
 
 
+# --- Power Leylines (Powertread's granted skill) -----------------------------------------------------------------------
+# (ITEMS13; the manager 13 Dec 05:51: THE USER's Leylines ruling (15 Nov, conditions.LEYLINE_UPTIME: "assume you're
+# trying to stand in them if you take the ability, so 75%", with inside / outside rows) extended to Power Leylines)
+# PowerLeylinesPlayer (1.0 PoB data, Skills/other.lua): "While active, the earth offers its lifeforce to you, revealing
+# areas of latent Power. Standing over the area for the full duration causes the energy to dissipate and grants you a Power
+# Charge"; skill_leylines_lifetime_ms ("Power Leylines dissipate after standing over them for {0} seconds": 1000 at gem
+# level 1, 900 at 9, 700 at 20), skill_leylines_respawn_time_ms 6000 ("reappear {0} seconds after dissipating"). PoB reads
+# none of it (no SkillStatMap row; checked 13 Dec), nor did the tool (only coverage.py's ExtraSkill row).
+# Rate: a leyline you stand by gives one Power Charge per (lifetime + respawn), for the 75% of the fight you're at it:
+# 0.75 / (L + R) (MEDIUM-LOW: the lower reading, one leyline at hand; where they appear is the game's). Row, the upper
+# reading (a fresh leyline always at hand, 75% of the fight on one): 0.75 / L. Row, never standing on one: 0.
+POWER_LEYLINES = "Power Leylines"
+POWER_LEYLINE_TEXT = "standing over the area for the full duration causes the energy to dissipate and grants you a power charge"
+POWER_LEYLINE_LIFE_STAT, POWER_LEYLINE_RESPAWN_STAT = "skill_leylines_lifetime_ms", "skill_leylines_respawn_time_ms"
+POWER_LEYLINE_LIFE, POWER_LEYLINE_RESPAWN = 0.9, 6.0  # (gem level 9, Powertread's; used when the level stats are missing)
+
+
+def power_leyline_rate(level_stats: dict | None, standing: float) -> tuple[float, str]:
+    """(Power Charges a second, how) from Power Leylines at its level's stats, `standing` the share of the fight at a
+    leyline (conditions.LEYLINE_UPTIME, THE USER's ruling)."""
+    level = level_stats or {}
+    life = _num(level.get(POWER_LEYLINE_LIFE_STAT)) / 1000 or POWER_LEYLINE_LIFE
+    respawn = _num(level.get(POWER_LEYLINE_RESPAWN_STAT)) / 1000 or POWER_LEYLINE_RESPAWN
+    rate = standing / (life + respawn)
+    return rate, (f"Power Leylines: one Power Charge each {life:g} s stood on a leyline, which reappears {respawn:g} s "
+                  f"later: {standing:.0%} of the fight at one (THE USER's Leylines ruling, 75%) / {life + respawn:g} s = "
+                  f"{rate:.3f}/s (MEDIUM-LOW: one leyline at hand). Rows: a fresh leyline always at hand "
+                  f"{standing / life:.3f}/s; never standing on one: 0")
+
+
 # --- Mana Flask removals ------------------------------------------------------------------------------------------------
 # "Remove Ignite on you when you use a Mana Flask" (2 nodes), "Remove Shock on you when you use a Mana Flask" (1; TREAD3
 # CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses
