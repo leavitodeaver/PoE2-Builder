@@ -24193,29 +24193,40 @@ OLROTH_EMPOWERS = "support_empowers_x_additional_other_skills"
 
 
 def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float, recovery: float = 1.0,
-                  cast: float = BARRAGE_CAST, extra: float = 0.0) -> tuple[float, float, str]:
+                  cast: float = BARRAGE_CAST, extra: float = 0.0, added: float = 0.0) -> tuple[float, float, str]:
     """(the main skill's damage over the fight with Barrage, as a factor of its damage without, PoB's own factor, how).
     `speed`: the main skill's attacks a second; `repeats`: Barrage's repeats; `less`: its % less damage; `extra`: more
-    attacks each Barrage Empowers (Olroth's Conviction, OLROTH_EMPOWERS; MECHB32)."""
+    attacks each Barrage Empowers (Olroth's Conviction, OLROTH_EMPOWERS; MECHB32). `added`: the Repeats every use
+    already gets from lioneye_model (Lioneye's +N, the "chance to Repeat an additional time" lines' average; AUDIT93
+    A67-297): ADDED to Barrage's on the empowered use (Barrage's 2 + a 25% chance = 3.25 hits, not 3 x 1.25 = 3.75),
+    and the factor returned is over lioneye_model's own x(1 + added) / (1 + 5% added), which its mods already give
+    every use (so the two DPS MOREs multiply to the right total)."""
     pob = 1 + (1 + repeats) * (1 - less / 100) / 100  # (PoB's DPS MORE, read as a percent: probe POE2T1173)
     if speed <= 0:
         return 1.0, pob, "the main skill attacks 0 times a second: Barrage gives nothing"
     t = 1.0 / speed
+    added = max(0.0, added)
     cooldown = min((BARRAGE_COOLDOWN + cooldown_pct / 100 * t) / (recovery or 1.0), BARRAGE_MAX_COOLDOWN)
-    longer = t * (1 + BARRAGE_REPEAT_TIME * repeats)  # (the empowered use: 5% longer per repeat)
+    longer = t * (1 + BARRAGE_REPEAT_TIME * (repeats + added))  # (the empowered use: 5% longer per repeat)
+    plain = t * (1 + BARRAGE_REPEAT_TIME * added)  # (a normal use, with the added Repeats only)
     k = 1 + max(0.0, extra)  # (Empowered attacks a Barrage: 1, or 1 + Olroth's Conviction's)
     period = max(cooldown, cast + k * longer)
-    normal = max(0.0, (period - cast - k * longer) / t)
-    empowered = (1 + repeats) * (1 - less / 100)
-    factor = t * (k * empowered + normal) / period
+    normal = max(0.0, (period - cast - k * longer) / plain)
+    empowered = (1 + repeats + added) * (1 - less / 100)
+    alone = (1 + added) / (1 + BARRAGE_REPEAT_TIME * added)  # (lioneye_model's own factor on every use)
+    factor = t * (k * empowered + normal * (1 + added)) / period / alone
     how = (f"Barrage pressed each time it's up: "
            + (f"{k:g} empowered attacks (Olroth's Conviction's +{extra:g}; each with the repeats, MEDIUM) "
               if k > 1 else "one empowered attack ")
-           + f"({1 + repeats:g} sequences x {1 - less / 100:.0%} "
+           + f"({1 + repeats:g} sequences"
+           + (f" + {added:g} added Repeats a use (Lioneye's / the chance to Repeat lines: added, not multiplied)"
+              if added else "")
+           + f" x {1 - less / 100:.0%} "
            f"damage = x{empowered:.2f}) every {period:.2f} s (its cooldown {cooldown:.2f} s: 2 s + {cooldown_pct:g}% of "
            f"the {t:.2f} s attack, over Cooldown Recovery; at most 30 s), {normal:.1f} normal attacks between, its "
            f"{cast:g} s cast in the cycle, the empowered use {BARRAGE_REPEAT_TIME:.0%} longer per repeat: x{factor:.3f} of "
-           f"the main skill's damage without it (PoB counts x{pob:.3f}). Frenzy Charges at PoB's held count")
+           f"the main skill's damage without it" + (f" (over the added Repeats' own x{alone:.3f})" if added else "")
+           + f" (PoB counts x{pob:.3f}). Frenzy Charges at PoB's held count")
     if factor < 1.0:  # (its cast costs more than its repeats give: not pressed)
         return 1.0, pob, how + ": a net loss, so not pressed (x1.000)"
     return factor, pob, how
@@ -40320,6 +40331,7 @@ LIONEYE_SKIP = ("Freezing Salvo",)
 # Spear Attack", or Multicastable; KeywordPopups Repeat), any weapon (the line names none): on
 # average p = N% more Repeats a use (lines summed, at most 1: "an additional time"), each Repeat 5% longer, added to
 # Lioneye's +N where both hold (one factor (1 + N + p) / (1 + 0.05 (N + p)): two factors multiplied would overcount).
+# With Barrage these Repeats are added to its own on the empowered use too (barrage_model added=, AUDIT93 A67-297).
 # The chance's Repeats aren't given to PoB's RepeatCount (a fractional count: PoB's own per-Repeat modifiers aren't
 # scaled by it, LOW, an undercount there); side skills' Repeats aren't raised (an UNDERCOUNT, said).
 REPEAT_CHANCE = re.compile(r"^Repeatable Attacks have (\d+(?:\.\d+)?)% chance to Repeat an additional time$", re.I)
@@ -40368,6 +40380,13 @@ def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: flo
     mods = [raw_mod("RepeatCount", "BASE", repeats, main.name)] if repeats else []
     return mods + [with_hits_per_use(raw_mod("DPS", "MORE", 100 * total, main.name), 1 + total),
                    raw_mod("Speed", "MORE", 100 * (1 / (1 + REPEAT_TIME * total) - 1), main.name)], notes
+
+
+def repeats_added(mods: list[dict]) -> float:
+    """The Repeats a use lioneye_model's mods add (its DPS MORE's hits a use, less the use itself), 0 without one: for
+    barrage_model's `added` (AUDIT93 A67-297)."""
+    return max((number(m.get(HIT_CUT_PER_USE)) - 1 for m in mods
+                if m.get("name") == "DPS" and m.get("type") == "MORE" and HIT_CUT_PER_USE in m), default=0.0)
 
 
 def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bow_skill: bool

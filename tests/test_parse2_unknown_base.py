@@ -210,6 +210,43 @@ def test_the_chance_adds_to_lioneyes_repeats_in_one_factor():
     assert {m["name"]: m["value"] for m in mods}["DPS"] == _pt.approx(25.0)
 
 
+def test_barrage_adds_the_chance_to_repeat_to_its_own_repeats():
+    """AUDIT93 A67-297: Barrage's 2 Repeats + a 25% chance to Repeat once more = 3.25 hits on the empowered use, not
+    3 x 1.25 = 3.75. Pinned with no cast and no cooldown (every use empowered) and no less damage: the two DPS MOREs
+    (lioneye_model's on every use, barrage_model's over it) multiply to 3.25 hits in the use's 1 + 5% x 2.25 time."""
+    import pytest as _pt
+    from builder.search import models
+    from builder.search.models import Skill
+
+    main = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True)
+    lion, _ = models.lioneye_model([CHANCE], {"PresenceRadius": 40}, main, 1.0, True)
+    added = models.repeats_added(lion)
+    assert added == _pt.approx(0.25)
+    alone = 1.25 / 1.0125  # (lioneye_model's own factor on every use)
+    factor, _, how = models.barrage_model(1.0, 2.0, 0.0, 0.0, recovery=1e9, cast=0.0, added=added)
+    assert factor * alone == _pt.approx(3.25 / (1 + 0.05 * 2.25))  # (3.25 hits a use, per its time)
+    assert factor * alone != _pt.approx(3.75 / (1 + 0.05 * 2.25))  # (the old multiplied reading)
+    assert "added, not multiplied" in how
+    # without the chance: as before (3 hits in 1.1 the time)
+    assert models.barrage_model(1.0, 2.0, 0.0, 0.0, recovery=1e9, cast=0.0)[0] == _pt.approx(3 / 1.1)
+    # Lioneye's +2 out of the Presence adds the same way: 2 + 2 + 0.25 Repeats on the empowered use
+    lion, _ = models.lioneye_model([LIONEYE, CHANCE], {"PresenceRadius": 40}, main, 5.0, True)
+    added = models.repeats_added(lion)
+    assert added == _pt.approx(2.25)
+    factor = models.barrage_model(1.0, 2.0, 0.0, 0.0, recovery=1e9, cast=0.0, added=added)[0]
+    assert factor * (3.25 / 1.1125) == _pt.approx(5.25 / (1 + 0.05 * 4.25))
+    # a real cycle (2 s + 410% cooldown, 0.7 s cast; no less damage: at 50% less Barrage is a net loss here, x1):
+    # the normal uses keep the chance's x1.25 in their 1.0125 time
+    t = 1 / 1.5
+    longer, plain = t * (1 + 0.05 * 2.25), t * 1.0125
+    cooldown = 2 + 4.1 * t
+    normal = (cooldown - 0.7 - longer) / plain
+    want = t * (3.25 + normal * 1.25) / cooldown
+    factor = models.barrage_model(1.5, 2.0, 0.0, 410.0, added=0.25)[0]
+    assert factor * alone == _pt.approx(want)
+    assert models.repeats_added([]) == 0.0
+
+
 # A failed recalculation is THAT CANDIDATE failing (PARSE2; the manager 13 Dec 16:37) ----------------------------------
 
 def _stub_build(error_text: str):

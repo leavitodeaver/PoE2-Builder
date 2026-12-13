@@ -4481,9 +4481,11 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
     return 0.0, 0.0, [], []
 
 
-def barrage(build: Build, main: models.Skill | None, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
+def barrage(build: Build, main: models.Skill | None, found: list[models.Skill], added: float = 0.0
+            ) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Barrage beside a Barrageable main attack (models.barrage_model, MECHB30): PoB's DPS MORE taken
-    back to the model's factor (a DPS MORE on the main skill), from Barrage's level stats and the main skill's Speed."""
+    back to the model's factor (a DPS MORE on the main skill), from Barrage's level stats and the main skill's Speed.
+    `added`: the Repeats a use lioneye_model already gives (models.repeats_added; AUDIT93 A67-297)."""
     if main is None or not main.attack:
         return [], []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -4501,7 +4503,8 @@ def barrage(build: Build, main: models.Skill | None, found: list[models.Skill]) 
     factor, pob, how = models.barrage_model(number(stats.get("Speed")), repeats,
                                             number(level.get("empower_barrage_damage_-%_final_with_repeated_projectiles")),
                                             number(level.get("empower_barrage_cooldown_%_of_attack_time")),
-                                            barrage.cooldown_recovery, barrage.cast_time or models.BARRAGE_CAST, extra)
+                                            barrage.cooldown_recovery, barrage.cast_time or models.BARRAGE_CAST, extra,
+                                            added)
     # PoB's own factor, measured: the main skill's TotalDPS with Barrage's group on over off (probe POE2T1174: x1.020,
     # where its level stats rebuild x1.016: PoB's repeats or repeat damage differ a little from the stats read here)
     if barrage.group is not None:
@@ -10265,11 +10268,13 @@ class Assumptions:
             for note in sweep_notes:
                 self.cut_entries(note.pop("entry_cut", None) or {})
         # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
+        repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
         if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
             bow = "Bow" in set((build.ctx.gems.get(name) or {}).get("weaponTypes") or []) if name else False
             lion_mods, lion_notes = models.lioneye_model(texts, stats, main, metres, bow)
             hand_mods, hand_notes = hand_mods + lion_mods, hand_notes + lion_notes
+            repeats_added = models.repeats_added(lion_mods)
             hit_cut(build, lion_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
         if any(conditions_mod.DARK_ENTROPY.match(t.strip()) for t in texts):  # (MECH87: per Withered stack, R30-8)
             de_mods, de_notes = conditions_mod.dark_entropy_mods(
@@ -12627,7 +12632,7 @@ class Assumptions:
         command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines],
                                                                       command_extras(build))  # (MECHB114)
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
-        barrage_mods, barrage_notes = barrage(build, main, found)  # (MECHB30: PoB's +2% for one empowered attack a cooldown)
+        barrage_mods, barrage_notes = barrage(build, main, found, repeats_added)  # (MECHB30: PoB's +2% for one empowered attack a cooldown)
         hand_mods, hand_notes = hand_mods + barrage_mods, hand_notes + barrage_notes
         press_mods, press_notes = empowered_presses(build, main)  # (MECHB32: Mantra, Unleash; PoB 0)
         hand_mods, hand_notes = hand_mods + press_mods, hand_notes + press_notes

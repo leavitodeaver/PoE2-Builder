@@ -18,7 +18,7 @@
     Repeat (bridge activeSkills repeatableAttack: Barrageable, as Barrage's "Repeatable Bow or Projectile Spear Attack", or Multicastable), any weapon: p = the summed chance (at most 100%) more Repeats a use, each
     Repeat 5% longer (KeywordPopups Repeat), added to Lioneye's +N in one factor (1 + N + p) / (1 + 0.05 (N + p)).
     Not given to PoB's RepeatCount (fractional; PoB's per-Repeat modifiers not scaled by it: LOW, an undercount). Side
-    skills' Repeats not raised (an UNDERCOUNT). Each Repeat taken to hit the boss as the use does (MEDIUM, as Lioneye's).
+    skills' Repeats not raised (an UNDERCOUNT). Each Repeat taken to hit the boss as the use does (MEDIUM, as Lioneye's). With Barrage (AUDIT93 A67-297): these Repeats are ADDED to Barrage's on the empowered use (2 + 25% = 3.25 hits, not 3 x 1.25 = 3.75; models.barrage_model added=, models.repeats_added), Lioneye's +N likewise.
   sources: ["builder/search/models.py (REPEAT_CHANCE, repeat_chance, lioneye_model)", "scratch/parse2/probe2.py",
             "scratch/parse2/p24329.log (POE2T24329)"]
   status: proposed
