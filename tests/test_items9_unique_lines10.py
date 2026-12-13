@@ -57,7 +57,8 @@ def test_the_measured_lines_are_retired():
     ignored = unique_lines10.ignored_lines()
     assert not any(line.startswith("Grants Skill") for lines in ignored.values() for line in lines)
     assert "Lifesprig" not in ignored
-    assert set(ignored) == {"Deathblow", "Gloomform", "Powertread", "Surefooted Sigil", "Tidebreaker"}
+    assert set(ignored) == {"Deathblow", "Elevore", "Geofri's Sanctuary", "Gloomform", "Pragmatism", "Powertread", "Reverie",
+                            "Surefooted Sigil", "The Fallen Formation", "The Unleashed", "Tidebreaker"}
 
 
 def test_blueflame_bracers_take_the_notes_ranges():

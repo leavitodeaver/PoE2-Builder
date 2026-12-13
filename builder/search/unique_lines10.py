@@ -34,6 +34,80 @@ UNIQUE_LINES_10: dict[str, tuple[str, list[tuple[str, str | None]], list[str]]] 
     "Byrnabas": ("231-232", [], ["Grants Skill: Level (1-20) Storm Caster"]),
     "Candlemaker": ("237", [], ["Grants Skill: Level (1-20) Candlemaker's Incinerate"]),
     "Deathblow": ("238-239", [], ["Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies"]),
+    # (ITEMS14, the manager 13 Dec 06:24, UNIQUES_STALE.md) Elevore was reworked in 1.0 and the notes don't say so (they
+    # name only the Legacy of Elevore rune, line 1408). Its live text (poe.ninja's Conquerors of Wraeclast UniqueArmours
+    # overview, 13 Dec, with statIds; poe2db's unique list agrees, per THE USER's build session): Evasion, Dexterity,
+    # "+(30-50) to maximum Life per Charm" (maximum_life_+_per_charm), "Use a Random Charm when you Deflect a Hit",
+    # "Charms use no Charges". PoB's text (the 1.0 overlay's helmet.lua too) still gives "+(1-2) Charm Slot" and
+    # "Charms gain 1 charge per Second": both GONE (an OVERCOUNT of charm slots and charges). Every variant's copy dropped.
+    "Elevore": ("poe.ninja 13 Dec", [("+1 Charm Slot", None), ("+(1-2) Charm Slot", None),
+                                     ("Charms gain 0.5 charges per Second", None),
+                                     ("Charms gain 1 charge per Second", None)],
+                ["+(30-50) to maximum Life per Charm", "Use a Random Charm when you Deflect a Hit",
+                 "Charms use no Charges"]),
+    # (ITEMS14) Pragmatism's 1.0 text (poe.ninja 13 Dec, 7 listings; poe2db's 1.0.0 history agrees: "No longer has Charms
+    # use no Charges", "+17% to Chaos Resistance" for -17%): Charms cannot be Used (flasks.CHARMS_BANNED), +(1-3) Charm
+    # Slots, Wildwood Empowerment from your Charms (a gap row). Its move to Maji Platemail (1.0.0 line 294) isn't made here.
+    "Pragmatism": ("poe.ninja 13 Dec; 294-296", [("Charms use no Charges", "Charms cannot be Used"),
+                                                 ("-17% to Chaos Resistance", "+17% to Chaos Resistance")],
+                   ["+(1-3) Charm Slots", "Grants Wildwood Empowerment Bonuses based on your Charms"]),
+    # (ITEMS14) Collapsing Horizon's crit range: +(3-6)% (poe2db's current card, stat local_critical_strike_chance 300-600;
+    # poe.ninja's 2 listings 3.35-5.43, inside it), not PoB's +(5-10)%: an OVERCOUNT. Its 1.0 base (Aeonic Quarterstaff,
+    # "You can apply an additional Curse") isn't made here: named in scratch/items14/stale.md.
+    "Collapsing Horizon": ("poe2db + poe.ninja 13 Dec", [("+(5-10)% to Critical Hit Chance",
+                                                          "+(3-6)% to Critical Hit Chance")], []),
+    # (ITEMS14) The caster uniques' 1.0 "more" lines. 1.0.0 line 1387 made the staff / wand / focus damage prefixes MORE
+    # multipliers "not finalised" in value, so the tool kept 0.5's "increased" line in the headline and scored a LOW
+    # half-value MORE row beside it (items10.more_spell_text_10). The live items now give the real lines (poe.ninja
+    # Conquerors of Wraeclast overviews, 13 Dec, stat ids wand_ / staff_ / foci_mod_*_spell_damage_+%_final; poe2db's
+    # Cursecarver card agrees, (34-44)%). Ranges: the span poe.ninja saw over the listings (a floor on the true range).
+    "Liminal Coil": ("poe.ninja 13 Dec (1 listing)", [("(71-113)% increased Spell Damage", "47% more Spell Damage")], []),
+    "Sire of Shards": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(50-60)% more Spell Damage")], []),
+    "Taryn's Shiver": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(53-59)% more Spell Damage")], []),
+    "The Searing Touch": ("poe.ninja 13 Dec", [("(80-120)% increased Fire Damage", "(51-62)% more Spell Fire Damage")], []),
+    "Earthbound": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(51-62)% more Spell Damage")], []),
+    "Cursecarver": ("poe.ninja + poe2db 13 Dec", [("(80-100)% increased Spell Damage", "(34-44)% more Spell Damage")], []),
+    "Dusk Vigil": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(52-59)% more Spell Damage")], []),
+    "Sanguine Diviner": ("poe.ninja 13 Dec", [("(80-100)% increased Spell Damage", "(35-45)% more Spell Damage")], []),
+    "Enezun's Charge": ("poe.ninja 13 Dec", [("(80-100)% increased Spell Damage", "(36-45)% more Spell Damage")], []),
+    "The Wicked Quill": ("poe.ninja 13 Dec", [("(60-100)% increased Spell Damage", "(31-41)% more Spell Damage")], []),
+    "Effigy of Cruelty": ("poe.ninja 13 Dec", [("(40-50)% increased Spell Damage", "(13-18)% more Spell Damage")], []),
+    "Deathrattle": ("poe.ninja 13 Dec", [("(20-40)% increased Spell Damage", "(13-16)% more Spell Damage")], []),
+    # (ITEMS14) 1.0 number changes PoB's text lacks (poe.ninja 13 Dec, the span over the listings; UNDERCOUNTS):
+    # Fairgraves' Curse (1,852 listings): Flammability (205-298)% for (30-50)%, Ignite Magnitude (75-100)% for (10-20)%
+    # (its Artillery Bow implicit, "Bow Rain Skills fire 50% increased number of Projectiles" for "50% reduced Projectile
+    # Range", is the base's: named in stale.md); Spiteful Floret (1,496): 50% Bleed chance for (20-30)%; Ako's Answer
+    # (366): +(1-3) Melee Skill levels for +1.
+    "Fairgraves' Curse": ("poe.ninja 13 Dec", [
+        ("(30-50)% increased Flammability Magnitude", "(205-298)% increased Flammability Magnitude"),
+        ("(10-20)% increased Ignite Magnitude", "(75-100)% increased Ignite Magnitude")], []),
+    "Spiteful Floret": ("poe.ninja 13 Dec", [("(20-30)% chance to cause Bleeding on Hit",
+                                              "50% chance to cause Bleeding on Hit")], []),
+    "Ako's Answer": ("poe.ninja 13 Dec", [("+1 to Level of all Melee Skills", "+(1-3) to Level of all Melee Skills")], []),
+    # (ITEMS14) Second batch, each with poe.ninja (13 Dec) and poe2db (read 13 Dec) agreeing:
+    # - Grasp of Undeath grants Mana Drain and Raise Husk only, no Galvanic Field (2,165 listings; poe2db's card): the
+    #   grant PoB's text keeps from the Galvanic Wand base is an OVERCOUNT of a skill the item doesn't give.
+    # - Reverie: (60-70)% less Life Flask Recovery (poe2db's 1.0.0 history: "previously 40-60%"). Neither PoB nor the
+    #   tool reads the line (a gap either way): the text is right, no number moves.
+    # - The Fallen Formation: "completely reworked and re-enabled" in 1.0.0 (poe2db). Its 0.5 "Banners always have maximum
+    #   Valour" and "-20 to maximum Valour" are gone (an OVERCOUNT for a Banner build), with its separate Str / Dex lines.
+    #   The live lines both sources show replace them; the allies' Life / Mana regeneration lines are gap rows. Its
+    #   "(10-15)% of your main hand Weapon's damage" line for allies is on poe.ninja only (optional): not added.
+    # - The Unleashed / Geofri's Sanctuary: the Revered Vestments implicit is "Immune to Curses" in 1.0 (poe2db's base,
+    #   the 1.0 base data, data/pob-data-1_0/game-27335028 body.lua), not "+1% to all Maximum Elemental Resistances".
+    "Grasp of Undeath": ("poe.ninja + poe2db 13 Dec", [("Grants Skill: Level (1-20) Galvanic Field", None)], []),
+    "Reverie": ("poe.ninja + poe2db 13 Dec", [("(40-60)% less Life Flask Recovery", "(60-70)% less Life Flask Recovery")],
+                []),
+    "The Fallen Formation": ("poe.ninja + poe2db 13 Dec", [
+        ("(100-200)% increased Armour and Evasion", "(90-125)% increased Armour and Evasion"),
+        ("+(20-30) to Strength", "+(10-20) to Strength and Dexterity"), ("+(20-30) to Dexterity", None),
+        ("-20 to maximum Valour", None), ("Banners always have maximum Valour", None)], [
+        "(15-20)% increased Cooldown Recovery Rate", "+60 to Spirit", "Grants Skill: Level (1-20) Enduring Legacy",
+        "Allies in your Presence Regenerate Life equal to (2-4)% of your maximum Life per second",
+        "Allies in your Presence Regenerate Mana equal to (2-4)% of your maximum Mana per second"]),
+    "The Unleashed": ("poe2db + 1.0 base data", [("+1% to all Maximum Elemental Resistances", "Immune to Curses")], []),
+    "Geofri's Sanctuary": ("poe2db + 1.0 base data", [("+1% to all Maximum Elemental Resistances", "Immune to Curses")],
+                           []),
     "Gloomform": ("256", [], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
     "Icetomb": ("263", [], ["Grants Skill: Level (1-20) Arctic Tomb"]),
     "Idle Hands": ("266", [], ["Grants Skill: Level (1-20) Idle Hands"]),
