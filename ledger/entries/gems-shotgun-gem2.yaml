@@ -18,6 +18,7 @@
   # (the stat is on each skill's "Projectile" set; Fragmentation Rounds' "Vs Frozen" explosion and Galvanic Shards'
   # "Beam" are other sets: GrantedEffectStatSets IncendiaryShotPlayer, FragmentationRoundsPlayer, PermafrostBoltsPlayer,
   # GalvanicShardsPlayer carry it; PoB's Data/Skills/act_str.lua lists it on the Projectile set only)
+  shotgun_skills: true  # (PARSE2: also every shotgun skill of the PoB data in use, models.shotgun_table: 1.0 Shockburst Shards)
   stat_sets:
     Incendiary Shot: [Projectile]
     Fragmentation Rounds: [Projectile]

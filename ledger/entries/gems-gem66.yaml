@@ -6,6 +6,7 @@
   kind: model
   model: shotgun_fragments_share
   stats: ["projectiles_normal_distribution_spread_standard_deviation", "projectile_distance_variance"]
+  shotgun_skills: true  # (PARSE2: also every shotgun skill of the PoB data in use, models.shotgun_table: 1.0 Shockburst Shards)
   skill: [Incendiary Shot, Fragmentation Rounds, Permafrost Bolts, Galvanic Shards]
   confidence: LOW
   notes: >-

@@ -7730,7 +7730,18 @@ def gem_stat_support_stats() -> list[str]:
 
 def _skill_names(entry) -> list[str]:
     names = entry.raw.get("skill") or []
-    return [names] if isinstance(names, str) else list(names)
+    names = [names] if isinstance(names, str) else list(names)
+    if entry.raw.get("shotgun_skills"):  # (PARSE2: the shotgun skills of the data in use, as well as the listed ones)
+        names += [n for n in shotgun_table() if n not in names]
+    return names
+
+
+def _entry_stat_sets(entry) -> dict | None:
+    """An entry's `stat_sets`, with shotgun_table's labels for a `shotgun_skills` entry's skills it doesn't list."""
+    sets = entry.raw.get("stat_sets")
+    if sets is None or not entry.raw.get("shotgun_skills"):
+        return sets
+    return {**{n: list(labels) for n, (_, labels) in shotgun_table().items() if labels}, **sets}
 
 
 def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats: dict | None = None,
@@ -7775,8 +7786,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                     continue
             set_why, on_sets = "", None
             if entry.raw.get("stat_sets") is not None:  # (acts on some of the skill's stat sets only: stat_set_counts)
-                counted, set_why = stat_set_counts(skill, entry.raw["stat_sets"])
-                on_sets = stat_set_labels(skill, entry.raw["stat_sets"])
+                counted, set_why = stat_set_counts(skill, _entry_stat_sets(entry))
+                on_sets = stat_set_labels(skill, _entry_stat_sets(entry))
                 if counted and on_sets and getattr(skill, "stat_set", None) not in on_sets and (
                         entry.raw.get("share") in SHARES or entry.raw.get("uptime") in UPTIMES):
                     # (a size worked out from the calculated set's own output, Speed or ProjectileCount: not made off it)
@@ -8769,7 +8780,24 @@ def shotgun_distance(stats: dict, skill: Skill | None = None) -> tuple[float, st
 # MECHC93's slice). projectile_distance_variance 10 (each fragment's range varies by 10%) moves nothing here: their range
 # is far past point-blank (these sets carry no range override). PoB reads none of these stats (checked: grep over
 # vendor/PathOfBuilding-PoE2/src outside Data/Skills: no hit).
-SHOTGUN_SPREAD_SD = {"Incendiary Shot": 9.0, "Fragmentation Rounds": 8.0, "Permafrost Bolts": 14.0, "Galvanic Shards": 14.0}
+SHOTGUN_SPREAD_SD_05 = {"Incendiary Shot": 9.0, "Fragmentation Rounds": 8.0, "Permafrost Bolts": 14.0, "Galvanic Shards": 14.0}
+
+
+class _ShotgunSpread:
+    """SHOTGUN_SPREAD_SD: each shotgun skill's spread sd from shotgun_table (PARSE2), else the 0.5 value."""
+
+    def get(self, name: str, default=None):
+        sd = (shotgun_table().get(name) or (None, ()))[0]
+        return sd if sd is not None else SHOTGUN_SPREAD_SD_05.get(name, default)
+
+    def __getitem__(self, name: str) -> float:
+        sd = self.get(name)
+        if sd is None:
+            raise KeyError(name)
+        return sd
+
+
+SHOTGUN_SPREAD_SD = _ShotgunSpread()
 SHOTGUN_CLOSE = 1.0  # m: the "standing in its body" row
 
 
@@ -31655,7 +31683,86 @@ def rod_model(skills: list[Skill], stats: dict, main: Skill | None,
 # group of Fragments created". The keyword and the newer patch note are taken (both readings written here; RESEARCH asked).
 # The name is shared by every fragment skill (Escape Shot's, Ice-Tipped Arrows', Fragments of the Past's), all one hit a
 # group on the boss.
-SHOTGUN_SKILLS = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts"})
+SHOTGUN_SKILLS_05 = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts"})
+# (PARSE2, the manager 13 Dec 17:45: 1.0 renamed Galvanic Shards to Shockburst Shards, a behaviour-changed rename, so the
+# name list dropped it: PoB's one fragment a shot at 1.0, an UNDERCOUNT of ~x5-8) The shotgun skills are now read from
+# the PoB data in use (shotgun_table: every player skill whose stat set carries the game's projectiles_can_shotgun, its
+# set labels and its projectiles_normal_distribution_spread_standard_deviation), so a rename can't drop one again;
+# SHOTGUN_SKILLS_05 / SHOTGUN_SPREAD_SD_05 stay as the fallback where no skill file can be read. Left out by name
+# (SHOTGUN_NOT_COUNTED): Ice Fragments (MECHB83's ruling above) and 1.0's Ethereal Knives (checked: the 1.0 overlay's
+# act_dex.lua, its Standard and Stealth sets carry the stat, but with total_projectile_spread_angle_override 60 and
+# active_skill_projectile_speed_+%_variation_final 110: a fan of separate knives, not Merging fragments in a normal
+# spread, so this Merged-hit model doesn't fit it; PoB's one knife a use stands, an UNDERCOUNT routed to the gem lane).
+SHOTGUN_STAT = "projectiles_can_shotgun"
+SHOTGUN_NOT_COUNTED = {"Ice Fragments": "one Ice Fragment of a group hits (KeywordPopups IceFragment; MECHB83)",
+                       "Ethereal Knives": "a 60-degree fan of separate knives, not Merging fragments (PARSE2)"}
+_SPREAD_SD = re.compile(r'"projectiles_normal_distribution_spread_standard_deviation",\s*(-?\d+(?:\.\d+)?)')
+
+
+@functools.lru_cache(maxsize=4)
+def _shotgun_skill_files(files: tuple[str, ...]) -> tuple[tuple[str, float | None, tuple[str, ...]], ...]:
+    """(name, spread sd or None, labels of the stat sets carrying SHOTGUN_STAT) of every skill in these PoB player skill
+    files (act_*.lua, other.lua: not minion / spectre / support files)."""
+    from pathlib import Path
+
+    rows = []
+    for path in map(Path, files):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for block in re.split(r'\n(?=skills\[")', text):
+            if f'"{SHOTGUN_STAT}"' not in block:
+                continue
+            name = re.search(r'\n\tname = "([^"]*)"', block)
+            if not name:
+                continue
+            parts = re.split(r'\n\t\t\tlabel = "', block)
+            labels = tuple(part.split('"', 1)[0] for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part)
+            sd = next((float(m.group(1)) for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part
+                       for m in [_SPREAD_SD.search(part)] if m), None)
+            rows.append((name.group(1), sd, labels))
+    return tuple(rows)
+
+
+def shotgun_table() -> dict[str, tuple[float | None, tuple[str, ...]]]:
+    """{skill: (spread sd, stat set labels)} of the shotgun skills in the PoB data in use (data10.pob_data_file: the
+    1.0 overlay's copy of each skill file while it is active, else the vendored PoB's), less SHOTGUN_NOT_COUNTED; the
+    0.5 lists where none can be read."""
+    from builder.pob import data10
+
+    rows = _shotgun_skill_files(tuple(str(data10.pob_data_file(f"Skills/{name}.lua"))
+                                      for name in ("act_dex", "act_int", "act_str", "other")))
+    table: dict[str, tuple[float | None, tuple[str, ...]]] = {}
+    for name, sd, labels in rows:
+        if name not in SHOTGUN_NOT_COUNTED and name not in table:
+            table[name] = (sd, labels)
+    if not table:
+        table = {name: (SHOTGUN_SPREAD_SD_05.get(name), ("Projectile",)) for name in SHOTGUN_SKILLS_05}
+    return table
+
+
+class _ShotgunNames:
+    """SHOTGUN_SKILLS: shotgun_table's names (and the 0.5 ones), read when asked (the data in use can change)."""
+
+    def _names(self) -> frozenset[str]:
+        return frozenset(shotgun_table()) | SHOTGUN_SKILLS_05
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._names()
+
+    def __iter__(self):
+        return iter(sorted(self._names()))
+
+    def __len__(self) -> int:
+        return len(self._names())
+
+    def __or__(self, other):
+        return self._names() | frozenset(other)
+
+    __ror__ = __or__
+
+
+SHOTGUN_SKILLS = _ShotgunNames()
 SEQUENCE_SKILLS = frozenset({"Crossbow Shot", "Explosive Shot", "High Velocity Rounds", "Glacial Bolt", "Rapid Shot",
                              "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem"})
 # (MECHB44, the manager 04:15-04:40; RESEARCH35 R35-15, projectile-group-rule-scope.md) KeywordPopups 74 caps only

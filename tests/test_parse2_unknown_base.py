@@ -419,3 +419,30 @@ def test_chain_chance_lines_become_pobs_chain_chance(line, stand):
 
     entry, out = ledger.translate(line)
     assert entry is not None and entry.raw["id"].startswith("parse2-") and out == [stand]
+
+
+# The shotgun skills read from the PoB data in use (PARSE2; the manager 13 Dec 17:45: 1.0's Shockburst Shards) -------
+
+def test_the_shotgun_skills_come_from_the_data_in_use(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_POB_DATA_DIR", "off")
+    table = models.shotgun_table()  # (the vendored 0.5 PoB)
+    assert set(table) == {"Incendiary Shot", "Fragmentation Rounds", "Permafrost Bolts", "Galvanic Shards"}
+    assert table["Galvanic Shards"] == (14.0, ("Projectile",))
+    overlay = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27353744"
+    if not (overlay / "Data" / "Skills" / "act_str.lua").is_file():
+        pytest.skip("no 1.0 overlay here")
+    monkeypatch.setenv("POE2_POB_DATA", "1.0")
+    monkeypatch.setenv("POE2_POB_DATA_DIR", str(overlay))
+    table = models.shotgun_table()
+    assert set(table) == {"Incendiary Shot", "Fragmentation Rounds", "Permafrost Bolts", "Shockburst Shards"}
+    assert table["Shockburst Shards"] == (14.0, ("Projectile",))
+    assert "Shockburst Shards" in models.SHOTGUN_SKILLS and models.SHOTGUN_SPREAD_SD.get("Shockburst Shards") == 14.0
+    assert "Galvanic Shards" in models.SHOTGUN_SKILLS  # (the 0.5 name kept)
+    assert not {"Ice Fragments", "Ethereal Knives"} & set(models.SHOTGUN_SKILLS)  # (SHOTGUN_NOT_COUNTED)
+    from builder.ledger import gem_stat_entries
+
+    entry = next(e for e in gem_stat_entries() if e.raw["id"] == "gem-shotgun-fragments-merge")
+    assert "Shockburst Shards" in models._skill_names(entry)
+    assert models._entry_stat_sets(entry)["Shockburst Shards"] == ["Projectile"]
