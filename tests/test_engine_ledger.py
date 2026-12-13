@@ -23,9 +23,15 @@ def engine():
 
 
 def replacement_lines() -> list[tuple[str, str]]:
+    from builder.pob import data10
+
     found = []
     for entry in entries():
         if entry.kind not in ("pob_gap", "pob_wrong", "gem_stat"):
+            continue
+        # (ITEMS14, TRAIN180A) an entry whose replacement names what only PoB's 1.0 data holds (`pob_data: "1.0"`:
+        # Penance's "Grants Skill: Level N Graven Stakes", a gem new in 1.0) parses only with the 1.0 overlay on
+        if entry.raw.get("pob_data") == "1.0" and not data10.active():
             continue
         for template in entry.replace:
             m = SYNTAX.match(template)

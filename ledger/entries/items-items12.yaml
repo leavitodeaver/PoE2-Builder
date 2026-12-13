@@ -19,6 +19,7 @@
   kind: pob_gap
   match: '^Grants Skill: Level (\d+|\(\d+-\d+\)) Load Graven Stakes$'
   replace: ['Grants Skill: Level {1} Graven Stakes']
+  pob_data: "1.0"
   confidence: datamined
   notes: >-
     The game's line (the live listing, stat.skill.graven_stakes_ammo) names the skill by its base type, "Load Graven
