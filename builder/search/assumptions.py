@@ -4637,6 +4637,31 @@ def shared_totems_up(skills: list[tuple[str, bool, float]], main_up: float) -> d
     return ups
 
 
+def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, str]:
+    """(ITEMS10: models.entropic_wasting_model's input) (Perfect Timing releases a second, how): the main skill's uses at
+    its share of the fight when it is a Perfect Timing skill (PoB SkillType PerfectTiming), else the build's other Perfect
+    Timing skills at their press rates (useRates with the press the search chose: flasks' Perfect Timing charm reading,
+    MECHC12), 0 with none."""
+    known = conditions_mod.all_gems(build.ctx)
+
+    def perfect(name: str) -> bool:
+        return "PerfectTiming" in ((known.get(name) or {}).get("skillTypes") or [])
+
+    if main is not None and perfect(main.name):
+        uses = number(stats.get("Speed")) * main_time_share(build, main, hits=False)
+        return uses, f"the main skill {main.name}'s releases, {uses:.2f}/s"
+    indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
+                      and any(perfect(x.get("name") or "") and not x.get("support") for x in g.get("gems") or ())})
+    if not indices:
+        return 0.0, "no Perfect Timing skill in the build"
+    choices, total, parts = models.press_choices(build), 0.0, []
+    for rate in build.call("useRates", indices=indices)["rates"]:
+        uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+        total += uses
+        parts.append(f"{rate.get('name')} {how}")
+    return total, "; ".join(parts) or "no press rate"
+
+
 def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
              up_notes: list[dict], strongest: float, legion: dict | None = None) -> tuple[float, float, list[dict]]:
     """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (models.torchoak_model, ITEMS8): each totem skill's
@@ -12204,6 +12229,15 @@ class Assumptions:
         hand_notes += oak_notes
         dread_mods, dread_notes = models.dreadroar_model(getattr(build, "dreadroar", None))  # (ITEMS8; a round behind)
         hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
+        if any(models.ENTROPIC_GAIN.match((t or "").strip()) for t in texts):  # (ITEMS10: Makoto's Entropic Wasting)
+            pt_rate, pt_how = perfect_timing_rate(build, main, stats)
+            fight, fight_how = flasks_mod.fight_length(build)
+            from builder.search import poba4
+
+            low, low_how = poba4.low_life_share(texts, stats)
+            ew_mods, ew_notes = models.entropic_wasting_model(texts, pt_rate, pt_how, fight, fight_how, number(low),
+                                                              low_how, forbidden)
+            hand_mods, hand_notes = hand_mods + ew_mods, hand_notes + ew_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
