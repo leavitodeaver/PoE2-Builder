@@ -110,6 +110,9 @@ class Charges:
     self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
     communion_feed: bool = False  # (ITEMS11: the Mana Flask's charges fed to Vile Communion, not drunk: COMMUNION_FEED)
+    # (ITEMS12: VILE_POWER's note) Vile Communion's Mana Flask charges a burst (before the room cap) and seconds between
+    vile_burst: float = 0.0
+    vile_every: float = 0.0
     # Reverie (MECHC3): "Cannot use Life Flasks"; "Non-Unique Life Flasks apply their Effects constantly"; "% less Life
     # Flask Recovery" (summed). PoB parses none of them (ModCache leftover text)
     life_flask_unusable: bool = False
@@ -316,6 +319,12 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, communion_feed=True)
+        if getattr(build, "consume_all", None):  # (ITEMS12: VILE_POWER's note)
+            burst, every = vile_power_burst(build, texts if texts is not None else None)
+            if burst > 0 and every > 0:
+                from dataclasses import replace
+
+                gain = replace(gain, vile_burst=burst, vile_every=every)
         if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
             from dataclasses import replace
 
@@ -1165,6 +1174,8 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
             granted += max(0.0, scaled - gain.spent_need)
     rate = max(0.0, generated * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1) + granted
                + stock_charges(info, gain))
+    if pool == "Mana" and info.get("kind") != "Charm" and gain.vile_burst > 0 and gain.vile_every > 0:
+        rate += vile_flask_rate(info, gain)  # (ITEMS12: VILE_POWER's note)
     if pool == "Mana" and info.get("kind") != "Charm" and gain.mana_low_charges > 0:
         from builder.search import r10_models10  # (R10 MODEL12: 1.0's Mana Flask charges while under 10)
 
@@ -2399,6 +2410,40 @@ VILE_SET = re.compile(r"^When you cast a Spell, set a Mana Flask with greater th
                       r"(\d+)%$", re.I)
 VILE_MORE = re.compile(r"^That Spell deals (\d+(?:\.\d+)?)% more Chaos Damage over Time per Flask Charge removed this "
                        r"way$", re.I)
+# (ITEMS12; ITEMS11's design, the manager's 13 Dec 04:29 OK; ITEMS8's ruling: both sides or neither) Vile Communion's
+# "Consume all Power Charges every N seconds to cause Mana Flasks to gain M Flask Charges per Power Charge Consumed".
+# PoB reads none of it (checked: no ModCache / ModParser text holding "Power Charges every" or "Flask Charges per Power
+# Charge", PoB 0.23.1 and the vendored copy). Its charge side is the charge model's (conditions.VILE_COMMUNION: a timed
+# "consume all" spender, the held count a climb-and-drop sawtooth over the N s: the Power Charges' bonuses LOST while
+# they rebuild). Its flask side is here: each N s the Mana Flask gains M x the charges consumed (the build's own Power
+# Charge gains: build.consume_all, the charge model's, a round behind), at most half the flask's maximum a burst (fed:
+# held at half, so half is the room; drunk: the flask taken half full when the burst lands, the cautious reading,
+# MEDIUM), not raised by "increased Flask Charges gained" (UNVERIFIED whether it is: the lower reading).
+VILE_POWER = re.compile(r"^Consume all Power Charges every (\d+(?:\.\d+)?) seconds to cause Mana Flasks to gain "
+                        r"(\d+(?:\.\d+)?) Flask Charges per Power Charge Consumed$", re.I)
+VILE_COMMUNION = "Vile Communion"
+
+
+def vile_flask_rate(info: dict, gain: Charges) -> float:
+    """Vile Communion's Power Charge line's Mana Flask charges a second (VILE_POWER's note): each burst at most half the
+    flask's maximum, over the seconds between bursts."""
+    room = 0.5 * float(info.get("chargesMax") or 0.0)
+    return min(gain.vile_burst, room) / gain.vile_every if gain.vile_every > 0 else 0.0
+
+
+def vile_power_burst(build, texts: Sequence[str] | None = None) -> tuple[float, float]:
+    """(flask charges a burst before the room cap, seconds between bursts) from Vile Communion's Power Charge line
+    (VILE_POWER's note): the charges it consumes a second (build.consume_all["Power"], the charge model's last round)
+    x its N s x its M; (0, 0) without the line or a spend."""
+    spend = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(VILE_COMMUNION)
+    if not spend or float(spend[0] or 0.0) <= 0 or float(spend[1] or 0.0) <= 0:
+        return 0.0, 0.0
+    texts = texts if texts is not None else _texts(build)
+    m = next((m for t in texts if (m := VILE_POWER.match(str(t).strip()))), None)
+    if m is None:
+        return 0.0, 0.0
+    every = 1.0 / float(spend[1])
+    return float(spend[0]) * every * float(m.group(2)), every
 
 
 def communion_fed(build) -> bool:

@@ -3280,7 +3280,27 @@ def fear_mods(texts: list[str], culls: float, culls_how: str, can_cull: bool, wh
 # of Power (Power) too; Wind Dancer's stages and Encase in Jade's Jade are not charges).
 # (MECHC52) Pinnacle of Power and Wind Serpent's Fury join it: a press spends what's held (Pinnacle only at the maximum),
 # at most its presses x the maximum; their effects are assumptions.PINNACLE_OF_POWER's and WIND_SERPENT's.
-CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power"), "Frenzy": ("Wind Serpent's Fury",)}
+# (ITEMS12; ITEMS11's design, the manager's 13 Dec 04:29 OK) Vile Communion's "Consume all Power Charges every 8 seconds
+# to cause Mana Flasks to gain 20 Flask Charges per Power Charge Consumed" (flasks.VILE_POWER's note): a TIMED "consume
+# all", one "press" every N s (no button: the amulet does it), so it spends what the other consumers leave, at most the
+# maximum a tick. Its held count isn't the steady "rate left x duration": after each tick the count climbs again from 0
+# at the rate the others leave (r) to the maximum (M), so over the N s it holds M - M^2 / (2 r N) when r N >= M, else
+# r N / 2 (vile_sawtooth; deterministic climb, MEDIUM; charges expiring inside the N s aren't read: N 8 s is under the
+# base 15 s duration). That is the Power Charges' bonuses LOST while they rebuild (ITEMS8's ruling: both sides).
+VILE_COMMUNION = "Vile Communion"
+CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION), "Frenzy": ("Wind Serpent's Fury",)}
+
+
+def vile_sawtooth(rate: float, most: float, every: float) -> float:
+    """Power Charges held on average over Vile Communion's tick (VILE_COMMUNION's note): climbing at `rate` from 0 to
+    at most `most`, emptied every `every` s."""
+    if rate <= 0 or every <= 0:
+        return 0.0
+    if most <= 0:
+        return 0.0
+    if rate * every >= most:
+        return most - most * most / (2 * rate * every)
+    return rate * every / 2
 
 
 def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0) -> dict:
@@ -3866,6 +3886,17 @@ def _charges_held(kind: str):
                           + f": {removed:.2f}/s removed (MEDIUM); without it: {max(rate - spent, 0.0):.2f}/s left")
             if count <= 0 and share >= 0.5:
                 count = 0.1  # (held for an instant before it's spent: enough for PoB to count the charged use)
+            vile = all_in.get(VILE_COMMUNION) if all_in else None
+            if vile and vile[0] > 0 and vile[1] > 0 and tick <= 0:  # (ITEMS12: VILE_COMMUNION's note)
+                every = 1 / vile[1]
+                climb_rate = max(net, 0.0) + vile[0]
+                saw = vile_sawtooth(climb_rate, most, every)
+                basis += (f"; Vile Communion consumes all every {every:g} s: {vile[0] * every:.2f} a tick, the count "
+                          f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
+                          f"bonuses lost while they rebuild), not {count:.2f}")
+                count = saw
+            elif vile and tick > 0:
+                basis += "; Vile Communion beside Charge Regulation: the tick reading kept (its sawtooth not read)"
             if fill:
                 basis += f"; {fill:.0%} chance a gain fills to the maximum: not counted beside a consumer of the charge"
             if (stats.get("_bypass") or {}).get(kind):  # (MECHC40, K2-9: what's left above the maximum's upkeep)
@@ -17887,8 +17918,11 @@ class Conditions:
         if (gale := biting_gale_spend(lines, {**stats, "_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT})) > 0:
             consumers.setdefault("Endurance", {})[BITING_GALE] = gale  # (R10 MECH148, line 279: BITING_GALE's note)
+        from builder.search.flasks import VILE_POWER  # (ITEMS12: VILE_COMMUNION's note, one tick every N s)
+        if (vile := next((m for line in lines if (m := VILE_POWER.match(str(line["text"]).strip()))), None))                 and float(vile.group(1)) > 0:
+            consumers.setdefault("Power", {})[VILE_COMMUNION] = 1 / float(vile.group(1))
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION})
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):

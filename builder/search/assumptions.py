@@ -4866,6 +4866,19 @@ def spell_casts(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     return total, "; ".join(parts) or "no Spell in the build"
 
 
+def vile_power_text(build: Build) -> str:
+    """(ITEMS12) What Vile Communion's Power Charge line adds (flasks.VILE_POWER's note), for its notes."""
+    spend = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(conditions_mod.VILE_COMMUNION)
+    if not spend or number(spend[0]) <= 0:
+        return ("; its Power Charge line adds none: the build makes no Power Charges it leaves (0; it loses none "
+                "either)")
+    burst, every = flasks_mod.vile_power_burst(build)
+    return (f"; its Power Charge line consumes {number(spend[0]) * every:.2f} Power Charges every {every:g} s "
+            f"({number(spend[0]):.2f}/s, the build's own gains the other consumers leave): {burst:.0f} Mana Flask "
+            f"charges a tick, at most half the flask's maximum, in the charges above; the Power Charges' bonuses "
+            f"are counted LOST while they rebuild (the charge model's sawtooth)")
+
+
 def vile_communion(build: Build, main: models.Skill | None, stats: dict, texts: list[str],
                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(ITEMS11; flasks.COMMUNION_FEED's note) (mods, notes) for Vile Communion: when the search feeds the Mana flask to
@@ -4889,7 +4902,8 @@ def vile_communion(build: Build, main: models.Skill | None, stats: dict, texts: 
         return [], [{"label": label, "value": "0 (the flask is drunk)", "entry": VILE_ENTRY, "confidence": "MEDIUM",
                      "basis": ("the search drinks the Mana Flask (its choice on the full score): a drunk flask sits "
                                "below half its charges, so a Spell cast removes none (0); the other way is to hold it at "
-                               "half and feed every charge it gains to the amulet")}]
+                               "half and feed every charge it gains to the amulet" + vile_power_text(build)
+                               + " (drunk: those charges are drunk as Mana recovery)")}]
     flask = build.call("flaskData", raws=[item.raw])["results"][0]
     made = flasks_mod.drink_charges(flask, flasks_mod.Charges.of(build), "Mana")
     cap = (1 - keep) * number(flask.get("chargesMax"))
@@ -4907,8 +4921,8 @@ def vile_communion(build: Build, main: models.Skill | None, stats: dict, texts: 
                       + (f"{main.name} deals {pct:g}% more Chaos Damage over Time per charge removed by its cast: "
                          f"x{1 + more / 100:.3f}" if main_spell else
                          f"the main skill {main.name if main else '(none)'} is not a Spell: 0")
-                      + ". Not counted: the full flask's first cast at the fight's start; the Power Charge line "
-                        "(its charges and the Power Charges' lost bonuses: both or neither, neither today)"),
+                      + vile_power_text(build)
+                      + ". Not counted: the full flask's first cast at the fight's start"),
             "play": ("hold the Mana Flask at half: don't drink it; every Spell cast then takes its new charges for "
                      f"{pct:g}% more Chaos damage over time each (drinking it instead: none)")}
     if more <= 0:

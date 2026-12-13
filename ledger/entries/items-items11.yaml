@@ -72,6 +72,24 @@
   sources: ["builder/search/assumptions.py (vile_communion, spell_casts)"]
   status: proposed
 
+- id: model-items12-vile-communion-power
+  title: "Vile Communion: \"Consume all Power Charges every 8 seconds to cause Mana Flasks to gain 20 Flask Charges per Power Charge Consumed\" (conditions.VILE_COMMUNION, flasks.VILE_POWER)"
+  kind: model
+  model: vile_communion
+  match: '^Consume all Power Charges every (\d+(?:\.\d+)?) seconds to cause Mana Flasks to gain (\d+(?:\.\d+)?) Flask Charges per Power Charge Consumed$'
+  confidence: MEDIUM
+  notes: >-
+    ITEMS12 (ITEMS11's design, the manager's 13 Dec 04:29 OK; ITEMS8's ruling: both sides or neither). PoB reads none of
+    it (checked: no PoB ModCache / ModParser text holding "Power Charges every" or "Flask Charges per Power Charge"). The
+    charge side: a timed "consume all" Power Charge consumer, one tick every N s, spending what the build's other
+    consumers leave (at most the maximum a tick); the held count is the climb-and-drop sawtooth over the N s (M - M^2 /
+    (2 r N), or r N / 2), so the Power Charges' bonuses are counted LOST while they rebuild. The flask side: M Flask
+    Charges per Power Charge consumed, a burst every N s, at most half the Mana Flask's maximum a burst (fed: held at
+    half; drunk: taken half full when it lands, cautious), not raised by increased Flask Charges gained (UNVERIFIED: the
+    lower reading); fed to the amulet or drunk, as the search chose. No Power Charge gains: 0 both sides.
+  sources: ["builder/search/conditions.py (VILE_COMMUNION, vile_sawtooth, _charges_held)", "builder/search/flasks.py (VILE_POWER, vile_power_burst, vile_flask_rate)", "builder/search/assumptions.py (vile_power_text)"]
+  status: proposed
+
 - id: items-chance-to-not-expend-cooldowns
   title: '"Skills have N% chance to not expend their Cooldowns when used" (Hinekora''s Will) as the cooldown it averages: (100 x N / (100 - N))% more Cooldown Recovery Rate'
   kind: pob_gap
