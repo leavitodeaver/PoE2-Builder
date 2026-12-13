@@ -4717,6 +4717,73 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
 
 
 VILE_ENTRY = "model-items11-vile-communion"
+# (ITEMS11; RESEARCH112, the manager 03:34 (4)) Belmund's Bandolier (1.0 unique belt, Loaded Belt). PoB reads neither line
+# (probe POE2T24127: with vs without, no output moved; the proc half-parses to an unsupported ChanceToNotConsumeAmmo 25
+# that the bridge drops). Both counted on the main skill, from its own bolts and firing rate (PoB's BoltCount, FiringRate):
+# - "Ammunition Skills load N% increased number of Bolts" (the base's implicit): the main's bolts a clip x (1 + N%),
+#   rounded down (UNVERIFIED rounding: the lower reading), to PoB as CrossbowBoltCount BASE (the bolts the line adds, a
+#   round behind: the count it read less the bolts it added last round).
+# - "25% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for 4 seconds": the build
+#   fires each clip empty and reloads it (B bolts at F a second, then the reload); each reload starts a 4 s free window
+#   with chance p; a window fires 4F bolts with no reload. PoB's own "chance to not expend Ammunition" q gives the
+#   skill's average Speed as EB / (EB / F + R) with EB = B / (1 - q) (CalcOffence 3026-3037), the same as the cycle's
+#   (4F + B / p) / (4 + (B / F + R) / p) when q = 4F / (4F + B / p) (algebra: EB = 4Fp + B). So q goes to PoB as
+#   ChanceToNotConsumeAmmo BASE on the main skill. Other Ammunition skills in Full DPS: not given either (said).
+BELMUND_BOLTS = re.compile(r"^Ammunition Skills load (\d+(?:\.\d+)?)% increased number of Bolts$", re.I)
+BELMUND_PROC = re.compile(r"^(\d+(?:\.\d+)?)% chance when you Reload an empty clip for that Crossbow skill to not expend "
+                          r"Ammunition for (\d+(?:\.\d+)?) seconds$", re.I)
+BELMUND_ENTRY = "model-items11-belmund-bandolier"
+
+
+def belmund_window_chance(bolts: float, firing: float, chance: float, seconds: float) -> float:
+    """The equivalent "chance to not expend Ammunition" (0..1) of a `chance` per empty-clip reload to fire free for
+    `seconds` (the note above): 4F / (4F + B / p)."""
+    if bolts <= 0 or firing <= 0 or chance <= 0 or seconds <= 0:
+        return 0.0
+    free = seconds * firing
+    return free / (free + bolts / min(chance, 1.0))
+
+
+def belmund_bandolier(build: Build, main: models.Skill | None, texts: list[str],
+                      forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(ITEMS11) (mods, notes) for Belmund's Bandolier's two Ammunition lines on the main skill (the note above)."""
+    bolts_m = next((m for t in texts if (m := BELMUND_BOLTS.match((t or "").strip()))), None)
+    proc_m = next((m for t in texts if (m := BELMUND_PROC.match((t or "").strip()))), None)
+    before = getattr(build, "belmund_bolts", None) or (None, 0)
+    build.belmund_bolts = (None, 0)
+    if (bolts_m is None and proc_m is None) or BELMUND_ENTRY in forbidden or main is None:
+        return [], []
+    out = build.call("stats", fields=["BoltCount", "FiringRate", "EffectiveReloadTime"])
+    count, firing = number(out.get("BoltCount")), number(out.get("FiringRate"))
+    label = "Belmund's Bandolier: Ammunition lines*"
+    if count <= 0:
+        return [], [{"label": label, "value": "0", "entry": BELMUND_ENTRY, "confidence": "MEDIUM",
+                     "basis": f"the main skill {main.name} loads no bolts (not an Ammunition skill): 0"}]
+    mods, parts = [], []
+    if bolts_m is not None:
+        prior = before[1] if before[0] == main.name else 0
+        base = max(count - prior, 0.0)
+        added = math.floor(base * float(bolts_m.group(1)) / 100 + 1e-9)
+        build.belmund_bolts = (main.name, added)
+        if added > 0:
+            mods.append(models.raw_mod("CrossbowBoltCount", "BASE", added, main.name, tag="BelmundBolts"))
+        parts.append(f"{base:g} bolts a clip x {float(bolts_m.group(1)):g}% increased: +{added:g} (rounded down: "
+                     "UNVERIFIED rounding, the lower reading)")
+        count = base + added
+    if proc_m is not None:
+        chance, seconds = float(proc_m.group(1)) / 100, float(proc_m.group(2))
+        q = belmund_window_chance(count, firing, chance, seconds)
+        if q > 0:
+            mods.append(models.raw_mod("ChanceToNotConsumeAmmo", "BASE", 100 * q, main.name, tag="BelmundProc"))
+        parts.append(f"each empty-clip reload: {chance:.0%} chance of {seconds:g} s firing free; {count:g} bolts a clip "
+                     f"at {firing:.2f} a second: {q:.1%} of bolts fired free on average, to PoB as its chance to not "
+                     "expend Ammunition (the same average Speed as the cycle)")
+    return mods, [{"label": label, "entry": BELMUND_ENTRY, "confidence": "MEDIUM",
+                   "value": f"{len(mods)} line(s) on {main.name}",
+                   "basis": ("; ".join(parts) + f". On the main skill {main.name} only (other Ammunition skills: not "
+                             "given). PoB reads neither line (POE2T24127: no output moved)"),
+                   "play": ("fire each clip empty before reloading: every empty-clip reload has the chance of a free "
+                            f"{proc_m.group(2) if proc_m else 4} s; topping a clip up early gives none")}]
 
 
 def spell_casts(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, str]:
@@ -12376,6 +12443,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + pb_mods, hand_notes + pb_notes
         vc_mods, vc_notes = vile_communion(build, main, stats, texts, forbidden)  # (ITEMS11: flasks.COMMUNION_FEED)
         hand_mods, hand_notes = hand_mods + vc_mods, hand_notes + vc_notes
+        bb_mods, bb_notes = belmund_bandolier(build, main, texts, forbidden)  # (ITEMS11: Belmund's Bandolier)
+        hand_mods, hand_notes = hand_mods + bb_mods, hand_notes + bb_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

@@ -90,3 +90,30 @@
     PoB's whole percentages). An UNDERCOUNT before: every cooldown-capped skill of a build wearing it.
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1807-1829, 3006-3008", "data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (base_chance_to_avoid_cooldown_%)"]
   status: proposed
+
+- id: model-items11-belmund-bandolier
+  title: "Belmund's Bandolier: \"N% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for N seconds\" (assumptions.belmund_bandolier)"
+  kind: model
+  model: belmund_bandolier
+  match: '^(\d+(?:\.\d+)?)% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for (\d+(?:\.\d+)?) seconds$'
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH112 (13 Dec). PoB half-parses it to an unsupported ChanceToNotConsumeAmmo 25 the bridge drops (POE2T24127:
+    no output moved). From the main skill's own bolts a clip B and firing rate F (PoB's BoltCount, FiringRate): each
+    empty-clip reload starts a free window with chance p; the cycle's average Speed equals PoB's own chance-to-not-expend
+    formula (CalcOffence 3026-3037) at q = 4F / (4F + B / p), so q goes to PoB as ChanceToNotConsumeAmmo BASE on the main.
+  sources: ["builder/search/assumptions.py (belmund_bandolier, belmund_window_chance)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 3020-3037"]
+  status: proposed
+
+- id: model-items11-belmund-bolts
+  title: "\"Ammunition Skills load N% increased number of Bolts\" (Loaded Belt's implicit; assumptions.belmund_bandolier)"
+  kind: model
+  model: belmund_bandolier
+  match: '^Ammunition Skills load (\d+(?:\.\d+)?|\(\d+-\d+\))% increased number of Bolts$'
+  confidence: MEDIUM
+  notes: >-
+    PoB parses it to nothing (POE2T24127). The main skill's bolts a clip (PoB's BoltCount, less what this line added the
+    round before) x (1 + N%), rounded down (UNVERIFIED rounding: the lower reading), as CrossbowBoltCount BASE on the main
+    skill. Other Ammunition skills in Full DPS: not given (said in the note).
+  sources: ["builder/search/assumptions.py (belmund_bandolier)"]
+  status: proposed

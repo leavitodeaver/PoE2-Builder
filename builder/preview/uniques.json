@@ -194,6 +194,15 @@
     "level": 60
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/amulet.lua (Scarlet Pendant: level 60, implicit '(15-25)% of Skill Mana Costs Converted to Life Costs', written in the unique's text). 'like' Crimson Amulet (an amulet 1.0 doesn't rename) for the rest, its implicit dropped (ITEMS10)"
+  },
+  {
+   "name": "Loaded Belt",
+   "like": "Heavy Belt",
+   "type": "Belt",
+   "req": {
+    "level": 65
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/belt.lua (Loaded Belt: level 65, charmLimit 0, implicits 'Has (1-3) Charm Slot', 'Grenade Skills have +1 Cooldown Use', 'Ammunition Skills load (100-150)% increased number of Bolts', written in the unique's text, the charm slots at the live (1-2)). 'like' Heavy Belt (a 0.5 belt 1.0 doesn't rename; not among the 11 swapped names) for the rest, its implicit dropped (ITEMS11)"
   }
  ],
  "uniques": [
@@ -565,6 +574,21 @@
     "the Mana-to-Life cost line is Scarlet Pendant's own implicit (the 1.0 export; BaseItemTypes.Implicit_Mods, build 27312575, RESEARCH111)"
    ],
    "confidence": "HIGH (live listing: ranges)"
+  },
+  {
+   "name": "Belmund's Bandolier",
+   "base": "Loaded Belt",
+   "type": "Belt",
+   "key": "Belmund's Bandolier, Loaded Belt",
+   "raw": "Belmund's Bandolier\nLoaded Belt\nLevelReq: 65\nImplicits: 3\nHas (1-2) Charm Slots\nGrenade Skills have +1 Cooldown Use\nAmmunition Skills load (100-150)% increased number of Bolts\n+(15-25) to Strength and Dexterity\n+(200-300) to Armour and Evasion Rating\n25% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for 4 seconds\n(50-75)% increased Crossbow Reload speed\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS11 (13 Dec 2026): live trade listings (Conquerors of Wraeclast, 2 listings, item level 82, not corrupted; ranges from the listed item data) and the poe2db card (13 Dec 03:47); RESEARCH112 (13 Dec ~03:50; held_inbox ITEMS11.txt / RECHECK7.txt; THE USER's uniques page scratch/manager/research/uniques-1-0-READABLE.md '### Belmund's Bandolier'; raw scratch/research109/dl/trade/Belmund_s_Bandolier.json, scratch/research109/dl/p1/Belmunds_Bandolier.html)",
+    "ITEMS11 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Loaded Belt is a 1.0 base 0.5 lacks: the preview's base row (ITEMS11)",
+    "the charm-slot, Grenade and Bolts lines are Loaded Belt's own implicits (the 1.0 export), the charm slots at the live listings' (1-2), not the export's (1-3)"
+   ],
+   "confidence": "HIGH (live listings: ranges)"
   }
  ],
  "left_out_for_now": {
