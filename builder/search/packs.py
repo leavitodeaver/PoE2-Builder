@@ -147,6 +147,13 @@ MAP_BASE_RESISTS = {
 MAP_ARMOUR_PCT, MAP_EVASION_PCT = 17.5, 14.9
 MONSTER_MAX_RESIST = 75.0
 MOD_SUFFIXES = {"Normal": 0, "Magic": 1, "Rare": 2}  # (LOW) monster mod suffixes rolled
+# (R10 MAP3; the manager 18:08 (b)) A Magic monster's ONE mod (poe2db Monster_Modifiers: "Magic Monsters will normally
+# have a single Monster Modifier") is drawn from the prefixes and suffixes together: the 1.0 monster pool (Mods Domain 3,
+# not the tamed-beast PlayerMonster twins) holds 40 prefixes and 29 suffixes, each at weight 1 under "default", no spawn
+# tag limiting either to a rarity (checked: scratch/map3/monster_mod_gen.py, snapshot-27340507; poe2db gives no split:
+# second source UNVERIFIED), so it is a suffix MAGIC_SUFFIX_SHARE of the time (was: always, an overcount of the Magic
+# monsters' resistance suffix, so of the map's resistance).
+MAGIC_SUFFIX_SHARE = 29 / 69
 MOD_PREFIXES_RARE = 2  # (LOW) a Rare's prefixes
 SUFFIX_POOL_WEIGHT, PREFIX_POOL_WEIGHT = 30.0, 40.0  # (1.0 Mods domain 3, spawnable: suffix / prefix default weights)
 OWN_RESIST, OWN_MAX, AURA_RESIST = 50.0, 10.0, 35.0
@@ -178,6 +185,8 @@ def map_resists(level: float, juice_value: object = None) -> dict[str, float]:
         for rarity, share in shares.items():
             weight = share * RARITY_LIFE[rarity]
             p_own = _pick(1.0, MOD_SUFFIXES[rarity], SUFFIX_POOL_WEIGHT)
+            if rarity == "Magic":  # (R10 MAP3: its one mod a suffix only MAGIC_SUFFIX_SHARE of the time)
+                p_own *= MAGIC_SUFFIX_SHARE
             for b, h in hist.items():
                 for own in (0, 1):
                     for aura in ((0, 1) if typ in ELEMENTS else (0,)):

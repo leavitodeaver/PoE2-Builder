@@ -215,3 +215,13 @@ def test_map_keys_carry_the_level_juice_and_life():
     assert got[packs.ALIVE_KEY] == pytest.approx(packs.monster_alive(B()))
     B.boss_stats = {"_boss": bosses.DEFAULT}
     assert assumptions.models.map_keys(B()) == {}
+
+
+def test_a_magic_monsters_one_mod_is_a_suffix_only_part_of_the_time(monkeypatch):
+    """(the manager 18:08 (b)) 40 prefixes / 29 suffixes in the 1.0 monster pool, one draw: a suffix 29 / 69."""
+    assert packs.MAGIC_SUFFIX_SHARE == pytest.approx(29 / 69)
+    now = packs.map_resists(80, "plain")
+    monkeypatch.setattr(packs, "MAGIC_SUFFIX_SHARE", 1.0)  # (MAP2's reading: always a suffix)
+    always = packs.map_resists(80, "plain")
+    for typ in ("Fire", "Cold", "Lightning"):
+        assert now[typ] < always[typ]
