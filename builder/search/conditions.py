@@ -1260,6 +1260,13 @@ def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
 
 def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the share of a line naming several kinds (MECHC101)."""
+    from builder.search import r10_models10
+
+    if r10_models10.POWER_REMNANT.match(text.strip()):  # (ITEMS13: Powertread, r10_models10.POWER_REMNANT's note)
+        if kind != "Power":
+            return None
+        got = stats.get("_power_remnants") or (0.0, "")
+        return number(got[0]), (got[1] or "no Remnant source the tool reads on this build: 0, said")
     if PERFECTED_ENDURANCE_TEXT.search(text):  # (MECHC65: PERFECTED_ENDURANCE's note)
         return perfected_endurance_rate(stats) if kind == "Endurance" else None
     if kind in THAUMATURGY_ATTR and THAUMATURGY.match(text.strip()):
@@ -15072,13 +15079,14 @@ class Condition:
         return ([re.compile(p, re.I) for p in self.text], [re.compile(p, re.I) for p in self.not_text])
 
 
-def _charge(var: str, name: str) -> Condition:
+def _charge(var: str, name: str, *more: str) -> Condition:
     subject = f"{name} charges?"
-    return Condition(var, f"{name.capitalize()} Charges", (_gen(subject),), (_consumer(subject),))
+    return Condition(var, f"{name.capitalize()} Charges", (_gen(subject), *more), (_consumer(subject),))
 
 
 CONDITIONS: list[Condition] = [
-    _charge("usePowerCharges", "power"),
+    # (ITEMS13: Powertread's "... for it to be a Power Charge Remnant instead" has no gain verb: r10_models10.POWER_REMNANT)
+    _charge("usePowerCharges", "power", r"\bbe a power charge remnant\b"),
     _charge("useFrenzyCharges", "frenzy"),
     _charge("useEnduranceCharges", "endurance"),
     Condition("buffOnslaught", "Onslaught", value_fn=lambda lines, stats: onslaught_uptime(lines, stats),
@@ -18192,7 +18200,8 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
+                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],

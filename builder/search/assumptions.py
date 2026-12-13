@@ -1365,9 +1365,13 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     used: list[str] = []
     made: dict[str, float] = {}
     made_by: dict[str, dict[str, float]] = {}  # (MECHC60: each source's own, for its additional-Remnant chance)
+    keep, keep_how = r10_models10.typed_remnant_keep(lines)  # (ITEMS13: Powertread's Power Charge Remnants instead)
+    if keep < 1.0:
+        used.append(f"each skill-made Infusion Remnant {keep_how}")
 
     def note(name: str, element: str, rate: float) -> None:
         rate *= (delays or {}).get(name, (1.0, ""))[0]  # (MECHD20: models.remnant_delays, Remnant Potency's delay)
+        rate *= keep  # (ITEMS13: r10_models10.POWER_REMNANT's note)
         made[element] = made.get(element, 0.0) + rate
         made_by.setdefault(name, {})[element] = made_by.get(name, {}).get(element, 0.0) + rate
 
@@ -3400,7 +3404,7 @@ def ally_remnant_heal(build: Build, texts: list[str]) -> tuple[float, str]:
         share = main_time_share(build, None)
     except AttributeError:  # (a stand-in build without an objective)
         share = 1.0
-    multiplier = remnant_multiplier(texts)[0]
+    multiplier = remnant_multiplier(texts)[0] * r10_models10.typed_remnant_keep(texts)[0]  # (ITEMS13: Powertread)
     scale = support_remnant_scale(raw, recovery.LIFE_REMNANTS, additional_remnant_chance(texts))[0]
     kills = number((getattr(build, "kills", None) or (0.0,))[0])
     return models.ally_remnant_life(number((found.get("remnantGain") or {}).get("Life")),
@@ -11994,6 +11998,8 @@ class Assumptions:
                                                             {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
         build.consume_gains = consume_gains
+        build.power_remnants, power_notes = self.power_remnants(texts)  # (ITEMS13: Powertread, the charge model's reader)
+        hand_notes = hand_notes + power_notes
         self.soul_mantle_part_time = 0.0
         if any(recovery_mod.SOUL_MANTLE.match(t.strip()) for t in texts):
             # (MECHC38, R31-2: Soul Mantle's curses at your totems' deaths; the floors read them in full. MECHC41: the
@@ -14754,6 +14760,30 @@ class Assumptions:
                 used.append(f"{recovery_mod.RIP} {rip_rate:.2f}/s ({rip_how})")
         return supply, used
 
+    def power_remnants(self, texts: list[str]) -> tuple[tuple[float, str] | None, list[dict]]:
+        """(ITEMS13: r10_models10.POWER_REMNANT's note) ((Power Charges a second from Power Charge Remnants, how) or None
+        without the line, its note rows): the share x the Remnants the build collects a second (remnant_supply over every
+        source but Lingering Illusion's, which are Power Charge Remnants already, x remnant_multiplier)."""
+        share = r10_models10.power_remnant_share(texts)
+        if share <= 0:
+            return None, []
+        skills = self.build.call("activeSkills", levelStats=[KALGUUR], supportStats=[EXTRA_REMNANT_STAT])["skills"]
+        supply, used = self.remnant_supply(skills, skip=("Lingering Illusion",), chance=additional_remnant_chance(texts))
+        times, times_how = remnant_multiplier(texts)
+        rate = share * supply * times
+        made = "; ".join(used) or "no Remnant source the tool reads on this build"
+        how = (f"{share:.0%} x {supply * times:.3f} Remnants collected a second ({made}"
+               + (f"; x{times:.3g}, {times_how}" if times != 1.0 else "") + ")")
+        keep = 1.0 - share
+        return (rate, how), [{
+            "label": "Powertread: Power Charge Remnants*", "value": f"{rate:.3f} Power Charges/s",
+            "confidence": "MEDIUM",
+            "basis": f"{how}. 'Instead': each type-specific Remnant effect at x{keep:.2f} (Infusions, Life / Mana "
+                     "Remnants' own recovery and their heal on allies, Sanguine Revelry's Rage, Into the Breach's Flames, "
+                     "Wildwood's Blooms, Remnants of Kalguur's Ward); 'when you collect a Remnant' lines keep 100% (a "
+                     "Power Charge Remnant is still a Remnant). Not cut: Grim Feast's Grim Remnants, Verisium / Runic "
+                     "Extraction Infusions (an OVERCOUNT where the build has them)"}]
+
     def remnant_delay_of(self, name: str) -> tuple[float, str] | None:
         """(MECHD20) (scale, how) of `name`'s Remnants for its supports' delay (models.remnant_delays), None without one."""
         got = models.remnant_delays(self.build).get(name)
@@ -16173,6 +16203,7 @@ class Assumptions:
                                      * (1.0 + duplicate_pickups(texts)))
             if (got := self.target_collection(skills)) is not None:  # (MECHC67: TARGET_REMNANTS' note)
                 kalguur["multiplier"] *= got["share"]
+            kalguur["multiplier"] *= r10_models10.typed_remnant_keep(texts)[0]  # (ITEMS13: Powertread)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds, own minions)
         melee = bool(next((s for s in skills if s["name"] == main), {}).get("melee"))
         stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
@@ -17126,6 +17157,8 @@ class Assumptions:
             if walk := self.breach_collection(skills):  # (MECHC64, R61-1: the share collected)
                 flames *= walk["share"]
                 flames_how += f", {walk['share']:.0%} of them collected"
+            if (keep := r10_models10.typed_remnant_keep(texts))[0] < 1.0:  # (ITEMS13: Powertread)
+                flames, flames_how = flames * keep[0], f"{flames_how}; {keep[1]}"
             recovery.flame_income(income, {**stats, **leech_stats}, flames * multiplier,
                                   breach["remnantGain"], texts,
                                   flames_how + (f", {multiplier_how}" if multiplier_how else ""))
@@ -17659,6 +17692,8 @@ class Assumptions:
         flames, flames_how = breach_flame_rate(skills, additional_remnant_chance(texts))  # (MECHC60, U4)
         walk = self.breach_collection(skills)  # (MECHC64, R61-1: the share collected, from the build's own movement)
         share = walk["share"] if walk else 1.0
+        if (keep := r10_models10.typed_remnant_keep(texts))[0] < 1.0:  # (ITEMS13: Powertread)
+            flames, flames_how = flames * keep[0], f"{flames_how}; {keep[1]}"
         rate = flames * multiplier * shares["purple"] * share
         stacks = purple_stacks(rate)
         pob = self.purple_pob()
@@ -17737,8 +17772,10 @@ class Assumptions:
         rate, used = self.remnant_supply(skills, skip=tuple(n for n in REMNANT_SOURCES if n != SANGUINE_REVELRY),
                                          chance=additional_remnant_chance(texts))
         times, times_how = remnant_multiplier(texts)
-        return (SANGUINE_REVELRY, rate * times, amount,
+        keep, keep_how = r10_models10.typed_remnant_keep(texts)  # (ITEMS13: Powertread's Power Charge Remnants instead)
+        return (SANGUINE_REVELRY, rate * times * keep, amount,
                 "; ".join(used) + (f" x{times:.3g} ({times_how})" if times != 1.0 else "")
+                + (f"; Hateful Remnants {keep_how}" if keep < 1.0 else "")
                 + "; Remnant Potency on its Rage not counted (R87-1 UNVERIFIED); whether minion / totem hits make "
                   "Remnants is R87-1 UNVERIFIED (the main skill's hits read as hit_remnant_rate has them); kill-made "
                   "ones on Bleeding adds at the preset's kills (sanguine_kill_remnants; 0 on a lone boss)")
@@ -17845,7 +17882,7 @@ class Assumptions:
         if BREACH in present:
             multiplier, _ = remnant_multiplier(texts)
             shares, _ = recovery.flame_shares(texts)
-            purple = flames * multiplier * shares["purple"]
+            purple = flames * multiplier * shares["purple"] * r10_models10.typed_remnant_keep(texts)[0]  # (ITEMS13)
             (s_m, _), (s_r, w_r) = got["moves"], got["route"]
             st_m, st_r = purple_stacks(purple * s_m), purple_stacks(purple * s_r)
             k = 0.35  # (an upper bound on one stack's damage: 7% x a doubled, 2.5x-effect flame)

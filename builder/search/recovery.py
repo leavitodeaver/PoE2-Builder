@@ -652,6 +652,9 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
     assumptions.remnant_multiplier; COV17), on the Life / Mana Remnants' own gain and on the pickup lines."""
     count = made = 0.0
     times = f" x{multiplier:.3g} ({multiplier_how})" if multiplier != 1.0 else ""
+    from builder.search import r10_models10  # (ITEMS13: Powertread: their own gain only; the pickup lines below read all)
+
+    keep, keep_how = r10_models10.typed_remnant_keep(texts)
     for name, info in skills.items():
         level = {**REMNANT_DEFAULTS, **{k: _num(v) for k, v in (info.get("levelStats") or {}).items()}}
         pool = "Life" if name == LIFE_REMNANTS else "Mana"
@@ -673,9 +676,9 @@ def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: 
         moves = (timed * (1.0 / triggers) / (every + 1.0 / triggers) * multiplier * _num(info.get("scale", 1.0))
                  if timed > 0 else 0.0)
         made += moves
-        income.add(f"{pool}RemnantRecovery", rate * gain,
+        income.add(f"{pool}RemnantRecovery", rate * gain * keep,
                    f"{name} {rate:.3f} Remnants/s x {gain:,.0f} {pool} (one at most every {every:g} s on {trigger_how}"
-                   + (f", plus {kills:.3f}/s from kills" if kills > 0 else "") + times
+                   + (f", plus {kills:.3f}/s from kills" if kills > 0 else "") + times + (f"; {keep_how}" if keep < 1.0 else "")
                    + "; at the share collected: 'Remnants made at the boss', assumptions.TARGET_REMNANTS)",
                    moves / rate if rate > 0 else 0.0)
     other = max(0.0, others[0]) * multiplier

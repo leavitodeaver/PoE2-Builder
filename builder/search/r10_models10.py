@@ -286,6 +286,40 @@ def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, use
                   + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
 
 
+# --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------
+# (ITEMS13; the manager 13 Dec 05:11 / 05:20 (2), ITEMS12's design, ITEMS8's both-sides rule) Powertread's 1.0 line "20%
+# chance when you spawn a Remnant for it to be a Power Charge Remnant instead" (1.0 PoB data ModItemExclusive
+# UniquePowerChargeRemnantChance1, group RemnantBecomesPowerChargeRemnant; the 1.0 patch notes "Now grants 20% chance for
+# Remnants to be Power Charge remnants instead"). PoB has no parse for it (no ModCache / ModParser entry: checked 13 Dec,
+# grep of the 1.0 overlay's Data and the vendor PoB src), and the tool read nothing.
+# - GAIN: one Power Charge per Power Charge Remnant collected (as Lingering Illusion's Remnants, which "grant you a Power
+#   Charge on pickup"): the share x every Remnant the build collects a second (Assumptions.power_remnants: remnant_supply
+#   over its sources, Lingering Illusion's own left out: they are Power Charge Remnants already, x remnant_multiplier),
+#   read by the charge model a round behind (conditions: build.power_remnants).
+# - LOSS ("instead"): each TYPE-specific Remnant effect at (1 - the share): Infusion Remnants (infusion_supply), Life /
+#   Mana Remnants' own recovery (recovery.remnant_income, and their heal on allies), Sanguine Revelry's Rage, Into the
+#   Breach's Flames, Wildwood's Blooms, Remnants of Kalguur's Ward. "When you collect a Remnant" lines (any Remnant: the
+#   pickup lines, Khatal's Rejuvenation, Transmutation Explosion's) keep 100%: a Power Charge Remnant is still a Remnant
+#   (KeywordPopups Remnant: "Walking over a Remnant collects it").
+# Not cut (an OVERCOUNT, labelled): Grim Feast's Grim Remnants (its stored Life), Verisium / Runic Extraction Infusions
+# (whether "you spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
+POWER_REMNANT = re.compile(r"^(\d+(?:\.\d+)?)% chance when you spawn a Remnant for it to be a Power Charge Remnant "
+                           r"instead$", re.I)
+
+
+def power_remnant_share(lines: Iterable[str]) -> float:
+    """The chance each Remnant the build spawns is a Power Charge Remnant instead (POWER_REMNANT's note), at most 1."""
+    return min(1.0, _sum(POWER_REMNANT, [(t or "").strip() for t in lines]) / 100.0)
+
+
+def typed_remnant_keep(lines: Iterable[str]) -> tuple[float, str]:
+    """(the share of a type-specific Remnant effect kept, how): 1 - power_remnant_share; (1.0, "") without the line."""
+    share = power_remnant_share(lines)
+    if share <= 0:
+        return 1.0, ""
+    return 1.0 - share, f"x{1 - share:.2f}: {share:.0%} of your Remnants are Power Charge Remnants instead (Powertread)"
+
+
 # --- Mana Flask removals ------------------------------------------------------------------------------------------------
 # "Remove Ignite on you when you use a Mana Flask" (2 nodes), "Remove Shock on you when you use a Mana Flask" (1; TREAD3
 # CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses

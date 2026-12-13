@@ -941,6 +941,11 @@ def bloom_remnants(build, gain: "Charges", texts: list[str]) -> "Charges":
     scale, support = assumptions.support_remnant_scale(skills, WILDWOOD, chance)
     # (MECHC64, R61-1) only the Blooms the build collects: they land anywhere within 8.5 m of you (assumptions.bloom_collected)
     collected, collected_how = assumptions.bloom_collected(build, skills, texts)
+    from builder.search import r10_models10  # (ITEMS13: Powertread's Power Charge Remnants instead)
+
+    keep, keep_how = r10_models10.typed_remnant_keep(texts)
+    if keep < 1.0:
+        collected, collected_how = collected * keep, f"{collected_how}; {keep_how}"
     parts = ([how] if how else []) + ([f"+{support:.0%} more from Harmonic Remnants II on Wildwood's Gifts"]
                                       if support > 0 else [])
     return replace(gain, bloom_rate=gain.bloom_rate * multiplier * scale * collected,
