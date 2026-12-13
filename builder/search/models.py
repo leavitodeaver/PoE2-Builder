@@ -23464,14 +23464,22 @@ def hazards_on_boss(main: Skill | None, stats: dict, radius: float | None = None
 # override 2000, support_sunblast_hazard_hazard_damage_+%_final 15 (PoB reads the 15% more: its statMap). PoB reads
 # neither of the other two (checked: vendor src and the overlay's statMap, the bridge reads the stat only for
 # MECHB2's early check). A field laid under the boss: the hazards its footprint covers trigger at once (immediately
-# after creation, so MECHB2's 80% less applies to them: delayed_reaction_shares), and every other one goes off at
-# the end of its 2 s, hitting the boss when its blast reaches it. Blast reach: Spearfield's
-# active_skill_base_secondary_area_of_effect_radius 6 (0.6 m, read as the spear's blast: MEDIUM-LOW,
-# HAZARD_REACH_ROWS), Conductive Runes' scored Explosion set's radius (PoB's AreaOfEffectRadius, 1.4 m base).
-# Before: only the touched ones counted (an UNDERCOUNT under Delayed Reaction). UNVERIFIED: that a hazard at its end
-# goes off with no enemy on it (the plain reading of "trigger at the end of their duration instead"); the boss moving
-# off in 2 s isn't counted.
+# after creation, so MECHB2's 80% less applies to them), and every other one goes off at the END OF ITS DURATION,
+# hitting the boss when its blast reaches it.
+# (AUDIT91 HOLD A67-239) The 2 s is only for hazards with NO duration ("Hazards created by Supported Skills that have no
+# duration gain a base duration of 2 seconds": gem_stat_descriptions, overlay 27335028); Spearfield and Conductive
+# Runes both have base_skill_effect_duration 10000, so the end is PoB's Duration (10 s x the build's modifiers), and the
+# end blasts take bosses.still_there over it (the project's rule for a delayed hit; ~20% still there at 10 s on the
+# default boss). The field's hazard limit (Spearfield 70, Runes 20): above it the oldest are replaced before their end;
+# a replaced one is taken as NOT blasting (UNVERIFIED: a row gives the count if it does).
+# Blast reach: Spearfield's active_skill_base_secondary_area_of_effect_radius 6 (0.6 m, read as the spear's blast:
+# MEDIUM-LOW, HAZARD_REACH_ROWS), Conductive Runes' scored Explosion set's radius (PoB's AreaOfEffectRadius, 1.4 m).
+# (A67-240) Conductive Runes arm after 400 ms (HAZARD_ARMS), so whether any go off "immediately after creation" is
+# UNVERIFIED: taken as none (all at the end; the count is no higher either way). UNVERIFIED: that a hazard at its end
+# goes off with no enemy on it (the plain reading of "trigger at the end of their duration instead").
 DELAYED_REACTION = "Delayed Reaction"
+DELAYED_REACTION_BASE = 2.0  # seconds, support_delayed_reaction_base_hazard_duration_override: hazards with no duration
+HAZARD_ARMS = {"Conductive Runes": 0.4}  # seconds before a hazard can go off (A67-240)
 
 
 def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
@@ -23483,18 +23491,42 @@ def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
     return None
 
 
-def delayed_reaction_shares(main: Skill, stats: dict) -> tuple[float, float, str] | None:
-    """(META1) under Delayed Reaction, (the field's hazards on the boss a use, the share of them set off at once, how),
-    or None (not a field, or no blast reach)."""
+def hazards_made(main: Skill, stats: dict) -> float:
+    """(META1) hazards one use of a HAZARD_LAYOUTS field makes (as hazards_on_boss counts them), 0 if none."""
+    per_metre, fixed, cap, _, base, _ = HAZARD_LAYOUTS[main.name]
+    field = (number(stats.get("AreaOfEffectRadius")) / 10 if base is None
+             else base * math.sqrt(max(number(stats.get("AreaOfEffectMod")) or 1.0, 0.0)))
+    return min(cap, fixed or math.floor(per_metre * field + 1e-9)) if field > 0 else 0.0
+
+
+def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = False
+                            ) -> tuple[float, float, str] | None:
+    """(META1; A67-239) under Delayed Reaction, (the field's hazard hits on the boss a use, the share of them set off
+    at once, how), or None (not a field, or no blast reach). `replaced_blast`: the row where a hazard replaced at the
+    limit still blasts."""
     blast = delayed_reaction_blast(main, stats) if main.name in HAZARD_LAYOUTS else None
     if blast is None:
         return None
     touched = hazards_on_boss(main, stats)[0]
-    count, how = hazards_on_boss(main, stats, reach=blast)
-    count = max(count, touched)
-    return count, min(1.0, touched / count) if count > 0 else 0.0, (
-        f"Delayed Reaction: the {touched:.2g} under the boss go off at once (immediately after creation), the rest at "
-        f"the end of their 2 s, each hitting the boss within its {blast:g} m blast (MEDIUM-LOW): {how}")
+    reach, how = hazards_on_boss(main, stats, reach=blast)
+    reach = max(reach, touched)
+    own = number(stats.get("Duration"))
+    lasts = own if own > 0 else DELAYED_REACTION_BASE
+    there, there_how = bosses.still_there(stats, blast, lasts)
+    made, cap = hazards_made(main, stats), HAZARD_LAYOUTS[main.name][2]
+    alive = number(stats.get("Speed")) * lasts * made
+    kept = 1.0 if replaced_blast or alive <= cap else cap / alive
+    at_once = 0.0 if main.name in HAZARD_ARMS else touched
+    count = at_once + (reach - at_once) * there * kept
+    when = (f"they arm after {HAZARD_ARMS[main.name]:g} s, so none taken to go off at once (UNVERIFIED)"
+            if main.name in HAZARD_ARMS else f"the {touched:.2g} under the boss go off at once (immediately after creation)")
+    return count, min(1.0, at_once / count) if count > 0 else 0.0, (
+        f"Delayed Reaction: {when}; the rest at the end of their {lasts:.3g} s ("
+        + ("PoB's duration" if own > 0 else "the 2 s it gives hazards with none") + f"), each hitting the boss within "
+        f"its {blast:g} m blast (MEDIUM-LOW) if it is still there: {there_how}"
+        + (f"; {alive:.3g} up at once against the limit of {cap:g}: the oldest replaced first, {kept:.0%} last to "
+           "their end (a replaced one taken as not blasting: UNVERIFIED)" if kept < 1 else "")
+        + f": {count:.2g} a use. Reach: {how}")
 
 
 def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
@@ -23506,7 +23538,9 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
     plain = count
     shares = delayed_reaction_shares(main, stats) if delayed else None
     if shares is not None:
-        count, how = shares[0], shares[2] + f" (without it: {plain:.2g} a use)"
+        count, how = shares[0], shares[2] + f" (without it: {plain:.2g} a use"
+        upper = delayed_reaction_shares(main, stats, replaced_blast=True)[0]
+        how += f"; {upper:.2g} if a replaced hazard still blasts)" if upper > count + 1e-9 else ")"
     radius_how = bosses.hit_radius(stats)[1]
     upper = bosses.hit_radius(stats, "upper")[0]
     big = bosses.HIT_RADIUS[bosses.LARGEST_RADIUS]
@@ -37068,7 +37102,8 @@ def cadiro_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
 # and Ice Shards' Projectile set don't carry it) with what delays the trigger:
 #   - an arming time of 0.5 s or more (Ice Shards' shards arm in 1.5 s: never early; Brambles' 0.4 s doesn't help);
 #   - Controlled Hazard ("can't trigger for 3 seconds after creation") or Delayed Reaction ("trigger at the end of
-#     their duration instead", whose -70% duration still leaves Spearfield 3 s): never early.
+#     their duration instead"; in 1.0 its 2 s is only for hazards with no duration, Spearfield keeps its 10 s): never
+#     early, except a FIELD's hazards under the boss, which go off at creation (META1, delayed_reaction_shares).
 # Who sets it off (LOW, a play assumption; KeywordPopups Hazard: "destroyed when traversed by an enemy"):
 #   - hazards (Spearfield, Brambles): placed where the boss stands, so it traverses them at once: all early (x0.2).
 #     Laying them in the boss's path at least 0.5 s ahead avoids it: the play guide's "with it" row.

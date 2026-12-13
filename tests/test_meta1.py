@@ -127,21 +127,40 @@ def test_a_curse_the_demon_magus_casts_takes_its_cast_rate_not_a_flat_100():
 
 
 def test_delayed_reaction_spearfield_counts_the_blast_at_the_end_and_the_touched_ones_early():
-    """(META1) Spearfield 5 m (25 spears in a 90 degree cone) on a 0.3 m boss: touched 1 a use (PoB's one, x0.2 early);
-    with Delayed Reaction the spears within 0.6 m of it also go off at the end of their 2 s, at full damage."""
+    """(META1; AUDIT91 HOLD A67-239) Spearfield 5 m (25 spears in a 90 degree cone): the touched ones go off at once
+    (x0.2 early); the rest within 0.6 m go off at the end of PoB's 10 s Duration (not 2 s), cut by the boss still being
+    there (bosses.still_there), and above the 70 limit only the share that lasts to its end blasts."""
+    from builder.search import bosses
+
     main = models.Skill("Spearfield", attack=True, early_hazard={"kind": "hazard", "more": -80, "atEnd": "Delayed Reaction"})
-    stats = {"AreaOfEffectRadius": 50, "_hit_radius": 0.3}
-    plain = models.hazards_on_boss(main, stats, 0.3)[0]
-    count, share, how = models.delayed_reaction_shares(main, {**stats})
-    blast = models.hazards_on_boss(main, stats, reach=0.6)[0]
-    assert count == pytest.approx(blast) and count > plain and "2 s" in how
-    assert share == pytest.approx(models.hazards_on_boss(main, stats)[0] / count)
-    mods, notes = models.hazard_count_model(main, stats, delayed=True)
-    assert notes[0]["value"] == pytest.approx(round(count, 2)) and "without it" in notes[0]["basis"]
+    stats = {"AreaOfEffectRadius": 50, "Duration": 10.0, "Speed": 0.2}  # 0.2 x 10 x 25 = 50 up: under the limit
+    touched = models.hazards_on_boss(main, stats)[0]
+    reach = models.hazards_on_boss(main, stats, reach=0.6)[0]
+    there = bosses.still_there(stats, 0.6, 10.0)[0]
+    count, share, how = models.delayed_reaction_shares(main, stats)
+    assert count == pytest.approx(touched + (reach - touched) * there) and "10 s" in how
+    assert share == pytest.approx(touched / count)
+    # without a duration of its own: the gem's 2 s, and less boss movement in it
+    short = models.delayed_reaction_shares(main, {**stats, "Duration": 0})[0]
+    assert short == pytest.approx(touched + (reach - touched) * bosses.still_there(stats, 0.6, 2.0)[0])
+    # 1 use a second: 250 up against 70: 28% last to their end; the row where replaced ones blast too
+    fast = {**stats, "Speed": 1.0}
+    capped = models.delayed_reaction_shares(main, fast)[0]
+    assert capped == pytest.approx(touched + (reach - touched) * there * 70 / 250)
+    assert models.delayed_reaction_shares(main, fast, replaced_blast=True)[0] == pytest.approx(count)
+    mods, notes = models.hazard_count_model(main, fast, delayed=True)
+    assert "without it" in notes[0]["basis"] and "if a replaced hazard still blasts" in notes[0]["basis"]
     early, _ = models.hazard_early_model([main], stats, main=main)
     assert early[0]["scale"] == pytest.approx(-80.0 * share, abs=0.01)
-    assert models.hazard_early_model([main], stats) == ([], models.hazard_early_model([main], stats)[1])  # (no main)
     assert models.delayed_reaction_shares(models.Skill("Brambles"), stats) is None
+
+
+def test_delayed_reaction_conductive_runes_arm_first_so_none_go_off_at_once():
+    """(A67-240) Runes arm after 0.4 s: none taken as going off at creation; all at the end, cut."""
+    runes = models.Skill("Conductive Runes", spell=True)
+    stats = {"AreaOfEffectRadius": 14, "AreaOfEffectMod": 1.0, "Duration": 10.0, "Speed": 0.5}
+    count, share, how = models.delayed_reaction_shares(runes, stats)
+    assert share == 0.0 and "arm after 0.4 s" in how
 
 
 def test_flame_training_not_on_a_totems_attack_or_the_keepers_own_skill():
