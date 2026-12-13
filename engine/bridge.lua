@@ -8719,6 +8719,10 @@ function bridge.useRates(args)
 				-- (RAMP5, R77-2: a cooldown skill's stored uses, the real fight's OPENING STOCK; PoB's StoredUses =
 				-- storedUses + AdditionalCooldownUses, CalcOffence 1838-1841)
 				storedUses = type(output.StoredUses) == "number" and jsonNumber(output.StoredUses) or nil,
+				-- (ITEMS11: assumptions.belmund_bandolier on the build's other Ammunition skills) PoB's bolts a clip and
+				-- firing rate (CalcOffence 3020-3037), only for a skill that loads bolts
+				boltCount = type(output.BoltCount) == "number" and jsonNumber(output.BoltCount) or nil,
+				firingRate = type(output.FiringRate) == "number" and jsonNumber(output.FiringRate) or nil,
 				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
 				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,

@@ -114,6 +114,6 @@
   notes: >-
     PoB parses it to nothing (POE2T24127). The main skill's bolts a clip (PoB's BoltCount, less what this line added the
     round before) x (1 + N%), rounded down (UNVERIFIED rounding: the lower reading), as CrossbowBoltCount BASE on the main
-    skill. Other Ammunition skills in Full DPS: not given (said in the note).
+    skill and on every other enabled Ammunition skill (their useRates rows; ITEMS11 round 2).
   sources: ["builder/search/assumptions.py (belmund_bandolier)"]
   status: proposed
