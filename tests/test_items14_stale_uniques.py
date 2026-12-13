@@ -105,3 +105,47 @@ def test_second_batch_under_1_0(monkeypatch):
     assert "(8-12) Life Regeneration per second" in out and "Dexterity\n+(20-30)" not in out
     unleashed = "The Unleashed\nRevered Vestments\nImplicits: 1\n{base:1,2}+1% to all Maximum Elemental Resistances\n"
     assert "{base:1,2}Immune to Curses" in unique_lines_10({"name": "The Unleashed", "raw": unleashed})["raw"]
+
+
+def test_bases_take_the_1_0_export_implicits(monkeypatch):
+    # (round 2: builder/data/base_implicits_10.json; the overlay off, GameData.bases were 0.5's)
+    from builder.search.items10 import implicit_10
+
+    garb = {"name": "Assassin Garb", "type": "Body Armour", "implicit": "5% increased Movement Speed"}
+    bow = {"name": "Artillery Bow", "type": "Bow", "implicit": "50% reduced Projectile Range"}
+    belt = {"name": "Heavy Belt", "type": "Belt", "implicit": "(20-30)% increased Stun Threshold\nHas (1-3) Charm Slot"}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert implicit_10(garb) is garb
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert implicit_10(garb)["implicit"] is None  # (the false 5% toward THE USER's 25% movement floor: gone)
+    assert implicit_10(bow)["implicit"] == "Bow Rain Skills fire 50% increased number of Projectiles"
+    assert implicit_10(belt)["implicit"] == "Has (1-2) Charm Slot\n(20-30)% increased Stun Threshold"  # (live (1-2) kept)
+    spear = implicit_10({"name": "Helix Spear", "type": "Spear", "implicit": "Grants Skill: Spear Throw"})
+    assert spear["implicit"] == "Grants Skill: Spear Throw\nPhysical Damage with Hits is Lucky"
+
+
+def test_unique_base_lines_rebuilt(monkeypatch):
+    from builder.search.items10 import unique_implicits_10
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    fair = ("Fairgraves' Curse\nArtillery Bow\nImplicits: 2\nGrants Skill: Level (1-20) Phantasmal Arrow\n"
+            "50% reduced Projectile Range\nAdds (76-98) to (126-193) Fire Damage\n")
+    out = unique_implicits_10({"name": "Fairgraves' Curse", "base": "Artillery Bow", "raw": fair})["raw"].split("\n")
+    assert out[2] == "Implicits: 2" and "50% reduced Projectile Range" not in out
+    assert out[3:5] == ["Bow Rain Skills fire 50% increased number of Projectiles",
+                        "Grants Skill: Level (1-20) Phantasmal Arrow"]
+    cospri = ("Rarity: UNIQUE\nCospri's Will\nAssassin Garb\nBase Variant: Regular Base\nBase Variant: Runemastered\n"
+              "{base:2}Runemastered Assassin Garb\n{base:1}Assassin Garb\nImplicits: 2\n"
+              "{range:0.5}Grants Skill: Level (1-20) Withering Presence\n{base:1,2}5% increased Movement Speed\n"
+              "{range:0.5}(150-200)% increased Evasion and Energy Shield\n")
+    out = unique_implicits_10({"name": "Cospri's Will", "base": "Assassin Garb", "raw": cospri})["raw"]
+    assert "{base:2}5% increased Movement Speed" in out and "{base:1,2}5%" not in out  # (Runemastered keeps it)
+    palm = "Guiding Palm\nShrine Sceptre\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\n+10 to Strength\n"
+    row = {"name": "Guiding Palm", "base": "Shrine Sceptre", "raw": palm}
+    assert unique_implicits_10(row) is row  # (a base grant the unique left out isn't given back)
+    gate = ("Rarity: UNIQUE\nWaistgate\nHeavy Belt\nBase Variant: Regular Base\nBase Variant: Runemastered\n"
+            "{base:2}Runemastered Heavy Belt\n{base:1}Heavy Belt\nImplicits: 3\n"
+            "{base:1,2}{range:0.5}(20-30)% increased Stun Threshold\n{base:1,2}{range:0.5}Has (1-2) Charm Slot\n"
+            "{base:2}{range:1}Flasks gain (0.5-1) charges per Second\n+(50-80) to maximum Life\n")
+    out = unique_implicits_10({"name": "Waistgate", "base": "Heavy Belt", "raw": gate})["raw"]
+    assert out.count("Charm Slot") == 1 and "Implicits: 3" in out  # (its own (1-2) kept, not doubled)

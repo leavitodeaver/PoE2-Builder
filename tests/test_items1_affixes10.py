@@ -96,7 +96,8 @@ def test_weapon_implicits(pools, monkeypatch):
         for old, line in swaps:
             assert old is None or old in by[name]["implicit"], name
             assert line in new and (old is None or old not in new), name
-    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "Loads an additional bolt"
+    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "(15-25)% increased Cooldown Recovery Rate"  # (ITEMS14: 1.0 game files)
+    assert items10.base_10(by["Bleak Crossbow"])["implicit"] == "Loads an additional bolt"
 
 
 def test_crit_lines(pools, monkeypatch):

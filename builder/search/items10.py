@@ -775,9 +775,13 @@ BASE_IMPLICITS_10 = {
     # base that had none (added). Blackfire's new 6-36 Fire damage (line 1463) is a weapon-damage change: WAITS-1.0-DATA
     **{(n, "Crossbow"): [("Loads an additional bolt", "Rain Skills fire an additional Projectile")]
        for n in ("Dyad Crossbow", "Twin Crossbow", "Gemini Crossbow")},
-    **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
-       for n in ("Construct Crossbow", "Bleak Crossbow", "Desolate Crossbow")},
-    **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce an additional Target")]
+    # (ITEMS14) Bleak Crossbow only: line 1463's "Loads an additional Bolt" on all three was revised by line 2046 to
+    # "15-25% increased Cooldown Recovery Rate"; the 1.0 game files (game-27353744 BaseItemTypes.Implicit_Mods:
+    # Construct / Desolate CrossbowImplicitCooldownRecovery1, Bleak CrossbowImplicitAdditionalAmmo1), the export and the
+    # live The Last Lament (Desolate, CDR) agree with each other; for Bleak the notes and the game files differ: the files
+    # kept (no live Bleak unique to read). The export's CDR lines come from implicit_10.
+    **{(n, "Crossbow"): [(None, "Loads an additional bolt")] for n in ("Bleak Crossbow",)},
+    **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce 1 additional target")]  # (ITEMS14: the export's wording; neither parses)
        for n in ("Piercing Crossbow", "Elegant Crossbow")},
     ("Blackfire Crossbow", "Crossbow"): [(None, "(30-40)% increased Ignite Magnitude")],
     ("Trarthan Cannon", "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate for Grenade Skills")],
@@ -812,22 +816,140 @@ def is_targe_10(base: dict) -> bool:
             or (is_shield(base.get("type")) and (name.endswith(" Targe") or name in TARGE_NAMES_10)))
 
 
+# (R10 ITEMS14, the manager 13 Dec 07:06) Every base's 1.0 implicit from the 1.0 export (builder/data/base_implicits_10.json,
+# tools/gen_base_implicits10.py: PoB's 0.5 Bases/*.lua against the export game-27335028's, the game's own files). Before,
+# with the PoB data overlay off (current.txt held until release day), GameData.bases were 0.5's plus the notes' swaps
+# above, so 189 bases kept a 0.5 implicit: Assassin Garb's "5% increased Movement Speed" (gone in 1.0) let a build pass
+# THE USER's 25% movement-speed floor falsely (an OVERCOUNT), Artillery Bow / Greatbow had each other's lines, Revered
+# Vestments kept "+1% to all Maximum Elemental Resistances" (1.0: "Immune to Curses"), the 1.0 spears / maces / daggers'
+# new implicits were missing (Helix Spear's "Physical Damage with Hits is Lucky": an UNDERCOUNT). With the overlay on,
+# GameData.bases already hold the export's text, so this changes nothing there. Second source: poe.ninja's 13 Dec unique
+# listings show the export's implicit on every base checked (scratch/items14/stale.md: Artillery Bow, Greatbow, Heavy
+# Belt, Revered Vestments, Assassin Garb, Helix Spear, Forked Spear) and poe2db's base pages (Heavy Belt, Revered
+# Vestments). The swaps above still apply after it (the live game outranks the export: belts' (1-2) Charm Slots), an
+# added line only when the export lacks it.
+_IMPLICITS_10: dict | None = None
+_TAG_ONLY = re.compile(r"\{[^}]*\}")
+
+
+def implicits_table_10() -> dict:
+    """builder/data/base_implicits_10.json ({"0.5": {name: text}, "1.0": {...}, "renames": {0.5 name: 1.0 name}})."""
+    global _IMPLICITS_10
+    if _IMPLICITS_10 is None:
+        import json
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "data" / "base_implicits_10.json"
+        _IMPLICITS_10 = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"0.5": {}, "1.0": {}}
+    return _IMPLICITS_10
+
+
+def export_implicit_10(name: str | None) -> tuple[bool, str | None]:
+    """(the export holds this base, its 1.0 implicit text or None): by name, else by the export's rename of it."""
+    table = implicits_table_10()
+    new = table.get("1.0", {})
+    for key in (name, table.get("renames", {}).get(name)):
+        if key and key in new:
+            return True, new[key]
+    return False, None
+
+
 def implicit_10(base: dict) -> dict:
-    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10; a Targe's Parry); 0.5 and others: as it is."""
+    """A base with its 1.0 implicit lines (the 1.0 export's, then BASE_IMPLICITS_10; a Targe's Parry); 0.5 and others:
+    as it is."""
     if not rules10.on():
         return base
+    held, text = export_implicit_10(base.get("name"))
+    text = (text or "") if held else (base.get("implicit") or "")
     swaps = BASE_IMPLICITS_10.get(("*", base.get("type")), []) + BASE_IMPLICITS_10.get((base.get("name"), base.get("type")), [])
     if is_targe_10(base):
         swaps = swaps + [TARGE_PARRY_10]
-    if not swaps:
-        return base
-    text = base.get("implicit") or ""
     for old, new in swaps:
         if old is None:
-            text = (text + "\n" + new) if text else new
+            if new not in text.split("\n"):
+                text = (text + "\n" + new) if text else new
         else:
             text = text.replace(old, new)
-    return base if text == (base.get("implicit") or "") else {**base, "implicit": text}  # (nothing changed: as it is)
+    if text == (base.get("implicit") or ""):
+        return base  # (nothing changed: as it is)
+    return {**base, "implicit": text or None}
+
+
+def _base_lines(text: str | None) -> list[str]:
+    return [line for line in (text or "").split("\n") if line.strip()]
+
+
+def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
+    """(ITEMS14) A unique's base implicit lines rebuilt from the 1.0 export (implicit_10's note): in its "Implicits: N"
+    block, a line that is one of its base's 0.5 implicit lines and not a 1.0 one is dropped, and each 1.0 line its base
+    lacks is put first, tagged {base:N} for the base variants it belongs to (PoB's base-variant rows: "{base:N}<name>").
+    The unique's own implicit lines (granted skills, its own implicits) are kept as they are. `moves`: BASE_MOVES_10's
+    {0.5 base: 1.0 base} for the unique. 0.5, an unknown base, or a base whose implicit carries variants: as it is."""
+    if not rules10.on() or not unique.get("raw"):
+        return unique
+    lines = unique["raw"].split("\n")
+    start = next((k for k, line in enumerate(lines) if line.startswith("Implicits:")), None)
+    if start is None:
+        return unique
+    try:
+        count = int(lines[start].split(":")[1])
+    except ValueError:
+        return unique
+    moves = moves or {}
+    variants = {}
+    for line in lines[:start]:
+        found = re.match(r"^\{base:(\d+)\}(.+)$", line)
+        if found:
+            variants[found.group(1)] = found.group(2).strip()
+    if not variants:
+        variants = {"": str(unique.get("base") or "")}
+    table = implicits_table_10()
+    old_of, new_of = {}, {}
+    for key, name in variants.items():
+        held, new = export_implicit_10(moves.get(name, name))
+        old = table.get("0.5", {}).get(name)
+        if not held or "{variant" in (new or "") or "{variant" in (old or ""):
+            return unique
+        strip = lambda text: [_TAG_ONLY.sub("", x).strip() for x in _base_lines(text)]  # noqa: E731
+        old_of[key], new_of[key] = set(strip(old)) - set(strip(new)), _base_lines(new)
+    shape = lambda text: re.sub(r"\(?-?\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?\))?", "#", text.lower())  # noqa: E731
+    block = lines[start + 1:start + 1 + count]
+    kept, have = [], {key: set() for key in variants}
+    full = {key: {shape(x) for x in strip(table.get("0.5", {}).get(name))} for key, name in variants.items()}
+    carried = {key: False for key in variants}
+    for line in block:
+        tags = _TAGS.match(line).group(1)
+        text = _TAG_ONLY.sub("", line).strip()
+        found = re.search(r"\{base:([\d,]+)\}", tags)
+        keys = [k for k in found.group(1).split(",") if k in variants] if found else list(variants)
+        for k in keys:
+            carried[k] = carried[k] or shape(text) in full[k]
+        keep = [k for k in keys if text not in old_of[k]]
+        if keys and not keep:
+            continue  # (a 0.5 base implicit 1.0 removed or renumbered)
+        if found and len(keep) < len(keys):  # (kept on some base variants only: Runemastered Assassin Garb's Movement Speed)
+            line = line.replace(found.group(0), "{base:" + ",".join(keep) + "}")
+            keys = keep
+        for k in keys:
+            have[k].add(shape(text))  # (a line of the same shape, e.g. the unique's own (1-2) Charm Slots: kept, not doubled)
+        kept.append(line)
+    # A 1.0 base line is added only where the unique carried its base's 0.5 implicit (replacing it), or where the base
+    # had none in 0.5 (a new 1.0 implicit: Helix Spear's Lucky, the Final Strike spears); never a base skill grant the
+    # unique left out (Shrine Sceptre's Purity of Lightning, Frigid Wand's Shard of Winter: not on those uniques live).
+    adds: dict[str, list[str]] = {}
+    for key, new in new_of.items():
+        bare = not _base_lines(table.get("0.5", {}).get(variants[key]))
+        for line in new:
+            if shape(_TAG_ONLY.sub("", line).strip()) in have[key]:
+                continue
+            if carried[key] or (bare and not line.startswith("Grants Skill")):
+                adds.setdefault(line, []).append(key)
+    added = [line if keys == list(variants) or keys == [""] else "{base:" + ",".join(keys) + "}" + line
+             for line, keys in adds.items()]
+    if not added and kept == block:
+        return unique
+    out = lines[:start] + [f"Implicits: {len(added) + len(kept)}"] + added + kept + lines[start + 1 + count:]
+    return {**unique, "raw": "\n".join(out)}
 
 
 # (R10 ITEMS1; 1.0.0 line 1434, the manager 22:05: no owner, now mine) "Two-handed Martial Weapons now deal roughly 1.3
@@ -978,6 +1100,7 @@ def unique_10(unique: dict) -> dict:
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
+    unique = unique_implicits_10(unique, moves)  # (ITEMS14: the base lines from the 1.0 export, first)
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the
     # moved base's own lines first (BASE_MOVE_IMPLICITS_10), then BASE_IMPLICITS_10's swaps for the (new) base and its
     # type, in order (belts' "+1-2 Charm Slots" on every unique belt: best judgment, the note says "Implicit Modifiers on
