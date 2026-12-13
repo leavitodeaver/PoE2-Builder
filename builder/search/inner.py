@@ -701,6 +701,9 @@ def granted_skill_is(group: dict, active: dict, skill: str) -> bool:
                for gem in group.get("gems") or [])
 
 
+ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach its own fixed point; choose_roll_pace)
+
+
 class Search:
     def __init__(self, engine: Any, report: Any, payload: dict, skeleton: dict, seed: int, full: bool = False,
                  goal: str | None = None) -> None:
@@ -4517,27 +4520,39 @@ class Search:
         objective = self.build.objective
         before = getattr(objective, attr, None)
         self.play_notes.pop(attr, None)
+
+        def settle_at(pace) -> None:
+            # (R10 MAP4 pass 16, probe POE2T24527 / 24528: a settle runs ONE models pass, read under the last pass's
+            # mods, so one settle after a pace change still carries the previous pace (Fury of the Mountain + Cast on
+            # Dodge: 10.6 DPS back at the default after trying 0.75 s, 12.5 at its own fixed point). Each pace is
+            # settled until its score holds (ROLL_PACE_SETTLES at most), so the paces are compared, and the kept one
+            # scored, each at its own reading, not in the order they were tried.)
+            setattr(objective, attr, pace)
+            last = None
+            for _ in range(ROLL_PACE_SETTLES):
+                self.settle()
+                score = self.build.score
+                if last is not None and abs(number(score) - number(last)) <= EPSILON:
+                    break
+                last = score
+
         if not getattr(self.build, assumptions_module.ROLL_PACE_OFFERED, False):
             if before is not None:  # (no longer offered: back to the default)
-                setattr(objective, attr, None)
-                self.settle()
+                settle_at(None)
                 return True
             return False
-        setattr(objective, attr, None)
-        self.settle()
+        settle_at(None)
         best, best_score = None, self.build.score
         default_dps = objective.dps(self.build.stats)
         tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
         best_dps = default_dps
         for pace in assumptions_module.roll_paces(self.build):
-            setattr(objective, attr, pace)
-            self.settle()
+            settle_at(pace)
             dps = objective.dps(self.build.stats)
             tried.append(f"every {pace:g} s: {dps:,.0f} DPS")
             if self.build.score > best_score + EPSILON:
                 best, best_score, best_dps = pace, self.build.score, dps
-        setattr(objective, attr, best)
-        self.settle()
+        settle_at(best)
         shown = models_module.DODGE_EVERY if best is None else best
         self.play_notes[attr] = {
             "label": f"Dodge roll on purpose every {shown:g} s",

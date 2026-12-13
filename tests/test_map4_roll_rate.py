@@ -240,3 +240,30 @@ def test_a67_260_rolls_on_the_walk_between_packs_are_free(monkeypatch):
     row = fake_build(MAPPING)
     assumptions.roll_rate(row, [], feeds=True, offer=False)
     assert not getattr(row, assumptions.ROLL_PACE_OFFERED, False)
+
+
+def test_each_roll_pace_is_read_at_its_own_fixed_point_not_the_last_tried(monkeypatch):
+    """(R10 MAP4 pass 16, probes POE2T24527 / 24528) A settle runs one models pass read under the last pass's mods, so a
+    pace read after one settle still carries the pace tried before it. choose_roll_pace settles each until it holds."""
+    from builder.search import inner
+
+    target = {None: 12.0, 1.5: 11.0, 1.0: 9.0}  # (each pace's own fixed-point score)
+    objective = SimpleNamespace(dps=lambda stats: build.score)
+    build = SimpleNamespace(objective=objective, score=13.4, stats={})
+    setattr(build, assumptions.ROLL_PACE_OFFERED, True)
+    search = inner.Search.__new__(inner.Search)
+    search.build, search.play_notes = build, {}
+
+    def lagging_settle():  # (half way from the last reading to the pace's own each pass)
+        want = target[getattr(objective, assumptions.ROLL_PACE, None)]
+        build.score = want if abs(build.score - want) < 1e-6 else (build.score + want) / 2
+        return True
+
+    monkeypatch.setattr(search, "settle", lagging_settle, raising=False)
+    monkeypatch.setattr(assumptions, "roll_paces", lambda b: (1.5, 1.0))
+    monkeypatch.setattr(inner, "ROLL_PACE_SETTLES", 30)
+    search.choose_roll_pace()
+    assert getattr(objective, assumptions.ROLL_PACE) is None
+    assert build.score == pytest.approx(12.0)  # (the kept default at its own reading, not 1.0 s's carried over)
+    note = search.play_notes[assumptions.ROLL_PACE]["basis"]
+    assert "every 1.5 s: 11 DPS" in note and "every 1 s: 9 DPS" in note
