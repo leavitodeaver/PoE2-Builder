@@ -902,6 +902,16 @@ class Gear:
         self.build = build
         self.ctx = build.ctx
         self.rng = rng
+        # (ITEMS10, TRAINFIX_12DEC (1)) the 1.0 preview content, its item BASES too (preview/uniques.json 'bases':
+        # Featherweight Boots, Chronal Sceptre, Destroyer Mitts), into this engine's PoB before any item is tried. The
+        # context offers the preview uniques on those bases (preview.add_uniques); a PoB without the base parsed the item
+        # with no base and itemDeltas crashed (CalcSetup 1229 'attempt to index field base', searchc1's socket fill:
+        # Gear built without Gems, which installed it before). Idempotent (a Lua guard per engine).
+        engine = getattr(build, "engine", None)
+        if getattr(engine, "lua", None) is not None:  # (a pure test's stand-in engine has no Lua: nothing to install)
+            from builder import preview
+
+            preview.install(engine, getattr(self.ctx, "request", None))
         self.slots: dict[str, SlotSpec] = {}
         self.resume: str | None = None  # the slot a full round stopped at (Search.blocks caps its time)
         for slot, spec in zip(("Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap"), (weapon, offhand, *swap)):
