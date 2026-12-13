@@ -306,7 +306,10 @@ def add_bases(data: Any) -> Any:
     for row in base_rows():
         if row["name"] in there:
             continue
-        base = {key: value for key, value in there[row["like"]].items() if key != "implicit"}
+        from builder.preview.lua import like_names  # (ITEMS10: the template under either name GameData holds)
+
+        like = next((n for n in like_names(row["like"]) if n in there), row["like"])
+        base = {key: value for key, value in there[like].items() if key != "implicit"}
         base.update(name=row["name"], type=row["type"], req=row["req"], hidden=True, preview=True)
         if row.get("weapon"):
             base["weapon"] = {**base["weapon"], **row["weapon"]}

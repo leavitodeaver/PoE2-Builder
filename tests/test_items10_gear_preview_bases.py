@@ -41,3 +41,19 @@ def test_every_preview_base_row_names_a_template_base():
     rows = preview.base_rows()
     assert {"Featherweight Boots", "Chronal Sceptre"} <= {row["name"] for row in rows}
     assert all(row.get("like") for row in rows)
+
+
+def test_a_template_base_is_offered_under_both_its_names():
+    """(TRAIN179B 13 Dec 01:10, 'preview_1_0: no base Montante') the install tries the name as given, then its 1.0 and
+    0.5 names (GAP4's table where the branch has it), so an engine on either PoB data finds the template."""
+    from builder.preview.lua import installer, like_names
+
+    assert like_names("Rawhide Boots") == ["Rawhide Boots"]  # (not renamed)
+    try:
+        from builder.renames10 import base_renames
+    except ImportError:
+        base_renames = None
+    if base_renames is not None:
+        assert like_names("Ultra Greatsword") == ["Ultra Greatsword", "Montante"]
+        assert like_names("Montante") == ["Montante", "Ultra Greatsword"]
+    assert "likes" in installer()
