@@ -1,0 +1,97 @@
+"""ITEMS14 (13 Dec 2026; the manager 07:06 (2), RESEARCH112's answer): Load Graven Stakes can't Reload; Penance's Overload
+refills it while another Ammunition skill is in use (r10_models10.OVERLOAD_LINE's note)."""
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import assumptions, r10_models10
+from builder.search.models import Skill
+
+PENANCE = "Inactive Ammunition Skills Overload a bolt every second"
+
+
+def test_the_overload_line():
+    assert r10_models10.overload_interval([PENANCE]) == 1.0
+    assert r10_models10.overload_interval(["Inactive Ammunition Skills Overload a bolt every 2 seconds", PENANCE]) == 1.0
+    assert r10_models10.overload_interval(["Overload a bolt every second"]) == 0.0
+
+
+def test_the_rate():
+    # k = 1, a bolt a second, firing 2/s: 1 x 1 x 2 / (2 + 1) = 0.667 shots/s, in use a third of the fight
+    rate, how = r10_models10.graven_stakes_rate(2.0, 0.0, 1.0, True)
+    assert rate == pytest.approx(2 / 3) and "33%" in how
+    # 50% chance not to consume: k = 2: 2 x 2 / (2 + 2) = 1.0
+    assert r10_models10.graven_stakes_rate(2.0, 50.0, 1.0, True)[0] == pytest.approx(1.0)
+    assert r10_models10.graven_stakes_rate(2.0, 100.0, 0.0, False)[0] == 2.0  # (never runs out)
+    assert r10_models10.graven_stakes_rate(2.0, 0.0, 1.0, False)[0] == 0.0  # (nothing makes it inactive: no source, 0)
+    assert r10_models10.graven_stakes_rate(2.0, 0.0, 0.0, True)[0] == 0.0  # (no Penance line)
+
+
+class _Build:
+    def __init__(self, groups, stats):
+        self._groups, self._stats = groups, stats
+        self.ctx = SimpleNamespace(request=SimpleNamespace(forbid_ledger_entries=[]))
+
+    def groups(self):
+        return self._groups
+
+    def call(self, what, **kw):
+        assert what == "stats"
+        return dict(self._stats)
+
+
+TYPES = {"Graven Stakes": ("CrossbowAmmoSkill",), "Permafrost Bolts": ("CrossbowAmmoSkill",), "Fireball": ("Spell",)}
+
+
+@pytest.fixture
+def ten(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(assumptions, "skill_types_of", lambda ctx, name: TYPES.get(name, ()))
+
+
+def _groups(*names):
+    return [{"index": i, "enabled": True, "gems": [{"name": n}]} for i, n in enumerate(names, 1)]
+
+
+STATS = {"Speed": 1.5, "FiringRate": 2.0, "ChanceToNotConsumeAmmo": 0.0, "EffectiveReloadTime": 0.8}
+
+
+def test_main_graven_stakes_with_a_second_ammo_skill(ten):
+    main = Skill("Graven Stakes", group=1, attack=True)
+    found = [main, Skill("Permafrost Bolts", group=2, attack=True)]
+    build = _Build(_groups("Graven Stakes", "Permafrost Bolts"), STATS)
+    mods, notes = assumptions.graven_reload(build, found, main, [PENANCE])
+    factor = (2 / 3) / 1.5
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (factor - 1), abs=1e-3)
+    assert notes[0]["value"] == f"x{factor:.3f}" and "Permafrost Bolts" in notes[0]["play"]
+    assert "PoB's reading (it Reloads normally): x1.000" in notes[0]["play"] and "passively" in notes[0]["play"]
+    assert assumptions.graven_stakes_uses(build, 2.0, 0.0, [PENANCE]) == pytest.approx(2 / 3)
+
+
+def test_main_graven_stakes_alone_fires_nothing_past_its_clip(ten):
+    main = Skill("Graven Stakes", group=1, attack=True)
+    build = _Build(_groups("Graven Stakes", "Fireball"), STATS)
+    mods, notes = assumptions.graven_reload(build, [main, Skill("Fireball", group=2, spell=True)], main, [PENANCE])
+    assert mods[0]["value"] == pytest.approx(-100.0) and notes[0]["value"] == "x0.000"
+    assert "add a second Ammunition skill" in notes[0]["play"]
+
+
+def test_not_under_0_5_or_another_main(monkeypatch, ten):
+    main = Skill("Permafrost Bolts", group=2, attack=True)
+    build = _Build(_groups("Graven Stakes", "Permafrost Bolts"), STATS)
+    assert assumptions.graven_reload(build, [main], main, [PENANCE]) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    stakes = Skill("Graven Stakes", group=1, attack=True)
+    assert assumptions.graven_reload(build, [stakes], stakes, [PENANCE]) == ([], [])
+    assert assumptions.graven_stakes_uses(build, 2.0, 0.0, [PENANCE]) == 2.0
+
+
+def test_background_reload_skips_graven_stakes(ten):
+    stakes = Skill("Graven Stakes", group=1, attack=True)
+    assert assumptions.background_reload(_Build([], STATS), [stakes], stakes) == ([], [])
+
+
+def test_its_ledger_entry():
+    from builder.ledger import entries
+
+    assert assumptions.GRAVEN_RELOAD_ENTRY in {e.id for e in entries()}

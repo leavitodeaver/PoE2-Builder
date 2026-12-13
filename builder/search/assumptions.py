@@ -2524,7 +2524,8 @@ def background_reload(build: Build, found: list, main) -> tuple[list[dict], list
     """(R10 MECHBB3, 1.0.0 line 908; models.background_reload_1_0) the main Crossbow ammo skill's reload hidden behind the
     pressed side ammo skills' firing: each side Crossbow group's presses a second (the press model's press_scales x its
     useRates speed, a round behind) x one press's firing time (models.press_action); no call unless the main reloads."""
-    if main is None or not rules10.on() or main.group is None:
+    if main is None or not rules10.on() or main.group is None or main.name == r10_models10.GRAVEN_STAKES:
+        # (ITEMS14: Graven Stakes doesn't Reload at all, graven_reload: no reload to hide)
         return [], []
     main_stats = build.call("stats", fields=["FiringRate", "EffectiveBoltCount", "EffectiveReloadTime",
                                              "ChanceToNotConsumeAmmo"])
@@ -2543,6 +2544,72 @@ def background_reload(build: Build, found: list, main) -> tuple[list[dict], list
         if presses > 0:
             sides.append((str(row.get("name")), presses, models.press_action(row)))
     return models.background_reload_1_0(main, main_stats, sides)
+
+
+GRAVEN_RELOAD_ENTRY = "model-items14-graven-stakes-no-reload"
+
+
+def graven_other_ammo(build: Build) -> bool:
+    """(ITEMS14) The build has an enabled Ammunition skill other than Graven Stakes (its gems typed CrossbowAmmoSkill /
+    CrossbowSkill), the one in use while Penance's Overload refills the stakes (r10_models10.OVERLOAD_LINE's note)."""
+    for group in build.groups():
+        if not group.get("enabled"):
+            continue
+        for gem in group.get("gems") or []:
+            name = str(gem.get("name") or "")
+            if name and name != r10_models10.GRAVEN_STAKES and gem.get("enabled", True) is not False \
+                    and set(skill_types_of(build.ctx, name)) & CROSSBOW_AMMO_TYPES:
+                return True
+    return False
+
+
+def graven_stakes_uses(build: Build, firing: float, free: float, texts: list[str]) -> float:
+    """(ITEMS14) Graven Stakes' shots a second with no Reload (r10_models10.graven_stakes_rate) at PoB's `firing` rate;
+    0.5's rules: `firing` as it is."""
+    if not rules10.on():
+        return firing
+    return r10_models10.graven_stakes_rate(firing, free, r10_models10.overload_interval(texts),
+                                           graven_other_ammo(build))[0]
+
+
+def graven_reload(build: Build, found: list, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(ITEMS14; r10_models10.OVERLOAD_LINE's note) Graven Stakes as the main skill can't Reload: its shots a second from
+    Penance's Overload while the build's other Ammunition skill is in use, against PoB's Speed with normal reloads."""
+    if (main is None or not rules10.on() or main.name != r10_models10.GRAVEN_STAKES
+            or GRAVEN_RELOAD_ENTRY in set(build.ctx.request.forbid_ledger_entries)):
+        return [], []
+    second = sorted({s.name for s in found if s.group is not None and s.group != main.group and not s.triggered
+                     and s.name != main.name and set(skill_types_of(build.ctx, s.name)) & CROSSBOW_AMMO_TYPES})
+    if not second and graven_other_ammo(build):  # (impale's reading: the same answer)
+        second = ["your other Ammunition skill"]
+    row = build.call("stats", fields=["Speed", "FiringRate", "ChanceToNotConsumeAmmo", "EffectiveReloadTime"])
+    speed = models.number(row.get("Speed"))
+    if speed <= 0:
+        return [], []
+    firing = models.number(row.get("FiringRate")) or speed
+    free = min(models.number(row.get("ChanceToNotConsumeAmmo")), 100.0)
+    interval = r10_models10.overload_interval(texts)
+    rate, how = r10_models10.graven_stakes_rate(firing, free, interval, bool(second))
+    factor = rate / speed
+    reload = models.number(row.get("EffectiveReloadTime"))
+    rows = [f"PoB's reading (it Reloads normally): x1.000"]
+    if second and interval > 0 and reload > 0 and free < 100:
+        # (UNVERIFIED: the Reload keyword's passive path, a full clip once inactive for its Reload time, plus Overload)
+        k = 1.0 / (1.0 - free / 100.0)
+        bolts = min(r10_models10.GRAVEN_BOLTS + reload / interval, r10_models10.OVERLOAD_CAP * r10_models10.GRAVEN_BOLTS)
+        passive = k * bolts / (reload + k * bolts / firing)
+        rows.append(f"if it also Reloads passively after {reload:.2f} s inactive (UNVERIFIED): x{passive / speed:.3f}")
+    use = (f"use {', '.join(second)} while the stakes refill, then switch back" if second
+           else "add a second Ammunition skill to use while the stakes refill")
+    note = {"label": "Graven Stakes can't Reload: bolts from Penance's Overload only (1.0)*", "value": f"x{factor:.3f}",
+            "confidence": "MEDIUM", "entry": GRAVEN_RELOAD_ENTRY,
+            "basis": (f"{how}; against PoB's {speed:.2f}/s with normal Reloads (its stat set holds "
+                      "active_skill_cannot_manually_reload, read as no Reload at all, as on every other skill holding it: "
+                      "RESEARCH112). The other Ammunition skill's damage in the rest of the fight isn't added (an "
+                      "UNDERCOUNT). Rows: " + "; ".join(rows)),
+            "play": f"Graven Stakes can't Reload: {use}. " + "; ".join(rows) + f"; this reading: x{factor:.3f}."}
+    mod = models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)
+    return models.copy_only([mod], found, main, lambda c: True), [note]
 
 
 def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
@@ -7592,8 +7659,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
-            graven_uses += (number(rate.get("speed")) if rate.get("triggered")
-                            else conditions_mod.skill_use_rate(rate, choices)[0])
+            side = (number(rate.get("speed")) if rate.get("triggered")
+                    else conditions_mod.skill_use_rate(rate, choices)[0])
+            # (ITEMS14: it can't Reload, so at most its Overload refill's rate; no chance-not-to-consume read: 0%)
+            graven_uses += min(side, graven_stakes_uses(build, number(rate.get("speed")) or side, 0.0, texts))
         if number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0                 and number(rate.get("LedgerImpaleExtract")) <= 0:
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
@@ -7608,7 +7677,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
     necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
     if main is not None and main.name == r10_models10.GRAVEN_STAKES:  # (ITEMS12: r10_models10.GRAVEN_STAKES' note)
-        graven_uses += number(build.call("stats", fields=["Speed"]).get("Speed"))
+        # (ITEMS14: no Reload, so its rate is the Overload refill's, graven_reload's, not PoB's Speed with Reloads)
+        g_row = build.call("stats", fields=["Speed", "FiringRate", "ChanceToNotConsumeAmmo"])
+        g_speed = number(g_row.get("Speed"))
+        graven_uses += min(g_speed, graven_stakes_uses(build, number(g_row.get("FiringRate")) or g_speed,
+                                                       min(number(g_row.get("ChanceToNotConsumeAmmo")), 100.0), texts))
     graven_mods, graven_how = r10_models10.graven_stakes_mods(texts, *r10_models10.impale_flow(row, others), graven_uses)
     mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods
     other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how, graven_how) if p)
@@ -11338,6 +11411,9 @@ class Assumptions:
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
         bgr_mods, bgr_notes = background_reload(build, found, main)
         hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes
+        # (ITEMS14: Graven Stakes can't Reload; its bolts from Penance's Overload, r10_models10.OVERLOAD_LINE)
+        gsr_mods, gsr_notes = graven_reload(build, found, main, line_texts)
+        hand_mods, hand_notes = hand_mods + gsr_mods, hand_notes + gsr_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))

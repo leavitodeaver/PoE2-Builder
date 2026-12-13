@@ -286,6 +286,59 @@ def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, use
                   + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
 
 
+# (ITEMS14; the manager 13 Dec 06:53 / 07:06 (2), RESEARCH112's answer (1), MEDIUM; an OVERCOUNT before) Load Graven
+# Stakes can't Reload. Its stat set GravenStakesAmmoPlayer (game 27353744 GrantedEffectStatSets 1019) holds
+# base_number_of_crossbow_bolts 5 and active_skill_cannot_manually_reload, and no bolt source of its own. Its text says
+# "cannot be Reloaded manually", which alone would leave the Reload keyword's automatic path (on running out) and its
+# passive path (after the skill is deactivated for its Reload time) open (KeywordPopups 1136). But every other holder of
+# the stat reads it as no Reload at all (checked by RESEARCH112: every stat set holding it, GravenStakesAmmoPlayer,
+# HailstormRoundsAmmo (player + 2 rogue exiles), SupportCombatReloadPlayer ("cannot Reload normally, instead loading bolts
+# when you Dodge Roll"); the stat's own hidden description "Supported Crossbow Ammunition Skills cannot Reload"; poe2db's
+# Load_Graven_Stakes page has the skill text only). So the headline takes it as never reloading. Its bolts come from
+# Penance's "Inactive Ammunition Skills Overload a bolt every second" (OVERLOAD_LINE): while ANOTHER Ammunition skill is
+# the one in use, it gains a bolt a second, up to 1.5x its bolts (KeywordPopups 314 Overload). Each bolt lasts
+# k = 1 / (1 - the chance not to consume Ammunition) shots. A cycle of T s on the other skill (T <= 7.5 s with 5 bolts:
+# no bolt is wasted) gives T bolts, fired in kT / F s at PoB's firing rate F. So Graven Stakes fires kF / (F + k) shots a
+# second whatever T is, and is in use F' = k / (F + k) of the fight. The factor on the main skill is that rate over PoB's
+# Speed (which assumes normal reloads). This is the play that feeds it, with the build's own second Ammunition skill (a
+# side group, not triggered, typed CrossbowAmmoSkill / CrossbowSkill). With no second Ammunition skill nothing makes it
+# inactive and nothing refills it, so the rate is 0 past the first clip (CLAUDE.md: no source means 0, with a note). The
+# other skill's damage in its share of the fight isn't added to the headline (an UNDERCOUNT, said in the note). The
+# rows: PoB's reading (normal reloads, x1) and the passive-reload reading (UNVERIFIED: the refill then also gets a full
+# clip each time the skill has been inactive for its Reload time). Not modelled: the line's Overload on the build's
+# OTHER Ammunition skills (their 1.5x clips; an undercount at most).
+OVERLOAD_LINE = re.compile(r"^Inactive Ammunition Skills Overload a bolt every (?:second|(\d+(?:\.\d+)?) seconds)$", re.I)
+GRAVEN_BOLTS = 5.0  # base_number_of_crossbow_bolts on GravenStakesAmmoPlayer
+OVERLOAD_CAP = 1.5  # KeywordPopups Overload: "up to 1.5 times their maximum number of bolts"
+
+
+def overload_interval(lines: Iterable[str]) -> float:
+    """Seconds between Overloaded bolts from the build's lines (OVERLOAD_LINE; the shortest), 0 without one."""
+    found = [float(m.group(1) or 1.0) for t in lines if (m := OVERLOAD_LINE.match((t or "").strip()))]
+    return min(found) if found else 0.0
+
+
+def graven_stakes_rate(firing: float, free: float, interval: float, second: bool) -> tuple[float, str]:
+    """(Graven Stakes' shots a second, how) with no Reload (the note above). `firing`: PoB's firing rate; `free`: the chance
+    not to consume Ammunition (%); `interval`: Penance's seconds a bolt (0: none); `second`: the build has another
+    Ammunition skill to use while it refills."""
+    if firing <= 0:
+        return 0.0, "no firing rate read from PoB"
+    if free >= 100:
+        return firing, f"every shot consumes no Ammunition, so the stakes never run out: {firing:.2f} shots/s"
+    if interval <= 0:
+        return 0.0, "no line refills its bolts (it can't Reload): its first clip only"
+    if not second:
+        return 0.0, ("no other Ammunition skill to use while it refills: Penance's Overload refills only an INACTIVE "
+                     "Ammunition skill, so past its first clip it fires nothing")
+    k = 1.0 / (1.0 - free / 100.0)
+    gain = 1.0 / interval
+    rate = k * gain * firing / (firing + k * gain)
+    return rate, (f"a bolt each {interval:g} s while another Ammunition skill is in use (up to "
+                  f"{OVERLOAD_CAP * GRAVEN_BOLTS:g}), {k:.2f} shots a bolt ({free:g}% chance not to consume Ammunition), "
+                  f"fired at PoB's {firing:.2f}/s: {rate:.2f} shots/s, in use {rate / firing:.0%} of the fight")
+
+
 # --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------
 # (ITEMS13; the manager 13 Dec 05:11 / 05:20 (2), ITEMS12's design, ITEMS8's both-sides rule) Powertread's 1.0 line "20%
 # chance when you spawn a Remnant for it to be a Power Charge Remnant instead" (1.0 PoB data ModItemExclusive
