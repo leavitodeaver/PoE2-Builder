@@ -8,6 +8,7 @@ from builder.search import boss_hits, bosses
 
 
 def test_worst_case_reads_its_own_hits_red_flash_ignite_and_corrupted_blood(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     worst = bosses.WORST
     counts = boss_hits.hit_table(worst)[1]
     assert counts == bosses.WORST_HIT_COUNTS and all(counts[t] > 0 for t in boss_hits.TYPES)

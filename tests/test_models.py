@@ -1993,6 +1993,7 @@ def test_a_chill_lasts_8_s_on_the_boss_or_pob_s_chill_duration():
 def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits(monkeypatch):
     """Energy Shield Recharge needs `delay` s with no damage: every landing boss hit restarts it (MECH46, FLAT_RATES A8:
     was a flat 2 x delay)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     import math
     # (Ignite-immune here: the damage over time the boss's hits leave is the next test's, MECHC6)
     base = {"EnergyShield": 1000, "EnergyShieldRechargeDelay": 4.0, "enemySkillTime": 0.7, "IgniteAvoidChance": 100}
@@ -2740,9 +2741,10 @@ def test_other_pressed_skills_share_the_builds_infusions():
     assert found.other_infusion_users("Cold") == (0.0, "")
 
 
-def test_red_flash_boss_hits_land_whatever_the_evade_and_block():
+def test_red_flash_boss_hits_land_whatever_the_evade_and_block(monkeypatch):
     """MECHC5 (RESEARCH15 #71): since 0.3.0 evasion works on every boss hit except red-flash skills, which can't be evaded,
     blocked or dodge-rolled; the Arbiter of Ash has 7 of its 20 damaging skills flagged (their share of hits: LOW)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     from builder.search import boss_hits
     from builder.search.objective import boss_recovery
 
@@ -3851,9 +3853,10 @@ def test_melee_uses_count_their_animation_strikes_in_both_cadence_bounds():
         assert (bosses.HIT_EVERY[name], bosses.HITS_EVERY[name]) == (lo, hi)
 
 
-def test_the_default_boss_is_an_invented_worst_case_pinnacle():
+def test_the_default_boss_is_an_invented_worst_case_pinnacle(monkeypatch):
     """MECHD5 (the user's decision, 12 Nov 2026): the default boss takes, per stat, the value worst for the player among
     the 12 real presets, within reason (no immunities; the Arbiter of Ash's Life), each value's source named."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     from builder.search import boss_hits, bosses
 
     w = bosses.PRESETS[bosses.DEFAULT]
