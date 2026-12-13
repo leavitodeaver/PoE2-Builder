@@ -676,22 +676,6 @@ def corrupted_blood_taken(stats: dict, taken: dict[str, float], hits: float) -> 
     return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken)
 
 
-def life_hit_loss(stats: dict, taken: dict[str, float]) -> float:
-    """The boss's hit damage a second that reaches Life: each type's damage after mitigation x its share reaching Life
-    (boss_hits.life_reach's headline; all of it without Energy Shield)."""
-    return sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
-
-
-def reins_taken(stats: dict, taken: dict[str, float], dot: float, boss_extra: float) -> tuple[float, str]:
-    """(ITEMS11) The extra Life lost a second with Reins of the Lord's "Losing Life causes you to gain that much Corrupted
-    Blood" (boss_hits.reins_extra_loss, at its worst): the boss's hits reaching Life + `dot` (your own damage over time
-    and the boss's Ignites), `boss_extra` the boss's own Corrupted Blood's part (one pool)."""
-    if not number(stats.get(boss_hits.CB_GAIN_FIELD)):
-        return 0.0, ""
-    hit = life_hit_loss(stats, taken)
-    return boss_hits.reins_extra_loss(stats, hit + max(dot, 0.0), hit, boss_extra)
-
-
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -742,6 +726,22 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     if rows and blood > 0:  # (MECHD35, A67-139: the reading without 1.0's Corrupted Blood, beside the headline)
         result["no_blood_share"] = boss_recovery({**stats, NO_BLOOD: True}, rows=False)["share"]
     return result
+
+
+def life_hit_loss(stats: dict, taken: dict[str, float]) -> float:
+    """The boss's hit damage a second that reaches Life: each type's damage after mitigation x its share reaching Life
+    (boss_hits.life_reach's headline; all of it without Energy Shield)."""
+    return sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
+
+
+def reins_taken(stats: dict, taken: dict[str, float], dot: float, boss_extra: float) -> tuple[float, str]:
+    """(ITEMS11) The extra Life lost a second with Reins of the Lord's "Losing Life causes you to gain that much Corrupted
+    Blood" (boss_hits.reins_extra_loss, at its worst): the boss's hits reaching Life + `dot` (your own damage over time
+    and the boss's Ignites), `boss_extra` the boss's own Corrupted Blood's part (one pool)."""
+    if not number(stats.get(boss_hits.CB_GAIN_FIELD)):
+        return 0.0, ""
+    hit = life_hit_loss(stats, taken)
+    return boss_hits.reins_extra_loss(stats, hit + max(dot, 0.0), hit, boss_extra)
 
 
 def with_life_es(stats: dict) -> dict:
