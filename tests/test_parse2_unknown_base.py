@@ -290,8 +290,8 @@ def test_a_failed_recalculation_scores_the_change_as_invalid_and_is_counted():
 
 
 FAIL_HOOK = """
-if not PARSE2_FAIL_WRAPPED then
-	PARSE2_FAIL_WRAPPED = true
+if PARSE2_FAIL_WRAPPED ~= build.calcsTab then
+	PARSE2_FAIL_WRAPPED = build.calcsTab  -- (per build: newBuild makes a new tab)
 	local tab = build.calcsTab
 	local real = tab.BuildOutput
 	tab.BuildOutput = function(self, ...)
@@ -319,6 +319,49 @@ def test_a_failed_recalculation_on_equip_puts_the_old_item_back(engine):
     assert "+10 to maximum Life" in engine.call("equipped")["slots"]["Ring 2"]
     engine.call("setAssumptions", mods=[], fields=[])
     assert _life(engine) == pytest.approx(before)
+
+
+def test_after_a_failed_change_no_read_answers_the_old_numbers(engine):
+    """AUDIT93 A67-300: a failed recalculation after a change other than an equip (here setLevel) leaves the change in
+    PoB; a read (stats, no recalculation) answered the last good build's numbers for it. Now every read is refused
+    with the recalculation error until a recalculation succeeds; then it reads the changed build's own numbers."""
+    from builder.pob.engine import PobError
+
+    _spark(engine)
+    at90 = _life(engine)
+    engine.call("setLevel", level=40)
+    at40 = _life(engine)
+    engine.call("setLevel", level=90)
+    assert at40 < at90 and _life(engine) == pytest.approx(at90)
+    engine.lua.run(FAIL_HOOK, "parse2_fail_hook")
+    engine.lua.run("PARSE2_FAIL = true", "parse2_fail_on")
+    try:
+        with pytest.raises(PobError, match="(?s)PoB's recalculation failed.*forced by the test"):
+            engine.call("setLevel", level=40)
+        for _ in range(2):  # (the old numbers were at90: refused, every time)
+            with pytest.raises(PobError, match="(?s)PoB's recalculation failed.*none has worked since"):
+                _life(engine)
+        with pytest.raises(PobError, match="none has worked since"):
+            engine.call("outputAll")
+        assert engine.call("rules10")  # (a data-only method still answers)
+    finally:
+        engine.lua.run("PARSE2_FAIL = nil", "parse2_fail_off")
+    assert _life(engine) == pytest.approx(at40)  # (the next call's retry succeeds: the changed build's own numbers)
+    engine.call("setLevel", level=90)
+    assert _life(engine) == pytest.approx(at90)
+
+
+def test_a_refused_read_answers_empty_not_a_key_error():
+    """A67-300: Build.call's stand-in for a refused read (RecalcFailedAnswer): the reader's own keys read empty."""
+    from builder.search.state import RecalcFailedAnswer
+
+    build = _stub_build("PoB's recalculation failed (an earlier change's rebuild failed and none has worked since, so "
+                        "this answer would be the last good build's numbers): In 'OnFrame': forced")
+    answer = build.call("activeSkills", levelStats=["x"])
+    assert isinstance(answer, RecalcFailedAnswer)
+    assert list(answer["skills"]) == [] and answer.get("Life") is None and answer["rates"]["x"] == {}
+    assert build.call("stats", fields=["Life"])["stats"] == {"Life": 0.0}
+    assert build.recalc_failed == {"activeSkills: In 'OnFrame': forced": 1, "stats: In 'OnFrame': forced": 1}
 
 
 # "N% chance to double Projectiles of Merging Skills" (PARSE2; the 1.0 crossbow implicit) ---------------------------

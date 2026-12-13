@@ -28,6 +28,16 @@ RECALC_AS_CANDIDATE = os.environ.get("POE2_SEARCH_RECALC_AS_CANDIDATE", "1") != 
 RECALC_RAISED = ("loadXml", "newBuild")
 
 
+class RecalcFailedAnswer(dict):
+    """(PARSE2, AUDIT93 A67-300) Build.call's answer for a call PoB's failed recalculation refused: since A67-300 the
+    bridge refuses READS too while a failed change stands (no successful recalculation since), so a reader's own key
+    (activeSkills' "skills", useRates' "rates", ...) reads as an empty answer of the same kind, never a KeyError that
+    would stop the run: no rows, every number 0 (.get gives None, which the readers' number() reads as 0)."""
+
+    def __missing__(self, key):
+        return RecalcFailedAnswer()
+
+
 def recalc_failed_row(counts: dict[str, int]) -> str | None:
     """(PARSE2) The result's note on the changes PoB's calculation failed on (Build._recalc_failed): each was scored as
     an invalid candidate and left out. None when none was."""
@@ -598,7 +608,9 @@ class Build:
         the result's note: recalc_failed_row) and answered as a candidate with no damage (every asked field 0), so a
         trial rejects it and puts its old state back, as for any worse candidate. An equip is already undone by the
         bridge (the old item back, PoB's numbers good); any other change stays in PoB until the caller undoes it (a
-        caller that keeps it reads 0 from then on: the lower reading, never a wrong number).
+        caller that keeps it reads 0 from then on: the lower reading, never a wrong number). (AUDIT93 A67-300) The bridge
+        now refuses every read while such a change stands (BRIDGE_STALE: before, stats / outputAll answered the last good
+        build's numbers for it), so a read lands here too: RecalcFailedAnswer, empty for the reader's own keys.
         POE2_SEARCH_RECALC_AS_CANDIDATE=0: raised as before."""
         text = str(error)
         reason = text[text.find(RECALC_FAILED) + len(RECALC_FAILED):]
@@ -614,7 +626,8 @@ class Build:
             raise error
         fields = kwargs.get("fields") or getattr(getattr(self, "objective", None), "fields", None) or []
         stats = {f: 0.0 for f in fields}
-        return {"seconds": 0.0, "stats": stats, "recalcFailed": reason, "results": [], "group": kwargs.get("index")}
+        return RecalcFailedAnswer({"seconds": 0.0, "stats": stats, "recalcFailed": reason, "results": [],
+                                   "group": kwargs.get("index")})
 
     def _skip_unloadable(self, method: str, kwargs: dict, error: BaseException) -> Any:
         """(SEARCH73; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 14:59: "finalize must never ask PoB for a gem PoB

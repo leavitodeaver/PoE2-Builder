@@ -6429,6 +6429,13 @@ end
 -- nil, so one kept error also hid every later one, and loadXml refused every later build on it). Every PoB
 -- ShowPrompt / ShowErrMsg is an error (checked: grep of vendor src, Launch.lua 75-95 / 113, the CalcsTab /
 -- ConfigTab / PartyTab / PassiveSpec parse errors; Export/ isn't loaded).
+-- (PARSE2, AUDIT93 A67-300) BRIDGE_STALE: the reason of a failed recalculation no recalculation has succeeded since.
+-- A failed change other than an equip stays in PoB, and every call that doesn't recalculate (stats, outputAll, ...)
+-- would read the last good build's numbers for the changed one. While it is set, bridge_dispatch first tries one
+-- recalculation (a passing failure clears it) and refuses the answer of any call that ends with it still set (a
+-- data-only method excepted: BRIDGE_STALE_FREE), with the same "PoB's recalculation failed" error, which the search
+-- scores as that candidate failing (state.Build._recalc_failed). A successful recalculation, load or new build clears it.
+BRIDGE_STALE = nil
 local function recalc()
 	installRadiusModel()
 	installDerived()
@@ -6438,8 +6445,10 @@ local function recalc()
 	local prompt = __mainObject__.promptMsg
 	if prompt then
 		__mainObject__.promptMsg = nil
+		BRIDGE_STALE = tostring(prompt)
 		error("PoB's recalculation failed (its numbers stayed the last good ones): " .. tostring(prompt))
 	end
+	BRIDGE_STALE = nil
 end
 
 -- rules10_on() as the engine sees it (tests: the Lua switch agrees with builder/rules10.py on()).
@@ -6467,6 +6476,7 @@ end
 function bridge.newBuild()
 	wipeGlobalCache()
 	newBuild()
+	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
 end
 
@@ -6512,6 +6522,7 @@ function bridge.loadXml(args)
 	if __mainObject__.promptMsg then
 		error("PoB rejected the build: " .. tostring(__mainObject__.promptMsg))
 	end
+	BRIDGE_STALE = nil  -- (PARSE2, A67-300: the loaded build calculated)
 	local saved = args.xml:match('<BuilderTraveller choices="([^"]*)"')
 	if saved and saved ~= "" then
 		local choices = { }
@@ -13939,6 +13950,10 @@ function bridge.bloodbarrierScale()
 	return { found = false }
 end
 
+-- (PARSE2, A67-300) methods that read no build numbers: answered while BRIDGE_STALE is set
+BRIDGE_STALE_FREE = { rules10 = true, rules10On = true, rules10Live = true, classes = true, findGems = true,
+	parseLines = true, statMapTypes = true, dumpData = true, treeVersion10 = true, newBuild = true, loadXml = true }
+
 function bridge_dispatch(method, jsonArgs)
 	local fn = bridge[method]
 	if not fn then
@@ -13946,9 +13961,16 @@ function bridge_dispatch(method, jsonArgs)
 	end
 	local args = dkjson.decode(jsonArgs) or { }
 	installRadiusModel()
+	if BRIDGE_STALE and not BRIDGE_STALE_FREE[method] then
+		pcall(recalc)  -- (A67-300: a passing failure clears; a lasting one stays set)
+	end
 	local ok, result = xpcall(fn, debug.traceback, args)
 	if not ok then
 		return false, tostring(result)
+	end
+	if BRIDGE_STALE and not BRIDGE_STALE_FREE[method] then
+		return false, "PoB's recalculation failed (an earlier change's rebuild failed and none has worked since, so "
+			.. "this answer would be the last good build's numbers): " .. BRIDGE_STALE
 	end
 	return true, dkjson.encode(result or { })
 end
