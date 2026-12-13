@@ -1568,8 +1568,34 @@ function resultHeader(result) {
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
   verdict,
+  // (ADVICE1: a much higher-DPS setup the named-main rule kept out; AUDIT91 A67-243: only when there is one, never a
+  // null into replaceChildren, which prints it as the word "null")
+  ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []),
   el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
     el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
+}
+
+// (ADVICE1; THE USER 12 Dec: "provide some alternative advice when delivering the results if it finds a way to do
+// significantly more damage using a different setup") result.alternative_advice (run.py / advice.py): shown as advice,
+// never as the delivered build; null when the search saw nothing at least its margin (25%) better
+function alternativeAdvice(a) {
+  if (!a) return null;
+  const ch = a.changes || {};
+  const rows = [];
+  for (const s of ch.skills_added || []) rows.push(`Adds ${s.skill}${s.supports?.length ? ` with ${s.supports.join(", ")}` : ""}`);
+  if (ch.skills_dropped?.length) rows.push(`Drops ${ch.skills_dropped.join(", ")}`);
+  for (const s of ch.supports || []) rows.push(`${s.skill}: ${[s.add?.length ? `adds ${s.add.join(", ")}` : "",
+    s.remove?.length ? `removes ${s.remove.join(", ")}` : ""].filter(Boolean).join("; ")}`);
+  for (const g of ch.gear || []) rows.push(`${g.slot}: ${g.alternative || "empty"} (this build: ${g.delivered || "empty"})`);
+  if (ch.read === false) rows.push("Its exact gems and items weren't recorded (read as a what-if).");
+  const sources = (a.sources || []).map((x) => `${x.name} ${formatNumber(x.dps)} (${Math.round((x.share || 0) * 100)}%)`).join(" · ");
+  return el("details", { class: "alt-advice" },
+    el("summary", {}, `Alternative advice: ${formatNumber(a.dps)} DPS`
+      + (typeof a.gain === "number" ? ` (+${Math.round(a.gain * 100)}%)` : "") + `, but it breaks your ${a.named_main} rule`),
+    el("p", { class: "hint" }, a.breaks + `. Confidence ${a.confidence}: a mid-search reading, not a finished build.`
+      + (a.mode === "main" ? " Read as the main group's DPS only (the search's mid-run scoring), so it errs low." : "")),
+    sources ? el("p", { class: "hint" }, `Its damage: ${sources}`) : null,
+    rows.length ? el("ul", {}, rows.map((r) => el("li", {}, r))) : null);
 }
 
 // (UI7; BUILDTEST4) the ascendancy passives the build took (result.ascendancy_nodes): notables and keystones by name

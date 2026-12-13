@@ -37,6 +37,7 @@ from builder.search import required_items  # (SEARCHD3)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
+from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
@@ -719,6 +720,7 @@ class Run:
                 continue
             if result is None:
                 continue
+            self.pool_alt(result)  # (ADVICE1)
             self.evals_done += result.get("evals", 0)
             merge_unloadable(self.__dict__.setdefault("unloadable_gems", {}), result.get("unloadable_gems"))  # (a stub Run too)
             # Every search's result, for comparing a run's lines: where it ended, its main group, the steps that ran
@@ -759,6 +761,16 @@ class Run:
             good.append(result)
         self.live.clear()
         return good
+
+    def pool_alt(self, result: Any) -> None:
+        """(ADVICE1) The run's best named-main rule-breaking reading over every task (advice.better), each result once."""
+        if not isinstance(result, dict) or not result.get("alt_advice"):
+            return
+        seen = self.__dict__.setdefault("alt_pooled", set())
+        if id(result) in seen:
+            return
+        seen.add(id(result))
+        self.alt_pool = advice_mod.better(getattr(self, "alt_pool", None), result["alt_advice"])
 
     @staticmethod
     def boss_share(goals: list[str | None]) -> str:
@@ -1404,6 +1416,8 @@ class Run:
                 if with_floor:
                     seed_final = finals[len(final_tasks)]
                 finals = finals[:len(final_tasks)]
+                for f in finals:  # (ADVICE1: every finalist's readings, the delivered one's too)
+                    self.pool_alt(f)
                 chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
                 final = finals[max(0, chosen_index)]
                 if len(finals) > 1:
@@ -1701,6 +1715,10 @@ class Run:
         elif self.request.main_skill and final.get("involvement_error"):
             self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
                                  f"read ({final['involvement_error']}), so the search didn't hold it over half")
+        self.pool_alt(final)  # (ADVICE1: the delivered task's own readings, where no earlier pass took them)
+        alternative = advice_mod.advise(self.request.main_skill, getattr(self, "alt_pool", None), final)
+        if alternative:  # (ADVICE1; THE USER 12 Dec: advice, never the delivered build)
+            self.notes.append(alternative["text"])
         unpaid_row, named_unpaid = named_main_unpaid(self.request.main_skill, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:
             checks.append(unpaid_row)
@@ -1802,6 +1820,9 @@ class Run:
             "skeleton": final["skeleton"], "label": label, "skeleton_label": final["label"],
             "dps_sources": final.get("dps_sources") or [],  # (SEARCH70: the boss DPS by source, largest first)
             "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
+            # (ADVICE1; THE USER 12 Dec) a much higher-DPS setup the named-main rule kept out, as advice (None: none)
+            "alternative_advice": alternative,
+            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None)),  # (ADVICE1: its cost, measured)
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)

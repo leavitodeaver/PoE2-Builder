@@ -22,7 +22,7 @@ import os
 import re
 
 from builder.request.schema import DefenceStyle, Objective as Goal
-from builder.search import boss_hits, flasks, involvement, recovery
+from builder.search import advice, boss_hits, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
@@ -1357,10 +1357,11 @@ class Objective:
         shortfall with the boxes off, and a negated box's benefit counted in the off state).
         `hard`: True a game limit, False a request floor, None a SOFT floor (Penalty.soft: the note at soft_cost)."""
         found = self._deficits(stats)
-        if not self.floor_deltas:
-            return found
-        return worst_per_floor(found, [self._deficits({**stats, **{k: number(stats.get(k)) + d for k, d in deltas.items()}})
-                                       for deltas in self.floor_deltas])
+        if self.floor_deltas:
+            found = worst_per_floor(found, [self._deficits({**stats, **{k: number(stats.get(k)) + d for k, d in deltas.items()}})
+                                            for deltas in self.floor_deltas])
+        self._found_for = (stats, found)  # (ADVICE1: advice.note reads it for the same stats, no second read)
+        return found
 
     def soft_deficits(self, stats: dict) -> list[tuple[str, float, None]]:
         """The soft floors short (deficits' entries with hard None)."""
@@ -1514,7 +1515,10 @@ class Objective:
         value = self.value(stats)
         if not value > 0.0:  # (NO_DAMAGE_OFFSET: a build with no damage never outscores one with any; NaN counts as none)
             return -NO_DAMAGE_OFFSET - self.penalty(stats)
-        return math.log1p(value) - self.penalty(stats)
+        penalty = self.penalty(stats)
+        if advice.ON and getattr(self, "involvement", None):  # (ADVICE1: the best named-main rule-breaker, watched only)
+            advice.note(self, stats, value)
+        return math.log1p(value) - penalty
 
 
 RESIST_FIELDS = {"FireResist", "ColdResist", "LightningResist", "ChaosResist"}

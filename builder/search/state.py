@@ -660,6 +660,10 @@ class Build:
                                     + " < ".join(f"{f.name}:{f.lineno}" for f in reversed(frames)))
         self.stats = self.objective.prepare({**result["stats"], **self.added_stats()})
         self.score = self.objective.score(self.stats)
+        if getattr(self.objective, "alt_recorder", None) is not None:  # (ADVICE1: a new best rule-breaker's setup)
+            from builder.search import advice
+
+            advice.on_commit(self)
         self.tick()
         return self.score
 
