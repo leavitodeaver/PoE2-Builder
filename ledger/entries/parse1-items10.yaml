@@ -1,0 +1,389 @@
+# PARSE1 (12 Dec 2026): 1.0 item mod lines PoB's parser can't read (GAP1 readiness sweep on the 1.0 overlay,
+# scratch/manager/r10/gaps10/sweep-overlay-27335028b; the game data of build 27335028, identical to live 27340507).
+# Each entry is translated to a line PoB parses itself for the same game stat. Evidence on each entry: the 1.0 mod row
+# and stat id (data/game-27340507/tables/Mods.json), and a REAL-PoB proof on the 1.0 overlay: the line raw counts
+# nothing, the stand-in moves the build's numbers (scratch/parse1/pprobe.py; probe ids in each entry). Recheck at
+# each PoB update (a PoB that parses the game's own wording makes the entry idle: the line is then no longer a gap).
+# Through OUR ledger (POE2T24302 / 24303, real PoB, the 1.0 overlay): every entry below reproduces its stand-in's
+# numbers (the rare path, ledger.items.corrected_item, for Inflicts Bleeding and the sword implicits; the unique path
+# for the rest), and the conditions hold: Riptide's line without a Frozen boss 147 -> 147, Abyssus's on a bow
+# (no Melee attack) 116.31 -> 116.31, the Vaal Lightning line x2.0 at 100% (147 -> 294).
+
+- id: parse1-extra-cold-vs-frozen-targets
+  title: Gain N% of Damage as Extra Cold Damage against Frozen targets (1.0's "targets" wording)
+  kind: pob_gap
+  match: '^Gain (\(\d+-\d+\)|\d+)% of Damage as Extra Cold Damage against Frozen [Tt]argets$'
+  replace: ['Gain {1}% of Damage as Extra Cold Damage against Frozen Enemies']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueDamageAsExtraColdAgainstFrozenEnemies1 (Riptide, (15-25)%), stat
+    non_skill_all_damage_%_to_gain_as_cold_vs_frozen_enemies: the same stat PoB reads in its 0.5 wording "against
+    Frozen Enemies" (ModParser 2145 "against frozen enemies": ActorCondition enemy Frozen); 1.0 renamed Enemy to Target
+    (1.0.0 line 587). Real PoB (POE2T24300, Frostbolt, the boss Frozen): raw 147 -> 147 (nothing), stand-in 147 ->
+    176.4 (x1.20 at 20%). Counts only while the boss is Frozen (PoB's condition, which the tool's freeze model sets).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueDamageAsExtraColdAgainstFrozenEnemies1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2145 (against frozen enemies)",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  test_in_game: "Freeze a dummy: the Cold part of each hit on it rises by the line's percent of the hit's damage."
+  status: proposed
+
+- id: parse1-extra-lightning-vs-frozen-targets
+  title: Gain N% of Damage as Extra Lightning Damage against Frozen targets (1.0's "targets" wording)
+  kind: pob_gap
+  match: '^Gain (\(\d+-\d+\)|\d+)% of Damage as Extra Lightning Damage against Frozen [Tt]argets$'
+  replace: ['Gain {1}% of Damage as Extra Lightning Damage against Frozen Enemies']
+  confidence: datamined
+  notes: >-
+    As parse1-extra-cold-vs-frozen-targets, for the Vaal-mutated unique mod
+    UniqueMutatedVaalDamageAsExtraLightningAgainstFrozenEnemies ((1-100)%; stat
+    non_skill_all_damage_%_to_gain_as_lightning_vs_frozen_enemies). The stand-in parses whole (POE2T24301).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueMutatedVaalDamageAsExtraLightningAgainstFrozenEnemies)",
+            "scratch/parse1/p24301.log (POE2T24301)"]
+  status: proposed
+
+- id: parse1-local-cold-pen-vs-frozen
+  title: Agnar, Hits with this Weapon Penetrate N% Cold Resistance against Frozen Enemies
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Cold Resistance against Frozen Enemies$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Cold Resistance against Frozen Enemies']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueColdPenetrationVsFrozen1 (Agnar, 50%), stat local_cold_penetration_%_vs_frozen_enemies (local: this
+    weapon's hits). PoB reads "penetrates N% cold resistance" and "against frozen enemies" but not "Hits with this
+    Weapon" at the front; "Attacks with this Weapon" (ModParser's {Hand}Attack condition) keeps it to this weapon's
+    hits, as the game's local stat. Real PoB (POE2T24300, Boneshatter with a Cold mace, the boss Frozen): raw 92.44 ->
+    92.44 (nothing), stand-in -> x1.7 of the Cold part (Chill hit damage 93.75 -> 187.5). Penetration stops at 0%
+    resistance (KeywordPopups Penetration; PoB calcPenResist floors at the minimum, 0 by default).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueColdPenetrationVsFrozen1)",
+            "data/game-27340507/tables/KeywordPopups.json (Penetration)",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  test_in_game: "Freeze a dummy with 50% Cold Resistance: this weapon's Cold hits on it deal as if it had 0%."
+  status: proposed
+
+- id: parse1-local-infinite-pen-cold-chilled
+  title: Windripper, Hits with this weapon Penetrate infinite Cold Resistance of Chilled monsters
+  kind: pob_gap
+  match: '^Hits with this weapon Penetrate infinite Cold Resistance of Chilled (?:monsters|[Ee]nemies|[Tt]argets)$'
+  replace: ['Attacks with this Weapon Penetrate 1000% Cold Resistance against Chilled Enemies']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueLocalHitsInfinitePenColdRes1 (Windripper), stat
+    local_hits_with_weapon_penetrate_infinite_cold_resistance_on_chilled_monsters. "Infinite" Penetration takes the
+    resistance to the floor Penetration can reach: "Resistances can only be Penetrated down to a minimum of 0% by
+    default" (KeywordPopups Penetration, 1.0). PoB's calcPenResist floors resistance - penetration at its minimum (0 by
+    default, lower with an ElementalPenetrationMinimum source, as the game's "by default"), so 1000% stands for
+    infinite: any resistance above the floor goes to the floor, a negative one is left alone, as the game says. Real
+    PoB (POE2T24300, Lightning Arrow, Windripper-like bow with added Cold, the boss Chilled): raw 89.48 -> 89.48
+    (nothing), stand-in 126.92 (x1.42). Counts only while the boss is Chilled (PoB's condition).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueLocalHitsInfinitePenColdRes1)",
+            "data/game-27340507/tables/KeywordPopups.json (Penetration)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 466-475 (calcPenResist / calcHitResist)",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  test_in_game: "Chill a dummy: this bow's Cold hits on it deal as if it had 0% Cold Resistance."
+  status: proposed
+
+- id: parse1-local-infinite-pen-lightning-shocked
+  title: Windripper, Hits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters
+  kind: pob_gap
+  match: '^Hits with this weapon Penetrate infinite Lightning Resistance of Shocked (?:monsters|[Ee]nemies|[Tt]argets)$'
+  replace: ['Attacks with this Weapon Penetrate 1000% Lightning Resistance against Shocked Enemies']
+  confidence: datamined
+  notes: >-
+    As parse1-local-infinite-pen-cold-chilled, for UniqueLocalHitsInfinitePenLightningRes1 (stat
+    local_hits_with_this_weapon_penetrate_infinite_lightning_resistance_on_shocked_monsters). Real PoB (POE2T24300, the
+    boss Shocked): raw 107.38 -> 107.38 (nothing), stand-in 168.78 (x1.57).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueLocalHitsInfinitePenLightningRes1)",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  status: proposed
+
+- id: parse1-local-bleed-on-hit
+  title: Inflicts Bleeding on Hit (this weapon), as PoB's "Causes Bleeding on Hit"
+  kind: pob_gap
+  match: '^Inflicts Bleeding on Hit$'
+  replace: ['Causes Bleeding on Hit']
+  confidence: datamined
+  notes: >-
+    1.0 stat local_bleed_on_hit (mods UniqueCausesBleeding1, UniqueCausesBleeding2 and the Maraketh rapier implicit
+    CausesBleedingImplicitMarakethRapier1): this weapon's hits always Bleed. PoB's own line for the same stat is
+    "Causes Bleeding on Hit" (ModParser 3501: BleedChance BASE 100 with the {Hand}Attack condition: this weapon's
+    attacks only), which the 1.0 text "Inflicts" no longer matches. Real PoB (POE2T24300, Boneshatter, a physical
+    mace): raw Bleed 0, stand-in Bleed DPS 120.86 (CombinedDPS 54.75 -> 175.61).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueCausesBleeding1/2, CausesBleedingImplicitMarakethRapier1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3501 (causes bleeding on hit)",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  test_in_game: "Every hit of this weapon on a dummy shows a Bleed."
+  status: proposed
+
+- id: parse1-melee-added-phys-per-rage
+  title: Abyssus, Every Rage also grants N to M Added Physical Damage to Melee Attacks
+  kind: pob_gap
+  match: '^Every Rage also grants (\d+) to (\d+) Added Physical Damage to Melee Attacks$'
+  replace: ['Every Rage also grants {1} to {2} Added Physical Damage with Melee Attacks']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueRageAlsoGrantsAddedPhysicalDamage1 (Abyssus, 1 to 3), stats minimum / maximum
+    physical_melee_attack_damage_+_per_rage (global: every Melee Attack). "Every Rage also grants" is an effect OF
+    Rage: PoB's "^every rage also grants " (ModParser 1422) scales by Multiplier:RageEffect (CalcPerform 789: the
+    stacks x the build's Rage effect, 0 under "No Rage effect", ModParser 2847), and "added physical damage with melee
+    attacks" keeps the Melee flag; the stand-in parses whole (POE2T24308). (AUDIT90 A67-225, FIXED: the first stand-in,
+    "Melee Attacks have Adds N to M Physical Damage per Rage", read Multiplier:Rage, so it counted in full under Primal
+    Hunger's "No Rage effect": 54.75 -> 128.07.) Real PoB (POE2T24308, Boneshatter at 30 Rage, through our ledger):
+    raw 85.34 -> 85.34 (nothing), stand-in 193.49; with "No Rage Effect": 54.75 -> 54.75; a bow: unchanged.
+  sources: ["data/game-27340507/tables/Mods.json (UniqueRageAlsoGrantsAddedPhysicalDamage1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1422, 2847",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789",
+            "scratch/parse1/p24300.log (POE2T24300)", "scratch/parse1/p24308.log (POE2T24308)"]
+  test_in_game: "At 20 Rage, a Melee Attack's added Physical Damage on its tooltip rises by 20 to 60."
+  status: proposed
+
+- id: parse1-local-chaos-per-rage
+  title: One-hand sword implicit, Gains N to M Added Chaos damage per Rage (this weapon)
+  kind: pob_gap
+  match: '^Gains (\d+) to (\d+) Added Chaos damage per Rage$'
+  replace: ['Attacks with this Weapon have Adds {1} to {2} Chaos Damage per Rage']
+  confidence: datamined
+  notes: >-
+    1.0 base implicit SwordImplicitChaosDamagePerRage1 (1 to 2), stats local_minimum / maximum
+    added_chaos_attack_damage_+_per_rage (local: this weapon's attacks). The stand-in keeps PoB's {Hand}Attack
+    condition ("Attacks with this Weapon"), so a second weapon's hits don't get it; "per rage" is ModParser 1474.
+    Real PoB (POE2T24300, Boneshatter at 30 Rage): raw 85.34 -> 85.34 (nothing); "Adds 1 to 2 Chaos Damage per Rage"
+    251.2 average damage, as a plain 30 to 60 Chaos line (the same 45 average).
+    RAGE EFFECT (UNVERIFIED, read per stack): whether "increased effects of Rage" / Primal Hunger's "No Rage effect"
+    scale this line is not settled. Searched: KeywordPopups Rage ("Rage grants 1% more Attack damage per 1 Rage", no
+    word on other lines) and Primal Hunger ("No Rage effect"); stat_descriptions.csd, where every such stat id ends
+    in _per_rage but the wording varies ("Every [Rage] also grants ..." on armour / evasion / elemental damage /
+    Abyssus; "... per [Rage]" on this one and non_skill_physical_damage_%_to_gain_as_fire_per_rage), and the game also
+    has rage_effects_doubled / _tripled ("Inherent effects from having Rage"), so "Rage effect" and "inherent" differ
+    and the wording alone can't decide it; the 1.0 patch notes (scratch/patch1/dl/1.0.0.txt: no line on Rage effect
+    scaling); poe2db's Rage page (no line on it). So PoB's split is kept: "Every Rage also grants" -> RageEffect
+    (Abyssus, parse1-melee-added-phys-per-rage), "per Rage" -> the stack count (here). The other reading, if the game
+    scales it: under "No Rage effect" this line should give 0 (we count it in full: an OVERCOUNT), and with increased
+    Rage effect it should grow (we don't: an undercount). Stand-in for that reading, if settled: PoB's RageEffect wordings
+    ("^every / each / every N rage also grants " ModParser 1422-1424, and the fixed lines 2851, 4912-4915; checked:
+    every "RageEffect" in ModParser.lua) have no weapon-local form, so it would lose the {Hand}Attack scope. (PoB
+    also counts "Inherent effects from having Rage are Doubled / Tripled" as RageEffect (2848-2849), which by the
+    game's word "inherent" may reach only Rage's own 1% more Attack damage: not checked further here.)
+  sources: ["data/game-27340507/tables/Mods.json (SwordImplicitChaosDamagePerRage1)",
+            "data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (the _per_rage stats, rage_effect_+%)",
+            "data/game-27340507/tables/KeywordPopups.json (Rage, KeystoneDruidicRage)",
+            "scratch/patch1/dl/1.0.0.txt", "https://poe2db.tw/us/Rage",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1474",
+            "scratch/parse1/p24300.log (POE2T24300)"]
+  status: proposed
+
+- id: parse1-local-cull-vs-unique
+  title: One-hand sword implicit, Culling Strike against Unique Enemies
+  kind: pob_gap
+  match: '^Culling Strike against Unique (?:Enemies|Targets)$'
+  replace: ['Melee Weapon Attacks have Culling Strike']
+  confidence: datamined
+  notes: >-
+    1.0 base implicit SwordImplicitCullingStrikeAgainstUnique1, stat local_culling_strike_vs_unique_enemy (local: this
+    weapon's hits). PoB parses no "against unique" Culling line (checked: ModParser.lua's every "culling strike" key,
+    5455-5466, and every "unique enem" key, 1234-1454: the unique ones tag RareOrUnique and none of them is Culling),
+    and no "with this weapon" Culling wording either (POE2T24308: "Attacks / Hits with this Weapon have Culling
+    Strike" unparsed). The stand-in is PoB's "melee weapon attacks have culling strike" (ModParser 5457: CanCull with
+    the Attack and WeaponMelee flags), so only melee weapon attacks Cull. (AUDIT90 A67-224, FIXED: the first stand-in,
+    plain "Culling Strike", Culled every skill: Frostbolt with the sword 147 -> 154.74, the overcount POBA3E fixed for
+    two other local Culling lines.) Real PoB (POE2T24309, through our ledger's rare path): Boneshatter 54.75 -> 57.63
+    (PoB's CullMultiplier, which the tool's cull assumptions read); Frostbolt 147 -> 147; Infernal Cry no Cull.
+    Left (LOW, OVERCOUNTs): an OFF-HAND melee weapon's attacks also Cull when dual wielding (PoB's {Hand}Attack tag
+    needs the bridge, as POBA3E's parseMod wrapper, engine/bridge.lua 601-626, did for two exact lines); Rare / Magic
+    enemies (the tool's boss presets are Unique, where the line's condition holds).
+  sources: ["data/game-27340507/tables/Mods.json (SwordImplicitCullingStrikeAgainstUnique1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5455-5457 (culling strike)",
+            "scratch/parse1/p24300.log (POE2T24300)", "scratch/parse1/p24308.log (POE2T24308)",
+            "scratch/parse1/p24309.log (POE2T24309)"]
+  status: proposed
+
+# ---- batch 2 (12 Dec ~13:00) -----------------------------------------------------------------------------------------
+
+- id: parse1-bow-surpassing-additional-projectile
+  title: Bow Attacks have +N% Surpassing chance to fire an additional Projectile (bow / quiver affix, bow implicit)
+  kind: pob_gap
+  match: '^Bow Attacks have \+(\(\d+-\d+\)|\d+)% Surpassing chance to fire an additional Projectile$'
+  replace: ['+{1}% Surpassing chance to fire an additional Arrow']
+  confidence: datamined
+  notes: >-
+    1.0 stat chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks: rare affixes AdditionalArrowChance1-3
+    ((25-50)% to (125-150)%), quiver affixes AdditionalArrowChanceQuiver*, the bow implicit BowImplicitAdditionalArrows1
+    (50%) and the Ancient Rune of Splinters. PoB reads 0.5's wording "+N% Surpassing chance to fire an additional Arrow"
+    (ModParser 4929: SurpassingProjectileChance with the Arrow keyword, i.e. bow attacks), which CalcOffence adds to the
+    projectile count (1120: + SurpassingProjectileChance / 100). Real PoB (POE2T24304, Lightning Arrow): raw projectile
+    count 1 -> 1 (nothing), stand-in 1.5 at +50%, 2.25 at +125%; through our ledger the same (POE2T24306). PoB's DPS
+    on one target didn't move in either probe (Lightning Arrow alone, and with Barrage, whose 1.0 repeats PoB reads
+    as BarrageRepeats, not the count: CalcOffence 1116-1126), so on the boss the extra arrows count only where PoB's
+    skill model reads the projectile count (a skill's own projectile-count DPS, the count shown). That matches the game:
+    "When a group of multiple Projectiles is fired from the same source at the same time, only one Projectile in the
+    group can hit each target unless otherwise specified" (checked: KeywordPopups Projectile, game 27340507; poe2db
+    Keywords "Projectile", the same text; the exception named there is Crossbows, whose skills fire in sequence, and a
+    skill text that says so, e.g. Oil Barrage). Surpassing (KeywordPopups Surpassing): once per 100% plus the rest as a
+    chance, i.e. 1 + N / 100 projectiles on average, as PoB's count. The line is applied, not left at 0.
+  sources: ["data/game-27340507/tables/Mods.json (AdditionalArrowChance1-3, AdditionalArrowChanceQuiver*, BowImplicitAdditionalArrows1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 4929", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1116-1126",
+            "scratch/parse1/p24304.log (POE2T24304)", "scratch/parse1/p24306.log (POE2T24306)"]
+  test_in_game: "With +50%, about every other bow attack fires one more arrow (the skill's tooltip shows 1.5 projectiles in PoB)."
+  status: proposed
+
+- id: parse1-molten-tenet-enemy-extra-fire
+  title: Molten Tenet's downside, Enemies in your Presence Gain N% of their Physical Damage as Extra Fire Damage
+  kind: pob_gap
+  match: '^Enemies in your Presence Gain (\d+)% of their Physical Damage as Extra Fire Damage$'
+  replace: ['Enemies in your Presence Gain {1}% of Physical Damage as Extra Fire Damage']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueEnemiesInPresenceGainPhysicalAsFire1 (Molten Tenet, 10%), stat
+    enemies_in_presence_physical_damage_%_to_gain_as_fire: a DOWNSIDE (the boss hits harder), so leaving it unread was
+    an OVERCOUNT of the build's defence. PoB's "^enemies in your presence [hgd][ae][via][enl] " (ModParser 1445: the
+    modifier goes to the enemy while it is in your Presence) reads "Gain N% of Physical Damage as Extra Fire Damage"
+    but not "of their". Real PoB (POE2T24304, Boneshatter, the default boss): raw: nothing; stand-in: the boss's Fire
+    hit taken 1420.24 -> 1562.26 (+10% of its Physical as Fire), EHP survival time 0.1613 -> 0.1574 s; through our ledger the same 11 outputs (POE2T24306). The boss is in
+    your Presence in the tool's fight (PoB's EnemyInPresence condition, on by PoB's default for the enemy).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueEnemiesInPresenceGainPhysicalAsFire1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1444-1445",
+            "scratch/parse1/p24304.log (POE2T24304)"]
+  status: proposed
+
+# ---- batch 3 (12 Dec ~13:40; the manager 12:35: the Ambush lines that are plain stats are PARSE1's) ---------------------
+
+- id: parse1-ambush-side-stats
+  title: 'Ambushing Skills crit chance / Immobilisation Buildup, and the dagger implicit "Ambushing Hits with this weapon inflict Bleeding" (stealth.STEALTH_SIDE_LINES, at the Ambush share)'
+  kind: pob_gap
+  model: ambush
+  match: '^(?:\d+(?:\.\d+)?% increased (?:Critical Hit chance|Immobilisation Buildup) with Ambushing Skills|Ambushing Hits with this weapon inflict Bleeding)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stats ambushing_skill_critical_strike_chance_+% (Abyss trap suffix (30-40)%, Seske's Spoon and its Bonded Soul
+    Core, two Domhan rows), ambushing_skill_immobilisation_buildup_+% (Abyss trap suffix (25-35)%) and
+    local_chance_to_inflict_bleeding_%_with_ambushing_skills 100 (DaggerImplicitBleedFromStealth1): plain stats of the
+    Ambushing uses, which PoB has no condition for (checked: ModParser has no "ambush" key). stealth.stealth_side_lines
+    counts each as PoB's own line ("1% increased Critical Hit Chance" / "1% increased Immobilisation Buildup" / "1% chance
+    to inflict Bleeding", x the value, the Bleed line x 100) on the main skill at its Ambush share (the main skill's
+    uses that Ambush, from the build's own Stealth entries: stealth_side_shares), as TREAD3's "Critical Damage Bonus
+    with Ambushing Skills" row. The three PoB lines apply on real PoB (POE2T24307: each moves the probe build's outputs). The lines are read from PoB's sourceLines, which lists every equipped item's lines,
+    unparsed ones too (bridge.sourceLines). No Stealth source: share 0, nothing counted. The dagger's local "with this
+    weapon" is read as the main skill's (an OVERCOUNT only for an off-hand dagger's Ambushes, LOW).
+  sources: ["data/game-27340507/tables/Mods.json (AbyssModTrapUlamanSuffixAmbushingSkillCriticalHitChance, AbyssModTrapAmanamuSuffixAmbushingSkillImmobilisationBuildup, DaggerImplicitBleedFromStealth1, UniqueIncreasedCriticalStrikeChanceForAmbushingHits1/2)",
+            "builder/preview/stealth.py (STEALTH_SIDE_LINES, stealth_side_lines)"]
+  status: proposed
+
+- id: parse1-model-flat-armour-break-on-hit
+  title: 'Sword / mace implicits and uniques, "Breaks N Armour on Hit" (the Armour Broken model reads it)'
+  kind: pob_gap
+  model: debuff_uptimes
+  match: '^Breaks (\(\d+-\d+\)|\d+) Armour on Hit$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 stat local_apply_X_armour_break_on_hit: SwordImplicitLocalArmourBreakOnHit1/2 ((10-15), (100-150)),
+    MaceImplicitLocalArmourBreakOnHit1/2 ((15-25), (150-250)), UniqueLocalBreakArmourOnHit2 (Elysium (100-150)),
+    UniqueDomhanQueenOfFilthEndgame6. PoB has no flat per-hit break line (ModParser's break keys 3345-4344 are
+    %-of-damage, increased or condition flags), but conditions.py already counts it for the Armour Broken box:
+    ARMOUR_BREAK_LINE matches "Breaks N Armour" and _armour_break_source takes N per landing hit x the main skill's hits
+    a second (checked: tests/test_parse1_items10.py runs it on the line; PoB's sourceLines lists the item line, unparsed
+    too). As uniques-model-sculpted-suffering-armour-break: the local "with this weapon" isn't kept (a spell main skill
+    would count the breaks, an OVERCOUNT for that rare case, LOW; routed there to MECH-A).
+  sources: ["data/game-27340507/tables/Mods.json (SwordImplicitLocalArmourBreakOnHit1/2, MaceImplicitLocalArmourBreakOnHit1/2, UniqueLocalBreakArmourOnHit2)",
+            "builder/search/conditions.py (ARMOUR_BREAK_LINE, _armour_break_source)"]
+  status: proposed
+
+- id: parse1-projectile-speed-to-damage-bows
+  title: 'Hand wraps, "Increases and reductions to Projectile speed also apply to Projectile Damage" (counted for Bow hits)'
+  kind: pob_gap
+  match: '^Increases and reductions to Projectile speed also apply to Projectile Damage$'
+  replace: ['Increases and reductions to Projectile Speed also apply to Damage with Bows']
+  confidence: datamined
+  notes: >-
+    1.0 stat projectile_speed_additive_modifiers_also_apply_to_projectile_damage (HandWrapsMarksmanInfluence
+    SurpassingChanceAdditionalProjectiles1-3): the build's increased / reduced Projectile Speed also counts as increased /
+    reduced Damage of its projectiles. PoB has this conversion only for Bows (ModParser 3722, the flag
+    ProjectileSpeedAppliesToBowDamage; CalcOffence 953-958 adds each INC ProjectileSpeed modifier as INC Damage of Bow
+    hits), so the stand-in counts the line in full for Bow attacks and, as before, not for other projectiles (spells,
+    crossbows, thrown: an UNDERCOUNT left, never an overcount; a non-bow conversion needs a bridge flag: PARSE1 report). Real PoB (POE2T24307,
+    the rare path, Lightning Arrow with a 30% increased Projectile Speed ring): raw 85.74 -> 85.74 (nothing), through our
+    ledger 111.45 (x1.30); Frostbolt with the same ring: 126 -> 126 (not a Bow hit, as said).
+  sources: ["data/game-27340507/tables/Mods.json (HandWrapsMarksmanInfluenceSurpassingChanceAdditionalProjectiles1-3)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3722", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 953-958"]
+  status: proposed
+
+- id: parse1-rage-effect-increased
+  title: 'Rune of Confrontation (bonded, Quarterstaff or Spear), "N% increased effects of Rage"'
+  kind: pob_gap
+  match: '^(\d+)% increased effects of Rage$'
+  replace: ['{1}% increased Rage Effect']
+  confidence: datamined
+  notes: >-
+    1.0 stat rage_effect_+% ("{0}% increased effects of [Rage]", stat_descriptions.csd). PoB reads "rage effect"
+    (ModParser 512: RageEffect) but not the game's plural "effects of Rage" (POE2T24311: "10% increased effect of Rage"
+    leaves "LocalEffect", unsupported). PoB applies RageEffect to the stacks (CalcPerform 789: floor(stacks x
+    (1 + inc))), which feed Rage's own more Attack damage (797) and every "Every Rage also grants" line
+    (Multiplier:RageEffect). The Rage is the build's own (the tool's Rage model). Real PoB (POE2T24311, Boneshatter at
+    30 Rage): raw 85.34 -> 85.34 (nothing), stand-in 88.65. The rune's "Quarterstaff or Spear:" condition is the
+    rune's, not this line's: the line counts only where it is on the item.
+  sources: ["data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (rage_effect_+%)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 512", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789-797",
+            "scratch/parse1/p24311.log (POE2T24311)", "scratch/parse1/p24313.log (POE2T24313: through our ledger, the same)"]
+  status: proposed
+
+- id: parse1-non-fire-taken-as-fire
+  title: "Xoph's Blood (1.0), \"N% of Non-Fire Damage is taken as Fire Damage\""
+  kind: pob_gap
+  match: '^(\d+)% of Non-Fire Damage is taken as Fire [Dd]amage$'
+  replace: ['{1}% of Physical Damage taken as Fire Damage', '{1}% of Cold Damage taken as Fire Damage',
+            '{1}% of Lightning Damage taken as Fire Damage', '{1}% of Chaos Damage taken as Fire Damage']
+  confidence: datamined
+  notes: >-
+    1.0 mod UniqueAllDamageTakenAsFire1 (10-20), stat all_damage_taken_%_as_fire_damage. The game's damage types are
+    Physical, Fire, Cold, Lightning and Chaos (checked: KeywordPopups DamageTypes "The damage types are
+    Physical, Fire, Cold, Lightning and Chaos", game 27340507), so "Non-Fire" is the other four; PoB reads each
+    "N% of X Damage taken as Fire Damage" (POE2T24311: PhysicalDamageTakenAsFire / Cold / Lightning / Chaos, each
+    supported) but not the whole line (nothing parsed). Real PoB (POE2T24311): the raw line moves nothing; each stand-in
+    line moves PoB's damage shift X -> Fire and the hits taken (EHP outputs). Whether the game's stat also shifts
+    damage over time, and whether PoB's "taken as" shifts reach it, is not checked (UNVERIFIED either way).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueAllDamageTakenAsFire1)",
+            "scratch/patch1/dl/1.0.0.txt 361-362 (Xoph's Blood)", "scratch/parse1/p24311.log (POE2T24311)",
+            "scratch/parse1/p24313.log (POE2T24313: through our ledger, the same four shifts)"]
+  status: proposed
+
+- id: parse1-model-armour-block-per-undead-minion
+  title: '1.0 uniques, "+N to Armour per Undead Minion" and "+N% Chance to Block per Undead Minion" (models.undead_per_minion_model)'
+  kind: pob_gap
+  model: undead_per_minion
+  match: '^\+\d+(?:\.\d+)?(?:% Chance to Block| to Armour) per Undead Minion$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 mods UniqueArmourPerUndeadMinion1 (+50, physical_damage_reduction_rating_per_active_undead_minion) and
+    UniqueBlockPerUndeadMinion1 (+1%, additional_block_%_per_active_undead_minion). PoB leaves "per Undead" over (the
+    1.0 gap sweep, still.tsv), so never applies them: 0 before (checked: no ledger entry, model or bridge line on
+    parse-1, model10, r10-items2, meta-1, map-1, advice-1 or cov-r10a names either line). The model:
+    PoB's "+1 to Armour" / "+1% to Block chance" (ModCache: Armour BASE, BlockChance BASE) x the line's value x the
+    build's undead minions alive on average (models.undead_alive, the count The Dark Defiler and Sacrifice of Loyalty
+    use: Persistent CreatesUndeadMinion summons at their limit less the share the build's own minion deaths keep down;
+    His Grave Command's Bound Undead too). The stats say "active" undead minions, so temporary ones (a duration) alive
+    also count in the game: not counted (an UNDERCOUNT, said in the note). NEEDS a real-PoB apply probe after the game
+    (written during GAMING_PARK_12DEC, no probes): a Skeletal Warrior build with each line, Armour / Block before / after.
+  sources: ["data/game-27340507/tables/Mods.json (UniqueArmourPerUndeadMinion1, UniqueBlockPerUndeadMinion1)",
+            "scratch/manager/research/uniques-1-0-GAME.md 1295-1296", "builder/search/models.py (undead_alive)"]
+  status: proposed
+
+- id: parse1-model-fire-prevented-recoup
+  title: '1.0 unique, "N% of Fire Damage prevented Recouped as Life" (recovery.FIRE_PREVENTED_LIFE, at the Fire the build prevents)'
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(?:\.\d+)?% of Fire Damage prevented Recouped as Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 mod UniqueFireDamagePreventedRecouped1 (10%, fire_damage_prevented_recouped_as_life_%). PoB leaves "prevented
+    Recouped as Life" over (the 1.0 gap sweep, still.tsv), so never applies it: 0 before (checked: no ledger entry, model
+    or bridge line on parse-1, model10, r10-items2, meta-1, map-1, advice-1 or cov-r10a names the Fire form). The model
+    mirrors the Chaos charm line's (recovery.CHAOS_PREVENTED, MECHC49): the boss's Fire per hit before your mitigation
+    (PoB's FireEnemyDamage) less what you take (FireTakenHit x Deflection's kept share), at the boss's Fire share of hits
+    and its landed hits a second (Assumptions.hit_rates), x N% x the Life Recovery rate. Recoup is from Hits only
+    (KeywordPopups Recoup). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes):
+    a Fire-resistant build against a Fire-hitting boss preset, Life recovery before / after.
+  sources: ["data/game-27340507/tables/Mods.json (UniqueFireDamagePreventedRecouped1)",
+            "scratch/manager/research/uniques-1-0-GAME.md 1232", "builder/search/recovery.py (FIRE_PREVENTED_LIFE)"]
+  status: proposed

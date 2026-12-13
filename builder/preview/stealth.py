@@ -426,6 +426,19 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
      "1% increased Critical Damage Bonus", "ambush", True),
     (re.compile(r"^(\d+(?:\.\d+)?)% increased Mana Regeneration rate while in Stealth$", re.I),
      "1% increased Mana Regeneration Rate", "stealth", False),
+    # (R10 PARSE1, 1.0 game data 27335028 = live 27340507) item / jewel lines of the same kind, at the Ambush share:
+    # ambushing_skill_critical_strike_chance_+% (AbyssModTrapUlamanSuffixAmbushingSkillCriticalHitChance (30-40)%, the
+    # uniques' UniqueIncreasedCriticalStrikeChanceForAmbushingHits1/2 (Seske's Spoon) and its Bonded Soul Core, the Domhan
+    # rows UniqueDomhanShadow3 / UniqueDomhanBodach4), ambushing_skill_immobilisation_buildup_+%
+    # (AbyssModTrapAmanamuSuffixAmbushingSkillImmobilisationBuildup (25-35)%), and the dagger implicit
+    # DaggerImplicitBleedFromStealth1 (local_chance_to_inflict_bleeding_%_with_ambushing_skills 100: "Ambushing Hits with
+    # this weapon inflict Bleeding", the 5th element: its fixed value, 100% Bleed chance on the Ambushing uses)
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Critical Hit chance with Ambushing Skills$", re.I),
+     "1% increased Critical Hit Chance", "ambush", True),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Immobilisation Buildup with Ambushing Skills$", re.I),
+     "1% increased Immobilisation Buildup", "ambush", True),
+    (re.compile(r"^Ambushing Hits with this weapon inflict Bleeding$", re.I),
+     "1% chance to inflict Bleeding with Melee Weapons", "ambush", True, 100.0),  # (A67-227: weapon attacks only)
 )
 
 
@@ -445,8 +458,10 @@ def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) ->
     from builder.search import models
 
     mods, notes = [], []
-    for pattern, line, kind, own in STEALTH_SIDE_LINES:
-        value = sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
+    for pattern, line, kind, own, *fixed in STEALTH_SIDE_LINES:
+        # (PARSE1) a row with a 5th element is a line without a number: that fixed value, once however many lines say it
+        value = (fixed[0] if any(pattern.match(t.strip()) for t in texts) else 0.0) if fixed else \
+            sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
         share = shares.get(kind, 0.0)
