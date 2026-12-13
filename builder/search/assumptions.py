@@ -16066,8 +16066,10 @@ class Assumptions:
                         held *= 1 + number(mod.get("value")) / 100
                 uses.append(models.WardUse(name, "main", speed * held, cost, group["index"]))
             elif rate.get("name") in scales and group.get("fullDPS"):
-                uses.append(models.WardUse(rate["name"], "pressed", speed * scales[rate["name"]]
-                                           / (ward_keys.get(rate["name"]) or 1.0), cost, group["index"]))
+                # (MODEL23, TRAINFIX (2): ward_keys holds each key's ASKED scale, not the share it was held at: a share
+                # of 0 read the asked rate back as 0 / 1, so the plan saw no use, found Ward enough and divided by 0)
+                asked = ward_keys.get(rate["name"], scales[rate["name"]])
+                uses.append(models.WardUse(rate["name"], "pressed", speed * asked, cost, group["index"]))
                 press_rows[rate["name"]] = rate
             elif group.get("fullDPS") and group.get("enabled", True):
                 uses.append(models.WardUse(name, "full", speed, cost, group["index"]))
@@ -16094,8 +16096,8 @@ class Assumptions:
                                   "Ward cost a use (a support's cost multiplier moves it; the other uses' spend and the "
                                   "Ward income held at the build's: MECHB73)")
         if share >= 1.0:
-            for key, was in ward_keys.items():  # (MECHB104: Ward pays for every asked use now: the hold comes off)
-                scales[key] /= was
+            for key, asked in ward_keys.items():  # (MECHB104: Ward pays for every asked use now: the hold comes off)
+                scales[key] = asked
             if ward_keys:
                 build.ward_held = (scales, {})
             return mods, notes
@@ -16114,8 +16116,9 @@ class Assumptions:
                 out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag="WardCap"))
             elif u.kind == "pressed":  # (its Full DPS entry and its ailments' entries, a lower bound for the stacks)
                 for key in [k for k in scales if k == u.name or k.endswith(f" from {u.name}")]:
-                    scales[key] *= share / (ward_keys.pop(key, None) or 1.0)  # (MECHB104: not held twice)
-                    ward_keys[key] = share
+                    asked = ward_keys.pop(key, scales[key])  # (MECHB104: not held twice)
+                    scales[key] = asked * share
+                    ward_keys[key] = asked
                 build.ward_held = (scales, ward_keys)
         notes += self.ward_freed_time(uses, share, press_rows, main, main_index, scales)
         return out, notes
@@ -16286,8 +16289,8 @@ class Assumptions:
         press_model wrote them. ward_paid held them only when IT ran, and the search's press rounds (include_in_full_dps,
         press_round) call rate_presses again afterwards: since the ledger charges only the paid share (WARD_PRESS_TIME),
         its own scale is 1.0, so the hold was lost whenever a press round came last. build.ward_held = (the press_scales
-        dict held, {key: share}) lets ward_paid read the asked rate back and re-hold at its own share without holding
-        twice. Off (WARD_PRESS_TIME) or nothing told: nothing held."""
+        dict held, {key: its asked scale}) lets ward_paid read the asked rate back and re-hold at its own share without
+        holding twice. Off (WARD_PRESS_TIME) or nothing told: nothing held."""
         build = self.build
         scales = getattr(build.objective, "press_scales", None)
         told = getattr(build, "ward_paid_told", None) or {}
@@ -16297,8 +16300,8 @@ class Assumptions:
                 if share >= 1.0:
                     continue
                 for key in [k for k in scales if k == name or k.endswith(f" from {name}")]:
+                    held[key] = scales[key]  # (MODEL23: the asked scale, so a share of 0 can come off again)
                     scales[key] *= share
-                    held[key] = share
         build.ward_held = (scales, held)
 
     def healing_runes_ward(self, pool: float, income: float) -> tuple[float, str]:
