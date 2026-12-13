@@ -6596,6 +6596,7 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     stats["_curse_lapse"] = set(getattr(getattr(build, "objective", None), models.CURSE_LAPSE, None) or ())
     if any(n.get("name") == models.REPULSION for g in build.groups() for n in g.get("gems") or []):
         stats["_repulsion_minion_hits"] = repulsion_minion_hits(build, stats)  # (MECH94, R36-2)
+    stats["_companion_casts"] = companion_curse_casts(build)  # (META1, A67-223: a Demon Magus' curse)
     uses = models.curse_uses(build.groups(), build.ctx.gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
     if fight_ramp.ON and uses:  # (RAMP2, family 7: each curse at its mean over the real fight)
@@ -6609,6 +6610,24 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
         fight_ramp.gap_plays(build, "zones", ())
     return uses
 
+
+
+def companion_curse_casts(build: Build) -> dict[str, float]:
+    """(META1, AUDIT90 A67-223) {curse: its companion's casts a second} for each Curse socketed in a companion group
+    (models.socket_companions: the Demon Magus casts its socketed Spells), from the group's PoB minion use rate."""
+    companions = models.socket_companions()
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    out: dict[str, float] = {}
+    for group in build.groups():
+        present = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+        if group.get("enabled") is False or not present or present[0]["name"] not in companions:
+            continue
+        curses = [g["name"] for g in present[1:]
+                  if "AppliesCurse" in set((gems.get(g["name"]) or {}).get("skillTypes") or [])]
+        if curses:
+            row = next(iter(build.call("useRates", indices=[group["index"]])["rates"]), {})
+            out.update({name: number(row.get("minionSpeed")) for name in curses})
+    return out
 
 def curse_caps_now(build: Build) -> tuple[dict[str, float], int]:
     """(MECH101; MECH100's open lag, a possible OVERCOUNT) (curse gem level caps, the boss's level) for curse_uses. The

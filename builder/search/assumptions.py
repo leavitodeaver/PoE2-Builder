@@ -9379,6 +9379,9 @@ class Assumptions:
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
+        sc_mods, sc_notes, sc_groups = self.storm_caster(found, main)  # (META1: Byrnabas' tornado)
+        storm_mods, storm_notes = storm_mods + sc_mods, storm_notes + sc_notes
+        storm_groups = {**storm_groups, **{g: None for g in sc_groups}}
         bell_mods, bell_notes, bell_groups = self.hollow_resonance(texts, stats, found, main)  # (MECHB78)
         wave_mods, wave_notes = self.concussive_runes(  # (MECHB79: Concussive Runes' shockwave)
             stats, found, main, models.rates_by_name(storm_mods + bell_mods))
@@ -10127,7 +10130,9 @@ class Assumptions:
         if any(recovery_mod.PER_RUNE_LINE.search(t.strip()) for t in texts):  # (MECHC40, R31-14: a row only)
             swap_row = recovery_mod.swap_runes_row(texts, build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([swap_row] if swap_row else [])
-        if rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts):  # (RECHECK3E: a named GAP)
+        # (RECHECK3E: a named GAP; META1: not where its grant line made the Storm Caster group, storm_caster_model's)
+        if (rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts)
+                and not any(s.name == models.STORM_CASTER and s.group is not None for s in found)):
             storm_row = models.storm_caster_gap_row(build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([storm_row] if storm_row else [])
         if any(flasks_mod.NO_LIFE_USES.match(t.strip()) for t in texts):  # (MECHC42: Last Stand, MECH89's never-on)
@@ -10582,7 +10587,7 @@ class Assumptions:
                                              and main.stat_set == "Explosion"
                                              and models.GRIM_PILLARS_ENTRY not in forbidden) else set()
         early_mods, early_notes = models.hazard_early_model(found, stats, forbidden, self.hitters(found),
-                                                            own_early)  # (MECH-B)
+                                                            own_early, main)  # (MECH-B; META1: main's field)
         hand_mods, hand_notes = hand_mods + early_mods, hand_notes + early_notes
         cascade_mods, cascade_notes = models.spell_cascade_model(  # (MECHB36; MECHB65: a Nova's side areas about you)
             main, stats, *bosses.hit_radius(stats), **self.cascade_nova(found, main, texts))
@@ -10610,7 +10615,10 @@ class Assumptions:
                 second=snap_second(snap_stats(build)) if main.name in models.CONSUME_TO_USE else None)  # (MECHB98, R88-1)
             hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
             hit_cut(build, echo_mods, main.name)
-        count_mods, count_notes = models.hazard_count_model(main, stats)  # (MECHB33: a use's hazards on the boss)
+        delayed = main is not None and main.name in models.HAZARD_LAYOUTS and any(  # (META1: Delayed Reaction)
+            g.get("name") == models.DELAYED_REACTION and g.get("enabled", True)
+            for g in (build.main_group() or {}).get("gems") or [])
+        count_mods, count_notes = models.hazard_count_model(main, stats, delayed)  # (MECHB33: a use's hazards on the boss)
         hand_mods, hand_notes = hand_mods + count_mods, hand_notes + count_notes
         hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes  # (MECHB33's limit, computed above)
         zarokh_mods, zarokh_notes = models.zarokh_model(main, supports.get(main.group, []) if main else [], stats)  # (MECHB33)
@@ -13207,6 +13215,8 @@ class Assumptions:
         faerie_mods, faerie_notes = faerie_fire(build, found)  # (MECHB31, MB-11: Periphery's Azmerian Swarms)
         mods, notes = mods + faerie_mods, notes + faerie_notes
         notes += corpse_notes + models.spirit_vessel_notes(skills)
+        ft_mods, ft_notes = self.flame_training(main, source_lines)  # (META1: Shared Teachings' Flame Training)
+        mods, notes = mods + ft_mods, notes + ft_notes
         notes += models.granted_level_notes([(o.name, o.raw, o.granted_basis) for o in build.equipped.values() if o is not None and o.unique])
         if faced := [o.raw for o in build.equipped.values() if o is not None and FACEBREAKER_LINE.search(o.raw)]:
             notes += facebreaker_notes(faced, build.call("getConfig")["input"].get("configBossFaceBroken"))  # (COV32)
@@ -13454,6 +13464,24 @@ class Assumptions:
             if name:
                 out.append((name, conditions_mod.skill_use_rate(row, choices)[0], stages.get(name, models.WHIRL_STAGES)))
         return out
+
+    def flame_training(self, main, source_lines: list[dict]) -> tuple[list[dict], list[dict]]:
+        """(META1, models.flame_training_model) Flame Training from the Keeper of the Flame's Melee Hits: its hits a second
+        are PoB's minion Speed x hit chance in its group's useRates row (the companion's first socketed skill)."""
+        texts = [e["text"] for e in source_lines]
+        if not any(models.SHARED_TEACHINGS.search(t.strip()) for t in texts):
+            return [], []
+        build = self.build
+        keepers = [g["index"] for g in build.call("groups")["groups"] if g.get("enabled") and g.get("gems")
+                   and g["gems"][0].get("name") == "Keeper of the Flame" and len(g["gems"]) > 1]
+        hits, how = 0.0, ""
+        if keepers:
+            for row in build.call("useRates", indices=keepers)["rates"]:
+                chance = row.get("minionHitChance")  # (AUDIT91 NIT: a real 0% stays 0)
+                each = max(number(row.get("minionSpeed")), 0.0) * (number(chance) if chance is not None else 100.0) / 100
+                hits += each
+                how = f"PoB's Keeper rate {each:.3f}/s with {row.get('name')}"
+        return models.flame_training_model(texts, hits, main, how, set(keepers))
 
     def slam_feed(self, main) -> tuple[float, str]:
         """(MECHB60, models.volcano_channel_model's spray rows) (the Slams a second the build's other groups use, their
@@ -26187,6 +26215,20 @@ class Assumptions:
                 notes[0]["basis"] if notes else "no storm counted", tc_stay[0])
             setattr(build, models.STORM_RATES_ATTR, rates)
         return mods, notes, {g: storm.get("set") for g in groups}
+
+    def storm_caster(self, found: list[models.Skill], main: models.Skill | None
+                     ) -> tuple[list[dict], list[dict], set[int]]:
+        """(META1, models.storm_caster_model) Byrnabas' Storm Caster with the tornado's duration and hit from PoB."""
+        tornado = next((s for s in found if s.name == models.STORM_CASTER and s.spell and s.group is not None), None)
+        if tornado is None:
+            return [], [], set()
+        spot = self.skill_spot(tornado.group, models.STORM_CASTER)
+        if spot is None:
+            return models.storm_caster_model(found, main, None)
+        row = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+        sets = self.build.call("setRates", index=spot[0], active=spot[1]).get("sets") or []
+        hit = number((sets[0] if sets else {}).get("AverageDamage"))
+        return models.storm_caster_model(found, main, number(row.get("duration")) or None, hit)
 
     def storm_stay(self, radius: float | None, duration: float | None) -> tuple[float, float, str]:
         """(MECHB116, models.storm_stay) the share of an Elemental Storm's life the boss stays in it, the every-move
