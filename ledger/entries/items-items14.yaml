@@ -36,3 +36,36 @@
   sources: ["builder/search/r10_models10.py (BLOODWELL_LINE, bloodwell_gain)", "builder/search/assumptions.py (cradle_of_blood)", "data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua"]
   test_in_game: "With Cradle of Blood and a skill costing 5% of Life, use the skill 10 times, drink: Bloodwell should read (10 x 5 x g) / 10 % Extra Physical."
   status: proposed
+
+# ITEMS14 (13 Dec 2026; AUDIT92 A67-287, an UNDERCOUNT 577519de2 made): two 1.0 base-implicit wordings PoB's 0.5 ModParser
+# can't read (probes POE2T24420, POE2T26013), where the 0.5 wording they replace was read. Uniques' lines through the
+# ledger (Context.corrected_raw); a rare's base implicit through items10.implicit_10, which adds the same stand-in
+# (IMPLICIT_LEDGER_10), as uniq10-rally's.
+
+- id: items14-surpassing-pierce
+  title: '"+N% Surpassing chance to Pierce a target" (1.0 quivers: Penetrating Quiver, Drillneck): PoB''s "N% chance to Pierce an Enemy"'
+  kind: pob_gap
+  match: '^\+(\d+(?:\.\d+)?|\(\d+-\d+\))% Surpassing chance to Pierce a target$'
+  replace: ['{1}% chance to Pierce an Enemy']
+  confidence: datamined
+  notes: >-
+    PoB parses "N% chance to Pierce an Enemy" as PierceChance BASE N (probe POE2T26013, 130% read as 130), and its
+    PierceCount adds PierceChance / 100 (CalcOffence 1500), so a Surpassing chance past 100% (one sure Pierce plus the
+    rest as a chance of a second) reads as the same average count. The 1.0 wording is not read (extra text).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "builder/data/base_implicits_10.json (Penetrating Quiver)", "scratch/audit92/p287/out.txt"]
+  status: proposed
+
+- id: items14-projectile-attacks-chain
+  title: '"Projectile Attacks have N% chance to Chain" (1.0 Warden / Guardian / Protector Bow, Ironbound): PoB''s "Attacks have N% chance to Chain an additional time"'
+  kind: pob_gap
+  match: '^Projectile Attacks have (\d+(?:\.\d+)?|\(\d+-\d+\))% chance to Chain$'
+  replace: ['Attacks have {1}% chance to Chain an additional time']
+  confidence: MEDIUM
+  notes: >-
+    PoB reads none of the scoped forms ("Projectile Attacks have ... an additional time", "Attack Projectiles ...":
+    probe POE2T26013). "Attacks have N% chance to Chain an additional time" is ChainChance BASE N with the Attack flag
+    (ChainMax adds ChainChance / 100, CalcOffence 1431). The Attack scope is used, not "Projectiles have" (which would
+    reach projectile Spells too, an overcount): the line is on bows, whose wearer's attacks are Bow skills; a
+    non-Projectile Attack that Chains would also gain it (UNVERIFIED that any can be used with a bow).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1431", "builder/data/base_implicits_10.json (Warden Bow)", "scratch/audit92/p287/out.txt"]
+  status: proposed

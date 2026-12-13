@@ -1009,6 +1009,26 @@ def full_weapon_row_10(over: dict) -> bool:
 # (R10 UNIQ10) the ledger entry uniq10-rally's replacement for "Rallies for (10-12)% of Weapon Damage" (a test keeps
 # the two equal)
 RALLY_STANDIN_10 = "Allies in your Presence gain added Attack Damage equal to (10-12)% of your Main Hand Weapon's Damage"
+# (ITEMS14, A67-286) the added lines that are the tool's own stand-ins, kept on a base the 1.0 export holds (implicit_10)
+IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
+# (ITEMS14, AUDIT92 A67-287) ledger entries whose PoB wording implicit_10 adds after a base's 1.0 implicit line that PoB's
+# 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
+IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain"})
+
+
+def _ledger_standins_10(text: str) -> str:
+    """`text` (a base's implicit lines) with IMPLICIT_LEDGER_10's stand-in after each line those entries translate."""
+    from builder.ledger import item_lines, translate
+
+    if not text:
+        return text
+    out = []
+    for line in text.split("\n"):
+        out.append(line)
+        got = translate(line)
+        if got and got[0].id in IMPLICIT_LEDGER_10:
+            out += [x for x in item_lines(got[1]) if x not in text.split("\n")]
+    return "\n".join(out)
 
 
 # (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
@@ -1179,6 +1199,13 @@ def implicit_10(base: dict) -> dict:
     if is_targe_10(base):
         swaps = swaps + [TARGE_PARRY_10]
     for old, new in swaps:
+        if old is None and held and new not in IMPLICIT_STANDINS_10:
+            # (ITEMS14, AUDIT92 HOLD A67-286, an OVERCOUNT) the 1.0 export holds the base: its text IS the 1.0 implicit,
+            # so a notes row's added line would be a second copy in other words (Morning Star's "... on hit" / "... on
+            # Hit", both summed by conditions.SUNDER_ON_HIT; Brigand / Marauding Mace's "Breaks N Armour on Hit" /
+            # "Hits Break N Armour"; the Plated Mace family's Aftershock lines). Only the tool's own stand-ins, which
+            # PoB reads in place of a line it can't, still go on
+            continue
         if old is None:
             # (R10 UNIQ10, AUDIT82 R1) an added line the base already carries isn't added again: under the PoB 1.0
             # overlay (data10) the Commander Sword's base implicit already IS "Rallies for (10-12)% of Weapon Damage"
@@ -1190,6 +1217,7 @@ def implicit_10(base: dict) -> dict:
             text = (text + "\n" + new) if text else new
         else:
             text = text.replace(old, new)
+    text = _ledger_standins_10(text)
     if text == (base.get("implicit") or ""):
         return base  # (nothing changed: as it is)
     return {**base, "implicit": text or None}
@@ -1264,8 +1292,16 @@ def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
                 continue
             if carried[key] or (bare and not line.startswith("Grants Skill")):
                 adds.setdefault(line, []).append(key)
-    added = [line if keys == list(variants) or keys == [""] else "{base:" + ",".join(keys) + "}" + line
-             for line, keys in adds.items()]
+    added = []
+    for line, keys in adds.items():
+        tag = "" if keys == list(variants) or keys == [""] else "{base:" + ",".join(keys) + "}"
+        # (ITEMS14, A67-287) PoB's wording of a 1.0 line its 0.5 parser can't read follows it, with the same tag: PoB's
+        # gaps hold the 0.5 text, so Context.corrected_raw's ledger pass never sees this line
+        added += [tag + x for x in _ledger_standins_10(line).split("\n")]
+    # (and after a kept implicit line: PoB's gaps rows hold no implicit lines, e.g. Drillneck's Pierce line)
+    kept = [x for line in kept for x in [line] + [
+        _TAGS.match(line).group(1) + extra for extra in _ledger_standins_10(_TAG_ONLY.sub("", line).strip()).split("\n")[1:]
+        if extra not in {_TAG_ONLY.sub("", k).strip() for k in kept}]]
     if not added and kept == block:
         return unique
     out = lines[:start] + [f"Implicits: {len(added) + len(kept)}"] + added + kept + lines[start + 1 + count:]

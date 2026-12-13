@@ -100,6 +100,10 @@ def test_weapon_implicits(pools, monkeypatch):
         new = items10.base_10(by[name])["implicit"]
         for old, line in swaps:
             assert old is None or old in by[name]["implicit"], name
+            held, export = items10.export_implicit_10(name)
+            if old is None and held:  # (ITEMS14, A67-286: the export's own wording, never a second copy)
+                assert all(x in new.splitlines() for x in (export or "").splitlines() if x), name
+                continue
             assert line in new and (old is None or old not in new), name
     # (RECHECK6: the 1.0 export / GGG's 11 Dec edit: Construct trades the bolt for Cooldown Recovery; Bleak keeps it)
     assert items10.base_10(by["Construct Crossbow"])["implicit"] == "(15-25)% increased Cooldown Recovery Rate"
