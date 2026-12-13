@@ -62,9 +62,10 @@ def test_the_replacing_entries_win_over_pobs_copies():
     for u in data.uniques:
         by_name.setdefault(u["name"], []).append(u)
     from builder.search.items10 import unique_10  # (TRAIN 171: ITEMS1's 1.0 base-implicit swaps reach a unique too)
+    from builder.search.unique_lines10 import unique_lines_10  # (ITEMS9: the notes' grants / lines, after unique_10)
 
     for name, entry in newer.items():
-        ours = unique_10({key: entry[key] for key in ("base", "key", "name", "raw", "type")})["raw"]
+        ours = unique_lines_10(unique_10({key: entry[key] for key in ("base", "key", "name", "raw", "type")}))["raw"]
         assert [u["raw"] for u in by_name[name]] == [ours], name  # (one copy: ours, after unique_10)
         assert len(entry["sources"]) >= 2 and entry["sources"][0].startswith("game files")
     assert by_name["Nightfall"][0]["base"] == "Glacial Fortress"

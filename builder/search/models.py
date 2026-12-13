@@ -23158,6 +23158,8 @@ def infernal_legion_model(minions: list[tuple], fire_resist: float, own_ignite: 
              "; the minion's own damage and Ignite modifiers not counted (an undercount)"
              + (f"; PoB reads none of it (0 before)" if hound else "") + gate_how)
     return added, {"label": label, "value": round(added, 1), "basis": basis, "confidence": "MEDIUM",
+                   # (ITEMS9, AUDIT90 A67-218: its raw Ignite and gate sources, so Torchoak Step gates the pair once)
+                   "ignite": ignite, "every": every, "added": added,
                    **({"gate": reach} if gate is not None else {})}  # (MECHB69: for infernal_legion_ignited's `gate`)
 
 
@@ -43494,12 +43496,16 @@ def torchoak_lines(texts: Iterable[str]) -> tuple[tuple[float, float] | None, fl
 
 
 def torchoak_model(texts: Iterable[str], totems: list[dict], fire_resist: float, strongest: float,
-                   gate=None, melee: tuple[float, str] = (0.0, "")) -> tuple[float, float, list[dict]]:
+                   gate=None, melee: tuple[float, str] = (0.0, ""),
+                   legion: dict | None = None) -> tuple[float, float, list[dict]]:
     """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (see above). `totems`: one dict a totem skill,
     {"name", "life" (useRates totemLife), "up" (its totems up), "near" (share of a totem's time the boss is in the
     radius), "near_how", "hits" (the boss's landed uses on ONE of its totems a second, None unread), "hits_how"};
-    `strongest`: the build's strongest Ignite DPS already counted; `gate([(damage, sources)]) -> (share, how)` the 50%
-    Flammability gate (infernal_legion's), None ungated; `melee`: (boss_melee_share's lower bound, how)."""
+    `strongest`: the build's Ignite DPS already counted OUTSIDE the Flammability gate (PoB's own + the ground Ignites);
+    `gate([(damage, sources)]) -> (share, how)` the 50% Flammability gate (infernal_legion's), None ungated; `melee`:
+    (boss_melee_share's lower bound, how); `legion`: Infernal Legion's note (its raw "ignite", gate sources "every" and
+    gated "added"), whose no-Hit Ignite shares the gate (AUDIT90 A67-218: the pair is gated ONCE, Legion's own counted
+    part taken off, so the two never count more than the strongest Ignite while the boss holds 50% Flammability)."""
     ignite_line, thorns_share = torchoak_lines(texts)
     if ignite_line is None and thorns_share <= 0:
         return 0.0, 0.0, []
@@ -43517,11 +43523,23 @@ def torchoak_model(texts: Iterable[str], totems: list[dict], fire_resist: float,
             best = max(live, key=lambda t: number(t["life"]) * min(number(t.get("up")), 1.0) * number(t.get("near")))
             life, up, near = number(best["life"]), max(number(best.get("up")), 0.0), number(best.get("near"))
             ignite = IGNITE_BASE * share * life * resist
-            ungated = max(0.0, ignite - number(strongest))
+            base = number(strongest)
+            ungated = max(0.0, ignite - base)
             standing = min(up, 1.0) * min(max(near, 0.0), 1.0)
-            reach, reach_how = gate([(share * life, up * near)]) if gate is not None else (1.0, "ungated")
+            # (ITEMS9, A67-218) Infernal Legion's no-Hit Ignite (`legion`) needs the same 50% Flammability: the gate is
+            # read once for both sources; while it holds, the strongest of the base, Legion's and (while a totem stands
+            # by the boss) Torchoak's counts; Legion's already-counted part is taken off
+            leg = legion or {}
+            leg_ignite, leg_every, leg_added = (number(leg.get("ignite")), list(leg.get("every") or []),
+                                                number(leg.get("added")))
+            reach, reach_how = (gate(leg_every + [(share * life, up * near)]) if gate is not None
+                                else (1.0, "ungated"))
             reach = min(max(number(reach), 0.0), 1.0)
-            ignite_add = ungated * standing * reach
+            pair = standing * max(base, leg_ignite, ignite) + (1 - standing) * max(base, leg_ignite) - base
+            ignite_add = max(0.0, reach * pair - leg_added)
+            if leg_ignite > 0:
+                reach_how += (f"; read with Infernal Legion's Ignite ({leg_ignite:,.1f} DPS, +{leg_added:,.1f} counted "
+                              "under the same gate): one gate for both, its part taken off (AUDIT90 A67-218)")
             notes.append({
                 "label": label, "value": round(ignite_add, 1), "confidence": "MEDIUM",
                 "basis": (f"{best['name']}'s totems ({life:,.0f} Life, PoB's with the build's modifiers) Ignite as "
