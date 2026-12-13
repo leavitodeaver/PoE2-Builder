@@ -1339,6 +1339,15 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
 
         pob10 = data10.active()
     if pob10:
+        # (ITEMS15, the manager 13 Dec 16:25, an UNDERCOUNT) the overlay's base implicit is the export's 1.0 wording,
+        # which PoB's parser (the overlay brings data, no ModCache) can't read either: Penetrating Quiver's "+100%
+        # Surpassing chance to Pierce a target", the Warden / Guardian / Protector Bows' "Projectile Attacks have
+        # (25-35)% chance to Chain" read 0. IMPLICIT_LEDGER_10's PoB wording goes after them here too (a rare's base
+        # implicit gets no other ledger pass; a unique's gets unique_implicits_10's, on both paths)
+        if rules10.on() and base.get("implicit"):
+            text = _ledger_standins_10(base["implicit"])
+            if text != base["implicit"]:
+                base = {**base, "implicit": text}
         return shield_base_10(base)
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):

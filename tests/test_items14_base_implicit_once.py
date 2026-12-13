@@ -67,3 +67,23 @@ def test_a_rare_base_carries_one_stand_in():
     raw = "\n".join(["Rarity: Rare", "Probe", "Penetrating Quiver", "Implicits: 2",
                      "+100% Surpassing chance to Pierce a target", "100% chance to Pierce an Enemy"])
     assert sum(x.endswith("100% chance to Pierce an Enemy") for x in corrected_item(raw).split("\n")) == 1
+
+
+def test_the_overlay_path_adds_the_pierce_and_chain_stand_ins_too(monkeypatch):
+    # (ITEMS15, the manager 13 Dec 16:25, an UNDERCOUNT) with PoB's 1.0 overlay on, base_10 skips implicit_10 (the overlay's
+    # bases carry the export's text already), so its 1.0 Pierce / Chain wording read 0: the stand-in goes on there too, once
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    quiver = {"name": "Penetrating Quiver", "type": "Quiver", "implicit": "+100% Surpassing chance to Pierce a target"}
+    bow = {"name": "Warden Bow", "type": "Bow", "implicit": "Projectile Attacks have (25-35)% chance to Chain"}
+    for pob10 in (True, False):
+        got = items10.base_10(quiver, pob10)["implicit"].split("\n")
+        assert got == ["+100% Surpassing chance to Pierce a target", "100% chance to Pierce an Enemy"], (pob10, got)
+        got = items10.base_10(bow, pob10)["implicit"].split("\n")
+        assert got == ["Projectile Attacks have (25-35)% chance to Chain",
+                       "Attacks have (25-35)% chance to Chain an additional time"], (pob10, got)
+    again = items10.base_10(items10.base_10(quiver, True), True)["implicit"].split("\n")
+    assert sum(x == "100% chance to Pierce an Enemy" for x in again) == 1
+    plain = {"name": "Long Bow", "type": "Bow", "implicit": None}
+    assert items10.base_10(plain, True) == plain
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert items10.base_10(quiver, True) == quiver
