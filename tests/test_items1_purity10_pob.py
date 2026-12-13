@@ -68,15 +68,18 @@ def test_pobs_own_base_table_follows_the_rules(engine, monkeypatch):
         monkeypatch.setenv("POE2_RULES", "0.5")
         real.sync_rules()
         assert [bytes(x) for x in real.lua.run(probe, "probe05")] == [b"1.6 7"]
-        # (line 1434) a crossbow's base damage x 1.3 / 1.4 in PoB's own table under 1.0, put back under 0.5
-        dmg = 'return tostring(data.itemBases["Makeshift Crossbow"].weapon.PhysicalMax)'
-        assert [bytes(x) for x in real.lua.run(dmg, "dmg05")] == [b"12"]
+        # (RECHECK1B, A80-24) each base's 1.0 damage, the export's own (no factor): Makeshift Crossbow 7-12 -> 6-11; a
+        # damage type 1.0 dropped is 0 (Moon Dagger's cold), one it added is put back to none under 0.5 (Blackfire's fire)
+        dmg = ('local w = data.itemBases["Makeshift Crossbow"].weapon; local m = data.itemBases["Moon Dagger"].weapon; '
+               'local b = data.itemBases["Blackfire Crossbow"].weapon; return tostring(w.PhysicalMax) .. " " .. '
+               'tostring(m.ColdMax) .. " " .. tostring(m.PhysicalMax) .. " " .. tostring(b.FireMax)')
+        assert [bytes(x) for x in real.lua.run(dmg, "dmg05")] == [b"12 26 nil nil"]
         monkeypatch.delenv("POE2_RULES", raising=False)
         real.sync_rules()
-        assert abs(float(bytes(real.lua.run(dmg, "dmg10")[0])) - 12 * 13 / 14) < 1e-9
+        assert [bytes(x) for x in real.lua.run(dmg, "dmg10")] == [b"11 0 20 36"]
         monkeypatch.setenv("POE2_RULES", "0.5")
         real.sync_rules()
-        assert [bytes(x) for x in real.lua.run(dmg, "dmg05b")] == [b"12"]
+        assert [bytes(x) for x in real.lua.run(dmg, "dmg05b")] == [b"12 26 nil nil"]
     finally:
         if fork:
             engine.join()

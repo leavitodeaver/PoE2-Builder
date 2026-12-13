@@ -98,7 +98,23 @@ def tool_uniques_for_rules() -> list[dict]:
     rows = tool_uniques()
     if not rules10.on():  # ("only_1_0": a NEW 1.0 unique, 1.0.0 lines 125-189: not in 0.5)
         return [row for row in rows if not row.get("only_1_0")]
-    return [{**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row for row in rows]
+    return [_base_names_10({**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row) for row in rows]
+
+
+def _base_names_10(row: dict) -> dict:
+    """(GAP4) A tool unique's base as the active PoB data names it (renames10.base_name_10: 1.0's name over PoB's 1.0
+    data, Steeltoe Boots -> Studded Boots): its "base", "key" and the base line of its "raw" text."""
+    from builder import renames10
+
+    old = row.get("base") or ""
+    new = renames10.base_name_10(old)
+    if new == old:
+        return row
+    lines = (row.get("raw") or "").split("\n")
+    lines = [new if k < 4 and line == old else line for k, line in enumerate(lines)]  # (Rarity, name, base)
+    key = row.get("key") or ""
+    return {**row, "base": new, "raw": "\n".join(lines),
+            "key": key[: -len(old)] + new if key.endswith(old) else key}
 
 
 @cache
@@ -397,9 +413,11 @@ class GameData:
         # (ITEMS1; 1.0.0 line 1431) 1.0's Tower / Crest Shields, Targes and Bucklers read as type "Shield" (their class in
         # "shieldClass"), so every "Shield" check holds whatever the data calls them (builder/search/items10.py); and the
         # 1.0 weapon bases' attack speed / crit / reload (items10.BASE_OVERRIDES_10, 1.0.0 lines 1436-1487)
+        from builder.pob import data10
         from builder.search.items10 import base_10
 
-        return [base_10(b) for b in self._part("bases")["bases"]]
+        pob10 = data10.active()  # (PBEXPORT2: the 1.0 overlay's bases are 1.0's already; asked once, not per base)
+        return [base_10(b, pob10) for b in self._part("bases")["bases"]]
 
     @cached_property
     def uniques(self) -> list[dict]:

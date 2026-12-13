@@ -23,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from builder.search.models import HAZARD_SKILLS  # (SEARCH72: the Hazard state's builders)
+from builder.search.models import SACRIFICE  # (SYNERGY8: a corpse maker by name, models.corpse_supply's)
 
 # A builder whose stats name the state outright counts EXPLICIT; one that builds it as any hit of its kind does (every
 # damaging hit builds Heavy Stun but Cold, a Cold hit builds Freeze, ...) counts GENERIC. Weights only order candidates
@@ -97,15 +98,42 @@ STATES: tuple[State, ...] = (
           build_stats=r"wither_on_hit|withered_base_duration|withered_on_hit|withering_presence"),
     State("Impale", read_stats=r"impaled|consume_impale", read_text=r"\bimpaled?\b",
           build_stats=r"impale_on_hit|impale_chance|can_impale", not_stats=r"cannot_impale"),
+    # (SYNERGY8, probe POE2T20404, bt7: Sacrifice, "your Undead Reviving Minions can be used in place of Corpses by your
+    # skills" (its 1.0 description; its stats are base_deal_no_damage and a reservation line only, game 27335028), took
+    # a Raise Zombie main from 1.27 to 21.0 Full DPS: a corpse maker by name, as models.corpse_supply counts it)
     State("Corpse", read_stats=r"corpse", read_text=r"\bcorpses?\b", build_stats=r"create_corpse|corpse_on|corpses_created",
+          build_names=frozenset({SACRIFICE}),
           note="corpses come from kills and from skills that make them; the models' supply: models.corpse_model"),
-    State("Charges", read_stats=r"(?:power|frenzy|endurance)_charges?_consumed|requires_x_(?:power|frenzy|endurance)|"
-                                r"per_(?:power|frenzy|endurance)_charge|consume_x_(?:power|frenzy|endurance)",
-          read_types=frozenset({"ConsumesCharges", "SkillConsumesEnduranceChargesOnUse", "SkillConsumesFrenzyChargesOnUse",
-                                "SkillConsumesPowerChargesOnUse"}),
-          read_text=r"consumes? (?:an? |all |\w+ )?(?:power|frenzy|endurance) charges?",
-          build_stats=r"gain_?\w*_(?:power|frenzy|endurance)_charge|grant_x_(?:power|frenzy|endurance)_charges|"
-                      r"(?:power|frenzy|endurance)_charge_on"),
+    # (SYNERGY8, 12 Dec; 1.0's Decay, KeywordPopups / MECH147's models.decay_on_target) Readers: Soul Extraction and
+    # Soulrend (base_chaos_damage_to_deal_per_minute_if_target_has_decay, base_decay_to_consume_per_minute), Herald of
+    # Chayula (skill_deal_X_chaos_damage_per_decay_consumed). Makers: Contagion, Essence Drain, Profane Ritual and the
+    # Decaying Hex support's trigger (base_decay_to_inflict_per_minute / inflict_decay_as_dot_child_buff /
+    # curse_triggers_decaying_hex), Herald of Chayula's grant to your other attacks
+    # (skill_grants_apply_X_decay_on_hit_with_non_herald_attacks: "Non-Herald Attack Hits inflict {0} Decay", so it needs
+    # an attack in the build). Herald's cannot_inflict_decay is its EXPLOSION's: it sits in the HeraldOfChayulaExplosion
+    # Player stat set, not the buff's, with "Cannot inflict Decay" in skill_stat_descriptions and no_description in
+    # herald_of_chayula_active.csd (the explosion's file): no not_stats. (checked: game 27335028 GrantedEffectStatSets and
+    # statdescriptions herald_of_chayula.csd / herald_of_chayula_active.csd / skill_stat_descriptions.csd) Raise Zombie's zombie_base_decay_rate is the Zombie's life span, not the debuff:
+    # left out by the read pattern. (checked: every 1.0 Stats id holding 'decay' and its GrantedEffects / Mods
+    # carriers, game 27335028; second source: the 1.0 PoB gem descriptions, data/pob-bb52d6b368-d10-0d0dc27a)
+    State("Decay", read_stats=r"if_target_has_decay|decay_to_consume|per_decay_consumed",
+          read_text=r"\bremoves? decay\b|\bconsumes? decay\b|\bif (?:the )?target has decay\b",
+          build_stats=r"decay_to_inflict|inflict_decay_as|apply_x_decay_on_hit|curse_triggers_decaying_hex",
+          note="1.0's Decay debuff; the models' supply: models.decay_on_target (MECH147)"),
+    # (SYNERGY8, 12 Dec; the manager 11 Dec 08:30, BUILDTEST7 F8a: a Raise Zombie main delivered at 1.3 DPS, no Power
+    # Charge and no corpse on a lone boss) ONE state per charge kind: a main that consumes Power Charges is fed by a
+    # Power Charge maker, never by an Endurance or Frenzy one (the single "Charges" state offered Boneshatter's Endurance
+    # Charges and Cull The Weak's Frenzy Charges to Raise Zombie). And a stat that FORBIDS gaining charges
+    # (cannot_gain_power_charges_during_skill: Flicker Strike, Hollow Form, Oil Barrage, game 27335028) built "Charges"
+    # through gain_\w*_power_charge: not_stats now. (Rend, the one gem typed ConsumesCharges without a kind, names the
+    # kind in its text: "Consumes a Power Charge".)
+    *(State(f"{kind.title()} Charges",
+            read_stats=rf"{kind}_charges?_consumed|requires_x_{kind}|per_{kind}_charge|consume_x_{kind}",
+            read_types=frozenset({f"SkillConsumes{kind.title()}ChargesOnUse"}),
+            read_text=rf"consumes? (?:an? |all |\w+ )?{kind} charges?",
+            build_stats=rf"gain_?\w*_{kind}_charge|grant_x_{kind}_charges|{kind}_charge_on",
+            not_stats=rf"cannot_gain_\w*{kind}_charge")
+      for kind in ("power", "frenzy", "endurance")),
     State("Infusion", read_stats=r"consumes_a_\w+_infusion|from_infusion", read_text=r"\binfusions?\b",
           build_stats=r"spawn_\w*infusion", build_types=frozenset({"GeneratesInfusion"})),
     State("Remnant", read_stats=r"remnant", read_text=r"\bremnants?\b", build_stats=r"spawn_remnant|create_\w*remnant",

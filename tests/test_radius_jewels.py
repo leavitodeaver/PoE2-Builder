@@ -318,6 +318,26 @@ def test_leylines_enlarges_non_unique_time_lost_jewels_in_what_ifs_and_commits(d
         build.restore(snap)
 
 
+def test_an_empty_socket_s_what_if_sees_the_enlarged_radius(disciple, engine):
+    """(MODEL23, TRAINFIX_12DEC (4)) the bridge enlarged only FILLED sockets' radii, so a jewel's what-if into an empty
+    socket read its base radius while the equip read the larger one (POE2T24212: Spark FullDPS 1379.6 by the what-if,
+    1833.1 equipped): the search's jewel fill never saw what Leylines gives it, and the pairing test below failed."""
+    build = disciple.build
+    snap = build.snapshot()
+    socket = disciple.jewels.sync()[0]
+    slot = disciple.jewels.slot(socket)
+    strong = "\n".join(["Rarity: Rare", "Optimizer Jewel", "Time-Lost Ruby", "Item Level: 80", "Radius: Small",
+                        "Implicits: 0", "Small Passive Skills in Radius also grant 40% increased Damage"])
+    try:
+        assert slot not in build.equipped
+        engine.call("allocate", add=LEYLINES_PATH)
+        what_if = engine.call("itemDeltas", cases=[{"slot": slot, "raw": strong}], fields=["FullDPS"])["results"][0]
+        engine.call("equip", slot=slot, raw=strong)
+        assert engine.call("stats", fields=["FullDPS"])["FullDPS"] == pytest.approx(what_if["FullDPS"])
+    finally:
+        build.restore(snap)
+
+
 def test_the_search_pairs_leylines_with_a_time_lost_jewel(disciple, monkeypatch):
     from builder.search.context import ItemOption
 

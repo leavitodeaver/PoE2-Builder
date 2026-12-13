@@ -260,6 +260,49 @@ function ownBox(key, name, entry) {
     "owned");
 }
 
+// (UI12; AUDIT82 A67-169, SLOTS1 befaa556a / 1bb74e936) A required weapon or off-hand goes in WEAPON SET 1 (THE USER
+// 11 Dec: a required Benevolence went to weapon swap "instead of the primary"); its 'may go in weapon swap' tick
+// (request.weapon_swap_items: the unique's name or the item class) lets the search put it in weapon set 2 (or Master at
+// Arms' set 3) instead, where it does nothing for the main skill. Default off. One tick per NAME (the field lists names):
+// it sits on a name's first entry. Check request blocks (rule hands_set1) when the unticked ones can't fit set 1
+let swapOk = new Set();
+function isHandItem(key, name) {
+  const hands = options.hand_classes || [];
+  if (key === "uniques") return hands.includes(options.unique_types?.[name]);
+  if (key === "item_classes") return hands.includes(name);
+  return false;
+}
+/** The request's weapon_swap_items: the ticked names still required as a hand item, none when swap is 'never'. */
+function swapList() {
+  if ($("weapon_swap").value === "never") return [];
+  const listed = (key) => [...new Set(choices.require[key])].filter((name) => isHandItem(key, name) && swapOk.has(name));
+  return [...listed("uniques"), ...listed("item_classes")];
+}
+function swapBox(key, name) {
+  if (!isHandItem(key, name)) return null;
+  const never = $("weapon_swap").value === "never";
+  return el("label", { class: "own swap-ok", title: never ? "Weapon swap is set to 'never': every required weapon goes in weapon set 1"
+    : `Ticked: the search may put ${name} in weapon set 2 (or a third set), where it does nothing for the main skill. `
+      + "Unticked: it goes in weapon set 1, with the main skill" },
+  el("input", { type: "checkbox", checked: swapOk.has(name) && !never, disabled: never, "aria-label": `${name} may go in weapon swap`,
+    onchange: (event) => setSwapOk(name, event.target.checked) }),
+  "may go in weapon swap");
+}
+function setSwapOk(name, on) {
+  if (on) swapOk.add(name); else swapOk.delete(name);
+  drawChips("require", "uniques");
+  drawChips("require", "item_classes");
+  formChanged();
+}
+/** (UI12) The inventory screen's row of the same ticks: one per required weapon / off-hand (inventory.js). */
+function swapTicks() {
+  const names = [...new Set(choices.require.uniques)].filter((n) => isHandItem("uniques", n)).map((n) => ["uniques", n])
+    .concat([...new Set(choices.require.item_classes)].filter((n) => isHandItem("item_classes", n)).map((n) => ["item_classes", n]));
+  return names.map(([key, name]) => el("span", { class: "swap-tick" },
+    el("span", { class: "thing" }, key === "item_classes" ? `a ${name}` : name), swapBox(key, name)));
+}
+globalThis.swapTicks = swapTicks;
+
 /** The little Require / Ban switch; onFlip moves the entry to the other side. */
 function modeToggle(mode, name, onFlip, note = "") {
   const req = mode === "require";
@@ -320,6 +363,7 @@ function choiceChip(mode, key, name, at = null) {
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
     key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
+    mode === "require" && !nth ? swapBox(key, name) : null, // (UI12) the 'may go in weapon swap' tick
     mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
       parkedHint(parkedCopies[`${key}|${name}`])) : null,
     nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
@@ -690,6 +734,10 @@ function readForm() {
     owned_gems: ownedLists().gems,
     owned_augments: ownedLists().augments,
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
+    // (UI11) the inventory screen's per-slot picks (inventory.js; SLOTS1's schema.SlotPick)
+    slot_picks: globalThis.Inventory ? Inventory.list() : [],
+    // (UI12; A67-169) the 'may go in weapon swap' ticks on required weapons / off-hands (swapList)
+    weapon_swap_items: swapList(),
     offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
@@ -716,7 +764,8 @@ function writeForm(request) {
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
   set("level", request.level);
-  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? 0 };
+  // (GGG5, the manager 11 Dec 12:14) no saved choice: Olroth's Boon is on under the 1.0 rules (the server's default too)
+  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? (options && options.rules_1_0 ? 1 : 0) };
   $("martyr_point").checked = loadedPoints.main > 0;
   $("olroth_boon").checked = loadedPoints.set > 0;
   set("class_name", request.class_name);
@@ -737,13 +786,16 @@ function writeForm(request) {
   }
   legacyWeapons(request);
   writeOwnedBoxes(request);
+  swapOk = new Set(request.weapon_swap_items ?? []); // (UI12)
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
+  globalThis.Inventory?.load(request.slot_picks ?? []); // (UI11)
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
   // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
   for (const picker of singlePickers) picker.settle();
   set("weapon_swap", request.weapon_swap);
+  drawChips("require", "uniques"); drawChips("require", "item_classes"); // (UI12: the swap ticks follow 'never')
   set("defence", request.defence);
   for (const key of FLOORS) set(`floor-${key}`, request.floors[key]);
   for (const type of options.enums.damage) {
@@ -759,6 +811,7 @@ function writeForm(request) {
   $("preview_1_0").checked = !!request.preview_1_0;
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
+  effortHint();  // (FINALIZE5: a loaded request's time against the shortest workable)
   showIssues(null);
   scheduleCheck(); // (UI3)
   markFormSaved(); // (UI8; F12)
@@ -916,9 +969,11 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name,
+      // (UI10; UIBREAK3 F37) the name in its own box (it wraps), so a long one can't squeeze the date to one character
+      el("button", { type: "button", class: "open request-entry", onclick: () => askBeforeDiscard(`Opening "${entry.name}"`, () => openRequest(entry.id)) },
+        el("span", { class: "open-name" }, entry.name),
         // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
-        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
+        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, `Saved ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
   globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
@@ -935,8 +990,32 @@ async function openRequest(id) {
 async function deleteRequest(entry) {
   if (!confirm(`Delete "${entry.name}"?`)) return;
   await api(`/api/requests/${entry.id}`, { method: "DELETE" });
-  if (entry.id === currentId) newRequest();
+  // (UI10; UIBREAK3 F36) deleting the saved row the form has open: unsaved edits stay in the form, as a new request
+  if (entry.id === currentId) {
+    if (hasUnsavedEdits()) { currentId = null; currentVersion = null; } else newRequest();
+  }
   refreshSaved();
+}
+
+/** (UI10; UIBREAK3 F36) Library > 'New request' (and opening another row) wiped the Build form's unsaved edits with no
+ * word, and the page stayed on the Library, so nothing visible happened. With unsaved edits it now asks in the page
+ * (Discard them / Keep editing); then it goes to the form. */
+function askBeforeDiscard(what, proceed) {
+  const box = $("library-ask");
+  const done = async () => { box.hidden = true; await proceed(); };
+  if (!hasUnsavedEdits()) return done();
+  const name = $("name").value.trim();
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  box.replaceChildren(`The Build form has changes you haven't saved${name ? ` ("${name}")` : ""}. ${what} discards them. `,
+    button("Discard them", done), " ",
+    button("Keep editing", () => { box.hidden = true; globalThis.go?.("build"); }));
+  box.hidden = false;
+  box.querySelector("button")?.focus();
+}
+
+/** (UI10; F36) the Library's 'New request': asks first if the form has unsaved edits, then shows the fresh form. */
+function startNewRequest() {
+  return askBeforeDiscard("Starting a new request", () => { newRequest(); globalThis.go?.("build"); });
 }
 
 function newRequest() {
@@ -952,18 +1031,22 @@ let currentVersion = null;
 
 /** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
 async function copyName(name) {
-  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => String(entry.name).trim().toLowerCase())); // (UI10; F38)
   const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
   for (let n = 1; ; n += 1) {
     const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
-    if (!taken.has(candidate)) return candidate;
+    if (!taken.has(candidate.trim().toLowerCase())) return candidate;
   }
 }
 
-/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null. */
+/** (UI10; UIBREAK3 F38) Names compared as a person reads them: case and outer spaces don't count. */
+const sameName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null.
+ * (UI10; F38) 'UIBREAK3 dup' and 'uibreak3 DUP' are the same name. */
 async function nameTaken(name) {
   const saved = await api("/api/requests").catch(() => []);
-  return (Array.isArray(saved) ? saved : []).find((entry) => entry.name === name && entry.id !== currentId) || null;
+  return (Array.isArray(saved) ? saved : []).find((entry) => sameName(entry.name, name) && entry.id !== currentId) || null;
 }
 
 async function save(choice = null, target = null) {
@@ -1087,7 +1170,23 @@ function checkDpsNote(match) {
       + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
 }
 
-async function inspect() {
+/** (UI10; UIBREAK3 F44) Which request the 'Requested vs delivered' rows judge, with a button for the other one. */
+function checkedAgainstNote(against) {
+  if (!against) return null;
+  const button = (label, value) => el("button", { type: "button", class: "against-switch", onclick: () => inspect(value) }, label);
+  if (against.kind === "result") {
+    return el("p", { class: "hint checked-against" },
+      `Judged against the request this saved result was searched with ("${against.request_name || "Untitled request"}"). `,
+      button("Judge against the Build form's request instead", "form"));
+  }
+  const fresh = currentId === null && !hasUnsavedEdits();
+  return el("p", { class: "hint checked-against" },
+    `Judged against the Build form's request ("${against.request_name || "Untitled request"}")`
+    + (fresh ? ": a fresh form, so the default floors. " : ". "),
+    against.result_has_own ? button("Judge against the saved result's own request", null) : null);
+}
+
+async function inspect(against = null) {
   const output = $("inspect-result");
   const button = $("inspect");
   const code = $("inspect-code").value.trim();
@@ -1099,7 +1198,7 @@ async function inspect() {
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
-    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm() } });
+    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm(), ...(against ? { against } : {}) } });
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
@@ -1121,8 +1220,8 @@ async function inspect() {
   if (result.issues?.some((issue) => issue.level === "error")) {
     parts.push(el("p", { class: "error-text" }, "The request has errors (see Check request), so some rows may be missing."));
   }
-  if (result.checks) parts.push(...checksTable(result.checks));
-  output.replaceChildren(...parts);
+  if (result.checks) { const [head, table] = checksTable(result.checks); parts.push(head, checkedAgainstNote(result.checked_against), table); }
+  output.replaceChildren(...parts.filter(Boolean));
 }
 
 // Optimizer --------------------------------------------------------------------------------
@@ -1151,17 +1250,28 @@ function logLine(event) {
   return el("li", {}, el("span", { class: "t" }, t), text);
 }
 
+// (UI10; UIBREAK3 F40) the status line said "Starting…" the whole time a search screened / probed skills (110 s; to
+// the end of a run that scored nothing, its phase line already "Finished."): until the first scored build it names
+// the phase the server reports, and a run that ends with none says how it ended
+const runStatus = { id: null, scored: false, phase: "" };
+
 function showRun(run, events) {
   $("run-progress").hidden = false;
+  if (runStatus.id !== run.id) Object.assign(runStatus, { id: run.id, scored: false, phase: "" });
   const log = $("run-log");
   for (const event of events) {
+    if (event.kind === "status" && event.message) runStatus.phase = event.message;
     if (event.kind === "progress") {
+      runStatus.scored = true;
       $("run-status").textContent = `${formatNumber(event.evals_per_second)} evaluations/s across ${event.tasks} searches · `
         + `${formatNumber(event.evals)} so far · leading: ${event.leader} at ${formatNumber(event.leader_dps)} DPS (${event.phase})`;
       continue;
     }
     log.append(logLine(event));
     log.scrollTop = log.scrollHeight;
+  }
+  if (!runStatus.scored && run.status === "running" && !run.stopping) {
+    $("run-status").textContent = runStatus.phase ? `${runStatus.phase} · no build scored yet` : "Starting…";
   }
   const elapsed = Date.now() / 1000 - run.started;
   $("run-bar").style.width = `${Math.min(100, (100 * elapsed) / Math.max(run.seconds, 1))}%`;
@@ -1194,6 +1304,9 @@ async function pollRun(runId, since = 0) {
   $("run-bar").style.width = "100%";
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
+  else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
+    $("run-status").textContent = run.status === "error" ? (globalThis.runFailure ? runFailure(run) : "The run failed.") : "Finished.";
+  }
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {
@@ -1424,6 +1537,7 @@ function resultHeader(result) {
     ? el("div", { class: "verdict ok" }, "Every requirement is met.")
     : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:"
       : result.status === "stopped" ? "Stopped before any build was found."  // (SEARCH73, F26: not judged)
+      : result.status === "unfinished" ? "Not finished: the search's time ran out before it had a build."  // (FINALIZE2, F39)
       : "Infeasible: no build met every requirement.",
       el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
         (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
@@ -1463,13 +1577,20 @@ function resultHeader(result) {
 function ascendancyNodesLine(result) {
   const nodes = result.ascendancy_nodes || [];
   if (!nodes.length) return null;
-  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone");
-  const small = nodes.length - named.length;
+  // (UI10; UIBREAK3 F42) a choose-one option taken (option_of: its parent, from the server) is named beside its
+  // parent, 'Lead the Crusade (Crusade of Faith)', not counted among the small passives
+  const chosen = {};
+  for (const n of nodes) if (n.option_of) (chosen[n.option_of] ??= []).push(n.name);
+  const parentTaken = new Set(nodes.filter((n) => chosen[n.name]).map((n) => n.name));
+  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone" || chosen[n.name]
+    || (n.option_of && !parentTaken.has(n.option_of)));
+  const small = nodes.filter((n) => !named.includes(n) && !(n.option_of && parentTaken.has(n.option_of))).length;
   const parts = [];
   named.forEach((n, i) => {
     if (i) parts.push(" · ");
     parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
       : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
+    for (const option of chosen[n.name] || []) parts.push(" (", el("span", { class: "asc-node asc-option" }, tipThing("passives", option)), ")");
   });
   if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
   return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);
@@ -2040,8 +2161,27 @@ function describeWorkers(s) {
     + "come first. Changes apply to the next run.";
 }
 
+// (FINALIZE5; the manager 11 Dec 23:58 (2)) the shortest search time that holds the finishing steps on this PC at the
+// chosen workers (/api/settings' shortest_minutes, from their measured costs): a shorter time still runs, said here
+let shortestMinutes = null;
+
+function effortHint() {
+  const hint = $("effort-hint");
+  if (!hint) return;
+  const minutes = num("effort_minutes") ?? 10;
+  if (!shortestMinutes || minutes >= shortestMinutes) {
+    hint.hidden = true;
+    return;
+  }
+  hint.textContent = `With ${$("workers")?.value || "these"} worker(s), this PC needs about ${shortestMinutes} minute(s) `
+    + "to search and then finish the build (spend every point, fill every slot, set the press rates). A shorter time "
+    + "still runs, but its finishing steps run past the time asked, in their shortest form.";
+  hint.hidden = false;
+}
+
 async function loadSettings() {
   const s = await api("/api/settings");
+  shortestMinutes = s.shortest_minutes ?? null;
   const select = $("workers");
   select.replaceChildren();
   for (let count = 1; count <= s.max_workers; count++) {
@@ -2050,6 +2190,7 @@ async function loadSettings() {
   }
   select.value = s.workers;
   describeWorkers(s);
+  effortHint();
   let saved = s.workers; // (UI9; UIBREAK2 F30) what the server holds: the select goes back to it when a save fails
   select.addEventListener("change", async () => {
     const error = $("workers-error");
@@ -2058,6 +2199,8 @@ async function loadSettings() {
       saved = now.workers;
       error.hidden = true;
       describeWorkers(now);
+      shortestMinutes = now.shortest_minutes ?? null;  // (FINALIZE5: it depends on the workers)
+      effortHint();
     } catch (failure) {
       // the select, the hint and the rail badge kept three different stories: put the select back and say so
       select.value = saved;
@@ -2111,15 +2254,18 @@ async function start() {
   }
   renderDamageInputs();
   setupOwned();
+  globalThis.Inventory?.setup(); // (UI11) the inventory screen
+  $("weapon_swap").addEventListener("change", () => { drawChips("require", "uniques"); drawChips("require", "item_classes"); }); // (UI12)
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
-  $("new-request").addEventListener("click", newRequest);
+  $("new-request").addEventListener("click", () => startNewRequest()); // (UI10; F36)
   $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
-  $("inspect").addEventListener("click", inspect);
+  $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("effort_minutes").addEventListener("input", effortHint);  // (FINALIZE5: the shortest workable time)
   $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);
   $("refresh-prices").addEventListener("click", () => loadPrices(true));

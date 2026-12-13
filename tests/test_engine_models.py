@@ -226,12 +226,26 @@ def test_a_build_that_counts_on_cast_on_dodge_loses_its_rolling_time(engine):
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
-    before = build.call("stats", fields=["Speed"])["Speed"]
+
+    def red_flash() -> float:
+        """The red-flash row's Speed factor (1.0 with no row)."""
+        import re
+
+        row = next((n for n in search.assumptions.active
+                    if n["label"].startswith("Time spent moving out of the boss's red-flash")), None)
+        found = re.search(r"Speed x([\d.]+)", str(row and row.get("value")))
+        return float(found.group(1)) if found else 1.0
+
+    before, flash_before = build.call("stats", fields=["Speed"])["Speed"], red_flash()
     build.set_group(gems=[{"name": "Cast on Dodge", "level": 20, "quality": 0},
                           {"name": "Fireball", "level": 20, "quality": 0}], label="meta", fullDPS=True)
     search.resolve()
-    after = build.call("stats", fields=["Speed"])["Speed"]
-    assert after == pytest.approx(before * 0.625, rel=0.02)
+    after, flash_after = build.call("stats", fields=["Speed"])["Speed"], red_flash()
+    # (TRAIN176G, the manager 06:58) MODEL15 ed4ec1436: the rolls also carry the build out of the boss's red flashes,
+    # so the red-flash cut the bare build pays (x0.865 here) is not paid twice: the 37.5% is measured against the
+    # Speed without that cut. This bare build rolls more often than it has red flashes to dodge: none left to pay.
+    assert flash_before < 1.0 and flash_after == pytest.approx(1.0), (flash_before, flash_after)
+    assert after == pytest.approx(before / flash_before * flash_after * 0.625, rel=0.02)
     assert any("Time spent dodge rolling" in n["label"] for n in search.assumptions.active)
 
 
@@ -467,10 +481,12 @@ def test_a_chance_not_to_count_an_empowered_attack_raises_pobs_warcry_count(engi
     assert any(n["label"].startswith("Empowering skills: chance not to count") for n in search.assumptions.active)
 
 
-def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine):
+def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_all_fight(engine, monkeypatch):
     """MECHB42 (an OVERCOUNT in Full DPS): PoB scores Living Lightning as one minion Zapping every 0.14 s all fight (304
     DPS on a 61-DPS Lightning Arrow, probe POE2T4627); the game's minions disperse after 3 Attacks, one per Lightning hit
-    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS."""
+    of the supported skill. The model counts that and takes PoB's own entry out of Full DPS. (MODEL15: the 0.5 rules;
+    1.0 reworked it, tests/test_model15_living_lightning_engine.py)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -753,10 +769,23 @@ def test_the_roar_round_gives_an_attack_build_ferocious_roar(engine):
     assert broken and "6,147" in broken["evidence"]
 
 
-def test_gems_the_search_added_are_raised_as_the_attributes_allow(engine):
+def test_gems_the_search_added_are_raised_as_the_attributes_allow(engine, monkeypatch):
     """Task 0 (MECH8): every skill and meta gem the search adds goes in at the level usable then and is raised later, as
-    persistent skills were: a roar left at gem level 1 comes back up to the highest level the build can use."""
+    persistent skills were: a roar left at gem level 1 comes back up to the highest level the build can use.
+    (RECHECK2, 12 Dec, TRAIN176G's placement on RECHECK1B 8794baf93) On this bare build the roar's level moves nothing
+    real: PoB's Ferocious Roar levels 1-3 change only its Mana cost (paid here, no deficit at any level) and its Armour
+    Break per hit; its Rage (200 centirage per Power) is the same, and PoB's own DPS is the same at 1-3 (47.88, probe
+    POE2T20818). The 1.0 weapon row moved the slam's speed so the Rage model's held Rage (round-behind noise, 0.61 vs
+    0.43) sits on PoB's 2-decimal rounding of the MORE Damage product (ModList.MoreInternal round(modResult, 2)): +1%
+    at level 1, +0% at 3, a log(1.01) score step, past the relevel's log1p(0.001) noise. Not the cost cap. The test
+    keeps its subject (the relevel raises the roar) with a tolerance of one such step; the rounding itself is the
+    manager's open question (RECHECK2 report, turn 6)."""
+    import math
+
+    from builder.search import gems as gems_mod
     from builder.search.gems import ROAR_LABEL
+
+    monkeypatch.setattr(gems_mod, "RELEVEL_TOLERANCE", math.log1p(0.011))  # (one PoB MORE-rounding step, above)
 
     payload = make_payload(BuildRequest(main_skill="Furious Slam"))
     skeleton = enumerate_skeletons(Context(payload), ["Furious Slam"])[0][0]
@@ -1853,6 +1882,8 @@ def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the curse's press and Annihilation's rate, at full use)
     build = search.build
     build.call("addSkillGroup", text="Despair 20/0 1\nHayoxi's Fulmination 1/0 1")
     group = build.groups()[-1]["index"]

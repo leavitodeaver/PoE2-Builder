@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 import gate4  # noqa: E402
-from builder.request.schema import BuildRequest  # noqa: E402
+from builder.request.schema import BuildRequest, weapon_set_points  # noqa: E402
 from builder.search.skeletons import Skeleton  # noqa: E402
 
 
@@ -24,7 +24,9 @@ def test_a_reference_one_point_over_with_the_martyrs_default_point_is_credited()
     search, calls = _search(118, 117)  # (its budget already holds the request's 1 default point)
     assert gate4.credit_extra_points(search, BuildRequest()) == 1
     assert search.skeleton.import_points == 1
-    assert ("setExtraPoints", {"points": 2, "weaponSetPoints": 0}) in calls and calls[-1][0] == "refresh"
+    # (GGG5: the rules' default, Olroth's Boon's point under 1.0, 0 under 0.5)
+    want = weapon_set_points(BuildRequest())
+    assert ("setExtraPoints", {"points": 2, "weaponSetPoints": want}) in calls and calls[-1][0] == "refresh"
 
 
 def test_more_over_than_the_extras_allow_is_not_credited_and_none_over_is_nothing():

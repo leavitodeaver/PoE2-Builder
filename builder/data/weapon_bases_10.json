@@ -1,0 +1,2701 @@
+{
+"source": "PoB's exporter on the 1.0 files (data/pob-data-1_0/game-27312575/Data/Bases), checked against data/snapshot-27312575/tables/WeaponTypes.json",
+"bases": {
+"Aberrant Sledge": {
+"PhysicalMin": 68,
+"PhysicalMax": 141,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Abyssal Flail": {
+"PhysicalMin": 34,
+"PhysicalMax": 63,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Adherent Bow": {
+"PhysicalMin": 35,
+"PhysicalMax": 59,
+"ChaosMin": 14,
+"ChaosMax": 32,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Aegis Quarterstaff": {
+"PhysicalMin": 63,
+"PhysicalMax": 104,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Aeonic Quarterstaff": {
+"PhysicalMin": 49,
+"PhysicalMax": 82,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Akoyan Club": {
+"PhysicalMin": 50,
+"PhysicalMax": 83,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Akoyan Spear": {
+"PhysicalMin": 37,
+"PhysicalMax": 69,
+"CritChanceBase": 7.5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Alloy Crossbow": {
+"PhysicalMin": 13,
+"PhysicalMax": 45,
+"CritChanceBase": 5,
+"AttackRateBase": 1.65,
+"Range": 120,
+"ReloadTimeBase": 0.7
+},
+"Alpha Talisman": {
+"PhysicalMin": 71,
+"PhysicalMax": 107,
+"CritChanceBase": 9,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Ancestral Sword": {
+"PhysicalMin": 59,
+"PhysicalMax": 110,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Anima Quarterstaff": {
+"PhysicalMin": 47,
+"PhysicalMax": 79,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Anvil Maul": {
+"PhysicalMin": 86,
+"PhysicalMax": 117,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Arced Blade": {
+"PhysicalMin": 30,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 16
+},
+"Arched Greataxe": {
+"PhysicalMin": 16,
+"PhysicalMax": 54,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Arcing Quarterstaff": {
+"PhysicalMin": 13,
+"PhysicalMax": 53,
+"LightningMin": 1,
+"LightningMax": 75,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Arming Longsword": {
+"PhysicalMin": 46,
+"PhysicalMax": 96,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Artillery Bow": {
+"PhysicalMin": 31,
+"PhysicalMax": 57,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Ashbark Talisman": {
+"PhysicalMin": 51,
+"PhysicalMax": 107,
+"FireMin": 22,
+"FireMax": 45,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Balanced Longsword": {
+"PhysicalMin": 92,
+"PhysicalMax": 124,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Bandit Hatchet": {
+"PhysicalMin": 13,
+"PhysicalMax": 31,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Bandit Mace": {
+"PhysicalMin": 47,
+"PhysicalMax": 64,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Barbarous Quarterstaff": {
+"PhysicalMin": 42,
+"PhysicalMax": 70,
+"CritChanceBase": 13,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Barbed Spear": {
+"PhysicalMin": 20,
+"PhysicalMax": 38,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 15
+},
+"Barrier Quarterstaff": {
+"PhysicalMin": 37,
+"PhysicalMax": 62,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Bastard Sword": {
+"PhysicalMin": 12,
+"PhysicalMax": 22,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Battle Axe": {
+"PhysicalMin": 29,
+"PhysicalMax": 67,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Battle Pick": {
+"PhysicalMin": 36,
+"PhysicalMax": 48,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Bearded Axe": {
+"PhysicalMin": 8,
+"PhysicalMax": 21,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Blackfire Crossbow": {
+"PhysicalMin": 11,
+"PhysicalMax": 66,
+"FireMin": 6,
+"FireMax": 36,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Blacksmith Maul": {
+"PhysicalMin": 65,
+"PhysicalMax": 88,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Bladed Quarterstaff": {
+"PhysicalMin": 44,
+"PhysicalMax": 91,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Bladed Spear": {
+"PhysicalMin": 33,
+"PhysicalMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 15
+},
+"Bleak Crossbow": {
+"PhysicalMin": 24,
+"PhysicalMax": 95,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 1
+},
+"Bloodletting Dagger": {
+"PhysicalMin": 13,
+"PhysicalMax": 34,
+"CritChanceBase": 15,
+"AttackRateBase": 1.7,
+"Range": 14
+},
+"Boarding Hatchet": {
+"PhysicalMin": 24,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Bolting Quarterstaff": {
+"PhysicalMin": 23,
+"PhysicalMax": 93,
+"LightningMin": 1,
+"LightningMax": 100,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Bombard Crossbow": {
+"PhysicalMin": 12,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Branched Spear": {
+"PhysicalMin": 23,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Brigand Mace": {
+"PhysicalMin": 26,
+"PhysicalMax": 35,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Broad Spear": {
+"PhysicalMin": 32,
+"PhysicalMax": 48,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 15
+},
+"Broadsword": {
+"PhysicalMin": 9,
+"PhysicalMax": 12,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Calescent Hammer": {
+"PhysicalMin": 23,
+"PhysicalMax": 38,
+"FireMin": 23,
+"FireMax": 38,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Cannonade Crossbow": {
+"PhysicalMin": 19,
+"PhysicalMax": 90,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Carving Hatchet": {
+"PhysicalMin": 19,
+"PhysicalMax": 44,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Cavalry Bow": {
+"PhysicalMin": 49,
+"PhysicalMax": 82,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Ceremonial Halberd": {
+"PhysicalMin": 50,
+"PhysicalMax": 116,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Chain Flail": {
+"PhysicalMin": 8,
+"PhysicalMax": 14,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Changeling Talisman": {
+"PhysicalMin": 8,
+"PhysicalMax": 13,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Charged Dirk": {
+"PhysicalMin": 9,
+"PhysicalMax": 49,
+"LightningMin": 3,
+"LightningMax": 21,
+"CritChanceBase": 15,
+"AttackRateBase": 1.7,
+"Range": 14
+},
+"Charred Shortsword": {
+"PhysicalMin": 15,
+"PhysicalMax": 28,
+"FireMin": 6,
+"FireMax": 12,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Chieftain Bow": {
+"PhysicalMin": 38,
+"PhysicalMax": 79,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Chieftain Sword": {
+"PhysicalMin": 39,
+"PhysicalMax": 72,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Cinderbark Talisman": {
+"PhysicalMin": 12,
+"PhysicalMax": 25,
+"FireMin": 5,
+"FireMax": 11,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Cinquedea": {
+"PhysicalMin": 15,
+"PhysicalMax": 45,
+"CritChanceBase": 15,
+"AttackRateBase": 1.75,
+"Range": 14
+},
+"Claymore": {
+"PhysicalMin": 67,
+"PhysicalMax": 91,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Commander Sword": {
+"PhysicalMin": 40,
+"PhysicalMax": 54,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Composite Bow": {
+"PhysicalMin": 19,
+"PhysicalMax": 31,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Condemned Talisman": {
+"PhysicalMin": 63,
+"PhysicalMax": 106,
+"CritChanceBase": 9,
+"AttackRateBase": 1.15,
+"Range": 12
+},
+"Conscripted Instrument": {
+"PhysicalMin": 28,
+"PhysicalMax": 96,
+"CritChanceBase": 5,
+"AttackRateBase": 1.65,
+"Range": 120,
+"ReloadTimeBase": 0.7
+},
+"Construct Crossbow": {
+"PhysicalMin": 16,
+"PhysicalMax": 63,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 1
+},
+"Construct Hammer": {
+"PhysicalMin": 37,
+"PhysicalMax": 45,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 13
+},
+"Corroded Longsword": {
+"PhysicalMin": 9,
+"PhysicalMax": 14,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 16
+},
+"Coursing Spear": {
+"PhysicalMin": 31,
+"PhysicalMax": 52,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Covetous Blade": {
+"PhysicalMin": 62,
+"PhysicalMax": 104,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Crackling Quarterstaff": {
+"PhysicalMin": 6,
+"PhysicalMax": 23,
+"LightningMin": 1,
+"LightningMax": 35,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Crescent Axe": {
+"PhysicalMin": 18,
+"PhysicalMax": 37,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Crescent Dagger": {
+"PhysicalMin": 22,
+"PhysicalMax": 50,
+"CritChanceBase": 15,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Crescent Quarterstaff": {
+"PhysicalMin": 18,
+"PhysicalMax": 38,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Crone Knife": {
+"PhysicalMin": 4,
+"PhysicalMax": 9,
+"ColdMin": 1,
+"ColdMax": 3,
+"CritChanceBase": 17,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Crossblade Spear": {
+"PhysicalMin": 26,
+"PhysicalMax": 53,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Crown Mace": {
+"PhysicalMin": 41,
+"PhysicalMax": 84,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Crude Bow": {
+"PhysicalMin": 6,
+"PhysicalMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Cruel Talisman": {
+"PhysicalMin": 70,
+"PhysicalMax": 117,
+"CritChanceBase": 8,
+"AttackRateBase": 1.15,
+"Range": 12
+},
+"Crumbling Maul": {
+"PhysicalMin": 56,
+"PhysicalMax": 69,
+"CritChanceBase": 8,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Cultist Bow": {
+"PhysicalMin": 22,
+"PhysicalMax": 37,
+"ChaosMin": 7,
+"ChaosMax": 19,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Cultist Greathammer": {
+"PhysicalMin": 35,
+"PhysicalMax": 48,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Cumbrous Crossbow": {
+"PhysicalMin": 23,
+"PhysicalMax": 90,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 120,
+"ReloadTimeBase": 0.9
+},
+"Cursed Blade": {
+"PhysicalMin": 62,
+"PhysicalMax": 104,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Cutlass": {
+"PhysicalMin": 33,
+"PhysicalMax": 49,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Dark Blade": {
+"PhysicalMin": 33,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Dedalian Crossbow": {
+"PhysicalMin": 23,
+"PhysicalMax": 93,
+"CritChanceBase": 7,
+"AttackRateBase": 1.3,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Desolate Crossbow": {
+"PhysicalMin": 28,
+"PhysicalMax": 113,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 1
+},
+"Disintegrating Maul": {
+"PhysicalMin": 84,
+"PhysicalMax": 102,
+"CritChanceBase": 8,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Double Limb Bow": {
+"PhysicalMin": 37,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Dread Hatchet": {
+"PhysicalMin": 32,
+"PhysicalMax": 74,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Dread Longsword": {
+"PhysicalMin": 54,
+"PhysicalMax": 112,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Dreaming Quarterstaff": {
+"PhysicalMin": 97,
+"PhysicalMax": 131,
+"CritChanceBase": 0,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Dualstring Bow": {
+"PhysicalMin": 19,
+"PhysicalMax": 35,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Dull Hatchet": {
+"PhysicalMin": 4,
+"PhysicalMax": 10,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Dyad Crossbow": {
+"PhysicalMin": 10,
+"PhysicalMax": 39,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Elegant Crossbow": {
+"PhysicalMin": 24,
+"PhysicalMax": 111,
+"CritChanceBase": 8.5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Elegant Glaive": {
+"PhysicalMin": 17,
+"PhysicalMax": 59,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Ember Greataxe": {
+"FireMin": 53,
+"FireMax": 141,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Energy Blade One Handed": {
+"PhysicalMin": 0,
+"PhysicalMax": 0,
+"CritChanceBase": 7,
+"AttackRateBase": 1.7,
+"Range": 13
+},
+"Energy Blade Two Handed": {
+"PhysicalMin": 0,
+"PhysicalMax": 0,
+"CritChanceBase": 7,
+"AttackRateBase": 1.6,
+"Range": 16
+},
+"Engraved Crossbow": {
+"PhysicalMin": 30,
+"PhysicalMax": 90,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.6
+},
+"Engraved Knife": {
+"PhysicalMin": 8,
+"PhysicalMax": 33,
+"CritChanceBase": 15,
+"AttackRateBase": 1.6,
+"Range": 14
+},
+"Esoteric Crossbow": {
+"PhysicalMin": 29,
+"PhysicalMax": 87,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 120,
+"ReloadTimeBase": 0.95
+},
+"Ethereal Blade": {
+"PhysicalMin": 5,
+"PhysicalMax": 10,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 14
+},
+"Execratus Hammer": {
+"PhysicalMin": 41,
+"PhysicalMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Executioner Greataxe": {
+"PhysicalMin": 9,
+"PhysicalMax": 38,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Extended Cleaver": {
+"PhysicalMin": 8,
+"PhysicalMax": 25,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Extravagant Crossbow": {
+"PhysicalMin": 37,
+"PhysicalMax": 111,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 120,
+"ReloadTimeBase": 0.95
+},
+"Falchion": {
+"PhysicalMin": 40,
+"PhysicalMax": 67,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Familial Talisman": {
+"PhysicalMin": 22,
+"PhysicalMax": 37,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Fanatic Bow": {
+"PhysicalMin": 45,
+"PhysicalMax": 75,
+"ChaosMin": 28,
+"ChaosMax": 64,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Fanatic Greathammer": {
+"PhysicalMin": 92,
+"PhysicalMax": 125,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Fang Talisman": {
+"PhysicalMin": 74,
+"PhysicalMax": 124,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Felled Greatclub": {
+"PhysicalMin": 11,
+"PhysicalMax": 15,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Fishing Rod": {
+"PhysicalMin": 9,
+"PhysicalMax": 17,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 13
+},
+"Flamberge": {
+"PhysicalMin": 57,
+"PhysicalMax": 118,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Flanged Mace": {
+"PhysicalMin": 48,
+"PhysicalMax": 72,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Flared Mace": {
+"PhysicalMin": 36,
+"PhysicalMax": 54,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Flexed Crossbow": {
+"PhysicalMin": 24,
+"PhysicalMax": 111,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Flourished Longsword": {
+"PhysicalMin": 45,
+"PhysicalMax": 60,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Flying Spear": {
+"PhysicalMin": 47,
+"PhysicalMax": 79,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Forge Maul": {
+"PhysicalMin": 22,
+"PhysicalMax": 30,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Forked Spear": {
+"PhysicalMin": 12,
+"PhysicalMax": 35,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Fortified Hammer": {
+"PhysicalMin": 70,
+"PhysicalMax": 86,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 13
+},
+"Frenzied Talisman": {
+"PhysicalMin": 26,
+"PhysicalMax": 44,
+"CritChanceBase": 8,
+"AttackRateBase": 1.3,
+"Range": 12
+},
+"Fungal Talisman": {
+"PhysicalMin": 70,
+"PhysicalMax": 117,
+"CritChanceBase": 8,
+"AttackRateBase": 1.3,
+"Range": 12
+},
+"Fury Cleaver": {
+"PhysicalMin": 30,
+"PhysicalMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Fury Talisman": {
+"PhysicalMin": 53,
+"PhysicalMax": 98,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Gemini Bow": {
+"PhysicalMin": 39,
+"PhysicalMax": 72,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Gemini Crossbow": {
+"PhysicalMin": 29,
+"PhysicalMax": 118,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Giant Maul": {
+"PhysicalMin": 104,
+"PhysicalMax": 156,
+"CritChanceBase": 5,
+"AttackRateBase": 1,
+"Range": 15
+},
+"Glass Shank": {
+"PhysicalMin": 4,
+"PhysicalMax": 7,
+"CritChanceBase": 15,
+"AttackRateBase": 1.85,
+"Range": 14
+},
+"Golden Blade": {
+"PhysicalMin": 6,
+"PhysicalMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Gothic Quarterstaff": {
+"PhysicalMin": 16,
+"PhysicalMax": 26,
+"CritChanceBase": 13,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Gothic Sword": {
+"PhysicalMin": 35,
+"PhysicalMax": 53,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Graceful Quarterstaff": {
+"PhysicalMin": 42,
+"PhysicalMax": 78,
+"CritChanceBase": 12,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Grand Spear": {
+"PhysicalMin": 56,
+"PhysicalMax": 84,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 15
+},
+"Great Flail": {
+"PhysicalMin": 35,
+"PhysicalMax": 58,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Greatbow": {
+"PhysicalMin": 33,
+"PhysicalMax": 68,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.1,
+"Range": 120
+},
+"Greatmace": {
+"PhysicalMin": 70,
+"PhysicalMax": 117,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Greatsword": {
+"PhysicalMin": 81,
+"PhysicalMax": 190,
+"CritChanceBase": 7.5,
+"AttackRateBase": 1,
+"Range": 16
+},
+"Guarded Flail": {
+"PhysicalMin": 31,
+"PhysicalMax": 57,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Guardian Bow": {
+"PhysicalMin": 53,
+"PhysicalMax": 88,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Guardian Quarterstaff": {
+"PhysicalMin": 55,
+"PhysicalMax": 92,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Guardian Spear": {
+"PhysicalMin": 38,
+"PhysicalMax": 79,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Hardwood Spear": {
+"PhysicalMin": 5,
+"PhysicalMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Heartwood Shortbow": {
+"PhysicalMin": 41,
+"PhysicalMax": 76,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 120
+},
+"Heavy Bow": {
+"PhysicalMin": 45,
+"PhysicalMax": 75,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Heavy Greathammer": {
+"PhysicalMin": 86,
+"PhysicalMax": 116,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Hefty Quarterstaff": {
+"PhysicalMin": 37,
+"PhysicalMax": 78,
+"CritChanceBase": 10,
+"AttackRateBase": 1.25,
+"Range": 14
+},
+"Helix Spear": {
+"PhysicalMin": 38,
+"PhysicalMax": 71,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 15
+},
+"Hexed Blade": {
+"PhysicalMin": 20,
+"PhysicalMax": 42,
+"ColdMin": 6,
+"ColdMax": 14,
+"CritChanceBase": 17.5,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Holy Flail": {
+"PhysicalMin": 10,
+"PhysicalMax": 17,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Holy Longsword": {
+"PhysicalMin": 79,
+"PhysicalMax": 131,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Honed Dagger": {
+"PhysicalMin": 22,
+"PhysicalMax": 51,
+"CritChanceBase": 15,
+"AttackRateBase": 1.9,
+"Range": 14
+},
+"Hook Axe": {
+"PhysicalMin": 5,
+"PhysicalMax": 14,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Howling Talisman": {
+"PhysicalMin": 55,
+"PhysicalMax": 83,
+"CritChanceBase": 9,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Hungering Longsword": {
+"PhysicalMin": 64,
+"PhysicalMax": 107,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Hunting Spear": {
+"PhysicalMin": 10,
+"PhysicalMax": 17,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Icicle Flail": {
+"ColdMin": 24,
+"ColdMax": 55,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Imperial Sword": {
+"PhysicalMin": 55,
+"PhysicalMax": 74,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Infernal Crossbow": {
+"PhysicalMin": 18,
+"PhysicalMax": 106,
+"FireMin": 10,
+"FireMax": 57,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Intricate Crossbow": {
+"PhysicalMin": 29,
+"PhysicalMax": 101,
+"CritChanceBase": 5,
+"AttackRateBase": 1.65,
+"Range": 120,
+"ReloadTimeBase": 0.7
+},
+"Iron Flail": {
+"PhysicalMin": 14,
+"PhysicalMax": 23,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Ironhead Spear": {
+"PhysicalMin": 9,
+"PhysicalMax": 12,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Ironwood Greathammer": {
+"PhysicalMin": 90,
+"PhysicalMax": 168,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Ironwood Shortbow": {
+"PhysicalMin": 41,
+"PhysicalMax": 76,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 120
+},
+"Jade Club": {
+"PhysicalMin": 34,
+"PhysicalMax": 56,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Jade Talisman": {
+"PhysicalMin": 92,
+"PhysicalMax": 138,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 12
+},
+"Jagged Greataxe": {
+"PhysicalMin": 39,
+"PhysicalMax": 91,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Jagged Spear": {
+"PhysicalMin": 33,
+"PhysicalMax": 61,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 15
+},
+"Kalguuran Forgehammer": {
+"PhysicalMin": 33,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Kalguuran Shortsword": {
+"PhysicalMin": 35,
+"PhysicalMax": 74,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Keyblade": {
+"PhysicalMin": 1,
+"PhysicalMax": 1,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Khanda": {
+"PhysicalMin": 72,
+"PhysicalMax": 133,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Kopis": {
+"PhysicalMin": 30,
+"PhysicalMax": 56,
+"CritChanceBase": 8,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Leaden Greathammer": {
+"PhysicalMin": 53,
+"PhysicalMax": 72,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Light Halberd": {
+"PhysicalMin": 9,
+"PhysicalMax": 23,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 15
+},
+"Lithe Blade": {
+"PhysicalMin": 64,
+"PhysicalMax": 118,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 16
+},
+"Long Quarterstaff": {
+"PhysicalMin": 8,
+"PhysicalMax": 17,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Lumbering Talisman": {
+"PhysicalMin": 65,
+"PhysicalMax": 98,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 12
+},
+"Lumen Mace": {
+"PhysicalMin": 37,
+"PhysicalMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Lunar Quarterstaff": {
+"PhysicalMin": 44,
+"PhysicalMax": 91,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Machete": {
+"PhysicalMin": 58,
+"PhysicalMax": 87,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Mail Breaker": {
+"PhysicalMin": 17,
+"PhysicalMax": 35,
+"CritChanceBase": 15,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Maji Talisman": {
+"PhysicalMin": 62,
+"PhysicalMax": 115,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Makeshift Crossbow": {
+"PhysicalMin": 6,
+"PhysicalMax": 11,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Marauding Mace": {
+"PhysicalMin": 45,
+"PhysicalMax": 74,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Marching Mace": {
+"PhysicalMin": 35,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Massive Greathammer": {
+"PhysicalMin": 109,
+"PhysicalMax": 147,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Massive Spear": {
+"PhysicalMin": 46,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 15
+},
+"Messer": {
+"PhysicalMin": 52,
+"PhysicalMax": 78,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Midnight Dirk": {
+"PhysicalMin": 16,
+"PhysicalMax": 49,
+"CritChanceBase": 17,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Militant Bow": {
+"PhysicalMin": 46,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Molten Hammer": {
+"PhysicalMin": 37,
+"PhysicalMax": 61,
+"FireMin": 37,
+"FireMax": 61,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Molten Shortsword": {
+"PhysicalMin": 43,
+"PhysicalMax": 79,
+"FireMin": 18,
+"FireMax": 34,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Montante": {
+"PhysicalMin": 67,
+"PhysicalMax": 100,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.15,
+"Range": 16
+},
+"Monument Greataxe": {
+"PhysicalMin": 44,
+"PhysicalMax": 133,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Moon Dagger": {
+"PhysicalMin": 9,
+"PhysicalMax": 20,
+"CritChanceBase": 15,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Morning Star": {
+"PhysicalMin": 34,
+"PhysicalMax": 51,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Mortuary Sword": {
+"PhysicalMin": 40,
+"PhysicalMax": 67,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Nettle Talisman": {
+"PhysicalMin": 12,
+"PhysicalMax": 20,
+"CritChanceBase": 11,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Oak Greathammer": {
+"PhysicalMin": 14,
+"PhysicalMax": 25,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Obliterator Bow": {
+"PhysicalMin": 49,
+"PhysicalMax": 91,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Obsidian Dagger": {
+"PhysicalMin": 10,
+"PhysicalMax": 29,
+"CritChanceBase": 16,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Orichalcum Spear": {
+"PhysicalMin": 46,
+"PhysicalMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Ornate Knife": {
+"PhysicalMin": 17,
+"PhysicalMax": 68,
+"CritChanceBase": 15,
+"AttackRateBase": 1.6,
+"Range": 14
+},
+"Ornate Longsword": {
+"PhysicalMin": 64,
+"PhysicalMax": 133,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Painted Crossbow": {
+"PhysicalMin": 28,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.6
+},
+"Parrying Dagger": {
+"PhysicalMin": 14,
+"PhysicalMax": 49,
+"CritChanceBase": 15,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Phantom Kris": {
+"PhysicalMin": 14,
+"PhysicalMax": 43,
+"CritChanceBase": 15,
+"AttackRateBase": 1.75,
+"Range": 14
+},
+"Piercing Crossbow": {
+"PhysicalMin": 17,
+"PhysicalMax": 78,
+"CritChanceBase": 8.5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Pious Quarterstaff": {
+"PhysicalMin": 59,
+"PhysicalMax": 98,
+"CritChanceBase": 10,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Plate Piercer": {
+"PhysicalMin": 24,
+"PhysicalMax": 50,
+"CritChanceBase": 15,
+"AttackRateBase": 1.8,
+"Range": 14
+},
+"Plated Mace": {
+"PhysicalMin": 17,
+"PhysicalMax": 36,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Pointed Maul": {
+"PhysicalMin": 62,
+"PhysicalMax": 93,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Precise Greathammer": {
+"PhysicalMin": 74,
+"PhysicalMax": 101,
+"CritChanceBase": 8,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Primal Talisman": {
+"PhysicalMin": 33,
+"PhysicalMax": 49,
+"CritChanceBase": 9,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Primordial Blade": {
+"PhysicalMin": 64,
+"PhysicalMax": 119,
+"CritChanceBase": 7,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Profane Cleaver": {
+"PhysicalMin": 28,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Pronged Spear": {
+"PhysicalMin": 24,
+"PhysicalMax": 71,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Protector Bow": {
+"PhysicalMin": 35,
+"PhysicalMax": 53,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Rabid Talisman": {
+"PhysicalMin": 32,
+"PhysicalMax": 59,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Razor Quarterstaff": {
+"PhysicalMin": 62,
+"PhysicalMax": 104,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Reaching Quarterstaff": {
+"PhysicalMin": 34,
+"PhysicalMax": 70,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Reaver Glaive": {
+"PhysicalMin": 39,
+"PhysicalMax": 103,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Recurve Bow": {
+"PhysicalMin": 15,
+"PhysicalMax": 31,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 120
+},
+"Regalia Longsword": {
+"PhysicalMin": 63,
+"PhysicalMax": 104,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Rending Halberd": {
+"PhysicalMin": 24,
+"PhysicalMax": 83,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Rider Bow": {
+"PhysicalMin": 36,
+"PhysicalMax": 61,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Ring Flail": {
+"PhysicalMin": 23,
+"PhysicalMax": 44,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Rippled Longsword": {
+"PhysicalMin": 18,
+"PhysicalMax": 38,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Ritual Dagger": {
+"PhysicalMin": 20,
+"PhysicalMax": 53,
+"CritChanceBase": 16,
+"AttackRateBase": 1.7,
+"Range": 14
+},
+"Ritual Sword": {
+"PhysicalMin": 26,
+"PhysicalMax": 49,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Roaring Talisman": {
+"PhysicalMin": 55,
+"PhysicalMax": 92,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Robust Crossbow": {
+"PhysicalMin": 22,
+"PhysicalMax": 86,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Ruination Maul": {
+"PhysicalMin": 95,
+"PhysicalMax": 116,
+"CritChanceBase": 8,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Runeforged Arced Blade": {
+"PhysicalMin": 46,
+"PhysicalMax": 86,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 16
+},
+"Runeforged Barbed Spear": {
+"PhysicalMin": 26,
+"PhysicalMax": 49,
+"FireMin": 51,
+"FireMax": 95,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 15
+},
+"Runeforged Bastard Sword": {
+"PhysicalMin": 52,
+"PhysicalMax": 96,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 16
+},
+"Runeforged Bombard Crossbow": {
+"PhysicalMin": 20,
+"PhysicalMax": 94,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Runeforged Changeling Talisman": {
+"PhysicalMin": 83,
+"PhysicalMax": 138,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Runeforged Composite Bow": {
+"PhysicalMin": 53,
+"PhysicalMax": 88,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Runeforged Crude Bow": {
+"ChaosMin": 42,
+"ChaosMax": 62,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Runeforged Crumbling Maul": {
+"PhysicalMin": 96,
+"PhysicalMax": 117,
+"CritChanceBase": 8,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Runeforged Cultist Greathammer": {
+"PhysicalMin": 131,
+"PhysicalMax": 178,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Runeforged Dualstring Bow": {
+"PhysicalMin": 45,
+"PhysicalMax": 83,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Runeforged Dyad Crossbow": {
+"PhysicalMin": 27,
+"PhysicalMax": 109,
+"CritChanceBase": 7,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Runeforged Familial Talisman": {
+"PhysicalMin": 53,
+"PhysicalMax": 88,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Runeforged Felled Greatclub": {
+"PhysicalMin": 118,
+"PhysicalMax": 160,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Runeforged Forge Maul": {
+"PhysicalMin": 126,
+"PhysicalMax": 171,
+"CritChanceBase": 10,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Runeforged Forked Spear": {
+"PhysicalMin": 8,
+"PhysicalMax": 57,
+"CritChanceBase": 7,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Runeforged Hardwood Spear": {
+"PhysicalMin": 24,
+"PhysicalMax": 45,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Runeforged Hunting Spear": {
+"PhysicalMin": 65,
+"PhysicalMax": 108,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Runeforged Ironhead Spear": {
+"PhysicalMin": 40,
+"PhysicalMax": 54,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Runeforged Kalguuran Forgehammer": {
+"PhysicalMin": 59,
+"PhysicalMax": 99,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Runeforged Leaden Greathammer": {
+"PhysicalMin": 121,
+"PhysicalMax": 164,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Runeforged Makeshift Crossbow": {
+"PhysicalMin": 37,
+"PhysicalMax": 70,
+"ColdMin": 31,
+"ColdMax": 57,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Runeforged Marching Mace": {
+"PhysicalMin": 49,
+"PhysicalMax": 101,
+"CritChanceBase": 7.5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Runeforged Morning Star": {
+"FireMin": 98,
+"FireMax": 147,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Runeforged Nettle Talisman": {
+"PhysicalMin": 47,
+"PhysicalMax": 78,
+"CritChanceBase": 11,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Runeforged Oak Greathammer": {
+"PhysicalMin": 62,
+"PhysicalMax": 116,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Runeforged Pointed Maul": {
+"PhysicalMin": 114,
+"PhysicalMax": 172,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Runeforged Recurve Bow": {
+"PhysicalMin": 41,
+"PhysicalMax": 84,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 120
+},
+"Runeforged Shortbow": {
+"PhysicalMin": 44,
+"PhysicalMax": 81,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 120
+},
+"Runeforged Slim Mace": {
+"PhysicalMin": 51,
+"PhysicalMax": 77,
+"ColdMin": 51,
+"ColdMax": 77,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Runeforged Spiked Club": {
+"PhysicalMin": 60,
+"PhysicalMax": 99,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Runeforged Studded Greatclub": {
+"PhysicalMin": 20,
+"PhysicalMax": 53,
+"LightningMin": 60,
+"LightningMax": 160,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Runeforged Sturdy Crossbow": {
+"PhysicalMin": 4,
+"PhysicalMax": 40,
+"LightningMin": 25,
+"LightningMax": 297,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Runeforged Temple Maul": {
+"PhysicalMin": 59,
+"PhysicalMax": 122,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 15
+},
+"Runeforged Tense Crossbow": {
+"PhysicalMin": 41,
+"PhysicalMax": 75,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Runeforged Vicious Talisman": {
+"PhysicalMin": 112,
+"PhysicalMax": 187,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Runeforged War Spear": {
+"PhysicalMin": 61,
+"PhysicalMax": 101,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Runeforged Warden Bow": {
+"PhysicalMin": 38,
+"PhysicalMax": 63,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Runeforged Warpick": {
+"PhysicalMin": 78,
+"PhysicalMax": 106,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Runeforged Winged Spear": {
+"LightningMin": 0,
+"LightningMax": 133,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Runeforged Wooden Club": {
+"PhysicalMin": 83,
+"PhysicalMax": 138,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Runeforged Zealot Bow": {
+"PhysicalMin": 44,
+"PhysicalMax": 67,
+"ChaosMin": 7,
+"ChaosMax": 19,
+"CritChanceBase": 10,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Runemastered Aberrant Sledge": {
+"PhysicalMin": 27,
+"PhysicalMax": 56,
+"ColdMin": 108,
+"ColdMax": 225,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Runemastered Dyad Crossbow": {
+"PhysicalMin": 35,
+"PhysicalMax": 142,
+"CritChanceBase": 10,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.5
+},
+"Runemastered Familial Talisman": {
+"PhysicalMin": 71,
+"PhysicalMax": 118,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Runemastered Felled Greatclub": {
+"PhysicalMin": 176,
+"PhysicalMax": 238,
+"CritChanceBase": 10,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Runemastered Ironhead Spear": {
+"PhysicalMin": 94,
+"PhysicalMax": 127,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 15
+},
+"Runemastered Nettle Talisman": {
+"PhysicalMin": 62,
+"PhysicalMax": 104,
+"CritChanceBase": 11,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Runemastered Oak Greathammer": {
+"PhysicalMin": 96,
+"PhysicalMax": 177,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Runemastered Studded Greatclub": {
+"PhysicalMin": 13,
+"PhysicalMax": 120,
+"LightningMin": 40,
+"LightningMax": 362,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Runemastered Tense Crossbow": {
+"PhysicalMin": 57,
+"PhysicalMax": 105,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.6
+},
+"Runemastered Torment Club": {
+"PhysicalMin": 54,
+"PhysicalMax": 91,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Runemastered Vampiric Longsword": {
+"PhysicalMin": 28,
+"PhysicalMax": 47,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 16
+},
+"Runemastered Warding Quarterstaff": {
+"PhysicalMin": 78,
+"PhysicalMax": 129,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Runemastered Wooden Club": {
+"PhysicalMin": 132,
+"PhysicalMax": 220,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Runic Shortsword": {
+"PhysicalMin": 25,
+"PhysicalMax": 51,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Sabre": {
+"PhysicalMin": 42,
+"PhysicalMax": 70,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Sacred Maul": {
+"PhysicalMin": 69,
+"PhysicalMax": 144,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Sacrificial Axe": {
+"PhysicalMin": 20,
+"PhysicalMax": 42,
+"CritChanceBase": 5,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Sanctuary Sword": {
+"PhysicalMin": 10,
+"PhysicalMax": 17,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Savage Greataxe": {
+"PhysicalMin": 21,
+"PhysicalMax": 64,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Saw Blade": {
+"PhysicalMin": 49,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 16
+},
+"Scimitar": {
+"PhysicalMin": 14,
+"PhysicalMax": 23,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Seaglass Spear": {
+"PhysicalMin": 26,
+"PhysicalMax": 49,
+"CritChanceBase": 7.5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Shortbow": {
+"PhysicalMin": 7,
+"PhysicalMax": 14,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 120
+},
+"Shortsword": {
+"PhysicalMin": 6,
+"PhysicalMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
+},
+"Sickle Sword": {
+"PhysicalMin": 17,
+"PhysicalMax": 36,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Siege Crossbow": {
+"PhysicalMin": 24,
+"PhysicalMax": 114,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Simple Dagger": {
+"PhysicalMin": 6,
+"PhysicalMax": 14,
+"CritChanceBase": 15,
+"AttackRateBase": 1.9,
+"Range": 14
+},
+"Sinister Quarterstaff": {
+"PhysicalMin": 54,
+"PhysicalMax": 90,
+"CritChanceBase": 13,
+"AttackRateBase": 1.3,
+"Range": 14
+},
+"Skinning Knife": {
+"PhysicalMin": 8,
+"PhysicalMax": 21,
+"CritChanceBase": 14,
+"AttackRateBase": 1.7,
+"Range": 14
+},
+"Skullcrusher Quarterstaff": {
+"PhysicalMin": 57,
+"PhysicalMax": 118,
+"CritChanceBase": 10,
+"AttackRateBase": 1.25,
+"Range": 14
+},
+"Slaughter Blade": {
+"PhysicalMin": 29,
+"PhysicalMax": 43,
+"CritChanceBase": 5,
+"AttackRateBase": 1.35,
+"Range": 13
+},
+"Slender Flail": {
+"PhysicalMin": 19,
+"PhysicalMax": 32,
+"CritChanceBase": 8,
+"AttackRateBase": 1.5,
+"Range": 13
+},
+"Slicing Quarterstaff": {
+"PhysicalMin": 28,
+"PhysicalMax": 58,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Slim Mace": {
+"PhysicalMin": 12,
+"PhysicalMax": 18,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Smithing Hammer": {
+"PhysicalMin": 5,
+"PhysicalMax": 9,
+"FireMin": 5,
+"FireMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Smooth Quarterstaff": {
+"PhysicalMin": 57,
+"PhysicalMax": 78,
+"CritChanceBase": 0,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Snakewood Greathammer": {
+"PhysicalMin": 57,
+"PhysicalMax": 105,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+},
+"Snakewood Shortbow": {
+"PhysicalMin": 29,
+"PhysicalMax": 54,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 120
+},
+"Soaring Spear": {
+"PhysicalMin": 37,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Solemn Maul": {
+"PhysicalMin": 54,
+"PhysicalMax": 112,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Spectral Kris": {
+"PhysicalMin": 18,
+"PhysicalMax": 55,
+"CritChanceBase": 15,
+"AttackRateBase": 1.75,
+"Range": 14
+},
+"Spiked Club": {
+"PhysicalMin": 15,
+"PhysicalMax": 25,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Spiked Spear": {
+"PhysicalMin": 41,
+"PhysicalMax": 77,
+"CritChanceBase": 6,
+"AttackRateBase": 1.5,
+"Range": 15
+},
+"Spiny Talisman": {
+"PhysicalMin": 61,
+"PhysicalMax": 101,
+"CritChanceBase": 11,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Splintered Flail": {
+"PhysicalMin": 6,
+"PhysicalMax": 9,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Splitting Greataxe": {
+"PhysicalMin": 8,
+"PhysicalMax": 18,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Stalking Spear": {
+"PhysicalMin": 47,
+"PhysicalMax": 79,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Steelhead Spear": {
+"PhysicalMin": 33,
+"PhysicalMax": 44,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Steelpoint Quarterstaff": {
+"PhysicalMin": 27,
+"PhysicalMax": 49,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Stone Flail": {
+"PhysicalMin": 23,
+"PhysicalMax": 38,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Storm Dagger": {
+"PhysicalMin": 10,
+"PhysicalMax": 60,
+"LightningMin": 4,
+"LightningMax": 25,
+"CritChanceBase": 15,
+"AttackRateBase": 1.7,
+"Range": 14
+},
+"Stout Crossbow": {
+"PhysicalMin": 30,
+"PhysicalMax": 121,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Strife Pick": {
+"PhysicalMin": 51,
+"PhysicalMax": 69,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Striking Quarterstaff": {
+"PhysicalMin": 51,
+"PhysicalMax": 107,
+"CritChanceBase": 10,
+"AttackRateBase": 1.35,
+"Range": 14
+},
+"Striking Spear": {
+"PhysicalMin": 13,
+"PhysicalMax": 53,
+"LightningMin": 13,
+"LightningMax": 53,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Structured Hammer": {
+"PhysicalMin": 55,
+"PhysicalMax": 67,
+"CritChanceBase": 5,
+"AttackRateBase": 1.3,
+"Range": 13
+},
+"Studded Greatclub": {
+"PhysicalMin": 28,
+"PhysicalMax": 42,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 15
+},
+"Sturdy Crossbow": {
+"PhysicalMin": 11,
+"PhysicalMax": 25,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 120,
+"ReloadTimeBase": 0.75
+},
+"Swift Spear": {
+"PhysicalMin": 33,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Taut Crossbow": {
+"PhysicalMin": 16,
+"PhysicalMax": 75,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Tawhoan Greatclub": {
+"PhysicalMin": 103,
+"PhysicalMax": 140,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Tearing Flail": {
+"PhysicalMin": 28,
+"PhysicalMax": 58,
+"CritChanceBase": 12.5,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Temple Maul": {
+"PhysicalMin": 32,
+"PhysicalMax": 66,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Temple Spear": {
+"PhysicalMin": 17,
+"PhysicalMax": 67,
+"LightningMin": 17,
+"LightningMax": 67,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Temporal Blade": {
+"PhysicalMin": 47,
+"PhysicalMax": 78,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Tense Crossbow": {
+"PhysicalMin": 9,
+"PhysicalMax": 16,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.85
+},
+"Thunder Talisman": {
+"PhysicalMin": 27,
+"PhysicalMax": 155,
+"LightningMin": 11,
+"LightningMax": 66,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"Torment Club": {
+"PhysicalMin": 41,
+"PhysicalMax": 69,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Totemic Greatclub": {
+"PhysicalMin": 71,
+"PhysicalMax": 96,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 15
+},
+"Trarthan Cannon": {
+"PhysicalMin": 53,
+"PhysicalMax": 123,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 120
+},
+"Treasured Blade": {
+"PhysicalMin": 29,
+"PhysicalMax": 39,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Tribal Bow": {
+"PhysicalMin": 37,
+"PhysicalMax": 55,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Twilight Longsword": {
+"PhysicalMin": 48,
+"PhysicalMax": 101,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Twin Bow": {
+"PhysicalMin": 32,
+"PhysicalMax": 60,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Twin Crossbow": {
+"PhysicalMin": 22,
+"PhysicalMax": 86,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 120,
+"ReloadTimeBase": 0.8
+},
+"Twin Flail": {
+"PhysicalMin": 8,
+"PhysicalMax": 18,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Tyrant Blade": {
+"PhysicalMin": 66,
+"PhysicalMax": 138,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 16
+},
+"Vampiric Longsword": {
+"PhysicalMin": 15,
+"PhysicalMax": 25,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16
+},
+"Vampiric Sword": {
+"PhysicalMin": 43,
+"PhysicalMax": 64,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Varnished Crossbow": {
+"PhysicalMin": 9,
+"PhysicalMax": 28,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 120,
+"ReloadTimeBase": 0.6
+},
+"Vicious Talisman": {
+"PhysicalMin": 43,
+"PhysicalMax": 72,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Vile Greataxe": {
+"PhysicalMin": 51,
+"PhysicalMax": 134,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15
+},
+"Voltfang Talisman": {
+"PhysicalMin": 17,
+"PhysicalMax": 99,
+"LightningMin": 7,
+"LightningMax": 42,
+"CritChanceBase": 8,
+"AttackRateBase": 1.2,
+"Range": 12
+},
+"War Spear": {
+"PhysicalMin": 16,
+"PhysicalMax": 27,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 15
+},
+"Warbow": {
+"PhysicalMin": 46,
+"PhysicalMax": 77,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 120
+},
+"Warden Bow": {
+"PhysicalMin": 12,
+"PhysicalMax": 20,
+"CritChanceBase": 5,
+"AttackRateBase": 1.15,
+"Range": 120
+},
+"Warding Quarterstaff": {
+"PhysicalMin": 47,
+"PhysicalMax": 78,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Warmonger Bow": {
+"PhysicalMin": 56,
+"PhysicalMax": 84,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Warpick": {
+"PhysicalMin": 19,
+"PhysicalMax": 25,
+"CritChanceBase": 7,
+"AttackRateBase": 1.4,
+"Range": 13
+},
+"Waxing Quarterstaff": {
+"PhysicalMin": 39,
+"PhysicalMax": 80,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Wildwood Talisman": {
+"PhysicalMin": 68,
+"PhysicalMax": 114,
+"CritChanceBase": 8,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Wingbeat Talisman": {
+"PhysicalMin": 50,
+"PhysicalMax": 93,
+"CritChanceBase": 7,
+"AttackRateBase": 1.25,
+"Range": 12
+},
+"Winged Dagger": {
+"PhysicalMin": 23,
+"PhysicalMax": 69,
+"CritChanceBase": 15,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Winged Spear": {
+"PhysicalMin": 12,
+"PhysicalMax": 23,
+"CritChanceBase": 5,
+"AttackRateBase": 1.6,
+"Range": 15
+},
+"Wooden Club": {
+"PhysicalMin": 6,
+"PhysicalMax": 10,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13
+},
+"Wrapped Quarterstaff": {
+"PhysicalMin": 7,
+"PhysicalMax": 12,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14
+},
+"Zealot Bow": {
+"PhysicalMin": 31,
+"PhysicalMax": 47,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 120
+},
+"Zealot Greathammer": {
+"PhysicalMin": 64,
+"PhysicalMax": 87,
+"CritChanceBase": 5,
+"AttackRateBase": 1.05,
+"Range": 15
+}
+}
+}

@@ -28,9 +28,12 @@ def test_crit_chance_off_jewels(pools, monkeypatch):
     gone = {"JewelCriticalChance", "JewelAttackCriticalChance", "JewelSpellCriticalChance"}
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)  # (0.5's data: they rolled)
-    # kept (UNVERIFIED readings): the Time-Lost rows and the minions' crit chance
-    assert {"JewelRadiusCriticalChance", "JewelRadiusSpellCriticalChance", "JewelMinionCriticalChance"} <= \
-        _spawning(jewel, items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10)
+    # (RECHECK1: the 1.0 export's Mods weights) the Time-Lost twins and the plain jewels' Minion crit chance are off
+    # too; the Time-Lost Minion crit chance stays
+    every = items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10
+    assert not {"JewelRadiusCriticalChance", "JewelRadiusSpellCriticalChance", "JewelRadiusAttackCriticalChance",
+                "JewelMinionCriticalChance"} & _spawning(jewel, every)
+    assert "JewelRadiusMinionCriticalChance" in _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
     # an item row of the same group keeps its weight
     item = items10.mods_10(pools["Item"])
     assert _weights(item, "CriticalStrikeChance3")["helmet"] > 0
@@ -47,8 +50,9 @@ def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
     assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelAttackSpeed" in _spawning(jewel, items10.JEWEL_TAGS_10)
-    # the Time-Lost weapon-type rows kept (UNVERIFIED: 1527 says "Jewels")
-    assert {"JewelRadiusBowSpeed", "JewelRadiusSpearAttackSpeed"} <= _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    # (RECHECK1: the 1.0 export) the Time-Lost weapon-type rows are off too
+    assert not {"JewelRadiusBowSpeed", "JewelRadiusCrossbowSpeed", "JewelRadiusQuarterstaffSpeed"} & \
+        _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
     # the item pool's weapon-type rows untouched
     item = items10.mods_10(pools["Item"])
     spears = {m["id"] for m in pools["Item"] if m.get("group") == "SpearAttackSpeed"}
@@ -66,8 +70,8 @@ def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelBlindEffect" in _spawning(jewel, items10.JEWEL_TAGS_10)
     assert any(m["id"] == "CraftedJewelBlindOnHitWhileRubySapphireSocketed" for m in jewel)
-    # Time-Lost twins kept (UNVERIFIED), and the Desecrated gloves' Daze row is ITEMS1's (line 1549), not touched here
-    assert {"JewelRadiusBlindonHit", "JewelRadiusDazeBuildup", "JewelRadiusIncisionChance"} <= \
+    # (RECHECK1: the 1.0 export) the Time-Lost twins are off too; the Desecrated gloves' Daze row is ITEMS1's (1549)
+    assert not {"JewelRadiusBlindonHit", "JewelRadiusDazeBuildup", "JewelRadiusIncisionChance"} & \
         _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
 
 
@@ -94,7 +98,8 @@ def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkey
     bleed = "CorruptionLocalChanceToBleed1"
     mace, sword = by_type["One Hand Mace"], by_type["One Hand Sword"]
     assert bleed not in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
-    assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, sword)}
+    # (RECHECK1: the 1.0 export) CorruptionLocalChanceToBleed1 reads 0 on mace, sword, axe and flail alike
+    assert bleed not in {m["id"] for m in rares.corruption_enchants(ctx, sword)}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
     assert gone <= _spawning(items10.mods_10(pools["Jewel"]), every)
@@ -109,7 +114,9 @@ def test_weapon_and_skill_type_crit_damage_off_jewels(pools, monkeypatch):
     jewel = items10.mods_10(pools["Jewel"])
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelCriticalDamage" in _spawning(jewel, items10.JEWEL_TAGS_10)
-    assert {"JewelRadiusSpearCriticalDamage", "JewelRadiusAttackCriticalDamage"} <=         _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    # (RECHECK1: the 1.0 export) the radius twins are off too
+    assert not {"JewelRadiusSpearCriticalDamage", "JewelRadiusAttackCriticalDamage"} & \
+        _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
     assert _weights(items10.mods_10(pools["Item"]), "AttackCriticalStrikeMultiplier6")["quiver"] > 0
 
 
@@ -125,7 +132,7 @@ def test_poison_chance_off_jewels_and_corruption(pools, monkeypatch):
     assert "JewelPoisonChance" in _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
     jewel = items10.mods_10(pools["Jewel"])
     assert "JewelPoisonChance" not in _spawning(jewel, items10.JEWEL_TAGS_10)
-    assert "JewelRadiusPoisonChance" in _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    assert "JewelRadiusPoisonChance" not in _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)  # (RECHECK1: 1.0 export)
     assert not any(v for v in _weights(items10.pool_groups_10(pools["Corruption"]), "CorruptionLocalChanceToPoison1").values())
     data = GameData()
     ctx = SimpleNamespace(data=data)
@@ -144,6 +151,8 @@ def test_crit_damage_and_crit_ailment_effect_on_all_jewel_types(pools, monkeypat
     for mod_id in ("JewelCriticalDamage", "JewelCriticalAilmentEffect"):
         assert _weights(pools["Jewel"], mod_id).get("strjewel", 0) == 0
         assert all(_weights(jewel, mod_id)[t] > 0 for t in items10.JEWEL_TAGS_10)
-    assert _weights(jewel, "JewelRadiusCriticalDamage") == _weights(pools["Jewel"], "JewelRadiusCriticalDamage")
+    # (RECHECK1: the 1.0 export) the radius twins roll on every radius jewel type too
+    for mod_id in ("JewelRadiusCriticalDamage", "JewelRadiusCriticalAilmentEffect"):
+        assert all(_weights(jewel, mod_id).get(t, 0) > 0 for t in items10.RADIUS_JEWEL_TAGS_10)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _weights(items10.mods_10(pools["Jewel"]), "JewelCriticalDamage").get("strjewel", 0) == 0

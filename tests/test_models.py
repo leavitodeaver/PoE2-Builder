@@ -2016,10 +2016,11 @@ def test_archon_of_the_blizzard_waits_for_a_gap_in_the_boss_s_landing_hits(monke
     assert blizzard(dict(base, EvadeChance=100)).wait > 4.0  # the Arbiter's red-flash hits still land
 
 
-def test_the_bosss_ignites_delay_energy_shield_recharge(arbiter_default):
+def test_the_bosss_ignites_delay_energy_shield_recharge(arbiter_default, monkeypatch):
     """MECHC6 (RESEARCH21 #126): an Ignite from a landed Fire hit keeps removing Energy Shield for 4 s x your Ignite
     duration, so Recharge needs delay + 4 s after it; headline every landed Fire hit Ignites (LOW), less your Ignite
     avoidance, with the "none" figure in the text."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     import math
     from builder.search import boss_hits
 
@@ -2044,11 +2045,12 @@ def test_a_flask_or_charm_counts_whole_only_at_full_uptime():
 
 
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
-def test_the_bosss_fire_hits_ignite_you_by_flammability_against_your_ailment_threshold():
+def test_the_bosss_fire_hits_ignite_you_by_flammability_against_your_ailment_threshold(monkeypatch):
     """MECHC7 (AUDIT21 A21-1): KeywordPopups Flammability: 1% Ignite chance per 5% of your Ailment Threshold dealt as Fire,
     stacking over 8 s, raised by the boss skill's increased Ignite chance; a CI build with no other Ailment Threshold
     source (threshold ~0) Ignites every time (A22-4: Energy Shield, Evasion, Dexterity and flat threshold lines raise it,
     and ignite_chance reads PoB's AilmentThreshold, so those builds are computed right)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     import math
     from builder.search import boss_hits
 
@@ -2334,6 +2336,10 @@ def test_infusion_consumers_match_the_game_files():
         ids = [x for k in ("ImplicitStats", "ConstantStats") for x in r.get(k) or [] if isinstance(x, int)]
         if els := {consume[i] for i in ids if i in consume}:
             found[r["Id"]] = els
+        # (R10 MODEL16, A67-162) a skill's infused form "<Skill><Element>InfusedPlayer" (1.0 Spark: SparkColdInfusedPlayer,
+        # no consume stat) marks the skill a consumer of that element
+        if m := re.fullmatch(r"(\w+?)(Fire|Cold|Lightning|Chaos)InfusedPlayer", r["Id"]):
+            found.setdefault(m.group(1) + "Player", set()).add(m.group(2))
     effects = {g["Id"]: g for g in rows("GrantedEffects")}
     actives = rows("ActiveSkills")
     named = {}
@@ -2342,9 +2348,14 @@ def test_infusion_consumers_match_the_game_files():
         name = actives[effect["ActiveSkill"]]["DisplayedName"] if effect and isinstance(effect.get("ActiveSkill"), int) else None
         name = {"Empowered Sparks": "Spark"}.get(name, name)
         named.setdefault(name, set()).update(e for e in els if e != "Verisium")
-    assert set(named) == set(conditions.INFUSION_CONSUMERS)
+    # (R10 MODEL14) the list for the export's own game version: 1.0 (build 27312575 on) INFUSION_CONSUMERS_10, else 0.5's;
+    # unreleased "[DNT]" skills never reach a build, so they're left out of both
+    build_no = int(re.sub(r"\D", "", roots[-1].parent.name) or 0)
+    expected = conditions.INFUSION_CONSUMERS_10 if build_no >= 27312575 else conditions.INFUSION_CONSUMERS_05
+    named = {n: e for n, e in named.items() if not (n or "").startswith("[DNT]")}
+    assert set(named) == set(expected)
     for name, els in named.items():
-        assert els == set(conditions.INFUSION_CONSUMERS[name]), name
+        assert els == set(expected[name]), name
 
 
 def test_divinity_from_the_builds_divine_charge_gain():
@@ -2364,9 +2375,10 @@ def test_divinity_from_the_builds_divine_charge_gain():
     assert conditions._divinity(lines[1:], {"Speed": 2.0})[0] == 0.0
 
 
-def test_a_granted_skill_pob_builds_nothing_for_is_noted_not_dropped():
+def test_a_granted_skill_pob_builds_nothing_for_is_noted_not_dropped(monkeypatch):
     """MECH49: Dark Pact, Queen's Procession, His Dark Horizon, His Grave Command (no skill file in PoB) counted 0 in
     silence; now each granted one PoB built nothing for gets a labelled 'not counted' note."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     from types import SimpleNamespace
 
     from builder.search.assumptions import Assumptions
@@ -5350,6 +5362,8 @@ def test_the_bosss_power_reads_the_builds_power_lines():
     stats = {"PresenceRadius": 60, "Speed": 2.0, "HitChance": 100}
     assert models.boss_power([], stats) == (20.0, "")
     assert models.boss_power(["Enemies in your Presence count as having double Power"], stats)[0] == 40
+    # (PBEXPORT3) 1.0's wording of the same row (UniqueEnemiesInPresenceMonsterPowerDoubled1, the regenerated overlay)
+    assert models.boss_power(["Enemies in your Presence have double Power"], stats)[0] == 40
     # outside the Presence (the fallback 5 m against a 4 m Presence): no change
     assert models.boss_power(["Enemies in your Presence count as having double Power"],
                              dict(stats, PresenceRadius=40))[0] == 20

@@ -79,8 +79,16 @@ def test_thrill_of_the_kill_is_all_damage_under_1_0(rules10):
     stats = {"support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage": 25,
              "support_thrill_of_the_kill_buff_base_duration_ms": 8000}
     attack = Skill("Lightning Arrow", group=1, attack=True, support_stats=stats)
-    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25, "ShockChanceOnHit": 100})
     assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 8.0)]
+    # (RECHECK4, the 1.0 text: "on Culling a Shocked or Electrocuted target": the Culls x the main skill's Shock chance)
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25, "ShockChanceOnHit": 25,
+                                                                  "ShockChanceOnCrit": 75, "CritChance": 50})
+    assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 4.0)]
+    mods, notes = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    assert mods == [] and any("Shocked or Electrocuted" in n["basis"] for n in notes)
+    other = Skill("Spark", group=2, support_stats=stats)
+    assert models.thrill_shocked_share(other, {"ShockChanceOnHit": 100}, attack)[0] == 0.0  # (a side skill: not read)
 
 
 RET = {"support_max_attack_damage_+%_final_from_current_poise": 40}
@@ -188,15 +196,22 @@ def test_from_the_icy_brink_counts_at_the_revived_recently_share():
 def test_the_reader_takes_a_support_from_the_export_tables():
     from builder.search import support10_data as d
 
-    row = d.support_row("Crazed Minions")  # (a 0.5 support: the same table shapes 1.0's export will have)
+    # (RECHECK4, 11 Dec, the manager's 10:20: GEMB1 retired) the reader reads the NEWEST export, the 1.0 one since
+    # 27312575 (Crazed Minions 40 there, 30 in 0.5's 26650308): pinned to the value of the folder it reads, and 0.5's
+    # folder read explicitly.
+    value = 40 if d.is_1_0_export() else 30
+    old = d.support_row("Crazed Minions", folder=d.ROOT / "game-26650308")
+    if old is not None:  # (the 0.5 export kept on this machine)
+        assert old["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    row = d.support_row("Crazed Minions")
     assert row["grantedEffectId"] == "SupportCrazedMinionsPlayer"
-    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": value}
     assert row["require"] == ["Minion", "Persistent", "AND"] and row["exclude"] == ["MinionsAreUndamagable"]
     assert "Revived" in row["texts"]["support_crazed_minions_minion_damage_+%_final_if_revived_recently"]
     assert set(row["require"]) <= d.pob_skill_types()
     gem = d.preview_row(row)
-    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", 30]]
-    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == 30.0
+    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", value]]
+    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == float(value)
     assert d.game_value("Crazed Minions", r"no_such", 7.0)[0] == 7.0  # (no matching stat: the provisional default)
     assert d.support_row("No Such Support") is None
 

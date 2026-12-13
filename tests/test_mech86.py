@@ -39,7 +39,8 @@ CURSE_GROUP = {"enabled": True, "gems": [{"name": "Despair", "support": False}]}
     ({"Despair": 0.759}, 0.759),  # Focused Curse's 50% less
     ({"Despair": 0.0}, 0.0),  # "Curses have no Activation Delay": 0 kept, not taken for "none"
 ])
-def test_a_curses_delay_is_pobs_and_moves_hexblasts_cycle(delays, delay):
+def test_a_curses_delay_is_pobs_and_moves_hexblasts_cycle(delays, delay, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (RECHECK6: the delay on GEM10's 0.5 cycle; 1.0 shares: test_recheck6_hexblast)
     stats = {"_curse_durations": {"Despair": 8.0}, "_curse_delays": delays}
     (use,) = models.curse_uses([HEXBLAST_GROUP, CURSE_GROUP], GEMS, stats, 8.0)
     assert use.hexblast and use.delay == pytest.approx(delay)

@@ -150,8 +150,12 @@ def non_instant_cooldown_skills(build: Any) -> list[str]:
 
 
 # Stolen Sight's buff (its popup, R103-2): "20% more Accuracy Rating; 20% more Evasion Rating" while a Blinded enemy is in
-# your Presence: both parse (POE2T15129); sent while the boss's Blinded box is on (the build's own Blind: conditions)
-STOLEN_SIGHT_LINES = ("20% more Accuracy Rating", "20% more Evasion Rating")
+# your Presence: both parse (POE2T15129); sent while the boss's Blinded box is on (the build's own Blind: conditions).
+# (RECHECK2 P3, 11 Dec) the installed 1.0 KeywordPopups StolenSight (27312575) adds "30% increased Critical Hit Chance" (a
+# Buff on you, global, not 'against Blinded Enemies'): left out before, an UNDERCOUNT. "Modifiers to Magnitude of Blind
+# you inflict also apply to Stolen Sight": not applied (the build's Blind Effect lines, e.g. the route small's 15%, would
+# raise all three: an UNDERCOUNT named in the note).
+STOLEN_SIGHT_LINES = ("20% more Accuracy Rating", "20% more Evasion Rating", "30% increased Critical Hit Chance")
 # Node-granted skills the player presses (buttons) and the node granting each
 PRESSED = {"First Blood": "Bloodstalker", "Marked for Death": "Assassin's Mark"}
 HEIST_PRESSED = {"Izaro's Prototype": "Izaro's Prototype"}

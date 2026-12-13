@@ -112,8 +112,15 @@ def weapon_archetypes(ctx: Context, skill: str, weapon_unique: str | None = None
     forbidden = ctx.compiled.filters.forbidden_item_classes
     offhand_choice = Offhand.ANY if swap else Offhand(ctx.request.offhand)
     archetypes, problems = _with_offhands(skill, mains, problems, rules, forbidden, offhand_choice)
-    if ctx.request.weapon_type and not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
-        archetypes = [a for a in archetypes if a[2] == "Shield"]  # (SEARCHB7: a named main hand beside the skill's Shield)
+    # (SEARCHB7: a named main hand beside the skill's Shield.) (BUILDTEST6 bt3, POE2T20602: with NO weapon named, an Attack
+    # needing a Shield and listing no weapon (Shield Charge, Shield Wall) took every melee fallback with any off hand, so
+    # 7 of its 9 skeletons (a Focus, a Sceptre, a mace off hand, a Warstaff or a Two Hand Mace alone) can't use it: PoB
+    # disables it and bt3 was delivered "all requirements met" with its main at 0 DPS beside a Warstaff. The Shield rule
+    # holds whether or not a weapon is named.)
+    if not swap and "RequiresShield" in ctx.all_gems[skill]["skillTypes"]:
+        archetypes = [a for a in archetypes if a[2] == "Shield"]
+        if not archetypes and not problems:
+            problems.append(f"{skill} needs a Shield in the off hand, and no weapon setup the request allows holds one")
     off = None if swap else owned_in(ctx, "Weapon 2")
     if off is not None and archetypes:  # (SEARCHB3) the user's own off hand fixes it
         archetypes = [a for a in archetypes if a[2] == off.type]
@@ -170,6 +177,17 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         if not mains:
             problems.append(f"{skill} can't be used with your {owned.name} ({owned.type})")
     rules = game_rules()
+    if not (swap or weapon_unique or owned is not None or request.weapon_type or types or attack
+            or skill in WEAPON_BOUND_NO_TYPES or gem.get("name") in WEAPON_BOUND_NO_TYPES):
+        # (SLOTS1; THE USER 11 Dec: a required Benevolence, a One Hand Sword, went to weapon swap) a skill with no weapon
+        # requirement in the game (CASTER_WEAPONS is where the open search looks, not a rule: SEARCHB7's note above)
+        # also gets the main hand of each required hand item, as a named weapon type gives it, so set 1 can hold it
+        from builder.search.required_items import required_hand_items
+
+        for _, kind, sub in required_hand_items(ctx):
+            held = any(m[0] == kind and (sub is None or m[1] in (None, sub)) for m in mains)
+            if kind not in OFF_HAND_ITEMS and not held:
+                mains.append((kind, sub if kind == "Staff" else None))
     if request.weapon_type and not swap:
         if not rules.weapon_in_game(request.weapon_type):
             problems.append(f"{request.weapon_type}s aren't in the game in patch {rules.patch}")
@@ -581,7 +599,7 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     starts, notes = [], []
     labels = {saved.label}
     for name in picked:
-        if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN:
+        if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN or name in SCREEN_HELD:
             continue
         found, _ = seed_skeletons(ctx, facts, name)
         for skeleton in found[:1]:
@@ -634,7 +652,25 @@ UNCAPPED_MAIN = {
 # Life / Ward spent, side Crushing Blows, Presence lines): 0 where nothing feeds it (12,010 -> 0 on that screen build),
 # and a Glory main used 0 times scores 0, so its screened number is the build's, not PoB's always-on. Kept as the
 # place for the next such skill; Run.skeletons says each one in the result.
-SCREEN_HELD: dict[str, str] = {}
+SCREEN_HELD: dict[str, str] = {
+    # (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily
+    # not able to kill enemies with Hits, and cannot inflict damaging ailments." Its hits still take Life but never the
+    # last of it, so as the main skill it can't finish the boss: the open screen (and a free main choice) doesn't offer
+    # it. A request that NAMES it keeps it (THE USER's rule) with NAMED_MAIN_WARNINGS' warning first. Everywhere its
+    # Bleed / Poison / Ignite are 0 (engine/bridge.lua installShroudNoAilments: a Shroud group in Full DPS counted them,
+    # Calcs.lua 314); its hits keep their damage. Both rules (the live game is 1.0; the 0.5 path's preview Shroud is
+    # the same skill). Take this, NAMED_MAIN_WARNINGS' entry and the bridge's out when GGG restores Shroud
+    # (r10/recheck/RECHECK7.md).
+    "Shroud": "isn't offered as the main skill for now: GGG's Hotfix 4 (12 Dec) made it temporarily unable to kill "
+              "enemies with Hits or inflict damaging ailments, so it can't finish a boss; name it as the main skill to "
+              "get it anyway, or take it beside the main skill to enter Stealth",
+}
+# (RECHECK7, the manager 12 Dec 04:21) a named main skill kept despite a known live-game problem: the result's first
+# WARNING (Run.skeletons).
+NAMED_MAIN_WARNINGS: dict[str, str] = {
+    "Shroud": "Shroud can't currently kill enemies with hits or inflict damaging ailments (GGG Hotfix 4, temporary): "
+              "this build can't finish a boss with it",
+}
 
 
 def weapon_default(ctx: Context, skill: str) -> bool:

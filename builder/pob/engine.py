@@ -122,7 +122,8 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
 CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
-                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates"})
+                           "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates",
+                           "wildwoodSlots"})  # (R10 UNIQ10: a read)
 
 
 def read_cache_active() -> bool:
@@ -133,6 +134,34 @@ def read_cache_active() -> bool:
     if text in ("1", "on"):
         return True
     raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
+
+
+# (R10 MODEL19, the manager 06:09 (1): "cache the busiest probe readings per PoB state") POE2_READ_CACHE_RATES:
+# useRates' rows kept PER GROUP. The setConfig profile by call site (POE2T21264: 2b75b seeded 30 s + finalize 30 s on
+# model10 d7bb1f10b) put useRates first by far: 18,589 asks, 619 s of PoB time (setConfig 332 calls, 117 s, no no-ops),
+# and FASTA3's whole-call repeats are 0 (each caller asks its own list of groups). bridge.useRates calculates each
+# asked group in an environment of its own (calcs.initEnv "CALCULATOR" per index, its mainSocketGroup / config put
+# back: engine/bridge.lua 8783-9452), so a row depends on that group's (index, active, stat set) and the call's other
+# arguments (config, ailmentThreshold ...) only: kept under that key while only reads run (the same rule as the
+# CACHED_READS: dropped at any other call), the missing groups asked in one call, the rows mapped back by position
+# (an answer that doesn't map one row per asked group, e.g. a failed calculation, is passed through uncached).
+# POE2_READ_CACHE=check asks every group again and compares. (R10 MODEL20, the manager 07:21 (1)) ON BY DEFAULT: the
+# check run POE2T21268 (2b75b seeded 10 s, POE2_READ_CACHE=check) answered 1,963 of 17,749 group asks from the cache,
+# every one equal to PoB's, and the final build's xml_sha equalled the d7bb1f10b baseline. "0" / "off" turns it off;
+# POE2_READ_CACHE=0 (every call to PoB) turns it off as well (call's first branch).
+READ_CACHE_RATES_VARIABLE = "POE2_READ_CACHE_RATES"
+RATE_SPLIT = ("indices", "actives", "statSets")
+
+
+def read_cache_rates() -> bool:
+    """POE2_READ_CACHE_RATES (MODEL19; on by default since MODEL20): unset or "1" keeps useRates' rows per group;
+    "0" off."""
+    text = os.environ.get(READ_CACHE_RATES_VARIABLE, "").strip().lower()
+    if text in ("0", "off"):
+        return False
+    if text in ("", "1", "on"):
+        return True
+    raise PobError(f"{READ_CACHE_RATES_VARIABLE}={text!r}: unset or 1 (on, the default), 0 (off)")
 
 
 def read_cache() -> str:
@@ -262,6 +291,20 @@ class _Checked:
         return late
 
 
+def base_overrides_lua(rules: bool) -> str:
+    """(R10 ITEMS1) The Lua PobEngine.sync_rules runs for the rules in force: BRIDGE_RULES10 and BRIDGE_R10.setBaseOverrides
+    with the one 1.0 base table (items10.base_overrides_10: GameData.bases reads it too; RECHECK1B: each base's whole 1.0
+    weapon row, absolute, in place of the flat two-hand damage factor, so the call has two arguments: TRAIN179, AUDIT83
+    A80-26 / A80-42). (PBEXPORT2) The bridge applies none of it while BRIDGE_POB_DATA_10 (the 1.0 data overlay loaded:
+    its bases are 1.0's)."""
+    from builder.search.items10 import base_overrides_10
+
+    table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
+                      for name, over in base_overrides_10().items())
+    flag = "true" if rules else "false"
+    return f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})"
+
+
 class PobEngine:
     def __init__(self, pob_dir: Path = POB_DIR) -> None:
         slots.take()  # inside the PC queue: one of PoE2's 6 LuaJIT slots for this process, or PoolFull
@@ -279,6 +322,8 @@ class PobEngine:
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
+        self._cache_rates = read_cache_rates()  # (MODEL19: useRates per group)
+        self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
 
     def _boot(self, pob_dir: Path, src: Path, calcs: str) -> LuaState:
@@ -317,21 +362,25 @@ class PobEngine:
         from builder import rules10
 
         if (rules := rules10.on()) != self._rules10:
-            from builder.search.items10 import (  # (the one 1.0 base table: GameData.bases reads it too)
-                TWO_HAND_DAMAGE_10, TWO_HAND_MARTIAL_10, base_overrides_10)
-
-            table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
-                              for name, over in base_overrides_10().items())
             flag = "true" if rules else "false"
-            types = ", ".join(f"[{json.dumps(t)}] = true" for t in TWO_HAND_MARTIAL_10)
-            damage = f'{{factor = {TWO_HAND_DAMAGE_10!r}, types = {{{types}}}, subTypes = {{["Staff"] = "Warstaff"}}}}'
-            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}}, {damage})", "rules10")
+            self.lua.run(base_overrides_lua(rules), "rules10")
             # (POBA3F sweep, 1.0.0 lines 1399-1429) 1.0's augment text (items10.RUNE_TEXT_10) into PoB's data.itemMods.Runes
             from builder.data import GameData
             from builder.search.items10 import lua_rune_overrides
 
-            runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
-            self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            # (PBEXPORT3) the dump this reads is the one `builder.data dump` is MAKING when a new overlay's first dump
+            # runs (data_dir is -d10-<stamp>, absent until then): every dump of a regenerated overlay failed here
+            # (FileNotFoundError, 27331740). With no dump yet the rune text is left as PoB's data has it (the dump
+            # records PoB's own rows); an engine started once the dump exists applies it as before.
+            try:
+                runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
+            except FileNotFoundError:
+                runes = None
+            if runes is not None:
+                self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
+            from builder.search import wildwood10  # (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses)
+
+            self.lua.run(wildwood10.lua_call(rules), "rules10 wildwood")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:
@@ -344,6 +393,10 @@ class PobEngine:
         cached = self._cached_reads
         if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
+        if method == "useRates" and self._cache_rates:
+            got = self._use_rates(args)
+            if got is not None:
+                return got
         if method not in cached:
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
@@ -361,6 +414,47 @@ class PobEngine:
                                    f"cached: {payload[:2000]!r}; PoB's: {real[:2000]!r}")
         self._reads_at = self.lua.calls
         return json.loads(payload)
+
+    def _use_rates(self, args: dict) -> Any:
+        """(MODEL19, READ_CACHE_RATES_VARIABLE's note) useRates answered per group from the rows kept since the last
+        write; None to take the plain path (arguments it can't split: a short or null actives / statSets list)."""
+        indices = args.get("indices")
+        if not isinstance(indices, list) or not indices:
+            return None
+        lists = {k: args.get(k) for k in RATE_SPLIT[1:] if k in args}
+        if any(not isinstance(v, list) or len(v) < len(indices) or any(x is None for x in v[:len(indices)])
+               for v in lists.values()):
+            return None
+        base = json.dumps({k: v for k, v in args.items() if k not in RATE_SPLIT}, sort_keys=True)
+        keys = [("useRates#", base, json.dumps([index] + [lists[k][n] for k in RATE_SPLIT[1:] if k in lists]))
+                for n, index in enumerate(indices)]
+        self.rate_asks += len(keys)
+        kept = [self._reads.get(key) for key in keys]
+        ask = [n for n, row in enumerate(kept) if row is None]
+        if self._read_cache == "check" and len(ask) < len(keys):
+            ask = list(range(len(keys)))
+        if ask:
+            sub = {**{k: v for k, v in args.items() if k not in RATE_SPLIT}, "indices": [indices[n] for n in ask],
+                   **{k: [v[n] for n in ask] for k, v in lists.items()}}
+            payload = self._dispatch("useRates", json.dumps(sub))
+            self._reads_at = self.lua.calls
+            answer = json.loads(payload)
+            rows = answer.get("rates") if isinstance(answer, dict) and set(answer) == {"rates"} else None
+            if not isinstance(rows, list) or len(rows) != len(ask) or any(
+                    not isinstance(row, dict) or row.get("index") != indices[n] for row, n in zip(rows, ask)):
+                if len(ask) == len(keys):
+                    return answer  # (it doesn't map one row a group: as PoB gave it, nothing kept)
+                payload = self._dispatch("useRates", json.dumps(args))
+                self._reads_at = self.lua.calls
+                return json.loads(payload)
+            for row, n in zip(rows, ask):
+                text = json.dumps(row)
+                if kept[n] is not None and json.loads(kept[n]) != row:
+                    raise PobError(f"useRates: the per-group cache's row for group {indices[n]} differs from PoB's "
+                                   f"({READ_CACHE_VARIABLE}=check); cached: {kept[n][:2000]!r}; PoB's: {text[:2000]!r}")
+                self._reads[keys[n]] = text  # type: ignore[assignment]
+        self.rate_hits += len(keys) - len([n for n in ask if kept[n] is None])
+        return {"rates": [json.loads(self._reads[key]) for key in keys]}
 
     def _dispatch(self, method: str, text: str) -> bytes:
         try:

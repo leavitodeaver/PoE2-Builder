@@ -188,11 +188,41 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
     # (UI8; UIBREAK1 F25) a run Stop was pressed on: 'Stopping…' (off) and the stopping line, the strip too
     # (UI9; UIBREAK2 F29) a new request saved under a taken name asks (nothing sent), then '(copy)' or replaces row 7
+    # (UI10; UIBREAK3 F36) unsaved edits: 'New request' / opening a row asks (Discard them / Keep editing), keeps the
+    # edits until told, then shows the form; nothing unsaved: no question
+    # (UI10; UIBREAK3 F44) Check a build names the request its rows judge (a saved result's own first); the button
+    # re-checks against the Build form's request, and back
+    # (UI10; UIBREAK3 F40) the Run page's status line: the phase until a build is scored, then progress; Finished
+    r = page["runLine"]
+    assert r["none"] == "Starting…" and r["screening"] == "Screening 393 skills · no build scored yet", r
+    assert r["scored"].startswith("5 evaluations/s") and r["endedUnscored"] == "Finished.", r
+    # (UI10; UIBREAK3 F42) the choose-one option taken, beside its parent; one whose parent isn't listed stays named
+    assert page["choiceLine"] == "Knight: Glorious Entrance · Lead the Crusade (Crusade of Faith) · Lone Choice · 1 small passive", page["choiceLine"]
+    a = page["against"]
+    assert a["bodies"] == [None, "form"], a
+    assert 'searched with ("Knight request")' in a["first"]["note"] and "Build form's request instead" in a["first"]["note"], a
+    assert "≥ 20" in a["first"]["row"] and "≥ 75" in a["second"]["row"], a
+    assert a["second"]["note"].startswith("Judged against the Build form's request") and "own request" in a["second"]["note"], a
+    d = page["discard"]
+    assert d["asked"]["asked"] and d["asked"]["name"] == "Unsaved work" and d["asked"]["hash"] == "#/library", d
+    assert "unsaved" not in d["asked"]["text"] and "haven't saved" in d["asked"]["text"] and '"Unsaved work"' in d["asked"]["text"], d
+    assert d["asked"]["buttons"] == ["Discard them", "Keep editing"], d
+    assert d["kept"] == {"asked": False, "name": "Unsaved work", "hash": "#/build"}, d
+    assert d["discarded"] == {"asked": False, "name": "", "hash": "#/build"}, d
+    assert d["clean"] == {"asked": False, "name": "", "hash": "#/build"}, d
+    assert d["openAsked"]["asked"] and d["openAsked"]["name"] == "Unsaved again" and 'Opening "Other"' in d["openAsked"]["text"], d
+    assert d["opened"] == {"asked": False, "name": "Other", "hash": "#/build"}, d
+    # (UI10; UIBREAK3 F37) a Library row: its name in its own box, the date under it ('Saved ...'), so a long name can't
+    # squeeze the date
+    assert d["row"] == {"cls": "open request-entry", "kids": ["open-name", "hint saved-when"], "date": True}, d["row"]
+    assert ".saved-list .open.request-entry { flex-direction: column;" in (STATIC / "style.css").read_text(encoding="utf-8")
     clash = page["nameClash"]
     assert clash["asked"]["posts"] == 0 and 'already called "My build"' in clash["asked"]["text"], clash
     assert clash["asked"]["buttons"] == ["Replace it", "Save as new", "Cancel"], clash
     assert clash["posts"] == [{"id": None, "overwrite": False, "name": "My build (copy)"},
                               {"id": 7, "overwrite": True, "name": "My build"}], clash["posts"]
+    # (UI10; UIBREAK3 F38) 'my build' in other case / spaces asks too, nothing sent
+    assert clash["caseAsked"]["posted"] == 0 and 'already called "My build"' in clash["caseAsked"]["text"], clash["caseAsked"]
     # (UI9; UIBREAK2 F30) a refused workers change: the select back to the server's 10, a plain error line
     assert page["workersFail"]["value"] == "10", page["workersFail"]
     assert page["workersFail"]["error"].startswith("Couldn't change the workers (") and "still uses 10" in page["workersFail"]["error"]

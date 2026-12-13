@@ -71,6 +71,7 @@ def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine,
         # (TRAIN171, the manager 06:15; TREE1 f5007b28d, 1.0.0 line 1514: every jewel radius 30% smaller) From Nothing's
         # Small radius no longer reaches Brain Storm, Chakra of Elements, Brain Freeze and Tempered Mind, which PoB then
         # leaves unallocated: 119 against 122 (POE2T16457-16460). TREE1 to confirm.
+        # (GGG6: 98 + the 24 quest points, 1.0's as 0.5's, engine/bridge.lua BRIDGE_QUEST.pointRewards)
         assert budget["used"] == 119 and budget["passives"] == 122
     else:
         assert budget["used"] - budget["passives"] == 1  # (142 nodes, 19 pairs: 123 against 122; one extra point)

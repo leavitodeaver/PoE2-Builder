@@ -836,6 +836,52 @@ def life_flask_poison_scale(lines: Iterable[str], flask_rates, length: float) ->
                    f"lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
 
 
+
+# "Remove all Damaging Ailments on you when you place a Banner" (GAP4; 1.0 Reinforced Rallying, node banners12, which
+# 1.0 reworked: PoB's 1.0 tree leaves the line unmatched, statmap_tree10_special; no entry read it: an UNDERCOUNT of the
+# defence). Each placement of one of the build's Banners (conditions.Conditions.banner_placements: the same placements
+# the Banner buffs and the Knight's Standards read, from the build's own Glory) ends the Damaging Ailments on you
+# (KeywordPopups Damaging Ailment: Ignite, Bleed, Poison). Read where the tool has an ailment on you: the boss's Ignite
+# (boss_hits.boss_ailments_on_you's removals, as the Warcry / Command / Mana Flask removals: banner_removals) and the
+# build's own Poison on itself (build.self_poison, with the Life Flask removal's maths: banner_poison_scale). Bleed on you:
+# no reader in the tool (no boss preset Bleeds you; UNVERIFIED for every preset: nothing to cut). No Banner: 0, said.
+BANNER_AILMENTS = re.compile(r"^Remove all Damaging Ailments on you when you place a Banner$", re.I)
+
+
+def _banner_uses(banner_rates) -> tuple[float, str]:
+    try:
+        uses, how = banner_rates()
+    except Exception as error:  # (a stand-in build without groups)
+        uses, how = 0.0, f"the Banner placements not read ({type(error).__name__})"
+    return max(_num(uses), 0.0), how
+
+
+def banner_removals(removals: dict, lines: Iterable[str], banner_rates) -> dict:
+    """`removals` ({ailment: (events a second, how)}) with BANNER_AILMENTS' Ignite removal added at the build's Banner
+    placements (`banner_rates`: a callable giving (placements a second, how), read only when the line is there)."""
+    if banner_rates is None or not any(BANNER_AILMENTS.match((t or "").strip()) for t in lines):
+        return removals
+    uses, how = _banner_uses(banner_rates)
+    out = dict(removals)
+    rate, before = out.get("Ignite", (0.0, ""))
+    mine = f"your next Banner placed ({uses:.3f} a second: {how}; {PREVIEW})"
+    out["Ignite"] = (rate + uses, f"{before} or {mine}" if before else mine)
+    return out
+
+
+def banner_poison_scale(lines: Iterable[str], banner_rates, length: float) -> tuple[float, str]:
+    """(the factor on the Poison you take, how) for BANNER_AILMENTS at the build's Banner placements, the Life Flask
+    removal's maths (life_flask_poison_scale); (1.0, "") without the line."""
+    if banner_rates is None or not any(BANNER_AILMENTS.match((t or "").strip()) for t in lines):
+        return 1.0, ""
+    f, how = _banner_uses(banner_rates)
+    length = max(_num(length), 0.0)
+    if f <= 0 or length <= 0:
+        return 1.0, f"Poison on you removed when you place a Banner: no Banner placed ({how}), x1 ({PREVIEW})"
+    scale = (1.0 - math.exp(-f * length)) / (f * length)
+    return scale, (f"Poison on you removed each time you place a Banner ({f:.3f} a second: {how}): each {length:g} s "
+                   f"Poison lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
+
 # "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed" (1 node,
 # Rhythm of Ice, TREAD4 CLAIMS 497; no PoB parse, no reader before: an UNDERCOUNT). 1.0.0 line 566: a Unique's Freeze
 # takes 3 Consumes to remove (models.CONSUMES_UNIQUE_10; "There are also methods available for increasing the number":
@@ -897,3 +943,660 @@ def low_charge_rate(base: float, per_use: float, extra: float, below: float) -> 
         return g
     high = max(0.0, c - below) / g if c > below else 0.0
     return max(g, c / (low + high))
+
+
+# --- Fragment Skills (R10 MODEL13, 1.0: ~55 nodes) ------------------------------------------------------------------------
+# 1.0 KeywordPopups "Fragment" (data/snapshot-27312575, build 27312575): "Fragments are the Projectiles from Fragment
+# skills. They fly a short distance when fired, and Detonate to deal damage in an area. If multiple Fragments are fired at
+# the same time, only one of them can damage a single enemy. Fragment skills are Triggered skills ...". The Fragment
+# skills are the ActiveSkills typed Fragment (checked: recheck_lookup.py type Fragment on the 1.0 snapshot, 14 ids):
+# every "Ice Fragments" (ice_fragments_attack / _with_cooldown / _spell, triggered_ice_fragments_attack_on_hit, the
+# Frozen Spite / From the Grave / Splintering Ice ones), Haemocrystals, Bloodmoon Crystals and Flesh Chunks (4 ids);
+# Fragmentation Rounds, Shockburst Shards and Incendiary Shot are NOT typed Fragment. PoB 0.23.1 knows "Ice Fragments"
+# (EscapeShot / Shred / Ice-Tipped Arrows / Fragments of the Past / Freezing Salvo children: their rows read PoB's own
+# TotalDPS) and "Haemocrystals" (scored 0 by PoB, by models.haemocrystals_model instead); Bloodmoon Crystals and Flesh
+# Chunks aren't in PoB's skill data (no row: their lines move nothing, an UNDERCOUNT for builds using them, said).
+# PoB has no Fragment skill type or "Fragment Skills" text (checked: ModParser.lua, no "fragment"), so each line is
+# written as a PoB modifier tagged to each Fragment skill NAME (models.raw_mod's SkillName tag; "Ice Fragments" is a
+# hidden skill, so PoB's "<skill> has" text form can't name it). Stats (1.0 PassiveSkills; Mods JewelFragmentDamage):
+#   fragment_skill_damage_+% (10 / 12, Congelation 50; jewel 10-15)        -> Damage INC on the rows
+#   fragment_skill_area_of_effect_+% (8)                                     -> AreaOfEffect INC
+#   fragment_skill_hit_damage_freeze_multiplier_+% (15 / 25 / 35)            -> EnemyFreezeBuildup INC
+#   fragment_skill_detonation_time_+% (-10 / +10, Congelation +30, Avalanche -30) -> DetonationTime INC: a Fragment skill
+#     is Triggered (its rate is its trigger's), so its fuse only delays the damage: 0 DPS change (said), except through
+#   fragment_skill_area_of_effect_+%_per_second_of_detonation_time (Glaciated 10): Area INC = 10 x the skill's own fuse
+#     in seconds (1.0 base_skill_detonation_time: Ice Fragments 2.5 s on every PoB-known variant, Haemocrystals 1.5 s,
+#     x (1 + the build's Detonation Time lines)); continuous seconds (UNVERIFIED whether whole seconds: a row);
+#   ice_fragment_%_chance_to_explode_twice (Shattering Claws 20): a second Detonation, read as a second hit on the boss
+#     (MEDIUM; Damage MORE x(1 + chance)); the stat id says ICE Fragments, the text "Fragments": headline Ice Fragments
+#     only, the text's reading (Haemocrystals too) a row (the two sources disagree; both written);
+#   fragment_skills_fire_X_additional_projectiles (Avalanche 1), ..._if_no_fragments_triggered_recently (Hoarfrost 3):
+#     "only one of them can damage a single enemy" (the Fragment popup): +0 on a single boss (said; adds only).
+FRAGMENT_SKILLS = ("Ice Fragments", "Haemocrystals")  # (the PoB-known Fragment skill names; the comment above)
+FRAGMENT_SKILLS_NO_POB = ("Bloodmoon Crystals", "Flesh Chunks")
+FRAGMENT_FUSE_S = {"Ice Fragments": 2.5, "Haemocrystals": 1.5}  # (1.0 GrantedEffectStatSets base_skill_detonation_time)
+FRAG_DAMAGE = re.compile(r"^Fragment Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
+FRAG_AREA = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I)
+FRAG_FREEZE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Freeze Buildup$", re.I)
+FRAG_FUSE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Detonation Time$", re.I)
+FRAG_AREA_PER_FUSE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect per second "
+                                r"of Detonation Time$", re.I)
+FRAG_TWICE = re.compile(r"^Fragments have a (\d+(?:\.\d+)?)% chance to Detonate a second time$", re.I)
+FRAG_PROJ = re.compile(r"^Fragment Skills fire (\d+) additional Projectiles?(?: if no Fragments have been triggered "
+                       r"Recently)?$", re.I)
+FRAGMENT_LINES = (FRAG_DAMAGE, FRAG_AREA, FRAG_FREEZE, FRAG_FUSE, FRAG_AREA_PER_FUSE, FRAG_TWICE, FRAG_PROJ)
+
+
+def _signed(pattern: re.Pattern, lines: Iterable[str]) -> float:
+    """Sum of an '(N)% (increased|reduced)' pattern, reduced negative."""
+    return sum(_num(m.group(1)) * (-1 if m.group(2).lower() == "reduced" else 1)
+               for t in lines if (m := pattern.match((t or "").strip())))
+
+
+def fragment_sums(lines: Iterable[str]) -> dict:
+    """The build's Fragment lines summed: damage / area / freeze / fuse / area_per_s (INC %), twice (chance %),
+    projectiles (count, read as 0 on a boss)."""
+    lines = [t for t in lines if t]
+    return {"damage": _signed(FRAG_DAMAGE, lines), "area": _signed(FRAG_AREA, lines), "freeze": _signed(FRAG_FREEZE, lines),
+            "fuse": _signed(FRAG_FUSE, lines), "area_per_s": _signed(FRAG_AREA_PER_FUSE, lines),
+            "twice": min(100.0, _sum(FRAG_TWICE, lines)), "projectiles": _sum(FRAG_PROJ, lines)}
+
+
+def fragment_fuse(name: str, fuse_inc: float) -> float:
+    """The Fragment skill's Detonation Time (s): its 1.0 base x (1 + the build's Detonation Time lines)."""
+    return FRAGMENT_FUSE_S.get(name, 0.0) * max(1 + fuse_inc / 100, 0.0)
+
+
+def fragment_area_inc(name: str, sums: dict, whole: bool = False) -> float:
+    """Area INC on one Fragment skill: its plain Area lines + the per-second-of-Detonation-Time lines x its fuse."""
+    fuse = fragment_fuse(name, sums.get("fuse", 0.0))
+    return sums.get("area", 0.0) + sums.get("area_per_s", 0.0) * (math.floor(fuse + 1e-9) if whole else fuse)
+
+
+def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's Fragment lines (comment above): PoB modifiers tagged to each Fragment skill name;
+    `skills` the build's active skills (names), for the note only. ([], []) without a Fragment line."""
+    from builder.search.models import raw_mod
+
+    lines = [t for t in lines if t]
+    if not any(p.match(t.strip()) for t in lines for p in FRAGMENT_LINES):
+        return [], []
+    s = fragment_sums(lines)
+    mods: list[dict] = []
+    for name in FRAGMENT_SKILLS:
+        if s["damage"]:
+            mods.append(raw_mod("Damage", "INC", s["damage"], skill=name))
+        if (area := fragment_area_inc(name, s)):
+            mods.append(raw_mod("AreaOfEffect", "INC", area, skill=name))
+        if s["freeze"]:
+            mods.append(raw_mod("EnemyFreezeBuildup", "INC", s["freeze"], skill=name))
+        if s["fuse"]:
+            mods.append(raw_mod("DetonationTime", "INC", s["fuse"], skill=name))
+    if s["twice"] > 0:
+        mods.append(raw_mod("Damage", "MORE", s["twice"], skill="Ice Fragments"))
+    names = {getattr(k, "name", k) for k in skills or ()}
+    have = [n for n in FRAGMENT_SKILLS if n in names]
+    parts = [f"{s['damage']:+g}% Damage" if s["damage"] else "",
+             f"{s['freeze']:+g}% Freeze Buildup" if s["freeze"] else "",
+             f"{s['fuse']:+g}% Detonation Time (a Triggered Fragment's fuse only delays its damage: 0 DPS)"
+             if s["fuse"] else "",
+             ("Area " + ", ".join(f"{n} {fragment_area_inc(n, s):+.1f}% (fuse {fragment_fuse(n, s['fuse']):.2f} s)"
+                                  for n in FRAGMENT_SKILLS)) if s["area"] or s["area_per_s"] else "",
+             f"Ice Fragments x{1 + s['twice'] / 100:.2f} (a {s['twice']:g}% chance to Detonate a second time, read as a "
+             f"second hit, MEDIUM)" if s["twice"] else "",
+             f"+{s['projectiles']:g} Fragment Projectiles: +0 on a single boss (\"only one of them can damage a single "
+             f"enemy\": the 1.0 Fragment popup)" if s["projectiles"] else ""]
+    rows = []
+    if s["area_per_s"]:
+        rows.append("Area per WHOLE second of Detonation Time: " + ", ".join(
+            f"{n} {fragment_area_inc(n, s, whole=True):+.1f}%" for n in FRAGMENT_SKILLS))
+    if s["twice"]:
+        rows.append(f"if the second Detonation can't hit the same boss: x1.00; if it reaches every Fragment (the text "
+                    f"says 'Fragments', the stat id ice_fragment_): Haemocrystals x{1 + s['twice'] / 100:.2f} too")
+    note = {"label": "Fragment Skills (1.0 tree / jewel lines)*", "value": "; ".join(p for p in parts if p),
+            "confidence": "MEDIUM",
+            "basis": (f"PoB modifiers tagged to {' and '.join(FRAGMENT_SKILLS)} (the Fragment skills PoB knows; "
+                      f"{', '.join(FRAGMENT_SKILLS_NO_POB)} aren't in PoB: unscored). "
+                      + (f"This build's Fragment rows: {', '.join(have)}. " if have else
+                         "No Fragment skill among this build's active skills: these lines move nothing here. ")
+                      + "Haemocrystals reads them in its own model. " + " | ".join(rows)
+                      + (" | " if rows else "") + "1.0 data 27312575 (KeywordPopups Fragment, PassiveSkills)"),
+            "play": ("Fragment lines only scale Triggered Fragment skills (Ice Fragments, Haemocrystals, Bloodmoon "
+                     "Crystals, Flesh Chunks): take them only with one of those in the build.")}
+    return mods, [note]
+
+
+# --- Boosted Skills (R10 MODEL13, 1.0: 20 boosted_skills nodes) -----------------------------------------------------------
+# 1.0 KeywordPopups "Boosted" (data/snapshot-27312575): "Boosted Skills are ... Ancestrally Boosted, Holyflame Boosted,
+# Lunaris Boosted, Vampirically Boosted, Runically Boosted. Skills can have multiple different boosts at the same time.
+# Boosted skills are considered Empowered." So "Boosted" is exactly those five boosts (a Wind skill "boosted by Elemental
+# Ground Surfaces" is not one of them: not counted here, checked against that list). b = the share of the main skill's
+# uses that carry any boost, from each source the build has, at its own rate (no flat rate, CLAUDE.md; no source = 0):
+#   "Your Strikes are Vampirically / Holyflame Boosted once every T seconds" (Sword / Mace implicits 6 / 8 s, Master at
+#     Arms' Determination 6 s, the Assassin coin 6 s) and "Strikes are Ancestrally Boosted, no more than once every T
+#     seconds" (Spear implicit 6 s): a Strike main at u uses a second gets min(1, 1 / (T u)) ("once every") or 1 if
+#     T u <= 1 else 1 / (T u + 0.5) ("no more than once": the next boost waits for the first use after T, MECHB34's
+#     reading); separate lines read as separate timers (UNVERIFIED: one shared timer is a row);
+#   "Your next Strike Skill is Vampirically Boosted after using a Life Flask" (Vial of Tainted Blood): min(1, the Life
+#     Flask's uses a second (passive_models.flask_uses) / u) for a Strike main;
+#   "Strike skills which create Bells are Ancestrally Boosted" (unique): 1 for a Strike main whose name holds "Bell";
+#   PoB's own Ancestral Boost uptimes (Fist of War, Ancestral Empowerment: AncestralEmpowermentUptimeRatio /
+#     CombinedUptimeRatio / FistOfWarUptimeRatio), PoB's reading (models.ancestral_boost_model's corrections, the Kaom
+#     embodiment and the Shapeshift unique, aren't read here: an UNDERCOUNT where they apply, said);
+#   Runic boosts: Assumptions.kalguur_boost's share for the main (build.kalguur_boosted, a round behind);
+#   "Ambushing Strikes are Lunaris Boosted" (Dagger implicit), Guided Hand, the totem / Fire Infusion / Kaom's Blessing
+#     boosts: not read (0 here, an UNDERCOUNT for builds using them, said in the note).
+# Sources combine as independent (a use with two boosts counts once): b = 1 - prod(1 - s_i) (MEDIUM).
+# Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
+# the main skill (exact for Damage: damage is linear in the summed increase); "Boosted Skills have a N% chance to
+# Intimidate on hit": the conditions resolver's generic debuff reader read it as N% on EVERY hit (an OVERCOUNT before);
+# now N x b% (boosted_debuff_text); "N% increased effect of Intimidate inflicted by Boosted Skills", "Skills gain N
+# Glory when you use a Boosted Skill" and "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": not read yet
+# (said: an UNDERCOUNT; Onslaught on a Killing Blow needs the boss's adds).
+BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted once every (\d+(?:\.\d+)?) seconds$", re.I)
+BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
+BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
+BOOST_BELL = re.compile(r"^Strike skills which create Bells are Ancestrally Boosted$", re.I)
+BOOST_UNREAD = re.compile(r"^(Ambushing Strikes are Lunaris Boosted|The next Attack you use within \d+ seconds after Heavy "
+                          r"Stunning a Rare or Unique Enemy is Ancestrally Boosted|.*\bare Ancestrally Boosted when you "
+                          r"Warcry|Your next \d+ Fire Spells are Ancestrally Boosted.*)$", re.I)
+BOOSTED_DAMAGE = re.compile(r"^Boosted Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
+BOOSTED_AREA = re.compile(r"^Boosted Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I)
+BOOSTED_INTIMIDATE = re.compile(r"^Boosted Skills have a (\d+(?:\.\d+)?)% chance to Intimidate on hit$", re.I)
+BOOSTED_UNREAD = re.compile(r"^(\d+(?:\.\d+)?% increased effect of Intimidate inflicted by Boosted Skills|Skills gain \d+ "
+                            r"Glory when you use a Boosted Skill|Gain Onslaught for \d+ seconds on Killing Blow with "
+                            r"Boosted Skills)$", re.I)
+BOOSTED_LINES = (BOOSTED_DAMAGE, BOOSTED_AREA, BOOSTED_INTIMIDATE, BOOSTED_UNREAD)
+BOOSTED_KEY = "_boosted_share"
+ANCESTRAL_RATIOS = ("AncestralEmpowermentUptimeRatio", "AncestralEmpowermentCombinedUptimeRatio", "FistOfWarUptimeRatio")
+
+
+def boosted_lines(lines: Iterable[str]) -> bool:
+    return any(p.match((t or "").strip()) for t in lines for p in BOOSTED_LINES)
+
+
+# (R10 MODEL20; the manager 12 Dec 08:52, from GAP4: "Ngamahu's Fire and Ancestral Inferno are not modelled") Two 1.0
+# supports that Ancestrally Boost Fire Spells (overlay game-27335028 sup_str.lua 10197 / 10229; requireSkillTypes Hit AND
+# Spell AND Fire, excludeSkillTypes UsedByProxy / Triggered / Persistent: "Fire Spells you cast yourself"):
+# - Ngamahu's Fire (Lineage): spells_consume_x_endurance_charges_to_become_ancestrally_boosted 1, "consume an Endurance
+#   Charge if possible to provide a powerful Ancestral Boost": the supported spell is an Endurance Charge consumer in the
+#   charge model (conditions' consumers, as Potential's Power Charges), and its boosted share is the charges reaching it
+#   over its casts (conditions.charges_reaching; THE USER's no-flat-rates rule: no charge source, 0);
+# - Ancestral Inferno: support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms 6000, "providing a
+#   powerful Ancestral Boost every few seconds": one boosted cast every 6 s, min(1, 1 / (6 x casts a second)).
+# What the boost gives a spell: KeywordPopups AncestralBoost (game 27335028): "Other Ancestrally Boosted Skills have 30%
+# more damage and 25% increased area of effect" (Strikes get the Echo instead; these supports take spells only), and a
+# Boosted skill counts for the 1.0 Boosted lines (KeywordPopups Boosted: "considered Empowered"; main_boosted_share).
+# PoB maps neither stat (checked: the overlay's SkillStatMap and Skills/*.lua hold them on the two supports only) and
+# applies Ancestral Boost's 30% only through its own Fist of War uptime (CalcOffence 3351-3700), so the 30% more / 25%
+# area here come at the supports' share alone (PoB's own uptime stays PoB's). MEDIUM (the share's reading of "if
+# possible": a charge when one is held, the charge model's flow).
+NGAMAHUS_FIRE, ANCESTRAL_INFERNO = "Ngamahu's Fire", "Ancestral Inferno"
+INFERNO_EVERY = 6.0  # (support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms 6000)
+ANCESTRAL_SPELL_MORE, ANCESTRAL_SPELL_AREA = 30.0, 25.0
+BOOST_SUPPORT_ENTRY = "model-model20-ancestral-boost-supports"
+
+
+def boost_support_skill(types: Iterable[str]) -> bool:
+    """Whether a skill of these types can take Ngamahu's Fire / Ancestral Inferno (their 1.0 require / exclude types)."""
+    t = set(types or ())
+    # ("Hit" or "Damage": the gem data's static types carry "Damage" where PoB's run-time skill holds SkillType.Hit, e.g.
+    # Fireball's on the 1.0 overlay, POE2T21293)
+    return ({"Spell", "Fire"} <= t and bool(t & {"Hit", "Damage"})
+            and not t & {"UsedByProxy", "Triggered", "Persistent"})
+
+
+def boost_support_shares(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """[(share of the main's casts Ancestrally Boosted, how)] from Ngamahu's Fire / Ancestral Inferno in the main's group
+    (see above); `uses` its casts a second."""
+    from builder.search import conditions
+    from builder.search.context import skill_types_of
+
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not main_name or not group or not boost_support_skill(skill_types_of(build.ctx, main_name)):
+        return []
+    names = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+    u, out = max(_num(uses), 0.0), []
+    if ANCESTRAL_INFERNO in names:
+        s = min(1.0, 1 / (INFERNO_EVERY * u)) if u > 0 else 0.0
+        out.append((s, f"Ancestral Inferno: one cast every {INFERNO_EVERY:g} s at {u:.2f} casts/s: {s:.0%}"))
+    if NGAMAHUS_FIRE in names:
+        got, how = conditions.charges_reaching(build, "Endurance", main_name)
+        s = min(1.0, max(_num(got), 0.0) / u) if u > 0 else 0.0
+        out.append((s, f"Ngamahu's Fire: an Endurance Charge a boosted cast, {_num(got):.3f}/s reaching it ({how}) of "
+                       f"{u:.2f} casts/s: {s:.0%}"))
+    return out
+
+
+def boost_support_mods(main_name: str | None, shares: list[tuple[float, str]],
+                       forbidden: Iterable[str] = ()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Ancestral Boost's 30% more Damage and 25% increased Area at the supports' share (see above)."""
+    from builder.search.models import raw_mod
+
+    if not main_name or not shares or BOOST_SUPPORT_ENTRY in set(forbidden or ()):
+        return [], []
+    a = 1.0 - math.prod(1.0 - min(max(_num(x), 0.0), 1.0) for x, _ in shares)
+    how = "; ".join(h for _, h in shares)
+    if a <= 0:
+        return [], [{"label": f"{main_name}: Ancestral Boost from its supports*", "value": "x1.000",
+                     "confidence": "MEDIUM", "entry": BOOST_SUPPORT_ENTRY,
+                     "basis": f"{how}: no cast Boosted (no source: 0, no flat rate)", "play": ""}]
+    mods = [raw_mod("Damage", "MORE", ANCESTRAL_SPELL_MORE * a, skill=main_name, tag=BOOST_SUPPORT_ENTRY),
+            raw_mod("AreaOfEffect", "INC", ANCESTRAL_SPELL_AREA * a, skill=main_name, tag=BOOST_SUPPORT_ENTRY)]
+    return mods, [{"label": f"{main_name}: Ancestral Boost from its supports*",
+                   "value": f"x{1 + ANCESTRAL_SPELL_MORE / 100 * a:.3f} Damage", "confidence": "MEDIUM",
+                   "entry": BOOST_SUPPORT_ENTRY,
+                   "basis": (f"{how} -> {a:.0%} of its casts Ancestrally Boosted: {ANCESTRAL_SPELL_MORE:g}% more Damage and "
+                             f"{ANCESTRAL_SPELL_AREA:g}% increased Area of Effect on those (KeywordPopups AncestralBoost, "
+                             "1.0; PoB maps neither support stat) = x"
+                             f"{1 + ANCESTRAL_SPELL_MORE / 100 * a:.3f} Damage, +{ANCESTRAL_SPELL_AREA * a:.1f}% Area. "
+                             "The same share counts for the 1.0 Boosted lines"),
+                   "play": f"Cast {main_name} with its Ancestral Boost support"
+                           + (" and keep Endurance Charges coming for Ngamahu's Fire" if any(
+                               h.startswith("Ngamahu") for _, h in shares) else "")}]
+
+
+def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Iterable[str], uses: float,
+                  flask_uses: float = 0.0, ancestral_ratio: float = 0.0, runic: float = 0.0,
+                  flask_how: str = "", strike: bool | None = None,
+                  supports: list[tuple[float, str]] | None = None) -> tuple[float, str]:
+    """(b, how): the share of the main skill's uses that are Boosted (the comment above). `uses` the main's uses a
+    second (PoB Speed), `flask_uses` the Life Flask's uses a second, `ancestral_ratio` PoB's Ancestral Boost uptime (0-1),
+    `runic` the main's Runic share, `strike` whether the main is a Strike (PoB's gem tag "strike", as
+    preview.master_at_arms reads it: PoB 0.23.1 has no Strike skill type; None: a "Strike" type in `main_types`)."""
+    lines = [(t or "").strip() for t in lines if t]
+    types = set(main_types or ())
+    strike = ("Strike" in types) if strike is None else bool(strike)
+    u = max(_num(uses), 0.0)
+    parts, shares, unread = [], [], []
+    for t in lines:
+        if (m := BOOST_EVERY.match(t)) or (n := BOOST_NO_MORE.match(t)):
+            every = _num(m.group(2)) if m else _num(n.group(1))
+            kind = m.group(1) if m else "Ancestrally"
+            if not strike or u <= 0 or every <= 0:
+                parts.append(f"{kind} once every {every:g} s: 0 (the main skill isn't a Strike)")
+                continue
+            s = min(1.0, 1 / (every * u)) if m else (1.0 if every * u <= 1 else 1 / (every * u + 0.5))
+            shares.append(s)
+            parts.append(f"{kind} once every {every:g} s at {u:.2f} Strikes/s: {s:.0%}")
+        elif BOOST_FLASK.match(t):
+            if not strike or u <= 0:
+                parts.append("Vampiric after a Life Flask: 0 (the main skill isn't a Strike)")
+                continue
+            s = min(1.0, max(_num(flask_uses), 0.0) / u)
+            shares.append(s)
+            parts.append(f"Vampiric after each Life Flask use ({_num(flask_uses):.3f}/s{': ' + flask_how if flask_how else ''}): "
+                         f"{s:.0%}")
+        elif BOOST_BELL.match(t):
+            s = 1.0 if strike and "bell" in (main_name or "").lower() else 0.0
+            shares.append(s)
+            parts.append(f"Ancestral on Bell-making Strikes: {s:.0%}")
+        elif BOOST_UNREAD.match(t):
+            unread.append(t)
+    if ancestral_ratio > 0:
+        shares.append(min(1.0, ancestral_ratio))
+        parts.append(f"PoB's Ancestral Boost uptime {ancestral_ratio:.0%}")
+    if runic > 0:
+        shares.append(min(1.0, runic))
+        parts.append(f"Runic {runic:.0%} (kalguur_boost)")
+    for s, h in supports or ():  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno, boost_support_shares)
+        shares.append(min(max(_num(s), 0.0), 1.0))
+        parts.append(h)
+    b = 1.0 - math.prod(1.0 - s for s in shares) if shares else 0.0
+    how = (("; ".join(parts) + f" -> {b:.0%} of {main_name or 'the main skill'}'s uses Boosted (independent sources)")
+           if parts else f"no Boost source for {main_name or 'the main skill'}: 0")
+    if unread:
+        how += f"; not read (0, an UNDERCOUNT): {'; '.join(unread)}"
+    return b, how
+
+
+def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attack: bool | None = None) -> tuple[float, str]:
+    """(R10 MODEL16, AUDIT82 A67-173) THE share of the main skill's uses that are Boosted, read from the build: the ONE
+    function every 1.0 Boosted reader calls (Assumptions.models' Boosted Damage / Area lines and Rakiata's Flow, and
+    Conditions' MECHD34 "Boosted Skills have N% chance to ..." reading via _boosted_share). boosted_share above over the
+    build's own sources: the 1.0 tree's timer lines PoB doesn't parse (BOOST_EVERY / BOOST_NO_MORE / BOOST_FLASK at the
+    Life Flask's uses / BOOST_BELL), PoB's Ancestral Boost uptime as the max over ALL of conditions.BOOSTED_FIELDS (MECHD34's
+    six: Ancestral Call and PoB's BoostedAttackUptimeRatio too; before, MODEL13 read three), and Kalguur's Runic share.
+    `attack`: whether the main is an Attack (None: its skill types); a Strike is an Attack with PoB's gem tag "strike"."""
+    from builder.search import conditions, passive_models
+    from builder.search.context import skill_types_of
+
+    if not main_name:
+        return 0.0, "no main skill: 0"
+    lines = [t for t in lines if t]
+    types = list(skill_types_of(build.ctx, main_name))
+    attack = ("Attack" in types) if attack is None else bool(attack)
+    seen = build.call("stats", fields=["Speed", *conditions.BOOSTED_FIELDS])
+    flask = (0.0, "")
+    if any(BOOST_FLASK.match(t.strip()) for t in lines):
+        try:
+            flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+        except Exception as error:  # (a stand-in build without flasks)
+            flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
+    tags = ((getattr(build.ctx, "gems", None) or {}).get(main_name) or {}).get("tags") or []
+    tags = tags if isinstance(tags, list) else list(tags)
+    ratio = max(min(max(_num(seen.get(k)), 0.0), 100.0) for k in conditions.BOOSTED_FIELDS) / 100
+    return boosted_share(lines, main_name, types, _num(seen.get("Speed")), _num(flask[0]), ratio,
+                         _num((getattr(build, "kalguur_boosted", None) or {}).get(main_name)), flask[1],
+                         strike=attack and "strike" in {str(t).lower() for t in tags},
+                         supports=boost_support_shares(build, main_name, _num(seen.get("Speed"))))
+
+
+def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Boosted Damage / Area lines on the main skill at its Boosted share b."""
+    from builder.search.models import raw_mod
+
+    lines = [t for t in lines if t]
+    if not boosted_lines(lines) or not main_name:
+        return [], []
+    damage, area = _signed(BOOSTED_DAMAGE, lines), _signed(BOOSTED_AREA, lines)
+    mods = ([raw_mod("Damage", "INC", damage * b, skill=main_name)] if damage and b > 0 else []) + (
+        [raw_mod("AreaOfEffect", "INC", area * b, skill=main_name)] if area and b > 0 else [])
+    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip())]
+    value = (f"{damage * b:+.1f}% Damage" if damage else "") + (" / " if damage and area else "") + (
+        f"{area * b:+.1f}% Area" if area else "")
+    note = {"label": "Boosted Skills (1.0 tree lines)*", "value": value or f"{b:.0%} Boosted",
+            "confidence": "MEDIUM",
+            "basis": (f"{how}. Lines at that share: {damage:+g}% Damage, {area:+g}% Area of Effect on Boosted uses"
+                      + (f"; not read yet (0, an UNDERCOUNT): {'; '.join(unread)}" if unread else "")
+                      + ". 1.0 data 27312575 (KeywordPopups Boosted: Ancestral, Holyflame, Lunaris, Vampiric, Runic)"),
+            "play": ("Boosted lines pay only with a Boost source for the main skill (a Sword / Mace / Spear implicit, "
+                     "Master at Arms, Vial of Tainted Blood with Life Flask use, Fist of War / Ancestral Empowerment, "
+                     f"Runic Slams): without one x1.000; here {b:.0%} of uses are Boosted.")}
+    return mods, [note]
+
+
+def boosted_debuff_text(text: str, stats: dict) -> str:
+    """BOOSTED_INTIMIDATE's line as the plain chance at the Boosted share (stats[BOOSTED_KEY] = (b, how)), for the
+    conditions resolver's debuff reader; any other line unchanged."""
+    m = BOOSTED_INTIMIDATE.match((text or "").strip())
+    if not m:
+        return text
+    b = min(max(_num((stats.get(BOOSTED_KEY) or (0.0, ""))[0]), 0.0), 1.0)
+    return f"{_num(m.group(1)) * b:.4g}% chance to Intimidate on hit"
+
+
+# --- Readied / Ready Stance (R10 MODEL13, 1.0: 18 nodes) --------------------------------------------------------------------
+# 1.0 KeywordPopups "ReadyStance" (data/snapshot-27312575): "Some Sword Skills can be held down to enter a Channelled Ready
+# Stance after the Skill ends. Many Sword Skills have more powerful effects if used while in Ready Stance ... Blood Stance
+# or Sand Stance ... count as Ready Stance. Using a Skill normally breaks you out of Ready Stance, but Warcries and Marks
+# maintain Ready Stance when used. Ready Stance can be Channelled indefinitely, but you move more slowly." "Readied" in the
+# line texts is Ready Stance (the stat ids say _if_used_from_readied; there is no separate Readied popup). The skills that
+# enter it are the ActiveSkills typed EntersReadiedStance (checked: ActiveSkillType on the 1.0 snapshot: Bloodied Blade,
+# Sand Scour, Gladiator's Prowess; ReadiedStance types only the Ready Stance skill itself, RequiresReadiedStance none).
+# Each entry serves ONE following non-Warcry, non-Mark use (that use breaks it). So, from the build's own skills:
+#   e = the build's Ready Stance entries a second = the entering skills' uses a second (buried._uses: the main's own
+#       share or the group's rate; the player holds after each, a play strategy); r = the share of the MAIN skill's uses
+#       made from Ready Stance = 1 if the main is itself an entering skill (each use ends in the stance, the next use comes
+#       from it; the hold's time isn't charged, said), else min(1, e / the main's uses a second);
+#   "Skills used while Readied have N% increased Critical Damage Bonus / Bleeding Magnitude / Area of Effect", "... Gain N%
+#       of Damage as Extra Physical Damage": the plain PoB line on the main skill at r (models.line scaled by r: an
+#       average over its uses, linear in each line);
+#   "N% increased Damage if you have used a skill from Ready Stance Recently": every skill at the share of the fight with a
+#       Ready-Stance use in the past 4 s, min(1, 4 x e') (evenly spaced; e' = the uses made from it a second: min(e, the
+#       main's uses), or the main's uses when it enters the stance itself; random spacing 1 - exp(-4 e') a row);
+#   "Sword Skills used from Ready Stance have N% chance to be Echoed": the Echo popup: "The Echo deals 50% less damage ...
+#       part of the same Skill use": a Sword main (PoB's gem tag "sword") x(1 + 0.5 x N% x r) more damage (MEDIUM);
+#   "Skills used while Readied have N% increased amount Leeched" and the Movement Speed Penalty lines: not read here (no
+#       DPS; Leech recovery while Readied an UNDERCOUNT of recovery, said).
+READY_ENTERS = ("Bloodied Blade", "Sand Scour", "Gladiator's Prowess")
+READY_RECENT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Damage if you have used a skill from Ready Stance "
+                          r"Recently$", re.I)
+READIED_PLAIN = {  # (pattern, the PoB line it becomes at magnitude 1)
+    "crit": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Critical Damage Bonus$",
+                        re.I), "1% increased Critical Damage Bonus"),
+    "bleed": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Bleeding Magnitude$", re.I),
+              "1% increased Magnitude of Bleeding you inflict"),
+    "area": (re.compile(r"^Skills used while Readied have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I),
+             "1% increased Area of Effect"),
+}
+READIED_PHYS = re.compile(r"^Skills used while Readied Gain (\d+(?:\.\d+)?)% of Damage as Extra Physical Damage$", re.I)
+READIED_ECHO = re.compile(r"^Sword Skills used from Ready Stance have (\d+(?:\.\d+)?)% chance to be Echoed$", re.I)
+READIED_UNREAD = re.compile(r"^(Skills used while Readied have \d+(?:\.\d+)?% (increased|reduced) amount Leeched|"
+                            r"\d+(?:\.\d+)?% (increased|reduced) Movement Speed Penalty while Readied)$", re.I)
+ECHO_LESS = 0.5  # (KeywordPopups Echo: "The Echo deals 50% less damage")
+RECENT_READY_S = 4.0
+
+
+def readied_lines(lines: Iterable[str]) -> bool:
+    pats = [READY_RECENT, READIED_PHYS, READIED_ECHO, READIED_UNREAD] + [p for p, _ in READIED_PLAIN.values()]
+    return any(p.match((t or "").strip()) for t in lines for p in pats)
+
+
+def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]]
+                  ) -> tuple[float, float, str]:
+    """(r, e', how): r the share of the main skill's uses made from Ready Stance, e' the uses made from it a second;
+    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills."""
+    u = max(_num(main_uses), 0.0)
+    if main_name in READY_ENTERS:
+        return (1.0 if u > 0 else 0.0), u, (f"{main_name} enters Ready Stance itself: each use ends in it and the next "
+                                            f"use comes from it ({u:.2f}/s; the hold's time not charged)")
+    have = {n: (max(_num(v), 0.0), h) for n, (v, h) in (entering or {}).items() if _num(v) > 0}
+    e = sum(v for v, _ in have.values())
+    if e <= 0 or u <= 0:
+        return 0.0, 0.0, ("no skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's Prowess) in the "
+                          "build: 0" if e <= 0 else f"the main skill's uses not read: 0")
+    r = min(1.0, e / u)
+    used = min(e, u)
+    return r, used, (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in have.items())
+                     + f": {e:.2f} Ready Stance entries/s for {main_name}'s {u:.2f} uses/s -> {r:.0%} of them Readied")
+
+
+def readied_mods(lines: Iterable[str], main_name: str | None, r: float, used: float, how: str,
+                 sword: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Readied lines (comment above)."""
+    from builder.search.models import line, raw_mod
+
+    lines = [(t or "").strip() for t in lines if t]
+    if not readied_lines(lines) or not main_name:
+        return [], []
+    mods: list[dict] = []
+    parts = []
+    recent = _signed(READY_RECENT, lines)
+    up = min(1.0, RECENT_READY_S * used)
+    if recent and up > 0:
+        mods.append(line("1% increased Damage", recent * up))
+    if recent:
+        parts.append(f"{recent * up:+.1f}% Damage ({recent:+g}% x a Ready-Stance use in the past 4 s {up:.0%} of the "
+                     f"fight; random spacing {1 - math.exp(-RECENT_READY_S * used):.0%})")
+    for key, (pat, text) in READIED_PLAIN.items():
+        if (v := _signed(pat, lines)) and r > 0:
+            mods.append(line(text, v * r, skill=main_name))
+        if v:
+            parts.append(f"{text.replace('1%', f'{v * r:+.1f}%')} ({v:+g}% x {r:.0%} Readied)")
+    if (v := _sum(READIED_PHYS, lines)):
+        if r > 0:
+            mods.append(line("Gain 1% of Damage as Extra Physical Damage", v * r, skill=main_name))
+        parts.append(f"{v * r:.1f}% of Damage as Extra Physical ({v:g}% x {r:.0%})")
+    if (c := min(100.0, _sum(READIED_ECHO, lines))):
+        factor = 1 + ECHO_LESS * c / 100 * r if sword else 1.0
+        if factor > 1:
+            mods.append(raw_mod("Damage", "MORE", 100 * (factor - 1), skill=main_name))
+        parts.append(f"Echo x{factor:.3f}" + ("" if sword else " (the main skill isn't a Sword skill)"))
+    unread = [t for t in lines if READIED_UNREAD.match(t)]
+    note = {"label": "Readied / Ready Stance (1.0 tree lines)*", "value": "; ".join(parts) or "no effect",
+            "confidence": "MEDIUM",
+            "basis": (how + (f"; not read (no DPS): {'; '.join(unread)}" if unread else "")
+                      + ". 1.0 data 27312575 (KeywordPopups ReadyStance / Echo, ActiveSkillType EntersReadiedStance)"),
+            "play": ("Readied lines need a skill that enters Ready Stance (Bloodied Blade, Sand Scour, Gladiator's "
+                     "Prowess): hold it after it ends, then use the main skill from the stance. Without one: x1.000; "
+                     f"here {r:.0%} of the main skill's uses are Readied.")}
+    return mods, [note]
+
+
+# (R10 MODEL14; GEMMAP1's model-needed 1.0 gems, the manager 11:12) Premeditation and Potential: two 1.0 supports whose one
+# stat PoB's 1.0 export maps to nothing (data/pob-data-1_0/game-27312575: sup_str.lua SupportEmpoweredDamagePlayer,
+# sup_int.lua SupportPotentialPlayer; no SkillStatMap entry), so each counted 0. Both live in 1.0 (checked: poe2db's
+# current pages carry no removal / engraving note, read 11 Dec 2026; no patch note removes either; the 1.0 SkillGems
+# rows are CraftingTypes [] like Leverage / First Blood, which are live, so that column decides nothing).
+# - Premeditation (support_empowered_damage_+%_final 15; "Skills Empowered by Supported Skills deal 15% more Damage";
+#   requireSkillTypes EmpowersOtherSkill): the main skill's uses Empowered by a Premeditation-supported skill, at the
+#   build's own rate (Assumptions.empowered_uses with that support: Warcries at PoB's Empower count, Unleash one per use,
+#   Mana Tempest at its storm's uptime, others one per use, LOW), as a share s of its uses: Damage x (1 + 15% x s).
+#   No such Empowerer, or the main skill isn't what it Empowers: x1, said.
+# - Potential (skill_consume_power_charge_to_gain_critical_strike_chance_+%_final 40, skill_cannot_generate_power_charges;
+#   "Supported Skills will consume a Power Charge on use if possible, and will be much more likely to Critically Hit if
+#   they do"): the supported skill joins the build's Power Charge consumers (conditions: PoB adds
+#   SkillConsumesPowerChargesOnUse at run time, the gem data lacks it, as Creeping Chill's), and the share s of its uses
+#   that find a charge is the charge model's flow to it (conditions.charges_reaching, a round behind): Critical Hit
+#   chance x (1 + 40% x s), on the main skill. No Power Charge source: 0 (no flat rate). NOT read: "Supported Skills
+#   cannot generate Power Charges" (an OVERCOUNT where the supported skill's own hits are the build's Power Charge
+#   source, e.g. "on Critical Hit" lines: the charge model doesn't split gains by skill; said in the note).
+PREMEDITATION = "Premeditation"
+PREMEDITATION_STAT = "support_empowered_damage_+%_final"
+PREMEDITATION_MORE = 15.0  # (the 1.0 gem's constant; read from PoB's supportStats when it gives it)
+POTENTIAL = "Potential"
+POTENTIAL_STAT = "skill_consume_power_charge_to_gain_critical_strike_chance_+%_final"
+POTENTIAL_MORE = 40.0
+
+
+def premeditation_mods(main_name: str | None, empowered: float, uses: float, more: float,
+                       how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Premeditation (the comment above): Damage MORE more x the Empowered share of the main's uses."""
+    from builder.search.models import raw_mod
+
+    if not main_name:
+        return [], []
+    share = min(max(empowered / uses, 0.0), 1.0) if uses > 0 else 0.0
+    value = more * share
+    mods = [raw_mod("Damage", "MORE", value, skill=main_name)] if value > 0 else []
+    return mods, [{"label": "Premeditation: more damage on Empowered uses (1.0 gem)*",
+                   "value": f"x{1 + value / 100:.3f} ({more:g}% x {share:.0%} of the main skill's uses Empowered)",
+                   "confidence": "MEDIUM" if share > 0 else "LOW",
+                   "basis": how + ". 1.0 data 27312575 (SupportEmpoweredDamagePlayer; PoB maps no stat for it)",
+                   "play": ("Premeditation goes on a skill that Empowers others (a Warcry, Unleash, Mana Tempest ...): "
+                            "use it before the main skill. Without an Empowered use: x1.000.")}]
+
+
+def potential_mods(main_name: str | None, reached: float, asks: float, more: float,
+                   how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Potential on the main skill (the comment above): CritChance MORE more x the share of its uses
+    that consume a Power Charge (reached / asks, the charge model's flow)."""
+    from builder.search.models import raw_mod
+
+    if not main_name:
+        return [], []
+    share = min(max(reached / asks, 0.0), 1.0) if asks > 0 else 0.0
+    value = more * share
+    mods = [raw_mod("CritChance", "MORE", value, skill=main_name)] if value > 0 else []
+    return mods, [{"label": "Potential: more Critical Hit chance on uses that consume a Power Charge (1.0 gem)*",
+                   "value": f"x{1 + value / 100:.3f} Critical Hit chance ({more:g}% x {share:.0%} of uses)",
+                   "confidence": "MEDIUM" if share > 0 else "LOW",
+                   "basis": (how + "; not read: 'Supported Skills cannot generate Power Charges' (an overcount where "
+                             "this skill's own hits make the build's Power Charges). 1.0 data 27312575 "
+                             "(SupportPotentialPlayer; PoB maps no stat for it)"),
+                   "play": ("Potential spends a Power Charge each use: the build needs a Power Charge source other than "
+                            "the supported skill. Without charges: x1.000.")}]
+
+
+# (R10 MODEL14; RECHECK row 35, MODEL10_SHAPES 7) Sand / Blood Stance buffs, from the REAL 1.0 data (snapshot-27312575):
+# - Tree (PassiveSkills): duelist34 Champion of Sarn "Gain Champion of Sarn for 8 seconds when you enter a Sand Stance"
+#   (gain_skilled_gladiator_for_x_ms_when_enterring_sand_stance 8000); duelist35 Champion of Theopolis "... Champion of
+#   Theopolis for 8 seconds when you enter a Blood Stance" (..._blood_stance 8000); duelist32 Master of the Arena "When you
+#   have both ... become a Master of the Arena for 20 seconds instead" (gain_gladiators_prowess_... 20000). (checked: the
+#   three stats' ids over PassiveSkills and Mods: these three nodes only, no Mods row; scratch/model13/scan_passives.py.)
+# - KeywordPopups: SandGladiator "your Skill Speed increased by 10% and your Evasion Rating by 30%"; BloodGladiator
+#   "Bleeding you inflict deals Damage 10% faster and your Armour increased by 30%"; MasterGladiator "gained by having both
+#   ..., removing both. Bleeding 15% faster, Skill Speed increased by 15%, Armour and Evasion increased by 30%. You cannot
+#   gain [either] while this Buff is active". ReadyStance: Blood / Sand Stance "count as Ready Stance".
+# - Entering (skills-1-0-GAME.md, ActiveSkills): Sand Scour enters Sand Stance "if an enemy was Heavy Stunned or a Frenzy
+#   Charge was Consumed"; Bloodied Blade Blood Stance "if it Consumed Parried or expended a Frenzy Charge"; Gladiator's
+#   Prowess "Consumes a Frenzy Charge if possible to ... automatically enter Blood and Sand Stance" (also Blood on a blood
+#   explosion, Sand on a Heavy Stun). All three SkillConsumesFrenzyChargesOnUse (PoB's 1.0 export), so the charge model
+#   rates the Frenzy Charges reaching each (conditions.charges_reaching, a round behind): entries a second = the skill's
+#   uses x the share that finds a charge (the player holds the skill after each such use: the play guide). NOT read: the
+#   Heavy Stun, Parried and blood-explosion routes (an UNDERCOUNT of the entries; said). No Frenzy source: 0 (no flat rate).
+# - Uptime (entries evenly spaced, MEDIUM; MODEL13's Readied convention): a Champion buff alone min(1, 8 s x entries).
+#   With Master of the Arena and both entry rates a, b > 0: cycles of 20 s of Master, then the wait W for both again,
+#   W = E[max(X, Y)], X ~ U(0, 1/a), Y ~ U(0, 1/b) (the next entry of each at a random phase); held together once both have
+#   come (MEDIUM-LOW where an entry comes less often than every 8 s: the first may lapse first). Master's share 20 / (20 + W);
+#   in the wait, the first-come buff is up W - E[X] (Sarn) / W - E[Y] (Theopolis) of it.
+# - Effects (PoB parses each): Skill Speed INC 10 x Sarn + 15 x Master; Evasion INC 30 x (Sarn + Master); Armour INC
+#   30 x (Theopolis + Master); BleedFaster INC 10 x Theopolis + 15 x Master; fight averages (MEDIUM).
+STANCE_SARN = re.compile(r"^Gain Champion of Sarn for (\d+(?:\.\d+)?) seconds when you enter a Sand Stance$", re.I)
+STANCE_THEOPOLIS = re.compile(r"^Gain Champion of Theopolis for (\d+(?:\.\d+)?) seconds when you enter a Blood Stance$", re.I)
+STANCE_MASTER = re.compile(r"^When you have both Champion of (?:Sarn|Theopolis) and Champion of (?:Sarn|Theopolis) become "
+                           r"a Master of the Arena for (\d+(?:\.\d+)?) seconds instead$", re.I)
+STANCE_ENTERS = {"Sand Scour": ("Sand",), "Bloodied Blade": ("Blood",), "Gladiator's Prowess": ("Sand", "Blood")}
+SARN = {"speed": 10.0, "evasion": 30.0}
+THEOPOLIS = {"bleed": 10.0, "armour": 30.0}
+MASTER = {"speed": 15.0, "evasion": 30.0, "armour": 30.0, "bleed": 15.0}
+
+
+def stance_lines(lines: Iterable[str]) -> bool:
+    return any(p.match((t or "").strip()) for t in lines for p in (STANCE_SARN, STANCE_THEOPOLIS))
+
+
+def stance_entries(entering: dict[str, tuple[float, float, str]]) -> tuple[float, float, str]:
+    """(Sand Stance entries a second, Blood Stance entries a second, how) from {entering skill: (uses a second, Frenzy
+    Charges reaching it a second, how)} (STANCE_ENTERS' skills; the comment above)."""
+    sand = blood = 0.0
+    parts = []
+    for name, (uses, frenzy, how) in (entering or {}).items():
+        if name not in STANCE_ENTERS or _num(uses) <= 0:
+            continue
+        n = min(max(_num(frenzy), 0.0), _num(uses))
+        if "Sand" in STANCE_ENTERS[name]:
+            sand += n
+        if "Blood" in STANCE_ENTERS[name]:
+            blood += n
+        parts.append(f"{name}: {n:.3f} of its {_num(uses):.2f} uses/s spend a Frenzy Charge ({how})")
+    return sand, blood, ("; ".join(parts) or "no skill that enters Sand / Blood Stance (Sand Scour, Bloodied Blade, "
+                                              "Gladiator's Prowess) in the build") + (
+        "; not read: the Heavy Stun / Parried / blood-explosion entries (an undercount)")
+
+
+def stance_uptimes(sand: float, blood: float, sarn_s: float, theo_s: float, master_s: float
+                   ) -> tuple[float, float, float, str]:
+    """(Champion of Sarn's share of the fight, Champion of Theopolis', Master of the Arena's, how) (the comment above);
+    a duration 0 = that node not taken."""
+    a, b = max(_num(sand), 0.0), max(_num(blood), 0.0)
+    us = min(1.0, sarn_s * a) if sarn_s > 0 else 0.0
+    ub = min(1.0, theo_s * b) if theo_s > 0 else 0.0
+    if master_s <= 0 or sarn_s <= 0 or theo_s <= 0 or a <= 0 or b <= 0:
+        return us, ub, 0.0, f"Sarn {us:.0%}, Theopolis {ub:.0%} of the fight ({a:.3f} Sand / {b:.3f} Blood entries/s)"
+    p, q = sorted((1 / a, 1 / b))
+    wait = q / 2 + p * p / (6 * q)  # (E[max] of U(0, p) and U(0, q), p <= q)
+    m = master_s / (master_s + wait)
+    rest = 1 - m
+    us_w = max(wait - 0.5 / a, 0.0) / wait if wait > 0 else 0.0
+    ub_w = max(wait - 0.5 / b, 0.0) / wait if wait > 0 else 0.0
+    lapse = " (an entry less often than every 8 s: the first buff may lapse before the second, MEDIUM-LOW)" if q > min(
+        sarn_s, theo_s) else ""
+    return rest * us_w, rest * ub_w, m, (
+        f"Master of the Arena {m:.0%} of the fight ({master_s:g} s, then {wait:.1f} s on average to hold both again{lapse}); "
+        f"in the waits Sarn {rest * us_w:.0%}, Theopolis {rest * ub_w:.0%} ({a:.3f} Sand / {b:.3f} Blood entries/s)")
+
+
+def stance_mods(lines: Iterable[str], sand: float, blood: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the three Champion / Master nodes (the comment above)."""
+    from builder.search.models import line, raw_mod
+
+    lines = [(t or "").strip() for t in lines if t]
+    if not stance_lines(lines):
+        return [], []
+    grab = lambda pat: max((float(m.group(1)) for t in lines if (m := pat.match(t))), default=0.0)  # noqa: E731
+    sarn_s, theo_s, master_s = grab(STANCE_SARN), grab(STANCE_THEOPOLIS), grab(STANCE_MASTER)
+    us, ub, um, up_how = stance_uptimes(sand, blood, sarn_s, theo_s, master_s)
+    speed = SARN["speed"] * us + MASTER["speed"] * um
+    evasion = SARN["evasion"] * us + MASTER["evasion"] * um
+    armour = THEOPOLIS["armour"] * ub + MASTER["armour"] * um
+    bleed = THEOPOLIS["bleed"] * ub + MASTER["bleed"] * um
+    mods = []
+    if speed > 0:
+        mods.append(line("1% increased Skill Speed", speed))
+    if evasion > 0:
+        mods.append(line("1% increased Evasion Rating", evasion))
+    if armour > 0:
+        mods.append(line("1% increased Armour", armour))
+    if bleed > 0:
+        mods.append(raw_mod("BleedFaster", "INC", bleed))
+    return mods, [{"label": "Champion of Sarn / Theopolis, Master of the Arena (1.0 tree)*",
+                   "value": (f"+{speed:.1f}% Skill Speed, +{evasion:.1f}% Evasion, +{armour:.1f}% Armour, Bleeding "
+                             f"{bleed:.1f}% faster (fight averages)"),
+                   "confidence": "MEDIUM" if (sand > 0 or blood > 0) else "LOW",
+                   "basis": f"{how}; {up_how}. 1.0 data 27312575 (KeywordPopups SandGladiator / BloodGladiator / "
+                            "MasterGladiator; PassiveSkills duelist32 / 34 / 35)",
+                   "play": ("Use Sand Scour / Bloodied Blade / Gladiator's Prowess with a Frenzy Charge and hold it "
+                            "to enter Sand / Blood Stance. Without a Frenzy Charge source: no Stance entries counted, "
+                            "+0.")}]

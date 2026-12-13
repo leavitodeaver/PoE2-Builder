@@ -86,8 +86,11 @@ def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
     # (TRAIN173 re-pin, FOR MECHBB5: since a8ec016c2 both rule sets read the growth as RADIUS, so 0.5's 2.0 m cloud also
     # grows to 3.6 m (+20%/s to +80%) as 1.0's 1.8 m does (+30%/s to +100%): the same end size, 1.0 a little smaller first;
     # POE2T17615: 0.7634 vs 0.7636. Was 'got10 >= got05' under 0.5's area reading, 2.0 m -> 2.68 m.)
-    assert "1.8 m -> 3.6 m" in got10[3] and "2.0 m -> 3.6 m" in got05[3]
-    assert got10[1] == pytest.approx(got05[1], abs=0.02)
+    # (RECHECK3D re-pin, after RECHECK3C's 3a2931233: 1.0's growth is read from the export by gem level, +35%/s to
+    # +140% at 20 (ToxicGrenadeCloudPlayer, snapshot-27312575), so 1.0's cloud ends at 4.32 m, larger than 0.5's 3.6 m;
+    # POE2T20852: 1.0 stay 0.7725)
+    assert "4.32 m" in got10[3] and "2.0 m -> 3.6 m" in got05[3]
+    assert got10[1] >= got05[1] - 0.02
 
 
 def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch):

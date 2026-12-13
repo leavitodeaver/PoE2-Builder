@@ -28,11 +28,15 @@ def engine10():
     old = {k: os.environ.get(k) for k in ("POE2_TREE", "POE2_RULES")}
     os.environ.update({"POE2_TREE": "1.0", "POE2_RULES": "1.0"})
     faulthandler.disable()
-    eng = PobEngine()
+    # (TRAIN176D) the engine boots INSIDE the try: without real PoB its boot skips the test, and a boot before the
+    # try left POE2_TREE=1.0 set for every later test in that process (the Knight / Master at Arms / Shadow tests)
+    eng = None
     try:
+        eng = PobEngine()
         yield eng
     finally:
-        eng.close()
+        if eng is not None:
+            eng.close()
         for k, v in old.items():
             if v is None:
                 os.environ.pop(k, None)

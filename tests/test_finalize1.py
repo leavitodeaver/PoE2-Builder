@@ -40,6 +40,7 @@ def _plan(monkeypatch, seconds, spend):
 def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
     """The reserve comes out of the search's time (THE USER's time rule: the run ends near the seconds asked) and leaves
     the polish's own share (execute's `base`) as it was."""
+    monkeypatch.setenv("POE2_SEARCH_REQUIRED_TAIL", "0")  # (FINALIZE5: the required tail's reserve off)
     on, f_on = _plan(monkeypatch, 300.0, True)
     off, f_off = _plan(monkeypatch, 300.0, False)
     assert on.spend_seconds == 30.0 and off.spend_seconds == 0.0
@@ -51,8 +52,10 @@ def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
 
 def test_execute_hands_the_spend_to_finalize_task():
     src = inspect.getsource(run_module.Run.execute)
-    assert '**({"spend": spend} if spend > 0 else {})' in src
-    assert "- tree_pass - spend)" in src and "tree_pass + spend" in src  # (the polish's window; the work clock's count)
+    assert '**({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {})' in src
+    # (the polish's window and the work clock's count take only the part that fits; the points get the whole window)
+    assert "- tree_pass - spend_fit)" in src and "tree_pass + spend_fit" in src
+    assert "spend = 0.0 if quick else spend_planned" in src  # (POE2T20704: an overrun search left the spend 0 s)
     assert "spend" in inspect.signature(inner.finalize_task).parameters
 
 
@@ -60,7 +63,7 @@ def test_finalize_spends_first_and_gives_the_unused_window_to_the_polish():
     src = inspect.getsource(inner.finalize_task)
     spend_at, polish_at = src.index("spend_points_round(search, spend, trace, borrow="), src.index("search.run(deadline")
     assert spend_at < src.index('"supports", search.gems.optimize_supports') < polish_at
-    assert "deadline += spend" in src
+    assert "deadline += spend if spend_fit is None else min(spend, spend_fit)" in src
     assert src.index("spent_points_row(search)") < src.index('"unfinished": unfinished.rows(build)')
 
 
@@ -76,6 +79,9 @@ class _Tree:
 
     def points_left(self):
         return self.left
+
+    def quick_fill(self, deadline, rank=40):  # (FINALIZE4: the greedy fill spends nothing here: grow's tests as before)
+        return 0
 
 
 def _search(tree):
@@ -112,6 +118,7 @@ def test_unspent_points_are_spent_and_leave_no_row():
     s, trace = _search(_Tree(110)), []
     inner.spend_points_round(s, 30.0, trace)
     assert s.tree.left == 0 and s.tree.calls >= 1
+    # (FINALIZE5, A67-180: grow first in its window; it spent every point, so no closer row)
     assert len(trace) == 1 and trace[0][0].startswith("unspent points (") and "points left 110 -> 0" in trace[0][0]
     assert inner.spent_points_row(s) is None
 
@@ -346,8 +353,8 @@ def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
     SPEND_POINTS_POLISH_SHARE of the polish's window; spent, or stopped for no gain, borrow nothing."""
     calls = []
 
-    def fake_round(search, seconds, trace, label="tree pass"):
-        calls.append((seconds, label))
+    def fake_round(search, seconds, trace, label="tree pass", weigh_first=True, room_end=None):  # (FINALIZE4: weigh_first; SEARCHB30: room_end)
+        calls.append((round(seconds, 2), label))  # (FINALIZE4: the quick fill took a few microseconds first)
         search.tree.left = max(0, search.tree.left - 50)
         search.points_stop = "time"
 
@@ -360,3 +367,78 @@ def test_points_left_when_the_window_ends_borrow_from_the_polish(monkeypatch):
     inner.spend_points_round(s, 30.0, [], borrow=18.0)
     assert len(calls) == 1
     assert "borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds" in inspect.getsource(inner.finalize_task)
+
+
+# (FINALIZE1; BUILDTEST7 F3) a support-fill verdict read on other gear is retried by the late fill and never stated as the
+# delivered build's reason
+
+def _fill_gems():
+    from builder.search.gems import Gems
+
+    gems = Gems.__new__(Gems)
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Arc"}]}
+    build = SimpleNamespace(equipped={"Boots": SimpleNamespace(raw="Rarity: Normal\nSimple Boots")}, score=1.0,
+                            groups=lambda: [group], snapshot=lambda: {}, restore=lambda snap: None)
+    gems.build, gems.fill_log, gems.calls = build, {}, []
+    gems.fill_targets = lambda side=None: [(False, 1, "main")]
+    gems.supports_group = lambda groups, meta, index=None: group
+    gems.socket_use = lambda g, meta: (["Arc"], 1, 5)
+    gems.count_rule = lambda n: None
+    gems._fill_dead = lambda *a: False
+    gems._fill_without_each = lambda *a: False
+
+    def fill_sockets(index, meta, kind, entry, deadline):
+        gems.calls.append(index)
+        entry["tried"] = {"Elemental Focus": 0.175}
+        entry["costs"] = {"Elemental Focus": ["Movement speed"]}
+        return False
+
+    gems._fill_sockets = fill_sockets
+    return gems, build
+
+
+def test_the_late_fill_retries_a_group_whose_gear_changed(monkeypatch):
+    monkeypatch.setattr("builder.search.gems.fill_kinds", lambda: ("main",))
+    gems, build = _fill_gems()
+    gems.fill_open(1e18)
+    assert gems.calls == [1]
+    gems.fill_open(1e18, unseen=True)  # (same gear: seen, skipped as before)
+    assert gems.calls == [1]
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")  # (finalize's filler boots, after the fill)
+    assert gems.fill_stale(gems.fill_log[(1, ("Arc",))])
+    gems.fill_open(1e18, unseen=True)
+    assert gems.calls == [1, 1] and not gems.fill_stale(gems.fill_log[(1, ("Arc",))])
+    monkeypatch.setenv("POE2_SEARCH_FILL_STALE", "0")  # (the old log: gems unchanged = seen)
+    build.equipped["Boots"] = SimpleNamespace(raw="Birth of Fury")
+    gems.fill_open(1e18, unseen=True)
+    assert gems.calls == [1, 1]
+
+
+def test_a_stale_verdict_is_never_the_open_sockets_reason(monkeypatch):
+    monkeypatch.setattr("builder.search.gems.fill_kinds", lambda: ("main",))
+    gems, build = _fill_gems()
+    gems.fill_open(1e18)
+    fresh = gems.open_sockets()[0]["reasons"]
+    assert any("it costs: Movement speed" in r for r in fresh)  # (read on the gear it wears: stated)
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")
+    stale = gems.open_sockets()[0]["reasons"]
+    assert not any("it costs" in r for r in stale)
+    assert stale == ["not tried as delivered: a later step changed the gear after the fill tried this group, and the "
+                     "late fill didn't try it again (its time ran out, or it is off)"]
+
+
+def test_a_stale_dead_support_verdict_is_not_stated_as_delivered(monkeypatch):
+    """(FINALIZE3; AUDIT79 A67-147) the play guide's "X adds nothing (WARNING)" row rests on the fill's verdict: read on
+    other gear (the filler boots came after), it says the support wasn't rechecked, never that it adds nothing."""
+    gems, build = _fill_gems()
+    build.objective, build.stats = SimpleNamespace(dps=lambda stats: 100.0), {}
+    # (the group's one gem stands in for the support: dead_support_rows reads only names in the group)
+    gems.fill_log[(1, ("Arc",))] = {"stamp": gems.fill_stamp(), "dead": {"Arc": {"tried": {"X": -0.1}}}}
+    fresh = gems.dead_support_rows()
+    assert len(fresh) == 1 and fresh[0]["label"].endswith("adds nothing (WARNING)")
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")
+    stale = gems.dead_support_rows()
+    assert len(stale) == 1 and "not rechecked as delivered" in stale[0]["label"]
+    assert "adds nothing" not in stale[0]["label"] and "none of the" not in stale[0]["play"]
+    monkeypatch.setenv("POE2_SEARCH_FILL_STALE", "0")  # (the old row)
+    assert gems.dead_support_rows()[0]["label"].endswith("adds nothing (WARNING)")

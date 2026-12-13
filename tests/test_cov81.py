@@ -24,12 +24,17 @@ def test_bone_offering_quality_after_loss_read_under_0_5(monkeypatch):
 
 
 def test_bone_offering_1_0_threshold_and_after_loss(monkeypatch):
-    """1.0.0 line 976: the first hit over 5% of the minion's Life absorbed, and 30% less for 1 s after the loss on
-    every gem (the 0.5 quality stat not added on top)."""
+    """RECHECK1 (the 1.0 export, BoneOfferingPlayer): the first hit over 5% of the minion's Life absorbed, and after
+    the loss the level's own less (-15 at L1 ... -25 at L20, = its damage-taken stat), not a flat 30%, for 3 s (0.5's
+    quality stat not added on top)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     stats = {models.BONE_OFFERING_TAKEN: -25, models.BONE_OFFERING_THRESHOLD: 25, models.BONE_OFFERING_AFTER_LOSS: -30}
-    assert models.bone_offering_shield(stats, 3000.0, 8.0) == pytest.approx((1.0, 0.75, 150.0, 8.0, 0.7))
-    assert models.bone_offering_shield({models.BONE_OFFERING_TAKEN: -25}, 3000.0, 8.0)[4] == pytest.approx(0.7)
+    # (quality 20, read back from PoB 0.5's -30 quality line: 3 s + 20 x 0.1 s = 5 s)
+    assert models.bone_offering_shield(stats, 3000.0, 8.0) == pytest.approx((1.0, 0.75, 150.0, 8.0, 0.75, 5.0))
+    assert models.bone_offering_shield({models.BONE_OFFERING_TAKEN: -15}, 3000.0, 8.0) ==         pytest.approx((1.0, 0.85, 150.0, 8.0, 0.85, 3.0))
+    assert models.bone_offering_after_seconds() == 3.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.bone_offering_after_seconds() == 1.0
 
 
 def test_the_second_after_a_lost_shield_moves_deaths_by_its_multiplier():

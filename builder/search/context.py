@@ -73,6 +73,15 @@ GONE_GEMS = {
     # Gems will be deleted upon logging in"; poe2db's current page https://poe2db.tw/us/Untouchable quotes the same in its
     # version history, and no later version brings it back). PoB carries only Untouchable of the seven, not marked legacy.
     "Untouchable": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    # (R10 MODEL14) the other three of that 0.3.0 line PoB's 1.0 export now carries (data/pob-data-1_0/game-27312575
+    # Gems.lua: Unabating, Unyielding, Unbending; 1.0 SkillGems CraftingTypes [] / CraftingLevel 0). Checked: the 0.3.0
+    # notes' line above (scratch/manager/research/patchnotes/0.3.0.md:58); poe2db's current pages Unyielding and Unbending
+    # quote it in their 0.3.0 version history (read 11 Dec 2026); nothing in 0.4-1.0.0's notes brings any back. The notes
+    # spell Unabating "Unbating" and poe2db's Unabating page shows no history: the 1.0 SkillGems hold no other gem near that
+    # name (checked), so the line is read as Unabating (MEDIUM-HIGH). Without this the 1.0 search could offer them.
+    "Unabating": "removed in 0.3.0 (the official 0.3.0 notes, spelt 'Unbating'; MEDIUM-HIGH)",
+    "Unyielding": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    "Unbending": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
     # COV24 (checked: poe2db's current page https://poe2db.tw/us/Shock_Siphon, version history "0.2.0: Shock Siphon can no
     # longer be engraved in the Gemcutting menu. Existing copies of this support will still function"; the same line quoted
     # from the 0.2.0 notes on pathofexile.com forum thread 3755262, Apr 2025, where players report they can't cut it; poe2wiki's
@@ -128,8 +137,8 @@ GONE_GEMS = {
 #   1251); "Lighting Penetration" (line 1281, the notes' typo) is "Lightning Penetration". Fire / Cold / Lightning
 #   Penetration copies are converted to the new Elemental Penetration support (lines 1209, 1250, 1281; GEMB1's numbers).
 # - The notes' "Branching Fissures" (line 1194) is read as "Branching Fissures I", by the notes' own pattern (the unsuffixed
-#   name is tier I, as "Fire Penetration" above). Branching Fissures II stays offered: no line names it (UNVERIFIED either
-#   way; never excluded on an unverified claim; settle with the 1.0 files).
+#   name is tier I, as "Fire Penetration" above). (RECHECK1: the 1.0 files settle it: Branching Fissures II has no
+#   crafting type in 1.0 either, so it is gone too; see the list below.)
 # - Rapid Attacks III / Frantic Rapid Attacks (lines 1320, 1321: "Can no longer be obtained" and "Has been renamed to
 #   Frantic Rapid Attacks", two lines for one gem): not offered under 1.0, both names (RESEARCH101 R101-7, MEDIUM: existing
 #   copies renamed, new ones unobtainable; poe2db 8 Dec: Frantic_Rapid_Attacks 404, no "Frantic" on its 1.0 gem pages).
@@ -141,7 +150,15 @@ _GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 
 _GONE_10_DELETED = "deleted at login in 1.0 (the 1.0.0 notes, lines {} and 555); an imported copy is gone too"
 GONE_GEMS_10: dict[str, str] = {
     **{name: _GONE_10.format(line) for name, line in (
-        ("Admixture", 1165), ("Alignment I", 1169), ("Alignment II", 1169), ("Alignment III", 1169),
+        # (RECHECK1, 11 Dec: the 1.0 export, SkillGems.CraftingTypes = what an uncut gem can be cut into; 46 gems go
+        # from a crafting type in 0.5 to none in 1.0, matching the notes' "can no longer be obtained" names, and Break
+        # Posture / Break Endurance / Shroud gain one, as the notes return them) Alignment I and II keep their crafting
+        # type in 1.0 (SupportGemAlignment / AlignmentTwo: [2], levels 3 / 4) where line 1169 says "Alignment I, II, and
+        # III: Can no longer be obtained": the two sources disagree; the files' reading is used (never excluded on a
+        # disputed claim; the manager's 10:24 ruling: ON OFFER, labelled UNVERIFIED, a re-check line kept in
+        # r10/recheck/GEM77.md), Alignment III (no crafting type in 1.0) stays gone. Branching Fissures II loses its crafting
+        # type (line 1194's unsuffixed name covers both tiers): gone.
+        ("Admixture", 1165), ("Alignment III", 1169), ("Branching Fissures II", 1194),
         ("Armour Break I", 1174), ("Armour Break II", 1174), ("Armour Break III", 1174), ("Barbs III", 1181),
         ("Bleed I", 1187), ("Bleed II", 1187), ("Bleed III", 1187), ("Bleed IV", 1187), ("Blindside", 1190),
         ("Bounty II", 1192), ("Branching Fissures I", 1194), ("Brutus' Brain", 1201), ("Catha's Brilliance", 1204),
@@ -188,7 +205,21 @@ def gone_gems() -> dict[str, str]:
     # (PBEXPORT1) gems the 1.0 PoB data overlay's stubs add that our game data doesn't mark live (data10)
     from builder.pob import data10
 
-    return {**GONE_GEMS, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+    gone = {k: v for k, v in GONE_GEMS.items() if k not in BACK_IN_1_0}
+    return {**gone, **GONE_GEMS_10, **data10.stub_gems_not_live()}
+
+
+# (GAP6, RECHECK6; an UNDERCOUNT under the 1.0 rules with PoB's 0.5 data) Two of 0.5's drop-disabled supports return in
+# 1.0 as Lineage Supports under new names (the same gem, by gameId, in the 1.0 PoB data's Gems.lua, tagged lineage):
+# Freezefork -> Sin's Lament (SupportGemFreezefork; 1.0.0 line 1934, "New Lineage Support: Sin's Lament"), Flamepierce ->
+# Innocence's Ambition (SupportGemFlamepierce; line 1081). Over PoB's 1.0 data they carry the new names (not on the list:
+# offered); over PoB's 0.5 data the old names stayed excluded. So under the 1.0 rules they are offered under either name.
+# (checked: every GONE_GEMS name against the 1.0 PoB data's Gems.lua by gameId, scratch/gap3/tools/gap6_gone.py: only
+# these two changed name or became lineage; the rest are the same names, Tier 0, not lineage.) Over PoB's 0.5 data they
+# keep 0.5's stats: 1.0 adds "N to M added Cold / Fire Damage" to the forked / pierced projectile
+# (freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy 40-60, flamepierce_..._fire_... 20-30): not read
+# there (an UNDERCOUNT of each, small on a lone boss: they need a Frozen / Ignited target to fork / pierce from).
+BACK_IN_1_0 = {"Freezefork": "Sin's Lament", "Flamepierce": "Innocence's Ambition"}
 
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from

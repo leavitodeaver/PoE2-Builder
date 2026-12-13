@@ -42,7 +42,7 @@ renames:
   - {old: Blind II, new: Blinding Potency, kind: support, behaviour: changed, why: "no longer Blinds on Hit; 40% increased Blind effect", line: 1189}
   - {old: Brutality III, new: Pure Brutality, kind: support, behaviour: changed, why: "loses the 20% chance to ignore Physical Damage Reduction", line: 1200}
   - {old: Crescendo III, new: Ancestral Crescendo, kind: support, line: 1223}
-  - {old: Elemental Armament III, new: Elemental Conflux, kind: support, behaviour: changed, why: "reworked: 20% more Elemental Attack damage, cannot inflict Elemental Ailments, 5% more per ailment", line: 1233}
+  - {old: Elemental Armament III, new: Elemental Confluence, kind: support, note: "GAP3: the game's name (1.0 BaseItemTypes SupportGemPrimalArmamentThree 'Elemental Confluence', 27312575); the notes' 'Elemental Conflux' is ANOTHER gem, the skill SkillGemElementalConflux (0.5 and 1.0)", behaviour: changed, why: "reworked: 20% more Elemental Attack damage, cannot inflict Elemental Ailments, 5% more per ailment", line: 1233}
   - {old: Empowered Sparks I, new: Charged Sparks, kind: support, behaviour: changed, why: "triggers on the next 3 Spell casts (was Empowered Attacks); no Cold Infusion", line: 1236}
   - {old: Empowered Sparks II, new: Polar Sparks, kind: support, behaviour: changed, why: "reworked: triggers on the next 3 Spell casts", line: 1237,
      note: "not in PoB's 0.5 gems.json: the tool adds it by hand (builder/data/tool_gems.json)"}
@@ -70,7 +70,7 @@ renames:
   - {old: Aerisvane's Wings, new: Pledge of Absolution, kind: unique, behaviour: changed, why: "reworked (lines 191-194): no Decimating Strike / Intelligence; Deflection, Armour Break", line: 191, also: [1885]}
   - {old: Infernoclasp, new: Molten Tenet, kind: unique, behaviour: changed, why: "reworked (lines 270-273); existing items keep their old mods", line: 270, note: "and can once again be obtained"}
   - {old: Kingsguard, new: The Biting Gale, kind: unique, behaviour: changed, why: "reworked (lines 278-280): Deflect while you have Endurance Charges", line: 278}
-  - {old: The Dancing Mirage, new: Vow of Noama, kind: unique, behaviour: changed, why: "reworked (lines 337-338): grants the Dancing Mirages skill; existing items keep their old mods", line: 337, also: [1886]}
+  - {old: The Dancing Mirage, new: Vow of Naoma, kind: unique, note: "GAP3: the game's spelling (1.0 Words.Text2 'Vow of Naoma', 27312575; REL2); the notes (lines 337, 1886) write 'Vow of Noama'", behaviour: changed, why: "reworked (lines 337-338): grants the Dancing Mirages skill; existing items keep their old mods", line: 337, also: [1886]}
   - {old: Keeper's Oblation, new: Benevolence, kind: unique_preview, line: 1881}
   - {old: Dead Ringer, new: Graveturn Bell, kind: unique_preview, line: 1882}
   - {old: Rod of Enervation, new: Sable Edge, kind: unique_preview, line: 1883}
@@ -81,6 +81,35 @@ renames:
   - {old: Rune of Acrobatics, new: Rune of Liberation, kind: rune, behaviour: numbers, why: "adds +1 Charm Slot in a weapon", line: 1411}
   - {old: Sword Spear, new: Bladed Spear, kind: base_type, line: 1555}
   - {old: Reforging Bench, new: Forgemaster's Bench, kind: other, line: 1654}
+  # Renames the 1.0 FILES show with no patch-note line (GAP3, 11 Dec: line 0). Not added (FOR the REL lane):
+  # Cold / Fire I / Lightning Penetration -> 'Elemental Penetration' (three gems, one name: a merge, not a rename);
+  # Armour Break I -> 'Armour Break' (SupportGemSplinter's 1.0 name, against the merged: row below); Kelari's
+  # Judgment -> Kelari's Judgement (the 0.5 PoB name differs); Blink -> Sand Blink (SkillGemBlinkSandPlayer; 'Blink' is still
+  # ANOTHER 1.0 gem, SkillGemBlink: an alias would join two gems, as the notes' 'Elemental Conflux' did).
+  - {old: "Ambrosia", new: "Ambrosia I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemAmbrosia; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Durability", new: "Durability I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemDurability; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Flamepierce", new: "Innocence's Ambition", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemFlamepierce; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Freezefork", new: "Sin's Lament", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemFreezefork; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Remnant Potency I", new: "Remnant Potency", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemInterlude; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Living Lightning", new: "Living Lightning I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemLivingLightning; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Profanity I", new: "Profanity", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemProfanity; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Rupture", new: "Compound Fracture", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemRupture; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Mark for Death", new: "Mark for Death I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemSingleOut; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Upheaval I", new: "Upheaval", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemUpheaval; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Spiraling Conspiracy", new: "Spiralling Conspiracy", kind: skill, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SkillGemSpiralingConspiracy; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Projectile Acceleration I", new: "Projectile Acceleration", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemAcceleration; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Projectile Acceleration III", new: "Ballistics", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemAccelerationThree; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Rapid Casting III", new: "Shifting Rapid Casting", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemArcaneTempoThree; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Bounty I", new: "Bounty", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemBounty; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Shock Conduction", new: "Shock Conduction I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemCoursingCurrent; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Fan The Flames", new: "Fan The Flames I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemFanTheFlames; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Inexorable Critical I", new: "Inexorable Critical", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemInevitableCritical; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Inexorable Critical II", new: "Avowed Inexorable Critical", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemInevitableCriticalTwo; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Jagged Ground I", new: "Jagged Ground", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemJaggedGround; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Mark of Siphoning", new: "Mark of Siphoning I", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemMarkOfSiphoning; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Nova Projectiles I", new: "Nova Projectiles", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemNovaProjectiles; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: "Practical Magic I", new: "Practical Magic", kind: support, line: 0, note: "GAP3: no patch-note line; the 1.0 files rename the same gem (SupportGemPracticalMagic; REL2 release_day/counts-27312575/gems.tsv)"}
+  - {old: Horns of Bynden, new: Horns of Brynden, kind: unique, line: 0, note: "GAP3: no patch-note line; Words.Text2 'Horns of Bynden' in 0.5 (26744644), 'Horns of Brynden' in 1.0 (27312575) (REL2; RESEARCH107's UNVERIFIED row confirmed)"}
 merged:
   - {old: [Armour Break I, Armour Break II, Armour Break III], into: Break Endurance, kind: support, line: 1174,
      note: "'Can no longer be obtained. Existing gems now grant the same benefit as Break Endurance, and now have the same family as Break Endurance.'"}

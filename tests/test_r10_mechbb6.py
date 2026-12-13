@@ -98,7 +98,9 @@ def test_no_placement_made_then_uses_spend_pobs_cost_not_ten_thousand(monkeypatc
     own = {**_pob(cost, floor, 1.0), "Speed": 2.0}
     spend, held, _ = assumptions.Assumptions.totem_use_spend(fake, main, own, 3.0)
     assert held["Mana"] == pytest.approx(floor)
-    assert spend["Mana"] == pytest.approx(cost * 2.0 * 3.0)
+    # (MODEL15: under 1.0 a Shockwave Totem main's uses are its Shockwave Slam's, x0.3 of the 0.5 cost PoB reads)
+    k = models.totem_use_cost_1_0(models.TOTEM_BUILT_IN["Shockwave Totem"])[0]
+    assert k == pytest.approx(0.3) and spend["Mana"] == pytest.approx(cost * 2.0 * 3.0 * k)
 
 
 # --- Verglas reads Midnight Zenith's crystals with the boss walking out (MECHBB5's 3cbac5bbd rule; an OVERCOUNT) ---

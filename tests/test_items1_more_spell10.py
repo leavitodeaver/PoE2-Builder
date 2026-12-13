@@ -55,9 +55,9 @@ def test_result_rows_score_the_assumption_and_label_fists_of_stone(monkeypatch):
     monkeypatch.setattr(stonefist, "transform", lambda raw, mods: ("x\n(5-7)% increased Area of Effect for Attacks", []))
     monkeypatch.delenv("POE2_RULES", raising=False)
     rows = items10.result_rows_10(Build(), {"Weapon 1": wand, "Gloves": gloves, "Ring 1": None}, {})
-    assert [r["label"] for r in rows] == ["Fists of Stone (1.0)", "Weapon 1: 1.0 MORE damage prefixes (assumption)"]
-    assert "PROVISIONAL" in rows[0]["basis"]
-    assert rows[1]["value"].startswith("-10.0% DPS") and rows[1]["confidence"] == "LOW"
+    # (RECHECK1B) no Fists of Stone PROVISIONAL row any more: its 1.0 lines are the export's (stonefist.lines_10)
+    assert [r["label"] for r in rows] == ["Weapon 1: 1.0 MORE damage prefixes (assumption)"]
+    assert rows[0]["value"].startswith("-10.0% DPS") and rows[0]["confidence"] == "LOW"
     assert seen[0]["slot"] == "Weapon 1" and "40% more Fire Damage" in seen[0]["raw"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.result_rows_10(Build(), {"Weapon 1": wand, "Gloves": gloves}, {}) == []

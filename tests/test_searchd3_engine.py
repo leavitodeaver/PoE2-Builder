@@ -113,11 +113,15 @@ def test_a_required_mechanic_puts_a_gem_that_carries_it_in_the_build(engine):
 
 
 def test_a_required_wand_on_weapon_set_2_says_what_it_adds(engine):
-    search = search_for(engine, main_skill="Lightning Arrow", require={"uniques": ["Liminal Coil"]})
+    # (SLOTS1) set 2 only with the user's 'may go in weapon swap' tick; then the note is the result's first line
+    # (Search.swap_first -> run.py), not an unmet requirement
+    search = search_for(engine, main_skill="Lightning Arrow", require={"uniques": ["Liminal Coil"]},
+                        weapon_swap_items=["Liminal Coil"])
     assert search.skeleton.swap and search.build.equipped["Weapon 1 Swap"].name == "Liminal Coil"
     search.swap_notes()
-    print(search.problems)
-    assert any("Liminal Coil is worn on weapon set 2" in p for p in search.problems)
+    print(search.problems, getattr(search, "swap_first", None))
+    assert any("Liminal Coil is worn on weapon set 2" in p for p in search.swap_first)
+    assert not any("Liminal Coil is worn on weapon set 2" in p for p in search.problems)
 
 
 def test_the_pairs_helmet_is_worn_when_giants_blood_is_banned(engine):

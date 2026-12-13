@@ -37,7 +37,21 @@ FAR_REACH = 9
 TOP_RECHECK = 8
 FULL_EVERY = 12
 PAIR_POOL = 10
-ASCENDANCY_POINTS = 8
+ASCENDANCY_POINTS = 8  # (all 4 sets; the build's own: level_ascendancy_points)
+
+
+def level_ascendancy_points(build) -> int:
+    """(GGG6 turn 2, the manager 07:53; an OVERCOUNT before for low-level requests) The ascendancy points the build's
+    character level has reached: engine/bridge.lua BRIDGE_QUEST.ascendancyPoints (2 a set, sets at area level 22 / 38 /
+    55 / 65) through pointBudget; ASCENDANCY_POINTS with no build or no answer."""
+    call = getattr(build, "call", None)
+    if not callable(call):
+        return ASCENDANCY_POINTS
+    try:
+        got = call("pointBudget").get("ascendancy")
+    except Exception:  # noqa: BLE001 (a fake build in a pure test)
+        return ASCENDANCY_POINTS
+    return int(got) if isinstance(got, (int, float)) else ASCENDANCY_POINTS
 # Meta skills ascendancy notables grant that the search fills (Tree.fill_granted): Deadeye's Called Shots (a Mark) and
 # Mirage Deadeye (a ranged Attack), Smith of Kitava's Fire Spell on Hit (a Fire spell, gems.granted_meta_round), Martial
 # Artist's Hollow Form (the main melee Attack moved into it, gems.hollow_round).
@@ -46,6 +60,11 @@ ASCENDANCY_CASES = 1500  # most allocations scored exactly in one round
 STRENGTH, DEXTERITY, INTELLIGENCE = 1, 2, 3
 GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+)$")
 TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an assumption uses
+# (GGG3, BUILDTEST7 F7) when the round's best allocation loses on the real calculation, the next best few (by the what-if,
+# each with a set of notables the lost ones don't all hold) are tried for real before giving up
+FALLBACKS = 4
+# (GGG3) an ascendancy node granting main-tree passive points (1.0: "Grants 1 Passive Skill Point", 5 nodes on the 1_0 tree)
+GRANTS_POINTS = re.compile(r"^Grants (\d+) Passive Skill Points?$")
 # Traveller's Wisdom: "Attribute Passive Skills can instead grant 5% increased Damage / Armour,
 # Evasion and Energy Shield / Cost Efficiency" (bridge attribute options 4-6). It is worth nothing
 # until the attribute nodes choose, so the ascendancy round tries it for real.
@@ -67,6 +86,62 @@ UNLOCK_LINE = re.compile(r"Walk the Paths Not Taken|can be allocated without bei
 UNLOCK_SHARE = 0.25
 UNLOCK_SECONDS = 90.0
 TRAVELLER_OPTIONS = (4, 5, 6)
+# (BLOCK178, 12 Dec; TRAIN178's blocker, the hard-stop and jewel-unlock real-PoB tests) A passive that puts damage on Mana
+# before Life (the Mind over Matter keystone, 1.0 "All Damage is taken from Mana before Life"; the "N% of Damage is taken
+# from Mana before Life" notables; the per-type "N% of Lightning Damage ..." lines: PoB's DamageTakenFromManaBeforeLife /
+# {Type}DamageTakenFromManaBeforeLife, ModCache) moves the Mana cost cap (recovery.mom_mana_drain, MODEL13), and the
+# cap is re-read only at a resolve (Assumptions.mana_cap). So a grow commit read the passive's survival under the OLD cut:
+# the hard-stop test's Explosive Spear took the keystone (13,597/s of hits on Mana, 42.5 regen after its "50% less Mana
+# Recovery Rate", 1.76 hits/s against a 34 cost: no cast ever paid) at -85.3, and the next settle read it at NO damage
+# (-1,000,090.97, POE2T22783). Such a commit is resolved first and kept only if the resolved score doesn't lose (the
+# slot-restricting passives' rule above it), from a snapshot so the cut goes back with it.
+MANA_BEFORE_LIFE = re.compile(r"taken from Mana before Life", re.I)
+MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", "1") != "0"  # ("0": the old commit)
+# (R10 MODEL21, AUDIT89 A67-187: BLOCK178 closed only the Mind over Matter lines) Any passive that moves the Mana economy
+# the cost cap reads (Assumptions.mana_cap: Mana costs, Mana regeneration / recovery / leech / recoup, maximum Mana for
+# the fight's starting pool) is also scored on the held cut until the next resolve. One that makes it WORSE (increased
+# or more cost, reduced or less recovery / regeneration / maximum Mana, a "-N to maximum Mana") can start or deepen a
+# cut: an OVERCOUNT, so it is always judged resolved; one that makes it better matters only while the cap binds now
+# (build.cost_cap_paid under 1: an UNDERCOUNT of its gain), so it is judged resolved only then (otherwise the resolve buys
+# nothing, and Mana regeneration notables are common). Removals likewise (recap_removed). The words: MANA_ECONOMY finds
+# the line, MANA_WORSE its direction (LOW-MEDIUM: a line naming both reads as worse, the cautious side). 1.0 words a
+# cost cut as "N% increased Mana Cost [Efficiency]" (better) and a cost rise "reduced ... Cost Efficiency" (worse): the
+# Efficiency lines read the other way round (1.0 tree: 224 economy nodes, 17 Mind over Matter ones; ggg-tree
+# 1.0.0-preview data.json, scratch/model21/cnt.py).
+MANA_ECONOMY = re.compile(r"\bMana\b.*\b(Costs?|Recovery|Regeneration|Regenerated?|Leech(ed)?|Recoup(ed)?)\b"
+                          r"|\b(Costs?|Leech(ed)?|Recoup(ed)?|Regenerat\w*|Recover\w*)\b.*\bMana\b|\bmaximum Mana\b",
+                          re.I)
+MANA_WORSE = re.compile(r"\b(increased|more)\b.*\bCosts?\b(?!\W*Efficiency)|\bCosts?\b(?!\W*Efficiency).*\b(increased|more)\b"
+                        r"|\b(reduced|less)\b.*\bCosts?\W*Efficiency"
+                        r"|\b(reduced|less)\b.*\b(Recovery|Regeneration|Leech|Recoup|maximum Mana)\b"
+                        r"|^\s*-\d+(\.\d+)? to maximum Mana", re.I)
+# (R10 MODEL22, AUDIT90 A67-214) a skill-cost line that names no Mana (1.0 tree, ggg-tree 1.0.0-preview data.json,
+# scratch/model22/a214.py: 8 nodes cut costs, "N% increased Cost [Efficiency] [of Attacks]", "Storm and Plant Spells ...
+# cost N% less", "Blue: Skills have N% less cost", the totem and Attribute ones; 9 raise the Life cost, "N% increased Life
+# Cost of Skills", which the cost cap reads for a Life-cost main): judged as MANA_ECONOMY's lines (MANA_WORSE gives the
+# direction). Not: Reservation lines (Spirit), Rage costs (no cost cap pool), "Damage with ... that cost Life" lines.
+COST_ECONOMY = re.compile(r"^(?!.*\b(Reservation|Rage\W*cost|Damage with)\b).*\bCosts?\b", re.I | re.S)
+MANA_ECONOMY_JUDGED = os.environ.get("POE2_SEARCH_MANA_ECONOMY_JUDGED", "1") != "0"  # ("0": BLOCK178's rule alone)
+
+
+# (FINALIZE5; AUDIT86 A67-179, the manager 11 Dec 23:59) the quick fill keeps a node that isn't a loss, and the score is
+# DPS and the floors only: a Keystone's trade-off or a node's drawback line costs it nothing there. Such a node is kept
+# only for a real gain (costed_node). Keystones by their type; other nodes by their lines (DRAWBACK): a cautious text
+# match, LOW (a false hit only makes the fill stricter: grow can still take the node on its score, and a point left is
+# named in "Not finished"). POE2_SEARCH_QUICK_FILL_COSTED=0: as before
+QUICK_FILL_COSTED = os.environ.get("POE2_SEARCH_QUICK_FILL_COSTED", "1") != "0"
+DRAWBACK = re.compile(r"\b(cannot|can't|does not|do not|no longer|never|lose|loses|instead|removed)\b"
+                      r"|\bless\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\breduced\b(?!.*\b(taken|cost|costs|reservation)\b)"
+                      r"|\bincreased\b.*\b(taken|cost|costs|reservation)\b"
+                      r"|(^|\s)-\d")
+
+
+def costed_node(candidate: "Candidate") -> bool:
+    """(FINALIZE5, A67-179) A Keystone, or a node one of whose lines reads as a drawback (DRAWBACK)."""
+    if candidate.kind == "Keystone":
+        return True
+    return any(DRAWBACK.search(line.lower()) for line in candidate.lines)
 
 
 @dataclass
@@ -77,25 +152,36 @@ class Candidate:
     gain: float = -math.inf
     stamp: int = -1  # evaluation round; values from older rounds are stale
     socket: bool = False  # (JEWEL1) the target is an empty jewel socket: its what-if adds Tree.socket_value
+    kind: str = ""  # (FINALIZE5, A67-179) the node's type (frontier's): "Keystone", "Notable", ...
+    lines: tuple[str, ...] = ()  # (FINALIZE5) its lines, when the frontier was asked for them
 
     @property
     def cost(self) -> int:
         return len(self.path)
 
 
-def rooted_subsets(root: int, adjacency: dict[int, list[int]], limit: int) -> list[frozenset[int]]:
+def rooted_subsets(root: int, adjacency: dict[int, list[int]], limit: int, free: frozenset[int] = frozenset(),
+                   group: dict[int, object] | None = None) -> list[frozenset[int]]:
     """Every connected node set containing `root` with at most `limit` nodes besides it, each
-    once (extension-set enumeration)."""
+    once (extension-set enumeration). (GGG3) `free` nodes cost no point (PoB's isFreeAllocate: bt5's probe POE2T20465 held
+    a Weapon Mastery the old count took for a point, 7 of 8 spent) and are still taken once the points are gone; at most
+    one free node per `group` key (default: the node itself)."""
     found: list[frozenset[int]] = []
+    group = group or {}
 
     def extend(current: frozenset[int], extension: list[int], excluded: set[int]) -> None:
         found.append(current)
-        if len(current) - 1 >= limit:
+        full = len(current) - 1 - len(current & free) >= limit
+        used = {group.get(n, n) for n in current & free}
+        if full and not free:
             return
         extension = list(extension)
         excluded = set(excluded)
         while extension:
             node = extension.pop()
+            if (full and node not in free) or (node in free and group.get(node, node) in used):
+                excluded.add(node)  # (never allowed deeper in this branch either: full stays full, used stays used)
+                continue
             grown = extension + [n for n in adjacency[node]
                                  if n not in current and n not in excluded and n not in extension and n != node]
             extend(current | {node}, grown, excluded)
@@ -112,9 +198,18 @@ def ascendancy_choices(core: dict[int, list[int]], options: dict[int, list[int]]
       their parent's `options` (A67-135: the round never read the bans; only the final check caught them);
     - a required choose-one OPTION (isMultipleChoiceOption: never in `core`, so allocations() could hold no subset with
       it and the round allocated NOTHING, A67-134) becomes its parent required, with the parent's options narrowed to
-      the required ones. Returns new (core, options, required); the arguments are left as they were."""
-    core = {i: [j for j in links if j not in banned] for i, links in core.items() if i not in banned}
+      the required ones;
+    - (GGG5; THE USER, 11 Dec 2026, from play: a choose-one passive "must pick one" of its options; the manager 11:06) a
+      choose-one parent (a key of `options`) left with NO option (all banned, or none in the data) leaves `core` as a
+      banned node does, so no allocation holds it bare: allocations() would otherwise take it as a plain node (its
+      empty option list is falsy) and PoB charges it a point with no option. A request requiring such a parent is
+      refused before the search (constraints.choice_issues G3), so `required` never holds one here.
+    Returns new (core, options, required); the arguments are left as they were."""
     options = {p: [o for o in opts if o not in banned] for p, opts in options.items() if p not in banned}
+    bare = {p for p, opts in options.items() if not opts}
+    gone = set(banned) | bare
+    options = {p: opts for p, opts in options.items() if p not in bare}
+    core = {i: [j for j in links if j not in gone] for i, links in core.items() if i not in gone}
     parent_of = {o: p for p, opts in options.items() for o in opts}
     picked = {i for i in required if i in parent_of}
     for option in picked:
@@ -136,6 +231,25 @@ class Tree:
         return {i: SLOT_RESTRICTIONS[line][0] for i in adjacency
                 for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or [])
                 if line in SLOT_RESTRICTIONS}
+
+    def mana_before_life(self, ids) -> set[int]:
+        """(BLOCK178: MANA_BEFORE_LIFE's note) the nodes here whose lines put damage on Mana before Life; (R10 MODEL21,
+        A67-187: MANA_ECONOMY's note) with the nodes that move the Mana economy the cost cap reads, a worse one always,
+        a better one while the cap binds now."""
+        nodes, conquered = self.ctx.nodes, self.conquered_lines()
+        # (R10 MODEL22, AUDIT90 A67-213) a cap of exactly 0 (the main held at x0: the hardest-binding case) binds too
+        cap = getattr(getattr(self, "build", None), "cost_cap_paid", None)
+        binding = MANA_ECONOMY_JUDGED and cap is not None and cap < 1.0
+        out = set()
+        for i in ids:
+            for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
+                line = line or ""
+                if MANA_BEFORE_LIFE.search(line) or (MANA_ECONOMY_JUDGED and (MANA_ECONOMY.search(line)
+                                                                             or COST_ECONOMY.search(line))
+                                                     and (binding or MANA_WORSE.search(line))):
+                    out.add(i)
+                    break
+        return out
 
     def conquered_lines(self) -> dict[int, list[str]]:
         """The lines of the nodes a socketed Timeless jewel conquered (bridge conqueredNodes: PoB replaces a conquered
@@ -245,14 +359,102 @@ class Tree:
         budget = self.build.call("pointBudget")
         return budget["passives"] - budget["used"]
 
-    def frontier(self, limit: int) -> list[Candidate]:
+    def quick_fill(self, deadline: float, rank: int = 40) -> int:
+        """(FINALIZE4; the manager 11 Dec 23:12, THE USER's rule: every passive point spent) A cheap greedy spend of the
+        unspent points, for finalize: the frontier's `rank` nearest targets (fewest points first) scored in ONE what-if
+        batch, then committed best value first without re-ranking, each kept unless the build scores worse (a target
+        that gains nothing but costs nothing is kept: a point spent beats a point left), until the points or the
+        deadline run out; then the next frontier the same way. grow's full re-ranking is the refinement after it
+        (POE2T20723: grow's opening evaluation of the whole frontier never finished in its 16 s on 1 loaded worker,
+        114 points left). No jewel socket (its fill is grow's) and no slot-restricting node (grow's enforce step).
+        Returns the points spent.
+
+        (FINALIZE5; the manager 11 Dec 23:25: inside the run's hard end) under the build's hard stop (Build.stop_at, set
+        by the caller), an OutOfTime ends the fill and keeps what it committed (partial beats empty): raised inside the
+        what-if batch, nothing was committed; raised by a commit's own recalculation (Build.tick runs after the score is
+        set, and clears stop_at), that node is still checked and taken back if the build scores worse. self.quick_cut
+        says the stop fired."""
+        from builder.search.state import OutOfTime
+
+        start = self.points_left()
+        rejected: set[int] = set()
+        self.quick_cut = False
+        while clock.now() < deadline:
+            left = self.points_left()
+            if left <= 0:
+                break
+            candidates = [c for c in self.frontier(left, lines=QUICK_FILL_COSTED)
+                          if c.id not in rejected and not c.socket]
+            if self.enforce is not None and candidates:
+                restricting = set(self.restricting({c.id for c in candidates}))
+                candidates = [c for c in candidates if c.id not in restricting]
+            if not candidates:
+                break
+            pool = sorted(candidates, key=lambda c: (c.cost, c.id))[:rank]
+            try:
+                self.evaluate(pool)
+            except OutOfTime:
+                self.quick_cut = True
+                break
+            took = False
+            for c in sorted(pool, key=lambda c: (-c.value, c.cost, c.id)):
+                left = self.points_left()
+                if left <= 0 or clock.now() >= deadline:
+                    break
+                if c.cost > left:
+                    continue
+                before = self.build.score
+                allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+                # (BLOCK178 pass 4; AUDIT89 A67-194, the manager 10:44: MANA_BEFORE_LIFE's note) a step whose path holds
+                # a "taken from Mana before Life" passive moves the Mana cost cap, re-read only at a resolve: it is
+                # resolved before it is judged and, lost, put back from a snapshot (the cut with it), so the fill keeps
+                # every payable step and drops only the ones that zero the main (before: no check here; SEARCHB30's
+                # guarded_quick_fill could only undo the whole fill)
+                mana_first = (self.mana_before_life((set(c.path) | {c.id}) - allocated)
+                              if getattr(self, "resolve", None) is not None and MANA_BEFORE_LIFE_JUDGED else set())
+                snap = self.build.snapshot() if mana_first else None
+                try:
+                    self.build.allocate(add=[c.id], attribute=self.attribute)
+                except OutOfTime:  # (FINALIZE5: committed and scored; stop_at is cleared, so the take-back runs)
+                    self.quick_cut = True
+                self.round += 1
+                unjudged = False
+                if snap is not None:
+                    try:
+                        self.resolve()
+                    except OutOfTime:  # (the stop fired inside the resolve: the cut wasn't read, so not kept)
+                        self.quick_cut = unjudged = True
+                # (FINALIZE5, A67-179) a Keystone, or a node with a drawback line, only for a REAL gain: the score
+                # reads no defence or play cost (Bulwark, Glancing Blows, Iron Reflexes, Energy Shield does not
+                # Recharge), so "not a loss" would take it for nothing
+                costed = QUICK_FILL_COSTED and costed_node(c)
+                if unjudged or self.build.worse(before) or (costed and self.build.score <= before + EPSILON):
+                    if snap is not None:
+                        self.build.restore(snap)
+                    else:
+                        added = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]} - allocated
+                        self.build.allocate(remove=sorted(added))
+                    rejected.add(c.id)
+                    if self.quick_cut:
+                        break
+                    continue
+                took = True
+                if self.checkpoint is not None:
+                    self.checkpoint()
+                if self.quick_cut:
+                    break
+            if not took or self.quick_cut:
+                break
+        return start - self.points_left()
+
+    def frontier(self, limit: int, lines: bool = False) -> list[Candidate]:
         reach = min(FAR_REACH, limit)
         by_type = {"Notable": reach, "Keystone": reach}
         sockets = self.sockets_valued()
         if sockets:
             by_type["Socket"] = reach
         nodes = self.build.call("frontier", maxDistance=min(SMALL_REACH, limit), maxDistanceByType=by_type,
-                                **({"sockets": True} if sockets else {}))["nodes"]
+                                **({"sockets": True} if sockets else {}), **({"lines": True} if lines else {}))["nodes"]
         forbidden = self.forbidden
         current: dict[int, Candidate] = {}
         for node in nodes:
@@ -262,6 +464,9 @@ class Tree:
             known = self.candidates.get(node["id"])
             if known is None or known.path != path:
                 known = Candidate(node["id"], path, socket=sockets and node.get("type") == "Socket")
+            known.kind = str(node.get("type") or "")
+            if lines:
+                known.lines = tuple(str(x) for x in (node.get("lines") or ()))
             current[node["id"]] = known
         self.candidates = current
         return list(current.values())
@@ -338,6 +543,12 @@ class Tree:
             restricting = (set(self.restricting({c.id for c in candidates} | set(self.conquered_lines()))) - allocated
                            if self.enforce is not None else set())  # (the frontier and conquered nodes: grow takes no ascendancy)
             snap = self.build.snapshot() if restricting else None
+            # (BLOCK178: MANA_BEFORE_LIFE's note) a passive on the way that moves the Mana cost cap: judged resolved
+            on_path = set(choice).union(*(self.candidates[i].path for i in choice if i in self.candidates))
+            mana_first = (self.mana_before_life(on_path - allocated)
+                          if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+            if mana_first and snap is None:
+                snap = self.build.snapshot()
             socket_ids = [c.id for c in fresh if c.socket and c.id in choice] if self.sockets_valued() else []
             socket_snap = self.build.snapshot() if socket_ids else None
             self.build.allocate(add=choice, attribute=self.attribute)
@@ -351,6 +562,15 @@ class Tree:
                 # (its real gain per point must also beat the next best candidate's what-if, which it was ranked over)
                 runner_up = max((c.value for c in fresh if c.id not in choice), default=EPSILON)
                 if self.build.worse(before) or (self.build.score - before) / max(len(added), 1) < runner_up:
+                    self.build.restore(snap)
+                    for node_id in choice:
+                        self.candidates.pop(node_id, None)
+                    rejected.update(choice)
+                    self.allocations_since_full = FULL_EVERY
+                    continue
+            elif mana_first:  # (BLOCK178: MANA_BEFORE_LIFE's note) the cost cap re-read; a loss goes back whole
+                self.resolve()
+                if self.build.worse(before):
                     self.build.restore(snap)
                     for node_id in choice:
                         self.candidates.pop(node_id, None)
@@ -467,23 +687,37 @@ class Tree:
         self.build.allocate(remove=sorted(branch))
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(branch)
+
+    def recap_removed(self, removed) -> None:
+        """(BLOCK178 pass 3, the manager 08:35 after AUDIT89 pass 385: MANA_BEFORE_LIFE's note) a removal that took out
+        a "taken from Mana before Life" passive moved the Mana cost cap, which is re-read only at a resolve: resolved
+        here, so whatever judges the removal next (a regrow's keep rule, a jewel unlock's, trim_to_budget's next
+        what-ifs, the next grow's `before`) reads the cut the build now has, not the one it had with the passive."""
+        if getattr(self, "resolve", None) is not None and MANA_BEFORE_LIFE_JUDGED and removed and self.mana_before_life(removed):
+            self.resolve()
 
     def reset(self) -> None:
         """Clear every passive that can go (required ones and their paths stay), to regrow."""
         self.sources.clear()
+        cleared: set[int] = set()
         while True:
             branches = self.branches()
             if not branches:
                 break
-            self.build.allocate(remove=sorted(max(branches, key=len)))
+            gone = max(branches, key=len)
+            self.build.allocate(remove=sorted(gone))
+            cleared |= gone
         self.round += 1
         self.candidates.clear()
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(cleared)  # (BLOCK178 pass 3: recap_removed's note)
 
     def kick(self, size: int) -> None:
         """Remove random branches worth about `size` points (iterated local search)."""
         self.sources.clear()
         removed = 0
+        kicked: set[int] = set()
         branches = self.branches()
         self.rng.shuffle(branches)
         for branch in branches:
@@ -492,9 +726,11 @@ class Tree:
             if len(branch) <= size - removed + 3:
                 self.build.allocate(remove=sorted(branch))
                 removed += len(branch)
+                kicked |= branch
                 branches = [b for b in branches if not (b & branch)]
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        self.recap_removed(kicked)  # (BLOCK178 pass 3: recap_removed's note)
 
     # Final regrow on the finished gear (SEARCHB2) -------------------------------------------------
 
@@ -513,7 +749,8 @@ class Tree:
         left = self.points_left()
         if left <= 0 or clock.now() > deadline:
             return False
-        candidates = self.frontier(left)
+        mana_lost = self.__dict__.setdefault("mana_first_lost", set())  # (BLOCK178: floor steps a resolve took back)
+        candidates = [c for c in self.frontier(left) if c.id not in mana_lost]
         if not candidates:
             return False
         objective = self.build.objective
@@ -526,9 +763,24 @@ class Tree:
                 best, best_value = candidate, value
         if best is None:
             return False
+        # (BLOCK178: MANA_BEFORE_LIFE's note) a passive that moves the Mana cost cap is judged resolved: kept only if
+        # the floors' penalty still falls and the build keeps some damage (a floor step may trade damage, never all)
+        mana_first = (self.mana_before_life(set(best.path) | {best.id})
+                      if self.resolve is not None and MANA_BEFORE_LIFE_JUDGED else set())
+        if mana_first:
+            mana_first -= {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+        snap = self.build.snapshot() if mana_first else None
+        had_damage = snap is not None and objective.value(self.build.stats) > 0.0
         self.build.allocate(add=[best.id], attribute=self.attribute)
         self.round += 1
         self.allocations_since_full = FULL_EVERY
+        if snap is not None:
+            self.resolve()
+            if (objective.penalty(self.build.stats) >= before - EPSILON
+                    or (had_damage and not objective.value(self.build.stats) > 0.0)):
+                self.build.restore(snap)
+                mana_lost.add(best.id)
+                return self.floor_step(deadline)  # (the next best, without it)
         return True
 
     def repair_floors(self, deadline: float, target: float, trades: int = 12) -> None:
@@ -791,15 +1043,23 @@ class Tree:
         changed = shadow.choose(self) or changed
         return self.unravelling_choice() or changed
 
+    def ascendancy_spent(self, ids) -> int:
+        """(RECHECK2, AUDIT83 A80-29) The ascendancy points `ids` cost: a choose-one OPTION node (isMultipleChoiceOption)
+        is the choice of its parent's point, not a point of its own (gap-3's checks count the same way)."""
+        nodes = self.ctx.nodes
+        return sum(1 for i in ids if not (nodes.get(i) or {}).get("isMultipleChoiceOption"))
+
     def ascendancy_points(self) -> int:
         """(R10 NEWD2) The points PoB's ascendancy round may spend: ASCENDANCY_POINTS less the 1.0 virtual nodes the build
         holds (builder/preview/new_nodes.py: nodes 1.0 adds to an ascendancy PoB 0.5 has, a point each)."""
         from builder.preview import new_nodes
 
-        if not getattr(getattr(self, "build", None), "new_nodes", None):  # (a Tree with no build: all 8)
-            return ASCENDANCY_POINTS
+        build = getattr(self, "build", None)
+        total = level_ascendancy_points(build)  # (GGG6: the sets the character's level has reached)
+        if not getattr(build, "new_nodes", None):  # (a Tree with no build: all 8)
+            return total
         ascendancy = self.build.call("facts", fields=[]).get("ascendClassName")
-        return ASCENDANCY_POINTS - new_nodes.points(self.build, ascendancy)
+        return total - new_nodes.points(self.build, ascendancy)
 
     def unravelling_choice(self) -> bool:
         """(R10 TREE1; 1.0.0 lines 787-790, UNDER / NEW) Under 1.0 The Unravelling is "a multi-choice Passive with 4
@@ -883,7 +1143,17 @@ class Tree:
                 scored[k] = (build.score, scored[k][1])
                 build.restore(snap)
             scored = [(-math.inf, x) if k in set(fresh) - set(trial) else (s, x) for k, (s, x) in enumerate(scored)]
-        best_score, best_ids = max(zip((s for s, _ in scored), allocations), key=lambda x: x[0])
+        # (GGG3, bt5) a node granting a main-tree point is worth what one more main-tree point adds (point_value); a what-if
+        # can't see it (the point isn't spent until the tree grows), so it scored 0 and a full allocation never beat the held
+        # 7-point one; and on a tie the allocation spending more points wins ("every ascendancy node used")
+        extra = self.granted_points_bonus(current, nodes)
+        scored = [(s + extra(ids), x) for (s, x), ids in zip(scored, allocations)]
+        free_ids = self.free_nodes(core)[0]
+        spent = lambda ids: sum(1 for i in ids if not nodes[i].get("isMultipleChoiceOption") and i not in free_ids)
+        # (GGG4, A67-149's NIT) a tie within EPSILON, not only an exact float tie, goes to the allocation spending more
+        top = max((s for s, _ in scored), default=-math.inf)
+        best_score, best_ids = max(((s, ids) for (s, _), ids in zip(scored, allocations) if s >= top - EPSILON),
+                                   key=lambda x: (spent(x[1]), x[0]))
         # Nodes granting a skill an assumption depends on (e.g. a Remnant source) only show their
         # worth once the assumption updates: try the best few such allocations for real
         if self.resolve is not None and self.relevant_skill is not None:
@@ -896,8 +1166,8 @@ class Tree:
                     snap = build.snapshot() if self.anchored or self.snapshot_reverts() else None
                     self.swap(current, ids)
                     self.resolve()
-                    if build.score > best_score:
-                        best_score, best_ids = build.score, ids
+                    if build.score + extra(ids) > best_score:
+                        best_score, best_ids = build.score + extra(ids), ids
                     if snap is not None:
                         build.restore(snap)  # (a re-add would leave the passives under a Path node behind)
                         continue
@@ -915,6 +1185,12 @@ class Tree:
                                       current):
                     return True
         missing_required = bool(required - set(current) - {start})
+        # (RECHECK2, 11 Dec) a build over its point budget (1.0 virtual nodes now hold a point: ascendancy_points() < the
+        # points PoB has spent) must take the best in-budget allocation even when it scores lower: before, the 8-point
+        # allocation outscored every 7-point one and was kept, so the build scored 8 real points + the virtual node, one
+        # point more than the game gives (an OVERCOUNT; test_new_nodes' Loyal Pack test, failing on f83ca7c19)
+        # (A80-29: options left out of the count: an in-budget Chayula holding an option isn't "over")
+        over = self.ascendancy_spent(current) > self.ascendancy_points() and bool(getattr(build, "new_nodes", None))
         traveller = next((i for i in adjacency if nodes[i].get("name") == TRAVELLERS_WISDOM), None)
         if traveller is not None and traveller not in current and traveller not in best_ids:
             with_traveller = [(s, ids) for (s, _), ids in zip(scored, allocations) if traveller in ids]
@@ -937,26 +1213,98 @@ class Tree:
                               holding), key=lambda x: x[0])[1]
                 if self.unlock_trial(ids, best_ids, current, deadline):
                     return True
-        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required):
+        # (GGG3, bt5) points left unspent with an allocation spending more that scores no worse: take it
+        spends_more = spent(best_ids) > spent(current) and best_score >= build.score - EPSILON
+        if sorted(best_ids) == current or (best_score <= build.score + EPSILON and not missing_required and not over
+                                           and not spends_more):
             return False
         before = build.score
-        restricts = self.enforce is not None and bool(set(restricting) & set(best_ids))
-        snap = build.snapshot() if restricts or self.anchored or self.snapshot_reverts() else None
-        self.swap(current, best_ids)
-        if restricts:
-            self.enforce()
-        if self.resolve is not None:
-            self.resolve()
-        self.round += 1
-        if not missing_required and build.worse(before) and snap is not None:
-            build.restore(snap)  # (the gear the restriction took off comes back too)
-            return False
-        if not missing_required and build.worse(before):
-            build.allocate(remove=best_ids, add=previous)
+        # (GGG3; BUILDTEST7 F7, the manager 08:30: "never deliver unspent ascendancy points while a positive or neutral
+        # option is in reach") when an allocation loses on the real calculation, the next candidates are tried: first
+        # those the what-if says gain, then (points left unspent) those spending more that it says lose nothing. Skipped:
+        # one holding every notable of an allocation that lost, or every notable all the lost ones share (the likely
+        # culprit: bt10's Inevitability). At most FALLBACKS tries after the first (each a real resolve).
+        tries = [(best_score, best_ids)]
+        if not missing_required and not over:  # (RECHECK2: over its budget, the best in-budget one is taken as it is)
+            ranked = sorted(zip((s for s, _ in scored), allocations), key=lambda x: -x[0])
+            gaining = [(s, ids) for s, ids in ranked if s > before + EPSILON]
+            neutral = [(s, ids) for s, ids in ranked
+                       if before - EPSILON <= s <= before + EPSILON and spent(ids) > spent(current)]
+            tries += [(s, ids) for s, ids in gaining + neutral if ids is not best_ids and sorted(ids) != current]
+        lost_sets: list[set[int]] = []
+        tried = 0
+        # (GGG4, AUDIT79 A67-150) a notable every try holds (a choose-one parent, Manifold Master, a free hub like
+        # Smith's Masterwork) can't be told apart as the culprit: it is left out of the lost sets, so two losses don't
+        # skip every later try
+        notables_of = lambda ids: {i for i in ids if nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
+        everywhere = set.intersection(*(notables_of(ids) for _, ids in tries))
+        for promised, ids in tries:
+            notables = notables_of(ids)
+            if lost_sets:
+                common = set.intersection(*lost_sets)
+                if tried > FALLBACKS or any(lost and lost <= notables for lost in lost_sets) or (common and common <= notables):
+                    continue
+            tried += 1
+            bonus = extra(ids)
+            restricts = self.enforce is not None and bool(set(restricting) & set(ids))
+            snap = build.snapshot() if restricts or self.anchored or self.snapshot_reverts() else None
+            self.swap(current, ids)
+            if restricts:
+                self.enforce()
             if self.resolve is not None:
                 self.resolve()
-            return False
-        return build.score > before + EPSILON or missing_required
+            self.round += 1
+            if missing_required or over:  # (RECHECK2, 21d415923: over its budget, never reverted for scoring worse)
+                return True
+            if promised <= before + EPSILON:
+                lost = build.score + bonus < before - EPSILON  # (a spend-only change: no gain was promised)
+            else:
+                lost = build.worse(before - bonus)
+            if not lost:
+                return build.score + bonus > before + EPSILON or spent(ids) > spent(current)
+            if snap is not None:
+                build.restore(snap)  # (the gear the restriction took off comes back too)
+            else:
+                build.allocate(remove=ids, add=previous)
+                if self.resolve is not None:
+                    self.resolve()
+            lost_sets.append(notables - everywhere)
+        return False
+
+    def granted_points_bonus(self, current: list[int], nodes: dict) -> Callable[[list[int]], float]:
+        """(GGG3, bt5) ids -> the score the main-tree points its nodes grant add beyond `current`'s (GRANTS_POINTS), each
+        worth point_value(). 0 for every allocation when no ascendancy node grants points."""
+        grants = {i: int(m.group(1)) for i, n in nodes.items() if n.get("ascendancy")
+                  for line in (n.get("stats") or []) if (m := GRANTS_POINTS.match(line))}
+        if not grants:
+            return lambda ids: 0.0
+        value = self.point_value(max(grants.values()))
+        held = sum(grants.get(i, 0) for i in current)
+        return lambda ids: value * (sum(grants.get(i, 0) for i in ids) - held)
+
+    def point_value(self, points: int = 1) -> float:
+        """(GGG3) What one more main-tree point adds to the score: the best gain per point the build can reach NOW with
+        `points` points, at least 0. It is the build's own next point, not a flat number. An estimate (MEDIUM: a
+        what-if per frontier node, the best one's gain per point times the points, not their real sum).
+        (GGG4, AUDIT79 A67-149) The frontier is evaluated afresh at the current build: GGG3's max over the kept
+        candidates held the node grow() had just allocated (its loop breaks on no points left without refreshing them)
+        and older rounds' values, so a point node was worth the LAST pick's value per point, not the next one's. With
+        no build to ask (a stand-in): the unallocated candidates of the newest evaluation."""
+        try:
+            fresh = self.frontier(max(1, points))
+            if fresh:
+                self.evaluate(fresh)
+            values = [c.value for c in fresh if math.isfinite(c.value)]
+        except Exception:
+            kept = [c for c in getattr(self, "candidates", {}).values() if c.stamp >= 0 and math.isfinite(c.value)]
+            allocated = set()
+            try:
+                allocated = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+            except Exception:
+                pass
+            newest = max((c.stamp for c in kept), default=-1)
+            values = [c.value for c in kept if c.stamp == newest and c.id not in allocated]
+        return max(0.0, max(values, default=0.0))
 
     def path_anchored(self, facts: dict, adjacency: dict[int, list[int]]) -> dict[int, set[int]]:
         """(SEARCHB8; PREVIEW3's lead, 23 Nov) {allocated ascendancy node: the allocated main-tree passives reachable only
@@ -1112,16 +1460,51 @@ class Tree:
         """Every maximal connected allocation within `core` that holds the required nodes, with
         each multiple-choice node's options expanded, in allocation order."""
         points = self.ascendancy_points()  # (R10 NEWD2: fewer when the build holds 1.0 virtual nodes)
-        subsets = [s for s in rooted_subsets(start, core, points) if required <= s]
+        free, group = self.free_nodes(core)
+        subsets = [s for s in rooted_subsets(start, core, points, free, group) if required <= s]
+
+        # (GGG4, AUDIT79 A67-148) only PAID nodes make an allocation non-maximal: a free node is optional (each group
+        # both ways, taken or not), never forced. ea30f56b6 counted a reachable free node as room to grow, so every
+        # Smith of Kitava allocation held Smith's Masterwork (restricting the body armour: with a locked body armour
+        # every allocation was filtered and no point was spent). A free node still counts as the way to a paid one.
+        def grows(s: frozenset[int]) -> bool:
+            if len(s) - 1 - len(s & free) >= points:
+                return False
+            used = {group.get(n, n) for n in s & free}
+            for n in {n for i in s for n in core[i]} - s:
+                if n not in free:
+                    return True
+                if group.get(n, n) not in used and any(m not in s and m not in free for m in core[n]):
+                    return True
+            return False
+
         # Points are free here, so only allocations that can't take another node are worth scoring
-        maximal = [s for s in subsets
-                   if len(s) - 1 >= points or not any(n not in s for i in s for n in core[i])]
+        maximal = [s for s in subsets if not grows(s)]
         allocations = []
         for subset in maximal or subsets:
             parents = [i for i in subset if options.get(i)]
             for picks in product(*(options[p] for p in parents)):
                 allocations.append(self.bfs_order(start, subset | set(picks), adjacency))
         return allocations
+
+    def free_nodes(self, core: dict[int, list[int]]) -> tuple[frozenset[int], dict[int, object]]:
+        """(GGG3) (the nodes of `core` PoB allocates for no point, {free node: its group}): bridge.freeNodes, read once per
+        Context (a stand-in or a recorded build without the read: none, as before). A free node's group is the set of
+        its non-free neighbours: Master at Arms' 7 Weapon Masteries share Manifold Master, so the round takes ONE of
+        them ("Select 1 free Weapon Mastery for each Weapon Set": the tool scores the main skill's set only, its
+        master_at_arms model; the other sets' Masteries an undercount it already states)."""
+        cache = getattr(getattr(self, "ctx", None), "__dict__", None)  # (a bare stand-in Tree: no context, none free)
+        ids = cache.get("_free_nodes") if isinstance(cache, dict) else None
+        if ids is None:
+            try:
+                ids = frozenset(int(i) for i in self.build.call("freeNodes").get("ids") or [])
+            except Exception:
+                ids = frozenset()
+            if isinstance(cache, dict):
+                cache["_free_nodes"] = ids
+        free = frozenset(i for i in core if i in ids)
+        group = {i: frozenset(j for j in core[i] if j not in free) for i in free}
+        return free, group
 
     def rank_notables(self, start: int, core: dict[int, list[int]], options: dict[int, list[int]],
                       required: set[int], adjacency: dict[int, list[int]], current: list[int]) -> list[int]:

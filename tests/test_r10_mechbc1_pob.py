@@ -247,9 +247,10 @@ def test_olroths_conviction_on_primal_bounty_is_read_from_pobs_support_stats(eng
     assert olroth == 2
 
 
-def test_elemental_discharge_1_0_reads_the_builds_int_and_scores_at_the_fixed_150(engine, monkeypatch):
-    """AUDIT65 A65-56: under 1.0 the hook reads PoB's Int and the note says the hit is read at 150 Intelligence; the
-    DPS is PoB's hit x150 / Int (the 0.5 rules give PoB's own)."""
+def test_elemental_discharge_1_0_reads_the_builds_int_and_scores_at_the_gem_level(engine, monkeypatch):
+    """AUDIT65 A65-56 / RECHECK3B: under 1.0 the hook reads PoB's Int and the supported Spark's gem level; the DPS is
+    PoB's 0.5 hit rescaled to the 1.0 base at that level (Shock alone here: the Lightning factor, 1.0 base / (60.5% of
+    Int)); the 0.5 rules give PoB's own."""
     from builder.search.assumptions import elemental_discharge
 
     search = boss_build(engine, "Spark", "Stormweaver")
@@ -264,8 +265,11 @@ def test_elemental_discharge_1_0_reads_the_builds_int_and_scores_at_the_fixed_15
     old, _ = elemental_discharge(build, None)
     monkeypatch.delenv("POE2_RULES", raising=False)
     new, notes = elemental_discharge(build, None)
-    assert "fixed 150 Intelligence" in notes[0]["basis"]
-    assert new == pytest.approx(old * models.DISCHARGE_INT_10 / intelligence, rel=0.01), (old, new, intelligence)
+    level = next(int(g["level"]) for grp in build.groups() if grp["index"] == main["index"] for g in grp["gems"]
+                 if g["name"] == "Spark")
+    assert f"level {level}" in notes[0]["basis"] and "Intelligence buys nothing" in notes[0]["basis"]
+    factor = models.discharge_base_10(level)["Lightning"] / (0.605 * intelligence)
+    assert new == pytest.approx(old * factor, rel=0.01), (old, new, intelligence, level)
 
 
 def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):

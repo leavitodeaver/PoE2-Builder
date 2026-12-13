@@ -72,6 +72,27 @@ def _say(text: str) -> None:
     print(f"probe: {text}", file=sys.stderr, flush=True)
 
 
+def _write(text: str) -> None:
+    """(UI10; the manager 11 Dec 09:15) Echo a probe's output. A stdout redirected to a file on Windows is cp1252: a
+    probe printing '\u2264' crashed the CLIENT here (UnicodeEncodeError) while its probe ran on and ended fine. A
+    character the stream can't hold is replaced, never fatal."""
+    try:
+        sys.stdout.write(text)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        sys.stdout.write(text.encode(encoding, errors="replace").decode(encoding, errors="replace"))
+    sys.stdout.flush()
+
+
+def _utf8_streams() -> None:
+    """(UI10) The command line writes UTF-8 (a probe's answer as it is), unknown characters replaced."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):  # not a text stream that can switch: _write still copes
+            pass
+
+
 def _forwarded() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper().startswith(ps.FORWARDED)}
 
@@ -292,8 +313,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
         answer = ps._read_json(answer_path)
         if echo and log_path.exists():
             text = log_path.read_text(encoding="utf-8", errors="replace")
-            sys.stdout.write(text[shown:])
-            sys.stdout.flush()
+            _write(text[shown:])
             shown = len(text)
         if answer:
             break
@@ -362,7 +382,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
         time.sleep(HELD_POLL_SECONDS if mine and mine["state"].startswith("held") else 0.5)  # (PERF30) paused by a hold: slowly
     output = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
     if echo:
-        sys.stdout.write(output[shown:])
+        _write(output[shown:])
     if answer.get("error", "").startswith(FALLBACK_ERRORS):
         _say(f"{answer['error']}: booking it normally")
         return _booking(argv, job, minutes, what, gate, cwd)
@@ -377,6 +397,7 @@ def probe(argv: list[str], job: str, minutes: int = 12, what: str = "probe", gat
 
 
 def main(argv: list[str]) -> int:
+    _utf8_streams()
     if ("--" not in argv and "--tests" not in argv) or len(argv) < 4:
         print(__doc__)
         return 2
@@ -394,7 +415,7 @@ def main(argv: list[str]) -> int:
     job, minutes, what = head[0], int(head[1]), head[2]
     result = probe(command, job=job, minutes=minutes, what=what, gate=gate, echo=True)
     if result.via.startswith("booking"):
-        sys.stdout.write(result.output)
+        _write(result.output)
     _say(f"answered by {result.via}" + (f" (waited {result.waited:.0f} s, ran {result.ran:.0f} s, peak {result.peak_mb:.0f} MB)"
                                          if result.via.startswith("server") else ""))
     if result.junit:

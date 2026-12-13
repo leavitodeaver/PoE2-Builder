@@ -198,7 +198,13 @@ def test_a_granted_skill_without_gem_data_is_reported_not_crashed():
     assert skeletons == [] and any("no gem data" in p for p in problems)
     ctx = context(main_skill="Skeletal Warrior Minion", ascendancies=["Infernalist"])
     skeletons, problems = enumerate_skeletons(ctx, ["Skeletal Warrior Minion"])
-    assert {s.granted_by for s in skeletons} == {"bases:Sceptre", "unique:The Dark Defiler"} and not problems
+    # (TRAIN176E) under the 1.0 rules COV75's Hand of Weeping Black (tool_uniques.json, only_1_0: "Grants Skill: Level
+    # (1-20) Skeletal Warrior Minion") is a source too, since ITEMS2's Context.unique_price prices the only_1_0 uniques
+    # as the preview's (before, no price entry meant never offered)
+    from builder import rules10
+
+    expected = {"bases:Sceptre", "unique:The Dark Defiler"} | ({"unique:Hand of Weeping Black"} if rules10.on() else set())
+    assert {s.granted_by for s in skeletons} == expected and not problems
     # PoB grants an item's skill from any slot (CalcSetup 1214-1250): an off-hand Sceptre beside a Wand is a source
     off = next(s for s in skeletons if s.granted_by == "bases:Sceptre" and s.weapon == "Wand")
     assert off.offhand == "Sceptre" and slot_bases(ctx, off)[0] == () and "Rattling Sceptre" in slot_bases(ctx, off)[1]
@@ -989,10 +995,11 @@ def test_rage_on_melee_axe_hit_needs_an_axe():
     assert rage_held(["Gain 2 Rage on Melee Hit"], {**melee, "_weapon_types": ["One Handed Mace"]})[0] > 0
 
 @pytest.mark.usefixtures("arbiter_default", "pob_cadence")  # (its numbers are the Arbiter of Ash's: MECHD5; cadence pinned: MECHC11)
-def test_rage_held_from_gains_spends_and_its_decay():
+def test_rage_held_from_gains_spends_and_its_decay(monkeypatch):
     """KeywordPopups Rage: 1 lost per 0.2 s, the loss paused 4 s on a gain or a hit taken, one Hit per 0.5 s gains.
     (MECHC92, R90-2: under conditions.RAGE_AVERAGE, the default, the held count is the fight's average unfloored; the
     old whole-Rage readings, the floor of the same averages, stay checked under POE2_RAGE_EDGE=hold / 0)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (TRAIN178: GAP3 1c47d5d35's 1.0 values move this; 1.0's in test_gap3)
     from builder.search.conditions import RAGE_AVERAGE, rage_held
 
     def at(average: float, whole: float):
@@ -1012,8 +1019,13 @@ def test_rage_held_from_gains_spends_and_its_decay():
     assert rare[0] == at(1.865015, 1)
     # Taking the boss's hits pauses the loss too, but pauses make no Rage: the 3 gained are kept almost all the time
     # (MECHC5; before, the maximum 30 from 3 Rage per 10 s); held 2.97, truncated as PoB's Rage multiplier is
+    # (TRAIN176E, AUDIT85 pass 26) per rules: the boss's Fire hits Ignite you here and the Ignite pauses the loss (MECHC7);
+    # under 1.0 an Ignite lasts 5 s (GAP3 1c47d5d35: GameConstants BaseIgniteDuration 4 -> 5; KeywordPopups "5 seconds by
+    # default"), so a little more Rage is held
+    from builder import rules10
+
     assert rage_held(["Gain 3 Rage on Hit with Attacks, no more than once every 10 seconds"],
-                     {**melee, "EvadeChance": 0})[0] == at(2.999482, 2)
+                     {**melee, "EvadeChance": 0})[0] == at(2.999812 if rules10.on() else 2.999482, 2)
     # Spenders: Molten Crash at 3 uses/s asks 30/s, more than the 2/s gained; it spends 10 only while 10 are there, so
     # Rage climbs to 10 and drops (MECHC60: conditions.rage_sawtooth; was 0, "spent as fast as it comes", now the row)
     spent = rage_held(["Gain 1 Rage on Melee Hit"], {**melee, "_rage_spend": {"Molten Crash": 30.0}})
@@ -1038,7 +1050,8 @@ def test_rage_held_from_gains_spends_and_its_decay():
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"],
                      {**melee, "ManaPerSecondCost": 10, "IgniteAvoidChance": 100})[0] == at(3.964498, 3)
     # (MECHC7: his Fire hits' Ignites keep it paused longer: 6 held with every landed Fire hit Igniting, no threshold read)
-    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(6.949707, 6)
+    # (GAP6: per rules, as above)
+    assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], {**melee, "ManaPerSecondCost": 10})[0] == at(7.262948 if rules10.on() else 6.949707, 6)
     assert rage_held(["Gain 8 Rage after Spending a total of 200 Mana"], melee)[0] == 0  # spends none: no gain
     # Rage regenerated from Mana Regeneration: 50/s over 25 is 2 Rage/s; none without Mana regeneration
     regen = rage_held(["1 Rage Regenerated for every 25 Mana Regeneration per Second"], {**melee, "ManaRegenRecovery": 50})
@@ -3249,8 +3262,16 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
                 "Life Bounty", "Mana Bounty", "Auto Reload", "Dauntless", "Malady", "Rusted Spikes", "Spar",
                 "Flame Pillar", "Relentless Rage"]
     ctx = context(main_skill="Ice Shot")
-    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 29
-    assert not any(ctx.allowed_gem(n) for n in supports) and all(n in ctx.any_gems for n in supports)
+    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 32  # 29 + MODEL14 8f15528d9: Unabating / Unyielding / Unbending (0.3.0)
+    # (GAP6: under the 1.0 rules (the default) Freezefork / Flamepierce are Lineage Supports again: context.BACK_IN_1_0)
+    # (TRAIN176E at the t178b merge) under POE2_RULES=0.5 they stay gone (gone_gems takes them out under 1.0 only)
+    from builder import rules10
+    from builder.search.context import BACK_IN_1_0, gone_gems
+    back = set(BACK_IN_1_0) if rules10.on() else set()
+    assert set(BACK_IN_1_0) <= set(supports) and not back & set(gone_gems())
+    assert not any(ctx.allowed_gem(n) for n in supports if n not in back)
+    assert all(ctx.allowed_gem(n) for n in back)
+    assert all(n in ctx.any_gems for n in supports)
     assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
     assert ctx.skill_source("Coiling Bolts")[1] == "Liminal Coil"
@@ -3415,11 +3436,12 @@ def test_electromagnetism_does_not_consume_a_lone_bosss_shock_on_every_hit():
     assert main_consumes(FakeBuild(), "Spark", {"Electromagnetism"}) == {}
 
 
-def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
+def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse(monkeypatch):
     """The user's answer (14 Nov, SEARCH22 item 3): a slot left empty gets the cheapest item that adds defence or
     movement speed; the score, every floor and the budget must never get worse, and the play guide calls it a filler."""
     import types
 
+    from builder.search import gear as gear_mod
     from builder.search.gear import Gear
 
     class Objective:
@@ -3476,6 +3498,7 @@ def test_an_empty_slot_gets_the_cheapest_useful_filler_and_nothing_gets_worse():
             build.score = 5.0 + delta
 
     gear.put, gear.settle = put, lambda: None
+    monkeypatch.setattr(gear_mod, "FLASK_FILL", False)  # (SEARCHB29: the flask slots' own fill, test_searchb29_flask_fill)
     filled = gear.fill_empty()
     assert [(f["slot"], f["name"], f["price"]) for f in filled] == [("Boots", "Cheap ES", 0.5)]  # not Flask 1, nor the Helmet
     assert build.score == 5.0 and build.spent() <= 3.0 and not build.objective.deficits(build.stats)

@@ -79,7 +79,10 @@ def test_unique_granted_skills_reserve_no_spirit_probe(engine, name):
     after = engine.call("stats", fields=["Spirit", "SpiritUnreserved"])
     rows = [(s["name"], s.get("spiritReserved"), s.get("disabled")) for s in engine.call("activeSkills")["skills"]]
     print("PROBE POBA2B", name, "before", before, "after", after, "skills", rows)
-    assert after.get("SpiritUnreserved") == before.get("SpiritUnreserved") == 300
+    # (TRAIN176F) + the endgame Boons' Spirit the engine adds under the 1.0 rules (GGG5: Uhtred's Boon, +10 to Spirit)
+    boons = engine.call("questOptions").get("boons") or []
+    boon = sum(10 for b in boons if b.get("name") == "Uhtred's Boon")
+    assert after.get("SpiritUnreserved") == before.get("SpiritUnreserved") == 300 + boon
 
 
 def test_not_poisoned_line_taken_off_for_the_poisoned_share(engine):

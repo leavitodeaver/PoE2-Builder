@@ -6,16 +6,22 @@ every 5 seconds: 100% increased Armour, 100% increased Evasion Rating, and +30-5
 The Valour keyword (poe2db 1.0, 8 Dec 2026, provisional; https://poe2db.tw/us/Valour, versioned 1.0.0): 1% more Armour and
 Evasion per Valour; 40 maximum Valour by default; while you have Rage, Valour gained removes as much Rage, and while you
 have Valour you cannot gain Rage; 1 Valour is lost if none was gained or consumed in the last 20 seconds.
+THE 1.0 EXPORT (RECHECK3B, 11 Dec; data/snapshot-27312575 KeywordPopups Valour, RECHECK3's MECHC103 482 verdict): "Valour
+grants 1% more Armour and Evasion per 1 Valour. By default, you have 40 maximum Valour. ... All Valour is lost if you
+have not gained or consumed Valour in the last 20 seconds." So the idle loss is ALL of it, not 1 (poe2db's provisional
+reading, an OVERCOUNT for a build that stands still 20 s+); the 40 and the 1% are confirmed. (0.5's Valour keyword was
+the old Banner resource: a different mechanic.)
 
 Modelled (every number in ONE constant below, replaced by the 11 Dec export's KeywordPopups / Mods):
 - Valour sources: any line "N Valour for every / per metre travelled" (read by its words, so any carrier counts: the
   Knight's own Valour skills (Honourbound Blade, Enduring Legacy: NEWD1's content) aren't read here: FOR NEWD1).
-- Valour held: the build arrives at the boss with it full (it travelled the map to get there, at 1 a metre, and loses
-  only 1 per 20 s idle: MEDIUM), and keeps it full while the fight moves it at least once every VALOUR_IDLE_S (the
-  fight's moves: assumptions.fight_moves, the boss's forced moves + the user's 2 in 3 dodged; each move a dodge roll of
-  a few metres). Fewer moves: it loses 1 for each idle 20 s past the first (the lower reading, LOW: the keyword's
-  "1 is lost" read as 1 per 20 s idle), refilled at the next move. No moves at all: the arrival's full count less the
-  idle loss over the fight's first minute (row).
+- Valour held: the build arrives at the boss with it full (it travelled the map to get there, at 1 a metre: MEDIUM),
+  and keeps it full while the fight moves it at least once every VALOUR_IDLE_S (the fight's moves:
+  assumptions.fight_moves, the boss's forced moves + the user's 2 in 3 dodged; each move a dodge roll of its metres).
+  Fewer moves (RECHECK3B, the 1.0 keyword): ALL of it is lost 20 s after a move, and the next move gains back only its
+  metres x the per-metre rate (capped at the maximum), held for 20 s: on average min(max, rate x metres) x 20 / gap
+  (the steady state; the arrival's full first 20 s left out, the lower reading; walking between rolls not counted,
+  LOW). No moves at all: full for 20 s, then none, over the fight's first minute (x 1/3, LOW).
 - Its effect: Armour MORE and Evasion MORE, 1% per Valour held (PoB raw mods tagged "Valour").
 - Rage: while you have Valour you cannot gain Rage, so a Valour build holds 0 Rage (an OVERCOUNT before: the Rage model
   read every Rage source). conditions.rage_held is MECHCB1's (charges / resources): blocks_rage() is the hook it calls
@@ -33,10 +39,10 @@ from __future__ import annotations
 import math
 import re
 
-VALOUR_MAX_BASE = 40.0  # (poe2db 1.0, 8 Dec 2026, provisional) maximum Valour by default
+VALOUR_MAX_BASE = 40.0  # (KeywordPopups Valour, 1.0 export 27312575: "By default, you have 40 maximum Valour")
 VALOUR_EFFECT_CAP = 40.0  # (1.0.0 line 482: "up to a maximum of 40%"; AUDIT66 A66-6 (a))
-VALOUR_MORE_PER = 1.0  # (poe2db 1.0, 8 Dec 2026, provisional; 1.0.0 line 482) % more Armour and Evasion per Valour
-VALOUR_IDLE_S = 20.0  # (poe2db 1.0, 8 Dec 2026, provisional) 1 Valour lost with no gain / consumption in this many s
+VALOUR_MORE_PER = 1.0  # (KeywordPopups Valour, 1.0 export; 1.0.0 line 482) % more Armour and Evasion per Valour
+VALOUR_IDLE_S = 20.0  # (KeywordPopups Valour, 1.0 export) ALL Valour lost with no gain / consumption in this many s
 VALOUR_TAG = "Valour"
 VALOUR_GAIN = re.compile(r"\b(\d+(?:\.\d+)?) Valour (?:for every|per|each) (?:(\d+(?:\.\d+)?) )?met(?:re|er)s? travell?ed",
                          re.I)
@@ -144,10 +150,11 @@ def honourbound_held(lines: list[str], strikes: float = 0.0, glory_consumed: flo
 
 
 def valour_held(lines: list[str], moves: float, strikes: float = 0.0, glory_consumed: float = 0.0,
-                in_presence: bool = True) -> tuple[float, str]:
-    """(Valour held on average, how). `moves`: the fight's moves a second (assumptions.fight_moves). (R10 NEWD2) With no
-    per-metre source, the timed / Glory sources (honourbound_held: `strikes` the main skill's Strikes a second,
-    `glory_consumed` a second, `in_presence` the boss in your Presence)."""
+                in_presence: bool = True, metres: float | None = None) -> tuple[float, str]:
+    """(Valour held on average, how). `moves`: the fight's moves a second (assumptions.fight_moves); `metres` each
+    move's dodge roll (fight_moves' roll; unread: models.DODGE_ROLL_METRES). (R10 NEWD2) With no per-metre source, the
+    timed / Glory sources (honourbound_held: `strikes` the main skill's Strikes a second, `glory_consumed` a second,
+    `in_presence` the boss in your Presence)."""
     per = valour_per_metre(lines)
     if per <= 0:
         if has_valour(lines):
@@ -159,18 +166,23 @@ def valour_held(lines: list[str], moves: float, strikes: float = 0.0, glory_cons
         return most, (f"{most:g} Valour held: arriving full (the map travelled at {per:g} a metre, MEDIUM) and moved "
                       f"every {gap:.1f} s by the fight (under the {VALOUR_IDLE_S:g} s idle loss)")
     if gap > VALOUR_IDLE_S:
-        # (1 lost at 20 s idle, another each 20 s after, refilled at the next move: the average loss over one gap)
-        drops = [k * VALOUR_IDLE_S for k in range(1, int(gap // VALOUR_IDLE_S) + 1)]
-        held = max(most - sum(gap - at for at in drops) / gap, 0.0)
-        return held, (f"{held:.1f} Valour held on average: a move every {gap:.0f} s, past the {VALOUR_IDLE_S:g} s idle "
-                      f"loss (1 per {VALOUR_IDLE_S:g} s idle, LOW), refilled at each move")
-    held = max(most - sum(60.0 - k * VALOUR_IDLE_S for k in (1, 2, 3)) / 60.0, 0.0)
-    return held, (f"{held:.1f} Valour held: arriving full, no moves read in the fight, losing 1 per {VALOUR_IDLE_S:g} s "
-                  f"idle over its first minute (LOW)")
+        # (RECHECK3B, the 1.0 keyword) all lost VALOUR_IDLE_S after a move; the next move's roll gains rate x metres
+        if metres is None:
+            from builder.search import models
+            metres = models.DODGE_ROLL_METRES
+        regained = min(most, per * max(metres, 0.0))
+        held = regained * VALOUR_IDLE_S / gap
+        return held, (f"{held:.1f} Valour held on average: a move every {gap:.0f} s, past the {VALOUR_IDLE_S:g} s after "
+                      f"which ALL Valour is lost (the 1.0 Valour keyword); each move's {metres:g} m roll gains back "
+                      f"{regained:g} at {per:g} a metre, held {VALOUR_IDLE_S:g} s of every {gap:.0f} s (walking between "
+                      "rolls not counted, LOW)")
+    held = most * VALOUR_IDLE_S / 60.0
+    return held, (f"{held:.1f} Valour held: arriving full, no moves read in the fight, ALL of it lost {VALOUR_IDLE_S:g} s "
+                  f"in (the 1.0 Valour keyword): {most:g} for {VALOUR_IDLE_S:g} s of the fight's first minute (LOW)")
 
 
 def valour_model(lines: list[str], moves: float, strikes: float = 0.0, glory_consumed: float = 0.0,
-                 in_presence: bool = True) -> tuple[list[dict], list[dict]]:
+                 in_presence: bool = True, metres: float | None = None) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows): Armour / Evasion MORE per Valour held (the note above); ([], []) without a Valour source or
     under the 0.5 rules."""
     from builder import rules10
@@ -178,7 +190,7 @@ def valour_model(lines: list[str], moves: float, strikes: float = 0.0, glory_con
 
     if not rules10.on():
         return [], []
-    held, how = valour_held(lines, moves, strikes, glory_consumed, in_presence)
+    held, how = valour_held(lines, moves, strikes, glory_consumed, in_presence, metres)
     if not how:
         return [], []
     raised = VALOUR_MORE_PER * held
@@ -191,11 +203,12 @@ def valour_model(lines: list[str], moves: float, strikes: float = 0.0, glory_con
              "value": f"{more:g}% more Armour and Evasion; Rage held 0",
              "basis": (how + f"; {VALOUR_MORE_PER:g}% more Armour and Evasion per Valour (poe2db 1.0, provisional; "
                        "1.0.0 line 482), and while you have Valour you cannot gain Rage (poe2db's Valour keyword): the "
-                       "build's Rage sources give nothing. Row: standing still 20 s+ at a time loses 1 Valour per 20 s"
+                       "build's Rage sources give nothing. Row: standing still 20 s+ at a time loses ALL Valour (the 1.0 "
+                       "keyword), rebuilt at its per-metre rate"
                        + (f". Effect capped at {VALOUR_EFFECT_CAP:g}% (\"up to a maximum of 40%\", the lower reading); with "
                           f"the raised maximum uncapped (the other reading): {raised:g}%" if raised > more else "")),
-             "confidence": "MEDIUM (1.0 preview numbers, provisional) (RE-CHECK at 1.0)", "play": "Keep moving: a dodge roll or a step "
-                       "every 20 s keeps Valour full"}]
+             "confidence": "MEDIUM (the 1.0 Valour keyword; the fight's moves LOW)", "play": "Keep moving: a dodge "
+                       "roll or a step every 20 s keeps Valour full; standing still 20 s loses all of it"}]
     alternating = [str(t).strip() for t in lines or () if VALOUR_ALTERNATING.search(str(t))]
     if alternating:
         rows.append({"label": "Alternating defences (Knight-errant)*", "value": "0 in the headline",

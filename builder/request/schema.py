@@ -10,6 +10,36 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
+def weapon_set_points(request) -> int:
+    """(GGG5; the manager's ruling 11 Dec 12:14) The extra weapon-set passive points a request counts: its own
+    extra_weapon_set_points when set, else Olroth's Boon's one under the 1.0 rules (LogbookQuestRune1: "Grants one Weapon
+    Set Passive Skill Point"; an endgame Expedition reward taken like the other Boons) and 0 under 0.5."""
+    value = getattr(request, "extra_weapon_set_points", None)
+    if value is not None:
+        return int(value)
+    from builder import rules10
+
+    if not rules10.on():
+        return 0
+    # (GGG6; AFTER_LAUNCH, quest rewards by request level) an endgame Boon: from QUEST_ENDGAME_LEVEL, as the other three
+    level = getattr(request, "level", None)
+    if quest_by_level() and level is not None and int(level) < QUEST_ENDGAME_LEVEL:
+        return 0
+    return 1
+
+
+# (GGG6) The level the endgame Expedition Boons count from (= engine/bridge.lua BRIDGE_QUEST.ENDGAME_LEVEL: maps start at
+# area level 65; a labelled assumption, MEDIUM), and the switch for counting quest rewards by the request's level
+# (POE2_QUEST_BY_LEVEL=0: every reward at any level, as before)
+QUEST_ENDGAME_LEVEL = 65
+
+
+def quest_by_level() -> bool:
+    import os
+
+    return os.environ.get("POE2_QUEST_BY_LEVEL", "1").strip() != "0"
+
 SCHEMA_VERSION = 1
 
 
@@ -146,6 +176,34 @@ class OwnedItem(Model):
     slot: str | None = None
 
 
+class PickMod(Model):
+    """(SLOTS1) A must-have mod on a picked rare: one affix of this mod group (builder/request/slot_picks.slot_options
+    gives each slot's groups); the optimizer picks its tier."""
+
+    group: str = Field(min_length=1)
+    line: str = ""  # its text as the page shows it (display only)
+    # at least this value on the line's first number (SLOTS2: Check request refuses one its best tier can't roll; the
+    # search builds the rare with the affix rolled up to it, Search.ensure_picks rebuilds one below it and says so)
+    min: float | None = None
+
+
+class SlotPick(Model):
+    """(SLOTS1; THE USER 11 Dec 2026: "click on a slot, add whatever piece of gear you want in that slot, and then the
+    optimizer builds around those choices") One gear slot's pick, exactly one kind: `unique` (that unique), `base` (that
+    base, the optimizer fills its mods), `mods` (a rare with these mod groups, on `base` if given, the optimizer fills the
+    rest) or `text` (an exact item as the game copies it). The search keeps it in that slot. builder/request/slot_picks.py
+    checks it (Check request) and lists a slot's options."""
+
+    slot: str
+    unique: str | None = None
+    base: str | None = None
+    mods: list[PickMod] = []
+    text: str | None = None
+    # The user has it: not priced. None = the default: a pasted item (`text`) is OWNED (THE USER 11 Dec 15:16: the box
+    # ticked by default; unticked, the item is priced from the market), any other pick isn't
+    owned: bool | None = None
+
+
 class FocusKind(StrEnum):
     SLOT = "slot"  # one item slot (gear, flask, charm or a jewel socket: "Jewel <node id>")
     GROUP = "group"  # one skill group's supports (its active gem kept)
@@ -196,8 +254,11 @@ class BuildRequest(Model):
     extra_passive_points: int = Field(1, ge=0, le=2)
     # (SEARCH39, the manager's ruling 24 Nov 01:59; RESEARCH56 R56-13) weapon-set passive points beyond quests: they raise
     # each weapon set's allowance. Olroth's Boon grants one ("Grants one Weapon Set Passive Skill Point", poe2db: HIGH);
-    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). DEFAULT 0
-    extra_weapon_set_points: int = Field(0, ge=0, le=2)
+    # the Martyr's point most likely doesn't (MEDIUM-LOW, UNVERIFIED). (GGG5, the manager's ruling 11 Dec 12:14) DEFAULT None:
+    # the rules decide (weapon_set_points below): 1 under the 1.0 rules, where Olroth's Boon is taken like the other
+    # endgame Expedition Boons (engine/bridge.lua BRIDGE_R10.addEndgameBoons), 0 under 0.5 (as before). An explicit
+    # 0 / 1 / 2 (the page's Olroth's Boon box sends one) wins.
+    extra_weapon_set_points: int | None = Field(None, ge=0, le=2)
 
     class_name: str | None = None
     ascendancies: list[str] = []  # empty: any (within class_name, if set)
@@ -232,6 +293,14 @@ class BuildRequest(Model):
     owned_augments: list[str] = []
     offhand: Offhand = Offhand.ANY
     weapon_swap: WeaponSwap = WeaponSwap.MAY
+    # (SLOTS1; THE USER 11 Dec: a required Benevolence went to weapon swap "instead of the primary") a required hand item
+    # (a name from require.uniques, or an item class from require.item_classes) goes in WEAPON SET 1. Listing it here is
+    # the user's explicit "may go in weapon swap" tick: only then may the search put it in weapon set 2 (or Master at Arms'
+    # set 3: THE USER 11 Dec 15:16, any set but set 1 needs it), where it does nothing for the main skill (the result's
+    # first line says so). Default empty (off): set 1 only
+    weapon_swap_items: list[str] = []
+    # (SLOTS1) per-slot picks from the inventory screen (SlotPick); a slot not listed: the optimizer decides
+    slot_picks: list[SlotPick] = []
 
     defence: DefenceStyle = DefenceStyle.ANY
     floors: Floors = Floors()
@@ -299,6 +368,11 @@ class BuildRequest(Model):
         for name in self.owned_augments:
             if name not in self.require.augments:
                 problems.append(f"{name} is marked owned but isn't a required augment")
+        for name in self.weapon_swap_items:  # (SLOTS1) the "may go in weapon swap" tick sits on a required item
+            if name not in self.require.uniques and name not in self.require.item_classes:
+                problems.append(f"{name} may go in weapon swap, but it isn't a required unique or item class")
+            elif self.weapon_swap == WeaponSwap.NEVER:
+                problems.append(f"{name} may go in weapon swap, but the request forbids weapon swap")
         for name in self.banned_ascendancies:
             if name in self.ascendancies:
                 problems.append(f"{name} is both required and banned (ascendancies)")

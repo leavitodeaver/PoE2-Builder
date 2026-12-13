@@ -488,8 +488,9 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
     lines += socket_lines(runes)
     implicits = implicit_lines(base, item_level=item_level)
     lines += [f"Implicits: {len(implicits)}", *implicits]
-    for affix in affixes:
-        lines += affix.lines
+    from builder.search import items10  # (RECHECK1, A80-20: one stat's "more" lines summed under 1.0, as the game)
+
+    lines += items10.merge_more_lines_10([line for affix in affixes for line in affix.lines])
     return rune_quality(corrected_item("\n".join(lines)), runes)  # (SEARCHC9: a rune's quality cap)
 
 
@@ -911,9 +912,10 @@ def catalyst_quality(base: dict) -> int:
 def implicit_tags(base_name: str) -> tuple[tuple[str, ...], ...]:
     """(SEARCHC3) The modifier tags of a Ring / Amulet base's implicit, per line, from PoB's own base files (GameData's
     bases don't carry implicitModTypes). Empty for a base with none."""
-    root = Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases"
+    from builder.pob import data10  # (GAP4: the 1.0 overlay's copy when active, as PoB reads it)
+
     for name in ("ring.lua", "amulet.lua"):
-        path = root / name
+        path = data10.pob_data_file(f"Bases/{name}")
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         found = re.search(r'itemBases\["' + re.escape(base_name) + r'"\] = \{(.*?)\n\}', text, re.S)
         if found:

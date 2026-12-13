@@ -84,6 +84,16 @@ RULES = {r.id: r for r in (
          "requirements of main hand Weapon' (new copies; whether they keep Giant's Blood is UNVERIFIED: counted as a "
          "source). A source counts as possible unless the request bans it (the keystone as a passive, a unique by name "
          "or class)."),
+    Rule("hands_set1", ERROR, "More required weapons and off-hands than weapon set 1 holds, none ticked for weapon swap",
+         "(SLOTS1; THE USER, 11 Dec: a required Benevolence was put in weapon swap 'instead of the primary'; 27 Nov: 'the "
+         "very first rule is use what I tell you I want in the build'.) A required hand item goes in weapon set 1, where "
+         "the main skill uses it; weapon set 2 (and Master at Arms' third set) only for an item ticked 'may go in weapon "
+         "swap' (request.weapon_swap_items). Set 1 has 2 hands; a two-hander takes both unless an exception of rule "
+         "'hands' can be in the build. BLOCKS Optimize (THE USER, 11 Dec 15:16, a card: 'more required weapons than "
+         "set 1 holds with none ticked: Check request BLOCKS with the reason').",
+         "The exceptions are rule 'hands'' (same search). An item from a required skill's source unique is used from "
+         "the set that holds it, so the search lets it sit in set 2 (required_items.swap_ok); this check counts only "
+         "required uniques, item classes and owned weapons."),
     Rule("two_handed", WARNING, "Two-handed weapons that fit only with an exception",
          "A two-handed weapon fills both hands of its set (game rule; stat local_weapon_uses_both_hands).",
          "See rule 'hands' for the exceptions searched: Giant's Blood (keystone, Treefingers, Flesh Crucible) and The "
@@ -228,6 +238,7 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
             else:
                 hand_items.append((f"a {kind}", kind))
     out.extend(hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_ascendancies, uniques))
+    out.extend(set_one_findings(request, hand_items, req_uniques, forbidden, uniques))
 
     # (UI5) a unique's 'Limited to' line: copies per character (Jewels; Historic shares one)
     counts: dict[str, int] = {}
@@ -397,6 +408,35 @@ def hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_asc
         return [Found("two_handed", f"{names}: {strict} hands, and {sets_word(base)} {2 * base}: fits only with "
                                     f"{' and '.join(needs) or 'an exception'}; the search must take it.")]
     return []
+
+
+def set_one_findings(request, hand_items, req_uniques, forbidden, uniques) -> list[Found]:
+    """(SLOTS1; THE USER 11 Dec 2026: a required Benevolence went to weapon swap "instead of the primary") A required hand
+    item goes in weapon set 1, where the main skill uses it; only one the user ticked 'may go in weapon swap'
+    (request.weapon_swap_items) may go to another set (the search's rule: required_items.swap_ok). So the unticked ones
+    must fit one set's two hands: an ERROR (THE USER, 11 Dec 15:16: Check request BLOCKS) when even every exception
+    (Giant's Blood, Instruments of Power, Lord of the Wilds) can't make them fit (a fit with an exception: rule
+    'two_handed' warns). The tick covers ANY set but set 1 (THE USER: set 2 or Master at Arms' set 3, default off).
+    Rule 'hands' counts every set; with weapon swap 'never' it alone judges (one set)."""
+    if request.weapon_swap == "never":
+        return []
+    ticked = set(getattr(request, "weapon_swap_items", None) or [])
+    one = [(n, t) for n, t in hand_items if n not in ticked and t not in ticked]
+    types = [t for _, t in one]
+    if hand_slots(types) <= 2:
+        return []
+    names = ", ".join(n for n, _ in one)
+    banned_p = set(forbidden.get("passives") or [])
+    giants = _source_possible("Giant's Blood", GIANTS_LINES, req_uniques, forbidden, uniques) \
+        if any(t in ONE_HAND_FOR_GIANTS for t in types) else []
+    iop = "Instruments of Power" not in banned_p and "Focus" in types and "Staff" in types
+    lotw = "Lord of the Wilds" not in banned_p and "Sceptre" in types and "Talisman" in types
+    if hand_slots(types, giants=bool(giants), focus_staff=iop, sceptre_talisman=lotw) > 2:
+        return [Found("hands_set1", f"{names} need {hand_slots(types)} hands in weapon set 1, which has 2: a required "
+                                    "item goes in weapon set 1, where the main skill uses it. Tick 'may go in weapon "
+                                    "swap' on the ones that may sit in weapon set 2 (there they do nothing for the main "
+                                    "skill), or require fewer.")]
+    return []  # (fits with an exception: rule 'two_handed' warns and names it)
 
 
 def master_at_arms_possible(request, data, allowed_ascendancies) -> bool:

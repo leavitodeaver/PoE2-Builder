@@ -109,6 +109,16 @@ def gem_stat_10(entry, skill, values: dict[str, float]):
     if not rules10.on() or not values:
         return entry, values
     if entry.id == PRACTICAL_MAGIC_ENTRY:
+        # (GAP4, 11 Dec) over PoB's 1.0 data the gem carries 1.0's own stat, ..._+%_final_buff_on_heavy_stunning (a MORE;
+        # 27312575: Practical Magic 15, Practical Magic II 40): its 1.0 line with the value read, whatever the value
+        final = {k: v for k, v in values.items() if "_final_" in k}
+        if final:
+            new = entry if entry.raw.get("_rules10") else _changed(
+                entry, replace=("1% more Spell Damage",),
+                title="Practical Magic, more Spell damage for 8 s on Heavy Stunning (1.0's stat; at the share of the "
+                      "fight its Heavy Stuns keep it up)",
+                notes=entry.notes + " 1.0: the gem's own 1.0 stat (a MORE), its value as read (27312575: 15; II 40).")
+            return new, final
         if any(abs(v - PRACTICAL_MAGIC_I_05) > 1e-9 for v in values.values()):
             return entry, values  # (a legacy Practical Magic II: 0.5's line, see above)
         new = entry if entry.raw.get("_rules10") else _changed(

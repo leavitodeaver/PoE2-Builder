@@ -65,19 +65,23 @@ def test_nearby_auras_need_the_boss_in_your_presence(engine):
     """POBAFIX2, ranks 881 / 883: every modifier of the five item auras carries PoB's EnemyInPresence (R103-10's
     Presence reading); our own injected "Nearby Enemies take N% increased" line doesn't. Covered in Ash's 20% increased
     Fire Damage taken reaches the boss at 1 m (inside the default 4 m Presence), not at 10 m."""
+    # (RECHECK1: each aura's own radius from the 1.0 export's BuffTemplates.AuraRadius, PoB's enemyDistance units)
     for line in NEARBY_AURAS:
         result = engine.call("parseLines", lines=[line])["results"][0]
         assert result["parsed"], line
-        assert all("Condition:EnemyInPresence" in mod["tags"] for mod in result["parsed"]), line
+        assert all("MultiplierThreshold:enemyDistance" in mod["tags"] for mod in result["parsed"]), line
+        assert not any("Condition:EnemyInPresence" in mod["tags"] for mod in result["parsed"]), line
     own = engine.call("parseLines", lines=["Nearby Enemies take 10% increased Physical Damage"])["results"][0]
-    assert not any("Condition:EnemyInPresence" in mod["tags"] for mod in own["parsed"])
+    assert not any("MultiplierThreshold:enemyDistance" in mod["tags"] for mod in own["parsed"])
     engine.call("newBuild")
     engine.call("equip", slot="Amulet", raw=ASH_AMULET, fields=[])
     taken = {}
-    for metres in (1, 10):
+    for metres in (1, 3, 3.5, 10):  # Covered in Ash: 30 units (3 m)
         engine.call("setConfig", vars={"enemyDistance": metres * 10}, fields=[])
         taken[metres] = engine.call("enemyTaken", kinds={"fire": {"names": ["FireDamageTaken"]}})["fire"]
     assert taken[1] == pytest.approx(taken[10] * 1.2, rel=1e-3)
+    assert taken[3] == pytest.approx(taken[1], rel=1e-6) and taken[3.5] == pytest.approx(taken[10], rel=1e-6)
+    engine.call("setConfig", vars={"enemyDistance": 20}, fields=[])
     engine.call("equip", slot="Amulet", raw=None, fields=[])
     engine.call("newBuild")
 
@@ -158,4 +162,4 @@ def test_a_nearby_aura_carries_the_presence_tag_once(engine):
     """AUDIT71's NIT on a4ffe6acf: parsed again and again, each modifier holds EnemyInPresence once."""
     for _ in range(3):
         parsed = engine.call("parseLines", lines=["Nearby Enemies are Blinded"])["results"][0]["parsed"]
-    assert all(mod["tags"].count("Condition:EnemyInPresence") == 1 for mod in parsed)
+    assert all(mod["tags"].count("MultiplierThreshold:enemyDistance") == 1 for mod in parsed)  # (RECHECK1's radius)

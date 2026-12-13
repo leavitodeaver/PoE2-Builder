@@ -61,6 +61,11 @@ class _CharmSlots(Sequence):
 CHARM_SLOTS = _CharmSlots()
 RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRate"}  # pseudo-stats
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
+# (R10 UNIQ10, AUDIT82 A67-158) A line that stops every charm's use: PoB's "cannot use charms" (ModParser 5664, CharmLimit
+# OVERRIDE 0: the only pattern that sets it; ModCache 6879, Oasis) and the 1.0 game's wording of Pragmatism's line, "Charms
+# cannot be Used" (Mods 18088; items10 writes it in PoB's wording). With it a charm gives no on-use effect and spends no
+# charges (uses_per_second: 0); Pragmatism's charms still give their Wildwood Empowerment bonuses (wildwood10)
+CHARMS_UNUSABLE = re.compile(r"^(?:cannot use charms|charms cannot be used)$", re.I)
 
 
 
@@ -151,7 +156,6 @@ class Charges:
     # Charges.of reads the build's lines (CHARM_NOT_CONSUME)
     charm_not_consume: float = 0.0
     charms_free: bool = False  # (MECHC25) "Charms use no Charges" (Elevore in 1.0): see CHARMS_FREE
-    charms_banned: bool = False  # (ITEMS14) "Charms cannot be Used" (Pragmatism in 1.0): see CHARMS_BANNED
     mind_pct: float = 0.0  # (MECHC61) Mind Phylacteries' % of maximum Mana a charm use without charges costs: MIND_MANA
     mana_max: float = 0.0  # (MECHC61) maximum Mana, read only with MIND_MANA's line
     # (MECHC21, AUDIT31 A31-21) "N% chance when a Charm is used to use another Charm without consuming Charges" (charms13,
@@ -245,7 +249,8 @@ class Charges:
     # (MECHC95, kept LAST: from_bridge fills the fields by position)
     corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
     sanguine_alt: tuple = ()  # (MECHC103, A66-3) under 1.0: spent_life_charges' 0.5 reading, (made, need, how), for the row (after the positional fields)
-    # (MECHD30, A66-56: BOUNTY_10's note) flat Life Flask, Mana Flask and Charm charges per add kill (each pool), 1.0's Bounty
+    # (MECHD30, A66-56) once 1.0 Bounty's flat charges per add kill; UNUSED since RECHECK4 (AUDIT80 A80-10: they were
+    # counted here AND in `bounty`; bounty_charges' `bounty` is the one path). Kept so keyword construction stays valid.
     bounty_flat: float = 0.0
     # (POBAFIX1: recovery_length's note) the build's global "increased Flask Recovery rate", "Flask Life / Mana Recovery
     # rate" (INC sums) and PoB's LifeRecoveryRateMod / ManaRecoveryRateMod (multipliers); filled by keyword
@@ -262,6 +267,9 @@ class Charges:
     life_used_more: float = 1.0
     life_gain_inc: float = 0.0
     mana_gain_inc: float = 0.0
+    # (R10 UNIQ10, A67-158: CHARMS_UNUSABLE's note) set by Charges.of from the build's lines; read by charms_usable().
+    # Last, with a default: from_bridge fills the earlier fields by position
+    charms_unusable: bool = False
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -286,6 +294,13 @@ class Charges:
         emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
                                empowered=(emp_inc, emp_share))
+        worn = getattr(build, "equipped", None) or {}
+        charm_texts = texts if texts is not None else (_texts(build) if any(worn.get(s) is not None for s in CHARM_SLOTS)
+                                                       else [])
+        if any(CHARMS_UNUSABLE.match(str(t).strip()) for t in charm_texts):  # (R10 UNIQ10, A67-158)
+            from dataclasses import replace
+
+            gain = replace(gain, charms_unusable=True)
         if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
             gain = own_off_readings(build, gain, data, kills, boss, stops)
         if (curses_on_you := getattr(build, "self_curses", None)) and _curse_num(curses_on_you[0]) > 0:
@@ -335,7 +350,6 @@ class Charges:
 
             gain = replace(gain, charm_not_consume=charm_not_consume(texts),
                            charms_free=any(CHARMS_FREE.search(t) for t in texts),
-                           charms_banned=any(CHARMS_BANNED.search(t) for t in texts),
                            corrupted_charm_duration_inc=corrupted_charm_duration(texts))
             if mind := max((float(m.group(1)) for t in texts if (m := MIND_MANA.search(t))), default=0.0):
                 # (MECHC61: MIND_MANA's note)
@@ -1070,8 +1084,9 @@ def kill_charges(gain: Charges, pool: str | None = None) -> float:
     from builder.search.models import ADD_POWER
 
     more = {"Life": gain.kill_more_life, "Mana": gain.kill_more_mana, "Charm": gain.kill_more_charm}.get(pool, 0.0)
-    flat = gain.add_kills * gain.bounty_flat if pool in ("Life", "Mana", "Charm") else 0.0  # (MECHD30: BOUNTY_10)
-    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER + flat
+    # (RECHECK4, AUDIT80 A80-10: 1.0 Bounty's flat charges were added here too, through bounty_flat, AND by
+    # bounty_charges into gain.bounty: 30 a kill. They come only from bounty_charges now.)
+    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER
 
 
 # (MECHD22; MECHC9's open UNDERCOUNT, the manager 9 Dec 01:37) Bounty I / II, Charm / Life / Mana Bounty: "Enemies killed
@@ -1097,7 +1112,12 @@ BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blo
 # Charges gained" as the kill charges do (UNVERIFIED, MEDIUM-LOW). Charm / Life / Mana Bounty aren't in the 1.0 notes:
 # they stand (checked: 1.0.0.md 'Bounty' lines 739-740 Primal Bounty, 1191-1192 only). One Bounty-family support per
 # skill (R102-17), so a group with the reworked Bounty has no other Bounty more.
-BOUNTY_10_NAMES = {"Bounty", "Bounty I", "Bounty II"}
+# (RECHECK4, 11 Dec, the 1.0 files: MECHD22's Bounty II line, DIFFERENT) SupportBountyPlayerTwo still carries
+# support_life_flask_charges_gained_+%_final_from_killing_blow / _mana_ / _charm_ 100 ("Enemies killed by Hits from
+# Supported Skills grant 100% more Life Flask Charges", snapshot-27312575); only SupportBountyPlayer (Bounty / Bounty I)
+# was reworked (gain_X_flask_and_charm_charges_on_kill 5, ..._after_4_seconds_after_on_kill 10: CONFIRMED). So Bounty II
+# keeps its 100% more (PoB's data, the 0.5 path) and gets no flat charges.
+BOUNTY_10_NAMES = {"Bounty", "Bounty I"}
 BOUNTY_10_FLAT = 5.0 + 10.0
 
 
@@ -1112,7 +1132,7 @@ def bounty_10(build) -> tuple[str | None, float]:
              if g.get("support") and g.get("enabled", True) and g.get("name") in BOUNTY_10_NAMES]
     if not names:
         return None, 0.0
-    return names[0], (0.0 if names[0] == "Bounty II" else BOUNTY_10_FLAT)
+    return names[0], BOUNTY_10_FLAT
 
 
 def bounty_kill_more(build, gain: Charges) -> Charges:
@@ -1122,9 +1142,9 @@ def bounty_kill_more(build, gain: Charges) -> Charges:
 
     from builder.search.conditions import main_entry
 
-    reworked, flat = bounty_10(build)
-    if reworked is not None:
-        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0, bounty_flat=flat)
+    reworked, _ = bounty_10(build)
+    if reworked is not None:  # (RECHECK4, AUDIT80 A80-10: the flat 15 a kill is bounty_charges' alone, one path)
+        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0)
     rows = build.call("activeSkills", levelStats=[gain.main_skill], supportStats=list(BOUNTY_STATS.values()))["skills"]
     sup = main_entry(build, gain.main_skill, rows).get("supportStats") or {}
     more = {pool: max(float(sup.get(stat) or 0.0), 0.0) for pool, stat in BOUNTY_STATS.items()}
@@ -1348,6 +1368,12 @@ def banner_flask(build, data: dict) -> dict:
     own = float(data.get("flask") or 0.0) - (banner if data.get("bannerOn") else 0.0)
     return {**data, "flask": max(own, 0.0) + min(max(float(share), 0.0), 1.0) * banner}
 FIGHT_CAP = 1800.0  # (seconds: assumptions' Soul Eater fight cap, the same 30 minutes)
+# (R10 MODEL16; FINALIZE4's POE2T20726 flip, the manager 23:12: FULL_PACE) The Mana cost cap's fight is read at the FULL
+# pace: fight_length(main_cut=...). Before, Assumptions.mana_cap divided the fight length read under its own held cut
+# by that cut, as if the cut scaled ALL of Full DPS and the 30-minute cap didn't bind: on a Spark build with an
+# uncapped Elemental Storm (65.7 DPS) and the cut held at x0, 1,800 s / 1e-6 read a 1.8 ms fight, the starting
+# pool paid everything (x1); at x1 held the true 1,800 s fight paid nothing (x0): x0 / x1 on every settle. Now
+# the answer doesn't depend on the cut held (a fixed point: two settles in a row give the same share).
 
 
 def stock_charges(info: dict, gain: Charges) -> float:
@@ -1471,12 +1497,62 @@ def fight_key(build, stats: dict | None = None) -> tuple | None:
                  if k in FIGHT_KEY_FIELDS or "DPS" in k)
 
 
-def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False) -> tuple[float, str]:
+# (R10 MODEL17, AUDIT86 A67-178) The fight's scored-share scale (objective.dps over PoB's Full DPS) is read at the FULL
+# pace too. d01bbf6d5 read the pace at the full pace but this scale from the stats under the held cut, so where the
+# scored DPS isn't a fixed share of Full DPS (an added DPS source, a side skill under the main-skill objective, or x0
+# held with no side skill: Full DPS 0 there, the scale skipped) the paid share still moved with the held cut over 2-3
+# settles (up to 7% on one; AUDIT86's probe). Now the objective reads full-pace stats: the held stats with the main's
+# DPS figures / the cut (full_pace_stats: the cap is a DPS MORE on the main, which PoB's DpsMultiplier puts on its hit,
+# damage-over-time, ailment and Impale DPS alike, CalcOffence 4065 / 4576 / 5254 / 6139 / 6365; AverageDamage isn't
+# multiplied), or, where the main reads 0 under the cut, PoB's own stats with the cut taken out (`uncut`'s "stats").
+# (R10 MODEL17, the manager 00:13) A PER-USE main (ShowAverage: Sunder, Earthquake and the like) is never de-cut by
+# division: PoB builds its CombinedDPS from AverageDamage (+ its Impale per use), which the DpsMultiplier doesn't
+# multiply (CalcOffence 6265-6378: baseDPS = AverageDamage for showAverage, no damage over time), while its share of Full
+# DPS is its TotalDPS and ailments, which it does (Calcs.lua mergeFullDPSPass 176-178: out.TotalDPS x count). So
+# "Full DPS - CombinedDPS + CombinedDPS / cut" mixed a per-use figure into a per-second one: off by (C - T)(1 / cut - 1),
+# C the per-use CombinedDPS, T the main's per-second part at the cut (checked: the two PoB files). An OVERCOUNT of the
+# pace (a shorter fight, so the starting pools pay more and the paid share reads high) where one use's damage is above
+# that per-second part, an UNDERCOUNT below it, since d01bbf6d5. Now both the pace and the scale read PoB's own number
+# with the cut out (`uncut`, as at x0); without it, the reading under the held cut as it is (the longer fight, said).
+FULL_PACE_SKIP = ("FullDPS", "LedgerAddedDPS", "AlloyDPSScale", "SkillDPS")  # (not the main's own DPS: never / the cut)
+
+
+def full_pace_stats(stats: dict, cut: float, entry: str | None = None) -> dict:
+    """(R10 MODEL17, A67-178) `stats` read under a cut x`cut` (0 < cut) on the main skill's DPS, at the full pace: each
+    of the main's own DPS figures (a numeric field naming DPS, not a minion's, not Full DPS or the search's added /
+    Alloy fields) / the cut, Full DPS = the rest as it is + the main's CombinedDPS / the cut, and the main's own Full DPS
+    entry (SkillDPS named `entry`, the objective's main_entry) / the cut."""
+    if cut <= 0 or cut == 1.0:
+        return dict(stats)
+    k = 1.0 / cut
+    out = dict(stats)
+    for name, value in stats.items():
+        if (name in FULL_PACE_SKIP or name.startswith(("Minion.", "_")) or "DPS" not in name
+                or isinstance(value, bool) or not isinstance(value, (int, float))):
+            continue
+        out[name] = value * k
+    main_now = max(float(stats.get("CombinedDPS") or 0.0), 0.0)
+    if "FullDPS" in stats:
+        out["FullDPS"] = max(float(stats.get("FullDPS") or 0.0) - main_now, 0.0) + main_now * k
+    if entry and isinstance(stats.get("SkillDPS"), list):
+        out["SkillDPS"] = [{**e, "dps": float(e.get("dps") or 0.0) * k} if isinstance(e, dict) and e.get("name") == entry
+                           else e for e in stats["SkillDPS"]]
+    return out
+
+
+def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False,
+                 main_cut: float = 1.0, uncut=None) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
     no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build). `stats` (MECHD30):
     the stats of the PoB state being scored, for the cache key and the scored-share scale; None: Build.stats (the last
     commit's, which a trial's equip(fields=[]) leaves a change behind). `plain` (SEARCHB26: STOCK_EMPTY's note): no flask
-    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before)."""
+    or charm is worn, so the build's own Full DPS is that DPS: read from the stats, never a PoB call (no DPS there: no fight, as before).
+    `main_cut` (R10 MODEL16, FINALIZE4's flip: FULL_PACE's note): the cut the Mana cost cap holds on the MAIN skill's DPS in
+    this PoB state; below 1 the fight is read at the FULL pace: the rest of Full DPS as it is + the main's CombinedDPS /
+    main_cut, or, where the main reads 0 under the cut, `uncut()` (PoB's no-flask {FullDPS, CombinedDPS} with the cap
+    line out); without it, the rest of Full DPS alone (the longer fight, the lower reading, said). The scored-share scale
+    is read at the same full pace (R10 MODEL17, A67-178: FULL_PACE_SKIP's note): `uncut()` may also give "stats", PoB's
+    stats with the cut out, for a main reading 0 under it."""
     from builder.search import bosses
     from builder.search import conditions as conditions_mod
 
@@ -1501,11 +1577,59 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
                 cache.pop(next(iter(cache)))
             cache[key] = got
     dps = float(got.get("FullDPS") or 0.0) or float(got.get("CombinedDPS") or 0.0)
+    pace_how = ""
+    read_full: list = []
+
+    def full_reading():  # (the same PoB state's full-pace reading: once, in the bounded cache: A67-178's NIT 2)
+        if not read_full:
+            full = cache.get((key, "full")) if key[0] is not None else None
+            if full is None and callable(uncut):
+                full = uncut()
+                if full and key[0] is not None:
+                    if len(cache) >= FIGHT_CACHE_SIZE:  # (oldest first, as above)
+                        cache.pop(next(iter(cache)))
+                    cache[(key, "full")] = full
+            read_full.append(full or None)
+        return read_full[0]
+
+    per_use = float((held or {}).get("ShowAverage") or 0.0) == 1  # (R10 MODEL17: a per-use main, FULL_PACE_SKIP's note)
+    if main_cut < 1.0:  # (R10 MODEL16: FULL_PACE's note) the fight at the FULL pace, from this state's own reading
+        main_now = max(float(got.get("CombinedDPS") or 0.0), 0.0)
+        rest = max(float(got.get("FullDPS") or 0.0) - main_now, 0.0)
+        if per_use:
+            if (full := full_reading()):
+                dps = float(full.get("FullDPS") or 0.0) or float(full.get("CombinedDPS") or 0.0)
+                pace_how = (" (at the full pace: PoB's reading with the cost cap's cut out; a per-use main, whose "
+                            "CombinedDPS the cut doesn't scale)")
+            else:
+                pace_how = (f" (a per-use main under its x{main_cut:.3f} cut, its full pace not read: the reading under "
+                            "the cut, the longer fight, the lower reading)")
+        elif main_now > 0 and main_cut > 0:
+            dps, pace_how = rest + main_now / main_cut, (f" (at the full pace: {rest:,.0f} DPS of the other skills + the "
+                                                       f"main's {main_now:,.0f} / its x{main_cut:.3f} cut)")
+        elif (full := full_reading()):
+            dps = float(full.get("FullDPS") or 0.0) or float(full.get("CombinedDPS") or 0.0)
+            pace_how = " (at the full pace: PoB's reading with the cost cap's cut out)"
+        else:
+            dps, pace_how = rest, (" (the main's DPS at the full pace not read under its x0 cut: the other skills' "
+                                   f"{rest:,.0f} DPS alone, the longer fight, the lower reading)")
     # the build's own reading of its DPS where the objective sets it below PoB's Full DPS (its uptime and life factors,
     # the whole-fight scales): the same share taken off the DPS without flasks (only ever lower: the longer fight)
     scale, scale_how = 1.0, ""
     objective = getattr(build, "objective", None)
     stats = stats if stats is not None else getattr(build, "stats", None)
+    if objective is not None and stats and main_cut < 1.0:  # (R10 MODEL17, A67-178: FULL_PACE_SKIP's note)
+        if per_use:  # (never divided: PoB's own stats with the cut out, else as read under the cut)
+            if (full := full_reading()) and isinstance(full.get("stats"), dict) and full["stats"]:
+                stats = full["stats"]
+            else:
+                scale_how = " (the scored share read under the cut: a per-use main, no full-pace stats read)"
+        elif main_cut > 0 and float(stats.get("CombinedDPS") or 0.0) > 0:
+            stats = full_pace_stats(stats, main_cut, getattr(objective, "main_entry", None))
+        elif (full := full_reading()) and isinstance(full.get("stats"), dict) and full["stats"]:
+            stats = full["stats"]
+        else:
+            scale_how = " (the scored share read under the x0 cut: no full-pace stats read)"
     if objective is not None and stats and float(stats.get("FullDPS") or 0.0) > 0:
         try:
             ours = float(objective.dps(stats))
@@ -1513,14 +1637,15 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
             ours = 0.0
         if 0 < ours < float(stats["FullDPS"]):
             scale = ours / float(stats["FullDPS"])
-            scale_how = f" (x{scale:.3f}: the build's scored DPS against PoB's Full DPS)"
+            scale_how = (f" (x{scale:.3f}: the build's scored DPS against PoB's Full DPS"
+                         + (", both at the full pace" if main_cut < 1.0 else "") + ")")
     dps *= scale
     if dps <= 0 or pool <= 0:
         out = (0.0, "no DPS without flasks and charms read: their starting stock isn't counted")
     else:
         fight = min(pool / dps, FIGHT_CAP)
         out = (fight, f"the boss's {pool:,.0f} Life and Energy Shield / {dps:,.0f} DPS with every flask and charm off"
-                      f"{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
+                      f"{pace_how}{scale_how}: {fight:,.1f} s" + (" (the 30-minute cap)" if fight >= FIGHT_CAP else ""))
     return out
 
 
@@ -1612,12 +1737,6 @@ def charm_extra_uses(gain: Charges, raw: str) -> tuple[float, str]:
 # granted charges not scaled (as the INC; charges_per_second).
 CHARM_GAIN_MORE = re.compile(r"^(\d+(?:\.\d+)?)% (more|less) Charm Charges gained$", re.I)
 CHARMS_FREE = re.compile(r"^\s*charms use no charges\s*$", re.I | re.M)
-# (ITEMS14, the manager 13 Dec 06:24) "Charms cannot be Used" (stat cannot_use_charms): 1.0's Pragmatism (poe.ninja's
-# Conquerors of Wraeclast overview 13 Dec, 7 listings; poe2db's 1.0.0 history: "No longer has Charms use no Charges").
-# PoB parses it to nothing (ModCache: no template), so before, a build wearing it kept its charms' effects and uses (an
-# OVERCOUNT). Now an equipped charm has no uptime, no uses and spends no charges while a line holds it. Its "Grants
-# Wildwood Empowerment Bonuses based on your Charms" is a gap row (not counted).
-CHARMS_BANNED = re.compile(r"^\s*charms cannot be used\s*$", re.I | re.M)
 
 
 # (MECHC61; COV57's offence ranking row 40, gate build 2b75c: an UNDERCOUNT of charm uses) Mind Phylacteries, the Huntress
@@ -1772,8 +1891,6 @@ def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = ""
         return 1.0
     if thrown(gain, pool) or (pool == "Life" and gain.life_flask_unusable):
         return 0.0
-    if gain.charms_banned and info.get("kind") == "Charm":  # (ITEMS14: CHARMS_BANNED)
-        return 0.0
     if (free := free_charm_uses(info, gain, trigger)) is not None:
         share = min(1.0, free[0] * duration(info, gain))
         if (extra := charm_extra_uses(gain, trigger)[0]) > 0:
@@ -1858,9 +1975,6 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
         used = charges_per_use(info, gain)  # (MECHC19, COV22: after "increased / reduced Charm Charges used")
         if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or KILL_TRIGGER in raw.lower():
             continue
-        if gain.charms_banned:  # (ITEMS14: CHARMS_BANNED) never used, so none spent
-            how.append("Charms cannot be Used: none spent")
-            continue
         if gain.charms_free:  # (MECHC25) "Charms use no Charges": its uses spend none
             how.append("Charms use no Charges: none spent")
             continue
@@ -1907,15 +2021,22 @@ def pool_dips(gain: Charges, pool: str) -> tuple[float, str] | None:
     return hits + own, f"{hits:.2f} landed boss hits/s reach {pool}, {own:.2f} uses/s spend it"
 
 
+def charms_usable(gain: Charges) -> bool:
+    """(R10 UNIQ10, AUDIT82 A67-158) False when a line of the build stops every charm's use (CHARMS_UNUSABLE): Pragmatism's
+    charms sit in their slots for Wildwood Empowerment only. Every charm-use reader goes through uses_per_second, which
+    asks this first."""
+    return not getattr(gain, "charms_unusable", False)
+
+
 def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tuple[float, str]:
     """(uses per second, how) of one flask or charm against a boss: as often as its generated charges pay for a use,
     never again while its effect lasts (as charm_charges_used; a player feeding a "when you use a Flask" line uses it
     the moment it can be), and 0 when it waits for a kill or can't be used (MECH48: its "on use" lines were one per 4 s)."""
+    if info.get("kind") == "Charm" and not charms_usable(gain):  # (R10 UNIQ10, A67-158: the one shared check)
+        return 0.0, "charms can't be used (Cannot use Charms: Pragmatism, Oasis); only Wildwood bonuses, if any"
     used = charges_per_use(info, gain)
     if not info.get("kind") or info.get("constant") or KILL_TRIGGER in raw.lower():
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"
-    if gain.charms_banned and info.get("kind") == "Charm":  # (ITEMS14: CHARMS_BANNED)
-        return 0.0, "Charms cannot be Used (Pragmatism)"
     if (free := free_charm_uses(info, gain, raw)) is not None:
         return free
     if used <= 0:
@@ -3010,7 +3131,7 @@ def number_or_zero(x) -> float:
 # supported main skill gets 20% x the share of the fight within 8 s of a Life flask use: min(1, uses a second x 8) (uses
 # paced by its charges: flasks.uses_per_second), as one always-on MORE, and PoB's flask-gated 20% is cancelled on that
 # skill (a MORE of 1/1.2 - 1 on the same condition). Its "20% increased Mana Cost Efficiency if you've used a Mana Flask in
-# the past 8 seconds" isn't read (a sustain line, an undercount, named). No Life flask, or one that can't be used: 0.
+# the past 8 seconds" is uhtred_rite_mana_10's (REWORK1). No Life flask, or one that can't be used: 0.
 UHTRED_RITE_10 = "Uhtred's Rite"
 UHTRED_RITE_MORE = 20.0  # (1.0.0 line 1364)
 UHTRED_RITE_PAST = 8.0  # (1.0.0 line 1364) seconds after a Life flask use
@@ -3035,16 +3156,85 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
         rate, used = uses_per_second(info, Charges.of(build), option.raw, "Life")
         how = f"{option.name}, used {used}"
     share = min(1.0, max(rate, 0.0) * UHTRED_RITE_PAST)
+    # (GAP6, AUDIT83 A80-35 D7: an UNDERCOUNT x1/1.2 over PoB's 1.0 data) The cancel is for PoB's 0.5 data only, whose
+    # support_uhtreds_chalice_damage_+%_final_during_life_flask PoB maps to its flask-gated 20%. The overlay's gem carries
+    # 1.0's ..._if_used_life_flask_in_past_8_seconds 20 instead, which no statMap or SkillStatMap row reads (checked:
+    # the overlay's other.lua SupportUhtredsRitePlayer maps only the old id; vendor SkillStatMap / Modules and engine/
+    # have no "uhtreds_chalice"), so PoB applies nothing there to cancel.
+    cancel = models.pob_data_05()
     mods = [models.raw_mod("Damage", "MORE", 100 * (1 / (1 + UHTRED_RITE_MORE / 100) - 1), main,
-                           tag="UhtredRite10", condition="UsingLifeFlask")]
+                           tag="UhtredRite10", condition="UsingLifeFlask")] if cancel else []
     if share > 0:
         mods.append(models.raw_mod("Damage", "MORE", UHTRED_RITE_MORE * share, main, tag="UhtredRite10"))
     rows = [{"label": "Uhtred's Rite (1.0): a Life flask in the past 8 s*",
              "value": f"{UHTRED_RITE_MORE * share:.1f}% more damage on average ({share:.0%} of the fight)",
              "basis": (f"1.0.0 line 1364: 20% more Damage if you've used a Life Flask in the past 8 seconds; {how}: "
-                       f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; PoB's during-effect 20% cancelled on {main}"),
+                       f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; "
+                       + (f"PoB's during-effect 20% cancelled on {main}" if cancel else
+                          "PoB's 1.0 data applies none of it (its 1.0 stat unmapped)")),
              "confidence": "MEDIUM (uses paced by charges) (RE-CHECK at 1.0)", "play": "Drink the Life flask at least every 8 s"}]
     return mods, rows
+
+
+# (REWORK1, an OVERCOUNT over PoB's 0.5 data, an UNDERCOUNT over its 1.0 data) Uhtred's Rite's other 1.0 line: "20%
+# increased Mana Cost Efficiency if you've used a Mana Flask in the past 8 seconds" (the 1.0 export 27331740:
+# base_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds 20; 0.5's ..._during_mana_flask 20, which PoB maps to
+# ManaCostEfficiency INC on Condition UsingManaFlask). The overlay maps only the old id, so PoB's 1.0 data applies none of
+# it; its 0.5 data applies it for the Mana flask's effect share. Both stats sit on SupportUhtredsRitePlayer alone among
+# PoB's data (checked: a grep of vendor 0.5 and overlay 1.0 Data/, 12 Dec 2026). Under the 1.0 rules: on each skill the
+# support is in a group with (activeSkills' supportStats, either id), 20% x min(1, Mana flask uses a second x 8 s) as one
+# always-on ManaCostEfficiency INC (an average: PoB divides the cost by 1 + efficiency, so the average of the cost is a
+# little higher than this gives, named), and over 0.5 data PoB's flask-gated 20% taken back. No Mana flask: 0.
+UHTRED_MANA_STATS = ("base_mana_cost_efficiency_+%_during_mana_flask",
+                     "base_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds")
+UHTRED_MANA_EFF = 20.0  # (both data sets' value)
+
+
+def uhtred_rite_mana_10(build) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's Uhtred's Rite Mana Cost Efficiency on each skill it supports (the note above); ([], [])
+    under the 0.5 rules or without the support."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on():
+        return [], []
+    rows = []
+    for row in build.call("activeSkills", supportStats=list(UHTRED_MANA_STATS))["skills"]:
+        have = sum(number_or_zero((row.get("supportStats") or {}).get(s)) for s in UHTRED_MANA_STATS)
+        if have > 0 and not row.get("disabled") and (row.get("name"), row.get("group")) not in {
+                (r.get("name"), r.get("group")) for r in rows}:
+            rows.append(row)
+    if not rows:
+        return [], []
+    slot = pool_slot(getattr(build, "equipped", None) or {}, "Mana")
+    option = (getattr(build, "equipped", None) or {}).get(slot) if slot else None
+    rate, how = 0.0, "no Mana flask equipped"
+    if option is not None and getattr(option, "raw", None):
+        info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+        rate, used = uses_per_second(info, Charges.of(build), option.raw, "Mana")
+        how = f"{option.name}, used {used}"
+    share = min(1.0, max(rate, 0.0) * UHTRED_RITE_PAST)
+    cancel = models.pob_data_05()
+    mods = []
+    for row in rows:
+        own = []
+        if cancel:
+            own.append(models.raw_mod("ManaCostEfficiency", "INC", -UHTRED_MANA_EFF, row["name"], tag="UhtredRiteMana10",
+                                      condition="UsingManaFlask"))
+        if share > 0:
+            own.append(models.raw_mod("ManaCostEfficiency", "INC", round(UHTRED_MANA_EFF * share, 3), row["name"],
+                                      tag="UhtredRiteMana10"))
+        mods += models.in_group(own, row.get("group"), {row["name"]})
+    names = ", ".join(sorted({r["name"] for r in rows}))
+    return mods, [{
+        "label": "Uhtred's Rite (1.0): Mana Cost Efficiency, a Mana flask in the past 8 s*",
+        "value": f"{names}: {UHTRED_MANA_EFF * share:.1f}% increased Mana Cost Efficiency on average ({share:.0%} of the fight)",
+        "basis": (f"1.0.0 line 1364: 20% increased Mana Cost Efficiency if you've used a Mana Flask in the past 8 seconds; "
+                  f"{how}: min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; "
+                  + ("PoB's during-effect 20% taken back" if cancel else "PoB's 1.0 data applies none of it (its 1.0 "
+                                                                         "stat unmapped)")),
+        "confidence": "MEDIUM (uses paced by charges; an average of the efficiency)",
+        "play": "Drink the Mana flask at least every 8 s"}]
 
 
 # (MECHC103, R10, 1.0.0 line 228, an UNDERCOUNT; new copies only: "Existing Items are not affected") Briskwrap: "Every 3
@@ -3057,7 +3247,20 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
 # (models.diadem_take) does, an overcount of the skill where both are present, named). Each consume: the rolled Life /
 # Mana Flask charges, before "increased Flask Charges gained" (added with Gorge's). The Frenzy Charge: FOR MECHCB1.
 # "when you Consume a Corpse" lines on OTHER carriers are read at the same consumes (the line's words, any carrier).
-BRISK_TICK = re.compile(r"^Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence$", re.I)
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHC103 57) The REAL 1.0 line puts the period last: the 1.0
+# export's Mods UniqueConsumeNearbyCorpse1, stat unique_body_armour_consume_nearest_corpse_in_presence_every_x_seconds 3,
+# "Consume a Corpse in your Presence every 3 seconds" (the 1.0 PoB overlay's ModItemExclusive.lua 2941, the same). The
+# note's order alone was read, so a real 1.0 Briskwrap's tick counted 0 (an UNDERCOUNT of its flask charges). Both orders
+# are read now. ("Every 3 seconds, Consume a Corpse in your Presence to gain 1 Defiler" is another line: the anchors keep
+# it out.)
+BRISK_TICK = re.compile(r"^(?:Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence|Consume a Corpse in your "
+                        r"Presence every (\d+(?:\.\d+)?) seconds?)$", re.I)
+
+
+def _brisk_every(text: str) -> float | None:
+    """The N of a Briskwrap tick line (either order), or None."""
+    m = BRISK_TICK.match(str(text).strip())
+    return float(m.group(1) or m.group(2)) if m else None
 BRISK_CHARGES = re.compile(r"^Gain \+?(\d+(?:\.\d+)?) (Life|Mana) Flask Charges? when you Consume a Corpse$", re.I)
 
 
@@ -3082,7 +3285,7 @@ def corpse_users(build) -> float:
 
 def brisk_consumes(texts: list[str], corpses: float, asked: float) -> tuple[float, str]:
     """(corpses a second the tick consumes, how): min(1 / N, the corpses the skills leave)."""
-    every = [float(m.group(1)) for t in texts or () if (m := BRISK_TICK.match(str(t).strip()))]
+    every = [e for t in texts or () if (e := _brisk_every(t)) is not None]
     if not every:
         return 0.0, ""
     tick = sum(1 / e for e in every if e > 0)
@@ -3123,8 +3326,9 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
 # R101-38, MEDIUM: the headline; the unraised reading a row). Kill-only ("from kills") modifiers: not applied to it
 # (R101-38: UNVERIFIED; the flasks' increases read here are the general ones). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
 # (a rate over the fight: a small overcount, named).
-BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
-BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
+# (RECHECK4, AUDIT80 A80-10) the ONE path for 1.0 Bounty's flat charges: bounty_kill_more only drops the reworked gem's
+# 0.5 "more" (BOUNTY_10's note); the names and the 15 are BOUNTY_10_NAMES / BOUNTY_10_FLAT above, not a second copy.
+BOUNTY_10_CHARGES = BOUNTY_10_FLAT  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
 
 
 def bounty_charges(build, gain: "Charges") -> "Charges":

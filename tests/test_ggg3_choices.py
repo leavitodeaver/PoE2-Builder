@@ -74,7 +74,8 @@ def test_g2_option_with_its_parent_banned_refused():
 
 def test_g3_parent_with_every_option_banned_refused():
     msgs = _errors(_data(), ["Bannerlord"], ["Bannerlord of the Karui", "Bannerlord of the Vaal"])
-    assert len(msgs) == 1 and "UNVERIFIED" in msgs[0]
+    assert len(msgs) == 1 and msgs[0].startswith("A choose-one passive must take one of its options")
+    assert "UNVERIFIED" not in msgs[0] and "Unban at least one" in msgs[0]  # (THE USER, 11 Dec: "No, must pick one")
     assert not _errors(_data(), ["Bannerlord"], ["Bannerlord of the Karui"])  # (one option left: fine)
 
 
@@ -117,3 +118,15 @@ def test_the_page_says_an_assassin_passive():
     """(UIBREAK3 nit) the removal note read "a Assassin passive"."""
     text = (game_data.ROOT / "builder" / "web" / "static" / "live.js").read_text(encoding="utf-8")
     assert '/^[aeiou]/i.test(where) ? "an" : "a"' in text
+
+
+def test_the_end_check_rejects_a_choose_one_passive_with_no_option():
+    """(GGG5; THE USER, 11 Dec 2026: a choose-one passive must take one of its options) the end check fails a build
+    holding Bannerlord (4) with neither option, passes it with one, and passes a build with no choose-one passive."""
+    check = constraints.bare_choice_check(_data())
+    bare = check({"passives": [{"id": 3, "name": "Attack Damage"}, {"id": 4, "name": "Bannerlord"}]})
+    assert not bare.ok and "Bannerlord" in bare.delivered
+    assert check({"passives": [{"id": 4, "name": "Bannerlord"}, {"id": 5, "name": "Bannerlord of the Karui"}]}).ok
+    assert check({"passives": [{"id": 3, "name": "Attack Damage"}]}).ok
+    text = (game_data.ROOT / "builder" / "request" / "constraints.py").read_text(encoding="utf-8")
+    assert "checks.append(bare_choice_check(data))" in text

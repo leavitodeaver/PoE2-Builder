@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from pathlib import Path
 
-from builder import POB_DIR, rules10
+from builder import rules10
 
 # 1.0.0 line 550 (UNDERCOUNT of every Bleed build's damage under 1.0): "The base Magnitude of Bleeding is now Physical
 # damage per second equal to 30% of the Pre-mitigation Physical damage of the Hit that inflicted it (previously 15%)".
@@ -23,11 +24,18 @@ BLEED_MAGNITUDE_TAG = "r10-bleed-magnitude"
 _PER_MINUTE = re.compile(r'\["BleedingHitDamagePercentPerMinute"\]\s*=\s*([\d.]+)')
 
 
-@lru_cache(maxsize=1)
 def pob_bleed_per_minute() -> float | None:
-    """The vendored PoB's BleedingHitDamagePercentPerMinute (Data/Misc.lua), None if it can't be read."""
+    """PoB's BleedingHitDamagePercentPerMinute (Data/Misc.lua as PoB reads it: the 1.0 overlay's when active, GAP4;
+    vendor PoB's otherwise), None if it can't be read."""
+    from builder.pob import data10
+
+    return _bleed_per_minute(str(data10.pob_data_file("Misc.lua")))
+
+
+@lru_cache(maxsize=4)
+def _bleed_per_minute(path: str) -> float | None:
     try:
-        text = (POB_DIR / "src" / "Data" / "Misc.lua").read_text(encoding="utf-8", errors="replace")
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     m = _PER_MINUTE.search(text)

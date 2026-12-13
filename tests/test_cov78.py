@@ -81,8 +81,9 @@ def test_totem_regeneration_lowers_boss_kills():
     assert regen <= plain
 
 
-def test_the_mini_flask_counts_once_at_its_gem_level():
+def test_the_mini_flask_counts_once_at_its_gem_level(monkeypatch):
     """(A67-43) one Mini Flask model (COV73's, wired once), its ratio by gem level."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP3: the 0.5 table; 1.0's in test_gap3)
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "builder" / "search"
     assert not hasattr(models, "mini_flask_mods")

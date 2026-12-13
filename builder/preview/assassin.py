@@ -48,6 +48,10 @@ PROSPEROS_BLADE = "Prospero's Blade"
 # Assassin's Mark (the card, level 18): "Inflict 10 Critical Weakness with 42% increased Magnitude on the target when
 # Activated" (Activated by Immobilising the Marked target, Consuming the Mark); cooldown 1.00 s, use 0.50 s, 4 s Mark
 ASSASSINS_MARK = "Assassin's Mark"
+# (RECHECK2 P3, 11 Dec: the installed 1.0 files) 42% is the Mark's L18 value (L1 25%, L20 44%; its granted level isn't
+# read here). KeywordPopups CriticalWeakness: '+1% to Total Critical Hit Chance' a stack, up to 10: the Magnitude
+# reads as scaling each stack (10 x 1.42% = 14.2%), the higher reading, but the files don't settle how Magnitude meets the
+# 10-stack cap: the lower reading below stays (UNVERIFIED), the higher one a row.
 MARK_STACKS, MARK_MAGNITUDE = 10, 0.42
 MARK_COOLDOWN, MARK_USE, MARK_SECONDS = 1.0, 0.5, 4.0
 IMMOBILISE_EVENTS = frozenset({"freeze", "electrocute", "pin", "stun"})

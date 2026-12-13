@@ -164,10 +164,11 @@ def test_full_life_fields_read_a_hits_chaos_share_and_ailment_chance(engine):
     assert read.get("Speed", 0) > 0
 
 
-def test_dexterity_at_eight_accuracy_a_point_moves_a_dexterity_attack(engine):
+def test_dexterity_at_eight_accuracy_a_point_moves_a_dexterity_attack(engine, monkeypatch):
     """The user's ruling (21 Nov): a bow attack with +150 Dexterity on its gloves gains 2 Accuracy a Dexterity point over
     PoB's 6 (the model's DexAccBonusOverride 8), and its hit chance against the boss rises (printed: the probe the
     manager asked for, before / after)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (GAP4: the user's +8 is 0.5's; 1.0's game text says +6)
     from builder.search import bosses, models
 
     def read(with_mods):

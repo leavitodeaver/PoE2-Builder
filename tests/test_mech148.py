@@ -95,6 +95,10 @@ def test_1148_shattering_parry_breaks_at_the_builds_parries():
     plan = models.ParryPlan(box=0.3, lost=0.1, how="parrying", parries=0.2)
     per, share, full, how = conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
     assert per == pytest.approx(10.0) and share == 0 and full == 0 and "0.20 parries" in how
+    # (RECHECK4: the 1.0 gem's own wording, its level-20 value)
+    per, _, _, how = conditions._armour_break_source("Supported skills Break 5361 Armour when inflicting Parried",
+                                                     {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
+    assert per == pytest.approx(5361 * 0.2) and "5,361 Armour per Parried" in how
     # The build doesn't parry: 0, said.
     assert conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100})[0] == 0.0
     # Other Parried lines keep their 0 (not this reader's).
@@ -167,12 +171,13 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
 
     from builder.search import models
 
-    os.environ["POE2_RULES"] = "1.0"
-    engine.call("newBuild")
-    engine.call("setLevel", level=90)
-    engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
-                fields=[])
+    held = os.environ.get("POE2_RULES")  # (R10 MODEL21: put back as it was, and set inside the try)
     try:
+        os.environ["POE2_RULES"] = "1.0"
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                    fields=[])
         engine.call("setAssumptions", mods=[], fields=[])
         base = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
         mods = conditions.unravelling_10_mods(["Your Chaos Damage also contributes to Flammability and Ignite "
@@ -183,8 +188,13 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
         assert not models.number(base.get("IgniteDPS")) and models.number(up.get("IgniteDPS")) > 0
         assert models.number(up["TotalDPS"]) == pytest.approx(models.number(base["TotalDPS"]))
     finally:
-        engine.call("setAssumptions", mods=[], fields=[])
-        os.environ.pop("POE2_RULES", None)
+        try:
+            engine.call("setAssumptions", mods=[], fields=[])
+        finally:
+            if held is None:
+                os.environ.pop("POE2_RULES", None)
+            else:
+                os.environ["POE2_RULES"] = held
 
 
 def test_935_eye_of_winters_ground_gain_box_is_weighed_at_half(monkeypatch):

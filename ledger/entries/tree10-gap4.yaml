@@ -1,0 +1,49 @@
+# GAP4 (11 Dec 2026): 1.0 tree lines no entry read (GAP4's part 3: the reworked nodes' new lines; gap4_newlines.py over
+# every entry's match regex). 1.0 PREVIEW (GGG 73854d1; PoB's 1.0 tree leaves each unmatched or a flag).
+- id: tree10-gap4-remnant-recently-regen
+  title: (1.0) Arcane / Vigorous Remnants, "Regenerate N% of maximum Mana / Life per second if you have collected a Remnant Recently" (recovery.REMNANT_RECENT_REGEN)
+  kind: pob_gap
+  model: recovery
+  match: '^Regenerate \d+(?:\.\d+)?% of maximum (?:Life|Mana) per second if you have collected a Remnant Recently$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; nodes remnant9 / remnant10, statmap_tree10_special: unmatched). recovery.remnant_income:
+    N% of the pool a second for the share of the fight a Remnant was collected in the past 4 s, at the build's own
+    collected Remnants a second (its Life / Mana Remnants and its other Remnant sources: Assumptions.remnant_supply,
+    the same supply as "when you collect a Remnant"), read as 1 - exp(-4 x rate) (evenly spaced: min(1, 4 x rate), a
+    row). PoB's Regeneration rate modifiers not applied (an undercount where the build has them). No Remnant source: 0.
+  sources: ["builder/search/recovery.py (REMNANT_RECENT_REGEN, remnant_income)"]
+  status: proposed
+
+- id: tree10-gap4-tailwind-on-skill-use
+  title: (1.0) Gathering Winds, "Gain Tailwind on Skill use" (models.TAILWIND_ON_USE reads it)
+  kind: pob_gap
+  model: tailwind
+  match: '^Gain Tailwind on Skill use$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node AscendancyRanger1Notable3, stat gain_tailwind_stack_on_skill_use, the same id as
+    0.5). models.tailwind_model already reads it (TAILWIND_ON_USE, MECHB30 / MECHB45: the build's skill uses, the mean
+    stacks as PoB's Multiplier:Tailwind); 1.0 only dropped the node's "Lose all Tailwind when Hit" line, a descriptional
+    change (1.0.0 line 712: the default behaviour). Tailwind itself unchanged in 1.0 (checked: KeywordPopups Tailwind,
+    snapshot-26744644 vs snapshot-27312575: same stacks and effects). This entry only says a model reads the line.
+  sources: ["builder/search/models.py (TAILWIND_ON_USE, tailwind_model)", "scratch/manager/research/patchnotes/1.0.0.md line 712"]
+  status: proposed
+
+- id: tree10-gap4-banner-removes-ailments
+  title: (1.0) Reinforced Rallying, "Remove all Damaging Ailments on you when you place a Banner" (r10_models10.BANNER_AILMENTS)
+  kind: pob_gap
+  model: boss_hits
+  match: '^Remove all Damaging Ailments on you when you place a Banner$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; node banners12, statmap_tree10_special: unmatched). Each of the build's Banner placements
+    (conditions.Conditions.banner_placements, from its own Glory: assumptions.banner_place_rate) ends the boss's Ignite on
+    you (boss_hits.boss_ailments_on_you's removals: r10_models10.banner_removals) and the build's own Poison on itself
+    (build.self_poison: r10_models10.banner_poison_scale, the Life Flask removal's maths). Bleed on you has no reader
+    (no boss preset Bleeds you: UNVERIFIED for every preset). No Banner: 0, said.
+  sources: ["builder/search/r10_models10.py (BANNER_AILMENTS)", "builder/search/assumptions.py (banner_place_rate, ignite_removals)"]
+  status: proposed

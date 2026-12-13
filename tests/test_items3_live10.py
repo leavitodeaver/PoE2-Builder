@@ -74,7 +74,7 @@ def test_new_confirmed_uniques_only_under_1_0(ten, five):
 
 def test_granted_levels_keep_the_users_roll_rule(ten):
     # (THE USER, 8 Dec: item-granted skill levels roll up to 20; the card's / listing's level is not written)
-    for name in ("Benevolence", "Elysium", "Kaom's Roots", "Grasp of Undeath"):
+    for name in ("Elysium", "Kaom's Roots", "Grasp of Undeath"):  # (Benevolence: UNIQ10's preview entry, Level (1-20) too) (ITEMS4, TRAIN178 merge: Benevolence is UNIQ10's builder/preview/uniques.json entry on this base, one entry per unique (the manager 18:31); ITEMS2's identical tool_uniques copy was dropped, and UNIQ10's ledger entry uniq10-chaos-incarnate models Chaos Incarnate)
         grants = [t for t in _lines(ten[name]) if t.startswith("Grants Skill:")]
         assert grants and all("Level (1-20)" in t for t in grants), name
 

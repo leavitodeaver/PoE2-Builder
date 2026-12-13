@@ -45,6 +45,140 @@ function rules10_on(value)
 	return (value or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
 end
 
+-- (GGG6; AFTER_LAUNCH "quest rewards by request level", the manager 12 Dec 06:08 item 3) A quest reward counts once the
+-- character's level reaches the quest: PoB's own AreaLevel for each campaign reward (Data/QuestRewards.lua: 2 .. 64),
+-- ENDGAME_LEVEL for the endgame Expedition Boons (Remnant encounters are in maps; maps start at area level 65: a
+-- labelled assumption, MEDIUM). Before, every reward counted at any level (GGG5's finding, 11 Dec): a campaign / leveling
+-- request got the whole campaign's quest points, choice rewards, fixed rewards and the Boons (an OVERCOUNT below level
+-- 64; no change at 64 and up, the request's default 95). The AreaLevels are PoB 0.5's: the 1.0 campaign's own levels
+-- are UNVERIFIED (the 1.0 game's QuestRewards table is the second source to read). Readers: the passive budget
+-- (pointsOver, pointBudget: quest points; weapon-set points), BRIDGE_R10.endgameBoons, bridge.questOptions (its
+-- `reached` flags: conditions.choose_quests sets an unreached reward to None / unticked). POE2_QUEST_BY_LEVEL=0: as before.
+BRIDGE_QUEST = BRIDGE_QUEST or { }
+BRIDGE_QUEST.ENDGAME_LEVEL = 65
+
+function BRIDGE_QUEST.on()
+	return (bridge_env("POE2_QUEST_BY_LEVEL") or "1"):match("^%s*(.-)%s*$") ~= "0"
+end
+
+function BRIDGE_QUEST.reached(areaLevel)
+	if not BRIDGE_QUEST.on() then
+		return true
+	end
+	local level = build and build.characterLevel or 100
+	return (areaLevel or 0) <= level
+end
+
+-- (GGG6 turn 2, the manager 07:53 (3)) Under the 1.0 rules a campaign reward's area level is the 1.0 game's own
+-- (WorldAreas.AreaLevel, raw game-27335028 read by scratch/ggg6/read_worldareas.py: Clearfell 2, Trial of the Sekhemas 22
+-- match PoB's, so the layout reads right), by PoB's area name, where it differs from PoB 0.5's. Every other reward keeps
+-- PoB's: the same in 1.0 (Clearfell .. Ogham Manor, Deshar, Spires of Deshar 30, Venom Crypts 35, Jungle Ruins,
+-- Machinarium, Aggorat, Trial of the Ancestors 51), or the Interludes' (61 .. 64), whose areas 1.0 removed (1.0.0.md
+-- line 26: their content moved elsewhere; Acts 5 and 6 are area level 54 .. 64): UNVERIFIED where each reward went.
+BRIDGE_QUEST.AREA_LEVEL_10 = {
+	["Keth"] = 21, ["Valley of the Titans"] = 21, ["Azak Bog"] = 40, ["Isle Of Kin"] = 46, ["Eye of Hinekora"] = 46,
+	["Halls Of The Dead"] = 47, ["Abandoned Prison"] = 46,
+}
+-- (Kingsmarch, 53 in 1.0, left out: its only reward, Siege Of Oriath, gives nothing under 1.0, BRIDGE_QUEST.GONE_10;
+-- AUDIT89 A67-201)
+
+function BRIDGE_QUEST.areaLevel(quest)
+	if rules10_on() and BRIDGE_QUEST.AREA_LEVEL_10[quest.Area or ""] then
+		return BRIDGE_QUEST.AREA_LEVEL_10[quest.Area]
+	end
+	return quest.AreaLevel
+end
+
+-- (GGG6 turn 2, the manager 07:53 (2); an OVERCOUNT before: 8 at any level) The 4 sets of 2 Ascendancy Points (the
+-- game's own keyword AscendancyPoints, the same text in 0.5 game-26650308 and 1.0 game-27335028: set N for floor N of
+-- the Trial of the Sekhemas, or the Trials of Chaos), each from the area level where a character first can earn it:
+-- set 1 the Act 2 Trial of the Sekhemas (WorldAreas G2_13, 22 in PoB 0.5's Data/WorldAreas.lua and the 1.0 game's;
+-- Balbala's Barya, 0.2.1 line 105, BaseItemTypes DropLevel 22 in both), set 2 the Act 3 Trial of Chaos (G3_10, 38 in
+-- both), set 3 Elzarah's guaranteed Barya in Sel Khari Sanctuary (0.3.1 line
+-- 144 "your third set"; PoB's WorldAreas 55; an Interlude area 1.0 removed: UNVERIFIED for 1.0, where it moved is not
+-- in WorldAreas), set 4 the endgame (floor 4's Test of Time Barya drops from level 65, BaseItemTypes SanctumFloor4
+-- DropLevel 65, both builds read; MEDIUM). poe2wiki refuses automated readers and poe2db's page is gone: no web
+-- second source this turn (UNVERIFIED beyond the game files and patch notes).
+BRIDGE_QUEST.ASCENDANCY_SETS = { 22, 38, 55, 65 }
+
+function BRIDGE_QUEST.ascendancyPoints()
+	local points = 0
+	for _, level in ipairs(BRIDGE_QUEST.ASCENDANCY_SETS) do
+		if BRIDGE_QUEST.reached(level) then
+			points = points + 2
+		end
+	end
+	return points
+end
+
+-- (GGG6 turns 3-5; the manager 08:11 / 09:56 / 10:31; AUDIT82's open "1.0 quest weapon-set point total") The quest
+-- passive / weapon-set points under the 1.0 rules. The game's own grants: QuestStaticRewards, one row a "<book>Used"
+-- quest flag giving 2 passive and 2 weapon-set points (columns _unnamed1 / _unnamed7). They are the SAME 12 book rows in
+-- 0.5 (snapshot-26744644) and 1.0 (snapshot-27335028), 24 points each, PoB's 12 rewards. 1.0 kept the four Interlude
+-- books' flag rows and gave them to new Act 5 / 6 bosses (QuestFlags, same rows, renamed):
+--   1001 InterludeFrozenPrisonerBossSkillBookUsed (PoB "Oswin", Interlude 1)    -> CyclopsBoss-InterludePart1SkillBookUsed
+--   1002 InterludePart2SkillBookUsed (PoB "Clearing The Way", Interlude 2)      -> DwarvenPipeBoss-InterludePart2SkillBookUsed
+--   1003 IceTusksSkillBookUsed (PoB "Abominable Yeti", Interlude 3)             -> Oriana-InterludePart3SkillBookUsed
+--   1004 InterludeFinalSkillBookUsed (PoB "Siege Of Oriath", Epilog)            -> BeastKilled-InterludeFinalSkillBookUsed
+-- (the 1.0 QuestRewardType BookOfSpecialisation4 / 5 / 6 point at flags 1002 / 1003 / 1004, 7 / 8 / 9 at the Cyclops',
+-- the Beast's and the Dwarven Pipe's own "Used" flags; 1.0.0.md line 1603 disables Clearing the Way, Howling Winds and
+-- Siege of Oriath, the quests of the old slots). Second source: poe2db's Book of Specialisation page lists the
+-- Cyclops', Dwarven Pipe's, Oriana's and the Beast's books, "Grants two Weapon Set Passive Skill Points" (no version
+-- marker; it still lists the Interlude items, as it keeps deprecated entries). So under 1.0:
+-- - GONE_10: PoB's four Interlude rewards, whose points moved (the manager's ruling 12 Dec 10:44, AUDIT89 A67-201:
+--   listed in questOptions.uncounted, "not counted: Interlude removed in 1.0"; their areas, Wolvenhold, Khari Bazaar,
+--   Howling Caves, are in no 1.0 WorldAreas, and the 1.0 QuestStaticRewards has no row for their own "Used" flags);
+-- - NEW_10: the four Act 5 / 6 books at their bosses' area levels (WorldAreas Bosses): Thrax, Cyclops of Trarthus in
+--   The Grand Arena 56 (G5_6), Armando, the Showman (DwarvenPipeBoss) in Den of Pleasure 59 (G5_4), the Countess in
+--   Oriana's Dream 63 (G6_5), the Beast in Nexus of Nightmare 64 (G6_6_2).
+-- Net on 1.0: 24, as PoB's 0.5. Not counted, in both builds alike (as before): LogbookQuestRune1Used 1 / 1 (an
+-- Expedition logbook) and G5_6_7_FishCaught 1 passive point (UNVERIFIED what they are).
+-- (`counted = false` on a NEW_10 row would list it in questOptions.uncounted, not counted: none now.)
+BRIDGE_QUEST.GONE_10 = {
+	["Oswin"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Thrax, Cyclops of Trarthus (quest flag 1001)",
+	["Clearing The Way"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Armando, the Showman (quest flag 1002)",
+	["Abominable Yeti"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to Oriana (quest flag 1003)",
+	["Siege Of Oriath"] = "not counted: Interlude removed in 1.0 (1.0.0.md line 1603; its area is in no 1.0 WorldAreas); its book's points moved to the Beast (quest flag 1004)",
+}
+BRIDGE_QUEST.NEW_10 = {
+	{ Description = "Act 5", Area = "The Grand Arena", Info = "Book of Specialisation (Thrax, Cyclops of Trarthus)", AreaLevel = 56, questPoints = 2 },
+	{ Description = "Act 5", Area = "Den of Pleasure", Info = "Book of Specialisation (Armando, the Showman)", AreaLevel = 59, questPoints = 2 },
+	{ Description = "Act 6", Area = "Oriana's Dream", Info = "Book of Specialisation (Oriana)", AreaLevel = 63, questPoints = 2 },
+	{ Description = "Act 6", Area = "Nexus of Nightmare", Info = "Book of Specialisation (the Beast)", AreaLevel = 64, questPoints = 2 },
+}
+
+-- The quest rewards that give points under the rules in force: PoB's list, under 1.0 less GONE_10 and plus NEW_10's
+-- counted books (`uncounted`: true for the NEW_10 books not counted, listed for the result)
+function BRIDGE_QUEST.pointRewards(uncounted)
+	local list = { }
+	local on10 = rules10_on()
+	for _, quest in ipairs(data.questRewards) do
+		if quest.questPoints and not (on10 and BRIDGE_QUEST.GONE_10[quest.Info or ""]) then
+			list[#list + 1] = quest
+		end
+	end
+	if on10 then
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			if (quest.counted == false) == (uncounted == true) then
+				list[#list + 1] = quest
+			end
+		end
+	end
+	return list
+end
+
+-- The quest passive points this character has (each is also a weapon-set point, as PoB's acts table counts them). With
+-- POE2_QUEST_BY_LEVEL=0 every reward is reached: PoB's total under 0.5 (its acts table), the 1.0 list's under 1.0.
+function BRIDGE_QUEST.points()
+	local points = 0
+	for _, quest in ipairs(BRIDGE_QUEST.pointRewards()) do
+		if BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)) then
+			points = points + quest.questPoints
+		end
+	end
+	return points
+end
+
 -- Correction to PoB's copyTableSafe (Modules/Common.lua), installed at runtime; no PoB file is
 -- edited. PoB gives the copy its metatable before filling it in. Class objects keep parent-class
 -- proxies that are their own metatables with __newindex pointing at the object, so deep-copying
@@ -192,18 +326,28 @@ do
 		-- CasterOffHandNearbyEnemiesAreCoveredInAshImplicit___, LightningDegenAuraUniqueDisplay__1,
 		-- NearbyEnemiesCannotCritUnique__1); our own injected "Nearby Enemies take N% increased ... / deal N% reduced
 		-- Damage" lines don't match. POE2_NEARBY_ANY_DISTANCE=1: PoB's reading (the "any distance" row).
+		-- (RECHECK1, 11 Dec: the 1.0 export, build 27312575) "Nearby" has no KeywordPopups entry, but each of these item
+		-- auras carries its own radius in the game's BuffTemplates.AuraRadius (10 units a metre, PoB's enemyDistance
+		-- units): BlindAuraUnique__1 25, NearbyEnemiesAreHinderedUnique__1 35, LightningDegenAuraUnique__1 32,
+		-- NearbyEnemiesCannotCritUnique__1 60, CoverInAshNearbyEnemies 30 (the same in 0.5's BuffTemplates; the Covered
+		-- in Ash carrier CasterOffHandNearbyEnemiesAreCoveredInAshImplicit___ is gone from the 1.0 Mods). So the gate is
+		-- the boss within that aura's radius (PoB's enemyDistance), not your Presence (RESEARCH103's LOW-MEDIUM reading).
+		-- Whether Presence / aura area modifiers grow these radii: UNVERIFIED (not in the files); taken as fixed.
 		if list and bridge_env("POE2_NEARBY_ANY_DISTANCE") ~= "1" and type(line) == "string" then
 			local lower = line:lower()
-			if lower:match("^nearby enemies are blinded$") or lower:match("^nearby enemies are hindered, with %d+%% %a+ movement speed$")
-					or lower:match("^nearby enemies are covered in ash$") or lower:match("^nearby enemies take %d+ lightning damage per second$")
-					or lower:match("^nearby enemies cannot deal critical hits$") then
+			local radius = (lower:match("^nearby enemies are blinded$") and 25)
+				or (lower:match("^nearby enemies are hindered, with %d+%% %a+ movement speed$") and 35)
+				or (lower:match("^nearby enemies are covered in ash$") and 30)
+				or (lower:match("^nearby enemies take %d+ lightning damage per second$") and 32)
+				or (lower:match("^nearby enemies cannot deal critical hits$") and 60)
+			if radius then
 				for _, mod in ipairs(list) do
 					local tagged = false  -- (AUDIT71's NIT: once only, as gate() checks; PoB hands back a copy anyway)
 					for _, tag in ipairs(mod) do
-						tagged = tagged or (tag.type == "Condition" and tag.var == "EnemyInPresence")
+						tagged = tagged or (tag.type == "MultiplierThreshold" and tag.var == "enemyDistance")
 					end
 					if not tagged then
-						mod[#mod + 1] = { type = "Condition", var = "EnemyInPresence" }
+						mod[#mod + 1] = { type = "MultiplierThreshold", var = "enemyDistance", threshold = radius, upper = true }
 					end
 				end
 			end
@@ -355,6 +499,42 @@ do
 			if n then
 				return { modLib.createMod("PoisonSlower", "INC", tonumber(n), "Poisons slower") }, nil
 			end
+		end
+		return list, extra
+	end
+end
+
+-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
+-- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
+-- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
+-- Handed over as PoB's own two mods, only when PoB's parse leaves the line unread.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string" then
+			local n = line:match("^%+(%d+) to [Ss]tun and [Aa]ilment [Tt]hreshold$")
+			if n then
+				return { modLib.createMod("StunThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold"),
+					modLib.createMod("AilmentThreshold", "BASE", tonumber(n), "Stun and Ailment Threshold") }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
+-- The Fox Idol's 1.0 line (PBEXPORT2, BRIDGE_POB_DATA_10): the 1.0 overlay's ModRunes (game-27312575 ModRunes.lua 9702)
+-- reads "Other Idols socketed in this item gain the benefits of their Bonded modifiers" (PoB's 0.5 data: "Idols ...").
+-- PoB's parser has only the 0.5 wording (ModParser 3458: flag SocketedIdolsUseBondedModifiers) and its scan leaves
+-- "other " as extra text, so Item.lua drops the line: no Idol's Bonded line would count. Handed over as PoB's own flag;
+-- "Other" (the Fox Idol's own Bonded line excluded) is bridge.installFoxIdolOwnBonded's rule already.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if BRIDGE_POB_DATA_10 and (not list or extra) and type(line) == "string"
+				and line:lower() == "other idols socketed in this item gain the benefits of their bonded modifiers" then
+			return { modLib.createMod("SocketedIdolsUseBondedModifiers", "FLAG", true, "Fox Idol") }, nil
 		end
 		return list, extra
 	end
@@ -1226,6 +1406,92 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	end
 end
 
+-- (R10 GAP5) PoB's 1.0 data (the overlay, engine/data10.lua) names a support's triggered skill with the game's context
+-- template: "Mana Flare (<<support_context_spell>>)", "Fan the Flames (<<support_context_attack>>)", "Static Shocks
+-- (...)", "Coursing Current (...)", "Accelerated Growth (...)", "Shocking Rift (...)" (Data/Skills sup_*.lua /
+-- act_*.lua; 0.5's data: "Mana Flare", "Fan the Flames", ...). PoB's Data.lua runs sanitiseText over each name, which
+-- drops the <<...>> tag and leaves "Mana Flare ()" / "Mana Flare()" (checked on real PoB over the overlay: GAP5
+-- POE2T21210, scratch/gap5/names_probe.py). Every name lookup in the tool (models' MANA_FLARE, FAN_THE_FLAMES,
+-- STATIC_SHOCKS, the ledger's skill lists) then missed it: the triggered skill's models never ran (an UNDERCOUNT).
+-- The empty "()" is stripped here, once at load and only over the overlay, so the names are 0.5's again; a filled
+-- context ("(Attack)") is never touched.
+do
+	if BRIDGE_DATA10 and data and data.skills then
+		for _, effect in pairs(data.skills) do
+			if type(effect) == "table" and type(effect.name) == "string" then
+				effect.name = effect.name:gsub("%s*%(%s*%)%s*$", "")
+			end
+		end
+	end
+end
+
+-- (PBEXPORT6, the manager 12 Dec 06:40, from RECHECK2B) PoB's 1.0 data splits each trap gem in two: the THROW
+-- (<X>TrapThrowPlayer, SkillType.ThrowsTrap: castTime, cost, cooldown, storedUses) and the damage the trap triggers
+-- (<X>TrapPlayer, TriggeredByTrap / InbuiltTrigger: no cooldown), the gem's additionalGrantedEffectId<n>. The damage
+-- skill is the main, and PoB read it at its own attack rate (Fire Trap L13: 1.75 a second, where the throw's 6 s
+-- cooldown allows 0.167: an OVERCOUNT x10 on every 1.0 trap main). Each trap goes off once a throw, so the damage
+-- skill's uses are the throw's: here, once at load and only over the overlay, every triggered effect a ThrowsTrap gem
+-- grants (none with a cooldown of its own) takes the throw's cooldown and stored uses at each level, and PoB's own
+-- cooldown cap (CalcOffence: Speed = min(Speed, 1 / Cooldown)) holds it to the throw rate, with the skill's cooldown
+-- recovery. The same rule as traps.throw_speed (RECHECK2B bfbed007e) for the trap weapons' granted skills.
+-- Multitrap ("Each Trap thrown spends a Cooldown use") moves no sustained rate under this rule. Freezing Trap's Ice
+-- Fragments (no TriggeredByTrap type, a projectile volley the trap's burst triggers) is capped the same way (MEDIUM:
+-- one volley a throw; RE-CHECK at 1.0 in game). Checked (27335028 overlay, Data/Gems.lua): 9 ThrowsTrap gems; 8 with
+-- a cooldown (Shrapnel 3 s / 4 uses, Poison 3 / 3, Fire 6 / 2, Concussive 6 / 3, Freezing 6 / 2, Electrocution 5 / 2,
+-- Null 5 / 1, Cluster 8 / 1); Weaver Trap's throw has none and grants a support, so it is untouched.
+do
+	if BRIDGE_DATA10 and data and data.gems then
+		local patched = { }
+		for _, gem in pairs(data.gems) do
+			local throw = type(gem) == "table" and gem.grantedEffect
+			if throw and throw.skillTypes and throw.skillTypes[SkillType.ThrowsTrap] and throw.levels then
+				for _, effect in ipairs(gem.additionalGrantedEffects or { }) do
+					local types = effect.skillTypes or { }
+					local own = false
+					for _, lvl in pairs(effect.levels or { }) do
+						if lvl.cooldown then own = true end
+					end
+					if not effect.support and not own and not patched[effect]
+							and (types[SkillType.TriggeredByTrap] or types[SkillType.InbuiltTrigger]) then
+						for k, lvl in pairs(effect.levels or { }) do
+							local src = throw.levels[k]
+							if src and src.cooldown then
+								lvl.cooldown, lvl.storedUses = src.cooldown, src.storedUses
+							end
+						end
+						patched[effect] = throw.id or true
+					end
+				end
+			end
+		end
+		BRIDGE_DATA10.trapThrowRate = patched
+		-- PoB gives a skill its Trap keyword only from skillFlags.trap (CalcActiveSkill 651), which no 1.0 trap skill
+		-- sets (the export's baseFlags: attack / area), so "increased Trap Damage" (jewels) and "increased Cooldown
+		-- Recovery Rate for throwing Traps" (trap weapons, jewels; ModParser: KeywordFlag.Trap) reached neither half
+		-- (an UNDERCOUNT; checked: the overlay's ModItem / ModJewel lines, no KeywordFlag.Trap set on any branch). Both
+		-- halves (ThrowsTrap, TriggeredByTrap, and the triggered effects patched above) take the keyword; skillFlags.trap
+		-- itself stays off (it would switch on PoB's PoE1 trap-throw path, whose own cooldown branch drops the cap above).
+		local calcs = require("Modules.CalcBase")
+		local original = calcs.buildActiveSkillModList
+		if original and KeywordFlag and KeywordFlag.Trap then
+			calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+				local results = { original(env, activeSkill, ...) }
+				local types = activeSkill and activeSkill.skillTypes or { }
+				local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				if types[SkillType.ThrowsTrap] or types[SkillType.TriggeredByTrap] or (effect and patched[effect]) then
+					for _, key in ipairs({ "skillCfg", "weapon1Cfg", "weapon2Cfg" }) do
+						local cfg = activeSkill[key]
+						if cfg then
+							cfg.keywordFlags = bit.bor(cfg.keywordFlags or 0, KeywordFlag.Trap)
+						end
+					end
+				end
+				return unpack(results)
+			end
+		end
+	end
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
@@ -1257,10 +1523,32 @@ do
 					row[2] = 30
 				end
 			end
-			local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
-			rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
-				keywordFlags = 0, source = derange.modSource } })
-			table.insert(set.constantStats, { esCost, 100 })
+			-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Derange carries 1.0's own two stats (game-27312575
+			-- sup_int.lua: support_derange_damage_over_time_+%_final 30, base_skill_gain_es_cost_%_of_mana_cost 100) and
+			-- no per-Int row, but PoB's code maps neither (checked: vendor SkillStatMap.lua and the overlay's statMap): each
+			-- is mapped here to PoB's own mod for it (the per-Int row's Dot MORE without its PerStat tag; Replica
+			-- Covenant's ManaCostAsEnergyShieldCost), only where nothing maps it yet and the set carries it, so the
+			-- 0.5-data edits above find nothing and the 1.0 numbers come from the data, once.
+			local carried = { }
+			for _, row in ipairs(set.constantStats or { }) do
+				carried[row[1]] = true
+			end
+			local newDot, newCost = "support_derange_damage_over_time_+%_final", "base_skill_gain_es_cost_%_of_mana_cost"
+			if BRIDGE_POB_DATA_10 and carried[newDot] and not set.statMap[newDot] then
+				rawset(set.statMap, newDot, { { name = "Damage", type = "MORE", flags = ModFlag.Dot, keywordFlags = 0,
+					source = derange.modSource } })
+			end
+			if BRIDGE_POB_DATA_10 and carried[newCost] then
+				if not set.statMap[newCost] then
+					rawset(set.statMap, newCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+						keywordFlags = 0, source = derange.modSource } })
+				end
+			else
+				local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
+				rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+					keywordFlags = 0, source = derange.modSource } })
+				table.insert(set.constantStats, { esCost, 100 })
+			end
 			for k = #(set.stats or { }), 1, -1 do
 				if set.stats[k] == "gain_energy_shield_cost_equal_to_intelligence" then
 					table.remove(set.stats, k)
@@ -2859,80 +3147,118 @@ local function isPlayerStore(store)
 	end
 	return false
 end
--- (GEM40; the manager's ruling 24 Nov 14:09 on GEM39's proposal) PoB rounds each mod layer's product of "DPS" MORE
--- mods to two decimals (ModDB / ModList MoreInternal: round(product, 2), per layer; PoB PR #4641, 2022, from PoE1
--- tooltip screenshots of one flask, "as done ingame"; unsettled for PoE2 damage: RESEARCH R59). Our models' "DPS" MORE
--- lines (source "Assumption...") are computed factors, so rounding them moves a build by up to 0.005 / the layer's
--- product (GEM39's probe POE2T7330: Hailstorm Rounds' x0.22494 read as 0.22, +2.24% when exact; Shield Wall's x0.45642
--- as 0.46, -0.78%). So, for "DPS" only, each layer's PoB-own mods keep PoB's rounding (or its highPrecisionMods floor)
--- and ours multiply in exact: round(own, 2) x ours. Other names go to PoB's own MoreInternal untouched.
+-- (GEM40; the manager's ruling 24 Nov 14:09 on GEM39's proposal; widened to EVERY name by MODEL20, the manager's ruling
+-- 12 Dec 07:30 on RECHECK2 turn 6) PoB rounds each mod layer's product of MORE mods to two decimals (ModDB / ModList
+-- MoreInternal and MoreInternalMulti: round(product, 2) a name, per layer, or its highPrecisionMods floor; PoB PR #4641,
+-- 2022, from PoE1 tooltip screenshots of one flask, "as done ingame"; unsettled for PoE2 damage: RESEARCH R59). Our
+-- models' MORE lines (source "Assumption...") are computed factors, so rounding them moves a build by up to 0.005 / the
+-- layer's product: under 0.5% vanishes, 0.5%+ becomes 1% (GEM39's probe POE2T7330: Hailstorm Rounds' x0.22494 read as
+-- 0.22, +2.24% when exact; GGG6's CI Stun Threshold; RECHECK2's close calls). GEM40 kept "DPS" exact only; Damage (read
+-- through MoreInternalMulti with its type names), Speed, Duration, StunThreshold, ... stayed rounded. Now, on any name,
+-- a layer holding one of our MORE lines keeps PoB's own mods' rounding exactly as PoB does it (per name, the precision
+-- carried across names as MoreInternalMulti does) and multiplies ours in exact; a layer with none of ours goes to PoB's
+-- own function untouched (the same answer, and the fast path).
 local moreRoundInstalled = false
 local function installExactDpsMore()
 	if moreRoundInstalled or not common or not common.classes then
 		return
 	end
-	local function layer(isDB, self, context, cfg, flags, keywordFlags, source, modName)
-		local own, ours, ownPrecision, globalLimits = 1, 1, nil, nil
-		local function take(mod)
-			if mod.type == "MORE" and AND64(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
-					and (not source or mod.source:match("[^:]+") == source) then
-				local value
-				if mod[1] then
-					if isDB then
-						globalLimits = globalLimits or { }
-						value = context:EvalMod(mod, cfg, globalLimits) or 0
-					else
-						value = context:EvalMod(mod, cfg) or 0
-					end
-				else
-					value = mod.value or 0
-				end
-				if type(mod.source) == "string" and mod.source:sub(1, 10) == "Assumption" then
-					ours = ours * (1 + value / 100)
-				else
-					own = own * (1 + value / 100)
-					local precision = data.highPrecisionMods[mod.name] and data.highPrecisionMods[mod.name][mod.type]
-					if precision then
-						ownPrecision = ownPrecision and math.max(ownPrecision, precision) or precision
-					end
-				end
-			end
-		end
+	local function ours(mod)
+		return mod.type == "MORE" and type(mod.source) == "string" and mod.source:sub(1, 10) == "Assumption"
+	end
+	local function holdsOurs(isDB, self, modName)
 		if isDB then
 			local modList = self.mods[modName]
 			for i = 1, modList and #modList or 0 do
-				take(modList[i])
-			end
-		else
-			for i = 1, #self do
-				if self[i].name == modName then
-					take(self[i])
+				if ours(modList[i]) then
+					return true
 				end
 			end
+			return false
 		end
-		local result
-		if ownPrecision then
-			local power = 10 ^ ownPrecision
-			result = math.floor(own * power) / power
-		else
-			result = round(own, 2)
+		for i = 1, #self do
+			local mod = self[i]
+			if mod.name == modName and ours(mod) then
+				return true
+			end
 		end
-		result = result * ours
-		if self.parent then
-			result = result * self.parent:MoreInternal(context, cfg, flags, keywordFlags, source, modName)
+		return false
+	end
+	local function value(isDB, mod, context, cfg, limits)
+		if mod[1] then
+			if isDB then
+				return context:EvalMod(mod, cfg, limits) or 0
+			end
+			return context:EvalMod(mod, cfg) or 0
 		end
-		return result
+		return mod.value or 0
+	end
+	local function layer(isDB, self, context, cfg, flags, keywordFlags, source, names, count)
+		local result, exact, precision, limits = 1, 1, nil, isDB and { } or nil
+		for k = 1, count do
+			local modName, own = names[k], 1
+			local modList = isDB and self.mods[modName] or self
+			for i = 1, modList and #modList or 0 do
+				local mod = modList[i]
+				if (isDB or mod.name == modName) and mod.type == "MORE" and AND64(flags, mod.flags) == mod.flags
+						and MatchKeywordFlags(keywordFlags, mod.keywordFlags)
+						and (not source or mod.source:match("[^:]+") == source) then
+					local v = value(isDB, mod, context, cfg, limits)
+					if ours(mod) then
+						exact = exact * (1 + v / 100)
+					else
+						own = own * (1 + v / 100)
+						local p = data.highPrecisionMods[mod.name] and data.highPrecisionMods[mod.name][mod.type]
+						if precision then
+							precision = math.max(precision, p or precision)
+						else
+							precision = p
+						end
+					end
+				end
+			end
+			if precision then
+				local power = 10 ^ precision
+				result = math.floor(result * own * power) / power
+			else
+				result = result * round(own, 2)
+			end
+		end
+		return result * exact
 	end
 	for _, className in ipairs({ "ModList", "ModDB" }) do
 		local class = common.classes[className]
-		if class and class.MoreInternal then
-			local original = class.MoreInternal
+		if class and class.MoreInternal and class.MoreInternalMulti then
+			local single, multi = class.MoreInternal, class.MoreInternalMulti
 			local isDB = className == "ModDB"
 			class.MoreInternal = function(self, context, cfg, flags, keywordFlags, source, modName)
-				if modName ~= "DPS" then
-					return original(self, context, cfg, flags, keywordFlags, source, modName)
+				if not holdsOurs(isDB, self, modName) then
+					return single(self, context, cfg, flags, keywordFlags, source, modName)
 				end
-				return layer(isDB, self, context, cfg, flags, keywordFlags, source, modName)
+				local result = layer(isDB, self, context, cfg, flags, keywordFlags, source, { modName }, 1)
+				if self.parent then
+					result = result * self.parent:MoreInternal(context, cfg, flags, keywordFlags, source, modName)
+				end
+				return result
+			end
+			class.MoreInternalMulti = function(self, context, cfg, flags, keywordFlags, source, argCount, n1, n2, n3, n4, n5, n6, n7, n8)
+				local names = { n1, n2, n3, n4, n5, n6, n7, n8 }
+				local held = false
+				for k = 1, argCount do
+					if holdsOurs(isDB, self, names[k]) then
+						held = true
+						break
+					end
+				end
+				if not held then
+					return multi(self, context, cfg, flags, keywordFlags, source, argCount, n1, n2, n3, n4, n5, n6, n7, n8)
+				end
+				local result = layer(isDB, self, context, cfg, flags, keywordFlags, source, names, argCount)
+				if self.parent then
+					result = result * self.parent:MoreInternalMulti(context, cfg, flags, keywordFlags, source, argCount,
+						n1, n2, n3, n4, n5, n6, n7, n8)
+				end
+				return result
 			end
 		end
 	end
@@ -3210,11 +3536,14 @@ local function pointsOver(allocNodes, output, granted)
 		end
 	end
 	output = output or { }
-	local passives = math.max(build.characterLevel - 1, 0) + build.acts[build.maxActs].questPoints + extraPassivePoints
-	local setPoints = (build.maxWeaponSets or 0) + (output.PassivePointsToWeaponSetPoints or 0) + extraWeaponSetPoints
+	-- (GGG6) the quests this character's level has reached (BRIDGE_QUEST.points; PoB's maxWeaponSets is the same total
+	-- over every quest)
+	local questPoints = BRIDGE_QUEST.points()
+	local passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints
+	local setPoints = questPoints + (output.PassivePointsToWeaponSetPoints or 0) + extraWeaponSetPoints
 	local over = math.max(used - math.min(set1, set2) - passives - (output.ExtraPoints or 0), 0)
 	over = over + math.max(set1 - setPoints, 0) + math.max(set2 - setPoints, 0)
-	return over, math.max(ascUsed - 8, 0)
+	return over, math.max(ascUsed - BRIDGE_QUEST.ascendancyPoints(), 0)  -- (GGG6: the sets reached)
 end
 
 -- PassivePointsOver on every calculation's output (objective.py: a hard deficit)
@@ -3824,10 +4153,20 @@ local function setImpale(env)
 			altGemQuality())
 		gem = ok and built or { }
 	end
+	-- (PBEXPORT4, AUDIT85 A80-43) 1.0's skills say how many: inflict_impale_X_times_on_hit ("Impale X times on Hit":
+	-- Impaling Blade III and Cluster Trap 3, the rest 1; the overlay maps it to ImpaleChance 100, tools/pbexport/
+	-- stat_maps_10.txt): X - 1 more Impales a hit, read below as additional ones. Absent from PoB's 0.5 data (checked:
+	-- vendor Data/Skills, 26744644 Stats), so 0.5 is unchanged.
+	gem["number_of_additional_impaled_debuffs_to_apply"] = num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, num(gem["inflict_impale_X_times_on_hit"]) - 1)
+
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
+	-- (RECHECK2B) + "Impaling Hits with this Weapon Impale +N times" (the 1.0 Spike Trap base / Rune Gear: traps.py's
+	-- parse hook, LedgerImpaleExtraCount BASE on the trap weapon's skills)
 	output.LedgerImpaleCount = 1 + num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
 end
 
 local function markShowAverage(env)
@@ -3849,6 +4188,41 @@ local function installCannotChill()
 	if data and data.skillStatMap and not data.skillStatMap.cold_damage_cannot_chill then
 		data.skillStatMap.cold_damage_cannot_chill = { { name = "ColdCannotChill", type = "FLAG", value = true, flags = 0, keywordFlags = 0 } }
 	end
+end
+
+-- (RECHECK3E; RECHECK3C's helper, MECHBB3 line 77) Overwhelming Presence in 1.0: its two Aura stats are
+-- skill_overwhelming_pressure_aura_enemy_{ailment,stun}_threshold_+%_final, "less" (the 1.0 export; the 1.0 PoB overlay's
+-- act_str.lua 15003-15004), where 0.5's are the +% ids, "reduced" (L20 -24 / -25 both). PoB's SkillStatMap maps only the
+-- 0.5 ids, so with the 1.0 data the aura lowered no threshold (an UNDERCOUNT). Mapped as the 0.5 entries' mods with MORE
+-- in place of INC (CalcOffence reads the enemy's EnemyAilmentThreshold / EnemyStunThreshold through calcLib.mod, INC and
+-- MORE alike: with PoB 0.5's data, its only mapped source, the same number).
+function bridge.installOverwhelmingFinal()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local map = data and data.skillStatMap
+	if not map then
+		return
+	end
+	for _, kind in ipairs({ "ailment", "stun" }) do
+		local old = rawget(map, "skill_overwhelming_pressure_aura_enemy_" .. kind .. "_threshold_+%")
+		local new = "skill_overwhelming_pressure_aura_enemy_" .. kind .. "_threshold_+%_final"
+		if old and not rawget(map, new) then
+			local entry = copyTable(old)
+			for _, m in ipairs(entry) do
+				if m.type == "INC" then
+					m.type = "MORE"
+				end
+			end
+			map[new] = entry
+		end
+	end
+end
+
+-- (RECHECK3E) the mods SkillStatMap maps a stat to, as {name, type} pairs (the test of installOverwhelmingFinal)
+function bridge.statMapTypes(params)
+	local out = { }
+	for _, m in ipairs((data and data.skillStatMap and rawget(data.skillStatMap, params.stat)) or { }) do
+		out[#out + 1] = { name = m.name, type = m.type }
+	end
+	return { mods = out }
 end
 
 -- Arctic Armour's burst (MECHB55; the manager 10:15 22 Nov, an UNDERCOUNT): "Deals {0} to {1} Cold Damage per Stage"
@@ -4633,46 +5007,60 @@ BRIDGE_R10 = BRIDGE_R10 or { }
 -- this when the rules change (PobEngine.call), so PoB's own base reads (data.itemBases[name].weapon) are 1.0's under 1.0
 -- and put back to 0.5's otherwise. An item already parsed keeps its weapon numbers until PoB parses it again (the rules
 -- are set at the engine's first call, before any build loads).
-function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
+-- (RECHECK1B, AUDIT81 A80-24) an override carrying base damage (<Type>Min / <Type>Max) is the base's whole 1.0 weapon row
+-- (items10.weapon_bases_10, from the 1.0 export): the base's other damage types are set to 0 (saved and put back like the
+-- rest). The flat two-hand damage factor that was the third argument is gone: absolute values hold on the 1.0 overlay too.
+function BRIDGE_R10.setBaseOverrides(on, overrides)
 	for name, saved in pairs(BRIDGE_R10.baseSaved or { }) do
 		local base = data.itemBases[name]
 		if base and base.weapon then
 			for key, value in pairs(saved) do
-				base.weapon[key] = value
+				if value == false then -- (a field the 0.5 base lacked: cleared again)
+					base.weapon[key] = nil
+				else
+					base.weapon[key] = value
+				end
 			end
 		end
 	end
 	BRIDGE_R10.baseSaved = { }
-	if not on then
+	-- (PBEXPORT2, BRIDGE_POB_DATA_10: PoB's data is the 1.0 overlay, engine/data10.lua) its bases already carry 1.0's
+	-- speed / crit / reload and base damage from the game files (checked on game-27312575: 110 override fields equal;
+	-- 3 differ, where the game files win: Gemini Crossbow reload 0.8 (table 1.1), Runeforged Bombard Crossbow rate 1.55 /
+	-- reload 0.75 (table 1.6 / 0.65); Felled Greatclub 11-15 is 1.0's damage, x1.3/1.4 again would count the change
+	-- twice), so neither the table nor the damage factor is applied. Bases the overlay lacks aren't in data.itemBases.
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, over in pairs(overrides) do
 		local base = data.itemBases[name]
 		if base and base.weapon then
 			local saved = { }
+			local whole = false
+			for key in pairs(over) do
+				if key:match("^%u%l+M[ia][nx]$") then
+					whole = true
+				end
+			end
+			if whole then
+				for key, value in pairs(base.weapon) do
+					if type(value) == "number" and key:match("^%u%l+M[ia][nx]$") and over[key] == nil then
+						saved[key] = value
+						base.weapon[key] = 0
+					end
+				end
+			end
 			for key, value in pairs(over) do
-				saved[key] = base.weapon[key]
+				if saved[key] == nil then
+					if base.weapon[key] == nil then
+						saved[key] = false
+					else
+						saved[key] = base.weapon[key]
+					end
+				end
 				base.weapon[key] = value
 			end
 			BRIDGE_R10.baseSaved[name] = saved
-		end
-	end
-	-- (line 1434: items10.TWO_HAND_DAMAGE_10) damage = { factor = x, types = { [type] = true }, subTypes = { [type] =
-	-- subType } }: every such base's <type>Min / <type>Max weapon field x factor (originals saved with the rest)
-	if damage and damage.factor then
-		for name, base in pairs(data.itemBases) do
-			if base.weapon and (damage.types[base.type] or (damage.subTypes[base.type] and damage.subTypes[base.type] == base.subType)) then
-				local saved = BRIDGE_R10.baseSaved[name] or { }
-				for key, value in pairs(base.weapon) do
-					if type(value) == "number" and key:match("^%u%l+M[ia][nx]$") then
-						if saved[key] == nil then
-							saved[key] = value
-						end
-						base.weapon[key] = value * damage.factor
-					end
-				end
-				BRIDGE_R10.baseSaved[name] = saved
-			end
 		end
 	end
 end
@@ -4695,7 +5083,12 @@ function BRIDGE_R10.setRuneOverrides(on, overrides)
 		end
 	end
 	BRIDGE_R10.runeSaved = { }
-	if not on then
+	-- (PBEXPORT3, the manager 11 Dec 23:51) over the 1.0 overlay its ModRunes ARE the game's 1.0 text: one owner, the game
+	-- data. Checked (scratch/pbexport3/rune_overrides_vs_overlay.json, game-27331740): 76 of the 83 override parts are
+	-- the overlay's text already, 2 more the same lines in another order (Idol of Thruldana, Legacy of Bristleboar); the
+	-- Stone Runes' joined "+N to Stun and Ailment Threshold" is read by the parse below; Rune of Acrobatics is 1.0's
+	-- Rune of Liberation (weapon: "+1 Charm Slot" only, the game's reading kept).
+	if not on or BRIDGE_POB_DATA_10 then
 		return
 	end
 	for name, slots in pairs(overrides or { }) do
@@ -4767,6 +5160,133 @@ function BRIDGE_R10.installPurityCharge()
 	end
 end
 
+-- (PBEXPORT5; REWORK1's Brutality note via the manager 12 Dec 02:08; an UNDERCOUNT for mixed-damage skills) 1.0.0 Support
+-- Gem Changes: Brutality I / II "Now grants Gain 25% (30%) of Damage as Extra Physical Damage, and Deal 50% less Elemental
+-- Damage (previously Deal 25% More Physical Damage, Deal no Elemental Damage, and Deal no Chaos Damage)". Over PoB's 0.5
+-- data PoB keeps the 0.5 lines, and its DealNoFire / Cold / Lightning / Chaos flags can't be lifted by a mod (ModDB:Flag
+-- is true on any flag mod), so an Elemental or Chaos part of a supported skill read 0. Under the 1.0 rules over 0.5 data
+-- only, each supported skill's own Brutality I / II mods (the support's modSource: its 25 / 30% Physical MORE and the
+-- DealNo* flags of its deal_no_elemental_damage / base_deal_no_chaos_damage stats) are taken out after PoB builds the
+-- skill's mod list, and 1.0's two lines put in, as the overlay's own entries (tools/pbexport/stat_maps_10.txt, REWORK1:
+-- DamageGainAsPhysical BASE, ElementalDamage MORE). Over the overlay the 1.0 gem carries them: untouched. Pure Brutality
+-- (III) is assumptions.brutality_10's. A DealNo* flag from any other source stays.
+-- THE ORDER (MEDIUM; the manager's ruling 12 Dec 02:46): PoB gains the Physical from the Lightning AFTER the 50% less
+-- (Spark x0.625 of plain, not x0.75), as the conversion rule says gained damage keeps its source type's modifiers;
+-- the overlay's two entries do the same. RE-CHECK at 1.0 in game: Spark with Brutality I vs without, a bare character.
+BRIDGE_R10.BRUTALITY_10 = { SupportBrutalityPlayer = 25, SupportBrutalityPlayerTwo = 30 }
+BRIDGE_R10.BRUTALITY_05_FLAGS = { DealNoFire = true, DealNoCold = true, DealNoLightning = true, DealNoChaos = true }
+
+function BRIDGE_R10.installBrutality10()
+	if BRIDGE_R10.brutalityInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local original = calcs.buildActiveSkillModList
+	if not original then
+		return
+	end
+	BRIDGE_R10.brutalityInstalled = true
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { original(env, activeSkill, ...) }
+		local list = activeSkill and activeSkill.skillModList
+		if list and not BRIDGE_POB_DATA_10 and BRIDGE_R10.on() then
+			for _, support in ipairs(activeSkill.effectList or { }) do
+				local granted = support.grantedEffect
+				local gain = granted and granted.support and BRIDGE_R10.BRUTALITY_10[granted.id]
+				if gain then
+					local source = granted.modSource
+					for i = #list, 1, -1 do
+						local mod = list[i]
+						if mod.source == source and (BRIDGE_R10.BRUTALITY_05_FLAGS[mod.name]
+								or (mod.name == "PhysicalDamage" and mod.type == "MORE")) then
+							table.remove(list, i)
+						end
+					end
+					list:NewMod("DamageGainAsPhysical", "BASE", gain, source)
+					list:NewMod("ElementalDamage", "MORE", -50, source)
+				end
+			end
+		end
+		return unpack(results)
+	end
+end
+
+-- (GGG5, the manager 11 Dec 10:43; GGG4's research, r10/recheck/GGG4.md; UNDERCOUNT) The Kalguuran Expedition's endgame
+-- Boons: three permanent rewards PoB has nowhere (Data/QuestRewards.lua lists the campaign only). The 1.0 game shows them
+-- as quest-reward passives (snapshot-27312575 PassiveSkills: QuestFlagRewardPassiveLogbookQuestRune2Used_ 44745 Vorana's
+-- Boon base_resist_all_elements_% 5; ...Rune3Used 7753 Uhtred's Boon base_spirit 10; ...Rune4Used__ 57906 Medved's Boon
+-- maximum_life_+% 5 and maximum_mana_+% 5; each "Complete Expedition Remnant encounters", quest flags 1544-1546). The
+-- same three were already in the 0.5 game as right-click items (snapshot-26744644 BaseItemTypes
+-- Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune2-4, ClientStrings ItemFunctionLogbookQuestRune2-4: "Grants
+-- +5% to all Elemental Resistances" / "+10 to Maximum Spirit" / "5% increased maximum Life and Mana", the same text in
+-- both builds), so they are NOT new in 1.0 and 0.5 misses them too; applied under the 1.0 rules only (the manager's scope:
+-- 0.5 unchanged; BRIDGE_R10.ENDGAME_BOONS_05 = true would give them to 0.5 as well). The fourth, Olroth's Boon
+-- (LogbookQuestRune1: one Weapon Set Passive Skill Point), is a point, not a stat: not here. Added each time PoB builds
+-- the player's env (wrappedInitEnv's tagRunes), as fixed rewards like PoB's own checkboxes (defaultState true): an
+-- endgame character is assumed to have finished the three encounters (the tool scores endgame builds: Endgame
+-- resistance penalty); a build's config input "questEndgameSkip<name>" = true drops one (tests / a campaign request).
+BRIDGE_R10.ENDGAME_BOONS = {
+	{ name = "Vorana's Boon", lines = { "+5% to all Elemental Resistances" } },
+	{ name = "Uhtred's Boon", lines = { "+10 to Spirit" } },
+	{ name = "Medved's Boon", lines = { "5% increased maximum Life", "5% increased maximum Mana" } },
+}
+BRIDGE_R10.ENDGAME_BOONS_05 = false
+
+function BRIDGE_R10.endgameBoonsOn()
+	return BRIDGE_R10.on() or BRIDGE_R10.ENDGAME_BOONS_05 == true
+end
+
+-- The boons this build takes now: { name, lines } in table order (none when the rules don't give them)
+function BRIDGE_R10.endgameBoons(input)
+	local taken = { }
+	if not BRIDGE_R10.endgameBoonsOn() or not BRIDGE_QUEST.reached(BRIDGE_QUEST.ENDGAME_LEVEL) then
+		return taken  -- (GGG6: none before the endgame's level)
+	end
+	for _, boon in ipairs(BRIDGE_R10.ENDGAME_BOONS) do
+		if not (input and input["questEndgameSkip" .. boon.name] == true) then
+			taken[#taken + 1] = boon
+		end
+	end
+	return taken
+end
+
+-- PoB may hand initEnv its previous env back (Calcs.lua 121 / 432: specEnv.env, the accelerated rebuilds), keeping that
+-- env's modDB: each boon's mods (parsed once, kept on the boon) go in once per modDB (the same mod table already in that
+-- modDB's list: nothing added). A line PoB can't parse adds nothing (BRIDGE_R10.boonMods returns what parsed).
+function BRIDGE_R10.boonMods(boon)
+	if not boon.mods then
+		local list = { }
+		for _, line in ipairs(boon.lines) do
+			local mods, extra = modLib.parseMod(line)
+			if mods and not extra then
+				for _, mod in ipairs(mods) do
+					local own = copyTable(mod)
+					list[#list + 1] = modLib.setSource(own, "Quest:Endgame: " .. boon.name)
+				end
+			end
+		end
+		boon.mods = list
+	end
+	return boon.mods
+end
+
+function BRIDGE_R10.addEndgameBoons(env, input)
+	if not (env and env.modDB and env.modDB.mods) then
+		return
+	end
+	for _, boon in ipairs(BRIDGE_R10.endgameBoons(input)) do
+		for _, mod in ipairs(BRIDGE_R10.boonMods(boon)) do
+			local present = false
+			for _, held in ipairs(env.modDB.mods[mod.name] or { }) do
+				present = present or held == mod
+			end
+			if not present then
+				env.modDB:AddMod(mod)
+			end
+		end
+	end
+end
+
 -- (R10 POBA2D, the manager's grant 10 Dec 05:04; 1.0.0 line 556: "Exposure now applies -30% to Elemental Resistances if
 -- not otherwise specified (previously -20%)"; UNDER) An Exposure that names no value lowers resistances by 30 under the
 -- 1.0 rules, 20 under 0.5 (builder/search/conditions.EXPOSURE_DEFAULT_10 / _05 hold the same numbers; a pure test keeps
@@ -4831,6 +5351,68 @@ function BRIDGE_R10.installExposureDefault()
 	end
 end
 
+-- (GGG4, 1.0.0 line 621: "The Inevitable Critical Hits granted by the Forced Outcome Notable now have 50% less Critical
+-- Damage Bonus per missed Critical Hit (previously 30%)"; OVERCOUNT) The 1.0 game (build 27312575) agrees: KeywordPopups
+-- InevitableCriticalHits says "50% less ... for each time Critical Hit chance was re-rolled" (0.5: 30%), Forced Outcome's
+-- oracle_hits_eventually_crit_..._per_failed_roll is -50 (0.5: -30), and the only other 1.0 row with an
+-- *_eventually_crit_* stat, Hinekora's Sight's InevitableAttackCriticalHitsUnique__1, is -50 too (checked: every Stats id
+-- holding "eventually_crit" against Mods, PassiveSkills, GrantedEffectStatSets(PerLevel) of snapshot-27312575).
+-- PoB 0.5 hardcodes the 30 step (CalcOffence 3909-3931: 1, 0.7, 0.4, 0.1 of the bonus after 0-3 re-rolls) and adds the
+-- result as CritMultiplier MORE, source "Tree:55135", for EVERY InevitableCriticalHits flag (so also our Attack-only one
+-- for Hinekora's Sight, r10_mechb3). Under the 1.0 rules that MORE is recomputed with the 50 step, read as PoB reads 30:
+-- the stat's value times the re-rolls, floored at no bonus, so 1, 0.5, then 0: c x (1 + 0.5 q) instead of
+-- c x (1 + 0.7 q + 0.4 q^2 + 0.1 q^3), q = 1 - c. PoB's own Bifurcate scaling (a factor on the whole sum) is kept: the
+-- new value is PoB's critBonusMultiplier x the ratio of the two sums. c and critBonusMultiplier are the calling
+-- function's locals (debug.getlocal), read at the NewMod call; if either is missing PoB's value stays (the 0.5 step).
+BRIDGE_R10.INEVITABLE_STEP_10 = 0.5
+function BRIDGE_R10.inevitableSum(q, step)
+	local sum, k = 0, 0
+	while 1 - step * k > 0 and k < 64 do
+		sum = sum + (1 - step * k) * q ^ k
+		k = k + 1
+	end
+	return sum
+end
+
+function BRIDGE_R10.inevitableMore(critChance, critBonusMultiplier, step)
+	local q = 1 - critChance
+	local old = 1 + 0.7 * q + 0.4 * q ^ 2 + 0.1 * q ^ 3  -- (PoB 0.5's series, CalcOffence 3916-3920)
+	local multiplier = critBonusMultiplier * BRIDGE_R10.inevitableSum(q, step) / old
+	return round((1 - multiplier) * -100.0, 0)
+end
+
+function BRIDGE_R10.installInevitableStep()
+	if BRIDGE_R10.inevitableStepInstalled or not common or not common.classes then
+		return
+	end
+	BRIDGE_R10.inevitableStepInstalled = true
+	for _, className in ipairs({ "ModList", "ModDB" }) do
+		local class = common.classes[className]
+		if class and class.NewMod then
+			local newMod = class.NewMod
+			class.NewMod = function(self, name, modType, value, source, ...)
+				if name == "CritMultiplier" and modType == "MORE" and source == "Tree:55135" and rules10_on() then
+					local critChance, critBonusMultiplier
+					for i = 1, 200 do
+						local localName, localValue = debug.getlocal(2, i)
+						if not localName then
+							break
+						elseif localName == "critChance" then
+							critChance = localValue
+						elseif localName == "critBonusMultiplier" then
+							critBonusMultiplier = localValue
+						end
+					end
+					if type(critChance) == "number" and type(critBonusMultiplier) == "number" and critChance > 0 then
+						value = BRIDGE_R10.inevitableMore(critChance, critBonusMultiplier, BRIDGE_R10.INEVITABLE_STEP_10)
+					end
+				end
+				return newMod(self, name, modType, value, source, ...)
+			end
+		end
+	end
+end
+
 -- (R10 ITEMS1; 1.0.0 line 558: "You can now have up to a maximum of 6 Charm Slots (previously 3)"; MECHC103's FOR) Under
 -- BRIDGE_RULES10 the charm cap is 6: PoB's calcs.perform caps the count at 3 (CalcPerform 1781: m_min(..., 3)) and its
 -- ItemsTab has only Charm 1-3 (ItemsTab.lua 32, baseSlots). 0.5: 3, and no slots added.
@@ -4848,6 +5430,99 @@ function BRIDGE_R10.charmSlotNames()
 		end
 	end
 	return names
+end
+
+-- (R10 UNIQ10) Pragmatism's 1.0 "Grants Wildwood Empowerment Bonuses based on your Charms" (game 27312575 Mods 18090;
+-- KeywordPopups 827 WildwoodEmpowerment: "Bonuses based on each of your Charms. Bonuses are different if the Charm is
+-- Unique ... You cannot benefit from multiple of the same Wildwood Empowerment Bonus"). Each charm in the build's charm
+-- slots gives its bonus all the time, used or not (Pragmatism's "Charms cannot be Used" stops the charms' own effects:
+-- PoB's CharmLimit OVERRIDE 0, CalcPerform's mergeCharms). The slots: Charm 1..N, N = the BASE charm slots the build has
+-- (the belt's, Pragmatism's "+(1-3) Charm Slots", ...) up to the cap, the OVERRIDE left out (it removes the use, not the
+-- slots). A unique charm gives its own name's bonus, any other charm its base's; a bonus twice counts once. The table
+-- (key -> its lines, the game's text) comes from builder/search/wildwood10.py through PobEngine.sync_rules; under 0.5
+-- it is empty. A line PoB parses whole is added to the calculation (every what-if, from its own charms); every line is
+-- listed in sourceLines ("wildwood:<key>") for the models that read text (timed charges, Consecrated Ground).
+BRIDGE_R10.wildwood = { line = "", bonuses = { }, parsed = { } }
+function BRIDGE_R10.setWildwood(line, bonuses)
+	BRIDGE_R10.wildwood = { line = (line or ""):lower(), bonuses = bonuses or { }, parsed = { } }
+end
+-- The bonuses the env's charms give: { { slot = i, key = k, lines = { ... } } ... } in slot order, each key once; nil
+-- when no equipped item has the Wildwood line
+function BRIDGE_R10.wildwoodFound(env)
+	local ww = BRIDGE_R10.wildwood
+	if ww.line == "" or not env or not env.player or not env.modDB or not next(ww.bonuses) then
+		return nil
+	end
+	local has = false
+	for _, item in pairs(env.player.itemList or { }) do
+		if type(item) == "table" and item.type ~= "Charm" then
+			for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+				for _, modLine in ipairs(item[kind] or { }) do
+					if type(modLine.line) == "string" and modLine.line:lower() == ww.line then
+						has = true
+					end
+				end
+			end
+		end
+	end
+	if not has then
+		return nil
+	end
+	local slots = math.min(env.modDB:Sum("BASE", nil, "CharmLimit"), BRIDGE_R10.charmCap())
+	local charms = { }
+	for item, index in pairs(env.itemSlotIndex or { }) do
+		if type(item) == "table" and item.type == "Charm" and index >= 1 and index <= slots then
+			charms[#charms + 1] = { item = item, slot = index }
+		end
+	end
+	table.sort(charms, function(a, b) return a.slot < b.slot end)
+	local out, seen = { }, { }
+	for _, c in ipairs(charms) do
+		local unique = c.item.rarity == "UNIQUE" or c.item.rarity == "RELIC"
+		local key = unique and c.item.title or c.item.baseName
+		if key and ww.bonuses[key] and not seen[key] then
+			seen[key] = true
+			out[#out + 1] = { slot = c.slot, key = key, lines = ww.bonuses[key] }
+		end
+	end
+	return out, slots
+end
+-- Each calculation (wrappedPerform): the found bonuses' whole-parsed lines into the player's modifiers, once per env
+function BRIDGE_R10.applyWildwood(env)
+	if not env or env.uniq10Wildwood then
+		return
+	end
+	env.uniq10Wildwood = true
+	local ww = BRIDGE_R10.wildwood
+	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
+		for _, line in ipairs(found.lines) do
+			local parsed = ww.parsed[line]
+			if parsed == nil then
+				local list, extra = modLib.parseMod(line)
+				parsed = (list and #list > 0 and not extra) and list or false
+				ww.parsed[line] = parsed
+			end
+			for _, mod in ipairs(parsed or { }) do
+				local copy = copyTable(mod)
+				copy.source = "Wildwood:" .. found.key
+				env.modDB:AddMod(copy)
+			end
+		end
+	end
+end
+-- For builder/search/wildwood10.py: the committed build's Wildwood state
+function bridge.wildwoodSlots()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local found, slots = BRIDGE_R10.wildwoodFound(env)
+	local out = { }
+	for _, f in ipairs(found or { }) do
+		local applied = { }
+		for _, line in ipairs(f.lines) do
+			applied[#applied + 1] = BRIDGE_R10.wildwood.parsed[line] and true or false
+		end
+		out[#out + 1] = { slot = f.slot, key = f.key, lines = f.lines, applied = applied }
+	end
+	return { active = found ~= nil, slots = found and slots or 0, bonuses = out }
 end
 
 -- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap(); loaded once, at the
@@ -5211,7 +5886,10 @@ function bridge.installBeastDamage10()
 		["Metadata/Monsters/Bird2/MutantBird2Minion2"] = "physical",  -- Chetza, the Feathered Plague
 		["Metadata/Monsters/Bird2/MutantBird2Minion1"] = "physical",  -- Scourge of the Skies
 	}
-	bridge.BEAST_SWAP_10_VALUE = { chaos = 25, physical = 20 }  -- (LOW, RE-CHECK at 1.0: the game's 1.0 TamedMonster mods)
+	-- (RECHECK2, 11 Dec: the installed 1.0, 27312575) Mods TamedMonsterDamageAsChaos [non_skill_base_all_damage_%_to_gain_as_chaos
+	-- 50] on Ashar / Akthi / Karash and TamedMonsterMorePhysicalDamage [active_skill_physical_damage_+%_final 30] on Chetza /
+	-- Scourge of the Skies (MonsterVarieties' rows above carry them): 50 / 30, not the 25 / 20 best judgment above. HIGH.
+	bridge.BEAST_SWAP_10_VALUE = { chaos = 50, physical = 30 }
 	bridge.BEAST_CRIT_10 = {
 		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"] = 15,  -- Mighty Silverfist
 		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion2"] = 15,  -- Zekoa, the Headcrusher
@@ -5257,10 +5935,27 @@ function bridge.installBeastDamage10()
 				end
 			end
 			local value = swap and bridge.BEAST_SWAP_10_VALUE[swap]
+			-- (RECHECK2B, AUDIT80 A80-9) PoB's 1.0 data (data/pob-data-1_0/game-27312575/Data/Spectres.lua) already carries
+			-- TamedMonsterDamageAsChaos (DamageGainAsChaos BASE 50) / TamedMonsterMorePhysicalDamage (PhysicalDamage MORE 30) on
+			-- these monsters: once that overlay is current the minion's own modList holds the mod, so it is NOT added again
+			-- (100% as Chaos / x1.69 Physical otherwise). One source: the data's when it has it, this patch's when not.
+			local function carries(name, kind)
+				for _, mod in ipairs(copy.modList) do
+					if mod.name == name and mod.type == kind then
+						return true
+					end
+				end
+				return false
+			end
+			if swap == "chaos" and carries("DamageGainAsChaos", "BASE") then
+				value = nil
+			elseif swap == "physical" and carries("PhysicalDamage", "MORE") then
+				value = nil
+			end
 			if swap == "chaos" and value and value ~= 0 then
-				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, LOW)"))
+				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, TamedMonsterDamageAsChaos)"))
 			elseif swap == "physical" and value and value ~= 0 then
-				table.insert(copy.modList, modLib.createMod("PhysicalDamage", "MORE", value, "Tamed: more Physical (1.0, LOW)"))
+				table.insert(copy.modList, modLib.createMod("PhysicalDamage", "MORE", value, "Tamed: more Physical (1.0, TamedMonsterMorePhysicalDamage)"))
 			end
 			minion.minionData = copy
 			if crit and minion.weaponData1 and minion.weaponData1 ~= env.player.weaponData1 then
@@ -5289,7 +5984,7 @@ function bridge.setBeastDamage10(args)
 	else
 		bridge.rules10Override = tostring(args.rules) ~= "0.5"
 	end
-	bridge.BEAST_SWAP_10_VALUE = bridge.BEAST_SWAP_10_VALUE or { chaos = 25, physical = 20 }
+	bridge.BEAST_SWAP_10_VALUE = bridge.BEAST_SWAP_10_VALUE or { chaos = 50, physical = 30 }
 	if args.chaos ~= nil then
 		bridge.BEAST_SWAP_10_VALUE.chaos = tonumber(args.chaos)
 	end
@@ -5297,6 +5992,122 @@ function bridge.setBeastDamage10(args)
 		bridge.BEAST_SWAP_10_VALUE.physical = tonumber(args.physical)
 	end
 	return { live = bridge.rules10Live(), swap = bridge.BEAST_SWAP_10_VALUE }
+end
+
+-- (RECHECK7; GGG's 1.0.0 Hotfix 4, 12 Dec 2026, post 2895; an OVERCOUNT before, TEMPORARY) "Shroud is temporarily not
+-- able to kill enemies with Hits, and cannot inflict damaging ailments." A Shroud group marked for Full DPS counts its
+-- ailments in PoB (Calcs.lua 314: every active skill whose group has includeInFullDPS), so each Shroud stat set (the
+-- 1.0 overlay's ShroudPlayer, the 0.5 path's preview PreviewShroudPlayer) carries CannotBleed / CannotPoison /
+-- CannotIgnite, the flags CalcOffence's canDoAilment reads ("Cannot"..ailment, line 5006). Damaging ailments are
+-- exactly these three (checked: KeywordPopups DamagingAilments, game 27335028: "Ailments that deal damage are Bleeding,
+-- Ignite, and Poison"). Its hits keep their damage (the main skill lands the kill). Take this out, with
+-- tests/test_recheck7.py's test, when GGG restores Shroud (r10/recheck/RECHECK7.md).
+bridge.SHROUD_SKILLS = { "ShroudPlayer", "PreviewShroudPlayer" }
+bridge.SHROUD_NO_AILMENTS = { "Bleed", "Poison", "Ignite" }
+function bridge.installShroudNoAilments()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	if not (data and data.skills and modLib) then
+		return
+	end
+	for _, id in ipairs(bridge.SHROUD_SKILLS) do
+		local skill = data.skills[id]
+		for _, set in ipairs(skill and skill.statSets or { }) do
+			if not set.recheck7NoAilments then
+				set.recheck7NoAilments = true
+				set.baseMods = set.baseMods or { }
+				for _, ailment in ipairs(bridge.SHROUD_NO_AILMENTS) do
+					set.baseMods[#set.baseMods + 1] = modLib.createMod("Cannot" .. ailment, "FLAG", true,
+						"Shroud: GGG Hotfix 4 (temporary)")
+				end
+			end
+		end
+	end
+end
+
+-- (PBEXPORT3, RECHECK6 20:29 item 2, GAP6's shared table; BRIDGE_POB_DATA_10 only) 1.0 puts a crossbow ammo skill's cost
+-- on EACH SHOT: the firing effect's own level cost (overlay act_str.lua IceShardsPlayer [20] cost Mana 9; GAP6's
+-- builder/data/crossbow_shot_cost_1_0.json "perShot10" is read from the same rows), and the Ammo effect's cost is empty.
+-- PoB 0.5 pays once per reload: CalcOffence 1276 overwrites the bolt skill's cost with the Ammo effect's (empty on the
+-- overlay: the skill cost 0, an OVERCOUNT for Mana-bound builds; "after spending N Mana" lines read 0), and 6208 uses
+-- 1 / (TotalFiringTime + EffectiveReloadTime) as the use rate. Over the overlay: for that pass the Ammo effect carries
+-- the firing effect's own per-shot cost (so PoB's cost mods apply to it as to any cost), and afterwards each upfront
+-- cost's per-second figure uses the shot rate, output.Speed (CalcOffence 3037: bolts / (firing + reload)), in place of
+-- the reload rate. Over PoB's 0.5 data nothing changes here (GAP6's recovery.crossbow_shot_cost_10 corrects that side
+-- and returns nothing while the overlay is active, so the shot cost is counted once either way). PoB's breakdown text
+-- for the per-second cost stays its own (reload rate); output.LedgerCrossbowShotCost = 1 marks the per-shot reading.
+do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
+	local shotCost = setmetatable({ }, { __mode = "k" })  -- a firing effect's level row -> its own cost as the data gave it
+	local function hasCost(cost)
+		for _, v in pairs(type(cost) == "table" and cost or { }) do
+			if type(v) == "number" and v > 0 then
+				return true
+			end
+		end
+		return false
+	end
+	local function crossbowBoltSkill(skill)
+		local t = skill and skill.skillTypes
+		return t and t[SkillType.CrossbowSkill] and not (t[SkillType.Grenade] or t[SkillType.CrossbowAmmoSkill])
+	end
+	local wrappedOffence
+	function bridge.installCrossbowShotCost(calcs)
+		if not BRIDGE_POB_DATA_10 or not calcs.offence or calcs.offence == wrappedOffence then
+			return
+		end
+		local offence = calcs.offence
+		wrappedOffence = function(env, actor, activeSkill, ...)
+			local lvl = crossbowBoltSkill(activeSkill) and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffectLevel
+			if not lvl then
+				return offence(env, actor, activeSkill, ...)
+			end
+			if shotCost[lvl] == nil then
+				shotCost[lvl] = lvl.cost or false  -- (the first pass sees the data's own row; PoB overwrites it at 1276)
+			end
+			local shot = shotCost[lvl]
+			local ammoLvl, ammoCost
+			local set = activeSkill.activeEffect.statSet
+			local flags = activeSkill.skillFlags or (set and set.skillFlags) or { }
+			-- (a totem, trap or mine use takes PoB's own placement / throw rate at 6199-6205, not the reload one: left alone)
+			if shot and hasCost(shot) and not (flags.totem or flags.trap or flags.mine) then
+				for _, skill in ipairs(actor and actor.activeSkillList or { }) do
+					if skill.skillTypes[SkillType.CrossbowAmmoSkill] and skill.skillCfg.skillGem == activeSkill.skillCfg.skillGem then
+						local l = skill.activeEffect and skill.activeEffect.grantedEffectLevel
+						if l and not hasCost(l.cost) then
+							ammoLvl, ammoCost, l.cost = l, l.cost, shot
+						end
+						break
+					end
+				end
+				if not ammoLvl then
+					lvl.cost = shot  -- (no Ammo effect: PoB's dummy path keeps the skill's own cost; make it the shot's)
+				end
+			else
+				shot = nil
+			end
+			local function finish(...)
+				if ammoLvl then
+					ammoLvl.cost = ammoCost
+				end
+				local out = actor and actor.output
+				if shot and out and type(out.EffectiveReloadTime) == "number" and type(out.Speed) == "number" then
+					local cycle = (out.TotalFiringTime or 0) + out.EffectiveReloadTime
+					local perReload = (out.EffectiveBoltCount and cycle > 0) and 1 / cycle or 0
+					local es = env.modDB:Flag(nil, "EnergyShieldProtectsMana")
+					for _, res in ipairs({ "Mana", "Life", "ES", "Ward", "Soul", "Rage", "ManaPercent", "LifePercent", "WardPercent" }) do
+						local cost = out[res .. "Cost"]
+						local key = (res == "Mana" and es) and "ES" or res
+						if type(cost) == "number" and cost > 0 and out[key .. "PerSecondHasCost"]
+								and type(out[key .. "PerSecondCost"]) == "number" then
+							out[key .. "PerSecondCost"] = out[key .. "PerSecondCost"] - cost * perReload + cost * out.Speed
+							out.LedgerCrossbowShotCost = 1
+						end
+					end
+				end
+				return ...
+			end
+			return finish(offence(env, actor, activeSkill, ...))
+		end
+		calcs.offence = wrappedOffence
+	end
 end
 
 local function installDerived()
@@ -5355,8 +6166,10 @@ local function installDerived()
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()
+	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
 	installArcticArmourBurst()
 	bridge.installLightningDotPerMinute()
+	bridge.installOverwhelmingFinal()  -- (RECHECK3E: 1.0's _final ids, MECHBB3 line 77)
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
@@ -5365,11 +6178,13 @@ local function installDerived()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
 	BRIDGE_R10.installExposureDefault()  -- (R10 POBA2D: 1.0.0 line 556, Exposure's default -30%)
 	installNoCritReroll()
+	BRIDGE_R10.installInevitableStep()  -- (GGG4, R10: 1.0.0 line 621, Inevitable Critical Hits' 50% step)
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
+	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
 	installConcoctionsNotUnarmed()
 	bridge.installFeral()  -- (R10 ITEMS6: the Feral keystone's martial melee weapons for Shapeshift skills)
 	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
@@ -5466,12 +6281,14 @@ local function installDerived()
 		end
 	end
 	local calcs = require("Modules.CalcBase")
+	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return
 	end
 	local perform = calcs.perform
 	wrappedPerform = function(env, ...)
 		setDerived(env)
+		BRIDGE_R10.applyWildwood(env)  -- (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses from this env's charms)
 		setAugmentCounts(env)
 		setNoCritReroll(env)
 		setBaseChanceSwap(env)
@@ -5983,6 +6800,8 @@ function bridge.frontier(args)
 			nodes[#nodes + 1] = {
 				id = id, name = node.dn, type = node.type, distance = distance,
 				path = path, modKey = node.modKey, unconnected = unconnected or nil,
+				-- (FINALIZE5, A67-179) the node's lines when asked (the quick fill's drawback check)
+				lines = args.lines and node.sd or nil,
 			}
 		end
 	end
@@ -7167,7 +7986,23 @@ installRadiusModel = function()
 		local percent = build and buildArg == build and radiusIncrease(override) or 0
 		local swapped = { }
 		if percent > 0 then
-			for _, entry in ipairs(socketedJewels()) do
+			local entries = socketedJewels()
+			-- (R10 MODEL23, TRAINFIX_12DEC (4)) a what-if into an EMPTY allocated socket: socketedJewels lists filled
+			-- sockets only, so the jewel a what-if puts there read its base radius (an UNDERCOUNT of every Time-Lost
+			-- jewel offered to an empty socket while the radius is enlarged; equipping it saw the larger one)
+			local repId = override and type(override.repSlotName) == "string"
+				and tonumber(override.repSlotName:match("^Jewel (%d+)$"))
+			local repSocket = repId and build.spec.nodes[repId]
+			if repSocket and repSocket.alloc and override.repItem then
+				local listed = false
+				for _, entry in ipairs(entries) do
+					listed = listed or entry.socket == repSocket
+				end
+				if not listed then
+					entries[#entries + 1] = { socket = repSocket, item = override.repItem }
+				end
+			end
+			for _, entry in ipairs(entries) do
 				local socket, item = entry.socket, entry.item
 				if override and override.repSlotName == "Jewel " .. socket.id then
 					item = override.repItem  -- the jewel a what-if puts there
@@ -7201,6 +8036,8 @@ installRadiusModel = function()
 		local function tagRunes(env, ...)
 			if type(env) == "table" and build and buildArg == build then
 				env.bridgeCharacterRunes = characterRuneCount(override)
+				-- (GGG5) the Expedition's endgame Boons under the 1.0 rules (BRIDGE_R10.addEndgameBoons, above)
+				BRIDGE_R10.addEndgameBoons(env, build.configTab and build.configTab.input)
 				helmetConditions(env)  -- (MECH90: Tolerant Equipment)
 				-- (MECHC72; COV64 via the manager 27 Nov 19:55) Gem Studded (Gemling Legionnaire, node 30996): "For each
 				-- colour of Socketed Support Gem that is most numerous, gain: Red ... Blue ... Green ...". On a tie PoB's
@@ -9710,12 +10547,27 @@ end
 -- Data.lua sets up a skill, put in a temporary group of its own as the main skill (so the build's attack, area,
 -- damage-type and crit modifiers apply as they would to it), calculated, and the group taken out again; the build's main
 -- group is put back. Gives AverageDamage, AverageHit, CritChance (or reason).
+-- (MODEL15, GAP3: 1.0's Living Bolt) args.weapon: a WEAPON Attack instead (no NonWeaponAttack type or flag: PoB uses the
+-- build's weapons, args.mult its Attack Damage); args.spell: a Spell Hit (Spell and Hit types, the spell flag; args.damage
+-- as spell_minimum / maximum_base_<type>_damage, args.crit its base Critical Hit Chance; args.melee: a Melee weapon Attack);
+-- args.constants {{ stat, value }}
+-- constant stats (e.g. a conversion). The row also gives mainHand, the main-hand weapon's type ("None" without one).
 function bridge.grantedAttackHit(args)
 	local calcs = require("Modules.CalcBase")
 	local id = "Bridge" .. tostring(args.id or "GrantedAttack")
 	local skillTypes = { [SkillType.Attack] = true, [SkillType.Area] = true, [SkillType.Triggered] = true,
 		[SkillType.Triggerable] = true, [SkillType.NonWeaponAttack] = true, [SkillType.UseGlobalStats] = true,
 		[SkillType.NoAttackOrCastTime] = true }
+	local baseFlags = { nonWeaponAttack = true, area = true }
+	if args.weapon then
+		skillTypes[SkillType.NonWeaponAttack], skillTypes[SkillType.Area] = nil, nil
+		baseFlags = { attack = true, melee = args.melee and true or nil }
+	elseif args.spell then
+		-- (PoB PoE2 0.5's hit type is SkillType.Damage, "Skill hits"; a later PoB's may be SkillType.Hit)
+		skillTypes = { [SkillType.Spell] = true, [SkillType.Hit or SkillType.Damage] = true, [SkillType.Triggered] = true,
+			[SkillType.Triggerable] = true, [SkillType.NoAttackOrCastTime] = true }
+		baseFlags = { spell = true, hit = true }
+	end
 	for _, name in ipairs(args.types or { }) do
 		if SkillType[name] then
 			skillTypes[SkillType[name]] = true
@@ -9726,8 +10578,9 @@ function bridge.grantedAttackHit(args)
 		local range = args.damage and args.damage[kind]
 		if range then
 			local low = kind:lower()
-			stats[#stats + 1] = "main_hand_weapon_minimum_" .. low .. "_damage"
-			stats[#stats + 1] = "main_hand_weapon_maximum_" .. low .. "_damage"
+			local prefix = args.spell and "spell_" or "main_hand_weapon_"
+			stats[#stats + 1] = prefix .. "minimum_" .. (args.spell and "base_" or "") .. low .. "_damage"
+			stats[#stats + 1] = prefix .. "maximum_" .. (args.spell and "base_" or "") .. low .. "_damage"
 			values[#values + 1], values[#values + 2] = tonumber(range[1]) or 0, tonumber(range[2]) or 0
 			interpolation[#interpolation + 1], interpolation[#interpolation + 2] = 1, 1
 		end
@@ -9742,7 +10595,7 @@ function bridge.grantedAttackHit(args)
 		levels = { [1] = { baseMultiplier = tonumber(args.mult) or 1, critChance = tonumber(args.crit) or 5,
 			levelRequirement = 0, cost = { Mana = 0 } } },
 		statSets = { [1] = { label = args.name or "Granted Attack", baseEffectiveness = 1, incrementalEffectiveness = 0,
-			baseFlags = { nonWeaponAttack = true, area = true }, constantStats = { }, stats = stats,
+			baseFlags = baseFlags, constantStats = args.constants or { }, stats = stats,
 			notMinionStat = { }, levels = { [1] = level } } },
 	}
 	skill.id, skill.modSource = id, "Skill:" .. id
@@ -9777,6 +10630,8 @@ function bridge.grantedAttackHit(args)
 				row[field] = jsonNumber(output[field])
 			end
 		end
+		local weapon = env.player.weaponData1
+		row.mainHand = weapon and weapon.type or "None"
 	end)
 	for at = #list, 1, -1 do
 		if list[at] == group then
@@ -10074,6 +10929,50 @@ end
 -- Active skills of the current build with what an assumption needs about them: base cooldown,
 -- cooldown recovery, and whether they generate Remnants. `levelStats = {names}` adds those skills'
 -- stats at their current level and quality (e.g. Iron Ward's store, which PoB doesn't read).
+-- (PBEXPORT5, AUDIT87 A80-45; the manager's ruling 12 Dec 01:34: one central lookup) over the 1.0 overlay a 0.5 stat id
+-- our readers ask for (pobaudit1.ARAKAALI_MAX, models.MUSTER_STAT, flasks.GORGE_STATS ...) reads its 1.0 rename's value
+-- on the same skill, so every model keeps its own ids. The pairs are the overlay's own (Data/BridgeStatRenames10.lua,
+-- loaded by engine/data10.lua: the regen keeps only pairs whose new id is in that build). { new, fixed }: the old id
+-- reads `fixed` where the new id is above 0 (Crystalline Shards: a 100% Impale chance became "Impale on Hit"). Over
+-- PoB's 0.5 data (BRIDGE_POB_DATA_10 unset) nothing is renamed. A skill that carries the old id itself keeps its value.
+function bridge.statRenamed10(stats, old)
+	local rename = BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and BRIDGE_STAT_RENAMES_10[old]
+	local value = rename and stats and stats[rename[1]]
+	if type(value) ~= "number" then
+		return nil
+	end
+	if rename[2] then
+		return value > 0 and rename[2] or nil
+	end
+	return value
+end
+
+-- every renamed 0.5 id a built stats table lacks, added (levelStats rows)
+function bridge.addRenamed10(stats)
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 and stats then
+		for old in pairs(BRIDGE_STAT_RENAMES_10) do
+			if stats[old] == nil then
+				stats[old] = bridge.statRenamed10(stats, old)
+			end
+		end
+	end
+	return stats
+end
+
+-- the 0.5 ids whose 1.0 rename is `new` ({ [old] = fixed or false }), or nil
+function bridge.renamedFrom10(new)
+	local olds
+	if BRIDGE_POB_DATA_10 and BRIDGE_STAT_RENAMES_10 then
+		for old, rename in pairs(BRIDGE_STAT_RENAMES_10) do
+			if rename[1] == new then
+				olds = olds or { }
+				olds[old] = rename[2] or false
+			end
+		end
+	end
+	return olds
+end
+
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
@@ -10661,6 +11560,23 @@ function bridge.activeSkills(args)
 				skills[#skills].summon = summon
 			end
 		end
+		if wantStats[effect.name] then
+			-- (R10 MODEL21) your minion modifiers on a Physical area spell hit the skill's own minion casts (Bone
+			-- Offering's spike: its explosion, models.bone_offering_explosion_model's row): the skill's MinionModifier
+			-- lines (yours and its supports', as the Wardbound block below) in a fresh list, calcLib.mod of Damage and
+			-- PhysicalDamage (INC and MORE). PoB has no minion for the spike, so nothing else reads them.
+			local ok, more = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				local minionMods = new("ModList")
+				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
+					minionMods:AddMod(value.mod)
+				end
+				return calcLib.mod(minionMods, { flags = bit.bor(ModFlag.Spell, ModFlag.Hit, ModFlag.Area),
+					keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Hit, KeywordFlag.Physical) },
+					"Damage", "PhysicalDamage")
+			end)
+			skills[#skills].minionHitMore = ok and type(more) == "number" and more or nil
+		end
 		if wantStats[effect.name] and effect.statSets and effect.statSets[1] then
 			-- every stat set's stats (the first set's value wins where two share a stat); ledger
 			-- gem_stat entries read stats of any set
@@ -10673,7 +11589,7 @@ function bridge.activeSkills(args)
 					end
 				end
 			end
-			skills[#skills].levelStats = stats
+			skills[#skills].levelStats = bridge.addRenamed10(stats)  -- (PBEXPORT5, A80-45: 0.5 ids read their 1.0 rename)
 		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)
@@ -10685,6 +11601,9 @@ function bridge.activeSkills(args)
 						altGemQuality())
 					for _, stat in ipairs(args.supportStats) do
 						local value = ok and built and built[stat]
+						if value == nil and ok and built then
+							value = bridge.statRenamed10(built, stat)  -- (PBEXPORT5, A80-45: its 1.0 rename over the overlay)
+						end
 						if type(value) == "number" then
 							stats[stat] = (stats[stat] or 0) + value
 						end
@@ -10707,11 +11626,25 @@ function bridge.activeSkills(args)
 							found = found or { }
 							found[pair[1]] = (found[pair[1]] or 0) + (pair[2] or 0)
 						end
+						-- (PBEXPORT5, A80-45) a 1.0 rename of a stat listed here counts under the listed 0.5 id
+						for old, fixed in pairs(bridge.renamedFrom10(pair[1]) or { }) do
+							if modelSupportStats[old] then
+								local v = pair[2] or 0
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed and (v > 0 and fixed or 0) or v)
+							end
+						end
 					end
 					for _, name in ipairs(set.stats or { }) do
 						if modelSupportStats[name] then
 							found = found or { }
 							found[name] = (found[name] or 0) + 1
+						end
+						for old, fixed in pairs(bridge.renamedFrom10(name) or { }) do
+							if modelSupportStats[old] then
+								found = found or { }
+								found[old] = (found[old] or 0) + (fixed or 1)
+							end
 						end
 					end
 				end
@@ -11297,20 +12230,61 @@ function bridge.unsupportedInBuild()
 	return { lines = found }
 end
 
--- Campaign quest rewards that are a choice (Configuration tab lists), as PoB names them
+-- Campaign quest rewards that are a choice (Configuration tab lists), as PoB names them. (GGG6) Each with its area level
+-- and whether this character's level has reached it (BRIDGE_QUEST.reached); `fixed`: the rewards that are a checkbox
+-- (PoB's defaultState true), the same way, for conditions.choose_quests to untick the unreached ones.
 function bridge.questOptions()
-	local quests = { }
+	local quests, fixed = { }, { }
 	for _, quest in ipairs(data.questRewards) do
+		local var = "quest" .. quest.Description .. quest.Area .. quest.Info
 		if quest.useConfig ~= false and quest.Options then
 			quests[#quests + 1] = {
-				var = "quest" .. quest.Description .. quest.Area .. quest.Info,
+				var = var,
 				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+				info = quest.Info,
 				options = quest.Options,
-				current = build.configTab.input["quest" .. quest.Description .. quest.Area .. quest.Info],
+				current = build.configTab.input[var],
+				areaLevel = BRIDGE_QUEST.areaLevel(quest),
+				reached = BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)),
+			}
+		elseif quest.useConfig ~= false and quest.Stat then
+			local current = build.configTab.input[var]
+			fixed[#fixed + 1] = {
+				var = var,
+				label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+				stat = quest.Stat,
+				areaLevel = BRIDGE_QUEST.areaLevel(quest),
+				reached = BRIDGE_QUEST.reached(BRIDGE_QUEST.areaLevel(quest)),
+				ticked = current == true or (current == nil and (build.configTab.defaultState or { })[var] == true),
 			}
 		end
 	end
-	return { quests = quests }
+	-- (GGG5) the fixed endgame Boons this build takes (none under the 0.5 rules): { name, text }
+	local boons = { }
+	for _, boon in ipairs(BRIDGE_R10.endgameBoons(build.configTab.input)) do
+		boons[#boons + 1] = { name = boon.name, text = table.concat(boon.lines, "\n\t") }
+	end
+	-- (GGG6, the manager 12 Dec 09:56 / 10:44) the rewards listed but not counted under 1.0: PoB's Interlude rewards
+	-- (GONE_10) and any NEW_10 book marked `counted = false`: { label, points, why }
+	local uncounted = { }
+	if rules10_on() then
+		for _, quest in ipairs(data.questRewards) do
+			local why = quest.questPoints and BRIDGE_QUEST.GONE_10[quest.Info or ""]
+			if why then
+				uncounted[#uncounted + 1] = { label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+					points = quest.questPoints, why = why }
+			end
+		end
+		for _, quest in ipairs(BRIDGE_QUEST.NEW_10) do
+			if quest.counted == false then
+				uncounted[#uncounted + 1] = { label = string.format("%s: %s (%s)", quest.Description, quest.Area, quest.Info),
+					points = quest.questPoints, why = quest.why }
+			end
+		end
+	end
+	return { quests = quests, boons = boons, fixed = fixed, uncounted = uncounted, level = build.characterLevel, byLevel = BRIDGE_QUEST.on(),
+		endgameLevel = BRIDGE_QUEST.ENDGAME_LEVEL, questPoints = BRIDGE_QUEST.points(),
+		ascendancyPoints = BRIDGE_QUEST.ascendancyPoints(), ascendancySets = BRIDGE_QUEST.ASCENDANCY_SETS }
 end
 
 -- Text of everything the build draws modifiers from, for evidence checks (does the build have a
@@ -11539,6 +12513,12 @@ function bridge.sourceLines()
 	for _, entry in ipairs(overrideOrder) do
 		entry.share = math.min(entry.share, 1)
 	end
+	-- (R10 UNIQ10) Pragmatism's Wildwood Empowerment: each charm's bonus lines, as the build's own (BRIDGE_R10.wildwood)
+	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
+		for _, text in ipairs(found.lines) do
+			add("wildwood:" .. found.key, text)
+		end
+	end
 	return { lines = lines, shares = shares, overrides = overrideOrder }
 end
 
@@ -11665,8 +12645,22 @@ function bridge.costWarnings()
 	return { lists = lists }
 end
 
+-- (GGG3) The loaded tree's nodes PoB allocates for no point (isFreeAllocate: pointsOver / CountAllocNodes skip them).
+-- 0_5: Smith's Masterwork, Sanguimancy, Sacred Unity; 1_0 (GGG's isFree): those and Master at Arms' 7 Weapon Masteries.
+-- Item-granted nodes (isGrantedPassive) are left out: the spec marks them free only while an item grants them.
+function bridge.freeNodes()
+	local ids = { }
+	for id, node in pairs(build.spec.tree.nodes) do
+		if node.isFreeAllocate and not node.isGrantedPassive then
+			ids[#ids + 1] = id
+		end
+	end
+	table.sort(ids)
+	return { ids = ids }
+end
+
 function bridge.pointBudget()
-	local questPoints = build.acts[build.maxActs].questPoints
+	local questPoints = BRIDGE_QUEST.points()  -- (GGG6: by the character's level)
 	local used, ascUsed = countAllocated()
 	-- (SEARCHD5) plus the points the build's own lines grant ("Grants 1 Passive Skill Point": the tree's Passive Point
 	-- nodes; PoB's output.ExtraPoints, which pointsOver already credits): example build 19 holds one and read 2 over here
@@ -11674,7 +12668,7 @@ function bridge.pointBudget()
 	local output = build.calcsTab and build.calcsTab.mainOutput
 	local granted = output and output.ExtraPoints or 0
 	return {
-		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints + granted, ascendancy = 8,
+		passives = math.max(build.characterLevel - 1, 0) + questPoints + extraPassivePoints + granted, ascendancy = BRIDGE_QUEST.ascendancyPoints(),
 		used = used, ascendancyUsed = ascUsed, questPoints = questPoints,
 	}
 end
@@ -11823,8 +12817,14 @@ local skillTypeNames
 local function skillTypeList(types)
 	if not skillTypeNames then
 		skillTypeNames = { }
+		-- (PBEXPORT2, BRIDGE_POB_DATA_10) the 1.0 overlay's Global.lua gives a renamed type its new name at PoB's value
+		-- (Hit = Damage's, ShieldSkill = RequiresShield's) and lists it in SkillTypeAlias: one value, two names. Our
+		-- readers use PoB's names, so the alias never takes the value's name (pairs' order would pick either).
+		local alias = BRIDGE_POB_DATA_10 and rawget(_G, "SkillTypeAlias") or { }
 		for name, id in pairs(SkillType) do
-			skillTypeNames[id] = name
+			if not alias[name] then
+				skillTypeNames[id] = name
+			end
 		end
 	end
 	local list = { }
@@ -12357,6 +13357,15 @@ function bridge.chargeGain()
 	-- each type's damage taken per hit (MECHC6: the boss's types come at their full size, boss_hits.config_vars; flasks.py
 	-- weights them by each type's share of the boss's hits)
 	local takenByType = setmetatable({ }, { __jsontype = "object" })
+	-- (R10 MODEL21, A67-186) Mind over Matter over the boss's hits: each type's hit at its own share (PoB's shared +
+	-- {Type}MindOverMatter, CalcDefence 595 / 2992), weighted by the type's taken hit; the shared share with no hit
+	local momTaken, momWeight, momShared = 0, 0, output.sharedMindOverMatter or 0
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local hit = output[kind .. "TakenHit"] or 0
+		momTaken = momTaken + hit * math.min(momShared + (output[kind .. "MindOverMatter"] or 0), 100)
+		momWeight = momWeight + hit
+	end
+	momTaken = momWeight > 0 and momTaken / momWeight or momShared
 	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
 		boss[kind] = output[kind .. "EnemyDamage"] or 0
 		takenByType[kind] = output[kind .. "TakenHit"] or 0
@@ -12429,7 +13438,7 @@ function bridge.chargeGain()
 		lifeFlaskConstant = lifeFlaskConstant, lifeFlaskLess = lifeFlaskLess, lifeEffectKept = lifeEffectKept,
 		-- what fills and drains Life and Mana in the fight (MECHC4, flasks.full_pool_cap: a Life / Mana flask's effect ends
 		-- when the pool is full)
-		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = output.sharedMindOverMatter or 0,
+		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = momTaken,
 		energyShield = output.EnergyShield or 0, esRegen = output.EnergyShieldRegenRecovery or 0,
 		lifeRegen = output.LifeRegenRecovery or 0, manaRegen = output.ManaRegenRecovery or 0,
 		lifeCost = output.LifePerSecondCost or 0, manaCost = output.ManaPerSecondCost or 0,

@@ -27,8 +27,10 @@ def test_r101_66_roar_hits_only_through_a_freeze(rules10):
     assert "R101-66" in basis and "UNVERIFIED reading of 'Consuming" not in basis
 
 
-# ---- R101-69: Earthshatter's pillars 6 / 7 / 8 / 9 at levels 7-11 / 12-15 / 16-19 / 20 (MEDIUM-LOW) ----
-@pytest.mark.parametrize("level, pillars", [(7, 6), (11, 6), (12, 7), (15, 7), (16, 8), (19, 8), (20, 9), (21, 9), (3, 6)])
+# ---- R101-69 (RECHECK4: the 1.0 data's spike_slam_max_spikes): 5 at 1-4, 6 at 5-8, 7 at 9-12, 8 at 13-16, 9 at 17-20,
+# 10 at 21-28 ----
+@pytest.mark.parametrize("level, pillars", [(1, 5), (4, 5), (5, 6), (8, 6), (9, 7), (12, 7), (13, 8), (16, 8), (17, 9),
+                                            (20, 9), (21, 10), (29, 11), (40, 12)])
 def test_r101_69_earthshatter_pillars_by_level(rules10, level, pillars):
     assert models.earthshatter_1_0(6, 6.0, level)[0] == pillars
 
@@ -37,15 +39,20 @@ def test_r101_69_earthshatter_0_5_keeps_six(rules05):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (6, 6.0)
 
 
-# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud growing +30% a second to +80..100% (LOW) ----
-def test_r101_68_gas_grenade_cloud_radius(rules10):
+# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud; its growth by gem level from the 1.0 files (GAP3) ----
+def test_r101_68_gas_grenade_cloud_radius(rules10, monkeypatch):
     # (MECHBB5, A66-49: the 1.8 m base and its growth, for RAMP16's cloud_growth_stay to grow once)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     radius, grow, how = models.gas_grenade_cloud_1_0(2.0, 20)  # PoB's 0.5 2 m at 20, no area modifiers
-    assert radius == pytest.approx(1.8) and grow == (pytest.approx(30.0), pytest.approx(100.0), "radius")
-    assert "917" in how and "RE-CHECK at 1.0" in how and "3.60 m" in how
-    # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, cap +80%
+    assert radius == pytest.approx(1.8) and grow == (pytest.approx(35.0), pytest.approx(140.0), "radius")
+    assert "917" in how and "27312575" in how and "4.32 m" in how
+    # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, +20%/s to +80%
     radius, grow, _ = models.gas_grenade_cloud_1_0(2.8, 1)
-    assert radius == pytest.approx(2 * 1.8) and grow[1] == pytest.approx(80.0)
+    assert radius == pytest.approx(2 * 1.8) and grow[:2] == (pytest.approx(20.0), pytest.approx(80.0))
+    assert models.gas_grenade_growth_10(14) == (25.0, 100.0) and models.gas_grenade_growth_10(40) == (50.0, 200.0)
+    # over the 1.0 PoB overlay PoB's radius is 1.0's already: not rescaled, still grown
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.gas_grenade_cloud_1_0(2.0, 20)[:2] == (2.0, (35.0, 140.0, "radius"))
     assert models.cloud_grown_radius(1.8, 10.0, 30.0, 100.0, "radius") == pytest.approx(3.6)
     assert models.cloud_grown_radius(1.8, 2.0, 30.0, 100.0, "radius") == pytest.approx(1.8 * 1.6)
 
@@ -64,7 +71,7 @@ def test_mean_growth_edges():
 def test_871_872_molten_aftershock_rules(rules10):
     for name in ("Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer", "Starborn Onslaught"):
         gap, less, branches, how = models.molten_aftershock_1_0(name)
-        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "RE-CHECK at 1.0" in how
+        assert (gap, less, branches) == (0.5, 0.3, False) and "871" in how and "the 1.0 export" in how  # (RECHECK3D)
     assert models.molten_aftershock_1_0("Sunder")[:3] == (0.2, 1.0, True)
 
 
@@ -85,6 +92,14 @@ def test_872_a_makers_slam_aftershocks_deal_70_less(rules10):
     sunder = replace(fissure, name="Sunder")
     assert models.aftershock_model(hymn, {}, sunder, slam, [], {"Two Hand Mace"})[0] == [
         models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Sunder"), 2.0)]
+    # (RECHECK4, the 1.0 files, R101-84) Molten Crash / Forge Hammer hold the -70 on their Fissure sets only: their own
+    # slam Aftershocks deal full damage
+    for name in ("Molten Crash", "Forge Hammer"):
+        assert models.aftershock_model(hymn, {}, replace(fissure, name=name), slam, [], {"Two Hand Mace"})[0] == [
+            models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, name), 2.0)]
+    starborn = replace(fissure, name="Starborn Onslaught")
+    assert models.aftershock_model(hymn, {}, starborn, slam, [], {"Two Hand Mace"})[0] == [
+        models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (1.3 / 2 - 1), "Starborn Onslaught"), 2.0)]
 
 
 def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):
@@ -102,9 +117,10 @@ def test_925_galvanic_rounds_damage_by_level(rules10):
         mods, notes = models.gem_damage_1_0(skill)
         assert not mods or "925" in notes[0]["basis"]
         return 1 + mods[0]["value"] / 100 if mods else 1.0
-    assert ratio(20) == pytest.approx(190 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
+    # (RECHECK3: the 1.0 export's GalvanicRoundsPlayer reads 109% at 20, not the note's 190%: x3.0 at every level)
+    assert ratio(20) == pytest.approx(109 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
     assert ratio(1) == pytest.approx(3.0, abs=1e-4)
-    assert 3.0 < ratio(10) < 190 / 36
+    assert 3.0 <= ratio(10) <= 109 / 36
     assert ratio(20, "Pulse") == pytest.approx(0.0)  # (R101-83: 1.0's Galvanic Rounds has no pulse)
     # the 1.0 name isn't keyed (PoB 0.5's "Galvanic Shards" is 1.0's Shockburst Shards: the names swap)
     assert models.gem_damage_1_0(models.Skill("Galvanic Shards", group=2, attack=True, gem_level=20)) == ([], [])
@@ -269,24 +285,27 @@ def test_flammability_stacks_on_pobs_own_hit_chance():
 def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
     import dataclasses
     curse = models.CurseUse("Vulnerability", 1.0, "x", False, 9.0, hexblast=True, delay=1.5)
-    # put back by itself: early 0.35 / 1.5 = 0.233 detonations' worth a second against waiting 1 / 6.0 = 0.167
+    # put back by itself: early 0.353 / 1.5 = 0.235 PoB hits' worth a second against waiting 1.058 / 6.0 = 0.176
+    # (RECHECK6: the 1.0 game files' shares of PoB's 0.5 hit, models.hexblast_shares_10)
     assert models.hexblast_play(curse, 0.0)[2]
-    # the curse raises other damage by hex_other detonations a second while on; waiting carries it 4.5 s of 6.0:
-    # 0.167 + 0.75 x hex_other beats 0.233 above hex_other = 0.089
-    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.08), 0.0)[2]
-    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.1), 0.0)
-    assert not early and value == 1.0 and cycle == pytest.approx(6.0)
+    # the curse raises other damage by hex_other PoB hits a second while on; waiting carries it 4.5 s of 6.0:
+    # 0.176 + 0.75 x hex_other beats 0.235 above hex_other = 0.078
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.07), 0.0)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.09), 0.0)
+    assert not early and value == pytest.approx(3 * 2.75 / 7.8) and cycle == pytest.approx(6.0)
 
 
 # ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----
 @pytest.mark.parametrize("set_label, level, ratio", [
     ("Poison Cloud", 5, 232 / 218), ("Poison Cloud", 20, 779 / 612), ("Explosion", 5, 261 / 218),
-    ("Poison Cloud", 12.5, (232 / 218 + 779 / 612) / 2), ("Poison Cloud", 1, 232 / 218), ("Poison Cloud", None, 779 / 612)])
+    # (RECHECK3B: the 1.0 export's ratio at every level: 13 reads 1.1283, not the ends' line; 40 x1.9304, not 20's)
+    ("Poison Cloud", 12.5, (1.1143 + 1.1283) / 2), ("Poison Cloud", 1, 1.0667), ("Poison Cloud", None, 779 / 612),
+    ("Poison Cloud", 13, 1.1283), ("Poison Cloud", 40, 1.9304)])
 def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio):
     from builder.search.models import Skill
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
     assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
-    assert "1.0.0 line 917" in notes[0]["basis"] and "LOW" in notes[0]["basis"]
+    assert "1.0.0 line 917" in notes[0]["basis"] and "1.0 export" in notes[0]["basis"]  # (RECHECK3C: read at every level)
 
 
 # ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----
@@ -428,12 +447,12 @@ def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirit
 
 
 # ---- the manager 07:21: under 1.0 (line 868) every use of a totem's skill costs you: read once, uncut ----
-def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
+def test_1_0_a_spell_totems_spell_costs_each_use_and_placing_is_free(rules10):
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # POE2T14350's build under 1.0: Fireball 104 a use at Speed 0.4667 (one totem: no count line), 1 totem
-    # (totem_model's line absent): 48.5 a second for the uses + 104 x 0.249 (its per-placement cost at the
-    # replacement rate, MECHC103's rule-5 reading) + the Spell Totem's 121 x 0.249
+    # (totem_model's line absent): 48.5 a second for the uses; (RECHECK3D) placing costs nothing in 1.0: the Spell
+    # Totem's 121 x0 (the 1.0 export: no cost) and Fireball's own cost no longer charged a placement
     stats = {"ManaCost": 104.0, "ManaPerSecondCost": 155.48, "TotemPlacementSpeed": 1.495, "TotemDuration": 0.0,
              "ManaRegenRecovery": 17.0, "Speed": 0.4667}
     spell = Skill("Fireball", group=1, spell=True, by_totem=True)
@@ -445,11 +464,12 @@ def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
                                           if method == "useRates" else base_call(method, **kw))
     mods, notes = Assumptions.mana_cap(me, spell, {}, [spell, totem])
     per = 2 / 8.019
-    spend = 104 * 0.4667 + 104 * per + 121 * per
+    assert per > 0
+    spend = 104 * 0.4667
     assert mods[0]["value"] == pytest.approx(100 * (17 / spend - 1), abs=0.3), (mods, notes)
-    assert "line 868" in notes[0]["basis"]
+    assert "line 868" in notes[0]["basis"] and "places for no cost in 1.0" in notes[0]["basis"]
     ratio = me.build.totem_cost_ratio["Mana"]
-    assert ratio == pytest.approx((155.48 * per / 1.495 + 104 * 0.4667) / 155.48, abs=1e-3)
+    assert ratio == pytest.approx(104 * 0.4667 / 155.48, abs=1e-3)
     assert me.build.main_cost_share == 1.0  # (objective reads PoB's figure with the ratio's MORE: whole)
     # recovery.totem_cost_10 gives PoB that ratio as a MORE on the cost
     from builder.search import recovery

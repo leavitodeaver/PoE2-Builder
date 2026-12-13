@@ -20,8 +20,8 @@ def test_cold_exposure_fires_on_the_main_skills_freezes_under_1_0(monkeypatch):
     # the other groups' buildup on the one bar is theirs: the main skill's share of the fill only
     shared = {**stats, "_buildup_others": {"Freeze": models.hits_per_second(stats) * 0.10}}
     assert conditions.own_freeze_rate(shared)[0] == pytest.approx(models.buildup_rate(shared, "Freeze") / 2)
-    # the guessed 1.0 stat id reads the same way
-    new = {**stats, "_exposure_supports": {"inflict_exposure_for_x_ms_on_freeze": 8000}}
+    # the 1.0 export's stat id (RECHECK3: SupportColdExposurePlayer) reads the same way
+    new = {**stats, "_exposure_supports": {"support_apply_exposure_for_X_ms_on_freeze": 8000}}
     assert conditions._exposure_support_sources(new)[0][0] == pytest.approx(min(1.0, rate * 8))
     # on a side skill: 0, labelled
     side = {"_side_rows": [{"index": 3, "name": "Frost Bomb", "hits": 1.0, "crits": 0.5, "types": ["Cold"], "how": "x"}],
@@ -69,8 +69,11 @@ def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkey
     from builder.search import assumptions, mecha2
 
     monkeypatch.setenv("POE2_RULES", "1.0")
-    assert mecha2.battershout_flat(20)[0] == pytest.approx((215 + 322) / 2)
-    assert mecha2.battershout_flat(21)[0] == pytest.approx((215 + 322) / 2 * 1.055)
+    # (RECHECK3: the 1.0 export's TriggeredBattershoutExplosionPlayer table: level 20 214.9-322.4, 21 247.6-371.4, 10
+    # 46.4-69.6; the old 5.5%-a-level reading gave level 10 x2.7 too much)
+    assert mecha2.battershout_flat(20)[0] == pytest.approx((214.9 + 322.4) / 2)
+    assert mecha2.battershout_flat(21)[0] == pytest.approx((247.6 + 371.4) / 2)
+    assert mecha2.battershout_flat(10)[0] == pytest.approx((46.4 + 69.6) / 2)
     asked = {}
 
     class Build:
@@ -87,7 +90,7 @@ def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkey
             return {"groups": [{"index": 2, "warcry": "Infernal Cry", "AverageDamage": 3000.0}], "found": 1}
 
     dps, notes = assumptions.battershout(Build())
-    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0 + 268.5)  # (Fireball's level 25 not read)
+    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0 + 268.65)  # (Fireball's level 25 not read)
     assert "215-322" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.battershout_flat(20) == (0.0, "")
@@ -118,13 +121,15 @@ def test_birth_of_furys_flamewalker_skill_lays_its_trail_as_the_old_line_did():
     step"; the passive notable Flamewalker isn't read as it."""
     from builder.search import mecha2
 
-    assert mecha2.flamewalker_trail("Grants Skill: Level 19 Flamewalker") == 4.0
+    # (RECHECK3B: the 1.0 export's flamewalker.csd "lasts 6 seconds", as though dealing 1011-1516 at level 19)
+    assert mecha2.flamewalker_trail("Grants Skill: Level 19 Flamewalker") == 6.0
     assert mecha2.flamewalker_trail("Gain 15% of Damage as Extra Fire Damage while on Ignited Ground") == 0.0
     assert mecha2.flamewalker_trail("Flamewalker") == 0.0
     stats = {"_distance_choice": (1.0, "x")}
     pieces: list = []
     share, how = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], stats, None, pieces)
-    assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 4.0 and pieces[0][3] is None
+    assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 6.0
+    assert pieces[0][3] == pytest.approx((1011 + 1516) / 2, abs=1.0)
     still = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], {**stats, "_stationary": True})
     assert still[0] == 0.0 and "stands still" in still[1]
 
@@ -147,7 +152,8 @@ def test_radiance_ignites_the_boss_in_reach_of_its_light_scaled_area():
 
     line = ["Grants Skill: Level 19 Radiance"]
     share, how, fire = mecha2.radiance_ignite(line, 3.0, 3.5, 1.44)  # (3 m x 1.2 = 3.6 m reaches 3.5 m)
-    assert share == 1.0 and fire == 200.0 and "RE-CHECK at 1.0" in how
+    # (RECHECK3B: the 1.0 export's RadiancePlayer, 972-1458 at level 19, not the old aura's 200)
+    assert share == 1.0 and fire == pytest.approx((972 + 1458) / 2, abs=1.0) and "RE-CHECK at 1.0" in how
     assert mecha2.radiance_ignite(line, 3.0, 3.5, 1.0)[0] == 0.0
     assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 3.0, 1.0, 1.0) == (0.0, "", 0.0)
 
@@ -173,8 +179,8 @@ def test_myris_uxors_executioner_raises_the_cull_threshold_and_low_life_damage()
     mods, notes = mecha2.executioner_mods(["Grants the Executioner Buff, which grants 100% increased Culling Strike "
                                            "Threshold and 100% increased Damage against Enemies on Low Life"])
     assert mods == [models.raw_mod("CullPercent", "INC", 100.0),
-                    models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife")]
-    assert "RE-CHECK at 1.0" in notes[0]["confidence"]
+                    models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife", mod_flags=["Hit"])]
+    assert "KeywordPopups" in notes[0]["confidence"]  # (RECHECK3D: the 1.0 keyword settles both 100s, Hits only)
     assert mecha2.executioner_mods(["40% increased Damage with Hits against Enemies that are on Low Life"]) == ([], [])
     assert mecha2.executioner_mods(["Executioner's Guillotine"]) == ([], [])
 
@@ -218,8 +224,9 @@ def test_thunderous_impact_hit_hands_the_bridge_the_level_20_roll():
     fake = Fake()
     assert mecha2.thunderous_impact_hit(fake) == {"AverageDamage": 1}
     assert fake.seen[0] == "grantedAttackHit"
-    assert fake.seen[1]["mult"] == pytest.approx(4.43 * 4.08 / 3.79) and fake.seen[1]["crit"] == 9  # (the level-20 roll)
-    assert fake.seen[1]["damage"] == {"Physical": [150, 224], "Lightning": [38, 710]}  # (level 19 x Blood Explosion's curve)
+    # (RECHECK3: the 1.0 export's level-20 row of TriggeredThunderousImpactPlayer: 487%, 149-224 / 37-709, 9%)
+    assert fake.seen[1]["mult"] == pytest.approx(4.87) and fake.seen[1]["crit"] == 9  # (the level-20 roll)
+    assert fake.seen[1]["damage"] == {"Physical": [149, 224], "Lightning": [37, 709]}
 
 
 def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_own(monkeypatch):
@@ -228,7 +235,10 @@ def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_ow
 
     assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 7) == pytest.approx(2.73)
     assert mecha2.gas_arrow_10_multiplier("Explosion", 20) == pytest.approx(8.76)
-    assert 3.07 < mecha2.gas_arrow_10_multiplier("Explosion", 13) < 8.76
+    assert mecha2.gas_arrow_10_multiplier("Explosion", 13) == pytest.approx(4.74)  # (RECHECK3B: the export, not a curve)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 13) == pytest.approx(4.22)  # (the geometric curve read 4.43)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 1) == pytest.approx(1.60)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 45) == pytest.approx(52.41)
     assert mecha2.gas_arrow_10_multiplier("Arrow", 20) == 0.0
     sets = [{"label": "Arrow", "TotalDPS": 100.0, "BaseMultiplier": 0.94, "GemLevel": 20},
             {"label": "Poison Cloud", "TotalDPS": 218.0, "PoisonDPS": 50.0, "BaseMultiplier": 2.18, "GemLevel": 20},
@@ -321,5 +331,10 @@ def test_granted_skill_lines_read_cov75s_ssf_range_text_at_the_level_20_roll():
     assert mecha2.granted_level("no grant") == 0
     assert mecha2.flamewalker_trail(flamewalker) == mecha2.FLAMEWALKER_GROUND_SECONDS
     assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[0] == 1.0
+    # (RECHECK3B) the level-20 roll's damage: 1127-1690 / 1172-1758 (the 1.0 export)
+    assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[2] == pytest.approx((1127 + 1690) / 2, abs=1.0)
+    assert mecha2.flamewalker_fire(flamewalker) == pytest.approx((1172 + 1758) / 2, abs=1.0)
+    assert mecha2.flamewalker_fire("Grants Skill: Level 1 Flamewalker") == pytest.approx(30.3)
+    assert mecha2.flamewalker_fire("no grant") is None
     assert mecha2.thunderous_landings(impact, {"Leap Slam": ({"Jumping"}, 0.5)})[0] == 0.5
     assert not mecha2.RADIANCE_LINE.search("Grants Skill: Level (1-20) Radiance Of Something".replace("Radiance ", "Radiancer "))

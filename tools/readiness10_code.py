@@ -112,7 +112,9 @@ def names_from_game(folder: Path) -> dict[str, set[str]]:
         out["gem"] |= {e["Name"] for e in effects if e.get("Name")}
     words, layout = _table(folder, "Words"), _table(folder, "UniqueStashLayout")
     if words is not None and layout is not None:
-        out["unique"] = {words[r["WordsKey"]]["Text"] for r in layout if r.get("WordsKey") is not None}
+        # (GAP3) Text2 is the displayed name; Text the old internal one (RELEASE_DAY_RESULTS: the 5 unique renames live in Text2)
+        out["unique"] = {(words[r["WordsKey"]].get("Text2") or words[r["WordsKey"]].get("Text")) for r in layout
+                         if r.get("WordsKey") is not None} - {None, ""}
     passives = _table(folder, "PassiveSkills")
     if passives is not None:
         out["node"] = {p["Name"] for p in passives if p.get("Name")}

@@ -18,6 +18,7 @@ import dataclasses
 import json
 import math
 import os
+import time
 import random
 import re
 from collections.abc import Callable
@@ -27,6 +28,7 @@ from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
+from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
 from builder.search.context import ARMOUR_SLOTS, JEWELLERY_SLOTS, SLOT_TYPE, ItemOption, implicit_variant, implicit_variants
 from builder.search.flasks import (
     CHARM_SLOTS, FLASK_SLOTS, RECOVERY_FIELDS, Charges, charges_per_second, is_flask_slot,
@@ -89,6 +91,8 @@ AFFIX_LIMIT = {"Prefix": 3, "Suffix": 3}
 #   Off Hand is empty and you have a One-Handed Martial Weapon equipped in your Main Hand", with no helmet line (checked:
 #   PassiveSkills / KeywordPopups DanceWithDeath; coverage.NO_JEWEL_FACTIONS; poe2db Timeless_Jewel lists keystones only
 #   for Heroic Tragedy and Undying Hate; AUDIT26 A26-4). Matched by line, so it moves no build.
+#   (SLOTS1, 11 Dec) The Bringer of Rain (Helmet): "Can't use Body Armour": its ONE owner is ITEM_SLOT_RESTRICTIONS below
+#   (SEARCHB25, on main; TRAIN178 dropped SLOTS1's second copy here, which ignored SEARCHB25's switch).
 # Matched by line, from every allocated passive and equipped item (Build sourceLines), not by passive name.
 SLOT_RESTRICTIONS = {
     "Can only use a Normal Body Armour": ("Body Armour", "normal"),
@@ -160,6 +164,8 @@ def affix_limits(base: dict, limits: dict[str, int] = AFFIX_LIMIT) -> dict[str, 
     return limits
 
 
+# (SLOTS1) a line that pays for EMPTY charm slots: Sacred Flow (Shaman), Magnum Opus (anoint); PoB's EmptyCharms
+EMPTY_CHARM_LINE = re.compile(r"empty Charm slot", re.I)
 CAPPED_FLASKS = "capped_flasks"  # (SEARCH44: build attribute {slot: raw}: a damage flask switched off for the button cap)
 
 
@@ -265,6 +271,11 @@ SWITCH_ROUND_SHARE = "POE2_SEARCH_ROUND_SHARE"
 ROUND_SHARE = 0.3  # (LOW, a search-effort setting, as RESIST_SWAP_SHARE)
 # A diagnostic: a file path; each full gear round appends one JSON line (the time its round-level work found left)
 SWITCH_ROUND_LOG = "POE2_SEARCH_ROUND_LOG"
+# (SEARCHB28; the manager 11 Dec 10:28: measure per-slot visit times and the round budget on a real run) A diagnostic: a
+# file path; EVERY gear round (full, partial or narrow) appends one JSON line: the time it was given, the source-item
+# trials' seconds, and each slot's visit in order (seconds, the score gained) or "skipped" past the deadline. Never read
+# by the search.
+SWITCH_SLOT_LOG = "POE2_SEARCH_SLOT_LOG"
 # (SEARCHB10; the manager, 26 Nov 05:34, SPEED4's research/speed-starved-rounds.md ranked item 0) The full gear round's
 # per-slot work (anoints, rune sockets) reaches only its first 1-2 slots in a gate (POE2T7890: 7 full rounds, none past
 # its second slot), and finalize runs no gear round, so the delivered 2b75b build's Amulet had no anoint: Lasting Trauma
@@ -559,6 +570,9 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 # with the time finalize hands it (fill_empty's `seconds`: at most LATE_FILL_SECONDS and LATE_FILL_RATIO x finalize's own)
 SWITCH_LATE_FILL = "POE2_SEARCH_LATE_FILL"
 LATE_FILL_SECONDS = 60.0  # (LOW, a search-effort setting, as POLISH_SECONDS)
+# (FINALIZE5) Gear.late_fill's hard stop at its window (POE2_SEARCH_LATE_FILL_HARD=0: none); its slack past the window
+LATE_FILL_HARD = os.environ.get("POE2_SEARCH_LATE_FILL_HARD", "1") != "0"
+LATE_FILL_GRACE = 1.0
 LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO)
 
 
@@ -569,11 +583,82 @@ LATE_FILL_RATIO = 1.0  # (LOW, a search-effort setting, as POLISH_FINALIZE_RATIO
 # afford that adds no game-limit shortfall (an attribute requirement it can't meet); a slot nothing fits keeps its reason
 # (Gear.empty_left, said in the result). POE2_SEARCH_NO_EMPTY_SLOT=0: old.
 NO_EMPTY_SLOT = os.environ.get("POE2_SEARCH_NO_EMPTY_SLOT", "1") != "0"
+# (FINALIZE2; UIBREAK3's F41 via the manager 11 Dec 07:28, THE USER's time rule: a run keeps near the time asked) the filler
+# pass's scored trials and their socketing had no window: a 120 s bt3 run on 1 worker (POE2T20708) reached finalize with 9
+# empty slots and its "fillers" step took 410 s. After late_fill, the trials get max(FILLERS_MIN_SECONDS, finalize's
+# seconds x FILLERS_RATIO); slots past it skip the trials and get bare_fill's one best affordable item (never empty:
+# partial beats empty), said in Gear.fillers_cut. Time budgets (LOW). POE2_SEARCH_FILLERS_BOUND=0: no window (before)
+FILLERS_BOUND = os.environ.get("POE2_SEARCH_FILLERS_BOUND", "1") != "0"
+FILLERS_MIN_SECONDS = 20.0
+FILLERS_RATIO = 1.0
+# (FINALIZE3; F41 (b), the manager's ruling 11 Dec 10:27) past the trials' window (or finalize's hard end), bare_fill
+# scores a SHORT list per slot instead of every candidate: POE2T20709's "fillers" step took 734 s with the trials' window
+# already ended, bare_fill's what-if batches over every base and unique being most of it. The list: the BARE_SHORT
+# candidates with the highest item level (the higher bases carry more defence), cheapest first among equals. A slot is
+# still never left empty for it (partial beats empty); the row says the short list was used. A time budget (LOW).
+# POE2_SEARCH_BARE_SHORT=0: every candidate (before)
+BARE_SHORT = 6
+BARE_SHORT_FALLBACK = os.environ.get("POE2_SEARCH_BARE_SHORT_FALLBACK", "1") != "0"  # (FINALIZE4, A67-166: bare_fill)
+# (SEARCHB29; the manager 12 Dec 06:08, job 2: BUILDTEST6's "no flasks on any of 15 results" (btlaskcount.py: every result's
+# flasks []), and the manager 11 Dec 11:13: "the finishing pass that fills empty slots skips FLASK slots on purpose") After
+# bare_fill, each EMPTY flask slot and each empty charm slot the belt allows (late_slots' rule) gets the best-scoring
+# flask / charm it can afford (one what-if batch, price-adjusted), kept only when the weighed score doesn't fall, no game
+# limit is added, no floor gets further and the budget holds; else the next best, up to FLASK_FILL_TRIES. Why: finalize calls
+# fill_empty without late_fill's `rescore`, so late_slots(flasks=False) left the flask slots out, the filler pass and
+# bare_fill skip them, and only a gear round could fill them, which short runs never reach (SEARCHB28's slot logs). A
+# delivered build with no Life or Mana flask isn't a playable one. The keep test is the fillers' one-weigh reading, which
+# reads a flask's part-time effects a little high (POE2T10103: x1.04 there, x0.989 settled): a flask kept on it may cost
+# ~1% of the score where the settled reading would have refused it (MEDIUM-LOW; said in the filler row).
+# POE2_SEARCH_FLASK_FILL=0: off (before).
+FLASK_FILL = os.environ.get("POE2_SEARCH_FLASK_FILL", "1") != "0"
+FLASK_FILL_TRIES = 2  # (LOW, a search-effort setting: each try is a put, settle and weigh)
 
 
 def hard_count(deficits) -> int:
     """How many game-limit deficits (hard True) a deficits list holds."""
     return sum(1 for d in deficits if d[2] is True)
+
+
+def bare_short_list(options: list) -> list:
+    """(FINALIZE3, F41 (b)) bare_fill's short list: the BARE_SHORT options with the highest item level, cheapest first
+    among equals, then by name (a fixed order)."""
+    return sorted(options, key=lambda o: (-(o.level or 0), o.price or 0.0, o.name))[:BARE_SHORT]
+
+
+# (SEARCHB28; the manager 11 Dec 10:28: every slot visited within a run) THE LATE FILL'S ORDER SCREEN GETS A SHARE OF ITS
+# WINDOW, not all of it. Gear.late_order screened EVERY late slot (late_screen: two what-if batches each) before the first
+# real try, and on a short run that took the whole window: POE2T21000 (bt9, 300 s, 1 engine) and POE2T21003 (bt6) noted
+# every late slot (5 and 8 of them, in late_order's sorted order) "time ran out before real items were built" with no
+# late-fill visit in their slot logs, as POE2T17098 did (bt6: its Mana flask slot listed first, never tried). With the
+# switch, the screen runs only until LATE_SCREEN_SHARE of the window is gone, the slots in their fallback order (empty
+# before white, then the slots' own order); the slots it didn't reach follow the screened ones in that same order. The
+# keep test stays late_fill's. LATE_SCREEN_SHARE = 0.25 (LOW, a search-effort setting). POE2_SEARCH_LATE_SCREEN_CAP: ON by
+# default (the late fill did nothing in 3 of 3 short runs); "0" the old full screen.
+SWITCH_LATE_SCREEN_CAP = "POE2_SEARCH_LATE_SCREEN_CAP"
+LATE_SCREEN_SHARE = 0.25
+
+
+# (SEARCHB29; the manager 11 Dec 12:24 (SEARCHB28's Q2) and 12 Dec 06:08, job 3) THE LATE FILL'S WEIGH, ONE REWEIGH. Its
+# weigh() was reweigh, settle, reweigh (SEARCHB16's drift guard, POE2T10103), once at the start and once after each slot's
+# try; on short runs that ate the window: POE2T21015 (bt6) 22.7 of 26 s on the starting weigh alone, so no slot was tried;
+# POE2T21026 (bt3, 300 s, 1 engine) 8.1 s of 26. SEARCHB28's 09e9d926f logs both readings (slot log "late_weighs": [first
+# reading after one reweigh, full reading, seconds of each part]). With the switch, weigh() is the one reweigh: the
+# settle + second reweigh (~3.9 s a weigh in 21026) is skipped. The keep test, the rescore (flasks / charms) and every
+# other caller are unchanged. Evidence (SEARCHB29.report.md): 4 logged pairs on 2 builds (POE2T21026 bt3, 21028 bt6), the
+# first reading within 0.0024 of the full one (log-score units), no keep decision flipped; the skipped half took 3.9 /
+# 3.9 / 10.9 / 8.5 s (21028's starting weigh 17.6 s of its 26 s window). ON by default (a small sample, MEDIUM: the
+# full weigh stays one switch away). POE2_SEARCH_LATE_WEIGH_ONCE: "0" off (the full weigh), else on.
+SWITCH_LATE_WEIGH_ONCE = "POE2_SEARCH_LATE_WEIGH_ONCE"
+
+
+def late_weigh_once_on() -> bool:
+    """POE2_SEARCH_LATE_WEIGH_ONCE (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_WEIGH_ONCE, "1").strip() != "0"
+
+
+def late_screen_cap_on() -> bool:
+    """POE2_SEARCH_LATE_SCREEN_CAP (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_LATE_SCREEN_CAP, "1").strip() != "0"
 
 
 def late_fill_on() -> bool:
@@ -700,16 +785,46 @@ def slot_order_on() -> bool:
     return os.environ.get(SWITCH_SLOT_ORDER, "0").strip() == "1"
 
 
-# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) A RESERVED SLICE FOR THE FLASK AND CHARM SLOTS. They come
-# last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs of
-# SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", so a short search never tried a flask or charm,
-# and a caster lost its Mana flask (bt9: x1.26 with one, POE2T17072). With the switch on, a full round's other slots stop
-# FLASK_RESERVE_SHARE of the round's slot-loop time early; the flask and charm slots keep the loop's whole deadline, so
-# they are reached in a cut round too (the round still resumes at the first slot it cut, as before). A flask slot's work
-# is one what-if batch plus at most Build.RESCORE_TOP real trials. FLASK_RESERVE_SHARE = 0.1 (LOW, a search-effort
-# setting, as ROUND_SHARE). POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
+# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) RESERVED TIME FOR THE EMPTY FLASK AND CHARM SLOTS. They
+# come last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs
+# of SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", and BUILDTEST7's bt5 / bt6 (300 s, 1 engine)
+# before "Weapon 2" (POE2T17091 again on t177: no flask, Mana paid x0.53, while a Flask 2 visit alone keeps a magic Mana
+# flask for x1.79 DPS, POE2T17089). With the switch on, a full round's other slots stop early by the time the EMPTY, usable
+# flask / charm slots need (each slot's last measured visit, FLASK_VISIT_GUESS before one), at most FLASK_RESERVE_MAX of
+# the slot loop's time; those slots keep the loop's whole deadline, so a cut round reaches them (the round still resumes
+# at the first slot it cut). A filled slot gets no reserve (the normal rotation upgrades it). FLASK_VISIT_GUESS = 45 s:
+# one Flask 2 visit on bt6 with 1 engine took 46 s (POE2T17093: real trials 34 s, the magic-flask craft 30 s of it);
+# FLASK_RESERVE_MAX = 0.3 (both LOW, search-effort settings, as ROUND_SHARE). Before (948b5795e) a flat 10% of the loop,
+# too little for one visit. POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
 SWITCH_FLASK_RESERVE = "POE2_SEARCH_FLASK_RESERVE"
-FLASK_RESERVE_SHARE = 0.1
+FLASK_VISIT_GUESS = 45.0
+FLASK_RESERVE_MAX = 0.3
+
+
+# (SEARCHB27; the manager 08:31, BUILDTEST7 F4a) THE COST-CUT BUILD'S MANA FLASK FIRST IN THE LATE FILL. In a short run the
+# full gear round gets almost no time (bt6, 300 s, 1 engine: each full round's slot loop 5.7-5.9 s for every slot,
+# POE2T17096's round log), so the flask slots, last, are never reached, and the late fill (Gear.late_fill, at most
+# LATE_FILL_SECONDS) put them after every gear slot (late_order: "their rolled affixes raised no score", read while the
+# screen was blind to them: SEARCHB26 / 0eac92859). A build whose main skill is cut to what its Mana pays
+# (mana_cap_scale < 1, Assumptions' Mana cap) gains most from a Mana flask: bt6 x1.79 (a magic Mana flask, POE2T17089),
+# bt9 x1.44 (Uhtred's Chalice, POE2T17088), bt02 x1.015 (cap 0.94, POE2T17090); one visit ~46 s with 1 engine (POE2T17093).
+# With the switch, such a build's EMPTY Mana flask slot (flasks.FLASK_SLOTS' "Mana" slot) goes first in late_order; the
+# keep test stays late_fill's. The build decides: no cut, no change. POE2_SEARCH_LATE_FLASK_FIRST: OFF until gated.
+SWITCH_LATE_FLASK_FIRST = "POE2_SEARCH_LATE_FLASK_FIRST"
+
+
+def cost_cut_flask_slots(build) -> list[str]:
+    """The empty Mana flask slot(s) of a build whose main skill's use is cut to what its Mana pays (LATE_FLASK_FIRST)."""
+    if os.environ.get(SWITCH_LATE_FLASK_FIRST, "0").strip() != "1":
+        return []
+    try:
+        cut = float(getattr(build, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
+    except (TypeError, ValueError):
+        return []
+    if not cut:
+        return []
+    return [s for s, pool in FLASK_SLOTS.items() if pool == "Mana" and s not in getattr(build, "locked_slots", ())
+            and (getattr(build, "equipped", None) or {}).get(s) is None]
 
 
 def flask_reserve_on() -> bool:
@@ -717,12 +832,49 @@ def flask_reserve_on() -> bool:
     return os.environ.get(SWITCH_FLASK_RESERVE, "0").strip() == "1"
 
 
-def reserve_cut(start: float, deadline: float, slots: list[str], locked: "set[str] | tuple" = ()) -> float:
-    """The slot loop's deadline for the slots that are NOT flask / charm slots: FLASK_RESERVE_SHARE of the loop's time
-    early when some flask or charm slot in `slots` isn't locked (flask_reserve_on), else `deadline`."""
-    if not flask_reserve_on() or not any(is_flask_slot(s) and s not in locked for s in slots):
+def reserve_cut(start: float, deadline: float, open_slots: list[str], visits: dict[str, float] | None = None) -> float:
+    """The slot loop's deadline for the slots that are NOT flask / charm slots: early by the visit time `open_slots` (the
+    empty, usable flask / charm slots) need (`visits`: each one's last measured seconds; FLASK_VISIT_GUESS without one),
+    at most FLASK_RESERVE_MAX of the loop's time (flask_reserve_on); else `deadline`."""
+    if not flask_reserve_on() or not open_slots:
         return deadline
-    return deadline - FLASK_RESERVE_SHARE * max(0.0, deadline - start)
+    need = sum((visits or {}).get(s, FLASK_VISIT_GUESS) for s in open_slots)
+    return deadline - min(need, FLASK_RESERVE_MAX * max(0.0, deadline - start))
+
+
+# (SEARCHB28; the manager 11 Dec 10:28: size the round from the measured visit cost so EVERY slot gets visited) THE EMPTY
+# SLOTS' ROUND SIZED TO THEIR VISITS. A line's once-per-line round over its EMPTY gear slots (inner's EMPTY_GEAR_FIRST, the
+# narrow gear_round) had GEAR_SHARE (0.4) of the task, and one slot's visit costs more than a whole share: the slot logs of
+# POE2T21000 / 21003 / 21004 / 21005 (300 s, 1 engine) and 21002 (600 s, 3 engines) read 7-26 s a visit, so the round
+# reached 1-2 of its 6-8 empty slots (bt6: Helmet and Body Armour; Gloves, Boots, Amulet, Rings, Belt empty to finalize,
+# where bt6's Life / resistance / movement speed floors were short). With the switch, the round's end is its empty slots'
+# visit time (each slot's last measured visit on this line, else the line's mean visit, else EMPTY_VISIT_GUESS), never
+# less than the old share and at most EMPTY_GEAR_MAX_SHARE of the task's time left. EMPTY_VISIT_GUESS = 10 s (the measured
+# visits' middle), EMPTY_GEAR_MAX_SHARE = 0.75 (both LOW, search-effort settings): the rest of the pass keeps a quarter (the
+# narrow round on every task, not once, lost 2b75e ~x0.5, POE2T7435 / 7436). POE2_SEARCH_EMPTY_GEAR_SIZED: OFF until
+# gated ("1" on); off, the old share and no extra clock read.
+SWITCH_EMPTY_GEAR_SIZED = "POE2_SEARCH_EMPTY_GEAR_SIZED"
+EMPTY_VISIT_GUESS = 10.0
+EMPTY_GEAR_MAX_SHARE = 0.75
+
+
+def empty_gear_sized_on() -> bool:
+    """POE2_SEARCH_EMPTY_GEAR_SIZED (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_EMPTY_GEAR_SIZED, "0").strip() == "1"
+
+
+def empty_round_cut(now: float, deadline: float, slots: list[str], visits: dict[str, float] | None,
+                    share: float) -> float:
+    """The empty slots' round's end: `share` of the time left (the old cut), or with EMPTY_GEAR_SIZED the slots' visit
+    time (`visits`: slot -> its last measured seconds; the mean of them, else EMPTY_VISIT_GUESS, for a slot without one),
+    at least the old cut, at most EMPTY_GEAR_MAX_SHARE of the time left; never past `deadline`."""
+    span = max(0.0, deadline - now)
+    if not empty_gear_sized_on():
+        return min(deadline, now + share * span)
+    known = [v for v in (visits or {}).values() if v > 0]
+    guess = sum(known) / len(known) if known else EMPTY_VISIT_GUESS
+    need = sum((visits or {}).get(s, guess) for s in slots)
+    return min(deadline, now + min(max(share * span, need), EMPTY_GEAR_MAX_SHARE * span))
 
 
 def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
@@ -945,6 +1097,53 @@ class Gear:
         self._anoint_screen: list[str] | None = None  # this full round's anointable notables, best first
         self.reweigh: Callable[[], None] | None = None  # (the polish's part-time reweigh while it runs: Gear.confirmed)
         self.confirm_rows: list[dict] = []  # (SEARCHB11) one row per confirmed anoint step: for probes and tests
+        self.pick_groups: dict[str, tuple[str, ...]] = {}  # (SLOTS1) slot -> the mod groups its picked rare must carry
+        self.pick_mins: dict[str, dict[str, float]] = {}  # (SLOTS2) slot -> {group: its minimum} (PickMod.min)
+        self.apply_picks()
+
+    def apply_picks(self) -> None:
+        """(SLOTS1; THE USER 11 Dec: "click on a slot, add whatever piece of gear you want in that slot") The request's
+        base / rare picks (CompiledRequest.picks["rares"]): that slot takes only a non-unique of the picked base (any base
+        of the slot when only mods are given), and every rare built for it carries the picked mod groups (_build_rare);
+        the slot's plain bases are no candidates when mods are picked (candidates). Unique picks: Gear.setup."""
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, rare in (picks.get("rares") or {}).items():
+            spec = self.slots.get(slot)
+            if spec is None:
+                continue
+            bases = (rare["base"],) if rare.get("base") else spec.bases
+            self.slots[slot] = dataclasses.replace(spec, non_unique=True, bases=bases)
+            self._options.pop(slot, None)
+            if rare.get("groups"):
+                self.pick_groups[slot] = tuple(rare["groups"])
+                self.pick_mins[slot] = dict(rare.get("mins") or {})
+
+    def pick_rules(self, slot: str) -> list[Callable[[Affix], bool]]:
+        """(SLOTS1) One build_rare rule per picked mod group of this slot. (SLOTS2) A group with a minimum (PickMod.min)
+        takes only an affix whose range reaches it on its first number; the rule's `lift` then rolls that number up to
+        the minimum (an affix rolled below it isn't the user's item)."""
+        from builder.request.slot_picks import lift_line, lines_value, mod_by_id, mod_top
+
+        rules = []
+        for group in self.pick_groups.get(slot, ()):
+            g, low = rares.exclusion_group(group), self.pick_mins.get(slot, {}).get(group)
+            if low is None:
+                rules.append(lambda a, g=g: a.group == g)
+                continue
+
+            def reaches(a: Affix, g=g, low=low) -> bool:
+                mod = mod_by_id(self.ctx.data, a.id)
+                top = mod_top(mod) if mod is not None else lines_value(a.lines)
+                return a.group == g and top is not None and top >= low - 1e-9
+
+            def lift(a: Affix, low=low) -> Affix:
+                at = next((i for i, line in enumerate(a.lines) if lines_value([line]) is not None), None)
+                if at is None or lines_value(a.lines) >= low - 1e-9:
+                    return a
+                return dataclasses.replace(a, lines=(*a.lines[:at], lift_line(a.lines[at], low), *a.lines[at + 1:]))
+            reaches.lift = lift
+            rules.append(reaches)
+        return rules
 
     fill_granted = None  # fills an item's granted meta group with a spell (gems.granted_meta_round); set by the search
     refill_main = None  # refills the main group's supports (gems.refill_main_supports); set by the search
@@ -1022,12 +1221,14 @@ class Gear:
         slots = list(self.slots.items())
         at = next(i for i, (slot, _) in enumerate(slots) if slot == "Ring 2") + 1
         self.slots = dict(slots[:at] + [("Ring 3", SlotSpec("Ring"))] + slots[at:])
+        self.apply_picks()  # (SLOTS1: a pick for Ring 3)
 
     def setup(self, extra_uniques: list[str] = ()) -> list[str]:
         """Equip required uniques (locked) and a starting base in each weapon slot; the gear round
         fills the rest by score. Returns problems (a required unique that fits no slot)."""
         build = self.build
         problems = self.setup_owned()
+        problems += self.setup_unique_picks()
         wanted = list(self.ctx.compiled.request.require.uniques) + list(extra_uniques)
         if self.ctx.request.weapon_unique:
             wanted.insert(0, self.ctx.request.weapon_unique)
@@ -1037,6 +1238,11 @@ class Gear:
             if build.equipped.get(s) is not None:
                 pasted[build.equipped[s].name] = pasted.get(build.equipped[s].name, 0) + 1
         owned = dict(owned_counts(self.ctx))
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, name in (picks.get("uniques") or {}).items():  # (SLOTS2, AUDIT82 A67-155) an owned pick worn free
+            worn = build.equipped.get(slot)  # spends one owned copy, so a second required copy is priced
+            if (picks.get("owned") or {}).get(slot) and worn is not None and worn.name == name and owned.get(name, 0) > 0:
+                owned[name] -= 1
         for name in dict.fromkeys(wanted):
             option = self.ctx.unique_option(name)
             if option is not None and option.type == "Jewel":
@@ -1060,6 +1266,29 @@ class Gear:
                 build.equip(slot, max(bases, key=lambda o: o.level))
         return problems
 
+    def setup_unique_picks(self) -> list[str]:
+        """(SLOTS1) Each unique picked for a slot (CompiledRequest.picks["uniques"]) equipped in THAT slot and LOCKED (no
+        gear round, finalize or end check replaces it; Search.ensure_picks puts it back if anything took it out); priced
+        0 when the pick says the user owns it. Returns problems: a slot this setup lacks or whose hand holds another type."""
+        build, problems = self.build, []
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, name in (picks.get("uniques") or {}).items():
+            option = self.ctx.unique_option(name)
+            spec = self.slots.get(slot)
+            if option is None:
+                problems.append(f"your pick {name} for {slot} isn't a unique the game data has a base for")
+                continue
+            if spec is None or option.type not in spec.types:
+                problems.append(f"your pick {name} ({option.type}) for {slot}: this setup's {slot} "
+                                + ("doesn't exist (no weapon swap here)" if spec is None
+                                   else f"holds a {' / '.join(spec.types)}"))
+                continue
+            if (picks.get("owned") or {}).get(slot):
+                option = owned_option(option)
+            self.put(slot, option)
+            build.locked_slots.add(slot)
+        return problems
+
     def setup_owned(self) -> list[str]:
         """The user's own pasted items (request.owned_items, read by builder/request/owned.py at compile time): each
         equipped as pasted in its slot, LOCKED (no gear round replaces it) and priced 0, so the budget never counts it
@@ -1074,11 +1303,66 @@ class Gear:
                 problems.append(f"your {read.name} ({read.type}) doesn't fit this skeleton's {read.slot} "
                                 f"({' / '.join(spec.types)})")
                 continue
-            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, 0.0, OWNED,
+            price, confidence = 0.0, OWNED
+            picks = getattr(self.ctx.compiled, "picks", None) or {}
+            if getattr(read, "picked", False) and not (picks.get("owned") or {}).get(read.slot, True):
+                price, confidence = self.paste_price(read)  # (SLOTS1: the 'owned' box unticked: priced from the market)
+                if confidence.startswith("unpriced"):
+                    problems.append(f"your pasted {read.name or read.base} ({read.slot}) has no market price: counted free")
+            option = ItemOption(read.name, read.base, read.type, read.sub_type, read.text, read.unique, price, confidence,
                                 read.level, rare=read.rarity in ("RARE", "MAGIC"))
             self.put(read.slot, option)
             build.locked_slots.add(read.slot)
         return problems
+
+    def paste_price(self, read) -> tuple[float, str]:
+        """(SLOTS1; THE USER 11 Dec 15:16) A pasted item the user doesn't own, priced from the market: a unique at its
+        market price; a rare by the rare price model (a magic item by the magic one) from its affixes as read against its
+        base's pool (slot_picks.paste_affixes); a Normal item 0. (price, confidence)."""
+        from builder.request.slot_picks import mods_by_id, paste_affixes
+
+        if read.unique:
+            found = self.ctx.unique_price(read.name) or (None, "no market entry")
+            return (found[0], f"market ({found[1]})") if found[0] is not None else (0.0, f"unpriced: {found[1]}")
+        rarity = str(read.rarity or "").upper()
+        if rarity not in ("RARE", "MAGIC") or read.base not in self.ctx.bases_by_name:
+            return 0.0, "a Normal item (priced 0)" if rarity not in ("RARE", "MAGIC") else "unpriced: base unknown"
+        pools = self.magic_pools.get(read.type, self.pools)  # (SLOTS2: a pasted flask / charm reads its own pool)
+        affixes = paste_affixes(pools.pool(read.base), read.text,
+                                mods_by_id(self.ctx.data, read.type if read.type in self.magic_pools else "Item"))
+        if rarity == "MAGIC":
+            return magic_price(read.slot, affixes), f"the magic price model ({len(affixes)} affixes read)"
+        return rare_price(read.slot, affixes), f"the rare price model ({len(affixes)} affixes read)"
+
+    def empty_charm_trials(self) -> list[str]:
+        """(SLOTS1; the manager 11 Dec 15:16: the end must compare 'leave the slot empty' where an empty slot has value)
+        Sacred Flow ("+40 to Spirit for each of your empty Charm slots") and Magnum Opus ("... increased Effect per empty
+        Charm slot") pay for EMPTY charm slots (PoB: EmptyCharms). The gear round never offers 'empty' (it takes a charm
+        only over the slot's current score, so it never fills one at a loss), but a charm a build code seeded stays. With
+        such a line on the build, each unlocked charm (last slot first) is taken off for real and kept off when the score
+        rises with no new hard shortfall; else put back. Returns what it took off."""
+        build = self.build
+        if not any(EMPTY_CHARM_LINE.search(t) for t in build._build_texts()):
+            return []
+        notes = []
+        picked = set((getattr(self.ctx.compiled, "picks", None) or {}).get("rares") or {})
+        for slot in reversed(CHARM_SLOTS):
+            current = build.equipped.get(slot)
+            if current is None or slot in build.locked_slots or slot in picked:  # (SLOTS2, A67-171: a base / mods
+                continue  # charm pick isn't locked, but it is the user's choice: never taken off)
+            before, hard = build.score, hard_count(build.objective.deficits(build.stats))
+            self.put(slot, None)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+            if build.score > before + EPSILON and hard_count(build.objective.deficits(build.stats)) <= hard:
+                notes.append(f"{slot}: {current.name} off (the empty charm slot is worth more)")
+                continue
+            self.put(slot, current)
+            self.settle()
+            if self.reweigh is not None:
+                self.reweigh()
+        return notes
 
     def slot_for(self, option: ItemOption) -> str | None:
         for slot, spec in self.slots.items():
@@ -1115,6 +1399,8 @@ class Gear:
         return FLOORS_FIRST_SHARES * left / (1 + empty)
 
     def candidates(self, slot: str) -> list[ItemOption]:
+        if slot in self.pick_groups:  # (SLOTS1: a plain base lacks the picked mods; the round adds the built rare)
+            return []
         build = self.build
         current = build.equipped.get(slot)
         left = self.left_for(slot)
@@ -1480,6 +1766,11 @@ class Gear:
                    base_name: str | None = None, variant: int | None = None) -> ItemOption | None:
         """_build_rare's item, with Perfect Flux on its granted skill when that pays (SEARCHC4, OFF by default)."""
         option = self._build_rare(slot, deadline, required, base_name, variant)
+        if option is not None and self.pick_mins.get(slot):  # (SLOTS2) a trial that dropped a picked mod or its minimum
+            from builder.request.slot_picks import meets_pick  # (a flux, an element transform) isn't the user's item
+
+            if not meets_pick(self.ctx, option.raw, {"groups": self.pick_groups[slot], "mins": self.pick_mins.get(slot)}):
+                return None
         if option is None or not perfect_flux_enabled():
             return option
         return self.perfect_flux_trial(slot, option, deadline) or option
@@ -1529,6 +1820,8 @@ class Gear:
         that can roll one; with a list of them, one affix for each, on a base that can roll them all. With `variant`, the base's implicit is that variant's (Absent Amulet's Cast on Critical)."""
         if self.restriction(slot) is not None:  # a rare isn't a Normal item; an unusable slot takes nothing
             return None
+        if slot in self.pick_groups:  # (SLOTS1) the picked mod groups, beside any rule the caller gives
+            required = [*requires(required), *self.pick_rules(slot)]
         bases = [o for o in self.options(slot) if not o.unique and (base_name is None or o.base == base_name)]
         if not bases or clock.now() > deadline:
             return None
@@ -1568,8 +1861,10 @@ class Gear:
                            and counts.get(a.type, 0) < limits.get(a.type, 0)), None)
             if forced is None:
                 return None
-            if price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None:
-                forced = forced.lower
+            if price_of(slot, chosen + [forced]) > left + 1e-9 and forced.lower is not None and rule(forced.lower):
+                forced = forced.lower  # (SLOTS2: the cheaper tier only while it passes the rule: a pick's minimum)
+            if getattr(rule, "lift", None) is not None:
+                forced = rule.lift(forced)  # (SLOTS2: a picked mod's first number rolled up to the user's minimum)
             if price_of(slot, chosen + [forced]) > left + 1e-9:
                 return None
             chosen.append(forced)
@@ -3339,6 +3634,13 @@ class Gear:
         build = self.build
         improved = False
         self.sync_flasks()
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        sized = empty_gear_sized_on()  # (SEARCHB28: EMPTY_GEAR_SIZED reads each slot's visit seconds)
+        visit_seconds = self.__dict__.setdefault("visit_seconds", {}) if sized else None
+        # (off: no extra clock read, so the search's own timing calls are exactly as before)
+        log_start, log_rows, log_trials = (clock.now() if slot_log else 0.0), [], 0.0
+        log_quick = log_trials_gain = 0.0
+        log_given = round(deadline - log_start, 2) if slot_log and deadline is not None else None
         slots = list(self.slots)
         ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
         whole = full and only is None  # (the round-level work: only a full round over every slot)
@@ -3355,7 +3657,11 @@ class Gear:
                 if os.environ.get(SWITCH_QUICK_FILL, "0") == "1":
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
+                if slot_log:
+                    log_quick, trials_from = now - log_start, build.score
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
+                if slot_log:
+                    log_trials, log_trials_gain = clock.now() - now, build.score - trials_from
             if not ordered:
                 start = slots.index(self.resume) if self.resume in slots else 0
                 slots = slots[start:] + slots[:start]
@@ -3374,15 +3680,33 @@ class Gear:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
         loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
         # (SEARCHB27: FLASK_RESERVE's note) the other slots' end when the flask / charm slots keep a reserved slice
-        gear_deadline = reserve_cut(round_start, loop_deadline, slots, build.locked_slots) if whole else loop_deadline
+        visits = self.__dict__.setdefault("flask_visits", {})  # (SEARCHB27) flask / charm slot -> its last visit's seconds
+        open_flasks = [s for s in slots if is_flask_slot(s) and s not in build.locked_slots
+                       and build.equipped.get(s) is None
+                       and not (s in CHARM_SLOTS and CHARM_SLOTS.index(s) >= self.charges.charm_limit)]
+        gear_deadline = reserve_cut(round_start, loop_deadline, open_flasks, visits) if whole else loop_deadline
+        flask_started: tuple[str, float] | None = None
+        visited: set[str] = set()  # (SEARCHB27: the slots this round's loop worked on, for the round log)
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
+        slot_mark: tuple[str, float, float] | None = None  # (SEARCHB28: the slot log's slot in progress)
         for at, slot in enumerate(slots):
+            if slot_mark is not None:  # (set only with the slot log or EMPTY_GEAR_SIZED)
+                spent = clock.now() - slot_mark[1]
+                log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+                if visit_seconds is not None:
+                    visit_seconds[slot_mark[0]] = round(spent, 2)
+                slot_mark = None
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
                 visit = None
+            if flask_started is not None:  # (SEARCHB27) the previous flask / charm slot's visit, for the next reserve
+                visits[flask_started[0]] = clock.now() - flask_started[1]
+                flask_started = None
             cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
             deadline = cut_at
             if clock.now() > deadline:
+                if slot_log:
+                    log_rows.append([slot, "skipped"])
                 if ordered:
                     gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
                 if whole and self.resume is None:
@@ -3400,10 +3724,16 @@ class Gear:
                 if full and (locked := build.equipped.get(slot)) is not None:  # a required unique is still anointed
                     improved = self.commit_anoints(slot, locked, deadline) or improved
                 continue
-            if slot in CHARM_SLOTS and CHARM_SLOTS.index(slot) >= self.charges.charm_limit:
+            if slot in CHARM_SLOTS and CHARM_SLOTS.index(slot) >= wildwood10.charm_slots(  # (R10 UNIQ10: Pragmatism's
+                    build, self.charges.charm_limit):  # Wildwood charms give bonuses, unused)
                 if build.equipped.get(slot) is not None:  # the belt changed: a charm PoB no longer counts
                     self.put(slot, None)
                 continue
+            visited.add(slot)
+            if slot_log or sized:
+                slot_mark = (slot, clock.now(), build.score)
+            if whole and is_flask_slot(slot):
+                flask_started = (slot, clock.now())
             options = self.candidates(slot)
             if not full and slot in self.shortlist:
                 shortlisted = set(self.shortlist[slot])
@@ -3420,7 +3750,13 @@ class Gear:
             if (rare is not None and rare != build.equipped.get(slot) and (rare.price or 0.0) <= self.left_for(slot) + 1e-9
                     and self.allowed(slot, rare)):
                 options.append(rare)
-            scored = self.deltas(slot, [o.raw for o in options])
+            # (SEARCHB27, AUDIT78 A67-142) no extra flask / charm real trial starts past the slot's own deadline
+            saved_limit = getattr(build, "item_trial_deadline", None)
+            build.item_trial_deadline = deadline
+            try:
+                scored = self.deltas(slot, [o.raw for o in options])
+            finally:
+                build.item_trial_deadline = saved_limit
             current = build.equipped.get(slot)
             current_value = self.adjusted(build.score, current)
             ranked = sorted(((self.adjusted(s, o), o) for (s, _), o in zip(scored, options)), key=lambda x: -x[0])
@@ -3479,6 +3815,13 @@ class Gear:
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if slot_mark is not None:
+            spent = clock.now() - slot_mark[1]
+            log_rows.append([slot_mark[0], round(spent, 2), round(build.score - slot_mark[2], 4)])
+            if visit_seconds is not None:
+                visit_seconds[slot_mark[0]] = round(spent, 2)
+        if flask_started is not None:  # (SEARCHB27) the last flask / charm slot's visit
+            visits[flask_started[0]] = clock.now() - flask_started[1]
         if visit is not None:  # (SEARCHB24) the last slot's gain
             gains[visit[0]] = max(0.0, build.score - visit[1])
         deadline = loop_deadline
@@ -3499,11 +3842,23 @@ class Gear:
                             "left": round(tail_deadline - tail_start, 2), "cut": self.resume is not None,
                             "tail": round(clock.now() - tail_start, 2), "runes": bool(getattr(build, "character_runes", None)),
                             "granted": self.fill_granted is not None, "purity": os.environ.get(SWITCH_PURITY, "0") == "1",
-                            "share": os.environ.get(SWITCH_ROUND_SHARE, "0") == "1"})
+                            "share": os.environ.get(SWITCH_ROUND_SHARE, "0") == "1",
+                            # (SEARCHB27: the flask reserve's reading) the slot loop's time, the reserve, the empty usable
+                            # flask / charm slots, which of them were visited and each one's last visit's seconds
+                            "loop": round(loop_deadline - round_start, 2), "reserve": round(loop_deadline - gear_deadline, 2),
+                            "open_flasks": open_flasks, "flask_visited": sorted(s for s in visited if is_flask_slot(s)),
+                            "flask_visits": {k: round(v, 1) for k, v in visits.items()}})
         if whole:
             self.update_lambda()
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
                 unfinished.done(self, "gear round")
+        if slot_log:  # (SEARCHB28: the diagnostic slot log; never read by the search)
+            loop_span = round(loop_deadline - round_start, 2) if loop_deadline is not None else None
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "phase": getattr(build, "phase", None),
+                                 "full": full, "only": only, "whole": whole, "given": log_given,
+                                 "trials": round(log_trials, 2), "trials_gain": round(log_trials_gain, 4),
+                                 "quick_fill": round(log_quick, 2), "loop": loop_span,
+                                 "took": round(clock.now() - log_start, 2), "resume_next": self.resume, "slots": log_rows})
         return improved
 
     # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
@@ -3782,11 +4137,14 @@ class Gear:
         gear = [s for s in self.slots if s not in build.locked_slots and not is_flask_slot(s) and s not in CHARM_SLOTS
                 and self.restriction(s) is None and ((o := build.equipped.get(s)) is None or is_normal(o))]
         if not flasks:
-            return gear
-        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:max(self.charges.charm_limit, 0)]]
+            # (SEARCHB27: LATE_FLASK_FIRST's note) finalize calls fill_empty without the gate's rescore, so flasks=False
+            # there: the cost-cut build's empty Mana flask slot joins anyway with the switch on (POE2T17097 tried none)
+            return gear + [s for s in cost_cut_flask_slots(build) if s in self.slots]
+        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]  # (R10 UNIQ10:
+        # with Pragmatism's Wildwood Empowerment the build's charm slots, though Pragmatism makes charm_limit 0)
         return gear + [s for s in allowed if s in self.slots and s not in build.locked_slots and build.equipped.get(s) is None]
 
-    def late_order(self, slots: list[str]) -> list[str]:
+    def late_order(self, slots: list[str], until: float | None = None) -> list[str]:
         """(SEARCHB16; the manager 1 Dec 19:46: make the shares honest) late_fill's slots, the one most likely to pay first:
         a slot's round can overrun its share (gear_round's rare and its trials don't all stop at the deadline: 0242's Ring
         2 took 62 s of 30 on the probe server, POE2T0292, and the Belt got no try), so the time left goes to the best bets.
@@ -3795,15 +4153,27 @@ class Gear:
         round took 46 s for nothing and the ring, x2.01 on its own, got no try: POE2T10106), minus the build's score now.
         Flask and charm slots always come after every gear slot (their rolled affixes raised no score on 4 builds, a plain
         Mana flask x1.028 on one: POE2T10101 / 10102). On a tie an empty slot before a white, then the slots' own order.
-        Only an estimate; the keep test stays late_fill's."""
+        Only an estimate; the keep test stays late_fill's.
+        `until` (SEARCHB28, LATE_SCREEN_CAP): the screen stops once the clock passes it; the slots it didn't screen follow
+        the screened ones, empty before white, then in their own order."""
         build = self.build
         gear = [s for s in slots if not is_flask_slot(s)]
         flasks = [s for s in slots if is_flask_slot(s)]  # (after the gear, in their own order: never screened)
+        first = [s for s in flasks if s in cost_cut_flask_slots(build)]  # (SEARCHB27: LATE_FLASK_FIRST's note)
+        if first:
+            flasks = [s for s in flasks if s not in first]
         if len(gear) < 2:
-            return gear + flasks
-        gains = {slot: self.late_screen(slot) - build.score for slot in gear}
+            return first + gear + flasks
         empty = {s for s in gear if build.equipped.get(s) is None}
-        return sorted(gear, key=lambda s: (-gains[s], s not in empty, gear.index(s))) + flasks
+        gains: dict[str, float] = {}
+        capped = until is not None and late_screen_cap_on()
+        for slot in sorted(gear, key=lambda s: (s not in empty, gear.index(s))) if capped else gear:
+            if capped and clock.now() >= until:
+                break
+            gains[slot] = self.late_screen(slot) - build.score
+        screened = sorted(gains, key=lambda s: (-gains[s], s not in empty, gear.index(s)))
+        rest = sorted((s for s in gear if s not in gains), key=lambda s: (s not in empty, gear.index(s)))
+        return first + screened + rest + flasks
 
     def late_screen(self, slot: str) -> float:
         """late_order's estimate for one slot: the best price-adjusted what-if of its plain bases and uniques, and of each
@@ -3826,6 +4196,36 @@ class Gear:
 
     def late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
                   rescore: Callable[[], object] | None = None) -> list[dict]:
+        """(FINALIZE5; the manager 11 Dec 23:58 / 00:44: a hard stop at its window that keeps what it found) _late_fill
+        under the build's hard stop at `deadline` + LATE_FILL_GRACE: POE2T20729's late fill took 71.3 s with ~38 s left
+        (its slots' gear rounds and weighs watch the end only between slots). On the stop, the slot being tried goes back
+        as it was (its snapshot), every slot already decided is kept, and the slots not reached are named ("Not
+        finished"); self.late_cut says so. POE2_SEARCH_LATE_FILL_HARD=0: no stop (before)."""
+        build = self.build
+        if not LATE_FILL_HARD or not hasattr(build, "snapshot"):
+            return self._late_fill(deadline, reweigh, rescore)
+        from builder.search.state import OutOfTime
+
+        self.late_cut, self._late_at = False, None
+        start = build.snapshot()
+        armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+        end = deadline + LATE_FILL_GRACE
+        build.stop_at = end if armed is None else min(armed, end)
+        try:
+            return self._late_fill(deadline, reweigh, rescore)
+        except OutOfTime:
+            at = self._late_at  # (slot, its snapshot, the slots from it on) or None: cut before the first slot
+            build.restore(at[1] if at else start)
+            self.late_cut = True
+            for left in (at[2] if at else []):
+                unfinished.note(self, "gear", left, detail=(
+                    "time ran out before real items were built and scored for this slot on the finished build"))
+            return self.late_rows
+        finally:
+            build.stop_at, build.stopped = armed, stopped
+
+    def _late_fill(self, deadline: float, reweigh: Callable[[], None] | None = None,
+                  rescore: Callable[[], object] | None = None) -> list[dict]:
         """(SEARCHB16) Each slot of late_slots gets a full gear round's work on it alone (gear_round's `only` form), then is
         kept only if the exact score rises, the build is no further from the request and the budget holds; else the build
         goes back as it was. Why: gate lines end with slots no gear round reached (2b75b POE2T0242: Ring 2 and Belt empty,
@@ -3843,19 +4243,48 @@ class Gear:
         build, rows = self.build, []
         self.late_rows = rows
 
+        weighs: list[list] = []  # (SEARCHB28, the slot log: each weigh's first and full readings and their seconds)
+        log_weighs = bool(os.environ.get(SWITCH_SLOT_LOG))
+
+        once = late_weigh_once_on()  # (SEARCHB29: LATE_WEIGH_ONCE's note)
+
         def weigh() -> None:  # (the cheap reading: one more settle and weigh past the drifting first one)
             if reweigh is not None:
+                t0 = clock.now() if log_weighs else 0.0
                 reweigh()
+                if log_weighs:
+                    first, t1 = build.score, clock.now()
+                if once:
+                    if log_weighs:
+                        weighs.append([round(first, 6), None, round(t1 - t0, 2), 0.0])
+                    return
                 self.settle()
                 reweigh()
+                if log_weighs:
+                    weighs.append([round(first, 6), round(build.score, 6), round(t1 - t0, 2), round(clock.now() - t1, 2)])
 
         def ok(base: tuple[float, float, float]) -> bool:
             return (build.score > base[0] + EPSILON and shortfall_of(build) <= base[1] + 1e-9
                     and build.spent() <= max(self.ctx.budget, base[2]) + 1e-9)
 
-        weigh()  # (the starting score read as each slot's cheap after-score is)
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        log_start = clock.now() if slot_log else 0.0
+        # (the starting score read as each slot's cheap after-score is; FINALIZE3, F41: not when the deadline has
+        # already passed, POE2T20721's 85.5 s "late fill" with no slot tried: the loop below only notes the slots.
+        # POE2T20722's 94.9 s left after that was late_order's screen of every slot's candidates: skipped too)
+        in_time = clock.now() < deadline or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0"
+        if in_time:
+            weigh()
         final = None  # (the gate's reading of the build as it stands, taken once a cheap gain needs it; kept until a keep)
-        slots = self.late_order(self.late_slots(flasks=rescore is not None))
+        log_weighed = clock.now() if slot_log else 0.0
+        screen_from = clock.now()  # (SEARCHB28, LATE_SCREEN_CAP: the order screen's share of the window left)
+        slots = self.late_slots(flasks=rescore is not None)
+        slots = (self.late_order(slots, until=screen_from + LATE_SCREEN_SHARE * max(0.0, deadline - screen_from))
+                 if in_time else slots)
+        if slot_log:  # (SEARCHB28: the late fill's window and what its weigh and its order screen took of it)
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "late_fill": True,
+                                 "given": round(deadline - log_start, 2), "weigh": round(log_weighed - log_start, 2),
+                                 "order": round(clock.now() - log_weighed, 2), "slots": slots})
         for i, slot in enumerate(slots):
             now = clock.now()
             if now >= deadline:
@@ -3865,6 +4294,7 @@ class Gear:
                 break
             was = build.equipped.get(slot)
             snap = build.snapshot()
+            self._late_at = (slot, snap, slots[i:])  # (FINALIZE5: where a hard stop puts the build back to)
             cheap = (build.score, shortfall_of(build), build.spent())
             if was is not None:
                 # A white item comes off first: gear_round scores its candidates bare against what the slot holds, and
@@ -3905,24 +4335,42 @@ class Gear:
                          "gate_before": checked, "seconds": round(clock.now() - now, 2)})
             if not kept and (found is not None or was is not None):
                 build.restore(snap)
+            self._late_at = None  # (FINALIZE5: this slot decided)
+        if log_weighs:  # (SEARCHB28: the weighs in order, with the rows' keep decisions, for the cheaper-weigh question)
+            round_log(os.environ[SWITCH_SLOT_LOG], {"pid": os.getpid(), "wall": round(time.time(), 1),
+                                                    "late_weighs": weighs, "rows": rows})
         return rows
 
     def fill_empty(self, reweigh: Callable[[], None] | None = None, seconds: float | None = None,
-                   rescore: Callable[[], object] | None = None) -> list[dict]:
+                   rescore: Callable[[], object] | None = None, hard_end: float | None = None) -> list[dict]:
         """The filler pass: returns {slot, name, price, ...} for each slot filled (play_guide's filler rows, filler_rows).
         `reweigh` refreshes the part-time weighing after a put (Search.weigh_uptimes), so the check reads the exact score.
         `seconds`: finalize's own time; with it, late_fill's real tries run first (SEARCHB16), and only the slots no real
-        item raised the score in are filled here. `rescore`: the gate's finished scoring, late_fill's keep test (its note)."""
+        item raised the score in are filled here. `rescore`: the gate's finished scoring, late_fill's keep test (its note).
+        `hard_end`: (FINALIZE3, F41) finalize's hard end (a clock time): late_fill and the trials end by it too."""
         from builder.search.objective import number
 
         build, objective = self.build, self.build.objective
         self.late_rows = []
+        self.fill_seconds = {}  # (FINALIZE3: each part's seconds, finalize's "fillers" trace row)
+        mark = clock.now()
         if seconds and late_fill_on():
-            self.late_fill(clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds), reweigh, rescore)
+            late_end = clock.now() + min(LATE_FILL_SECONDS, LATE_FILL_RATIO * seconds)
+            self.late_fill(late_end if hard_end is None else min(late_end, hard_end), reweigh, rescore)
         tried = {row["slot"] for row in self.late_rows}
+        self.fill_seconds["late fill"], mark = clock.now() - mark, clock.now()
         filled = []
+        # (FINALIZE2, F41) the scored trials' window; None: unbounded (the switch off, or no finalize seconds given)
+        stop = (clock.now() + max(FILLERS_MIN_SECONDS, FILLERS_RATIO * seconds)
+                if FILLERS_BOUND and seconds is not None else None)
+        if hard_end is not None:  # (FINALIZE3, F41: and by finalize's hard end)
+            stop = hard_end if stop is None else min(stop, hard_end)
+        self.fillers_cut = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
+                continue
+            if stop is not None and clock.now() > stop:
+                self.fillers_cut.append(slot)  # (bare_fill gives it its best affordable item)
                 continue
             options = [o for o in self.candidates(slot) if self.allowed(slot, o)]
             if not options:
@@ -3941,6 +4389,9 @@ class Gear:
                         and objective._weight(objective.deficits(stats)) <= weight + 1e-12):
                     useful.append((-raised, option.price or 0.0, -sum(g > 1e-9 for g in gains), option.name, option))
             for *_, option in sorted(useful, key=lambda u: u[:4]):
+                if stop is not None and clock.now() > stop:
+                    self.fillers_cut.append(slot)
+                    break
                 self.put(slot, option)
                 self.settle()
                 if reweigh is not None:
@@ -3948,8 +4399,11 @@ class Gear:
                 if (build.score >= before - EPSILON and build.spent() <= max(self.ctx.budget, spent) + 1e-9
                         and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12):
                     # (SEARCHC1, on loan: the manager 23 Nov 05:00) its sockets filled too, kept on the same checks
-                    socketed = (self.socketed(slot, option, clock.now() + FILL_EMPTY_SOCKET_SECONDS)
-                                if isinstance(option, ItemOption) else option)
+                    socket_end = clock.now() + FILL_EMPTY_SOCKET_SECONDS
+                    if stop is not None:  # (FINALIZE2, F41: inside the trials' window; past it the item stays unsocketed)
+                        socket_end = min(socket_end, stop)
+                    socketed = (self.socketed(slot, option, socket_end)
+                                if isinstance(option, ItemOption) and clock.now() < socket_end else option)
                     if socketed is not option:
                         self.put(slot, socketed)
                         self.settle()
@@ -3971,19 +4425,33 @@ class Gear:
                 self.settle()
                 if reweigh is not None:
                     reweigh()
-        if NO_EMPTY_SLOT:
-            filled += self.bare_fill(reweigh)
+        self.fill_seconds["trials"], mark = clock.now() - mark, clock.now()
+        if NO_EMPTY_SLOT:  # (FINALIZE3, F41 (b): past the trials' window, a short list)
+            filled += self.bare_fill(reweigh, short=stop is not None and clock.now() > stop)
+            self.fill_seconds["bare fill"] = clock.now() - mark
+        if FLASK_FILL:
+            mark = clock.now()
+            filled += self.flask_fill(reweigh, stop)
+            self.fill_seconds["flask fill"] = clock.now() - mark  # (SEARCHB30, A67-195: in the "fillers" row)
         self.fillers = filled
         return filled
 
-    def bare_fill(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
+    def bare_fill(self, reweigh: Callable[[], None] | None = None, short: bool = False) -> list[dict]:
         """(SEARCH71, NO_EMPTY_SLOT) Each gear slot fill_empty left empty gets the best-scoring item it can afford that
         adds no game-limit shortfall, its score kept or not (a bare base beats an empty slot: the manager's rule, 9 Dec);
-        self.empty_left {slot: reason} for a slot nothing fits."""
+        self.empty_left {slot: reason} for a slot nothing fits. `short` (FINALIZE3, F41 (b)): the time ran out, so only
+        bare_short_list's candidates are scored (self.bare_short: the slots it was used for)."""
         from builder.search.objective import number
 
         build, objective = self.build, self.build.objective
         self.empty_left: dict[str, str] = {}
+        self.bare_short: list[str] = []
+        short = short and os.environ.get("POE2_SEARCH_BARE_SHORT", "1") != "0"
+        # (FINALIZE3, F41: POE2T20719's "fillers" took 538 s with the short list, 7 slots x a ~70 s uptime reweigh: past
+        # the window the keep test reads only game limits and the budget, which the part-time weighing doesn't move, so
+        # the reweigh runs once after the last slot; the finish passes weigh the build again after it)
+        weigh, reweigh = reweigh, (None if short else reweigh)
+        put_any = False
         out = []
         for slot in self.slots:
             if build.equipped.get(slot) is not None or slot in build.locked_slots or is_flask_slot(slot):
@@ -3995,17 +4463,46 @@ class Gear:
                 self.empty_left[slot] = (f"no item for it is within the budget left ({self.left_for(slot):.2f} divine) "
                                          "and allowed by the request")
                 continue
+            rest: list = []
+            if short and len(options) > BARE_SHORT:
+                listed = bare_short_list(options)
+                rest = [o for o in options if o not in listed]
+                options = listed
+                self.bare_short.append(slot)
             before, base_stats, spent = build.score, dict(build.stats), build.spent()
             hard = hard_count(objective.deficits(base_stats))
-            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
-                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
-                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            def rank(options: list) -> list:
+                mark = clock.now()
+                scored = self.deltas(slot, [o.raw for o in options])
+                times = getattr(self, "fill_seconds", None)
+                if isinstance(times, dict):  # (FINALIZE3: the what-ifs' share of the step, in finalize's trace)
+                    times["bare what-ifs"] = times.get("bare what-ifs", 0.0) + clock.now() - mark
+                return sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                               for o, (score, stats) in zip(options, scored)
+                               if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+
+            ranked = rank(options)
+            if not ranked and rest and BARE_SHORT_FALLBACK:
+                # (FINALIZE4; AUDIT82 A67-166, BUILDTEST6's bt12, POE2T20615: gloves and boots left EMPTY because every
+                # base of the 6-item short list (the highest item levels) needed Str / Dex the build lacked, Str 7,
+                # Dex 17, Int 316; the short list is taken before any attribute check) the rest of the slot's list is
+                # scored in one more what-if batch before the slot is left empty: partial beats empty.
+                # POE2_SEARCH_BARE_SHORT_FALLBACK=0: as before
+                options = options + rest
+                self.bare_short.remove(slot)
+                self.bare_fallback = getattr(self, "bare_fallback", []) + [slot]
+                ranked = rank(rest)
             if not ranked:
-                self.empty_left[slot] = (f"every one of the {len(options)} items it could take adds a game-limit "
-                                         "shortfall (an attribute requirement the build can't meet)")
+                self.empty_left[slot] = (f"every one of the {len(options)} items "
+                                         + ("of the short list the time left (the highest item levels) "
+                                            if slot in self.bare_short else "")
+                                         + "it could take adds a game-limit shortfall (an attribute requirement the "
+                                         "build can't meet)")
                 continue
             option = ranked[0][3]
             self.put(slot, option)
+            put_any = True
             self.settle()
             if reweigh is not None:
                 reweigh()
@@ -4018,7 +4515,69 @@ class Gear:
                 continue
             out.append({"slot": slot, "name": option.name, "price": option.price or 0.0, "tried": False,
                         "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
-                        "dps_with": objective.dps(build.stats), "bare": True})
+                        "dps_with": objective.dps(build.stats), "bare": True,
+                        **({"short": len(options)} if slot in self.bare_short else {})})
+        if short and weigh is not None and put_any:
+            mark = clock.now()
+            weigh()
+            if isinstance(getattr(self, "fill_seconds", None), dict):
+                self.fill_seconds["bare reweigh"] = clock.now() - mark
+        return out
+
+    def flask_fill(self, reweigh: Callable[[], None] | None = None, stop: float | None = None) -> list[dict]:
+        """(SEARCHB29, FLASK_FILL's note) Each empty flask slot and each empty charm slot the belt allows gets the
+        best-scoring flask / charm it can afford, kept on the fillers' checks (the score not lower, no game limit added, no
+        floor further, the budget held); filler rows with "flask": True. self.flask_left {slot: reason} for a slot left
+        empty. Past `stop` (fill_empty's trial window; SEARCHB30, AUDIT89 A67-195) each slot gets ONE try, not
+        FLASK_FILL_TRIES: bounded, never skipped (a skipped slot is BUILDTEST6's empty flasks again)."""
+        build, objective = self.build, self.build.objective
+        self.flask_left: dict[str, str] = {}
+        allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]
+        out = []
+        for slot in allowed:
+            if slot not in self.slots or slot in build.locked_slots or build.equipped.get(slot) is not None:
+                continue
+            # (POE2T21028, bt6 with Waistgate: an Ultimate Mana Flask in BOTH flask slots, kept on an equal score: PoB
+            # keeps one buff per base, CalcPerform mergeFlasks, SEARCHB21's note, so the second adds nothing) a base
+            # another flask / charm slot already holds is not offered
+            worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
+                    if o is not None and s != slot and s in allowed}
+            options = [o for o in self.candidates(slot) if self.allowed(slot, o)
+                       and (getattr(o, "base", None) or o.name) not in worn]
+            if not options:
+                self.flask_left[slot] = (f"no flask or charm for it is within the budget left "
+                                         f"({self.left_for(slot):.2f} divine) and allowed by the request")
+                continue
+            before, base_stats, spent = build.score, dict(build.stats), build.spent()
+            hard = hard_count(objective.deficits(base_stats))
+            weight = objective._weight(objective.deficits(base_stats))
+            ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o)
+                             for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
+                             if hard_count(objective.deficits(stats)) <= hard), key=lambda r: r[:3], reverse=True)
+            kept = None
+            tries = 1 if stop is not None and clock.now() > stop else FLASK_FILL_TRIES
+            for *_, option in ranked[:tries]:
+                self.put(slot, option)
+                self.settle()
+                if reweigh is not None:
+                    reweigh()
+                if (build.score >= before - EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+                        and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+                        and build.spent() <= max(self.ctx.budget, spent) + 1e-9):
+                    kept = option
+                    break
+                self.put(slot, None)
+                self.settle()
+                if reweigh is not None:
+                    reweigh()
+            if kept is None:
+                self.flask_left[slot] = (f"none of the {min(len(ranked), tries)} best of its {len(options)} "
+                                         "flasks / charms kept the score, the floors and the budget" if ranked else
+                                         f"every one of its {len(options)} flasks / charms adds a game-limit shortfall")
+                continue
+            out.append({"slot": slot, "name": kept.name, "price": kept.price or 0.0, "tried": False,
+                        "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
+                        "dps_with": objective.dps(build.stats), "flask": True})
         return out
 
     def filler_rows(self) -> list[dict]:
@@ -4033,14 +4592,21 @@ class Gear:
             change = with_ / without - 1.0 if without > 0.0 else 0.0
             cheapest = (f"{f['name']} is the cheapest item ({f['price']:g} divine) that adds defence or movement speed, put "
                         f"in only because the score, every floor and the budget stay as they are: swap it for anything you like")
-            if f["raised"]:
+            if f.get("flask"):  # (SEARCHB29: flask_fill's)
+                play = (f"{f['name']} ({f['price']:g} divine) is the best-scoring flask or charm for a slot the search had "
+                        "left empty, kept because the score, every floor and the budget stay as they are or better (one "
+                        "weigh: a flask's part-time effects read a little high there, MEDIUM-LOW); no magic one was built")
+            elif f["raised"]:
                 play = f"{f['name']} ({f['price']:g} divine) raised the score in a slot the search had left empty"
             elif f["tried"]:
                 play = f"no item raised the score here (a rare was built, every base and unique scored); {cheapest}"
             else:
                 play = f"no plain base or unique raised the score here; {cheapest}"
-            if not f["tried"]:
+            if not f["tried"] and not f.get("flask"):
                 play += ". No rare was tried here on the finished build: this slot may have room for a better item"
+            if f.get("short"):  # (FINALIZE3, F41 (b))
+                play += (f". The time ran out before this slot's full fill: only the {f['short']} highest-level items "
+                         "it could take were scored")
             rows.append({"var": f"filler:{f['slot']}", "label": f"{f['slot']}: {f['name']} is a filler", "kind": play_guide.BUILD,
                          "counted": False, "play": play, "dps_with": with_, "dps_without": without, "change": change,
                          "confidence": "theory"})

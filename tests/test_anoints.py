@@ -114,6 +114,10 @@ def engine():
 def test_the_gear_step_anoints_an_amulet_with_a_notable_pob_counts(engine):
     ctx = Context(make_payload(BuildRequest(main_skill="Spark")))
     engine.call("newBuild")
+    # (GGG6, TRAINFIX 12 Dec item 3) the character at the request's level, as the search sets it (inner.py, baseline.py):
+    # PoB's new build is level 1, whose budget has no passive point since quest / ascendancy points count by level
+    # (208db9ad2 / 4dc38f241), so allocating the node read one point over the budget (-98.5) and the anoint didn't (-75.5)
+    engine.call("setLevel", level=ctx.level)
     build = Build(engine, ctx, Objective(ctx))
     gear = Gear(build, SlotSpec("Wand"), None, random.Random(0))
     base = next(b for b in ctx.data.bases if b["name"] == "Stellar Amulet")

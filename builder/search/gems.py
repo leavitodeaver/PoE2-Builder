@@ -532,6 +532,18 @@ BUDGET_GUARD_MAX = 4
 CORPSE_PAIR_TRIALS = 3  # (supports taken out at most; LOW, a search-effort setting)
 
 
+# (FINALIZE1; BUILDTEST7 F3, 11 Dec: bt3's Arc and bt4's Earthquake delivered with 5 empty support sockets, each support
+# "+17.5% (it costs: Movement speed)", while on the DELIVERED build Elemental Focus is +16.7% DPS with every shortfall
+# unchanged (POE2T20659; bt4's Heavy Swing +27%, POE2T20661). finalize's fill judged the group BEFORE Gear.fill_empty put
+# the filler boots in, and the late fill (fill_open(unseen=True)) retried only groups whose GEMS changed, so the verdict
+# read on the build before stood as the reason.) Now each fill-log entry keeps the gear it was judged on (fill_stamp); the
+# late fill retries a group whose gear changed since, and open_sockets never states a verdict read on other gear.
+# POE2_SEARCH_FILL_STALE=0: the old fill log
+def fill_stale_on() -> bool:
+    """(FINALIZE1) POE2_SEARCH_FILL_STALE, ON by default (a correctness fix): "0" gives the old fill log."""
+    return os.environ.get("POE2_SEARCH_FILL_STALE", "1") != "0"
+
+
 def support_strict_on() -> bool:
     """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
     return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
@@ -1627,6 +1639,16 @@ class Gems:
     def _spirit_short(self) -> bool:
         return any(label == "Spirit" for label, _, _ in self.build.objective.deficits(self.build.stats))
 
+    def fill_stamp(self) -> int:
+        """(FINALIZE1) The gear a fill verdict was read on: every equipped item's slot and text (flasks and charms too)."""
+        equipped = getattr(self.build, "equipped", None) or {}
+        return hash(tuple(sorted((slot, getattr(o, "raw", None) or getattr(o, "name", None) or "")
+                                 for slot, o in equipped.items() if o is not None)))
+
+    def fill_stale(self, entry: dict | None) -> bool:
+        """(FINALIZE1) A fill-log entry read on other gear than the build wears now (the switch on)."""
+        return bool(entry) and fill_stale_on() and "stamp" in entry and entry["stamp"] != Gems.fill_stamp(self)
+
     def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None, unseen: bool = False) -> bool:
         """(SEARCH34) Real trials for every open socket of the groups of `kinds` (FILL_KINDS; comment at FILL_TRIALS).
         Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets).
@@ -1641,7 +1663,8 @@ class Gems:
             if group is None or not group["enabled"]:
                 continue
             index = group["index"]
-            if unseen and (index, tuple(g["name"] for g in group["gems"])) in self.fill_log:
+            seen = self.fill_log.get((index, tuple(g["name"] for g in group["gems"])))
+            if unseen and seen is not None and not Gems.fill_stale(self, seen):  # (FINALIZE1: a stale verdict is retried)
                 continue
             entry: dict = {"kind": kind, "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
             # (the group without each support it holds first, while its sockets are still open: filled first, a group
@@ -1658,6 +1681,7 @@ class Gems:
                 build.restore(snap)
                 entry["error"] = pob_error_line(error)
             group = next(g for g in build.groups() if g["index"] == index)
+            entry["stamp"] = Gems.fill_stamp(self)  # (FINALIZE1: the gear this verdict was read on)
             self.fill_log[(index, tuple(g["name"] for g in group["gems"]))] = entry
         return improved
 
@@ -1826,8 +1850,21 @@ class Gems:
             group = next((g for g in self.build.groups() if g["index"] == index), None)
             if group is None or tuple(g["name"] for g in group["gems"]) != gems:
                 continue  # (a later step changed the group: the reading is not the delivered one's)
+            stale = Gems.fill_stale(self, entry)
             for name, dead in (entry.get("dead") or {}).items():
                 if dead.get("replaced") or name not in gems:
+                    continue
+                if stale:
+                    # (FINALIZE3; AUDIT79 A67-147: as FINALIZE1's F3 for open sockets, a verdict read on other gear is
+                    # never stated as the delivered build's: the row says it wasn't rechecked)
+                    rows.append({"var": f"dead_support:{index}:{name}",
+                                 "label": f"{gems[0]}: {name} not rechecked as delivered (WARNING)",
+                                 "kind": play_guide.BUILD, "counted": False,
+                                 "play": f"the fill found {name} added nothing on the gear the build wore then; a later "
+                                         "step changed the gear and the late fill didn't try this group again (its time "
+                                         f"ran out, or it is off), so whether {name} adds anything as delivered is "
+                                         "unchecked. Try the build without it, or another support in its socket",
+                                 "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"})
                     continue
                 tried = sorted(dead["tried"].items(), key=lambda x: -x[1])
                 rows.append({"var": f"dead_support:{index}:{name}",
@@ -2007,6 +2044,10 @@ class Gems:
                                       if dropped else ""))
             if entry is None:
                 reasons.append("not tried as delivered (finalize's fill never saw the group in this state)")
+            elif Gems.fill_stale(self, entry):
+                # (FINALIZE1, BUILDTEST7 F3: the verdict was read on other gear; never stated as this build's reason)
+                reasons.append("not tried as delivered: a later step changed the gear after the fill tried this group, "
+                               "and the late fill didn't try it again (its time ran out, or it is off)")
             else:
                 if entry.get("error"):  # (SEARCH72: a PoB error ended this group's fill; the build kept as it was)
                     reasons.append(f"PoB refused a trial ({entry['error']}): this group's fill stopped there")
@@ -2874,20 +2915,25 @@ class Gems:
                 self.resolve()
         return best
 
-    def relevel_added(self, every: bool | None = None) -> bool:
+    def relevel_added(self, every: bool | None = None, main_first: bool = False) -> bool:
         """(`every`: GEM64's every-gem payable mode, RELEVEL_ALL when None; SEARCH65: the finished build's relevel asks
         for it, inner.RELEVEL_FINISH) Raise every skill and meta gem the search added (persistent skills, Blasphemy and its Curse, meta gems and their
         spells, Marks, Mirages, the roar, a totem meta in the main group) to the highest gem level the attributes and
         character level allow now: each went in at the level usable then, and a Ferocious Roar added at level 5 on a bare
         build was too weak to break the boss's Armour. Supports keep theirs. One group at a time, kept if the build
-        scores no worse and the spare Spirit floor still holds."""
+        scores no worse and the spare Spirit floor still holds.
+        (FINALIZE4, A67-167) `main_first`: the main group's gems first, then the rest in their order (finalize's relevel
+        past the run's hard time limit: the main's level lands first)."""
         from builder.search import models
 
         build = self.build
         spare_floor = max(0, self.ctx.request.floors.spare_spirit or 0)
         improved = False
         every = RELEVEL_ALL if every is None else every
-        for group in build.groups():
+        groups = build.groups()
+        if main_first:
+            groups = [g for g in groups if g.get("main")] + [g for g in groups if not g.get("main")]
+        for group in groups:
             if group["fromItem"]:
                 if not (group["gems"] and (group["gems"][0]["name"] in GRANTED_METAS
                                            or group["gems"][0]["name"] in models.META_GEMS)):
@@ -4147,11 +4193,13 @@ class Gems:
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = self.budget_left(), self.usage_stats()
         deadeye = next((g for g in groups if any(x["name"] == "Mirage Deadeye" for x in g["gems"])), None)
+        # (R10 GAP5) the gem as the active data names it: 1.0's "Projected Mirage" (models.MIRAGE_ARCHER_NAMES)
+        archer = next((n for n in models.MIRAGE_ARCHER_NAMES if n in self.ctx.gems), models.MIRAGE_ARCHER_NAMES[0])
         if deadeye is None and (len([g for g in build.groups() if not g["fromItem"]]) >= gem_group_limit(self.build)
-                                or "Mirage Archer" in present or not self._offered("Mirage Archer", left, usage)
-                                or self.usable_level("Mirage Archer") is None):
+                                or present & set(models.MIRAGE_ARCHER_NAMES) or not self._offered(archer, left, usage)
+                                or self.usable_level(archer) is None):
             return False
-        meta = "Mirage Deadeye" if deadeye is not None else "Mirage Archer"
+        meta = "Mirage Deadeye" if deadeye is not None else archer
         attacks = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
                    and "Attack" in gem["skillTypes"] and ({"RangedAttack", "CrossbowAmmoSkill"} & set(gem["skillTypes"]))
                    and not {"Meta", "Persistent", "Triggered"} & set(gem["skillTypes"]) and self._offered(n, left, usage)]

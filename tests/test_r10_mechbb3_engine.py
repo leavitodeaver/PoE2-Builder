@@ -107,7 +107,7 @@ def test_r101_56_impale_takes_the_bosss_damage_taken(engine, monkeypatch):
     print(before, after)
     assert before["magnitude"] > 0
     assert after["magnitude"] == pytest.approx(before["magnitude"] * 1.25, rel=0.01)
-    assert models.impale_explosion_factor(1.0) == 2.0  # (the explosion is the same magnitude again: x1.25 too)
+    assert models.impale_explosion_factor(1.0) == pytest.approx(1.2)  # (RECHECK6: 20% of the stored damage: x1.25 too)
 
 
 def test_908_background_reload_on_real_pob(engine, monkeypatch):

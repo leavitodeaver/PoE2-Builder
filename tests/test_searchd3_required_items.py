@@ -33,11 +33,18 @@ def test_the_users_three_uniques_get_a_wand_main_hand():
     assert all(not required_items.unheld(ctx, s) for s in found)
 
 
-def test_a_main_skill_that_needs_another_weapon_puts_the_wand_in_weapon_set_2():
-    ctx, found, problems = skeletons(main_skill="Lightning Arrow")
+def test_a_main_skill_that_needs_another_weapon_puts_the_wand_in_weapon_set_2_only_when_ticked():
+    # (SLOTS1; THE USER 11 Dec: a required item is part of THE BUILD) set 2 only with the 'may go in weapon swap' tick
+    ctx, found, problems = skeletons(main_skill="Lightning Arrow", weapon_swap_items=["Liminal Coil"])
     print([s.label for s in found], problems)
     assert found and all(s.weapon == "Bow" and s.swap and s.swap_weapon == "Wand" for s in found)
     assert not problems
+    ctx, found, problems = skeletons(main_skill="Lightning Arrow")
+    text = " ".join(problems)
+    print([s.label for s in found], text)
+    assert found and all(s.weapon == "Bow" and not s.swap for s in found)  # (the closest: the main skill's own setup)
+    assert "Liminal Coil (Wand)" in text and "a Wand goes only in the main hand" in text
+    assert "tick 'may go in weapon swap' on Liminal Coil" in text and "closest build is delivered" in text
 
 
 def test_no_swap_allowed_says_which_game_rule_stops_it():

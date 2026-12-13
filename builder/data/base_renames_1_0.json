@@ -1,0 +1,259 @@
+{
+ "about": "Item bases 1.0 renamed, by BaseItemTypes Id (tools/base_renames_10.py; old snapshot-26744644, new snapshot-27312575). renames10.base_name_10 reads it.",
+ "ambiguous": {
+  "Runeforged Lace Hood": [
+   "Metadata/Items/Armours/Helmets/FourHelmetDex3Verisium",
+   "Metadata/Items/Armours/Helmets/FourHelmetDex3VerisiumUnique1"
+  ]
+ },
+ "renames": {
+  "Ancient Greatblade": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword10",
+   "new": "Chieftain Sword"
+  },
+  "Arcane Dirk": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/Daggers/FourDagger12",
+   "new": "Charged Dirk"
+  },
+  "Arcane Raiment": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt15",
+   "new": "Enlightened Robe"
+  },
+  "Arced Longsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword6",
+   "new": "Arced Blade"
+  },
+  "Armoured Cap": {
+   "id": "Metadata/Items/Armours/Helmets/FourHelmetDex11",
+   "new": "Plumed Cap"
+  },
+  "Armoured Vest": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDex15",
+   "new": "Adorned Coat"
+  },
+  "Attuned Focus": {
+   "id": "Metadata/Items/Armours/Focii/FourFocus12",
+   "new": "Radiant Focus"
+  },
+  "Blessed Claymore": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword3",
+   "new": "Vampiric Longsword"
+  },
+  "Broad Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword4",
+   "new": "Rippled Longsword"
+  },
+  "Clamping Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap2",
+   "new": "Clay Trap"
+  },
+  "Clay Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1",
+   "new": "Basket Trap"
+  },
+  "Coiled Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap9",
+   "new": "Snare Trap"
+  },
+  "Dark Blade": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword13",
+   "new": "Falchion"
+  },
+  "Dart Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap7",
+   "new": "Spike Trap"
+  },
+  "Devout Garb": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDexInt12",
+   "new": "Umbral Garb"
+  },
+  "Double Limb Bow": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow12",
+   "new": "Greatbow"
+  },
+  "Elegant Focus": {
+   "id": "Metadata/Items/Armours/Focii/FourFocus11",
+   "new": "Attuned Focus"
+  },
+  "Enlightened Robe": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt14",
+   "new": "Arcane Raiment"
+  },
+  "Falchion": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword7",
+   "new": "Slaughter Blade"
+  },
+  "Flanged Greatblade": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword11",
+   "new": "Claymore"
+  },
+  "Grand Mitts": {
+   "id": "Metadata/Items/Armours/Gloves/FourGlovesStr8",
+   "new": "Destroyer Mitts"
+  },
+  "Greatbow": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow11",
+   "new": "Double Limb Bow"
+  },
+  "Incense Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap5",
+   "new": "Brazier Trap"
+  },
+  "Intricate Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap12",
+   "new": "Clockwork Trap"
+  },
+  "Iron Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword2",
+   "new": "Bastard Sword"
+  },
+  "Keen Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword9",
+   "new": "Arming Longsword"
+  },
+  "Kris Knife": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/Daggers/FourDagger10",
+   "new": "Phantom Kris"
+  },
+  "Magus Focus": {
+   "id": "Metadata/Items/Armours/Focii/FourFocus13",
+   "new": "Oracular Focus"
+  },
+  "Mail Coat": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDex14",
+   "new": "Belted Coat"
+  },
+  "Messer": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword11",
+   "new": "Kopis"
+  },
+  "Obsidian Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword8",
+   "new": "Saw Blade"
+  },
+  "Pious Sceptre": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre12",
+   "new": "Chronal Sceptre"
+  },
+  "Plated Raiment": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt12",
+   "new": "Scholar's Raiment"
+  },
+  "Regalia Longsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword12",
+   "new": "Twilight Longsword"
+  },
+  "Rippled Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword5",
+   "new": "Ritual Sword"
+  },
+  "Runeforged Arcane Raiment": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt15Verisium",
+   "new": "Runeforged Enlightened Robe"
+  },
+  "Runeforged Armoured Cap": {
+   "id": "Metadata/Items/Armours/Helmets/FourHelmetDex11Verisium",
+   "new": "Runeforged Plumed Cap"
+  },
+  "Runeforged Armoured Vest": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDex15Verisium",
+   "new": "Runeforged Adorned Coat"
+  },
+  "Runeforged Devout Garb": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDexInt12Verisium",
+   "new": "Runeforged Umbral Garb"
+  },
+  "Runeforged Enlightened Robe": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt14Verisium",
+   "new": "Runeforged Arcane Raiment"
+  },
+  "Runeforged Grand Mitts": {
+   "id": "Metadata/Items/Armours/Gloves/FourGlovesStr8Verisium",
+   "new": "Runeforged Destroyer Mitts"
+  },
+  "Runeforged Mail Coat": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDex14Verisium",
+   "new": "Runeforged Belted Coat"
+  },
+  "Runeforged Plated Raiment": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt12Verisium",
+   "new": "Runeforged Scholar's Raiment"
+  },
+  "Runeforged Slayer Armour": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyStrDex13Verisium",
+   "new": "Runeforged Overclad Armour"
+  },
+  "Runeforged Steeltoe Boots": {
+   "id": "Metadata/Items/Armours/Boots/FourBootsDex4Verisium",
+   "new": "Runeforged Studded Boots"
+  },
+  "Runeforged Torment Jacket": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDexInt11Verisium",
+   "new": "Runeforged Reckoner Jacket"
+  },
+  "Runemastered Armoured Cap": {
+   "id": "Metadata/Items/Armours/Helmets/FourHelmetDex11VerisiumUnique1",
+   "new": "Runemastered Plumed Cap"
+  },
+  "Runemastered Armoured Vest": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDex15VerisiumUnique1",
+   "new": "Runemastered Adorned Coat"
+  },
+  "Runemastered Enlightened Robe": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt14VerisiumUnique1",
+   "new": "Runemastered Arcane Raiment"
+  },
+  "Runemastered Plated Raiment": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyInt12VerisiumUnique1",
+   "new": "Runemastered Scholar's Raiment"
+  },
+  "Runemastered Steeltoe Boots": {
+   "id": "Metadata/Items/Armours/Boots/FourBootsDex4VerisiumUnique1",
+   "new": "Runemastered Studded Boots"
+  },
+  "Shrapnel Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap3",
+   "new": "Clamping Trap"
+  },
+  "Slayer Armour": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyStrDex13",
+   "new": "Overclad Armour"
+  },
+  "Spike Trap": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap8",
+   "new": "Conduit Trap"
+  },
+  "Spriggan Staff": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff4",
+   "new": "Druidic Staff"
+  },
+  "Steeltoe Boots": {
+   "id": "Metadata/Items/Armours/Boots/FourBootsDex4",
+   "new": "Studded Boots"
+  },
+  "Stone Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword7",
+   "new": "Flourished Longsword"
+  },
+  "Sword Spear": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/OneHandSpears/FourSpear11",
+   "new": "Bladed Spear"
+  },
+  "Torment Jacket": {
+   "id": "Metadata/Items/Armours/BodyArmours/FourBodyDexInt11",
+   "new": "Reckoner Jacket"
+  },
+  "Ultra Greatsword": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword13",
+   "new": "Montante"
+  },
+  "Vampiric Blade": {
+   "id": "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword3",
+   "new": "Sanctuary Sword"
+  },
+  "Wyrm Quarterstaff": {
+   "id": "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourQuarterstaff13",
+   "new": "Aeonic Quarterstaff"
+  }
+ }
+}

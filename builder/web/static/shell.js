@@ -28,6 +28,8 @@ function route() {
   }
   document.title = `${PAGE_TITLES[page]} · PoE2 Builder`;
   if (page === "library") refreshLibrary();
+  const ask = document.getElementById("library-ask"); // (UI10; F36) a question left on the Library goes when you leave
+  if (ask && page !== "library") ask.hidden = true;
   if (page === "result" && arg && arg !== shownResult) openResult(arg);
   if (page === "build") requestTree?.redraw?.(); // a canvas sized while hidden draws once shown
   if (page === "result") resultTree?.redraw?.();
@@ -106,6 +108,13 @@ function stepOf(event) {
   return STEPS.findIndex(([, , pattern]) => pattern.test(text));
 }
 
+/** (UI12) A failed run's reason in one line: the error's last line (Python's 'Kind: message'), else its first. */
+function runFailure(run) {
+  const lines = String(run.error || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.length ? `The run failed: ${lines[lines.length - 1]}` : "The run failed.";
+}
+globalThis.runFailure = runFailure;
+
 function showSteps(run, events) {
   if (runSteps.id !== run.id || !events.length && run.next === 0) Object.assign(runSteps, { id: run.id, reached: -1, phase: "" });
   for (const event of events) {
@@ -114,13 +123,20 @@ function showSteps(run, events) {
     if (event.kind === "status" && event.message) runSteps.phase = event.message;
   }
   const finished = run.status !== "running";
+  // (UI12; the live check 12 Dec: a run that failed in its first second showed every step ticked and no reason) only a
+  // run that ended well ticks every step; a failed or stopped one ticks the steps it got through and marks the one it
+  // ended in (failed: a cross); the reason shows on the Run page (runFailure), not only on the Result page
+  const ended = run.status === "error" || run.status === "cancelled";
   $("run-steps").replaceChildren(...STEPS.map(([key, label], i) => {
-    const state = finished || i < runSteps.reached ? "done" : i === runSteps.reached ? "now" : "todo";
+    const at = Math.max(0, runSteps.reached);
+    const state = run.status === "done" || i < runSteps.reached ? "done"
+      : ended ? (i === at ? (run.status === "error" ? "failed" : "stopped") : "todo")
+        : finished ? "done" : i === runSteps.reached ? "now" : "todo";
     return el("li", { class: `step step-${state}`, "aria-current": state === "now" ? "step" : false },
-      el("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? "✓" : String(i + 1)), label);
+      el("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? "✓" : state === "failed" ? "✗" : String(i + 1)), label);
   }));
   $("run-phase").textContent = finished
-    ? { done: "Finished.", cancelled: "Stopped: the best build so far is kept.", error: "The run failed." }[run.status] || ""
+    ? { done: "Finished.", cancelled: "Stopped: the best build so far is kept.", error: runFailure(run) }[run.status] || ""
     : run.stopping ? "Stopping: finishing the best build found so far…" : runSteps.phase; // (UI8; F25: the server's state)
   const spent = Math.max(0, Date.now() / 1000 - run.started);
   const left = Math.max(0, run.seconds - spent);

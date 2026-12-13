@@ -79,7 +79,15 @@
     it isn't inflicted. For every number the tool reads (Bleed damage taken; the conditions "while Bleeding") the two
     differ only for lines that need you to BE Bleeding (UNVERIFIED that no such reader exists on this build path; PoB
     reads BleedImmune, probe POE2T19851).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (immune to bleeding)"]
+    1.0 (RECHECK2, 11 Dec, installed build 27312575): such a reader exists on the same node. KeywordPopups Unaffected:
+    "Debuffs you are Unaffected by can still be placed on you, but will not actually apply their effect", and
+    Unfettered (10169; PassiveSkills DeliriumAnoint_Unfettered) carries base_unaffected_by_bleeding beside
+    armour_+%_while_bleeding 50 and sprint_movement_speed_+% 10. As Immune, "50% increased Armour while Bleeding" can
+    never switch on: an UNDERCOUNT of Armour (defence only, while a boss Bleeds you; no DPS). Kept as Immune, the
+    non-overcount choice: dropping the rewrite would leave the line unread by PoB, so a boss's Bleed on you would still
+    count its damage taken. The Bleed damage itself is 0 either way.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (immune to bleeding)",
+            "data/snapshot-27312575/tables/KeywordPopups.json (Unaffected)", "data/snapshot-27312575/tables/PassiveSkills.json (DeliriumAnoint_Unfettered)"]
   status: proposed
 
 # "if you've consumed an X Charge in the past 8 seconds": 1.0 PREVIEW wording (0.5 said "Recently", the past 4 s).

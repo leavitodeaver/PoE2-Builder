@@ -66,7 +66,15 @@
     martial weapons" is GlobalWeaponAttributeRequirements (ModParser), which CalcPerform applies to every item whose base
     is a weapon: so wands / staves / sceptres get it too (PoB's own reading of "Martial Weapons"; whether 1.0 counts
     them as martial is UNVERIFIED). It moves what the build can equip (inner.py reads PoB's requirement outputs).
+    1.0 (RECHECK2, 11 Dec, installed build 27312575): KeywordPopups MartialWeapon lists Axes, Bows, Claws, Crossbows,
+    Daggers, Flails, Maces, Quarterstaves, Spears, Swords, Talismans and Traps: wands, staves and sceptres are NOT
+    Martial. So this line, through PoB's every-weapon mod, also lowers a wand / staff / sceptre's requirements: a small
+    OVERCOUNT of what such a build can equip (attribute requirements only, no damage; LOW). Kept as is: the ledger has
+    no per-weapon-class requirement mod (PoB's reqMultWeapon is one multiplier for every weapon base), and the stat's
+    own text isn't in the export (global_weapon_* id). FOR whoever owns inner.py's requirement read: scale back the
+    reduction on a wand / staff / sceptre if it matters.
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (triple attribute requirements of martial weapons)",
+            "data/snapshot-27312575/tables/KeywordPopups.json (MartialWeapon)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua (reqMultWeapon)"]
   status: proposed
 

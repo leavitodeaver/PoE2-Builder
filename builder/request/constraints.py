@@ -101,6 +101,8 @@ class CompiledRequest:
     checks: list[Check]
     owned: list = field(default_factory=list)  # OwnedRead per request.owned_items (builder/request/owned.py), read
     soft_penalties: list[Penalty] = field(default_factory=list)  # (Penalty.soft: scored, never required)
+    # (SLOTS1) the request's slot picks as the search reads them (builder/request/slot_picks.compile_picks)
+    picks: dict = field(default_factory=dict)
 
     @property
     def errors(self) -> list[Issue]:
@@ -437,11 +439,10 @@ def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> 
        deallocates the other options when one is allocated, and the game offers one choice);
     G2 an option required while its choose-one node is banned (the option sits under the node: PoB asserts an
        allocated parent);
-    G3 a choose-one node required with EVERY one of its options banned. Whether the game lets you take the node
-       with no option is UNVERIFIED (checked: PoB 0.23.1 PassiveSpec, which costs the node 1 point and an option 0
-       but never requires an option; GGG's 1.0.0-preview data.json and PassiveSkills carry no such rule; the fan
-       wiki / guides say you pick one when you take it; not tested in game): refused, with that reason, until
-       someone checks in game."""
+    G3 a choose-one node required with EVERY one of its options banned: the game won't let you take the node without
+       picking one of its options (THE USER, 11 Dec 2026, from play: "No, must pick one"; relayed by the manager 11:06,
+       which supersedes GGG4's warning 2d5430dc7). PoB 0.23.1's PassiveSpec charges the node 1 point and never requires
+       an option, so the search keeps a parent with no option out itself (builder/search/tree.py)."""
     issues: list[Issue] = []
     under = option_parents(data)
     groups = choice_groups(data)
@@ -464,10 +465,33 @@ def choice_issues(data: GameData, required: list[str], forbidden: list[str]) -> 
     for name in dict.fromkeys(required):
         group = groups.get(name)
         if group and group["options"] and set(group["options"]) <= banned:
-            issues.append(Issue("error", "require.passives", f"{name} is a choose-one passive and this request bans all "
-                                f"of its options ({listing(group['options'])}). Taking it with no option chosen isn't "
-                                "known to be possible in the game (UNVERIFIED): allow at least one option."))
+            issues.append(Issue("error", "require.passives", f"A choose-one passive must take one of its options: "
+                                f"{name} is required but all of its options are banned ({listing(group['options'])}). "
+                                "Unban at least one."))
     return issues
+
+
+def choice_parent_options(data: GameData) -> dict[int, frozenset[int]]:
+    """(GGG5) {choose-one parent's node id: the ids of its options}, from the tree the search reads (isMultipleChoice /
+    isMultipleChoiceOption, linked)."""
+    nodes = {n["id"]: n for n in data.tree["nodes"]}
+    return {i: frozenset(j for j in n.get("linked") or [] if nodes.get(j, {}).get("isMultipleChoiceOption"))
+            for i, n in nodes.items() if n.get("isMultipleChoice")}
+
+
+def bare_choice_check(data: GameData) -> Check:
+    """(GGG5; THE USER, 11 Dec 2026, from play: a choose-one passive "must pick one" of its options; the manager 11:06)
+    The end check: every allocated choose-one passive holds one of its options. PoB charges a bare parent a point and
+    grants nothing; the game can't take it at all. Passes trivially on a build with no choose-one passive."""
+    parents = choice_parent_options(data)
+    names = {n["id"]: n["name"] for n in data.tree["nodes"]}
+
+    def run(f: dict) -> CheckResult:
+        held = {p.get("id") for p in f["passives"]}
+        bare = sorted(names.get(i, str(i)) for i, opts in parents.items() if i in held and not opts & held)
+        return CheckResult("Choose-one passives", "each with one of its options",
+                           f"none chosen for {listing(bare)}" if bare else "every one has an option", not bare)
+    return run
 
 
 # Compiler --------------------------------------------------------------------------------------
@@ -705,6 +729,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     presence_check("Banned skills and supports", sorted(set(forbidden["skills"]) | set(forbidden["supports"])), gems_present, False)
     presence_check("Required passives", required["passives"], passives_present, True)
     presence_check("Banned passives", forbidden["passives"], passives_present, False)
+    checks.append(bare_choice_check(data))  # (GGG5) a choose-one passive held with none of its options: not a build
     presence_check("Required uniques", required["uniques"], uniques_present, True)
     doubled = {n: required["uniques"].count(n) for n in dict.fromkeys(required["uniques"]) if required["uniques"].count(n) > 1}
     if doubled:  # (UI5) a unique required twice is worn twice
@@ -851,6 +876,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    from builder.request import slot_picks  # (SLOTS1: a pasted pick joins `owned`; problems are errors)
+
+    picks = slot_picks.compile_picks(request, data, issues, owned)
     # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
     from builder.request import legal
 
@@ -862,7 +890,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                "missing: " + listing(missing) if missing else "all in place", not missing,
                                "owned, not counted in the budget")
         checks.append(owned_check)
-    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties)
+    if picks.get("uniques") or picks.get("rares"):
+        checks.append(slot_picks.picks_check(picks))
+    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks)
 
 
 def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filters: Filters,

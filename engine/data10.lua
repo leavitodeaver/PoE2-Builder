@@ -7,8 +7,26 @@
 -- is modified; the shared vendor checkout is never written.
 local dir = ...
 BRIDGE_DATA10 = { dir = dir, served = { }, count = 0 }
+-- (PBEXPORT2, the manager's ruling 11 Dec 12:13) THE one switch for the bridge's 1.0 patches over PoB's 0.5 data: set
+-- here, so it is true exactly when this overlay is loaded (data10.active() at boot, the Python side's same answer).
+-- bridge.lua then leaves alone what the overlay already carries at 1.0 (the two-handed damage factor, the weapon-base
+-- overrides) and maps / parses what PoB's code lacks for the overlay's new data (Derange's new stats, the Fox Idol's
+-- "Other Idols ..." line). grep BRIDGE_POB_DATA_10.
+BRIDGE_POB_DATA_10 = true
 
 local l_open, l_loadfile, l_dofile, l_lines = io.open, loadfile, dofile, io.lines
+
+-- (PBEXPORT5, AUDIT87 A80-45) the overlay's 0.5 -> 1.0 stat renames for OUR readers ([old] = { new [, fixed] }),
+-- written by the regen (tools/pbexport/regen_pob_data.py write_bridge_stat_renames). bridge.statRenamed10 reads it.
+-- An overlay made before it has none: an empty table (our 0.5-id readers then read 0 there, as before).
+do
+	local chunk = l_loadfile(dir .. "/Data/BridgeStatRenames10.lua")
+	local ok, renames = false, nil
+	if chunk then
+		ok, renames = pcall(chunk)
+	end
+	BRIDGE_STAT_RENAMES_10 = (ok and type(renames) == "table") and renames or { }
+end
 
 local function overlaid(path)
 	if type(path) ~= "string" then
@@ -31,8 +49,55 @@ local function overlaid(path)
 	return candidate
 end
 
+-- (R10 MODEL20) engine/data10_patch.lua: fixes to the 1.0 data as it loads (its note); POE2_DATA10_PATCH=off: none.
+local patch
+if (os.getenv("POE2_DATA10_PATCH") or ""):lower() ~= "off" then
+	local here = (debug.getinfo(1, "S").source or ""):gsub("^@", ""):gsub("\\", "/"):match("^(.*)/[^/]*$") or "."
+	BRIDGE_DATA10_PATCH_DIR = here
+	local chunk, err = l_loadfile(here .. "/data10_patch.lua")
+	if not chunk then
+		error("data10_patch.lua: " .. tostring(err))
+	end
+	patch = chunk()
+	BRIDGE_DATA10.patch = patch.applied
+end
+
+local function patched(path, chunk)
+	if not patch or not chunk or type(path) ~= "string" then
+		return chunk
+	end
+	local rel = path:gsub("\\", "/"):gsub("^%./", "")
+	if rel == "Data/SkillStatMap.lua" then
+		return function(...)
+			local make = chunk(...)
+			if type(make) ~= "function" then
+				return make
+			end
+			return function(mod, flag, skill)
+				return patch.statMap(make(mod, flag, skill), mod, flag, skill)
+			end
+		end
+	end
+	local file = rel:match("^Data/Skills/([%w_]+)%.lua$")
+	if file then
+		return function(...)
+			local fill = chunk(...)
+			if type(fill) ~= "function" then
+				return fill
+			end
+			return function(skills, ...)
+				local out = fill(skills, ...)
+				patch.skills(file, skills)
+				return out
+			end
+		end
+	end
+	return chunk
+end
+
 function loadfile(path, ...)
-	return l_loadfile(overlaid(path) or path, ...)
+	local chunk, err = l_loadfile(overlaid(path) or path, ...)
+	return patched(path, chunk), err
 end
 
 function dofile(path, ...)

@@ -31,6 +31,30 @@ def test_a_named_main_with_no_dps_of_its_own_is_a_warning():
     assert named_main_zero("Boneshatter", {"dps": 0.0, "main_dps": 0.0}) is None  # (no damage at all: a reason already)
 
 
+def test_a_totem_main_whose_own_group_deals_the_damage_is_no_warning():
+    """(BUILDTEST9 bt30, POE2T16266) Shockwave Totem's damage is its group's Shockwave Slam: main_dps 0, not 'none'."""
+    inv = {"share": 0.6178, "sources": [
+        {"name": "Shockwave Slam", "dps": 296.3, "involved": 1.0,
+         "why": "in Shockwave Totem's own group (a skill its group triggers or grants)"},
+        {"name": "Ancestral Spirits (computed outside PoB)", "dps": 243.0, "involved": 0.0,
+         "why": "deals its damage on its own"},
+        {"name": "Best Poison DPS (Shockwave Slam)", "dps": 96.5, "involved": 1.0,
+         "why": "in Shockwave Totem's own group (a skill its group triggers or grants)"}]}
+    assert named_main_zero("Shockwave Totem", {"dps": 635.4, "main_dps": 0.0, "involvement": inv}) is None
+    meta = {"sources": [{"name": "Fireball", "dps": 900.0, "involved": 1.0,
+                         "why": "triggered by Cast on Critical, the main skill"}]}
+    assert named_main_zero("Cast on Critical", {"dps": 900.0, "main_dps": 0.0, "involvement": meta}) is None
+    # still a WARNING: only other skills' damage, or a payoff the main merely primes, or a part-weight meta trigger
+    alone = {"sources": [inv["sources"][1],
+                         {"name": "Boneshatter", "dps": 50.0, "involved": 1.0,
+                          "why": "a payoff the main skill primes (Heavy Stun)"},
+                         {"name": "Spark", "dps": 50.0, "involved": 1.0,
+                          "why": "triggered by Cast on Critical, its Energy (crit) from the main skill's part"}]}
+    assert "WARNING" in named_main_zero("Shockwave Totem", {"dps": 343.0, "main_dps": 0.0, "involvement": alone})
+    zero = {"sources": [{**inv["sources"][0], "dps": 0.0}, inv["sources"][1]]}
+    assert "WARNING" in named_main_zero("Shockwave Totem", {"dps": 243.0, "main_dps": 0.0, "involvement": zero})
+
+
 class _TotemBuild:
     """(SEARCH70) A main Boneshatter group; socketed in Ancestral Warrior Totem it scores `totem_gain` higher."""
 

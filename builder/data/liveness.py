@@ -130,7 +130,9 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
 
     nodes = graph_nodes((out / "files" / "Metadata" / "PassiveSkillGraph.psg").read_bytes())
     passives = t["PassiveSkills"]
-    live_passive = {p["_index"]: p["PassiveSkillGraphId"] in nodes for p in passives}
+    tree_path, tree_ids, options = matching_tree(pob, nodes, {p["PassiveSkillGraphId"] for p in passives})
+    live_passive = {p["_index"]: p["PassiveSkillGraphId"] in nodes or p["PassiveSkillGraphId"] in options
+                    for p in passives}
 
     words = t["Words"]
     uniques = sorted({words[r["WordsKey"]]["Text"] for r in t["UniqueStashLayout"]})
@@ -258,13 +260,15 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     result = {
         "rules": RULES,
         "passives": {"graph_nodes": len(nodes), "rows": len(passives), "live": sum(live_passive.values()),
+                     "options_outside_graph": len(options),
+                     "tree": f"{tree_path.parent.name}/{tree_path.name}" if tree_path else None,
                      "dead_notables_and_keystones": dead_named},
         "gems": out_gems,
         "uniques": {"live": uniques},
         "mods": kinds,
     }
     if pob is not None:
-        result["crosscheck"] = crosscheck(result, pob, nodes)
+        result["crosscheck"] = crosscheck(result, pob, nodes, tree_ids if tree_path else None, options)
     return result
 
 
@@ -290,7 +294,40 @@ def dead_text(gem: dict, effects: list[dict], granted: list[dict]) -> dict[str, 
     return out
 
 
-def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
+def tree_files(pob: Path | None) -> list[Path]:
+    """(GGG6) The passive trees a game build may have: PoB's dump (pob/tree.json, 0.5's tree) and GGG's 1.0 export as
+    builder/data/tree10.py converts it (data/tree-1_0-<commit>/tree.json), each when present."""
+    from builder.data import DATA_ROOT
+    from builder.data.tree10 import SOURCE_COMMIT
+
+    files = [pob / "tree.json"] if pob is not None else []
+    files.append(DATA_ROOT / f"tree-1_0-{SOURCE_COMMIT[:7]}" / "tree.json")
+    return [f for f in files if f.is_file()]
+
+
+def matching_tree(pob: Path | None, nodes: set[int], rows: set[int]) -> tuple[Path | None, set[int], set[int]]:
+    """(GGG6; REL3's / TRAIN176E's test_gamefiles failure, the manager 12 Dec 06:08 item 2) (tree file, its node ids,
+    its choose-one options the game keeps outside its graph) for the tree that fits this game build's passive graph
+    best (the fewest nodes the graph lacks): 0.5's tree for a 0.5 export, the 1.0 tree for a 1.0 one. Before, the
+    crosscheck always read PoB's 0.5 dump, so on the 1.0 game it counted 128 "missing" nodes (113 main-tree nodes 1.0
+    removed, 15 choose-one options), and every passive was live only if it sat in the graph. An option counts as in the
+    game when the tree marks it isMultipleChoiceOption and the game has its PassiveSkills row: the 1.0 game
+    (game-27312575 .. 27335028) keeps 47 of the 1.0 tree's 50 options (Bannerlord's Standards, Brew Concoction's,
+    Implanted Gems', Lucid Dreaming's ...; every one an ascendancy choice) outside PassiveSkillGraph.psg, each with its
+    own row (checked: scratch/ggg6/tree47b.py, all 47; 0.5's game keeps all 15 of 0.5's tree's options in its graph:
+    scratch/ggg6/tree_vs_graph.py, 0 outside). (None, set(), set()) with no tree file."""
+    best = None
+    for path in tree_files(pob):
+        listed = [n for n in json.loads(path.read_text(encoding="utf-8"))["nodes"] if "id" in n]
+        options = {n["id"] for n in listed if n.get("isMultipleChoiceOption") and n["id"] not in nodes and n["id"] in rows}
+        missing = sum(1 for n in listed if n["id"] not in nodes and n["id"] not in options)
+        if best is None or missing < best[0]:
+            best = (missing, path, {n["id"] for n in listed}, options)
+    return (best[1], best[2], best[3]) if best else (None, set(), set())
+
+
+def crosscheck(result: dict, pob: Path, nodes: set[int], tree_ids: set[int] | None = None,
+               options: set[int] = frozenset()) -> dict:
     """Against PoB's export and poe2db's Meta list: what the files mark live that the others lack, and the reverse."""
     gems = result["gems"]
     live = {plain(n) for n, e in gems.items() if e["status"].startswith("live")}
@@ -300,7 +337,10 @@ def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
     pob_offered = {plain(g["name"]) for g in pob_gems if not (g.get("fromItem") or g.get("fromTree") or g.get("legacy"))}
     pob_uniques = {plain(u["name"]) for u in json.loads((pob / "uniques.json").read_text(encoding="utf-8"))["uniques"]}
     live_uniques = {plain(n) for n in result["uniques"]["live"]}
-    pob_nodes = {n["id"] for n in json.loads((pob / "tree.json").read_text(encoding="utf-8"))["nodes"] if "id" in n}
+    # (GGG6) the tree of this game build (matching_tree), its options outside the graph counted as in the game
+    pob_nodes = (tree_ids if tree_ids is not None else
+                 {n["id"] for n in json.loads((pob / "tree.json").read_text(encoding="utf-8"))["nodes"] if "id" in n})
+    in_game = nodes | set(options)
     meta_live = sorted(n for n, e in gems.items() if e["meta"] and e["status"].startswith("live"))
     return {
         "gems_live_not_in_pob": sorted(live - pob_names),
@@ -311,7 +351,9 @@ def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
                                            and plain(n) not in pob_names),
         "uniques_live_not_in_pob": sorted(live_uniques - pob_uniques),
         "uniques_in_pob_not_live": sorted(pob_uniques - live_uniques),
-        "passive_nodes_in_pob_not_in_graph": len(pob_nodes - nodes),
+        "passive_tree": result["passives"].get("tree"),
+        "passive_nodes_in_pob_not_in_graph": len(pob_nodes - in_game),
+        "passive_options_outside_graph": len(set(options) & pob_nodes),
         "passive_nodes_in_graph_not_in_pob": len(nodes - pob_nodes),
         "meta_live": {n: gems[n]["sources"] for n in meta_live},
         "meta_poe2db_marked_dead": sorted(n for n in POE2DB_META if plain(n) in dead),
@@ -319,11 +361,25 @@ def crosscheck(result: dict, pob: Path, nodes: set[int]) -> dict:
     }
 
 
-def write(out: Path) -> dict:
-    # (COV67) a PoB export folder is one holding gems.json: data\pob-recordings (PERF's replay answers) matched "pob-*"
-    # and, being the newest, crashed the crosscheck (as the tests' fixture picks: pob-*/gems.json)
-    pobs = sorted((p.parent for p in out.parent.glob("pob-*/gems.json")), key=lambda p: p.stat().st_mtime)
-    result = analyse(out, pobs[-1] if pobs else None)
+def engine_pob_dump() -> Path:
+    """The PoB dump the engine itself reads: builder.data.data_dir() (data/pob-<pin commit>, plus the 1.0 overlay's
+    dump suffix only while its APPROVED gate is on). (REL3, the manager's ruling 11 Dec 19:52) The gem statuses read
+    PoB's export ("unresolved" when PoB carries a gem the files mark dead), so they must read the SAME dump as the
+    engine: the newest data/pob-* folder by time was any lane's d10 dump (11 Dec 13:25: one switched 101 gems from
+    "dead in files" to "unresolved" and 1 to "live")."""
+    from builder.data import data_dir
+
+    return data_dir()
+
+
+def write(out: Path, pob: Path | None = None) -> dict:
+    """live.json for the export in `out`, cross-checked against `pob` (default: the engine's own dump; never the newest
+    data/pob-* folder). A missing dump is an error, not a silent switch of gem statuses."""
+    pob = pob if pob is not None else engine_pob_dump()
+    if not (pob / "gems.json").exists():
+        raise FileNotFoundError(f"no gems.json in {pob} (the engine's PoB dump): run `python -m builder.data` first, "
+                                f"or pass the dump to use")
+    result = analyse(out, pob)
     (out / "live.json").write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     gems = result["gems"]
     return {"passives_live": result["passives"]["live"], "passive_rows": result["passives"]["rows"],

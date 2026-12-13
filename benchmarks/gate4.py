@@ -40,7 +40,7 @@ from builder.data.prices import PriceFeed
 from builder.pob import codes
 from builder.pob.engine import PobEngine
 from builder.request.constraints import FACT_FIELDS, main_skill
-from builder.request.schema import BuildRequest
+from builder.request.schema import BuildRequest, weapon_set_points
 from builder.data import GameData
 from builder.search import legality  # (SEARCHC4, on loan: "illegal rares: N")
 from builder.search.assumptions import Assumptions
@@ -282,7 +282,7 @@ def credit_extra_points(search, request: BuildRequest) -> int:
     if over <= 0 or extra + over > MAX_EXTRA_POINTS:
         return 0
     search.skeleton = replace(search.skeleton, import_points=over)
-    build.call("setExtraPoints", points=extra + over, weaponSetPoints=request.extra_weapon_set_points)
+    build.call("setExtraPoints", points=extra + over, weaponSetPoints=weapon_set_points(request))  # (GGG5: the rules' default)
     build.refresh()
     return over
 

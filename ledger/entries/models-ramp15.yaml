@@ -60,7 +60,7 @@
   kind: model
   model: djinn_commands_model
   stats: ["channel_start_lock_cancelling_of_cast_time_%"]
-  skill: ["Kelari's Judgment"]
+  skill: ["Kelari's Judgment", "Kelari's Judgement"]
   confidence: MEDIUM
   notes: >-
     The game: HandSlamSandDjinn (Kelari's Judgment, a Channel, cast time 0.5 s) carries

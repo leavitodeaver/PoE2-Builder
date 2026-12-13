@@ -292,7 +292,11 @@ def unique_rows() -> list[dict]:
 
 def base_rows() -> list[dict]:
     """The bases preview uniques need and PoB lacks (uniques.json 'bases', each derived from its unique's card)."""
-    return list(_uniques_file().get("bases") or [])
+    from builder import renames10
+
+    # (GAP4) "like" names the PoB base a preview base copies: as the active PoB data names it (renames10.base_name_10)
+    return [{**b, "like": renames10.base_name_10(b["like"])} if b.get("like") else b
+            for b in _uniques_file().get("bases") or []]
 
 
 def add_bases(data: Any) -> Any:

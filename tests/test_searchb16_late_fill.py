@@ -78,7 +78,7 @@ def fake_gear(monkeypatch, equipped, finds, budget=float("inf")):
             gear.build.equipped[slot] = option
 
     gear.gear_round, gear.put, gear.settle = gear_round, put, lambda: None
-    gear.late_order = lambda slots: list(slots)  # (the order's own test below)
+    gear.late_order = lambda slots, until=None: list(slots)  # (the order's own test below)
     return gear
 
 

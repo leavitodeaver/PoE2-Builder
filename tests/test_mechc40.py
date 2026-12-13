@@ -53,19 +53,21 @@ def test_a_chaos_inoculation_build_keeps_its_ailment_threshold(engine):
     what-if without it), x its increases."""
     from builder import ROOT
     from builder.pob import codes
+    from builder.search import boss_hits
     from builder.search.assumptions import Assumptions
     from builder.search.objective import Objective
     from builder.search.state import Build
 
     xml = codes.decode((ROOT / "benchmarks" / "reference" / "2b75c.txt").read_text(encoding="utf-8").strip())
     engine.call("loadXml", xml=xml)
-    bare = engine.call("stats", fields=["AilmentThreshold", "Life"])
+    bare = engine.call("stats", fields=["AilmentThreshold", "Life", "StunThreshold"])
     ci = next(p for p in engine.call("facts", fields=[])["passives"] if p["name"] == "Chaos Inoculation")
     life = engine.call("nodeDeltas", cases=[{"remove": [ci["id"]]}], fields=["Life"], fullDPS=False)["results"][0]["Life"]
     ctx = Context(make_payload(BuildRequest(class_name="Huntress", main_skill="Explosive Spear")))
     build = Build(engine, ctx, Objective(ctx, full=True))
     build.refresh()
-    Assumptions(build).apply()
+    assumptions = Assumptions(build)
+    assumptions.apply()
     after = engine.call("stats", fields=["AilmentThreshold"])["AilmentThreshold"]
     print(bare, life, after)
     assert bare["Life"] == 1 and life > 100
@@ -75,7 +77,17 @@ def test_a_chaos_inoculation_build_keeps_its_ailment_threshold(engine):
     stun = engine.call("stats", fields=["StunThreshold"])["StunThreshold"]
     stun_without = engine.call("nodeDeltas", cases=[{"remove": [ci["id"]]}], fields=["StunThreshold"],
                                fullDPS=False)["results"][0]["StunThreshold"]
-    print(bare, stun, stun_without)
+    # (GGG6, TRAIN178's fail6 POE2T19140; probe POE2T20482) the what-if without the keystone still carries the CI build's
+    # own fix (the installed CIStunThreshold MORE), which a build without CI would never get: divided out, so the check
+    # compares with PoB's threshold without the keystone. PoB's base Life before CI (its BASE Life sum) leaves out the
+    # Life increases, so the fix is 0 on a build with none: 2b75c had none until GGG5's Medved's Boon (5% increased
+    # maximum Life, the 1.0 rules) gave it 5%; then the MORE is +2.25% and the undivided what-if read 2.8% high.
+    ci_more = sum(m["value"] for m in assumptions.mods or [] if m.get("tag") == boss_hits.CI_STUN_TAG)
+    stun_without /= 1 + ci_more / 100
+    print(bare, stun, stun_without, ci_more)
+    if ci_more >= 1:  # (the MORE reached PoB's threshold; PoB rounds a MORE product to 2 decimals, ModDB.lua 246:
+        # 0.5's +0.034% on this build (POE2T20486) moves nothing)
+        assert stun > bare["StunThreshold"] * (1 + ci_more / 200)
     assert stun == pytest.approx(stun_without, rel=0.01)
 
 
@@ -302,6 +314,8 @@ def test_hateforge_gains_a_random_charge_on_reaching_maximum_rage(engine):
     skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (TRAIN176G, the manager 08:16: this bare build is Mana-short; MODEL17 913357d4e / MODEL16
+    #                   d01bbf6d5 rightly cut it to the uses its Mana pays: the test's point is the charge at Maximum Rage, at full use)
     build = search.build
     found = {}
     for line in ("", "Gain a random Charge on reaching Maximum Rage, no more than once every 4 seconds"):
@@ -505,3 +519,28 @@ def test_overwhelming_presence_only_lowers_thresholds_on_a_boss_in_your_presence
     far = number(build.call("stats", fields=["EnemyAilmentThreshold"]).get("EnemyAilmentThreshold"))
     print("PROBE far", note["value"], note["basis"], far)
     assert note["value"].startswith("off") and far == pytest.approx(bare)
+
+
+# (TRAIN176G, the manager 08:16; test_engine_models' MECHD24 helper, copied as test_engine_items does) A bare build
+# that is Mana-short casts only the uses its Mana pays (MODEL17's one effective use rate): a test of another mechanic
+# gives it the Mana, from a test amulet's regeneration line, so it tests what it meant.
+PAY_AMULET = chr(10).join(["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Regenerate 5000 Mana per second"])
+
+
+def pay_mana(search) -> None:
+    """The regeneration line added to the amulet `search`'s build wears (PAY_AMULET when none), then resolved, so its
+    casts are paid (the cost cut is off) and nothing else about the build moves."""
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    raw = getattr(worn, "raw", None)
+    raw = (raw.rstrip() + chr(10) + "Regenerate 5000 Mana per second") if raw else PAY_AMULET
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    search.build.equipped["Amulet"] = (_replace(worn, raw=raw) if raw is not PAY_AMULET and worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, raw, False, None,
+                                                  "found", 82))
+    search.build.refresh()
+    search.resolve()
