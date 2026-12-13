@@ -3091,8 +3091,9 @@ end
 -- you in combat. Your Squire can be given equipment in the Skills Panel and will use socketed Skills". PoB has no minion
 -- for it (the overlay's entry has no minionList, Minions.lua no Squire): it priced 0, an UNDERCOUNT. Its lines
 -- (squire_companion.lua; poe2db Summon_Squire, the same text): "Squire is one level lower than you"
--- (mercenary_companion_level_equals_player_level_minus_1; poe2db's level table also lists minion level 40 at gem
--- level 20, the minion table's reading: both written, the stat followed); "Can only use Non-Talisman Melee Martial
+-- (mercenary_companion_level_equals_player_level_minus_1: YOUR level - 1; checked: game stat + poe2db header; not
+-- in-game tested. AUDIT93 A67-295, RESEARCH112: poe2db's "40 at gem 20" is its generic minion-level column, which
+-- this stat overrides; the gem level only raises its attributes); "Can only use Non-Talisman Melee Martial
 -- Weapons / Can only use Melee Attacks, Warcries and Marks / Cannot use Skills granted by Equipment"; "Squire deals 20%
 -- more Damage for each different Skill they have used in the past 8 seconds" (dynamic_minion_skills_used_in_8_seconds_
 -- damage_+%_final; it does NOT carry the Magus' per-socketed-skill stat); "Squire takes 80% less Damage"; +30% to all

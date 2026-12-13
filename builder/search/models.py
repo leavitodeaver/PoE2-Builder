@@ -4334,9 +4334,10 @@ COMPANION_ASSUMED = {
         "damage per different socketed skill; its Attacks cost no Mana"),
     "Summon Squire": (
         "the Squire is PoB's minion for the game files' monster (45% damage, 10% life, 1 s; 80% less damage taken), one "
-        "level lower than you, wielding a COPY of your main-hand weapon where it is a non-Talisman melee martial weapon "
-        "(ASSUMED, MEDIUM-LOW: you give it an equal weapon; its own gear is chosen in the Skills Panel and the search "
-        "doesn't pick it yet; its off-hand and armour aren't read). With any other weapon of yours it is taken as "
+        "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a COPY of your main-hand weapon where it is a non-Talisman melee martial weapon "
+        "(ASSUMED, MEDIUM-LOW: you give it an equal weapon, whose price the budget pays a second time (AUDIT93 A67-294: "
+        "Build.squire_weapon_price); its own gear is chosen in the Skills Panel and the search doesn't pick it yet; its "
+        "off-hand and armour aren't read). With any other weapon of yours it is taken as "
         "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
         "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
         "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "
