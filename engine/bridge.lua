@@ -3907,6 +3907,10 @@ end
 -- GrantedEffectStatSetsPerLevel, GrantedEffectQualityStats: none; GrantedEffectStatSets: SupportMaladyPlayer (Malady,
 -- both stats), drop-disabled and shut out of the search (context.py), NOT handled here: an imported build with Malady
 -- keeps PoB's reading; second source PoB's own ModItem.lua 2137-2138 texts; poe2db NOT checked.)
+-- (META2, 13 Dec: LuaJIT's 200-local limit; tests/test_bridge_locals_limit.py) this section's own locals live in a
+-- do-block; only its entry points used later are top-level locals.
+local installBaseChanceSwap, setBaseChanceSwap
+do
 local BASE_CHANCE_SWAPS = {
 	{ text = "chance to poison is calculated from your base chance to inflict bleeding instead",
 	  ailment = "PoisonChance", from = "BleedChance" },
@@ -3927,7 +3931,7 @@ local function inBaseSwapStore(store)
 	return false
 end
 local baseSwapInstalled = false
-local function installBaseChanceSwap()
+function installBaseChanceSwap()
 	if baseSwapInstalled or not common or not common.classes then
 		return
 	end
@@ -3949,7 +3953,7 @@ local function installBaseChanceSwap()
 	end
 	baseSwapInstalled = true
 end
-local function setBaseChanceSwap(env)
+function setBaseChanceSwap(env)
 	baseSwapDB = nil
 	baseSwapFrom = { }
 	if not env or not env.modDB or not env.player then
@@ -3962,6 +3966,7 @@ local function setBaseChanceSwap(env)
 		end
 	end
 end
+end  -- (the base chance swaps' do-block)
 -- Life Recharge (SEARCH15; AUDIT28 A28-3, an UNDERCOUNT): Tetzlapokal's Desire's "Life Recharges" (Mods
 -- UniqueLifeRecharge1, stat base_life_recharges_like_energy_shield) parses to nothing in PoB (ModParser has only "life
 -- recharges instead of energy shield", Eternal Youth's flag, which also turns Energy Shield Recharge off). The game
@@ -7817,11 +7822,15 @@ end
 -- The game's wording sets nothing else (checked: stat_descriptions text
 -- via PoB's ModJewel.lua 360-362 and QueryMods.lua; patch notes: no hit for "transformed to apply", which is not
 -- evidence of absence).
+-- (META2, 13 Dec: LuaJIT's 200-local limit; tests/test_bridge_locals_limit.py) this section's own locals live in a
+-- do-block; only its entry points used later are top-level locals.
+local radiusTransforms
+do
 local RADIUS_TRANSFORM_LINE = "(%a+) and (%a+) damage in radius are transformed to apply to (%a+) damage"
 local RADIUS_TRANSFORM_TYPES = { cold = "ColdDamage", fire = "FireDamage", lightning = "LightningDamage",
 	physical = "PhysicalDamage", chaos = "ChaosDamage" }
 local radiusTransformCache = setmetatable({ }, { __mode = "k" })
-local function radiusTransforms(item)
+function radiusTransforms(item)
 	local cached = radiusTransformCache[item]
 	if cached ~= nil then
 		return cached or nil
@@ -7840,6 +7849,7 @@ local function radiusTransforms(item)
 	radiusTransformCache[item] = #found > 0 and found or false
 	return #found > 0 and found or nil
 end
+end  -- (radiusTransforms' do-block)
 local radiusTransformBaseOnly = false  -- (COV50) set only inside bridge.radiusTransformBaseOnly
 local function applyRadiusTransforms(env, node, modList)
 	if not env or not env.radiusJewelList or #env.radiusJewelList == 0 or not node or node.type == "Mastery" then
