@@ -15416,8 +15416,8 @@ class Assumptions:
             "confidence": "MEDIUM",
             "basis": f"{how}. 'Instead': each type-specific Remnant effect at x{keep:.2f} (Infusions, Life / Mana "
                      "Remnants' own recovery and their heal on allies, Sanguine Revelry's Rage, Into the Breach's Flames, "
-                     "Wildwood's Blooms, Remnants of Kalguur's Ward); 'when you collect a Remnant' lines keep 100% (a "
-                     "Power Charge Remnant is still a Remnant). Not cut: Grim Feast's Grim Remnants, Verisium / Runic "
+                     "Wildwood's Blooms, Remnants of Kalguur's Ward, Grim Feast's stored Life); 'when you collect a "
+                     "Remnant' lines keep 100% (a Power Charge Remnant is still a Remnant). Not cut: Verisium / Runic "
                      "Extraction Infusions (an OVERCOUNT where the build has them)"}]
 
     def remnant_delay_of(self, name: str) -> tuple[float, str] | None:

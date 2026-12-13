@@ -354,8 +354,9 @@ def graven_stakes_rate(firing: float, free: float, interval: float, second: bool
 #   Breach's Flames, Wildwood's Blooms, Remnants of Kalguur's Ward. "When you collect a Remnant" lines (any Remnant: the
 #   pickup lines, Khatal's Rejuvenation, Transmutation Explosion's) keep 100%: a Power Charge Remnant is still a Remnant
 #   (KeywordPopups Remnant: "Walking over a Remnant collects it").
-# Not cut (an OVERCOUNT, labelled): Grim Feast's Grim Remnants (its stored Life), Verisium / Runic Extraction Infusions
-# (whether "you spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
+# Grim Feast's Grim Remnants (their stored Life's forced revives) at (1 - the share) too (ITEMS14, AUDIT92 A67-252:
+# models.minion_alive_model). Not cut (an OVERCOUNT, labelled): Verisium / Runic Extraction Infusions (whether "you
+# spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
 POWER_REMNANT = re.compile(r"^(\d+(?:\.\d+)?)% chance when you spawn a Remnant for it to be a Power Charge Remnant "
                            r"instead$", re.I)
 

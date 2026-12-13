@@ -43960,6 +43960,14 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
     grim, grim_how = grim_feast_revives(skills, rate, stats.get("_grim_feast"), reviving)  # (COVP3; MECHD26: its cap)
     if grim > 0:
+        # (ITEMS14, AUDIT92 A67-252: the both-sides rule) Powertread makes its share of Grim Feast's Remnants Power Charge
+        # Remnants "instead" (Assumptions.power_remnants counts them on the gain side), so those store no Life
+        from builder.search import r10_models10
+
+        keep, keep_how = r10_models10.typed_remnant_keep(list(texts))
+        if keep < 1.0:
+            grim *= keep
+            grim_how += f"; {keep_how}"
         forced, forced_parts = forced + grim, forced_parts + [grim_how]
     pooled_dead = min(max(0.0, rate - forced) * revive / count, 1.0)  # (MECHB96: the pooled reading, now a row)
     copies = minion_alive_copies(skills, main, stats, reviving, forced)

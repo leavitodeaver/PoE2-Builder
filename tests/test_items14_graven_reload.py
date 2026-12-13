@@ -131,3 +131,21 @@ def test_belmund_proc_on_top_of_the_builds_other_chance():
                                                              "skill to not expend Ammunition for 4 seconds"),
                                                          30.0 + 100 * q, 100 * q)  # (PoB's reads last round's add too)
     assert chance == pytest.approx(100 * q) and "on top of the build's other 30%" in how
+
+
+def test_powertread_cuts_grim_feasts_stored_life():
+    # (AUDIT92 A67-252, the both-sides rule: 20% of Grim Feast's Remnants are Power Charge Remnants instead)
+    from builder.search import models
+
+    feast = Skill("Grim Feast", group=4)
+    warriors = Skill("Summon Skeletal Warriors", group=3, summon={"limit": 4, "persistent": True, "duration": 0,
+                                                              "reviveBase": 7.5})
+    main = Skill("Spark", group=1, spell=True)
+    stats = {"Speed": 1.0, models.MINION_BOSS_KILLS_STAT: {("Summon Skeletal Warriors", 3): (0.05, "melee")}}
+    line = "20% chance when you spawn a Remnant for it to be a Power Charge Remnant instead"
+    alive = lambda r: float(r[1][0]["value"].split("%")[0])
+    plain = models.minion_alive_model([warriors, main], main, stats)
+    fed = models.minion_alive_model([warriors, main, feast], main, stats)
+    cut = models.minion_alive_model([warriors, main, feast], main, stats, [line])
+    assert alive(plain) < alive(cut) < alive(fed)
+    assert "Power Charge Remnants instead (Powertread)" in cut[1][0]["basis"]
