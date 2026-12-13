@@ -231,3 +231,41 @@ def test_result_page_never_prints_null_a67_243():
     js = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     assert "...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : [])," in js
     assert "\n  alternativeAdvice(result.alternative_advice)," not in js
+
+
+def test_same_gear_played_differently_bt8_poe2t24601():
+    """POE2T24601 (bt8): the alternative held the delivered build's gems and items; its play differed (press rates, the
+    main's time share): the advice says so instead of an empty change list."""
+    from builder.search import models
+
+    o = stand_in()
+    o.press_scales = {models.MAIN_TIME: 0.12}
+    s = reading(2000.0, [INV])
+    o.score(s)
+    setattr(o, models.PRESS_CHOICES, {"Bow Shot": 2.5})
+    groups = [{"gems": [{"name": "Spark", "support": False}, {"name": "Arcane Tempo", "support": True}]}]
+    advice.on_commit(SimpleNamespace(objective=o, stats=s, equipped={"Weapon 1": {"name": "Wand", "base": "Wand"}},
+                                     groups=lambda: groups))
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final())
+    ch = out["changes"]
+    assert ch["read"] and not ch["skills_added"] and not ch["supports"] and not ch["gear"]
+    assert ch["press"] == [{"skill": "Bow Shot", "alternative": 2.5, "delivered": 0.0}] and ch["main_time"] == 0.12
+    assert "uses Bow Shot 2.5 times a second (this build: 0)" in out["text"]
+    assert "Spark gets 12% of your time in it" in out["text"]
+    setattr(o, models.PRESS_CHOICES, {})
+    o2 = stand_in()
+    s2 = reading(2000.0, [INV])
+    o2.score(s2)
+    advice.on_commit(SimpleNamespace(objective=o2, stats=s2, equipped={"Weapon 1": {"name": "Wand", "base": "Wand"}},
+                                     groups=lambda: groups))
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o2)), final())
+    assert "this build's gems and items: the difference is in how it's played" in out["text"]
+
+
+def test_a_source_under_one_percent_takes_nothing_over():
+    o = stand_in()
+    o.score({"v": 1000.0, "found": [INV], "rows": [
+        {"name": "Spark", "dps": 100.0, "weight": 1.0, "why": ""}, {"name": "Comet", "dps": 895.0, "weight": 0.0, "why": ""},
+        {"name": "computed outside PoB", "dps": 5.0, "weight": 0.0, "why": ""}]})
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final(100.0))
+    assert out["takes_over"] == ["Comet"] and "computed outside PoB" not in out["text"]

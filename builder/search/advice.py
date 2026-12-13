@@ -178,16 +178,23 @@ def on_commit(build: Any) -> None:
         entry = rec.pending[1]
         rec.pending = None
         start = time.perf_counter()
-        entry["setup"] = setup_of(build.groups(), getattr(build, "equipped", None) or {})
+        from builder.search import models
+
+        scales = getattr(build.objective, "press_scales", None) or {}
+        entry["setup"] = setup_of(build.groups(), getattr(build, "equipped", None) or {}, models.press_choices(build),
+                                  scales.get(models.MAIN_TIME))
         rec.snapshots += 1
         rec.snapshot_seconds += time.perf_counter() - start
     except Exception:  # noqa: BLE001
         return
 
 
-def setup_of(groups: list[dict], equipped: dict) -> dict:
-    """{"groups": [{"skill", "also", "supports", "enabled"}], "gear": {slot: item name}} of a build (from bridge groups
-    and Build.equipped's ItemOptions, or the result's described gear dicts)."""
+def setup_of(groups: list[dict], equipped: dict, press: dict | None = None, main_time: Any = None) -> dict:
+    """{"groups": [{"skill", "also", "supports", "enabled"}], "gear": {slot: item name}, "press": {skill: uses a
+    second}, "main_time": the main skill's share of your time} of a build (bridge groups and Build.equipped's
+    ItemOptions, or the result's described gear dicts; press = models.press_choices, main_time = press_scales'
+    MAIN_TIME, None unread). (POE2T24601, bt8: the alternative had the delivered build's gems and items; only its play
+    differed, which the diff didn't show.)"""
     out = []
     for g in groups or []:
         gems = [x for x in g.get("gems") or [] if x.get("name")]
@@ -202,7 +209,8 @@ def setup_of(groups: list[dict], equipped: dict) -> dict:
         base = item.get("base") if isinstance(item, dict) else getattr(item, "base", None)
         if name or base:
             gear[slot] = name if not base or base == name or (name and base in name) else f"{name} ({base})"
-    return {"groups": out, "gear": gear}
+    return {"groups": out, "gear": gear, "press": {k: round(number_of(v), 3) for k, v in (press or {}).items()},
+            "main_time": None if main_time is None else round(number_of(main_time), 4)}
 
 
 def _copy_fronts(fronts: dict[str, dict[str, list[dict]]]) -> dict[str, dict[str, list[dict]]]:
@@ -288,7 +296,8 @@ def differences(alt_setup: dict | None, delivered: dict) -> dict:
     """What the alternative's setup changes against the delivered build's: skills added / gone, supports per skill,
     items per slot. Empty lists where the alternative's setup wasn't read."""
     if not alt_setup:
-        return {"read": False, "skills_added": [], "skills_dropped": [], "supports": [], "gear": []}
+        return {"read": False, "skills_added": [], "skills_dropped": [], "supports": [], "gear": [], "press": [],
+                "main_time": None}
     a, d = _named_groups(alt_setup), _named_groups(delivered)
     supports = []
     for skill in sorted(set(a) & set(d)):
@@ -299,8 +308,12 @@ def differences(alt_setup: dict | None, delivered: dict) -> dict:
     gear = [{"slot": slot, "alternative": alt_setup["gear"].get(slot), "delivered": delivered["gear"].get(slot)}
             for slot in sorted(set(alt_setup.get("gear") or {}) | set(delivered.get("gear") or {}))
             if (alt_setup.get("gear") or {}).get(slot) != (delivered.get("gear") or {}).get(slot)]
+    pa, pd = alt_setup.get("press") or {}, delivered.get("press") or {}
+    press = [{"skill": k, "alternative": pa.get(k, 0.0), "delivered": pd.get(k, 0.0)} for k in sorted(set(pa) | set(pd))
+             if abs(number_of(pa.get(k, 0.0)) - number_of(pd.get(k, 0.0))) > 1e-3]
     return {"read": True, "skills_added": [{"skill": s, "supports": a[s]["supports"]} for s in sorted(set(a) - set(d))],
-            "skills_dropped": sorted(set(d) - set(a)), "supports": supports, "gear": gear}
+            "skills_dropped": sorted(set(d) - set(a)), "supports": supports, "gear": gear, "press": press,
+            "main_time": alt_setup.get("main_time")}
 
 
 def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
@@ -316,10 +329,12 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
         return None
     if delivered <= 0 and not alt["dps"] > 0:
         return None
-    diff = differences(alt.get("setup"), setup_of(final.get("groups") or [], final.get("gear") or {}))
+    diff = differences(alt.get("setup"), setup_of(final.get("groups") or [], final.get("gear") or {},
+                                                  final.get("press_choices") or {}))
     # (AUDIT91 nit) the sources that take over: those the named main is involved in under half (a partly involved row,
     # e.g. a trigger it mostly feeds, is still the main's, not a skill to name instead)
-    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < involvement.INVOLVED_SHARE]
+    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < involvement.INVOLVED_SHARE
+              and number_of(s.get("share")) >= 0.01]  # (a source under 1% doesn't take anything over)
     gain = alt["dps"] / delivered - 1.0 if delivered > 0 else None
     also = sorted(alt.get("misses") or {})
     return {"dps": alt["dps"], "delivered_dps": round(delivered, 1), "gain": None if gain is None else round(gain, 4),
@@ -373,6 +388,13 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
         if diff["gear"]:
             parts.append("different items in " + ", ".join(g["slot"] for g in diff["gear"][:5])
                          + (f" and {len(diff['gear']) - 5} more slots" if len(diff["gear"]) > 5 else ""))
+        for row in diff.get("press") or []:
+            parts.append(f"it uses {row['skill']} {number_of(row['alternative']):.2g} times a second (this build: "
+                         f"{number_of(row['delivered']):.2g})")
+        if not any(diff.get(k) for k in ("skills_added", "skills_dropped", "supports", "gear", "press")):
+            parts.append("it has this build's gems and items: the difference is in how it's played")
+        if diff.get("main_time") is not None:
+            parts.append(f"{named} gets {number_of(diff['main_time']):.0%} of your time in it")
     else:
         parts.append("its exact gems and items weren't recorded (it was read as a what-if, not a held build)")
     also = sorted(alt.get("misses") or {})

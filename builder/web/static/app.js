@@ -1587,6 +1587,10 @@ function alternativeAdvice(a) {
   for (const s of ch.supports || []) rows.push(`${s.skill}: ${[s.add?.length ? `adds ${s.add.join(", ")}` : "",
     s.remove?.length ? `removes ${s.remove.join(", ")}` : ""].filter(Boolean).join("; ")}`);
   for (const g of ch.gear || []) rows.push(`${g.slot}: ${g.alternative || "empty"} (this build: ${g.delivered || "empty"})`);
+  for (const p of ch.press || []) rows.push(`Uses ${p.skill} ${p.alternative} times a second (this build: ${p.delivered})`);
+  if (ch.read && !["skills_added", "skills_dropped", "supports", "gear", "press"].some((k) => ch[k]?.length))
+    rows.push("Same gems and items as this build: the difference is in how it's played.");  // (POE2T24601, bt8)
+  if (typeof ch.main_time === "number") rows.push(`${a.named_main} gets ${Math.round(ch.main_time * 100)}% of your time in it`);
   if (ch.read === false) rows.push("Its exact gems and items weren't recorded (read as a what-if).");
   // (the manager 13 Dec 14:57: compared on this build's requirement basis) what it misses too, each no worse
   if (a.also_misses?.length) rows.push(`Like this build it also misses ${a.also_misses.join(", ")} (each by no more than this build)`);
