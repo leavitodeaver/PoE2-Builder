@@ -1377,7 +1377,11 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
     return boosted_share(lines, main_name, types, _num(seen.get("Speed")), _num(flask[0]), ratio,
                          _num((getattr(build, "kalguur_boosted", None) or {}).get(main_name)), flask[1],
                          strike=attack and "strike" in {str(t).lower() for t in tags},
-                         supports=boost_support_shares(build, main_name, _num(seen.get("Speed"))))
+                         supports=boost_support_shares(build, main_name, _num(seen.get("Speed"))) + (
+                             # (ITEMS15: Feasting Blade played ON, its Blood Harvest share, a round behind; Strikes only:
+                             # assumptions.feasting_blade sets it 0 for any other main)
+                             [(harvest, f"Vampiric in Blood Harvest (Feasting Blade): {harvest:.0%}")]
+                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []))
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:
@@ -1698,3 +1702,64 @@ def stance_mods(lines: Iterable[str], sand: float, blood: float, how: str) -> tu
                    "play": ("Use Sand Scour / Bloodied Blade / Gladiator's Prowess with a Frenzy Charge and hold it "
                             "to enter Sand / Blood Stance. Without a Frenzy Charge source: no Stance entries counted, "
                             "+0.")}]
+
+
+# --- Feasting Blade (R10 ITEMS15, the manager 13 Dec 16:55) ----------------------------------------------------------------
+# Sable Edge's "Grants Skill: Level N Feasting Blade" (1.0 game 27353744 and its PoB overlay, Skills/other.lua
+# BloodHarvestReservationPlayer; BuffDefinitions blood_harvest_reservation / blood_harvest; KeywordPopups BloodHarvest,
+# VampiricBoost): while it is active and you aren't in Blood Harvest, Leech gains Blood Tithe instead of restoring Life;
+# at X Tithe (skill_grants_lose_all_blood_tithe_when_at_x_to_gain_blood_harvest: 10000 - 100 x level, 9,900 at 1, 8,100 at
+# 19, 6,000 at 40) all Tithe goes for Blood Harvest, base_skill_effect_duration 10 s at every level: you are Blood-Soaked
+# and your Strike skills are Vampirically Boosted, 30% more Physical damage and Leech 30% of Physical damage as Life. It
+# reserves no Spirit (GrantedEffectsPerLevel Reservation empty) and is a Persistent buff: switching it off is free, so the
+# search plays it ON or OFF, whichever scores higher (assumptions.Assumptions.feasting_blade; OFF the safe fallback).
+# ON, from the build's own leech (no flat rate): Tithe a second T = the Life a second its Leech would restore (PoB's
+# LifeLeechRate, its cap applied; a Tithe of 1 per Life is the reading, UNVERIFIED: the uncapped rate is the other row);
+# a cycle is X / T to fill plus D in Harvest, so the Harvest share h = D / (D + X / T); no Leech, never: h = 0. Leech
+# restores Life only in the window: every reader of PoB's LifeLeechRate sees h x the window's rate (engine/bridge.lua
+# setLeechWindow), the window's rate PoB's own LifeLeechRate with a Strike main's Vampiric Boost at full
+# (vampiric_boost_mods: its leech and cap rules, not a sum of ours: PoB turns 18% Leech of ~850 Physical a second into
+# 15 Life a second on one build, POE2T26026). A Strike main gets 30h% more Physical (MORE; exact for the average) and
+# counts h as Boosted. Its Leech outside the window still runs (it fills Tithe), so PoB's "Leeching" box keeps its share
+# (UNVERIFIED that Tithe-filling Leech counts as Leeching; Sable Edge also keeps Leech at full Life).
+# Not modelled: Blood-Soaked (Blood Stance effects; an UNDERCOUNT for skills that have them); increased Skill Effect
+# Duration on the granted buff (UNVERIFIED that it reaches it: 10 s used).
+FEASTING_BLADE = "Feasting Blade"
+FEASTING_LINE = re.compile(r"^(?:\{[^}]*\})*Grants? Skill: Level (\d+) Feasting Blade\s*$", re.I)
+HARVEST_SECONDS = 10.0
+VAMPIRIC_MORE_PHYS, VAMPIRIC_LEECH_PHYS = 30.0, 30.0
+FEASTING_ENTRY = "model-items15-feasting-blade"
+
+
+def tithe_needed(level: int) -> float:
+    """skill_grants_lose_all_blood_tithe_when_at_x_to_gain_blood_harvest at a gem level (the data's 10000 - 100 x level,
+    levels 1-40)."""
+    return 10000.0 - 100.0 * min(max(int(level), 1), 40)
+
+
+def feasting_level(lines: Iterable[str]) -> int | None:
+    """The highest Feasting Blade level the build's lines grant, or None."""
+    levels = [int(m.group(1)) for t in lines if (m := FEASTING_LINE.match((t or "").strip()))]
+    return max(levels) if levels else None
+
+
+def blood_harvest_share(tithe_rate: float, level: int, seconds: float = HARVEST_SECONDS) -> tuple[float, str]:
+    """(h, how): the share of the fight in Blood Harvest at `tithe_rate` Tithe a second (see above)."""
+    need, t = tithe_needed(level), max(_num(tithe_rate), 0.0)
+    if t <= 0:
+        return 0.0, f"no Life Leech, so no Blood Tithe: never in Blood Harvest (level {level}: {need:,.0f} Tithe)"
+    fill = need / t
+    h = seconds / (seconds + fill)
+    return h, (f"{t:,.0f} Tithe a second (the Life your Leech would restore) fills level {level}'s {need:,.0f} in "
+               f"{fill:.1f} s, then {seconds:g} s of Blood Harvest: {h:.0%} of the fight")
+
+
+def vampiric_boost_mods(skill: str, share: float) -> list[dict]:
+    """Vampiric Boost on `skill` at `share` of its uses (1.0: the Blood Harvest window itself, PoB's reading of the
+    window's Leech): 30% more Physical damage (MORE, exact for the average) and 30% of Physical damage Leeched as Life
+    (PoB's PhysicalDamageLifeLeech BASE, the mod its "Leech N% of Physical Damage as Life" lines give)."""
+    from builder.search.models import raw_mod
+
+    s = min(max(_num(share), 0.0), 1.0)
+    return [raw_mod("PhysicalDamage", "MORE", VAMPIRIC_MORE_PHYS * s, skill=skill, tag=FEASTING_ENTRY),
+            raw_mod("PhysicalDamageLifeLeech", "BASE", VAMPIRIC_LEECH_PHYS * s, skill=skill, tag=FEASTING_ENTRY)]

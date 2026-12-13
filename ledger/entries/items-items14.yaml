@@ -52,7 +52,15 @@
     PoB parses "N% chance to Pierce an Enemy" as PierceChance BASE N (probe POE2T26013, 130% read as 130), and its
     PierceCount adds PierceChance / 100 (CalcOffence 1500), so a Surpassing chance past 100% (one sure Pierce plus the
     rest as a chance of a second) reads as the same average count. The 1.0 wording is not read (extra text).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "builder/data/base_implicits_10.json (Penetrating Quiver)", "scratch/audit92/p287/out.txt"]
+    Scope (ITEMS15, the manager 13 Dec 16:55): no Attack scope, matching the game. The 1.0 line is the same mod as
+    0.5's (QuiverImplicitArrowAdditionalPierce1) on the same stat, base_chance_to_pierce_% (statOrder 1284), which
+    0.5 wrote "100% chance to Pierce an Enemy" and PoB reads unscoped (ModParser 919 "to pierce an enemy" PierceChance;
+    on skills, SkillStatMap 1824 maps the stat to PierceCount BASE / 100, also unscoped). The
+    stat's text ("Pierce a target") and id name no Attack or bow scope, and the same stat is the crossbow implicit
+    CrossbowImplicitChanceToPierce1, the quiver / Marksman suffixes and a Corrupted quiver mod (the 1.0 overlay's
+    ModItem / ModItemExclusive / ModCorrupted). So in game it is a global player stat: a Spell's projectiles would
+    Pierce too (UNVERIFIED in game; poe2db not checked).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua 1824", "data/pob-data-1_0/game-27353744/Data/ModItemExclusive.lua 50", "builder/data/base_implicits_10.json (Penetrating Quiver)", "scratch/audit92/p287/out.txt"]
   status: proposed
 
 - id: items14-projectile-attacks-chain

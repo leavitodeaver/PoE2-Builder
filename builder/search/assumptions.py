@@ -8900,6 +8900,9 @@ class Assumptions:
         if (stat_stats.get("_fight") or {}).pop("recent_moved", False):  # (RAMP5: Uhtred's real-fight count moved)
             build.recent_fight_moved = True
         stat_mods, stat_notes = self.frost_bomb_spot(found, main, stat_mods, stat_notes, forbidden)  # (GEM48)
+        # (R10 ITEMS15: Sable Edge's Feasting Blade, ON or OFF by the objective)
+        fb_mods, fb_notes = self.feasting_blade(found, main, [e["text"] for e in source_lines], forbidden)
+        stat_mods, stat_notes = stat_mods + fb_mods, stat_notes + fb_notes
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
@@ -18499,6 +18502,69 @@ class Assumptions:
             notes.append(walk["note"])
         return mods, notes
 
+    def feasting_blade(self, found: list, main, texts: list[str], forbidden: set[str]) -> tuple[list[dict], list[dict]]:
+        """(R10 ITEMS15, the manager 13 Dec 16:55; r10_models10.FEASTING_BLADE's note) Feasting Blade played ON or OFF,
+        whichever the objective's play-choice key (choice_key: damage, game limits, floors) scores higher on the previous
+        pass's mods; OFF (nothing changed) is the fallback. ON: Leech restores Life only in Blood Harvest (the bridge's
+        setLeechWindow, so every LifeLeechRate reader sees it), a Strike main gets 30h% more Physical. build.blood_harvest:
+        the share h when ON (main_boosted_share counts it as Boosted), else 0."""
+        build = self.build
+        build.blood_harvest = 0.0
+        level = r10_models10.feasting_level(texts)
+        objective = getattr(build, "objective", None)
+        if level is None or not rules10.on() or r10_models10.FEASTING_ENTRY in forbidden or objective is None:
+            return [], []
+        tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [] if main else []
+        strike = main is not None and "Attack" in set(skill_types_of(build.ctx, main.name)) and "strike" in {
+            str(t).lower() for t in (tags if isinstance(tags, list) else list(tags))}
+        # PoB's own readings, on the previous pass's mods less this model's: OFF (the build's Leech, the Tithe a second),
+        # the Harvest window (a Strike main's Vampiric Boost at full: 30% more Physical, 30% of Physical Leeched as Life;
+        # PoB's own Leech rate and cap, POE2T26026), then ON
+        base = [m for m in self.mods or [] if m.get("tag") != r10_models10.FEASTING_ENTRY]
+        fields = sorted(set(objective.fields) | {"LifeLeechRate"})
+        keys, dps, life = {}, {}, {}
+
+        def trial(name: str, extra: list[dict]) -> None:
+            got = build.call("setAssumptions", mods=base + extra, fields=fields)["stats"]
+            keys[name], dps[name], life[name] = objective.choice_key(got), objective.dps(got), number(got.get("LifeLeechRate"))
+        trial("off", [])
+        leech = life["off"]
+        h, how = r10_models10.blood_harvest_share(leech, level)
+        window = leech
+        if strike and h > 0:
+            got = build.call("setAssumptions", mods=base + r10_models10.vampiric_boost_mods(main.name, 1.0),
+                             fields=["LifeLeechRate"])["stats"]
+            window = max(number(got.get("LifeLeechRate")), leech)
+        share = h * window / leech if leech > 0 else 0.0
+        on_mods = [models.raw_mod("LedgerLifeLeechWindow", "FLAG", 1, tag=r10_models10.FEASTING_ENTRY),
+                   models.raw_mod("LedgerLifeLeechWindowShare", "BASE", 100 * share, tag=r10_models10.FEASTING_ENTRY)]
+        if strike and h > 0:
+            on_mods += [m for m in r10_models10.vampiric_boost_mods(main.name, h) if m["name"] == "PhysicalDamage"]
+        trial("on", on_mods)
+        build.call("setAssumptions", mods=self.mods or [], fields=[])
+        on = keys["on"] > keys["off"] and h > 0
+        rows = (f"without it (OFF): {dps['off']:,.0f} DPS, Leech {life['off']:,.0f} Life/s; with it (ON): "
+                f"{dps['on']:,.0f} DPS, Leech {life['on']:,.0f} Life/s averaged (in Blood Harvest {window:,.0f}/s, "
+                f"{h:.0%} of the fight; none outside it)")
+        main_part = (f"{main.name} is a Strike: x{1 + r10_models10.VAMPIRIC_MORE_PHYS / 100 * h:.3f} Physical"
+                     if strike else f"{main.name if main else 'no main skill'} isn't a Strike: no damage from it")
+        note = {"label": f"{r10_models10.FEASTING_BLADE} (Sable Edge): {'ON' if on else 'OFF'}*",
+                "value": f"{'ON' if on else 'OFF'}, Blood Harvest {h:.0%}", "confidence": "MEDIUM",
+                "entry": r10_models10.FEASTING_ENTRY,
+                "basis": (f"{how}; {main_part}. The search keeps whichever scores higher: {rows}. Read: 1 Tithe per Life "
+                          "the Leech would restore at PoB's capped rate (UNVERIFIED; the uncapped rate fills faster); "
+                          "Blood-Soaked's Blood Stance effects and increased Duration on the buff not counted (an "
+                          "UNDERCOUNT where they apply). 1.0 data game 27353744 (BloodHarvestReservationPlayer, "
+                          "KeywordPopups BloodHarvest / VampiricBoost)"),
+                "play": ((f"Keep Feasting Blade active: your Leech fills Blood Tithe ({how}); in Blood Harvest your Strikes "
+                          f"hit 30% harder and Leech again. {rows}.") if on else
+                         (f"Leave Feasting Blade switched off: with it your Leech would restore Life only in Blood "
+                          f"Harvest, and the build scores higher without it. {rows}."))}
+        if not on:
+            return [], [note]
+        build.blood_harvest = h if strike else 0.0
+        return on_mods, [note]
+
     def frost_bomb_spot(self, found: list, main, mods: list[dict], notes: list[dict],
                         forbidden: set[str]) -> tuple[list[dict], list[dict]]:
         """(GEM48; models.FROST_BOMB_SPOT_LABEL's comment) Frost Bomb cast at the boss (its Exposure model's mods) or away
@@ -19257,6 +19323,9 @@ class Assumptions:
                 continue
             seen.add(m.group(1))
             if f"{m.group(1)} (a djinn Command, added to the boss DPS)*" in scored:  # (djinn_commands_model's label)
+                continue
+            if m.group(1) == r10_models10.FEASTING_BLADE and any(  # (ITEMS15: its own ON / OFF row says what it counts)
+                    s.startswith(r10_models10.FEASTING_BLADE + " (Sable Edge)") for s in scored):
                 continue
             from builder.search import r10_mechc2  # (R10 MECHCB2: Blood Reservoir's own row says what it counts)
             if m.group(1) == r10_mechc2.BLOOD_RESERVOIR and r10_mechc2.BLOOD_RESERVOIR_LABEL in scored:
