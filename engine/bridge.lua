@@ -4077,7 +4077,8 @@ bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
 -- (BUILDTEST5 bt29; AUDIT78 A67-141) The main skill's share of its uses the search's own use cuts leave: the product of
 -- its "DPS" MORE lines from these sources alone (assumptions.MANA_CAP_TAG, the cost cap; assumptions.PRESS_CAP_TAG,
 -- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
-bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }
+-- (R10 MODEL23, AUDIT91 A67-242) + the Runic Ward cap's line (assumptions.WARD_CAP_TAG): it holds the main's uses too
+bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true, ["Assumption:WardCap"] = true }
 function bridge.setUseShare(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output

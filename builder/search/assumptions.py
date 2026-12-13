@@ -722,6 +722,9 @@ PRESS_CAP_TAG = "PressCap"
 # PRESS_CAP_TAG: both readers (main_press_share here, the bridge's setUseShare) must see main_cap's one line
 MAIN_PRESS_TAG = PRESS_CAP_TAG
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
+# (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
+# held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
+WARD_CAP_TAG = "WardCap"
 WARD_RATE_TAGS = (PRESS_CAP_TAG, MANA_CAP_TAG)  # (R10 MODEL23, A67-241: ward_paid's main use rate reads these only)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
@@ -16135,7 +16138,7 @@ class Assumptions:
             if u.kind in ("main", "full"):
                 # (R10 MODEL22, the manager 13:04: bt17's untagged -91.4%, Runic Infusion's 563 Ward a use against 62.8
                 # Ward/s: the Ward cap, tagged so a reader of the mods can name it)
-                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag="WardCap"))
+                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag=WARD_CAP_TAG))
             elif u.kind == "pressed":  # (its Full DPS entry and its ailments' entries, a lower bound for the stacks)
                 for key in [k for k in scales if k == u.name or k.endswith(f" from {u.name}")]:
                     asked = ward_keys.pop(key, scales[key])  # (MECHB104: not held twice)
@@ -21958,8 +21961,16 @@ class Assumptions:
         mine = [m for m in mods or [] if isinstance(m, dict) and m.get("skill") == name]
         if any(m.get("tag") == models.TOTEM_COUNT_TAG and m.get("line") == "1% more Damage" for m in mine):
             return 0.0
-        line = next((m for m in mine if m.get("tag") == MANA_CAP_TAG), None)
-        return 1.0 if line is None else min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        # (R10 MODEL23, AUDIT91 A67-242, an OVERCOUNT under a binding Ward cap) the Runic Ward cap's line too: it holds
+        # the main's uses as the Mana cost cap does (its plan's input is the rate after the Mana cut, A67-241's
+        # WARD_RATE_TAGS, so the two multiply); before, the main's hit readers (Acidic Concoction, Detonations, Living
+        # Lightning ...) counted the full pace whatever Ward paid for
+        cut = 1.0
+        for tag in (MANA_CAP_TAG, WARD_CAP_TAG):
+            line = next((m for m in mine if m.get("tag") == tag), None)
+            if line is not None:
+                cut *= min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        return cut
 
     @staticmethod
     def cap_stats(build) -> dict:

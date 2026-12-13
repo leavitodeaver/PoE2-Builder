@@ -48,3 +48,17 @@ def test_the_press_and_cost_caps_are_uses(monkeypatch):
     other = models.raw_mod("DPS", "MORE", -50.0, "Another Skill", tag=assumptions.PRESS_CAP_TAG)
     stages = models.raw_mod("DPS", "MORE", 185.41, MAIN)
     assert _rate(monkeypatch, [press, cost, other, stages]) == [pytest.approx(2.0 * 0.5 * 0.8)]
+
+
+def test_the_ward_cap_is_a_use_cut_for_the_main_s_readers():
+    """(R10 MODEL23, AUDIT91 A67-242, an OVERCOUNT under a binding Ward cap) held_cost_cut (build.main_cost_cut,
+    main_use_cut's readers: Acidic Concoction, Detonations, Living Lightning ...) reads the Ward cap's line too, times
+    the Mana cost cap's; another skill's lines and untagged damage lines don't count."""
+    held = Assumptions.held_cost_cut
+    ward = models.raw_mod("DPS", "MORE", -81.7, MAIN, tag=assumptions.WARD_CAP_TAG)
+    mana = models.raw_mod("DPS", "MORE", -40.0, MAIN, tag=assumptions.MANA_CAP_TAG)
+    other = models.raw_mod("DPS", "MORE", -90.0, "Another Skill", tag=assumptions.WARD_CAP_TAG)
+    stages = models.raw_mod("DPS", "MORE", 185.41, MAIN)
+    assert held([ward], MAIN) == pytest.approx(0.183)
+    assert held([ward, mana, other, stages], MAIN) == pytest.approx(0.183 * 0.6)
+    assert held([other, stages], MAIN) == 1.0 and held([ward], None) == 1.0
