@@ -4716,6 +4716,83 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
     return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], [note]
 
 
+VILE_ENTRY = "model-items11-vile-communion"
+
+
+def spell_casts(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, str]:
+    """(Spell casts a second, how): the main skill's uses at its share of the fight when it is a Spell, plus every other
+    enabled group's Spell at its press rate (useRates with the search's press, as perfect_timing_rate)."""
+    known = conditions_mod.all_gems(build.ctx)
+
+    def spell(name: str) -> bool:
+        return "Spell" in ((known.get(name) or {}).get("skillTypes") or [])
+
+    total, parts = 0.0, []
+    if main is not None and spell(main.name):
+        total = number(stats.get("Speed")) * main_time_share(build, main, hits=False)
+        parts.append(f"the main skill {main.name} {total:.2f}/s")
+    indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
+                      and (main is None or g["index"] != main.group)
+                      and any(spell(x.get("name") or "") and not x.get("support") for x in g.get("gems") or ())})
+    if indices:
+        choices = models.press_choices(build)
+        for rate in build.call("useRates", indices=indices)["rates"]:
+            uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+            total += uses
+            parts.append(f"{rate.get('name')} {how}")
+    return total, "; ".join(parts) or "no Spell in the build"
+
+
+def vile_communion(build: Build, main: models.Skill | None, stats: dict, texts: list[str],
+                   forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(ITEMS11; flasks.COMMUNION_FEED's note) (mods, notes) for Vile Communion: when the search feeds the Mana flask to
+    the amulet, each Spell cast removes the charges it gained since the last (the flask held at half), at most half its
+    maximum; the main Spell deals N% more Chaos Damage over Time per charge removed by its own cast, so x (1 + N% x the
+    flask's charges a second / the build's Spell casts a second). Drinking: 0 from the amulet. Sets
+    build.communion_offered (with the line and a Mana flask), which the search's choice reads."""
+    set_m = next((m for t in texts if (m := flasks_mod.VILE_SET.match((t or "").strip()))), None)
+    more_m = next((m for t in texts if (m := flasks_mod.VILE_MORE.match((t or "").strip()))), None)
+    build.communion_offered = False
+    if set_m is None or more_m is None or VILE_ENTRY in forbidden:
+        return [], []
+    label = "Vile Communion: Mana Flask charges for Chaos damage over time*"
+    item = (getattr(build, "equipped", None) or {}).get(flasks_mod.pool_slot(build.equipped, "Mana"))
+    if item is None:
+        return [], [{"label": label, "value": "0", "entry": VILE_ENTRY, "confidence": "MEDIUM",
+                     "basis": "no Mana Flask equipped: no charges to remove (0)"}]
+    build.communion_offered = True
+    pct, keep = float(more_m.group(1)), float(set_m.group(2)) / 100  # (the level a cast sets it to)
+    if not flasks_mod.communion_fed(build):
+        return [], [{"label": label, "value": "0 (the flask is drunk)", "entry": VILE_ENTRY, "confidence": "MEDIUM",
+                     "basis": ("the search drinks the Mana Flask (its choice on the full score): a drunk flask sits "
+                               "below half its charges, so a Spell cast removes none (0); the other way is to hold it at "
+                               "half and feed every charge it gains to the amulet")}]
+    flask = build.call("flaskData", raws=[item.raw])["results"][0]
+    made = flasks_mod.drink_charges(flask, flasks_mod.Charges.of(build), "Mana")
+    cap = (1 - keep) * number(flask.get("chargesMax"))
+    casts, casts_how = spell_casts(build, main, stats)
+    known = conditions_mod.all_gems(build.ctx)
+    main_spell = main is not None and "Spell" in ((known.get(main.name) or {}).get("skillTypes") or [])
+    per_cast = min(made / casts, cap) if casts > 0 else 0.0
+    more = pct * per_cast if main_spell else 0.0
+    note = {"label": label, "entry": VILE_ENTRY, "confidence": "MEDIUM",
+            "value": f"x{1 + more / 100:.3f} Chaos damage over time" if more > 0 else "0",
+            "basis": (f"the search feeds the Mana Flask to the amulet (never drunk: no Mana recovery from it): it gains "
+                      f"{made:.2f} charges a second (the amulet's 0.5 with the build's other gains), held at "
+                      f"{keep:.0%}, and each Spell cast removes those gained since the last: {casts:.2f} Spell casts a "
+                      f"second ({casts_how}), {per_cast:.2f} charges a cast (at most {cap:g}, half its maximum); "
+                      + (f"{main.name} deals {pct:g}% more Chaos Damage over Time per charge removed by its cast: "
+                         f"x{1 + more / 100:.3f}" if main_spell else
+                         f"the main skill {main.name if main else '(none)'} is not a Spell: 0")
+                      + ". Not counted: the full flask's first cast at the fight's start; the Power Charge line "
+                        "(its charges and the Power Charges' lost bonuses: both or neither, neither today)"),
+            "play": ("hold the Mana Flask at half: don't drink it; every Spell cast then takes its new charges for "
+                     f"{pct:g}% more Chaos damage over time each (drinking it instead: none)")}
+    if more <= 0:
+        return [], [note]
+    return [models.raw_mod("ChaosDamage", "MORE", more, main.name, tag="VileCommunion", mod_flags=["Dot"])], [note]
+
+
 def torchoak(build: Build, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
              up_notes: list[dict], strongest: float, legion: dict | None = None) -> tuple[float, float, list[dict]]:
     """(added Ignite DPS, added Thorns DPS, notes) for Torchoak Step (models.torchoak_model, ITEMS8): each totem skill's
@@ -12297,6 +12374,8 @@ class Assumptions:
                 and any(boss_hits.REINS_PETRIFY.match((t or "").strip()) for t in texts)):
             pb_mods, pb_notes = reins_petrified(build, self.cap_stats(build), forbidden)
             hand_mods, hand_notes = hand_mods + pb_mods, hand_notes + pb_notes
+        vc_mods, vc_notes = vile_communion(build, main, stats, texts, forbidden)  # (ITEMS11: flasks.COMMUNION_FEED)
+        hand_mods, hand_notes = hand_mods + vc_mods, hand_notes + vc_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

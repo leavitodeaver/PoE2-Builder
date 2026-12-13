@@ -109,6 +109,7 @@ class Charges:
     self_curses: float = 0.0
     self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
+    communion_feed: bool = False  # (ITEMS11: the Mana Flask's charges fed to Vile Communion, not drunk: COMMUNION_FEED)
     # Reverie (MECHC3): "Cannot use Life Flasks"; "Non-Unique Life Flasks apply their Effects constantly"; "% less Life
     # Flask Recovery" (summed). PoB parses none of them (ModCache leftover text)
     life_flask_unusable: bool = False
@@ -311,6 +312,10 @@ class Charges:
             if {"Bow", "Attack"} <= types:
                 gain = replace(gain, lethal_pct=max(float(LETHAL_DRAW.search(t).group(1)) for t in lethal),
                                bow_attacks=gain.main_rate)
+        if communion_fed(build):  # (ITEMS11: COMMUNION_FEED's note)
+            from dataclasses import replace
+
+            gain = replace(gain, communion_feed=True)
         if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
             from dataclasses import replace
 
@@ -1892,6 +1897,8 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
     if pool == "Life" and gain.life_flask_unusable:
         return 0.0, "Life Flasks can't be used (Cannot use Life Flasks)"
     if thrown(gain, pool):
+        if pool == "Mana" and gain.communion_feed:  # (ITEMS11: COMMUNION_FEED's note)
+            return 0.0, "its charges are fed to Vile Communion (the search's choice), not drunk"
         return 0.0, f"its charges are thrown by {gain.main_skill}"
     made = drink_charges(info, gain, pool)
     if (own_kill := globals().get("local_kill_charges")) is not None and (own := own_kill(raw, gain)) > 0:
@@ -2374,8 +2381,30 @@ def thrown(gain: Charges, pool: str | None) -> bool:
     """Whether a Concoction main skill throws away the `pool` flask's charges (MECHC3): its throw rate is set from every charge
     the flask gains (Assumptions.flask_main), so none are left for the flask's own use: no recovery, no effect uptime.
     Charges left over when a throw per cast time spends fewer than the flask gains (above 5 per cast time) aren't counted
-    (an undercount only there, labelled in flask_main's note)."""
-    return pool == THROW_POOL and gain.main_skill in THROW_CHARGES
+    (an undercount only there, labelled in flask_main's note). (ITEMS11) Or the Mana flask's charges fed to Vile
+    Communion (COMMUNION_FEED's note): none drunk either."""
+    return (pool == THROW_POOL and gain.main_skill in THROW_CHARGES) or (pool == "Mana" and gain.communion_feed)
+
+
+# (ITEMS11; ITEMS8's design, the manager's 12 Dec 11:48 ruling: a play choice in the flask code) Vile Communion: "When
+# you cast a Spell, set a Mana Flask with greater than 50% of maximum Charges remaining to 50%" / "That Spell deals 2%
+# more Chaos Damage over Time per Flask Charge removed this way". The amulet and drinking compete for the same charges:
+# a flask held at half takes every charge it gains back off at the next Spell cast, so nothing is left to drink, and a
+# flask that is drunk sits below half, so the amulet removes nothing. The search chooses (inner.choose_communion_feed,
+# on the full score, defence floors included): drink (as before) or feed (COMMUNION_FEED on the objective: the Mana
+# flask is never drunk, as thrown() for a Concoction main; assumptions.vile_communion reads its charges a second as the
+# charges removed). Never both. Offered only with the line and a Mana flask equipped (build.communion_offered).
+COMMUNION_FEED = "communion_feed"
+VILE_SET = re.compile(r"^When you cast a Spell, set a Mana Flask with greater than (\d+)% of maximum Charges remaining to "
+                      r"(\d+)%$", re.I)
+VILE_MORE = re.compile(r"^That Spell deals (\d+(?:\.\d+)?)% more Chaos Damage over Time per Flask Charge removed this "
+                       r"way$", re.I)
+
+
+def communion_fed(build) -> bool:
+    """Whether the search chose to feed the Mana flask to Vile Communion (COMMUNION_FEED) and it is still offered."""
+    return (bool(getattr(getattr(build, "objective", None), COMMUNION_FEED, False))
+            and bool(getattr(build, "communion_offered", False)))
 
 
 # (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot": with it a

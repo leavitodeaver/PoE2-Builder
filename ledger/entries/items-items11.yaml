@@ -44,3 +44,30 @@
     model above for the Corrupted Blood its gain line makes (both the harm and the growth toward Petrified Blood).
   sources: ["builder/search/boss_hits.py (blood_lines, reins_less)"]
   status: proposed
+
+- id: model-items11-vile-communion
+  title: "Vile Communion: \"When you cast a Spell, set a Mana Flask with greater than 50% of maximum Charges remaining to 50%\" (assumptions.vile_communion, inner.choose_communion_feed)"
+  kind: model
+  model: vile_communion
+  match: '^When you cast a Spell, set a Mana Flask with greater than (\d+)% of maximum Charges remaining to (\d+)%$'
+  confidence: MEDIUM
+  notes: >-
+    ITEMS8's design, the manager's 12 Dec 11:48 ruling (a play choice in the flask code). The amulet and drinking compete
+    for the same charges, so the search chooses on the full score (defence floors included): drink the Mana Flask (as
+    before; the amulet removes nothing) or feed it (flasks.COMMUNION_FEED: never drunk, as thrown() for a Concoction
+    main; each Spell cast removes the charges gained since the last, at most half the flask's maximum). Never both.
+  sources: ["builder/search/flasks.py (COMMUNION_FEED, thrown)", "builder/search/assumptions.py (vile_communion)", "builder/search/inner.py (choose_communion_feed)"]
+  status: proposed
+
+- id: model-items11-vile-communion-more
+  title: "Vile Communion: \"That Spell deals 2% more Chaos Damage over Time per Flask Charge removed this way\" (read with model-items11-vile-communion)"
+  kind: model
+  model: vile_communion
+  match: '^That Spell deals (\d+(?:\.\d+)?)% more Chaos Damage over Time per Flask Charge removed this way$'
+  confidence: MEDIUM
+  notes: >-
+    When fed: the main Spell's Chaos Damage over Time x (1 + N% x the flask's charges a second / the build's Spell casts
+    a second, at most half its maximum a cast), to PoB as ChaosDamage MORE with ModFlag Dot on the main skill. A main
+    skill that is not a Spell: 0. Not counted: the full flask's first cast at the fight's start.
+  sources: ["builder/search/assumptions.py (vile_communion, spell_casts)"]
+  status: proposed
