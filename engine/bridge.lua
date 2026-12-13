@@ -627,6 +627,50 @@ do
 	end
 end
 
+-- (R10 MODEL23; PARSE1's design via the manager 12 Dec 12:35 / 22:18, an UNDERCOUNT) 1.0's Impale-count item lines,
+-- which PoB's ModParser / ModCache don't read (checked: vendor ModCache.lua, every form below). setImpale reads them:
+--   "Hits with this Weapon Impale N times" (Belmund's Bane, UniqueLocalHitsInflictXImpales1): the weapon's hits always
+--     Impale, N Impales a hit (a SET, not +N): LedgerImpaleWeaponTimes BASE N on that weapon's attacks ({Hand}Attack,
+--     as PoB's own "with this weapon" tag, Item.lua resolving {Hand}; read through the skill's weapon1Cfg);
+--   "Hits with this Weapon Impale Frozen Enemies N times" / "Hits Impale Frozen Enemies N times" (the two Frozen
+--     uniques): the same while the boss is Frozen (PoB's enemy Frozen condition: the box, MEDIUM-LOW, all or nothing);
+--   "Hits Impale N times": LedgerImpaleTimes BASE N on every hit;
+--   "Extract(s) an additional Impale on Hit" (the dagger implicit DaggerImplicitExtractAdditionalImpale1, and the plain
+--     stat): one more Impale an Extracting hit, LedgerImpaleExtraExtract BASE 100 (the Surpassing sum's %, r10_models10).
+-- NOT read (an UNDERCOUNT each, said in setImpale's note): "Critical Hits Impale N times", "Hits with Empowered Attacks
+-- Impale N times", "Impales N times on Hit with Slam Skills", "Impales inflicted with this Weapon are Electrified".
+do
+	local parseBefore = modLib.parseMod
+	local hand = { type = "Condition", var = "{Hand}Attack" }
+	local frozen = { type = "ActorCondition", actor = "enemy", var = "Frozen" }
+	local forms = {
+		{ "^hits with this weapon impale (%d+) times?$", "LedgerImpaleWeaponTimes", { hand } },
+		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponTimes", { hand, frozen } },
+		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleTimes", { frozen } },
+		{ "^hits impale (%d+) times?$", "LedgerImpaleTimes", { } },
+	}
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local text = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			for _, form in ipairs(forms) do
+				local n = tonumber(text:match(form[1]))
+				if n then
+					local mod = modLib.createMod(form[2], "BASE", n, "Impale count", 0, 0)
+					for _, tag in ipairs(form[3]) do
+						mod[#mod + 1] = copyTable(tag)
+					end
+					return { mod }, nil
+				end
+			end
+			if text:match("^extracts? an additional impale on hit$") then
+				return { modLib.createMod("LedgerImpaleExtraExtract", "BASE", 100, "Impale extract") }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Raw ledger modifiers (COV25; builder/ledger RAW_MOD): a ledger line "mod:<Name> <TYPE> <value>" (a passive's, through
 -- applyLedger) or its item form "LedgerMod:<Name> <TYPE> <value>" (ledger.item_lines) is PoB's modifier <Name> of that
 -- type and value, for a line no PoB text can carry: Rune of Reach's "Remnants you create have 25% reduced effect" is
@@ -4112,9 +4156,19 @@ local function setImpale(env)
 	critCfg.skillCond.CriticalStrike = true
 	local chance = math.min(100, math.max(0, mods:Sum("BASE", cfg, "ImpaleChance")))
 	local crit = math.min(100, math.max(0, mods:Sum("BASE", critCfg, "ImpaleChance")))
-	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	-- (the Extracting share is published for every Attack, Impaling or not: it Extracts other skills' Impales)
 	local attack = (skill.skillFlags and skill.skillFlags.attack) or (skill.skillTypes and skill.skillTypes[SkillType.Attack])
+	-- (R10 MODEL23: the item lines' Impale counts, the parse hook's note at the top of this file) "Impale N times" means
+	-- the hit always Impales, N times: a weapon's own line read through the main hand's cfg (PoB's MainHandAttack; the
+	-- off hand's is not read, the lower reading)
+	local times = math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleTimes"))
+	if attack and skill.weapon1Cfg then
+		times = math.max(times, mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleWeaponTimes"))
+	end
+	if times > 0 then
+		chance, crit = 100, 100
+	end
+	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
 	for _, effect in ipairs(skill.effectList or { }) do
@@ -4140,7 +4194,18 @@ local function setImpale(env)
 	output.LedgerImpaleExtract = extract
 	-- (R10 MODEL10; builder/search/r10_models10.py's Impale note) Impales an Extracting hit takes: 1 + the summed
 	-- Surpassing chance (models.raw_mod LedgerImpaleExtraExtract BASE, from the 1.0 tree line), after the cap above
-	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")) / 100
+	-- (R10 MODEL23) + a support's extract_up_to_X_additional_impale_stacks_on_hit ("remove an additional Impale on Hit",
+	-- sup_dex.lua's 1.0 support; SkillStatMap maps nothing for it): X whole Impales more, as the dagger implicit's line
+	local extraWhole = 0
+	for _, effect in ipairs(skill.effectList or { }) do
+		local granted = effect.grantedEffect
+		if granted and granted.support and effectCarries(granted, "extract_up_to_X_additional_impale_stacks_on_hit") then
+			local supSet = granted.statSets and granted.statSets[1]
+			local ok, built = pcall(calcLib.buildSkillInstanceStats, effect, granted, supSet, altGemQuality())
+			extraWhole = extraWhole + (ok and built and num(built["extract_up_to_X_additional_impale_stacks_on_hit"]) or 0)
+		end
+	end
+	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract")) / 100 + extraWhole
 	if chance <= 0 and crit <= 0 then
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return
@@ -4165,7 +4230,12 @@ local function setImpale(env)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
 	-- (RECHECK2B) + "Impaling Hits with this Weapon Impale +N times" (the 1.0 Spike Trap base / Rune Gear: traps.py's
 	-- parse hook, LedgerImpaleExtraCount BASE on the trap weapon's skills)
-	output.LedgerImpaleCount = 1 + num(gem["number_of_additional_impaled_debuffs_to_apply"])
+	-- (R10 MODEL23, an UNDERCOUNT) 1.0's gems carry the count as inflict_impale_X_times_on_hit (His Vile Intrusion's
+	-- levels, Shrapnel Trap 3, Impaling Blade's third, Cluster Trap 3: the 1.0 overlay's Skills/*.lua), which SkillStatMap
+	-- maps to ImpaleChance 100 only, so their X was never the count; and the item lines' N (times, above). A SET each, so
+	-- the largest of 0.5's 1 + additional, the gem's X and the items' N, then the "+N times" lines on top
+	output.LedgerImpaleCount = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),
+			num(gem["inflict_impale_X_times_on_hit"]), times)
 		+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
 end
 
@@ -4352,7 +4422,8 @@ bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
 -- (BUILDTEST5 bt29; AUDIT78 A67-141) The main skill's share of its uses the search's own use cuts leave: the product of
 -- its "DPS" MORE lines from these sources alone (assumptions.MANA_CAP_TAG, the cost cap; assumptions.PRESS_CAP_TAG,
 -- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
-bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true }
+-- (R10 MODEL23, AUDIT91 A67-242) + the Runic Ward cap's line (assumptions.WARD_CAP_TAG): it holds the main's uses too
+bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true, ["Assumption:WardCap"] = true }
 function bridge.setUseShare(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output

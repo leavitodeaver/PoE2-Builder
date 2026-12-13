@@ -723,6 +723,10 @@ PRESS_CAP_TAG = "PressCap"
 # PRESS_CAP_TAG: both readers (main_press_share here, the bridge's setUseShare) must see main_cap's one line
 MAIN_PRESS_TAG = PRESS_CAP_TAG
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
+# (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
+# held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
+WARD_CAP_TAG = "WardCap"
+WARD_RATE_TAGS = (PRESS_CAP_TAG, MANA_CAP_TAG)  # (R10 MODEL23, A67-241: ward_paid's main use rate reads these only)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
 OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in your Presence)
@@ -2927,8 +2931,12 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                 # GSBoneOfferingExplosionMinion): its level and your minion modifiers, not the shielded minion's
                 "level": (getattr(build, "bone_spike", None) or {}).get("level") or row.get("minionLevel"),
                 "more": (getattr(build, "bone_spike", None) or {}).get("more"),
-                "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
-                               and s.summon), 1.0) or 1.0,
+                # (R10 MODEL22, AUDIT89 A67-207, an OVERCOUNT) the minions ALIVE, not the summon limit: the limit x
+                # its alive share (Build.minion_alive, minion_alive_model's; 1 where none is read)
+                "count": (next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy
+                                and s.summon), 1.0) or 1.0)
+                * min(max(models.number(models.copy_get(getattr(build, "minion_alive", None), copy[0], copy[1], 1.0)),
+                          0.0), 1.0),
                 "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         if segs:
             how += guard_how
@@ -3048,8 +3056,19 @@ def guarded_kills(kills, segments: list[tuple[float, float]]):
 
     def guarded(defence, *rest, **kw) -> tuple[float, str]:
         rate, how = kills(defence, *rest, **kw)
-        return models.guarded_rate(rate, segments,
-                                   lambda amount: kills(models.with_guard(defence, amount), *rest, **kw)[0]), how
+        # (R10 MODEL22, AUDIT89 A67-206) Bone Offering's shields lost (models._SHIELD_EXPLODED) at the same weights as
+        # the deaths: before, the last Guard variant's figure was left there, not the headline fight's mix
+        plain_shields, shields = models._SHIELD_EXPLODED[0], []  # (guarded_rate calls one() in segments' order)
+
+        def one(amount):
+            got = kills(models.with_guard(defence, amount), *rest, **kw)[0]
+            shields.append(models._SHIELD_EXPLODED[0])
+            return got
+        out = models.guarded_rate(rate, segments, one)
+        up = sum(share for _, share in segments)
+        models._SHIELD_EXPLODED[0] = max(plain_shields * max(1.0 - up, 0.0)
+                                         + sum(share * s for (_, share), s in zip(segments, shields)), 0.0)
+        return out, how
     return guarded
 
 
@@ -3061,7 +3080,10 @@ def iced_kills(kills, share: float):
 
     def iced(defence, *rest, **kw) -> tuple[float, str]:
         rate, how = kills(defence, *rest, **kw)
+        plain_shields = models._SHIELD_EXPLODED[0]
         armoured = kills(models.with_taken(defence, models.ICE_ARMOUR_TAKEN), *rest, **kw)[0]
+        # (R10 MODEL22, AUDIT89 A67-206: guarded_kills' note) the shields lost at the same weights
+        models._SHIELD_EXPLODED[0] = share * models._SHIELD_EXPLODED[0] + (1 - share) * plain_shields
         return share * armoured + (1 - share) * rate, how
     return iced
 
@@ -12169,7 +12191,9 @@ class Assumptions:
                 # already Poisoned, its knives cannot_poison: the Poisoned box the resolver sets from the build's sources)
                 poisoned = 1.0
                 if main.name in models.GAS_CLOUD_10_POISONED:
-                    poisoned = 1.0 if build.call("getConfig")["input"].get("conditionEnemyPoisoned") else 0.0
+                    # (R10 MODEL22, AUDIT89 A67-205, an OVERCOUNT) at the boss's Poisoned SHARE of the fight (the
+                    # resolver's, impale_poisoned_share's reader), not all fight whenever PoB's Poisoned box is ticked
+                    poisoned = min(max(impale_poisoned_share(build)[0], 0.0), 1.0)
                 det_cloud = (1.0, main_time_share(build, main, cost=False) * poisoned)
             fh_row = None
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
@@ -16641,8 +16665,12 @@ class Assumptions:
                 uses.append(models.WardUse(name, "triggered", triggered[key], cost, group["index"]))
             elif group["index"] == main_index and name == main:
                 held = 1.0  # (the press hook's DPS "more" on the main skill, main_cap: its rate after Combo / walking)
+                # (R10 MODEL23, AUDIT91 A67-241, an UNDERCOUNT: bt17's Ward share x0.064, not ~x0.183) only the RATE
+                # lines, the press cap's and the Mana cost cap's (bridge.USE_CUT_SOURCES' tags): a per-use damage
+                # model's DPS MORE (Whirling Slash's whirlwind stages, +185%) is damage, not uses
                 for mod in mods:
-                    if mod.get("kind") == "Raw" and mod.get("name") == "DPS" and mod.get("type") == "MORE"                             and mod.get("skill") == name:
+                    if (mod.get("kind") == "Raw" and mod.get("name") == "DPS" and mod.get("type") == "MORE"
+                            and mod.get("skill") == name and mod.get("tag") in WARD_RATE_TAGS):
                         held *= 1 + number(mod.get("value")) / 100
                 uses.append(models.WardUse(name, "main", speed * held, cost, group["index"]))
             elif rate.get("name") in scales and group.get("fullDPS"):
@@ -16691,7 +16719,9 @@ class Assumptions:
             out.append(mod)
         for u in uses:
             if u.kind in ("main", "full"):
-                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name))
+                # (R10 MODEL22, the manager 13:04: bt17's untagged -91.4%, Runic Infusion's 563 Ward a use against 62.8
+                # Ward/s: the Ward cap, tagged so a reader of the mods can name it)
+                out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag=WARD_CAP_TAG))
             elif u.kind == "pressed":  # (its Full DPS entry and its ailments' entries, a lower bound for the stacks)
                 for key in [k for k in scales if k == u.name or k.endswith(f" from {u.name}")]:
                     asked = ward_keys.pop(key, scales[key])  # (MECHB104: not held twice)
@@ -22557,8 +22587,16 @@ class Assumptions:
         mine = [m for m in mods or [] if isinstance(m, dict) and m.get("skill") == name]
         if any(m.get("tag") == models.TOTEM_COUNT_TAG and m.get("line") == "1% more Damage" for m in mine):
             return 0.0
-        line = next((m for m in mine if m.get("tag") == MANA_CAP_TAG), None)
-        return 1.0 if line is None else min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        # (R10 MODEL23, AUDIT91 A67-242, an OVERCOUNT under a binding Ward cap) the Runic Ward cap's line too: it holds
+        # the main's uses as the Mana cost cap does (its plan's input is the rate after the Mana cut, A67-241's
+        # WARD_RATE_TAGS, so the two multiply); before, the main's hit readers (Acidic Concoction, Detonations, Living
+        # Lightning ...) counted the full pace whatever Ward paid for
+        cut = 1.0
+        for tag in (MANA_CAP_TAG, WARD_CAP_TAG):
+            line = next((m for m in mine if m.get("tag") == tag), None)
+            if line is not None:
+                cut *= min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        return cut
 
     @staticmethod
     def cap_stats(build) -> dict:
@@ -26160,8 +26198,9 @@ class Assumptions:
         stats = build.call("stats", fields=["PoisonDPS", "PoisonStacksMax", "PoisonDuration", "Speed", "HitChance",
                                             "PoisonChance", "PoisonChanceOnHit"])  # (PoB's main: PoisonChance, CalcSections 1091)
         chance = number(stats.get("PoisonChanceOnHit")) or number(stats.get("PoisonChance"))
+        # (R10 MODEL22, AUDIT89 A67-204) the main's Poisons at the pace the cost cap lets it keep (main_use_cut)
         h = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
-             * min(chance, 100.0) / 100)
+             * min(chance, 100.0) / 100 * main_use_cut(build, main))
         throws, how = self.throw_rate(models.ACIDIC_CONCOCTION)
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
@@ -26207,8 +26246,12 @@ class Assumptions:
         rate, det_how = self.detonator_rate(main_group.get("index"))
         main = self.main_skill()
         if main and conditions_mod.DETONATOR in skill_types_of(build.ctx, main):  # (SEARCH40: skill_types)
-            rate += max(main_hits, 0.0)
-            det_how = f"{main} (a Detonator) {main_hits:.2f} hits a second; {det_how}"
+            # (R10 MODEL22, AUDIT89 A67-204, an OVERCOUNT) at the pace the cost cap lets the main keep (main_use_cut,
+            # COST_CUT_READERS' one shared path), not PoB's uncut Speed
+            cut = main_use_cut(build, main, main_group.get("index"))
+            rate += max(main_hits, 0.0) * cut
+            det_how = (f"{main} (a Detonator) {main_hits * cut:.2f} hits a second"
+                       + (f" (x{cut:.2f}: the cost cap's cut)" if cut < 1 else "") + f"; {det_how}")
         boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
                 bosses.HELD_INPUT: getattr(build, "boss_held", None)}
         life = number(cloud.get("Duration")) or models.ACIDIC_CLOUD_SECONDS
