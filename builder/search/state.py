@@ -1244,6 +1244,8 @@ class Build:
         if (afflicted := getattr(self, "afflicted_inc", 0.0) or 0.0) != 0:
             own["SelfAilmentChanceInc"] = afflicted
         own.update(getattr(self, "blood_lines", None) or {})  # (MECHD34: boss_hits.blood_lines, 1.0's Corrupted Blood)
+        if (petrified := getattr(self, "petrified_uptime", 0.0) or 0.0) > 0:  # (ITEMS11: Reins of the Lord, a round behind)
+            own["PetrifiedBloodUptime"] = petrified
         # (MECHC37: The Black Doubt's "Damage over Time bypasses your Energy Shield", objective.DOT_BYPASSES_ES)
         if getattr(self, "dot_bypasses_es", False):
             own["DotBypassesEnergyShield"] = 1

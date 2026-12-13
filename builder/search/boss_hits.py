@@ -1112,13 +1112,104 @@ CB_LESS_FIELD, CB_REMOVE_FIELD = "CorruptedBloodLossLess", "CorruptedBloodRemove
 
 def blood_lines(texts: list[str]) -> dict[str, float]:
     """{CB_LESS_FIELD: the summed "% reduced additional Life Loss from Corrupted Blood", CB_REMOVE_FIELD: the summed "%
-    of your maximum Life per second" removed}, the absent ones left out."""
+    of your maximum Life per second" removed}, the absent ones left out. (ITEMS11) With Reins of the Lord's two lines:
+    CB_GAIN_FIELD / PETRIFY_FIELD = 1 (reins_* below)."""
     out: dict[str, float] = {}
     for t in texts:
         for pattern, field in ((CB_LESS, CB_LESS_FIELD), (CB_REMOVE, CB_REMOVE_FIELD)):
             if m := pattern.match(t.strip()):
                 out[field] = out.get(field, 0.0) + float(m.group(1))
+        for pattern, field in ((REINS_GAIN, CB_GAIN_FIELD), (REINS_PETRIFY, PETRIFY_FIELD)):
+            if pattern.match(t.strip()):
+                out[field] = 1.0
     return out
+
+
+# (ITEMS11; the manager 13 Dec 03:34 (1), THE USER: 'keep building the uniques') Reins of the Lord (1.0 unique, Scarlet
+# Pendant; RESEARCH111 batch 13): "Losing Life causes you to gain that much Corrupted Blood", "(25-100)% reduced
+# additional Life Loss from Corrupted Blood" (CB_LESS above) and "When Corrupted Blood reaches half your maximum Life,
+# remove it to gain Petrified Blood". PoB reads none of the three (POE2T24120). The game's definitions (KeywordPopups,
+# game 27340507; second source: ITEMS10's report, the same rows):
+# - Corrupted Blood: "Losing Life due to taking damage removes an equal amount of Corrupted Blood to double the amount of
+#   Life lost ... the excess is not doubled. Excess Life Recovery will harmlessly remove Corrupted Blood." Blood Fever's
+#   row ("prevents Damage over time from removing Corrupted Blood") shows damage over time removes it too.
+# - Petrified Blood: "a Buff which lasts for 10 seconds. It grants additional Armour equal to your Unreserved maximum Life,
+#   and prevents 20% of the Life Loss that results from taking Hit damage, then causes you to lose 150% of the Life Loss
+#   prevented this way over the next 4 seconds."
+# The cycle, from the build's own Life loss (CLAUDE.md: no flat rate). With Corrupted Blood held, a loss X to damage
+# (hits and damage over time) removes X of it and loses X x (1 - reduced) more Life; all the Life lost (X, the extra, and
+# Life costs, which are not damage, so remove none) is gained back as Corrupted Blood. Net growth a second:
+# g = (hit + damage-over-time Life loss) x (1 - reduced) + Life costs - excess Life recovery (recovery the Life pool
+# can't take: it clears Corrupted Blood harmlessly). Half your maximum Life is reached every T = Life / 2 / g seconds;
+# then Petrified Blood is up 10 s. Over the build's own fight (its kill time) the first T seconds have none. At 100%
+# reduced and no Life cost the pool stays at one hit's size and never reaches the half (0: said in the note).
+# The benefit side (reins_petrified_uptime) reads the boss's hits at the "when hit" benefit pace (bosses.
+# benefit_skill_time) and leaves out (each a lower growth, so a lower uptime: the cautious side for a gain): the boss's own
+# Corrupted Blood (Atziri's, corrupted_blood: LOW, the half-Life cap per hit), the Life Petrified Blood's delay later
+# loses, and the Life costs of skills other than the main one (PoB's LifePerSecondCost). The harm side (reins_extra_loss,
+# in objective.boss_recovery) is read at its worst (the 18 Nov defence-floors ruling): Corrupted Blood always held, so
+# every Life loss to damage at the defence pace is doubled x (1 - reduced) (less what the boss's own Corrupted Blood
+# already doubles: one pool, one doubling), and while Petrified Blood is up, 20% of hit Life loss is delayed and 150% of
+# it lost later: +10% of hit Life loss x the uptime. Petrified Blood's own gain against one big hit (20% delayed) is not
+# counted (no max-hit reading here: an undercount, said). "additional Armour equal to your Unreserved maximum Life"
+# goes to PoB as Armour BASE x the uptime (PoB's own "gain armour equal to your reserved mana" is Armour BASE per stat,
+# ModParser 5247, so increased Armour scales it there too: UNVERIFIED in game which way), a round behind.
+REINS_GAIN = re.compile(r"^Losing Life causes you to gain that much Corrupted Blood$", re.I)
+REINS_PETRIFY = re.compile(r"^When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood$",
+                           re.I)
+CB_GAIN_FIELD, PETRIFY_FIELD = "CorruptedBloodFromLifeLoss", "PetrifiedBloodAtHalf"
+PETRIFY_UP_FIELD = "PetrifiedBloodUptime"  # (Build.added_stats: the uptime the Armour model read, for the harm side)
+PETRIFIED_SECONDS, PETRIFIED_PREVENT, PETRIFIED_LATER = 10.0, 0.20, 1.50
+PETRIFIED_HALF = 0.5
+REINS_ENTRY = "model-items11-reins-corrupted-blood"
+
+
+def reins_less(stats: dict) -> float:
+    """The share of Corrupted Blood's additional Life Loss taken away by "% reduced" lines, 0..1."""
+    return min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
+
+
+def reins_growth(less: float, damage_loss: float, costs: float, excess: float) -> float:
+    """Corrupted Blood gained net a second with Reins' gain line (the note above): Life lost to damage x (1 - less), plus
+    Life costs, minus excess Life recovery; at least 0."""
+    return max(max(damage_loss, 0.0) * (1 - less) + max(costs, 0.0) - max(excess, 0.0), 0.0)
+
+
+def reins_petrified_uptime(life: float, growth: float, fight: float) -> tuple[float, float]:
+    """(share of the fight Petrified Blood is up, seconds between two) for `growth` Corrupted Blood a second against a
+    `life` maximum: one every T = life / 2 / growth s, each up 10 s (a new one while it's up: refreshed). Over a `fight`
+    of that many seconds the first T have none; no fight (0): the steady share min(1, 10 / T). (0, inf) with no growth."""
+    if life <= 0 or growth <= 0:
+        return 0.0, float("inf")
+    cycle = PETRIFIED_HALF * life / growth
+    if fight <= 0:
+        return min(1.0, PETRIFIED_SECONDS / cycle), cycle
+    if cycle >= fight:
+        return 0.0, cycle
+    triggers = int(fight // cycle)
+    covered = (triggers - 1) * min(PETRIFIED_SECONDS, cycle) + min(PETRIFIED_SECONDS, fight - triggers * cycle)
+    return min(1.0, covered / fight), cycle
+
+
+def reins_extra_loss(stats: dict, damage_loss: float, hit_loss: float, boss_extra: float) -> tuple[float, str]:
+    """(ITEMS11) (extra Life lost a second with Reins of the Lord's gain line, how) at its worst (the note above):
+    `damage_loss` the Life lost to damage a second (the boss's hits at the defence pace + damage over time), `hit_loss`
+    its hits' part, `boss_extra` what the boss's own Corrupted Blood already doubles. (0.0, "") without the line."""
+    if not number(stats.get(CB_GAIN_FIELD)) or damage_loss <= 0:
+        return 0.0, ""
+    less = reins_less(stats)
+    doubled = max(damage_loss * (1 - less) - max(boss_extra, 0.0), 0.0)
+    up = min(max(number(stats.get(PETRIFY_UP_FIELD)), 0.0), 1.0) if number(stats.get(PETRIFY_FIELD)) else 0.0
+    later = max(hit_loss, 0.0) * PETRIFIED_PREVENT * (PETRIFIED_LATER - 1) * up
+    extra = doubled + later
+    return extra, ("Reins of the Lord (at its worst, Corrupted Blood always held): your Life lost to damage, "
+                   f"{damage_loss:,.0f} a second, removes Corrupted Blood and loses as much again"
+                   + (f" x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")
+                   + (f", less the boss's own Corrupted Blood's {boss_extra:,.0f}" if boss_extra > 0 else "")
+                   + f": +{doubled:,.0f} a second"
+                   + (f"; Petrified Blood up {up:.0%} of the fight delays 20% of hit Life loss and loses 150% of it "
+                      f"later: +{later:,.0f} a second" if later > 0 else "")
+                   + " (without the item: 0)")
 
 
 def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tuple[float, str]:

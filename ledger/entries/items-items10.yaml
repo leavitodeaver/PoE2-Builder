@@ -1,0 +1,57 @@
+# ITEMS10 (13 Dec 2026): stand-ins for the new 1.0 uniques' lines PoB can't read (probes POE2T24120 / POE2T24121,
+# scratch/items10/probe10.py, probe10b.py; 1.0 overlay 27335028).
+
+- id: items-sword-skills-convert-physical-to-chaos
+  title: '"Sword Skills Convert N% of Physical Damage to Chaos Damage" (Makoto) as PoB''s Sword-attack conversion'
+  kind: pob_gap
+  match: '^Sword Skills Convert (\d+(?:\.\d+)?|\(\d+-\d+\))% of Physical Damage to Chaos Damage$'
+  replace: ['Sword Attacks have {1}% of Physical Damage Converted to Chaos Damage']
+  confidence: datamined
+  notes: >-
+    Makoto (live listing 11-12 Dec, RESEARCH111). PoB's generic "(%a+) skills convert N% of X damage to Y damage"
+    (ModParser 2641) tags the conversion SkillType[Sword], and PoB has no Sword skill type (Data/Global.lua SkillType has
+    no Sword entry), so the tag never matches: with vs without the line moved no output on Perfect Draw (POE2T24120 /
+    POE2T24121: 144.54 DPS both). The stand-in is PoB's own conversion with the Sword attack flag (ModFlag.Sword: a hit
+    with a sword weapon): Perfect Draw 144.54 -> 169.56 DPS (POE2T24121). An UNDERCOUNT before. "Sword Skills" read as
+    attacks made with a sword (UNVERIFIED for a non-attack skill that requires a sword; none is known).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2641", "scratch/items10/probe10b.py (POE2T24121)"]
+  status: proposed
+
+- id: model-items10-entropic-wasting
+  title: "Makoto: Entropic Wasting (\"Gain 1 Entropic Wasting every 1 seconds if you haven't Perfectly Timed a Skill Recently\"; models.entropic_wasting_model)"
+  kind: model
+  model: entropic_wasting_model
+  match: '^Gain (\d+) Entropic Wasting every (\d+(?:\.\d+)?) seconds? if you haven''t Perfectly Timed a Skill Recently$'
+  confidence: MEDIUM
+  notes: >-
+    The manager 13 Dec 03:07: from the build's own Perfect-Timing rate (assumptions.perfect_timing_rate: the main skill's
+    uses when it is a Perfect Timing skill, else the other Perfect Timing skills at their press rates; none: the stacks
+    grow the whole fight, the build's own kill time). No stack for 4 s (Recently) after a Perfectly Timed use, then one a
+    second, all lost at the next; 100 Chaos damage a second each, at its worst, to PoB as ChaosDegen BASE, times the share
+    of the fight not on Low Life (poba4.low_life_share). PoB reads none of the three lines (POE2T24120). An OVERCOUNT of
+    the build's safety before.
+  sources: ["builder/search/models.py (entropic_wasting_model)", "builder/search/assumptions.py (perfect_timing_rate)", "scratch/items10/probe10.py (POE2T24120)"]
+  status: proposed
+
+- id: model-items10-entropic-wasting-damage
+  title: "Makoto: \"Take 100 Chaos Damage per second per Entropic Wasting while not on Low Life\" (read with model-items10-entropic-wasting)"
+  kind: model
+  model: entropic_wasting_model
+  match: '^Take (\d+) Chaos Damage per second per Entropic Wasting while not on Low Life$'
+  confidence: MEDIUM
+  notes: >-
+    The damage per stack of model-items10-entropic-wasting (one reading for all three lines).
+  sources: ["builder/search/models.py (entropic_wasting_model)"]
+  status: proposed
+
+- id: model-items10-entropic-wasting-reset
+  title: "Makoto: \"Lose all Entropic Wasting when you Perfectly Time a Skill\" (read with model-items10-entropic-wasting)"
+  kind: model
+  model: entropic_wasting_model
+  match: '^Lose all Entropic Wasting when you Perfectly Time a Skill$'
+  confidence: MEDIUM
+  notes: >-
+    The reset of model-items10-entropic-wasting: every release of a Perfect Timing skill counted as Perfectly Timed (an
+    upper bound on the resets: the play guide asks for it).
+  sources: ["builder/search/models.py (entropic_wasting_model)"]
+  status: proposed

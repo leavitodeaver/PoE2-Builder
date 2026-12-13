@@ -57,3 +57,20 @@ def test_a_template_base_is_offered_under_both_its_names():
         assert like_names("Ultra Greatsword") == ["Ultra Greatsword", "Montante"]
         assert like_names("Montante") == ["Montante", "Ultra Greatsword"]
     assert "likes" in installer()
+
+
+def test_no_template_is_a_name_1_0_swaps():
+    """(AUDIT91 A67-248) A base name that is both a 0.5 name and a DIFFERENT base's 1.0 name (Greatbow <-> Double Limb
+    Bow ...) would make like_names' 'first name the engine holds' copy the wrong base on the other data version: no
+    preview template may be one. Read from GAP4's table where the branch has it (none to check without it)."""
+    import pytest
+
+    try:
+        from builder.renames10 import base_renames
+    except ImportError:
+        pytest.skip("no GAP4 base table on this branch")
+    table = base_renames()
+    swapped = set(table) & set(table.values())
+    assert len(swapped) == 11  # (AUDIT91's count on t179g: Arcane Raiment ... Spike Trap)
+    likes = {row["like"] for row in preview._uniques_file().get("bases") or [] if row.get("like")}
+    assert not likes & swapped, f"preview templates that 1.0 swaps: {sorted(likes & swapped)}"

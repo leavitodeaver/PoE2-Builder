@@ -114,6 +114,10 @@ class Charges:
     self_curses: float = 0.0
     self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
+    communion_feed: bool = False  # (ITEMS11: the Mana Flask's charges fed to Vile Communion, not drunk: COMMUNION_FEED)
+    # (ITEMS12: VILE_POWER's note) Vile Communion's Mana Flask charges a burst (before the room cap) and seconds between
+    vile_burst: float = 0.0
+    vile_every: float = 0.0
     # Reverie (MECHC3): "Cannot use Life Flasks"; "Non-Unique Life Flasks apply their Effects constantly"; "% less Life
     # Flask Recovery" (summed). PoB parses none of them (ModCache leftover text)
     life_flask_unusable: bool = False
@@ -327,6 +331,16 @@ class Charges:
             if {"Bow", "Attack"} <= types:
                 gain = replace(gain, lethal_pct=max(float(LETHAL_DRAW.search(t).group(1)) for t in lethal),
                                bow_attacks=gain.main_rate)
+        if communion_fed(build):  # (ITEMS11: COMMUNION_FEED's note)
+            from dataclasses import replace
+
+            gain = replace(gain, communion_feed=True)
+        if getattr(build, "consume_all", None):  # (ITEMS12: VILE_POWER's note)
+            burst, every = vile_power_burst(build, texts if texts is not None else None)
+            if burst > 0 and every > 0:
+                from dataclasses import replace
+
+                gain = replace(gain, vile_burst=burst, vile_every=every)
         if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
             from dataclasses import replace
 
@@ -943,6 +957,11 @@ def bloom_remnants(build, gain: "Charges", texts: list[str]) -> "Charges":
     scale, support = assumptions.support_remnant_scale(skills, WILDWOOD, chance)
     # (MECHC64, R61-1) only the Blooms the build collects: they land anywhere within 8.5 m of you (assumptions.bloom_collected)
     collected, collected_how = assumptions.bloom_collected(build, skills, texts)
+    from builder.search import r10_models10  # (ITEMS13: Powertread's Power Charge Remnants instead)
+
+    keep, keep_how = r10_models10.typed_remnant_keep(texts)
+    if keep < 1.0:
+        collected, collected_how = collected * keep, f"{collected_how}; {keep_how}"
     parts = ([how] if how else []) + ([f"+{support:.0%} more from Harmonic Remnants II on Wildwood's Gifts"]
                                       if support > 0 else [])
     return replace(gain, bloom_rate=gain.bloom_rate * multiplier * scale * collected,
@@ -1182,6 +1201,8 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
             granted += max(0.0, scaled - gain.spent_need)
     rate = max(0.0, generated * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1) + granted
                + stock_charges(info, gain))
+    if pool == "Mana" and info.get("kind") != "Charm" and gain.vile_burst > 0 and gain.vile_every > 0:
+        rate += vile_flask_rate(info, gain)  # (ITEMS12: VILE_POWER's note)
     if pool == "Mana" and info.get("kind") != "Charm" and gain.mana_low_charges > 0:
         from builder.search import r10_models10  # (R10 MODEL12: 1.0's Mana Flask charges while under 10)
 
@@ -2028,6 +2049,8 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
     if pool == "Life" and gain.life_flask_unusable:
         return 0.0, "Life Flasks can't be used (Cannot use Life Flasks)"
     if thrown(gain, pool):
+        if pool == "Mana" and gain.communion_feed:  # (ITEMS11: COMMUNION_FEED's note)
+            return 0.0, "its charges are fed to Vile Communion (the search's choice), not drunk"
         return 0.0, f"its charges are thrown by {gain.main_skill}"
     made = drink_charges(info, gain, pool)
     if (own_kill := globals().get("local_kill_charges")) is not None and (own := own_kill(raw, gain)) > 0:
@@ -2510,8 +2533,64 @@ def thrown(gain: Charges, pool: str | None) -> bool:
     """Whether a Concoction main skill throws away the `pool` flask's charges (MECHC3): its throw rate is set from every charge
     the flask gains (Assumptions.flask_main), so none are left for the flask's own use: no recovery, no effect uptime.
     Charges left over when a throw per cast time spends fewer than the flask gains (above 5 per cast time) aren't counted
-    (an undercount only there, labelled in flask_main's note)."""
-    return pool == THROW_POOL and gain.main_skill in THROW_CHARGES
+    (an undercount only there, labelled in flask_main's note). (ITEMS11) Or the Mana flask's charges fed to Vile
+    Communion (COMMUNION_FEED's note): none drunk either."""
+    return (pool == THROW_POOL and gain.main_skill in THROW_CHARGES) or (pool == "Mana" and gain.communion_feed)
+
+
+# (ITEMS11; ITEMS8's design, the manager's 12 Dec 11:48 ruling: a play choice in the flask code) Vile Communion: "When
+# you cast a Spell, set a Mana Flask with greater than 50% of maximum Charges remaining to 50%" / "That Spell deals 2%
+# more Chaos Damage over Time per Flask Charge removed this way". The amulet and drinking compete for the same charges:
+# a flask held at half takes every charge it gains back off at the next Spell cast, so nothing is left to drink, and a
+# flask that is drunk sits below half, so the amulet removes nothing. The search chooses (inner.choose_communion_feed,
+# on the full score, defence floors included): drink (as before) or feed (COMMUNION_FEED on the objective: the Mana
+# flask is never drunk, as thrown() for a Concoction main; assumptions.vile_communion reads its charges a second as the
+# charges removed). Never both. Offered only with the line and a Mana flask equipped (build.communion_offered).
+COMMUNION_FEED = "communion_feed"
+VILE_SET = re.compile(r"^When you cast a Spell, set a Mana Flask with greater than (\d+)% of maximum Charges remaining to "
+                      r"(\d+)%$", re.I)
+VILE_MORE = re.compile(r"^That Spell deals (\d+(?:\.\d+)?)% more Chaos Damage over Time per Flask Charge removed this "
+                       r"way$", re.I)
+# (ITEMS12; ITEMS11's design, the manager's 13 Dec 04:29 OK; ITEMS8's ruling: both sides or neither) Vile Communion's
+# "Consume all Power Charges every N seconds to cause Mana Flasks to gain M Flask Charges per Power Charge Consumed".
+# PoB reads none of it (checked: no ModCache / ModParser text holding "Power Charges every" or "Flask Charges per Power
+# Charge", PoB 0.23.1 and the vendored copy). Its charge side is the charge model's (conditions.VILE_COMMUNION: a timed
+# "consume all" spender, the held count a climb-and-drop sawtooth over the N s: the Power Charges' bonuses LOST while
+# they rebuild). Its flask side is here: each N s the Mana Flask gains M x the charges consumed (the build's own Power
+# Charge gains: build.consume_all, the charge model's, a round behind), at most half the flask's maximum a burst (fed:
+# held at half, so half is the room; drunk: the flask taken half full when the burst lands, the cautious reading,
+# MEDIUM), not raised by "increased Flask Charges gained" (UNVERIFIED whether it is: the lower reading).
+VILE_POWER = re.compile(r"^Consume all Power Charges every (\d+(?:\.\d+)?) seconds to cause Mana Flasks to gain "
+                        r"(\d+(?:\.\d+)?) Flask Charges per Power Charge Consumed$", re.I)
+VILE_COMMUNION = "Vile Communion"
+
+
+def vile_flask_rate(info: dict, gain: Charges) -> float:
+    """Vile Communion's Power Charge line's Mana Flask charges a second (VILE_POWER's note): each burst at most half the
+    flask's maximum, over the seconds between bursts."""
+    room = 0.5 * float(info.get("chargesMax") or 0.0)
+    return min(gain.vile_burst, room) / gain.vile_every if gain.vile_every > 0 else 0.0
+
+
+def vile_power_burst(build, texts: Sequence[str] | None = None) -> tuple[float, float]:
+    """(flask charges a burst before the room cap, seconds between bursts) from Vile Communion's Power Charge line
+    (VILE_POWER's note): the charges it consumes a second (build.consume_all["Power"], the charge model's last round)
+    x its N s x its M; (0, 0) without the line or a spend."""
+    spend = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(VILE_COMMUNION)
+    if not spend or float(spend[0] or 0.0) <= 0 or float(spend[1] or 0.0) <= 0:
+        return 0.0, 0.0
+    texts = texts if texts is not None else _texts(build)
+    m = next((m for t in texts if (m := VILE_POWER.match(str(t).strip()))), None)
+    if m is None:
+        return 0.0, 0.0
+    every = 1.0 / float(spend[1])
+    return float(spend[0]) * every * float(m.group(2)), every
+
+
+def communion_fed(build) -> bool:
+    """Whether the search chose to feed the Mana flask to Vile Communion (COMMUNION_FEED) and it is still offered."""
+    return (bool(getattr(getattr(build, "objective", None), COMMUNION_FEED, False))
+            and bool(getattr(build, "communion_offered", False)))
 
 
 # (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot": with it a

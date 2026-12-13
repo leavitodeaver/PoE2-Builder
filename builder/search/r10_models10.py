@@ -244,6 +244,112 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
     return mods, how
 
 
+# (ITEMS12; the manager 13 Dec 05:11 (1): Penance's "You can apply +(10-15) Maximum Impales on targets") Graven Stakes
+# (Penance's granted skill, 1.0 PoB data game 27335028 Skills/other.lua GravenStakesPlayer). Its Projectile set inflicts
+# inflict_X_impales_on_hit_per_monster_power 1 (a Unique boss has 20 Power: 20 Impales a hit) and cannot_extract_impale;
+# its Explosion set deals graven_stakes_explosion_hit_damage_+%_final_per_impale_on_attached_target 15 ("more" per Impale
+# on the target the stake is in). Neither PoB (no SkillStatMap row for either stat) nor the tool read them (checked: grep of
+# builder/, engine/, the overlay's SkillStatMap.lua and every branch head's diff from origin/main, 13 Dec), so the
+# Explosion counted no Impales and Penance's limit moved nothing. Now: the Impales on the boss from impales_on_target over
+# the build's flow (impale_flow) plus Graven Stakes' own 20 a use (its uses a second: the main skill's Speed, or its group's
+# use rate), at the limit (impale_limit: 20 under 1.0 + the "+N Maximum Impales" lines), and the Explosion gets 15% more
+# Hit damage per Impale, as Damage MORE (ModFlags Hit) on Graven Stakes' Explosion set ONLY, through the bridge's
+# BridgeStatSet<label> tag (statSets [Explosion]). (ITEMS13: NOT by ModFlags Area: BOTH sets carry baseFlags area =
+# true in the 1.0 PoB data, so ITEMS12's Area + Hit MORE also reached the Projectile set. Its probes' x7.5 / x13.2 for a
+# x4 / x6.25 MORE are mostly the boss's Armour, not a double count: Penance's damage is all Physical, and a bigger hit
+# loses a smaller share to Armour; an Armour of ~16.7x the raw hit gives x7.53 and x13.15 for x4 and x6.25, the probes'
+# x7.53 and x13.18.) Both sets are one use (models.MULTI_SET_SKILLS). The first stake's ramp to the limit isn't read (a
+# fight-start transient; MEDIUM).
+GRAVEN_STAKES = "Graven Stakes"
+GRAVEN_EXPLOSION = "Explosion"  # its stat set 2 label (1.0 PoB data, Skills/other.lua GravenStakesPlayer)
+GRAVEN_PER_IMPALE = 15.0  # graven_stakes_explosion_hit_damage_+%_final_per_impale_on_attached_target
+GRAVEN_IMPALES_A_HIT = 20.0  # inflict_X_impales_on_hit_per_monster_power 1 x a Unique's 20 Power (KeywordPopups Power)
+
+
+def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, uses: float) -> tuple[list[dict], str]:
+    """(mods, how) for Graven Stakes' Explosion at the Impales on the boss (the note above); `uses` its uses a second."""
+    from builder.search.models import raw_mod
+
+    if uses <= 0:
+        return [], ""
+    limit = impale_limit(lines)
+    own = uses * GRAVEN_IMPALES_A_HIT
+    stack = impales_on_target(inflow + own, capacity, limit)
+    more = GRAVEN_PER_IMPALE * stack
+    mods = [dict(raw_mod("Damage", "MORE", more, GRAVEN_STAKES, tag="GravenStakes", mod_flags=["Hit"]),
+                 statSets=[GRAVEN_EXPLOSION])] if more > 0 else []
+    added = _sum(IMPALE_MAX, [(t or "").strip() for t in lines])
+    return mods, (f"Graven Stakes' Explosion: {GRAVEN_PER_IMPALE:g}% more per Impale on the boss x {stack:.1f} Impales "
+                  f"(its stakes {own:.2f} Impales a second, 20 a hit on a Unique, + the build's other {inflow:.2f}; "
+                  f"{capacity:.2f} Extractions a second; limit {limit:g}"
+                  + (f", {added:g} of it from 'Maximum Impales' lines" if added else "")
+                  + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
+
+
+# --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------
+# (ITEMS13; the manager 13 Dec 05:11 / 05:20 (2), ITEMS12's design, ITEMS8's both-sides rule) Powertread's 1.0 line "20%
+# chance when you spawn a Remnant for it to be a Power Charge Remnant instead" (1.0 PoB data ModItemExclusive
+# UniquePowerChargeRemnantChance1, group RemnantBecomesPowerChargeRemnant; the 1.0 patch notes "Now grants 20% chance for
+# Remnants to be Power Charge remnants instead"). PoB has no parse for it (no ModCache / ModParser entry: checked 13 Dec,
+# grep of the 1.0 overlay's Data and the vendor PoB src), and the tool read nothing.
+# - GAIN: one Power Charge per Power Charge Remnant collected (as Lingering Illusion's Remnants, which "grant you a Power
+#   Charge on pickup"): the share x every Remnant the build collects a second (Assumptions.power_remnants: remnant_supply
+#   over its sources, Lingering Illusion's own left out: they are Power Charge Remnants already, x remnant_multiplier),
+#   read by the charge model a round behind (conditions: build.power_remnants).
+# - LOSS ("instead"): each TYPE-specific Remnant effect at (1 - the share): Infusion Remnants (infusion_supply), Life /
+#   Mana Remnants' own recovery (recovery.remnant_income, and their heal on allies), Sanguine Revelry's Rage, Into the
+#   Breach's Flames, Wildwood's Blooms, Remnants of Kalguur's Ward. "When you collect a Remnant" lines (any Remnant: the
+#   pickup lines, Khatal's Rejuvenation, Transmutation Explosion's) keep 100%: a Power Charge Remnant is still a Remnant
+#   (KeywordPopups Remnant: "Walking over a Remnant collects it").
+# Not cut (an OVERCOUNT, labelled): Grim Feast's Grim Remnants (its stored Life), Verisium / Runic Extraction Infusions
+# (whether "you spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
+POWER_REMNANT = re.compile(r"^(\d+(?:\.\d+)?)% chance when you spawn a Remnant for it to be a Power Charge Remnant "
+                           r"instead$", re.I)
+
+
+def power_remnant_share(lines: Iterable[str]) -> float:
+    """The chance each Remnant the build spawns is a Power Charge Remnant instead (POWER_REMNANT's note), at most 1."""
+    return min(1.0, _sum(POWER_REMNANT, [(t or "").strip() for t in lines]) / 100.0)
+
+
+def typed_remnant_keep(lines: Iterable[str]) -> tuple[float, str]:
+    """(the share of a type-specific Remnant effect kept, how): 1 - power_remnant_share; (1.0, "") without the line."""
+    share = power_remnant_share(lines)
+    if share <= 0:
+        return 1.0, ""
+    return 1.0 - share, f"x{1 - share:.2f}: {share:.0%} of your Remnants are Power Charge Remnants instead (Powertread)"
+
+
+# --- Power Leylines (Powertread's granted skill) -----------------------------------------------------------------------
+# (ITEMS13; the manager 13 Dec 05:51: THE USER's Leylines ruling (15 Nov, conditions.LEYLINE_UPTIME: "assume you're
+# trying to stand in them if you take the ability, so 75%", with inside / outside rows) extended to Power Leylines)
+# PowerLeylinesPlayer (1.0 PoB data, Skills/other.lua): "While active, the earth offers its lifeforce to you, revealing
+# areas of latent Power. Standing over the area for the full duration causes the energy to dissipate and grants you a Power
+# Charge"; skill_leylines_lifetime_ms ("Power Leylines dissipate after standing over them for {0} seconds": 1000 at gem
+# level 1, 900 at 9, 700 at 20), skill_leylines_respawn_time_ms 6000 ("reappear {0} seconds after dissipating"). PoB reads
+# none of it (no SkillStatMap row; checked 13 Dec), nor did the tool (only coverage.py's ExtraSkill row).
+# Rate: a leyline you stand by gives one Power Charge per (lifetime + respawn), for the 75% of the fight you're at it:
+# 0.75 / (L + R) (MEDIUM-LOW: the lower reading, one leyline at hand; where they appear is the game's). Row, the upper
+# reading (a fresh leyline always at hand, 75% of the fight on one): 0.75 / L. Row, never standing on one: 0.
+POWER_LEYLINES = "Power Leylines"
+POWER_LEYLINE_TEXT = "standing over the area for the full duration causes the energy to dissipate and grants you a power charge"
+POWER_LEYLINE_LIFE_STAT, POWER_LEYLINE_RESPAWN_STAT = "skill_leylines_lifetime_ms", "skill_leylines_respawn_time_ms"
+POWER_LEYLINE_LIFE, POWER_LEYLINE_RESPAWN = 0.9, 6.0  # (gem level 9, Powertread's; used when the level stats are missing)
+
+
+def power_leyline_rate(level_stats: dict | None, standing: float) -> tuple[float, str]:
+    """(Power Charges a second, how) from Power Leylines at its level's stats, `standing` the share of the fight at a
+    leyline (conditions.LEYLINE_UPTIME, THE USER's ruling)."""
+    level = level_stats or {}
+    life = _num(level.get(POWER_LEYLINE_LIFE_STAT)) / 1000 or POWER_LEYLINE_LIFE
+    respawn = _num(level.get(POWER_LEYLINE_RESPAWN_STAT)) / 1000 or POWER_LEYLINE_RESPAWN
+    rate = standing / (life + respawn)
+    return rate, (f"Power Leylines: one Power Charge each {life:g} s stood on a leyline, which reappears {respawn:g} s "
+                  f"later: {standing:.0%} of the fight at one (THE USER's Leylines ruling, 75%) / {life + respawn:g} s = "
+                  f"{rate:.3f}/s (MEDIUM-LOW: one leyline at hand). Rows: a fresh leyline always at hand "
+                  f"{standing / life:.3f}/s; never standing on one: 0")
+
+
 # --- Mana Flask removals ------------------------------------------------------------------------------------------------
 # "Remove Ignite on you when you use a Mana Flask" (2 nodes), "Remove Shock on you when you use a Mana Flask" (1; TREAD3
 # CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses

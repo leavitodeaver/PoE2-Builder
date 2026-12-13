@@ -38265,6 +38265,71 @@ def dreadroar_model(got: tuple | None) -> tuple[list[dict], list[dict]]:
     return [raw_mod("ExtraEmpoweredAttacks", "BASE", extra)], [note]
 
 
+# Makoto's Entropic Wasting (ITEMS10; the manager 13 Dec 03:07: 'from the build's own Perfect-Timing rate'; PoB reads
+# none of the three lines, POE2T24120: a drawback counted as 0 before, an OVERCOUNT of the build's safety). The game text
+# (live listing, RESEARCH111): "Gain 1 Entropic Wasting every 1 seconds if you haven't Perfectly Timed a Skill Recently",
+# "Take 100 Chaos Damage per second per Entropic Wasting while not on Low Life", "Lose all Entropic Wasting when you
+# Perfectly Time a Skill". "Recently" = the last 4 s (RECENTLY_SECONDS). Between two Perfectly Timed uses `cycle` s apart:
+# no gain for 4 s, then one stack each second, all lost at the next one. With no Perfect Timing source the stacks grow
+# for the whole fight (the build's own kill time, flasks.fight_length), from its start. Charged at its WORST (the stacks
+# just before they're lost: the defence floors read a harm at its worst, the manager's 18 Nov ruling), to PoB as
+# ChaosDegen BASE (taken as Chaos damage over time, your Chaos Resistance applies), times the share of the fight NOT on
+# Low Life (poba4.low_life_share: the build's own Low Life state). The average is in the note. Every release of a Perfect
+# Timing skill counted as Perfectly Timed (an upper bound on the resets, MEDIUM; flasks.PERFECT_EVERY's play).
+ENTROPIC_GAIN = re.compile(r"^Gain (\d+) Entropic Wasting every (\d+(?:\.\d+)?) seconds? if you haven't Perfectly Timed "
+                           r"a Skill Recently$")
+ENTROPIC_DAMAGE = re.compile(r"^Take (\d+) Chaos Damage per second per Entropic Wasting while not on Low Life$")
+ENTROPIC_ENTRY = "model-items10-entropic-wasting"
+
+
+def entropic_stacks(cycle: float, every: float, gain: float, quiet: float) -> tuple[float, float]:
+    """(stacks at the cycle's end, average stacks over it): one gain of `gain` every `every` s after `quiet` s without a
+    gain, over a cycle of `cycle` s, all lost at its end."""
+    if cycle <= quiet or every <= 0:
+        return 0.0, 0.0
+    times = []
+    t = quiet + every
+    while t < cycle - 1e-9:
+        times.append(t)
+        t += every
+    peak = gain * len(times)
+    return peak, gain * sum(cycle - t for t in times) / cycle
+
+
+def entropic_wasting_model(texts: list[str], rate: float, rate_how: str, fight: float, fight_how: str,
+                           low_share: float, low_how: str, forbidden: set[str] = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): ChaosDegen for Makoto's Entropic Wasting at the build's Perfect Timing `rate` (uses a second)."""
+    gain_m = next((m for t in texts if (m := ENTROPIC_GAIN.match(t.strip()))), None)
+    hurt_m = next((m for t in texts if (m := ENTROPIC_DAMAGE.match(t.strip()))), None)
+    if gain_m is None or hurt_m is None or ENTROPIC_ENTRY in forbidden:
+        return [], []
+    gain, every, per = float(gain_m.group(1)), float(gain_m.group(2)), float(hurt_m.group(1))
+    if rate > 0:
+        cycle, quiet = 1 / rate, RECENTLY_SECONDS
+        cycle_how = f"one Perfectly Timed use every {cycle:.1f} s ({rate_how})"
+        if fight > 0 and cycle > fight:
+            cycle, cycle_how = fight, cycle_how + f", longer than the fight ({fight:.0f} s, {fight_how}): the fight"
+    else:
+        cycle, quiet = fight, 0.0
+        cycle_how = (f"no Perfect Timing source ({rate_how}): the stacks grow the whole fight, {fight:.0f} s "
+                     f"({fight_how})")
+    peak, mean = entropic_stacks(cycle, every, gain, quiet)
+    on = max(0.0, min(1.0, 1 - low_share))
+    dps = per * peak * on
+    note = {"label": "Makoto: Entropic Wasting*", "entry": ENTROPIC_ENTRY, "confidence": "MEDIUM",
+            "value": f"{dps:,.0f} Chaos damage a second at its worst" if dps > 0 else "0 (never stacks)",
+            "basis": (f"{cycle_how}; no stack for {quiet:g} s after one (Recently), then {gain:g} every {every:g} s: "
+                      f"{peak:g} stacks at most, {mean:.1f} on average; {per:g} Chaos damage a second each, not on Low Life "
+                      f"{on:.0%} of the fight ({low_how}) = {dps:,.0f} a second at its worst (the average: "
+                      f"{per * mean * on:,.0f}), charged as Chaos damage over time. PoB reads none of it (0 before)"),
+            "play": ("Perfectly Time a skill at least every 5 s (Makoto's own Perfect Draw, or another Perfect Timing "
+                     f"skill): without that, {per:g} more Chaos damage a second every second; with it, none")}
+    if dps <= 0:
+        return [], [note]
+    return [raw_mod("ChaosDegen", "BASE", dps, tag="EntropicWasting")], [note]
+
+
 # Commanding Rage (MECHB41, an UNDERCOUNT; the coverage audit's notable minion_attack5): "Every five Rage also grants you 2%
 # increased Minion Attack Speed" (minion_attack_speed_+%_per_five_rage) and "Every Rage also grants you 1% increased Minion
 # Damage" (minion_damage_+%_per_rage); PoB leaves the Attack Speed line unparsed (ModCache 7427: nil; 7428, the two lines
@@ -39933,6 +39998,55 @@ def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], ma
                                 "(an undercount); a minion's Heavy Stun does not Trigger it (RESEARCH92 R92-10, MEDIUM)"),
                       "play": (f"Heavy Stun the boss: each Heavy Stun Triggers Facebreaker's Smash to Smithereens on "
                                f"it. Without Heavy Stuns +0; with them {rate:.2f} Smashes a second")})
+    return mods, notes, full
+
+
+# Tidebreaker's Anchor Drop (ITEMS12; the manager 13 Dec 04:29 (2), the tool_status sweep: "What triggers Anchor Drop
+# isn't counted yet"; ITEMS9's gap row, 1.0.0 notes line 351). The 1.0 Tidebreaker grants "Level (1-20) Anchor Drop" and
+# "Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies". The skill (1.0 PoB data, game 27335028,
+# act_str.lua AnchorDropPlayer): "After Heavy Stunning a Rare or Unique enemy, ... an Anchor that falls from the sky onto
+# your target, Slamming into the ground after a short delay"; Attack / Melee / Slam / Area / InbuiltTrigger / Triggered /
+# Cooldown 2 s, 1 stored use; 580% (level 1) to 1529% (level 20) base damage; trigger_anchor_drop_% 100; a 1.5 s fall
+# (skill_unscalable_fall_time_ms) and a 2.4 m radius on the stunned target. PoB gives it no trigger (as Smash to
+# Smithereens: its group scored 0). Now: one Anchor a Heavy Stun of the boss (a Unique: it qualifies), the boss's Heavy
+# Stuns a second from heavy_stun_rate (every source's fill against the boss's threshold), at most one per its Cooldown
+# (PoB's, with the build's Cooldown Recovery). The Anchor lands 1.5 s after on the stunned boss: taken to hit it (the
+# boss is Heavy Stunned when it starts falling; MEDIUM: a short Heavy Stun ending before it lands and the boss moving off
+# isn't read). Not counted: the adds' Heavy Stuns (preset adds are taken as neither Rare nor Unique: an undercount where
+# they are); a minion's Heavy Stun ("when YOU Heavy Stun", as Smash). No Heavy Stun: 0, said (CLAUDE.md: no source).
+ANCHOR_SKILL = "Anchor Drop"
+ANCHOR_COOLDOWN = 2.0  # s, AnchorDropPlayer's own (PoB's row first)
+
+
+def anchor_drop_model(stuns: float, stun_how: str, groups: list[tuple], main_group: int | None
+                      ) -> tuple[list[dict], list[dict], dict[int, None]]:
+    """(ITEMS12, the note above) `stuns` the boss's Heavy Stuns a second (heavy_stun_rate, `stun_how`); `groups`
+    [(group index, Cooldown s or None)] each holding Anchor Drop -> (a group-scoped trigger rate each, notes,
+    {side group: None} for Full DPS where the rate is above 0)."""
+    mods, notes, full = [], [], {}
+    for index, cooldown in groups:
+        wait = number(cooldown) if cooldown and number(cooldown) > 0 else ANCHOR_COOLDOWN
+        rate = min(max(0.0, number(stuns)), 1.0 / wait)
+        mods += in_group(trigger_rate(ANCHOR_SKILL, rate), index, {ANCHOR_SKILL})
+        label = "Tidebreaker: Anchor Drops a second*"
+        if rate <= 0:
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": (f"the boss is never Heavy Stunned ({stun_how}): \"Trigger Anchor Drop Skill when "
+                                    "you Heavy Stun Rare and Unique Enemies\", so no Anchor (0, CLAUDE.md: no source)"),
+                          "play": "Nothing in the build Heavy Stuns the boss: Tidebreaker's Anchor Drop adds nothing"})
+            continue
+        if index != main_group:
+            full[index] = None
+        capped = " (its Cooldown's cap)" if rate >= 1.0 / wait - 1e-9 else ""
+        notes.append({"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                      "basis": (f"one Anchor a Heavy Stun of the boss (a Unique): {stuns:.3f} Heavy Stuns a second "
+                                f"({stun_how}), at most one per {wait:.2f} s Cooldown{capped}: \"Trigger Anchor Drop "
+                                "Skill when you Heavy Stun Rare and Unique Enemies\" (AnchorDropPlayer, 1.0 data), "
+                                "landing 1.5 s later on the stunned boss (taken to hit, MEDIUM). PoB gives it no "
+                                "trigger (0 before). The adds' Heavy Stuns not counted (an undercount where they are "
+                                "Rare); a minion's Heavy Stun does not Trigger it"),
+                      "play": (f"Heavy Stun the boss: each Heavy Stun drops Tidebreaker's Anchor on it. Without Heavy "
+                               f"Stuns +0; with them {rate:.2f} Anchors a second")})
     return mods, notes, full
 
 
@@ -44853,7 +44967,8 @@ def stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
 # others reserves Spirit is read from PoB, not assumed. POE2_SIDE_DAMAGE_SET=0: the old reading.
 SIDE_DAMAGE_SET = os.environ.get("POE2_SIDE_DAMAGE_SET", "1") != "0"
 MULTI_SET_SKILLS = {"Rolling Slam": ("First Slam", "Second Slam"), "Bonestorm": ("Projectile", "Explosion"),
-                    "Stampede": ("Slam", "Footsteps", "Explosion")}  # (MECHB80: stampede_counts below)
+                    "Stampede": ("Slam", "Footsteps", "Explosion"),  # (MECHB80: stampede_counts below)
+                    "Graven Stakes": ("Projectile", "Explosion")}  # (ITEMS13: Penance's granted skill, MULTI_SET_WHY)
 MULTI_SET_WHY = {
     "Rolling Slam": ("Both taken as hitting the boss (the second lands 1.5 m on)",
                      "MEDIUM (game text: a slam, then a second slam; PoB's own per-set numbers; both on the boss "
@@ -44864,7 +44979,16 @@ MULTI_SET_WHY = {
     "Stampede": ("the charge's footstep impacts and patch explosions counted only where they reach the boss",
                  "MEDIUM-LOW (RESEARCH73 R73-1 / R73-2: footsteps ~2.33 m apart from the game's own stride timeline "
                  "and charge speed, the last one's gap from the boss uniform over a step, the explosion's damage on "
-                 "the patch itself; the sets' radii and damage PoB's)")}
+                 "the patch itself; the sets' radii and damage PoB's)"),
+    # (ITEMS13; RESEARCH112 ~04:55, Penance's granted skill) the game's description: the stakes "embed and Detonate after
+    # a short delay" (1.0 PoB data GravenStakesPlayer: SkillType DetonatesAfterTime, base_skill_detonation_time 2000;
+    # set 1 "Projectile", set 2 "Explosion" with is_area_damage). They pierce only Normal / Magic enemies
+    # (projectiles_pierce_all_normal_and_magic_enemies), so a stake that hits the boss stays in it and its Explosion
+    # lands on the boss. The Explosion's per-Impale MORE: r10_models10.graven_stakes_mods, on that set only
+    "Graven Stakes": ("each stake that hits the boss embeds in it and its Explosion hits it ~2 s later (counted in the "
+                      "steady state: the fight's first stakes' delay not read)",
+                      "MEDIUM (the game's skill description and PoB's 1.0 data: Detonates After Time, pierces Normal / "
+                      "Magic only; PoB's own per-set numbers)")}
 # (R60-1) what moves a set's later hit off the boss the first one struck: {skill: test on a set's PoB row}
 MULTI_SET_MOVED = {"Bonestorm": bonestorm_flight_moves}
 

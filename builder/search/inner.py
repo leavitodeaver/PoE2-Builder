@@ -2008,6 +2008,7 @@ class Search:
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
+            "communion_feed": bool(getattr(self.build.objective, "communion_feed", False)),  # (choose_communion_feed)
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
             "problems": self.problems,
             "unfinished": unfinished.rows(self.build),  # (SEARCHD1 hook: what a deadline cut, carried with the line)
@@ -2118,6 +2119,7 @@ class Search:
         if state.get("curse_lapse"):  # (models.CURSE_LAPSE = "curse_lapse": choose_curse_lapse's choice)
             self.build.objective.curse_lapse = set(state["curse_lapse"])
         self.build.objective.remnant_skip = bool(state.get("remnant_skip"))  # (choose_remnant_walk's choice)
+        self.build.objective.communion_feed = bool(state.get("communion_feed"))  # (choose_communion_feed's choice)
         self.assumptions.infused = state.get("infused")  # (the Infused set the XML calculates, at its share)
         self.assumptions.infused_skipped = dict(state.get("infused_skipped") or {})
         self.assumptions.reinstall()
@@ -4897,6 +4899,7 @@ class Search:
         changed = self.choose_moving() or changed or self.conditions.moving != moving
         changed = self.choose_curse_lapse() or changed
         changed = self.choose_remnant_walk() or changed
+        changed = self.choose_communion_feed() or changed
         self.weigh_life()
         self.note_curse_reach()
         return changed
@@ -4953,6 +4956,43 @@ class Search:
             "basis": (f"walking in for them: {walk_dps:,.0f} DPS with their recovery; leaving them: {skip_dps:,.0f} DPS "
                       "without it (the search's choice on the full score, defence floors included; see 'Remnants made "
                       "at the boss: collected')"),
+            "confidence": "theory"}
+        return chosen != before
+
+    def choose_communion_feed(self) -> bool:
+        """(ITEMS11; flasks.COMMUNION_FEED's note) With Vile Communion and a Mana Flask (build.communion_offered), drinking
+        the flask or feeding its charges to the amulet is a play strategy: both tried, the higher full score kept (defence
+        floors included: feeding gives up the flask's Mana), ties to drinking; the play note gives both DPS. True if the
+        choice changed."""
+        from builder.search import flasks as flasks_module
+
+        attr = flasks_module.COMMUNION_FEED
+        objective = self.build.objective
+        before = bool(getattr(objective, attr, False))
+        self.play_notes.pop(attr, None)
+        if not getattr(self.build, "communion_offered", False):
+            if before:  # (no longer offered: back to drinking)
+                setattr(objective, attr, False)
+                self.settle()
+                return True
+            return False
+        kept, kept_dps = self.build.score, objective.dps(self.build.stats)
+        setattr(objective, attr, not before)
+        self.settle()
+        trial, trial_dps = self.build.score, objective.dps(self.build.stats)
+        better = trial > kept + EPSILON  # (ties keep the current choice)
+        if not better:
+            setattr(objective, attr, before)
+            self.settle()
+        chosen = (not before) if better else before
+        feed_dps, drink_dps = (trial_dps, kept_dps) if not before else (kept_dps, trial_dps)
+        self.play_notes[attr] = {
+            "label": ("Hold the Mana Flask at half for Vile Communion (don't drink it)" if chosen
+                      else "Drink the Mana Flask (Vile Communion takes nothing)"),
+            "value": f"{(feed_dps if chosen else drink_dps):,.0f} DPS",
+            "basis": (f"feeding its charges to Vile Communion: {feed_dps:,.0f} DPS, no Mana from the flask; drinking it: "
+                      f"{drink_dps:,.0f} DPS (the search's choice on the full score, defence floors included; see "
+                      "'Vile Communion: Mana Flask charges for Chaos damage over time')"),
             "confidence": "theory"}
         return chosen != before
 

@@ -1266,6 +1266,17 @@ def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
 
 def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the share of a line naming several kinds (MECHC101)."""
+    from builder.search import r10_models10
+
+    if r10_models10.POWER_REMNANT.match(text.strip()):  # (ITEMS13: Powertread, r10_models10.POWER_REMNANT's note)
+        if kind != "Power":
+            return None
+        got = stats.get("_power_remnants") or (0.0, "")
+        return number(got[0]), (got[1] or "no Remnant source the tool reads on this build: 0, said")
+    if r10_models10.POWER_LEYLINE_TEXT in text.lower():  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
+        if kind != "Power":
+            return None
+        return r10_models10.power_leyline_rate(stats.get("_power_leylines"), LEYLINE_UPTIME)
     if PERFECTED_ENDURANCE_TEXT.search(text):  # (MECHC65: PERFECTED_ENDURANCE's note)
         return perfected_endurance_rate(stats) if kind == "Endurance" else None
     if kind in THAUMATURGY_ATTR and THAUMATURGY.match(text.strip()):
@@ -3313,7 +3324,27 @@ def fear_mods(texts: list[str], culls: float, culls_how: str, can_cull: bool, wh
 # of Power (Power) too; Wind Dancer's stages and Encase in Jade's Jade are not charges).
 # (MECHC52) Pinnacle of Power and Wind Serpent's Fury join it: a press spends what's held (Pinnacle only at the maximum),
 # at most its presses x the maximum; their effects are assumptions.PINNACLE_OF_POWER's and WIND_SERPENT's.
-CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power"), "Frenzy": ("Wind Serpent's Fury",)}
+# (ITEMS12; ITEMS11's design, the manager's 13 Dec 04:29 OK) Vile Communion's "Consume all Power Charges every 8 seconds
+# to cause Mana Flasks to gain 20 Flask Charges per Power Charge Consumed" (flasks.VILE_POWER's note): a TIMED "consume
+# all", one "press" every N s (no button: the amulet does it), so it spends what the other consumers leave, at most the
+# maximum a tick. Its held count isn't the steady "rate left x duration": after each tick the count climbs again from 0
+# at the rate the others leave (r) to the maximum (M), so over the N s it holds M - M^2 / (2 r N) when r N >= M, else
+# r N / 2 (vile_sawtooth; deterministic climb, MEDIUM; charges expiring inside the N s aren't read: N 8 s is under the
+# base 15 s duration). That is the Power Charges' bonuses LOST while they rebuild (ITEMS8's ruling: both sides).
+VILE_COMMUNION = "Vile Communion"
+CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION), "Frenzy": ("Wind Serpent's Fury",)}
+
+
+def vile_sawtooth(rate: float, most: float, every: float) -> float:
+    """Power Charges held on average over Vile Communion's tick (VILE_COMMUNION's note): climbing at `rate` from 0 to
+    at most `most`, emptied every `every` s."""
+    if rate <= 0 or every <= 0:
+        return 0.0
+    if most <= 0:
+        return 0.0
+    if rate * every >= most:
+        return most - most * most / (2 * rate * every)
+    return rate * every / 2
 
 
 def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0) -> dict:
@@ -3909,6 +3940,17 @@ def _charges_held(kind: str):
                           + f": {removed:.2f}/s removed (MEDIUM); without it: {max(rate - spent, 0.0):.2f}/s left")
             if count <= 0 and share >= 0.5:
                 count = 0.1  # (held for an instant before it's spent: enough for PoB to count the charged use)
+            vile = all_in.get(VILE_COMMUNION) if all_in else None
+            if vile and vile[0] > 0 and vile[1] > 0 and tick <= 0:  # (ITEMS12: VILE_COMMUNION's note)
+                every = 1 / vile[1]
+                climb_rate = max(net, 0.0) + vile[0]
+                saw = vile_sawtooth(climb_rate, most, every)
+                basis += (f"; Vile Communion consumes all every {every:g} s: {vile[0] * every:.2f} a tick, the count "
+                          f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
+                          f"bonuses lost while they rebuild), not {count:.2f}")
+                count = saw
+            elif vile and tick > 0:
+                basis += "; Vile Communion beside Charge Regulation: the tick reading kept (its sawtooth not read)"
             if fill:
                 basis += f"; {fill:.0%} chance a gain fills to the maximum: not counted beside a consumer of the charge"
             if (stats.get("_bypass") or {}).get(kind):  # (MECHC40, K2-9: what's left above the maximum's upkeep)
@@ -15246,13 +15288,14 @@ class Condition:
         return ([re.compile(p, re.I) for p in self.text], [re.compile(p, re.I) for p in self.not_text])
 
 
-def _charge(var: str, name: str) -> Condition:
+def _charge(var: str, name: str, *more: str) -> Condition:
     subject = f"{name} charges?"
-    return Condition(var, f"{name.capitalize()} Charges", (_gen(subject),), (_consumer(subject),))
+    return Condition(var, f"{name.capitalize()} Charges", (_gen(subject), *more), (_consumer(subject),))
 
 
 CONDITIONS: list[Condition] = [
-    _charge("usePowerCharges", "power"),
+    # (ITEMS13: Powertread's "... for it to be a Power Charge Remnant instead" has no gain verb: r10_models10.POWER_REMNANT)
+    _charge("usePowerCharges", "power", r"\bbe a power charge remnant\b"),
     _charge("useFrenzyCharges", "frenzy"),
     _charge("useEnduranceCharges", "endurance"),
     Condition("buffOnslaught", "Onslaught", value_fn=lambda lines, stats: onslaught_uptime(lines, stats),
@@ -16929,6 +16972,18 @@ class Conditions:
                                 * models.per_use_factor(stats),  # (MECHC52: MECH99's per-use cut)
                                 grant)  # (MECHC45: the main skill's hits at its share of the fight)
 
+    def _power_leyline_stats(self) -> dict | None:
+        """(ITEMS13) Power Leylines' level stats when the build has it enabled (Powertread grants it), else None."""
+        from builder.search import r10_models10
+
+        name = r10_models10.POWER_LEYLINES
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups) or not any(x.get("name") == name and x.get("enabled", True) for g in groups()
+                                           if g.get("enabled", True) for x in g.get("gems") or []):
+            return None
+        return next((s.get("levelStats") or {} for s in self.build.call("activeSkills", levelStats=[name])["skills"]
+                     if s.get("name") == name and not s.get("disabled")), None)
+
     def _infusion_supply(self, lines: list[dict], bomb: bool = False) -> tuple[dict[str, float], list[str]]:
         """assumptions.infusion_supply for the build as it stands: Infusions per second by element and what makes them
         (with Living Bomb's when `bomb`, as Assumptions.infusion_share counts them)."""
@@ -18171,8 +18226,11 @@ class Conditions:
         if (gale := biting_gale_spend(lines, {**stats, "_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT})) > 0:
             consumers.setdefault("Endurance", {})[BITING_GALE] = gale  # (R10 MECH148, line 279: BITING_GALE's note)
+        from builder.search.flasks import VILE_POWER  # (ITEMS12: VILE_COMMUNION's note, one tick every N s)
+        if (vile := next((m for line in lines if (m := VILE_POWER.match(str(line["text"]).strip()))), None))                 and float(vile.group(1)) > 0:
+            consumers.setdefault("Power", {})[VILE_COMMUNION] = 1 / float(vile.group(1))
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION})
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
@@ -18444,7 +18502,9 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
+                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
+                 "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],
