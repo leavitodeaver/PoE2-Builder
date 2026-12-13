@@ -34,7 +34,18 @@ UNIQUE_LINES_10: dict[str, tuple[str, list[tuple[str, str | None]], list[str]]] 
     "Byrnabas": ("231-232", [], ["Grants Skill: Level (1-20) Storm Caster"]),
     "Candlemaker": ("237", [], ["Grants Skill: Level (1-20) Candlemaker's Incinerate"]),
     "Deathblow": ("238-239", [], ["Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies"]),
-    "Gloomform": ("256", [], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
+    # (ITEMS14, the manager 13 Dec 06:24, UNIQUES_STALE.md) Elevore was reworked in 1.0 and the notes don't say so (they
+    # name only the Legacy of Elevore rune, line 1408). Its live text (poe.ninja's Conquerors of Wraeclast UniqueArmours
+    # overview, 13 Dec, with statIds; poe2db's unique list agrees, per THE USER's build session): Evasion, Dexterity,
+    # "+(30-50) to maximum Life per Charm" (maximum_life_+_per_charm), "Use a Random Charm when you Deflect a Hit",
+    # "Charms use no Charges". PoB's text (the 1.0 overlay's helmet.lua too) still gives "+(1-2) Charm Slot" and
+    # "Charms gain 1 charge per Second": both GONE (an OVERCOUNT of charm slots and charges). Every variant's copy dropped.
+    "Elevore": ("poe.ninja 13 Dec", [("+1 Charm Slot", None), ("+(1-2) Charm Slot", None),
+                                     ("Charms gain 0.5 charges per Second", None),
+                                     ("Charms gain 1 charge per Second", None)],
+                ["+(30-50) to maximum Life per Charm", "Use a Random Charm when you Deflect a Hit",
+                 "Charms use no Charges"]),
+    "Gloomform": ("256",[], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
     "Icetomb": ("263", [], ["Grants Skill: Level (1-20) Arctic Tomb"]),
     "Idle Hands": ("266", [], ["Grants Skill: Level (1-20) Idle Hands"]),
     "Keelhaul": ("278", [], ["Grants Skill: Level (1-20) Geyser"]),
