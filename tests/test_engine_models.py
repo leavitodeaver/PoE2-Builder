@@ -4408,7 +4408,7 @@ def test_blood_of_the_warriors_recoup_reads_its_own_uptime_and_the_bosss_damage(
 def test_forsaken_bangles_chaos_recoup_reads_the_prevented_chaos_and_the_charms_uptime(engine):
     """MECHC49 (COV48 row 10.1, an UNDERCOUNT before): Forsaken Bangle in a usable charm slot hands recovery.hit_income
     its "50% of Chaos damage you prevent when Hit Recouped as Life and Mana during effect" at the charm's uptime and the
-    Chaos prevented a second (Assumptions.hit_rates: ChaosEnemyDamage less ChaosTakenHit, the boss's Chaos share)."""
+    Chaos prevented a second (Assumptions.hit_rates: ChaosTakenDamage less ChaosTakenHit, the boss's Chaos share)."""
     from types import SimpleNamespace
 
     from builder.search import recovery

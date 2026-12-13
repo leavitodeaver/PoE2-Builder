@@ -31,6 +31,10 @@ CASES = [
     ("15% of Non-Fire Damage is taken as Fire Damage", "parse1-non-fire-taken-as-fire",
      ["15% of Physical Damage taken as Fire Damage", "15% of Cold Damage taken as Fire Damage",
       "15% of Lightning Damage taken as Fire Damage", "15% of Chaos Damage taken as Fire Damage"]),
+    # (PARSE2, A67-284: the tool's own 1.0 template reads it with no "is", and as a range)
+    ("(10-20)% of Non-Fire Damage taken as Fire Damage", "parse1-non-fire-taken-as-fire",
+     ["(10-20)% of Physical Damage taken as Fire Damage", "(10-20)% of Cold Damage taken as Fire Damage",
+      "(10-20)% of Lightning Damage taken as Fire Damage", "(10-20)% of Chaos Damage taken as Fire Damage"]),
     ("Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile",
      "parse1-bow-surpassing-additional-projectile", ["+(25-50)% Surpassing chance to fire an additional Arrow"]),
     ("Bow Attacks have +125% Surpassing chance to fire an additional Projectile",

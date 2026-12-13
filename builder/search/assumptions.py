@@ -18412,15 +18412,19 @@ class Assumptions:
         chaos = [(o, m) for o in usable for t in str(o.raw or "").split("\n")
                  if (m := recovery.CHAOS_PREVENTED.match(t.strip()))]
         if chaos:
-            more = build.call("stats", fields=["ChaosEnemyDamage", "ChaosTakenHit"])
+            # (PARSE2, AUDIT92 A67-285: both sides AFTER the player's "taken as" shifts. ChaosEnemyDamage is the boss's
+            # hit BEFORE them (CalcDefence 2355), so Chaos shifted away counted as prevented; ChaosTakenDamage is the same
+            # hit after them and before mitigation, what ChaosTakenHit is built from (2412-2433, 2549 -> 2661), as PoB's
+            # own mitigated damage reads PhysicalTakenDamage - PhysicalTakenHit, 3445)
+            more = build.call("stats", fields=["ChaosTakenDamage", "ChaosTakenHit"])
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Chaos", 0.0)
-            raw, kept = number(more.get("ChaosEnemyDamage")), max(number(more.get("ChaosTakenHit")), 0.0)
+            raw, kept = number(more.get("ChaosTakenDamage")), max(number(more.get("ChaosTakenHit")), 0.0)
             # (MECHD23: what Deflection prevents counts: KeywordPopups Deflect "preventing 40% of the damage from those
             # Hits"; a Deflected hit still deals damage, so it is a Hit you take damage from, Recoup's own condition)
             per = max(raw - kept * deflect, 0.0)
             out["chaos_prevented"] = per * share * landed
-            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
                                 f"Deflection, x {share:.0%} of its hits Chaos x {landed:.3f} landing/s (Deflection's "
                                 "share counted as prevented: KeywordPopups Deflect)")
             infos = build.call("flaskData", raws=[o.raw for o, _ in chaos])["results"]
@@ -18431,12 +18435,12 @@ class Assumptions:
         gate = texts + [str(o.get("text") or "").strip() for o in source.get("overrides") or []]  # (COV77: the gate
         # only; hit_income takes each override line at its share, models.weighted_texts)
         if any(recovery.FIRE_PREVENTED_LIFE.match(t) for t in gate):  # (PARSE1: recovery.FIRE_PREVENTED_LIFE's note)
-            more = build.call("stats", fields=["FireEnemyDamage", "FireTakenHit"])
+            more = build.call("stats", fields=["FireTakenDamage", "FireTakenHit"])  # (A67-285: as the Chaos block's)
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Fire", 0.0)
-            raw, kept = number(more.get("FireEnemyDamage")), max(number(more.get("FireTakenHit")), 0.0)
+            raw, kept = number(more.get("FireTakenDamage")), max(number(more.get("FireTakenHit")), 0.0)
             out["fire_prevented"] = max(raw - kept * deflect, 0.0) * share * landed
-            out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+            out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
                                f"Deflection, x {share:.0%} of its hits Fire x {landed:.3f} landing/s")
         if any(p.search(t) for p in (recovery.PREVENTED_ES, recovery.PREVENTED_LIFE, recovery.PREVENTED_LIFE_TRIBUTE)
                for t in gate):
