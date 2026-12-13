@@ -1014,7 +1014,7 @@ IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
 # (ITEMS14, AUDIT92 A67-287) ledger entries whose PoB wording implicit_10 adds after a base's 1.0 implicit line that PoB's
 # 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
 IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain",
-                                "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, probes POE2T26020-26022)
+                                "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, bolts only: POE2T26020-26030)
 
 
 def _ledger_standins_10(text: str) -> str:
