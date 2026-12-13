@@ -6503,23 +6503,40 @@ def main_hit_income(got: dict[str, float], made: dict[str, float]) -> float:
                if f not in COST_HIT_FIELDS_ALL and v > 0 and f in made)
 
 
-def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.0, hit: float = 0.0) -> float:
+# (R10 MODEL24, the manager 13 Dec 07:08 (2), THE USER's 12 Dec rule: a pool can read 0, it regenerates, the next use
+# waits; an UNDERCOUNT before) FIGHT_SPLIT: the capped main moves at its pace s, the build's other skills keep theirs.
+# Before, the whole build's DPS was taken to move with s, so a pool with no income that couldn't pay the whole fight read
+# x0 ("never finished") even when the other skills end the fight; and every capped build read its fight long. Now the
+# fight's length is the boss's pool / (D_main s + D_other) (`main` = D_main / (D_main + D_other) at the full pace): a
+# build with other damage never reads 0 from one dry pool. The other skills' own costs are not read here (each pays its
+# own; the build's other cost lines are said in the row), and the time the main waits goes to them: PoB's Full DPS
+# already counts them at their own rates, so nothing is added for it. The named-main over-half rule still judges the
+# build. MEDIUM-LOW (the main's share read from the stats with flasks on, the fight from the no-flask reading).
+
+
+def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.0, hit: float = 0.0,
+              main: float = 1.0) -> float:
     """(MECHB69, the note above) the pace a pool pays: income + its `start` spread over the fight (`ratio` = the build's
     full-pace DPS / the boss's pool: fights a second at the full pace) against `spend`. (MECHB77) `hit`: the part of
-    `income` that scales with the pace (COST_HIT_FIELDS' note)."""
+    `income` that scales with the pace (COST_HIT_FIELDS' note). (R10 MODEL24, the manager 13 Dec 07:08 (2): FIGHT_SPLIT's
+    note) `main`: the capped main's share of that full-pace DPS; the rest of the build's damage keeps its pace, so the
+    fight's length is P / (D_main s + D_other) and s (spend - H - k main) = F + k (1 - main); 1.0: the whole build moves
+    with the main, as before."""
     if spend <= 0:
         return 1.0
+    main = min(max(main, 0.0), 1.0)
     k = max(start, 0.0) * max(ratio, 0.0)
+    k_other, k = k * (1.0 - main), k * main
     # (MECHB78; MECHC74 via the manager 29 Nov 07:40: an OVERCOUNT direction) `income` keeps its sign: a net loss (Life
     # degeneration past regeneration, a flask's drain, a sacrifice, Mana lost on kill, the boss's Leech resistance) is
     # spent, as objective.sustain reads it. A pool whose fixed income is a loss pays the fight at the full pace or never:
     # slowing down only gives the loss longer to run (s (spend - H - k) <= F has no s in (0, 1) for F <= 0).
-    if spend - k <= income:
+    if spend - k <= income + k_other:
         return 1.0
     hit = min(max(hit, 0.0), max(income, 0.0))
-    if income - hit <= 0:
+    if income - hit + k_other <= 0:
         return 0.0
-    return (income - hit) / (spend - hit - k)  # (spend - hit - k > income - hit > 0 here)
+    return (income - hit + k_other) / (spend - hit - k)  # (spend - hit - k > income - hit + k_other > 0 here)
 
 
 # (MECHB72; RESEARCH69 R69-8, AUDIT41 A41-42: b04's real-fight x5.43 read the whole pool as one burst) The real fight
@@ -6534,25 +6551,28 @@ def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.
 # after it or None)]; `regen` the pool's regeneration a second.
 def phase_pace(income: float, spend: float, start: float, ratio: float,
                phases: list[tuple[float, float | None]], regen: float = 0.0,
-               hit: float = 0.0) -> tuple[float, list[str]]:
-    """(MECHB72, the note above) (the fight's pace, a few words a phase). (MECHB77) `hit`: cost_pace's."""
+               hit: float = 0.0, main: float = 1.0) -> tuple[float, list[str]]:
+    """(MECHB72, the note above) (the fight's pace, a few words a phase). (MECHB77) `hit`: cost_pace's. (R10 MODEL24)
+    `main`: cost_pace's; the headline is the main's pace over the phases' time (at main 1.0 exactly the work-weighted
+    harmonic mean it was; below 1 a phase the main can't pay still ends on the other damage, at x0 for the main)."""
     if spend <= 0 or ratio <= 0 or not phases:
-        return cost_pace(income, spend, start, ratio, hit), []
-    pool, work, slow, words = max(start, 0.0), 0.0, 0.0, []
+        return cost_pace(income, spend, start, ratio, hit, main), []
+    main = min(max(main, 0.0), 1.0)
+    pool, paced, seconds, words = max(start, 0.0), 0.0, 0.0, []
     hit = min(max(hit, 0.0), max(income, 0.0))
     for i, (w, rest) in enumerate(phases):
         if w <= 0:
             continue
-        s = cost_pace(income, spend, pool, ratio / w, hit)
-        if s <= 0:
+        s = cost_pace(income, spend, pool, ratio / w, hit, main)
+        if s <= 0 and main >= 1.0:
             # (SEARCH47, on loan from MECH-B: the ZeroDivisionError that ended gate tasks and finalize, SEARCHB13's
             # POE2T8525 traceback) no income and the pool left can't pay this phase: it is never finished, so the fight's
             # pace is 0, cost_pace's own reading of such a pool over the whole fight (was `w / (ratio * 0)`)
             words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}: no income refills it and it can't pay "
                          f"the phase: never finished, x0.000")
             return 0.0, words
-        t = w / (ratio * s)
-        work, slow = work + w, slow + w / s
+        t = w / (ratio * (main * s + 1.0 - main))
+        paced, seconds = paced + s * t, seconds + t
         left = min(max(start, 0.0), max(0.0, pool - (s * (spend - hit) - (income - hit)) * t))  # (MECHB78: signed)
         words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}, x{s:.3f}, {t:,.2f} s, {left:,.0f} left")
         if rest:
@@ -6560,7 +6580,7 @@ def phase_pace(income: float, spend: float, start: float, ratio: float,
             words[-1] += f"; {rest:g} s immune: +{pool - left:,.0f} regenerated"
         else:
             pool = left
-    return (work / slow if slow > 0 else 1.0), words
+    return (paced / seconds if seconds > 0 else 1.0), words
 
 
 def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders: list[dict],
@@ -6568,7 +6588,8 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                  fight: tuple[float, str] | None = None,
                  breaks: tuple[float, ...] = (), phases: tuple | None = None,
                  regens: dict[str, float] | None = None,
-                 hits: dict[str, float] | None = None) -> tuple[float, dict | None]:
+                 hits: dict[str, float] | None = None, main_share: float = 1.0,
+                 main_share_how: str = "") -> tuple[float, dict | None]:
     """(MECHB64, the note above) (the scale on the main skill's DPS, the note) for `pools` {pool: (income a second,
     how, the main skill's cost a second)}: (1.0, None) when every pool pays its spend. (MECHB69) `starts` {pool: its
     maximum} and `fight` (the build's full-pace DPS / the boss's pool, how): the starting pools spread over the fight.
@@ -6596,9 +6617,9 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
         refill = sum(max(-start, min(back * t, start)) for t in breaks) if ratio > 0 else 0.0
         hit = min(max(number((hits or {}).get(pool)), 0.0), max(income, 0.0))
         if phases and ratio > 0:
-            pace, _ = phase_pace(income, spend, start, ratio, phases[0], back, hit)
+            pace, _ = phase_pace(income, spend, start, ratio, phases[0], back, hit, main_share)
         else:
-            pace = cost_pace(income, spend, start + refill, ratio, hit)
+            pace = cost_pace(income, spend, start + refill, ratio, hit, main_share)
         if spend > 0 and pace < worst:
             worst, found = pace, (pool, income, income_how, spend, parts, start, refill, back, hit)
         elif spend > 0 and income < spend and pace >= 1.0 and found is None and worst >= 1.0:
@@ -6613,23 +6634,23 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                        f"with its pace (MECHB77, MEDIUM; row, all income fixed as before: steady state "
                        f"x{min(1.0, max(income, 0.0) / spend):.3f})")
     if start > 0 and ratio > 0 and phases:
-        _, steps = phase_pace(income, spend, start, ratio, phases[0], back, hit)
-        whole = cost_pace(income, spend, start, ratio, hit)
-        clean, _ = phase_pace(income, spend, start, ratio, phases[1], back, hit)
-        still, _ = phase_pace(income, spend, start, ratio, [(w, None) for w, _ in phases[0]], back, hit)
+        _, steps = phase_pace(income, spend, start, ratio, phases[0], back, hit, main_share)
+        whole = cost_pace(income, spend, start, ratio, hit, main_share)
+        clean, _ = phase_pace(income, spend, start, ratio, phases[1], back, hit, main_share)
+        still, _ = phase_pace(income, spend, start, ratio, [(w, None) for w, _ in phases[0]], back, hit, main_share)
         start_words += (f"; its starting {start:,.0f} {pool} spent phase by phase ({fight_how}; {phases[2]}: "
                        f"{'; '.join(steps)}; the pool refills by its regeneration {back:,.1f} a second while the boss "
                        f"is immune, Leech and on-hit stopped: RESEARCH69 R69-8, MEDIUM-LOW); rows: no burst past the "
                        f"gates x{clean:.3f}; no refill in the transitions x{still:.3f}; the whole pool as one burst "
                        f"(no gates, before R69-8) x{whole:.3f}; steady state only (the pool kept full, no starting pool): "
                        f"x{steady:.3f}")
-    elif start > 0 and ratio > 0 and worst <= 0:
+    elif start > 0 and ratio > 0 and worst <= 0 and main_share >= 1.0:
         # (SEARCH47, on loan from MECH-B) the starting pool runs dry with no income to go on: was `1 / (ratio * 0)`
         start_words += (f"; its starting {start:,.0f} {pool} spent over the fight ({fight_how}) runs dry and no income "
                        f"refills it: the fight is never finished at any pace (x0.000); row, steady state only: "
                        f"x{steady:.3f}")
     elif start > 0 and ratio > 0:
-        seconds = 1 / (ratio * worst)
+        seconds = 1 / (ratio * (main_share * worst + 1.0 - main_share))
         start_words += (f"; its starting {start:,.0f} {pool} spent over the fight too ({fight_how}: about {seconds:,.1f} s "
                        f"of damage at this pace, {(start + refill) / seconds:,.1f} a second; the pace s solves s x spend "
                        f"= income + start / fight, the fight shortening as s rises: MEDIUM-LOW)"
@@ -6641,6 +6662,11 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                        + f"; row, steady state only (the pool kept full, no starting pool): x{steady:.3f}")
     elif start > 0:
         start_words += f"; its starting {start:,.0f} {pool} not spread (no fight length: the build's DPS 0)"
+    if main_share < 1.0 and ratio > 0:  # (R10 MODEL24: FIGHT_SPLIT's note)
+        start_words += (f"; the fight ends on the build's other damage too: {main} is {main_share:.0%} of its full-pace "
+                        f"DPS ({main_share_how or 'PoB: the main skill / Full DPS'}), the other skills keep their pace "
+                        f"and are not cut here (the time {main} waits for its {pool} goes to them, as PoB's Full DPS "
+                        "counts them: FIGHT_SPLIT, MEDIUM-LOW)")
     return worst, {
         "label": MANA_CAP_LABEL if pool == "Mana" else f"{pool} paid a second: the use rate the build can sustain*",
         "value": f"x{worst:.3f} (rows: steady state, no starting pool x{steady:.3f}; unpaid costs x1)",

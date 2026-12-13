@@ -1921,6 +1921,23 @@ def mom_mana_drain(stats: dict) -> tuple[float, str]:
 # 3968-4002, the degens' takenFromMana against ManaRegen), so it is charged in full, first; the per-hit bound applies to
 # the hits' part, out of the Mana the steady part leaves (e.g. a 300 Mana/s degen, 1 hit/s, cost 20, income 100: the
 # casts get nothing, pace 0; pass 1 read 0.8).
+def life_drain_parts(stats: dict) -> tuple[float, float]:
+    """(R10 MODEL24, the manager 13 Dec 07:08 (1), THE USER's 12 Dec rule) (the hits' part, the damage over time's part)
+    of the boss's damage (and the build's own non-hit loss) that reaches LIFE a second: past Energy Shield (its bypass +
+    what its recovery doesn't refill, past_energy_shield_by_type) less the share Mind over Matter takes from Mana
+    (mom_shares). The same Life pays Life costs, so Assumptions.mana_cap takes it off the Life the casts get, as Mind
+    over Matter's Mana drain comes off the Mana (shared pool, casts between hits: mom_cost_drain). (0, 0): none."""
+    from builder.search import objective
+
+    shares = mom_shares(stats)
+    nonhit = objective.nonhit_split(stats, objective.own_nonhit_loss(stats))
+    total = sum(v * (1 - shares.get(t, shares[None])) for t, v in past_energy_shield_by_type(stats, nonhit).items())
+    if total <= 0:
+        return 0.0, 0.0
+    hits = min(sum(v * (1 - shares.get(t, shares[None])) for t, v in past_energy_shield_by_type(stats).items()), total)
+    return max(hits, 0.0), max(total - hits, 0.0)
+
+
 def mom_drain_parts(stats: dict) -> tuple[float, float]:
     """(the hits' part, the damage over time's part) of mom_mana_drain (Mana a second); (0, 0) without Mind over Matter.
     The hits' part is the drain with no non-hit loss (past_energy_shield's default); the rest is the steady part."""
