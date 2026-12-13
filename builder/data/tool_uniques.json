@@ -274,6 +274,7 @@
    "type": "Amulet",
    "key": "Rondel of Fragility, Lunar Amulet",
    "replaces": true,
+   "retire_with_overlay": "PBEXPORT6 (the manager 13 Dec 07:30; RECHECK3E's pre-switch note): over the 1.0 PoB overlay PoB's own export carries this entry's raw_1_0 text line for line (checked: data/pob-bb52d6b368-d10-816839df/uniques.json, overlay game-27353744), so while the overlay is the data in use (builder.pob.data10.active()) PoB's copy stands and this entry is left out; on PoB's 0.5 data it still replaces the 0.5 text",
    "stale": [
     "(30-50)% increased Damage"
    ],
