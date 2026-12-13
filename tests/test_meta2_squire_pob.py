@@ -1,0 +1,95 @@
+"""META2 on real PoB (1.0 overlay): Summon Squire (the Knight). engine/bridge.lua installSocketCompanions adds its
+monster (PoB alone had no minion for it: 0) wielding a copy of your weapon where it may (ASSUMED), one level lower than
+you, 20% more damage per different socketed skill. Skipped without the 1.0 overlay folder with the Squire."""
+from __future__ import annotations
+
+import faulthandler
+import os
+from pathlib import Path
+
+import pytest
+
+OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27335028"
+FIELDS = ["Minion.TotalDPS", "Minion.AverageDamage", "Minion.HitChance", "Minion.Life", "AverageDamage", "HitChance",
+          "FullDPS"]
+MACE = "Rarity: Rare\nProbe Mace\nSlim Mace\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+BOW = "Rarity: Rare\nProbe Bow\nShortbow\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+
+
+@pytest.fixture(scope="module")
+def engine10():
+    stubs = OVERLAY / "stubs.tsv"
+    if not stubs.exists() or "SquireCompanionPlayer" not in stubs.read_text(encoding="utf-8"):
+        pytest.skip("no 1.0 PoB data overlay with Summon Squire")
+    keep = {k: os.environ.get(k) for k in ("POE2_RULES", "POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_TREE")}
+    os.environ.pop("POE2_RULES", None)
+    os.environ["POE2_TREE"] = "1.0"  # (Esteemed Mentor is 1.0's)
+    os.environ["POE2_POB_DATA"] = "1.0"
+    os.environ["POE2_POB_DATA_DIR"] = str(OVERLAY)
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    try:
+        engine = PobEngine()
+        try:
+            yield engine
+        finally:
+            engine.close()
+    finally:
+        if enabled:
+            faulthandler.enable()
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def score(engine, weapon, *gems, level=90):
+    engine.call("newBuild")
+    engine.call("setLevel", level=level)
+    engine.call("equip", slot="Weapon 1", raw=weapon)
+    engine.call("addSkillGroup", text="\n".join(gems), main=True)
+    return engine.call("stats", fields=FIELDS), {s["name"]: s["disabled"] for s in engine.call("activeSkills")["skills"]}
+
+
+def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
+    """Probe POE2T24429-31: the Squire's hit over yours (the gem at its minion level's cap, 19 at minion level 89) is
+    the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%)."""
+    mine, _ = score(engine10, MACE, "Boneshatter 19/0 1")
+    empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
+    assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
+    one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    assert skills == {"Summon Squire": False, "Boneshatter": True}  # you can't use it yourself
+    assert one["Minion.TotalDPS"] > 0
+    ratio = (one["Minion.AverageDamage"] / one["Minion.HitChance"]) / (mine["AverageDamage"] / mine["HitChance"])
+    assert 1.2 <= ratio <= 1.2 * 1.06  # the 20% more, and the crit's few per cent
+    two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1")
+    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.40 / 1.20 * 0.999  # 20% more a skill
+
+
+def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
+    stats, _ = score(engine10, BOW, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    assert not stats.get("Minion.TotalDPS")
+
+
+def test_the_squire_is_one_level_lower_than_you(engine10):
+    """mercenary_companion_level_equals_player_level_minus_1: at your levels 1 and 2 it is level 1; at 3 it is 2."""
+    life = [score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 1/0 1", level=n)[0]["Minion.Life"]
+            for n in (1, 2, 3)]
+    assert life[0] == life[1] < life[2]
+
+
+def test_esteemed_mentor_grants_the_squire_group_and_it_counts_in_full_dps(engine10):
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("setClass", className="Duelist", ascendancy="Knight")
+    engine10.call("allocate", add=[15395, 52006], fields=[])  # Companion Damage, Esteemed Mentor (1.0 tree)
+    engine10.call("equip", slot="Weapon 1", raw=MACE)
+    group = next(g for g in engine10.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Summon Squire")
+    assert group["fromItem"]  # a granted group the companion round fills
+    gems = [{"name": "Summon Squire", "level": 20, "quality": 0}, {"name": "Boneshatter", "level": 20, "quality": 0}]
+    engine10.call("setGroup", index=group["index"], gems=gems, main=True, fullDPS=True, fields=[])
+    stats = engine10.call("stats", fields=FIELDS)
+    assert stats["FullDPS"] > 0 and stats["FullDPS"] == pytest.approx(stats["Minion.TotalDPS"], rel=0.05)

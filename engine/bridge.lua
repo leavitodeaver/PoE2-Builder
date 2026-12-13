@@ -3045,6 +3045,12 @@ end
 -- each socketed throw charged in full, Fire Trap 51 Mana, Poison Trap 43, Weaver 0). The socketed throws (ThrowsTrap in
 -- a group led by Weaver's Trap) take 30% less Cost here, so their sum is the game's 70% (MEDIUM: the game applies the
 -- Weaver's own cost modifiers to that sum, here each throw's own; the same where the build's modifiers are global).
+-- (META2, research) That a trap the Weaver throws pays NOTHING of its own beyond the 70% stays MEDIUM (UNVERIFIED): the
+-- stat's text, "This Skill's base cost is equal to 70% of the base costs of Socketed Skills" (skill_stat_descriptions,
+-- game 27353744), and poe2db Weavers_Trap (the same line; "Cost: 0 Mana" for the gem itself) say only what the Weaver
+-- costs; neither says the thrown traps are or aren't charged. The hidden support carries no skill_unusable (poe2db
+-- the same), so the traps can still be thrown by hand at their own cost. Its cooldown speed runs -9% (level 1) to +10%
+-- (level 20); the gem drops at level 13 (+3%, poe2db).
 -- PoB already prices the rest right (POE2T24420): each socketed trap at its throw's cooldown rate with the hidden
 -- SupportWeaverTrapPlayer's base_cooldown_speed_+% (10 at level 20), and the Weaver's own Throw set deals no damage
 -- (SEARCH35's noDamageSets: POE2T24424).
@@ -3081,10 +3087,34 @@ function bridge.installWeaverTrapCost()
 	end
 end
 
+-- (META2, R10 1.0) Summon Squire (the Knight; game 27353744): SquireCompanionPlayer "Summon a Reviving Companion to aid
+-- you in combat. Your Squire can be given equipment in the Skills Panel and will use socketed Skills". PoB has no minion
+-- for it (the overlay's entry has no minionList, Minions.lua no Squire): it priced 0, an UNDERCOUNT. Its lines
+-- (squire_companion.lua; poe2db Summon_Squire, the same text): "Squire is one level lower than you"
+-- (mercenary_companion_level_equals_player_level_minus_1; poe2db's level table also lists minion level 40 at gem
+-- level 20, the minion table's reading: both written, the stat followed); "Can only use Non-Talisman Melee Martial
+-- Weapons / Can only use Melee Attacks, Warcries and Marks / Cannot use Skills granted by Equipment"; "Squire deals 20%
+-- more Damage for each different Skill they have used in the past 8 seconds" (dynamic_minion_skills_used_in_8_seconds_
+-- damage_+%_final; it does NOT carry the Magus' per-socketed-skill stat); "Squire takes 80% less Damage"; +30% to all
+-- Elemental Resistances; attributes from its level and +25 per socketed gem of that attribute (for its gear's
+-- requirements: they move no damage here). SquireCompanionSupport requires Melee / Warcry / Mark, excludes
+-- InbuiltTrigger / SummonsTotem, skill_unusable (you can't use them). MonsterVarieties Metadata/Monsters/Companions/
+-- SquirePlayerSummoned: DamageMultiplier 45, LifeMultiplier 10, AttackSpeed 1000 ms, no skills of its own.
+-- ASSUMED (MEDIUM-LOW, labelled in models' note): its weapon is a COPY of your main-hand weapon where that is one it may
+-- wield (a second equal weapon bought for it); its own equipment is chosen in the Skills Panel and the search can't pick
+-- it yet (a FOR item). Where yours is not one (a bow, crossbow, wand, sceptre, caster staff, talisman, focus, trap tool)
+-- it is taken as UNARMED (its monster damage x0.45; a skill naming its weapons doesn't fit: a lower bound). Its off-hand
+-- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
+-- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
+-- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
 	end
+	-- the 1.0 melee martial weapon types (Data/Bases: no Claw base in 1.0; a Quarterstaff is Staff / Warstaff)
+	local SQUIRE_WEAPONS = { ["One Hand Mace"] = true, ["Two Hand Mace"] = true, ["One Hand Sword"] = true,
+		["Two Hand Sword"] = true, ["One Hand Axe"] = true, ["Two Hand Axe"] = true, Dagger = true, Spear = true,
+		Flail = true, Staff = true, Claw = true }
 	bridge.socketCompanions = { }
 	local kinds = {
 		DemonMagusPlayer = { minion = "DemonMagusMeta", types = { "Spell" }, more = 15, label = "Demon Magus",
@@ -3097,13 +3127,19 @@ function bridge.installSocketCompanions()
 			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
 				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff",
 				baseDamageIgnoresAttackSpeed = true } },  -- (AUDIT91 A67-237: MonsterTypes SummonedChayulaClone has it)
+		-- (META2) Summon Squire: see the note above installSocketCompanions. `moreStat`: its more is per different skill USED in 8 s
+		SquireCompanionPlayer = { minion = "SquireMeta", types = { "Melee", "Warcry", "Mark" }, squire = true, more = 20,
+			moreStat = "dynamic_minion_skills_used_in_8_seconds_damage_+%_final", label = "Squire",
+			exclude = { "InbuiltTrigger", "SummonsTotem" }, reason = "Socketed in Summon Squire: only your Squire uses it",
+			data = { name = "Squire", monsterTags = { "human" }, life = 0.1, damage = 0.45, damageSpread = 0.2,
+				attackTime = 1, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "None" } },
 	}
 	for id, kind in pairs(kinds) do
 		local skill = data.skills[id]
 		if skill then
 			for _, set in ipairs(skill.statSets or { }) do  -- the game's own "more per socketed skill" where it has one
 				for _, row in ipairs(set.constantStats or { }) do
-					if row[1] == "damage_+%_final_per_skill_socketed_into_minion_gem" then
+					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
 					end
 				end
@@ -3133,14 +3169,23 @@ function bridge.installSocketCompanions()
 		if not effect or effect.support or not effect.skillTypes or bridge.socketCompanions[effect.id] then
 			return false
 		end
-		if effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
+		if not kind.squire and (effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
 			or effect.skillTypes[SkillType.CreatesMinion] or effect.skillTypes[SkillType.Triggered]
-			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger] then
+			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger]) then
 			return false
 		end
-		if kind.weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
+		for _, name in ipairs(kind.exclude or { }) do  -- (META2) SquireCompanionSupport's own excludes, in place of the above
+			if SkillType[name] and effect.skillTypes[SkillType[name]] then
+				return false
+			end
+		end
+		local weapon = kind.weapon
+		if kind.squire then  -- (META2) the Squire's weapon: a copy of yours where it may wield it, else none
+			weapon = bridge.squireWeapon or "None"
+		end
+		if weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
 			local weapons = effect.weaponTypes
-			if weapons and next(weapons) and not weapons[kind.weapon] then
+			if weapons and next(weapons) and not weapons[weapon] then
 				return false
 			end
 		end
@@ -3204,6 +3249,25 @@ function bridge.installSocketCompanions()
 	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill)
+		local squire = data.skills.SquireCompanionPlayer
+		if squire and env.player then
+			-- (META2) per calculation: your weapon, if the Squire may wield it, is its copy (PoB's minionUses with no
+			-- item set: CalcActiveSkill uses env.player.weaponData1, CalcPerform adds the item's mods to the minion)
+			local item = env.player.itemList and env.player.itemList["Weapon 1"]
+			local base = item and item.base
+			local kindName = base and base.type
+			if kindName == "Staff" then
+				kindName = (base.subType == "Warstaff") and "Staff" or nil
+			end
+			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
+			squire.minionUses = bridge.squireWeapon and { ["Weapon 1"] = true } or nil
+			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
+				env.squireLevelMod = true
+				env.modDB:NewMod("SkillData", "LIST", { key = "minionLevel",
+					value = math.max(1, (env.build.characterLevel or 1) - 1) }, "Summon Squire: one level lower than you",
+					{ type = "SkillId", skillId = "SquireCompanionPlayer" })
+			end
+		end
 		buildModList(env, activeSkill)
 		if activeSkill.actor ~= env.player or not activeSkill.socketGroup then
 			return

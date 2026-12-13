@@ -3143,9 +3143,7 @@ NOT_MODELED_YET = {
     # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
     # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills; those left below no model prices
     # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
-    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
-                     "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
-                     "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
+    # (META2) Summon Squire moved to OTHER_METAS (installSocketCompanions)
     # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
@@ -3183,6 +3181,11 @@ OTHER_METAS = {
                            "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
                            "life, 0.72 s attacks, 5% crit, a monster's base damage as a Quarterstaff: ASSUMED); the "
                            "companion round fills its group (gems.spirit_vessel_round)",
+    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion that uses the socketed Melee Attacks, Warcries "
+                     "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
+                     "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
+                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a COPY of your weapon where it "
+                     "may (ASSUMED; its own gear is not chosen by the search yet); the companion round fills its group",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4190,13 +4193,20 @@ SPIRIT_VESSEL_TYPES = {"Bear", "Wolf", "Wyvern"}  # the skill types its companio
 # installSpiritVessel and installSocketCompanions): gem name -> (PoB's skill name, the skill types its companion uses,
 # the weapon types those skills must allow or None). Game files 27340507: SupportDemonMagusPlayer requires Spell and
 # excludes Triggered / Persistent / Meta / CreatesMinion / HasUsageCondition / InbuiltTrigger; ChayulaCloneSupport requires
-# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). Summon Squire (Knight) is NOT here: its companion
-# wears its own equipment (mercenary_companion_*), a gear choice of its own; an UNDERCOUNT, said in NOT_MODELED_YET.
+# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). (META2) Summon Squire (Knight, game 27353744):
+# SquireCompanionSupport requires Melee / Warcry / Mark and excludes only InbuiltTrigger / SummonsTotem; "Can only use
+# Non-Talisman Melee Martial Weapons" (the 1.0 PoB types below). Its weapon in the bridge is a copy of yours where it
+# may wield it (ASSUMED, MEDIUM-LOW; engine/bridge.lua installSocketCompanions), so a skill fits there only if it allows
+# YOUR weapon: this table's set is the search's wider filter.
+SQUIRE_WEAPONS = frozenset({"One Hand Mace", "Two Hand Mace", "One Hand Sword", "Two Hand Sword", "One Hand Axe",
+                            "Two Hand Axe", "Dagger", "Spear", "Flail", "Staff", "Claw"})
 SOCKET_COMPANIONS_05 = {SPIRIT_VESSEL: (SPIRIT_VESSEL, frozenset(SPIRIT_VESSEL_TYPES), None)}
 SOCKET_COMPANIONS_10 = {**SOCKET_COMPANIONS_05,
                         "Demon Magus": ("Summon Demon Magus", frozenset({"Spell"}), None),
-                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"}))}
+                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"})),
+                        "Summon Squire": ("Summon Squire", frozenset({"Melee", "Warcry", "Mark"}), SQUIRE_WEAPONS)}
 COMPANION_EXCLUDED = frozenset({"Meta", "Persistent", "Triggered", "CreatesMinion", "HasUsageCondition", "InbuiltTrigger"})
+SQUIRE_EXCLUDED = frozenset({"InbuiltTrigger", "SummonsTotem"})  # (META2) SquireCompanionSupport's own excludes
 
 
 def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
@@ -4210,10 +4220,14 @@ def companion_uses(companion: str, gem: dict) -> bool:
     if row is None or gem.get("support"):
         return False
     types = set(gem.get("skillTypes") or [])
-    excluded = {"Meta"} if companion == SPIRIT_VESSEL else COMPANION_EXCLUDED  # (Spirit Vessel's rule unchanged)
+    excluded = ({"Meta"} if companion == SPIRIT_VESSEL else SQUIRE_EXCLUDED if companion == "Summon Squire"
+                else COMPANION_EXCLUDED)  # (Spirit Vessel's rule unchanged)
     if not row[1] & types or types & excluded:
         return False
-    return row[2] is None or bool(row[2] & set(gem.get("weaponTypes") or []))
+    weapons = set(gem.get("weaponTypes") or [])
+    if companion == "Summon Squire" and not weapons:  # (META2) a Warcry / Mark names no weapon: any
+        return True
+    return row[2] is None or bool(row[2] & weapons)
 
 
 # Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, a companion's skills
@@ -4318,6 +4332,15 @@ COMPANION_ASSUMED = {
         "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
         "the FIRST socketed Quarterstaff skill at that gem's level, no higher than its minion level allows (MEDIUM), scaled by minion modifiers; 20% more "
         "damage per different socketed skill; its Attacks cost no Mana"),
+    "Summon Squire": (
+        "the Squire is PoB's minion for the game files' monster (45% damage, 10% life, 1 s; 80% less damage taken), one "
+        "level lower than you, wielding a COPY of your main-hand weapon where it is a non-Talisman melee martial weapon "
+        "(ASSUMED, MEDIUM-LOW: you give it an equal weapon; its own gear is chosen in the Skills Panel and the search "
+        "doesn't pick it yet; its off-hand and armour aren't read). With any other weapon of yours it is taken as "
+        "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
+        "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
+        "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "
+        "uses not counted: UNVERIFIED, the low side)"),
 }
 
 
