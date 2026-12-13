@@ -278,3 +278,26 @@ def test_a_dropped_light_slot_gets_its_one_try_when_the_group_falls_back(monkeyp
     g.put = lambda slot, option: (tried.append((slot, option and option.name)), one(slot, option))[1]
     assert Gear.flask_fill(g, None, stop=50.0) == [] and g.flask_light == "fell back"
     assert ("Charm 1", "Topaz Charm") in tried and "none of the 1 best" in g.flask_left["Charm 1"]
+
+
+def test_a_per_slot_flask_fill_stops_its_tries_at_the_window_s_end(monkeypatch):  # (AUDIT92 NIT A67-276)
+    from builder.search import gear as gear_mod
+    from builder.search.gear import Gear
+    from tests.test_searchb29_flask_fill import make, opt
+
+    worse = opt("Ultimate Life Flask", 1.05, real=0.98)
+    fine = opt("Lesser Life Flask", 1.01)
+    g, puts = make([worse, fine], monkeypatch, slots=("Flask 1",), equipped={})
+    now = [10.0]
+    monkeypatch.setattr(gear_mod.clock, "now", lambda: now[0])
+    settle = g.settle
+
+    def late_settle():  # (the first try's weigh carries the clock past the window)
+        settle()
+        now[0] = 100.0
+    g.settle = late_settle
+    assert Gear.flask_fill(g, None, stop=50.0) == [] and "none of the 1 best" in g.flask_left["Flask 1"]
+    assert [p for p in puts if p[1]] == [("Flask 1", "Ultimate Life Flask")]  # (the second try not run)
+    g, puts = make([worse, fine], monkeypatch, slots=("Flask 1",), equipped={})
+    monkeypatch.setattr(gear_mod.clock, "now", lambda: 10.0)
+    assert [r["name"] for r in Gear.flask_fill(g, None, stop=50.0)] == ["Lesser Life Flask"]  # (inside: both tried)

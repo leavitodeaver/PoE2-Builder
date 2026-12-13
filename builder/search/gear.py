@@ -4648,7 +4648,7 @@ class Gear:
             before, base_stats, spent = build.score, dict(build.stats), build.spent()
             hard = hard_count(objective.deficits(base_stats))
             weight = objective._weight(objective.deficits(base_stats))
-            kept = None
+            kept, tried = None, 0
             for *_, option, _raw in ranked[:tries]:
                 self.put(slot, option)
                 self.settle()
@@ -4663,8 +4663,11 @@ class Gear:
                 self.settle()
                 if reweigh is not None:
                     reweigh()
+                tried += 1
+                if stop is not None and clock.now() > stop:  # (FINALIZE11, AUDIT92 NIT A67-276: a slot begun inside
+                    break  # the window stops at the window's end, not one slot's full tries past it)
             if kept is None:
-                self.flask_left[slot] = (f"none of the {min(len(ranked), tries)} best of its {count} "
+                self.flask_left[slot] = (f"none of the {tried} best of its {count} "
                                          "flasks / charms kept the score, the floors and the budget" if ranked else
                                          f"every one of its {count} flasks / charms adds a game-limit shortfall")
                 return
