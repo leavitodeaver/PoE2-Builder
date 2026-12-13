@@ -17,6 +17,7 @@ def test_tail_costs_reads_the_flask_fill_part():
 
 def test_fillers_light_form_adds_the_flask_fill(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     for bare, flask in ((11.2, 30.0), (43.1, 112.5), (10.9, 0.0)):
         tail_costs.record(3, {"fillers": bare + flask + 1.0, "bare fill": bare, "flask fill": flask})
     assert tail_costs.costs(3)["fillers"] == 43.1 + 112.5  # (each its slowest recent reading)

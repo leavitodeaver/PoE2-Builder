@@ -111,6 +111,7 @@ def test_the_per_item_explanations_are_read_and_cut_by_their_measured_cost(monke
 
     from builder.search import tail_costs
 
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     rows = [["notes / 1.0 item rows", 1.0, 207.9, 207.9, 0], ["why items", 1.0, 216.0, 216.0, 0]]
     assert inner.tail_costs(rows, 1)["why items"] == pytest.approx(8.1)
     record = tmp_path / "costs.json"

@@ -163,6 +163,7 @@ def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
 
 def test_the_fillers_fallback_fill_and_the_export_are_read_and_reserved(tmp_path, monkeypatch):
     # (the manager 12 Dec 01:19; POE2T20731's rows)
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     trace = [["loaded", 0, 0.3, 0.3, 0],
              ["fillers (trials' window ended: Boots got the bare fill) [late fill 27.3 s, trials 9.5 s, bare fill 16.7 s]",
               0, 53.8, 53.8, 1],
@@ -195,6 +196,7 @@ def test_the_look_ahead_keeps_the_export_and_the_fillers_own_fallback(monkeypatc
 
 def test_the_coverage_audits_index_build_is_timed_and_cut_when_it_wont_end_in_time(tmp_path, monkeypatch):
     # (POE2T20732: 41.3 s from 17 s before the hard end)
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     import inspect
 
     trace = [["loaded", 0, 0.5, 0.5, 0], ["recovery / checks' stats", 0, 200.8, 200.8, 0],

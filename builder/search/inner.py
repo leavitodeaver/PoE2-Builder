@@ -7224,6 +7224,16 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
     return max(min(hard.clamp(float("inf")), hard.before(owe)), clock.now()) if owe > 0 else hard.clamp(float("inf"))
 
 
+def cpu_share(cpu_started: float, wall_started: float) -> float:
+    """(FINALIZE11; the manager 13 Dec 14:56 (2): "stop recording readings from loaded-PC runs") The processor seconds
+    this worker's process used over the wall seconds since finalize started (PoB's LuaJIT runs in this process, on one
+    thread): near 1 on a quiet PC, well under it when other work shares the cores. Rounded; 1.0 with no time passed."""
+    took = time.perf_counter() - wall_started
+    if took <= 0:
+        return 1.0
+    return round(max(0.0, time.process_time() - cpu_started) / took, 3)
+
+
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
     """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
@@ -7711,6 +7721,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     use_cpu_clock(payload, engine)
     hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
+    cpu_started = time.process_time()  # (FINALIZE11: the share of finalize's wall time this worker got the processor)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
     fill_seconds += max(0.0, float(fill or 0.0))  # (FINALIZE9: bt14, the main fill's planned extra, run.main_fill_extra_seconds)
     deadline = clock.now() + polish_seconds
@@ -8175,8 +8186,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
         "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
-        "tail_costs": tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
-                                 hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
+        "tail_costs": {**tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
+                                    hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
+                       # (FINALIZE11: tail_costs.LOADED_SHARE: a run whose worker got too little of the processor is a
+                       # loaded PC's run, and its readings aren't recorded)
+                       "cpu share": cpu_share(cpu_started, wall)},
     }
     # The search's config inputs the reload dropped come back first, so the check below re-settles the build as delivered
     # (SEARCH33, probe POE2T5455): PoB writes an input equal to its own default as a Placeholder, so the chosen "Boss at

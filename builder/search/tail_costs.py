@@ -80,6 +80,18 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
 WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill", "flask fill (light)")
+# (FINALIZE11; the manager 13 Dec 14:56 (2), on FINALIZE10's finding: one loaded run's slowest readings (a 315 s finish
+# pass) set the reserve for its next RECENT runs, so the 1-worker shortest time read 1,667 s and the search starved) a WORST
+# step reads the ~90th percentile of its recent readings (QUANTILE, linear between them, as confirm_cost reads the finish
+# pass), not the slowest; the finish pass's one-pass estimate reads its MEDIAN (the confirm pass keeps the ~90th
+# percentile); and a run whose finalize worker got under LOADED_SHARE of the processor over its wall time (inner.cpu_share,
+# its "cpu share" reading) is a loaded PC's run: none of its readings are recorded. LOW, time budgets: 0.9 is the manager's
+# "~90th percentile"; 0.6 is mine (a quiet worker's single-threaded LuaJIT reads near 1). POE2_SEARCH_RESERVE_P90=0: the
+# slowest reading, the finish pass's too, and every run recorded (before).
+P90 = os.environ.get("POE2_SEARCH_RESERVE_P90", "1") != "0"
+QUANTILE = 0.9
+LOADED_SHARE = 0.6
+MEDIAN_ONE_PASS = ("finish pass",)
 RECENT = 5
 # (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
 # it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
@@ -116,12 +128,30 @@ def _read() -> dict:
 
 
 def _median(runs: dict, key: str) -> float | None:
-    """The median of `key`'s last RECENT readings (its slowest for a WORST step), None with none."""
+    """The median of `key`'s last RECENT readings (for a WORST step their QUANTILE, FINALIZE11, the slowest with P90 off;
+    the finish pass's one-pass estimate its median), None with none."""
     values = [float(v) for v in (runs.get(key) or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0
               and not (key in FLOORED and v < FLOORED[key])]
     if not values:
         return None
-    return max(values) if key in WORST else statistics.median(values)
+    if key not in WORST or (P90 and key in MEDIAN_ONE_PASS):
+        return statistics.median(values)
+    return quantile(values, QUANTILE) if P90 else max(values)
+
+
+def quantile(values: list[float], q: float) -> float:
+    """The `q` quantile of `values` (non-empty), linear between the sorted readings."""
+    ordered = sorted(values)
+    at = q * (len(ordered) - 1)
+    low = int(at)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (at - low) * (ordered[high] - ordered[low])
+
+
+def loaded(measured: dict | None) -> bool:
+    """(FINALIZE11) A run's readings came from a loaded PC: its finalize worker's "cpu share" under LOADED_SHARE."""
+    share = (measured or {}).get("cpu share")
+    return P90 and isinstance(share, (int, float)) and 0 <= share < LOADED_SHARE
 
 
 def costs(workers: int, measured: bool = True) -> dict[str, float]:
@@ -167,13 +197,10 @@ def confirm_cost(runs: dict) -> float:
     pass, CONFIRM_QUANTILE (~90th percentile, linear between the recent finish-pass readings), not the median (812f99b7d:
     about half the passes overran it) nor the slowest (0ba0ef3e6: 115 s made the 1-worker hint 643 s); DEFAULTS' finish
     pass with none. The pass runs only if this much still ends by the hard end (inner.finish_to_rest). LOW, a time budget."""
-    values = sorted(float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0)
+    values = [float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0]
     if not values:
         return DEFAULTS["finish pass"]
-    at = CONFIRM_QUANTILE * (len(values) - 1)
-    low = int(at)
-    high = min(low + 1, len(values) - 1)
-    return values[low] + (at - low) * (values[high] - values[low])
+    return quantile(values, CONFIRM_QUANTILE)
 
 
 CONFIRM_QUANTILE = 0.9  # (the manager 12 Dec 11:51: "the ~90th percentile of recent pass times"; LOW)
@@ -206,9 +233,9 @@ RESERVE_SHARE = 0.5
 
 
 def record(workers: int, measured: dict | None, warm: float | None = None) -> None:
-    """Add a finished run's step costs (finalize's tail_costs) and its warm-up seconds to the file; never raises (a
-    check's bookkeeping is never a reason to lose a result). Written atomically (a temporary file, then a rename)."""
-    if not on():
+    """Add a finished run's step costs (finalize's tail_costs) and its warm-up seconds to the file, unless the run was a
+    loaded PC's (FINALIZE11: loaded); never raises (a check's bookkeeping is never a reason to lose a result). Written atomically (a temporary file, then a rename)."""
+    if not on() or loaded(measured):  # (FINALIZE11: a loaded PC's readings would size the next runs' reserve)
         return
     try:
         p = path()
