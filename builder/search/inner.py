@@ -584,10 +584,21 @@ FINISH_PASSES = 4
 # (SEARCH73: models.LEDGER_PIN's note) the finish compares the time ledger's contested orders; "0": off (as before)
 LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
+# (FINALIZE9; the manager 12 Dec 11:06, THE USER: DPS first) THE FINISH THAT DIDN'T SETTLE was mostly a finish CUT AFTER ONE
+# PASS OF ITS OWN: all 10 of FINALIZE8's unsettled A/B runs (bt11 / bt3, 300 s, 1 worker) read "passes 2, cap 4, cut by the
+# run's time limit" (the first reading is the earlier step's pass, done=1), so the lower-of-two guard saw ONE move, A -> B,
+# and put A back whenever B was higher: bt11 seed 4 delivered 2,413 where B read 6,738. The flip probe on that build
+# (POE2T24150 / 24151, scratch/finalize9/flip_bt11s4_*.json) shows B is no alternation: the pass turned on Ignited / Shocked
+# and Crossbow Shot's 0.5/s press (its reload model), then the build stayed at 6,732 for 5 more passes, on both bases. One
+# move is no evidence of a cycle. So a cut that would put the earlier state back after a single pass of its own first runs
+# ONE MORE pass (the confirm pass, its light form past the hard end: press_end holds the rates there): at rest -> the
+# settled state is delivered; still moving -> the lower of the last two, as before (the overcount guard holds). The plan
+# reserves one more finish pass for it (tail_costs.CONFIRM_PASS). POE2_SEARCH_FINISH_CONFIRM=0: as before.
+FINISH_CONFIRM = os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
 
 
 def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClock | None" = None,
-                   ahead: float = 0.0) -> list[float]:
+                   ahead: float = 0.0, confirm_ahead: float | None = None) -> list[float]:
     """Run `one_pass` (the finished-state scoring steps) until a pass moves build.score by under FINISH_REST and the DPS
     by under FINISH_REST of itself, at most FINISH_PASSES passes counting the `done` ones already run (whose reading is
     the start). search.finish_passes gets the count; returns the DPS after each pass run here.
@@ -599,8 +610,16 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
 
     (FINALIZE3, F41) `hard`: finalize's hard end. Past it, the next pass is the capped last one (at least one pass runs
     here, and the lower-of-two rule above holds as at the cap: the guard is never skipped); search.finish_cut is True when
-    the hard end, not the cap, ended passes that hadn't come to rest."""
+    the hard end, not the cap, ended passes that hadn't come to rest.
+
+    (FINALIZE9; AUDIT90 A67-219, the manager 12 Dec 11:51) the confirm pass runs only when `confirm_ahead` (a SLOW pass,
+    tail_costs.confirm_cost's ~90th percentile, + the export after it; default `ahead`) still ends by the hard end;
+    otherwise the guard below decides on the readings it has. (A67-216) Not at rest after the confirm pass, the LOWEST
+    of the three readings is delivered (the pre-move state put back when it is the lowest), so a 3-cycle or a slide
+    reads no higher than before the confirm pass did."""
     build = search.build
+    if confirm_ahead is None:
+        confirm_ahead = ahead
     def reading() -> tuple[float, float]:
         return getattr(build, "score", 0.0), build.objective.dps(build.stats)
 
@@ -608,9 +627,12 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     passes, readings, prev = done, [], None
     before_last = None  # (the state of the reading `last`, kept before the capped last pass only)
     cut = False
+    confirm = False  # (FINALIZE9: the confirm pass is the next one)
+    first = None  # (FINALIZE9, A67-216: the pre-move reading and its state, kept through the confirm pass)
+    search.finish_confirmed = None
     while passes < FINISH_PASSES:
         # (FINALIZE3; FINALIZE6: `ahead`, one pass's light cost: a pass that would end past the hard end is the last)
-        final = passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
+        final = confirm or passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
         if final and last is not None and hasattr(build, "snapshot"):
             before_last = build.snapshot()
         one_pass()
@@ -619,9 +641,22 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
         readings.append(now[1])
         if last is not None and abs(now[0] - last[0]) < FINISH_REST and abs(now[1] - last[1]) <= FINISH_REST * abs(last[1]):
             rested = True
+            if confirm:
+                search.finish_confirmed = "at rest"
             break
         prev, last = last, now
         if final and passes < FINISH_PASSES:
+            # (FINALIZE9) one pass of its own that moved the build UP: no cycle seen, so one more before the guard
+            moves = len(readings) - (0 if done else 1)  # (the moves this call has seen between two readings)
+            if (FINISH_CONFIRM and not confirm and moves < 2 and prev is not None
+                    and (prev[1], prev[0]) < (last[1], last[0])):
+                if hard is None or not hard.past(confirm_ahead):  # (A67-219: only when a slow pass fits)
+                    first = (prev, before_last)
+                    confirm = True
+                    continue
+                search.finish_confirmed = "did not fit"
+            elif confirm:
+                search.finish_confirmed = "still moving"
             rested, cut = False, True
             break
     else:
@@ -631,15 +666,22 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     # the result says so rather than call the last pass a settled reading)
     note = None
     if not rested and prev is not None:
-        if (prev[1], prev[0]) < (last[1], last[0]) and before_last is not None:
-            build.restore(before_last)
-            shown, other = prev, last
+        # (FINALIZE9, A67-216: with the confirm pass, the pre-move state is a candidate too) the lowest reading's state
+        current = object()
+        candidates = ([first] if first is not None else []) + [(prev, before_last), (last, current)]
+        low_reading, low_state = min(candidates, key=lambda c: (c[0][1], c[0][0]))
+        if low_state is current or low_state is None:
+            shown = last
         else:
-            shown, other = last, prev
-        lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
-        note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
-                f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES}"
-                + (", cut by the run's time limit" if cut else "") + ")")
+            build.restore(low_state)
+            shown = low_reading
+        others = [r for r, _ in candidates if r is not shown]
+        many = len(candidates) > 2
+        lower = (("the lowest" if many else "the lower") if all(shown[1] <= r[1] for r in others)
+                 else "the LAST (the lower could not be put back)")
+        note = (f"the finish did not settle: {'three' if many else 'two'} states, {lower} shown (DPS {shown[1]:,.0f} "
+                f"shown; the other state{'s' if many else ''} read " + " and ".join(f"{r[1]:,.0f}" for r in others)
+                + f"; passes {passes}, cap {FINISH_PASSES}" + (", cut by the run's time limit" if cut else "") + ")")
     # (SEARCH73: models.LEDGER_PIN's note) the time ledger's contested order chosen by the score, then one more pass in
     # the chosen order so the finished-state steps read it (it counts against no cap: a reading, not a settle)
     compare = getattr(search, "ledger_compare", None)
@@ -6582,6 +6624,33 @@ def _put_virtual_state(build: Any, saved: dict | None) -> None:
         master_at_arms.put_virtual_state(build, saved)
 
 
+# (FINALIZE9; BUILDTEST9's bt44 F22 via the manager 12 Dec 11:06) the reload check compared every stat with EXACT
+# equality, so a met build (bt44, Lich, 10,330: its code re-scored from scratch gave exactly the delivered 10,329.5) was
+# INFEASIBLE on "FullDPS, Minion.CombinedDPS" alone, and the result kept neither value. Now a number counts as the same
+# within SETTLE_NOTE_SHARE (0.5%, the re-settle note's tolerance, as the manager asked) of the larger of the two, and the
+# result keeps both values of every field that differs at all (verify_values). Anything not a number stays exact.
+# POE2_SEARCH_RELOAD_TOLERANCE=0: exact equality (before).
+RELOAD_TOLERANCE = os.environ.get("POE2_SEARCH_RELOAD_TOLERANCE", "1") != "0"
+
+
+def reload_same(a: Any, b: Any) -> bool:
+    """(FINALIZE9) The reload check's comparison of one stat: equal, or two numbers within SETTLE_NOTE_SHARE of the
+    larger (RELOAD_TOLERANCE on)."""
+    if a == b:
+        return True
+    if not RELOAD_TOLERANCE or isinstance(a, bool) or isinstance(b, bool):
+        return False
+    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return False
+    return abs(a - b) <= SETTLE_NOTE_SHARE * max(abs(a), abs(b))
+
+
+def reload_values(facts: dict, reloaded: dict) -> dict:
+    """(FINALIZE9) Every RESULT_FIELDS stat whose delivered and reloaded values differ at all: [delivered, reloaded]."""
+    return {k: [facts["stats"].get(k), reloaded["stats"].get(k)] for k in RESULT_FIELDS
+            if facts["stats"].get(k) != reloaded["stats"].get(k)}
+
+
 def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
     and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
@@ -6596,7 +6665,7 @@ def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, l
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
-    mismatched = [k for k in RESULT_FIELDS if facts["stats"].get(k) != reloaded["stats"].get(k)]
+    mismatched = [k for k in RESULT_FIELDS if not reload_same(facts["stats"].get(k), reloaded["stats"].get(k))]
     joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
     joined.pop("replaced_warnings", None)
     joined = replaced_cost_warnings(joined, getattr(build, "cost_pools_replaced", None))
@@ -6657,11 +6726,12 @@ def apply_press_choices(search: "Search", press: dict) -> list[str]:
 
 
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
-                virtual: dict | None = None, press: dict | None = None) -> float:
+                virtual: dict | None = None, press: dict | None = None, out: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
-    `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit)."""
+    `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit). (FINALIZE8; AUDIT86
+    pass 382's NIT) `out`: given, its "press_dropped" gets the delivered press choices the fresh build couldn't keep."""
     fresh = Search(engine, report, payload, skeleton, 0, full=True)
     fresh.distance_settles = DISTANCE_SETTLES
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
@@ -6688,6 +6758,8 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
         fresh.weigh_uptimes()
     if press is not None and FRESH_PRESS and press != press_choices(build):  # (FINALIZE5: the delivered play)
         fresh.press_dropped = apply_press_choices(fresh, press)
+        if out is not None:
+            out["press_dropped"] = list(fresh.press_dropped)
     return build.objective.dps(build.stats)
 
 
@@ -6701,14 +6773,16 @@ def restore_config(build: Any, before: dict) -> list[str]:
     return sorted(lost)
 
 
-def reapply_drift(search: Any, fresh: Callable[[], float] | None = None) -> dict:
+def reapply_drift(search: Any, fresh: Callable[[], float] | None = None, fresh_out: dict | None = None) -> dict:
     """(SEARCH32; the manager's 09:35 ruling, 20 Nov) Does the delivered number hold when the same build is applied again?
     (1) the finished, reloaded build settled REAPPLY_ROUNDS more times (Search.settle) with nothing changed; (2) `fresh`:
     its exported code scored from scratch (fresh_score). Either moving more than REAPPLY_TOLERANCE off the delivered DPS is
     flagged: a model fed on its own last output or on state the search carried. 2b75b, Explosive Transmutation with The
     Covenant's Life Remnants as its only Remnant source (its rate read from the explosion's own last rate, 1 / (3 + 1 / r)
     per apply): searched 12,219, delivered 207, the same code scored fresh 28,581 (gates POE2T5406 / 5408, probes
-    POE2T5412-5413, 5421). The delivered numbers are left as they are (this runs last)."""
+    POE2T5412-5413, 5421). The delivered numbers are left as they are (this runs last). (FINALIZE8; AUDIT86 pass 382's
+    NIT: fresh.press_dropped was never read) `fresh_out`: the dict `fresh` fills (fresh_score's `out`); when the fresh
+    score ran, its "press_dropped" (the delivered press choices the fresh build couldn't keep) is returned as such."""
     build = search.build
     delivered = build.objective.dps(build.stats)
     after, again = [], None
@@ -6724,8 +6798,24 @@ def reapply_drift(search: Any, fresh: Callable[[], float] | None = None) -> dict
         return {"delivered": delivered, "after": after, "fresh": again, "flagged": False, "error": str(error)[:200]}
     seen = after + ([again] if again is not None else [])
     worst = max((abs(d / delivered - 1) if delivered > 0 else (1.0 if d > 0 else 0.0) for d in seen), default=0.0)
-    return {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE,
-            "settle_seconds": settle_seconds}
+    out = {"delivered": delivered, "after": after, "fresh": again, "worst": worst, "flagged": worst > REAPPLY_TOLERANCE,
+           "settle_seconds": settle_seconds}
+    if again is not None and fresh_out is not None:
+        out["press_dropped"] = list(fresh_out.get("press_dropped") or ())
+    return out
+
+
+def press_dropped_note(build: Any, drift: dict) -> bool:
+    """(FINALIZE8; AUDIT86 pass 382's NIT) A "Not finished" row on `build` when the fresh re-score couldn't keep some of
+    the delivered press choices (reapply_drift's "press_dropped"): its reading then plays those buttons its own way, so a
+    gap between it and the delivered number may be the play, not a model. True if one was written."""
+    names = (drift or {}).get("press_dropped") if isinstance(drift, dict) else None
+    if not names:
+        return False
+    unfinished.note(build, "finalize", "reapply press choices", detail=(
+        "the fresh re-score of the exported code had no press row for " + ", ".join(names) + ", so it could not keep "
+        "the delivered press choice there and chose its own; the fresh reading plays those buttons differently"))
+    return True
 
 
 # (FINALIZE4; the manager's ruling 11 Dec 23:12: no guard that hides it, a VISIBLE note) POE2T20724 / 20726: the delivered
@@ -7049,6 +7139,11 @@ TRIALS_BEFORE = TAIL_ORDER[:TAIL_ORDER.index("fillers")]
 
 
 EXPORT_ROWS = ("sync / meta notes", "play guide + export", "reload check", "recovery / checks' stats")
+# (FINALIZE8; AUDIT86 pass 382's NIT, measured in POE2T20742) the guide guard's own row ("play guide: its re-score moved
+# ...", guide_on_delivered: the guide and its put-back) and the budget guard's sit between those rows, so their time was
+# left out of "export": its readings were 0.5 / 0.7 s where the guide's row took the guide's 10-13 s, and 9.5-11.3 s
+# where the guide moved nothing, so the median reserved 0.6 s and POE2T20742's export (11.3 s) ended 10.7 s past it
+EXPORT_PREFIXES = ("play guide", "budget guard")
 
 
 def owed(light: dict, step: str) -> float:
@@ -7079,9 +7174,39 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
     except OutOfTime:
         if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9:
             build.restore(start)
+        elif KEPT_SETTLE and not kept_settles_back(search, base, armed, stopped):
+            build.restore(start)  # (FINALIZE8: the kept state, settled, reads below where the step began)
         return None, True
     finally:
         build.stop_at, build.stopped = armed, stopped
+
+
+# (FINALIZE8; AUDIT86 pass 382's NIT on c7e3026ad) kept_stop kept the state a stop reached when it scored no worse than
+# where the step began, but that state is cut mid-trial and unsettled: the finish passes after it settle it, possibly
+# BELOW the start, and nothing compared back (an UNDERCOUNT risk). Now the kept state is settled (at most KEPT_SETTLES
+# rounds, under the outer stop only) and compared again; below the start, or a floor moved, or the outer stop firing
+# mid-settle, the step's start comes back. POE2_SEARCH_KEPT_SETTLE=0: kept unsettled (before). LOW: KEPT_SETTLES 2 (a
+# settle is ~0.3 s on 1 worker: POE2T20741's 2 re-settles read 0.55 s)
+KEPT_SETTLE = os.environ.get("POE2_SEARCH_KEPT_SETTLE", "1") != "0"
+KEPT_SETTLES = 2
+
+
+def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, stopped: bool) -> bool:
+    """(FINALIZE8) kept_stop's kept state settled (Search.settle, at most KEPT_SETTLES rounds) with only the outer stop
+    `armed` / `stopped` in force: True when it still scores no worse than `base` (score, shortfall) and moves no floor."""
+    from builder.search.gear import shortfall_of
+
+    build = search.build
+    build.stop_at, build.stopped = armed, stopped
+    try:
+        for _ in range(KEPT_SETTLES):
+            if not search.settle():
+                break
+        score = build.objective.score(build.stats)
+    except OutOfTime:
+        return False
+    build.score = score
+    return score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9
 
 
 def light_end(hard: "FinalizeClock", full_end: float, light: float, owe: float = 0.0) -> float:
@@ -7119,6 +7244,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             step = "fillers"
             if (bare := re.search(r"\bbare fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE6: the fallback fill's part)
                 out["bare fill"] = float(bare.group(1))
+            if (flask := re.search(r"\bflask fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE10: SEARCHB30's flask part)
+                out["flask fill"] = float(flask.group(1))
         elif row[0].startswith("finish passes") and passes > 0:
             step, took = "finish pass", took / passes
         elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
@@ -7135,9 +7262,9 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["why items"] = took
         elif row[0] in ("play", "resolve") or row[0].startswith("weapon sets"):  # (FINALIZE6 (3): one form)
             out["play"] = out.get("play", 0.0) + took
-        elif row[0] == "choices":  # (FINALIZE6 (3): final_choices, one form)
+        elif row[0] == "choices" or row[0].startswith("choices ("):  # (FINALIZE6 (3): final_choices, one form)
             out["choices"] = took
-        elif row[0] in EXPORT_ROWS:  # (FINALIZE6: the steps after the finish, one form)
+        elif row[0] in EXPORT_ROWS or row[0].startswith(EXPORT_PREFIXES):  # (FINALIZE6: after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
         if step is None:
             continue
@@ -7575,7 +7702,8 @@ def spent_jewels_row(search: "Search") -> dict | None:
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
                   spend_fit: float | None = None, hard_end: float | None = None, tail: float = 0.0,
-                  fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None) -> dict:
+                  fill_cost: float = 0.0, opening: float = 0.0, light: dict | None = None,
+                  fill: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -7584,6 +7712,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
+    fill_seconds += max(0.0, float(fill or 0.0))  # (FINALIZE9: bt14, the main fill's planned extra, run.main_fill_extra_seconds)
     deadline = clock.now() + polish_seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
@@ -7603,6 +7732,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
     light = dict(light or {})
+    # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it one pass (its slowest reading) and the confirm pass
+    # (tail_costs.confirm_cost: the median); the finish's own look-ahead reads one pass
+    one_pass = float(light.get("finish pass", 0.0) or 0.0)
+    if FINISH_CONFIRM and one_pass:
+        light["finish pass"] = one_pass + float(light.get("confirm pass", one_pass) or 0.0)
     grow_first = spend_points_on() and tree_spend_first(search, spend, hard.end, tail, fill_cost, opening)
     if QUICK_FILL and QUICK_FILL_FIRST and spend_points_on() and not grow_first:
         # (FINALIZE5: unspent passive points first, inside the hard end; the ruling 11 Dec 23:25)
@@ -7788,8 +7922,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
     search.weigh_uptimes()  # exact for the finished build
     trace.append(["uptimes", round(build.score, 4)])
+    # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
+    # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if search.final_choices():  # (SEARCH39: the stat set and the distance chosen again in the finished state)
         trace.append(["choices", round(build.score, 4)])
+    else:
+        trace.append(["choices (unchanged)", round(build.score, 4)])
     # (the user, 14 Nov: an empty slot gets the cheapest item that adds defence or movement speed, score, floors and
     # budget no worse: Gear.fill_empty)
     # (SEARCH70 lands SEARCHB16's hook f7c7a166b, never landed since 1 Dec: COV76's bt3 (d) delivered seven slots with a
@@ -7848,8 +7986,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             search.weigh_uptimes()
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
-                   ahead=float(light.get("finish pass", 0.0) or 0.0) + owed(light, "finish pass")
-                   if TAIL_LOOKAHEAD else 0.0)  # (FINALIZE6: one pass and the export after it)
+                   ahead=(one_pass + owed(light, "finish pass")
+                          if TAIL_LOOKAHEAD else 0.0),  # (FINALIZE6: one pass and the export after it)
+                   # (FINALIZE9, A67-219: the confirm pass runs only if a SLOW pass and the export still end by the hard end)
+                   confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
+                                  if TAIL_LOOKAHEAD else 0.0))
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
@@ -7858,6 +7999,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                   + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
+    if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
+        trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
@@ -7932,6 +8075,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # is cut when its measured build time, tail_costs' "audit index", the slowest recent, won't end by the hard end)
     index_ready = blind_spot_index_ready()
     audit_ahead = float(light.get("audit index", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    # (FINALIZE8; AUDIT86 pass 382's NIT: only fresh_ahead owed it) the optional steps here also leave the required steps
+    # still to come, the reapply check's plain re-settle (owed(light, "export"); 0 with TAIL_LOOKAHEAD off)
+    audit_ahead += owed(light, "export")
     # (FINALIZE7; POE2T20737: an index CUT here was labelled "(index built)" and recorded as a 0.0 s build, so the slowest
     # recent reading read 0 and the next run built it for 46.6 s from 13 s before the hard end, 35 s past it) the row
     # says "(index built)" only when it was built here
@@ -7965,6 +8111,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE7; POE2T20738: the per-item explanations took 8.1 s from 5.4 s before the hard end, 3.9 s past it) with
     # TAIL_LOOKAHEAD cut when their measured cost (tail_costs' "why items", the slowest recent) won't end by the hard end
     why_ahead = float(light.get("why items", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
+    why_ahead += owed(light, "export")  # (FINALIZE8: the required re-settle still to come)
     if hard.past(why_ahead):  # (FINALIZE3, F41: an explanation, not a check: past the hard end it is cut, said)
         why_items, why_items_error = {}, "not made: the run's time limit came first"
         hard.cut(build, "why each item", "the run's time limit came before the per-item explanations (what each item "
@@ -8006,6 +8153,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,
+        "verify_values": reload_values(facts, reloaded),  # (FINALIZE9: both values of each field that differs)
         "tree_check": tree_check, "radius_jewels": reloaded["radiusJewels"], "left_out": {**search.jewels.left_out, **search.gems.left_out},
         "open_sockets": open_sockets, "final_regrow": regrow_rows,
         "free_supports": search.gems.free_notes(),  # (SEARCH36: a Purity / Impurity group's free supports, a plain note)
@@ -8026,13 +8174,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on; SEARCHD14's tests-only
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
     virtual = _virtual_state(build)
+    fresh_out: dict = {}  # (FINALIZE8: what the fresh score couldn't keep of the delivered play)
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
-                            press=delivered_press))  # (FINALIZE5: FRESH_PRESS)
+                            press=delivered_press, out=fresh_out))  # (FINALIZE5: FRESH_PRESS; FINALIZE8: out)
     # (FINALIZE7; POE2T20739: the fresh score took 32.8 s from 10.4 s before the hard end, 22 s past it) with
     # TAIL_LOOKAHEAD cut when its measured cost (tail_costs' "reapply fresh", the slowest recent) won't end by the hard end
     fresh_ahead = float(light.get("reapply fresh", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
-    fresh_ahead += float(light.get("re-settle", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0  # (FINALIZE7: runs first, required)
+    fresh_ahead += owed(light, "export")  # (FINALIZE7: the re-settle runs first, required; FINALIZE8: one reading of it)
     if fresh is not None and hard.past(fresh_ahead):  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
         fresh = None
         result["reapply_fresh_skipped"] = "the run's time limit"
@@ -8041,13 +8190,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                  "still checked)", trace)
         result["unfinished"] = unfinished.rows(build)
     fresh_started = clock.now()
-    result["reapply_drift"] = reapply_drift(search, fresh)
+    result["reapply_drift"] = reapply_drift(search, fresh, fresh_out)
     settled = number((result["reapply_drift"] or {}).get("settle_seconds")) if isinstance(result["reapply_drift"], dict) else 0.0
     if isinstance(result.get("tail_costs"), dict) and "settle_seconds" in (result["reapply_drift"] or {}):
         result["tail_costs"]["re-settle"] = settled  # (FINALIZE7: the required plain re-settle comparison)
         if fresh is not None:  # (FINALIZE7: the fresh load's own cost, when it ran)
             result["tail_costs"]["reapply fresh"] = round(max(0.0, clock.now() - fresh_started - settled), 2)
     if settle_note(build, result["reapply_drift"]):  # (FINALIZE4: a delivered build that moves on one re-settle, said)
+        result["unfinished"] = unfinished.rows(build)
+    if press_dropped_note(build, result["reapply_drift"]):  # (FINALIZE8: the fresh reading's play, said)
         result["unfinished"] = unfinished.rows(build)
     trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
     result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)

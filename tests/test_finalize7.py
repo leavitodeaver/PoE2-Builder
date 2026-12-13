@@ -208,4 +208,4 @@ def test_the_plain_re_settle_is_a_required_reserved_step(monkeypatch, tmp_path):
     assert tail_costs.costs(1)["re-settle"] == 1.2
     src = inspect.getsource(inner.finalize_task)
     assert 'result["tail_costs"]["re-settle"] = settled' in src
-    assert 'fresh_ahead += float(light.get("re-settle", 0.0) or 0.0)' in src  # (the fresh cut leaves the re-settle room)
+    assert "fresh_ahead += owed(light, \"export\")" in src  # (the fresh cut leaves the re-settle room; FINALIZE8)

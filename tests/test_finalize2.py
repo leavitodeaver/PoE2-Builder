@@ -122,7 +122,19 @@ def test_the_extension_leaves_finalize_and_two_probes(seconds):
     run = make_run(seconds)
     until = run.screen_more_until()
     _, finalize = run.plan(1)
+    # (FINALIZE9, AUDIT90 390c / the manager 11:51: the FULL finalize, the reserve kept; only focus gives it up)
     assert until == pytest.approx(seconds - finalize - 2 * MIN_PROBE)
+
+
+@pytest.mark.parametrize("seconds", [300.0])
+def test_the_extension_switch_off_leaves_all_of_finalize(seconds, monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "PROBES_FIRST", False)
+    run = make_run(seconds)
+    until = run.screen_more_until()
+    _, finalize = run.plan(1)
+    assert until == pytest.approx(seconds - finalize - 2 * run_module.MIN_PROBE)
 
 
 # (FINALIZE2; UIBREAK3's F41) the probe round fits the run's time --------------------------------------------------------
