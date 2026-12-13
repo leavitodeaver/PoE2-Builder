@@ -259,10 +259,14 @@ def corrected_item(raw: str, directory: Path | None = None) -> str:
     added: list[str] = []
     off: list[str] = []
     if lines and lines[0] in NOT_UNIQUE:
+        # (ITEMS14, AUDIT93 HOLD A67-290) a stand-in the item already carries isn't added again (items10.implicit_10
+        # writes PoB's wording after a 1.0 base implicit PoB can't read: IMPLICIT_LEDGER_10)
+        have = {re.sub(r"^(?:\{[^}]*\})*", "", x).strip() for x in lines}
         for i, line in enumerate(lines):
             if template(line) in unparsed:
                 if (translated := translate(line)) and translated[0].on_items:
-                    added += item_lines(translated[1])
+                    added += [x for x in item_lines(translated[1])
+                              if re.sub(r"^(?:\{[^}]*\})*", "", x).strip() not in have]
             elif fixed := wrong(line):
                 lines[i] = fixed[1] if fixed[1] is not None else DISABLED + line
         added += magnitude_lines(lines)  # (COV45: "N% increased Explicit <type> Modifier magnitudes")

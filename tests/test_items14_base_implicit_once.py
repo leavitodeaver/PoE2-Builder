@@ -46,3 +46,24 @@ def test_the_1_0_pierce_and_chain_wordings_translate_to_pobs():
     assert entry is not None and item_lines(out) == ["100% chance to Pierce an Enemy"]
     entry, out = translate("Projectile Attacks have (25-35)% chance to Chain")
     assert entry is not None and item_lines(out) == ["Attacks have (25-35)% chance to Chain an additional time"]
+
+
+def test_spinehail_reads_one_pierce_not_two(monkeypatch):
+    # (AUDIT93 HOLD A67-290: the 1.0 implicit rebuild's stand-in + the gap pass's translation read 2 Pierces for 1)
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Lightning Arrow", level=90)))
+    for name in ("Spinehail", "Drillneck"):
+        unique = next(u for u in ctx.data.uniques if u["name"] == name)
+        final = ctx.corrected_raw(name, unique["raw"]).split("\n")
+        assert sum(x.endswith("100% chance to Pierce an Enemy") for x in final) == 1, (name, final)
+
+
+def test_a_rare_base_carries_one_stand_in():
+    from builder.ledger.items import corrected_item
+
+    raw = "\n".join(["Rarity: Rare", "Probe", "Penetrating Quiver", "Implicits: 2",
+                     "+100% Surpassing chance to Pierce a target", "100% chance to Pierce an Enemy"])
+    assert sum(x.endswith("100% chance to Pierce an Enemy") for x in corrected_item(raw).split("\n")) == 1

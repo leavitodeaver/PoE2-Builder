@@ -764,11 +764,16 @@ class Context:
         raw = loreweave.offered(name, raw)
         ignored = self.unique_gaps.get(name, set())
         lines, added = [], []
+        # (ITEMS14, AUDIT93 HOLD A67-290) a stand-in the text already carries isn't added again: items10's 1.0 implicit
+        # rebuild writes PoB's wording after a line PoB can't read (IMPLICIT_LEDGER_10), and Spinehail's Pierce line, a gap
+        # row too, read 2 Pierces for 1
+        have = {re.sub(r"^(?:\{[^}]*\})*", "", x).strip() for x in raw.split("\n")}
         for line in raw.split("\n"):
             prefix, text = re.match(r"^((?:\{[^}]*\})*)(.*)$", line).groups()
             if text in ignored and (translated := translate(text)) and translated[0].on_items:
                 # (`share:` lines as their item stand-ins since COV17: ledger.item_lines)
-                added += [prefix + extra for extra in item_lines(translated[1])]
+                added += [prefix + extra for extra in item_lines(translated[1])
+                          if re.sub(r"^(?:\{[^}]*\})*", "", extra).strip() not in have]
             elif fixed := wrong(text, name):
                 # (COV83: an `all_lines` entry's several lines each keep the variant tags)
                 line = ("\n".join(prefix + part for part in fixed[1].split("\n")) if fixed[1] is not None
