@@ -48,6 +48,9 @@ def test_a_result_on_the_new_league_says_the_fixed_samples_are_forbidden_rites(t
     assert table.league == "Conquerors of Wraeclast"
     assert prices.SAMPLES_NOTE in table.warnings and "'Forbidden Rites'" in prices.SAMPLES_NOTE
     assert any("rare price model isn't fitted on 'Conquerors of Wraeclast'" in w for w in table.warnings)
+    # (the manager 13 Dec 16:39) the unfitted default is the INTERIM there, labelled so; other leagues keep the old line
+    assert any("interim, until the re-fit" in w for w in table.warnings)
+    assert not any("interim" in w for w in feed.league_warnings("Runes of Aldur", priced=False))
 
 
 def test_league_warnings_never_ask_poe_ninja(tmp_path, monkeypatch):
