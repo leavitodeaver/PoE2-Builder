@@ -6738,6 +6738,44 @@ def apply_press_choices(search: "Search", press: dict) -> list[str]:
     return dropped
 
 
+# (FINALIZE11; the manager 13 Dec 14:56 (1): BUILDTEST6's bt21, delivered 182,309 against its own code scored fresh
+# 101,444, the same clear score both ways) every flask's and charm's uptime comes from the charge state Gear.charges, read
+# by Gear.sync_flasks: in the gear round, and at a code's load (adopt_code_items). Its fight length (flasks.fight_length:
+# the boss's pool / the build's DPS) is the DPS of THAT moment; the re-read at every weigh (CHARGE_SYNC) is off by default
+# (SEARCH56: it moved builds, "to be explained"). So the fresh score kept the charges read at load, before its first
+# settle (37,986 DPS: a 382 s fight, Melting Maelstrom's 69 s of effect 18% of it, x0.598), and the delivered build kept its
+# last gear round's (82%): neither was read on the finished build (probes POE2T24180-24183, scratch/finalize11). Now the
+# finished build's charges are read again once it has settled, and it settles again while that moves its flask uptimes
+# (FINAL_CHARGE_ROUNDS at most), in finalize before its last weighing and in the fresh score at the same point, so both
+# read the build as delivered. POE2_SEARCH_FINAL_CHARGES=0: as before.
+FINAL_CHARGES = os.environ.get("POE2_SEARCH_FINAL_CHARGES", "1") != "0"
+FINAL_CHARGE_ROUNDS = 3  # (LOW: a bound on PoB work, not a game number; each round one charge read + up to 4 settles)
+
+
+def final_charges(search: Any) -> int:
+    """(FINALIZE11: FINAL_CHARGES' note) Read the settled build's flask and charm charges again (Gear.sync_flasks) and
+    settle while that moves a slot's uptime: the rounds that moved it (0: none, or the switch off / no gear)."""
+    gear = getattr(search, "gear", None)
+    if not FINAL_CHARGES or gear is None:
+        return 0
+
+    def shares() -> list:  # (each slot's uptime and recovery: bt16's Mana flask moved its recovery, 1.4 -> 20.7 a second)
+        return [(r["slot"], round(float(r["uptime"]), 4), round(float(r.get("recovery") or 0.0), 2))
+                for r in gear.flask_report()]
+
+    moved = 0
+    for _ in range(FINAL_CHARGE_ROUNDS):
+        before = shares()
+        gear.sync_flasks()
+        if shares() == before:
+            break
+        moved += 1
+        for _ in range(4):
+            if not search.settle():
+                break
+    return moved
+
+
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
                 virtual: dict | None = None, press: dict | None = None, out: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
@@ -6765,6 +6803,7 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.choose_play()
     fresh.resolve()
     fresh.press_round(float("inf"))
+    final_charges(fresh)  # (FINALIZE11: the finished build's charges, as finalize reads them)
     fresh.weigh_life()  # (SEARCH41: LIFE_AFTER_PRESS)
     fresh.weigh_uptimes()
     if fresh.gems.refresh_infused():
@@ -7943,6 +7982,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           round(build.score, 4)])
     elif search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
         trace.append(["granted presses", round(build.score, 4)])
+    if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
+        trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
     search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
     search.weigh_uptimes()  # exact for the finished build
     trace.append(["uptimes", round(build.score, 4)])

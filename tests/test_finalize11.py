@@ -55,6 +55,56 @@ def test_finalize_reads_its_workers_processor_share():
     assert '"cpu share": cpu_share(cpu_started, wall)' in src and "cpu_started = time.process_time()" in src
 
 
+# --- (1) bt21 / bt16: the delivered reading and the fresh score read the finished build's flask charges -----------------
+
+class _Gear:
+    """A gear double: its report's uptimes / recoveries follow `sync_flasks` through `states`."""
+
+    def __init__(self, states):
+        self.states, self.at, self.syncs = list(states), 0, 0
+
+    def flask_report(self):
+        up, rec = self.states[min(self.at, len(self.states) - 1)]
+        return [{"slot": "Flask 2", "uptime": up, "recovery": rec}]
+
+    def sync_flasks(self):
+        self.syncs += 1
+        self.at += 1
+
+
+class _Search:
+    def __init__(self, gear):
+        self.gear, self.settles = gear, 0
+
+    def settle(self):
+        self.settles += 1
+        return False
+
+
+def test_the_finished_builds_charges_are_read_again_until_they_rest(monkeypatch):
+    # (bt21's fresh score: Melting Maelstrom 0.18 at load, 0.80, then 0.87 at rest; POE2T24184 moved twice)
+    search = _Search(_Gear([(0.18, 6.8), (0.80, 30.0), (0.87, 32.7), (0.87, 32.7)]))
+    assert inner.final_charges(search) == 2 and search.gear.syncs == 3 and search.settles == 2
+    # (bt16: the uptime held, the Mana flask's recovery moved, 1.4 -> 20.7 a second: that counts as a move)
+    search = _Search(_Gear([(0.167, 1.4), (0.167, 20.7), (0.167, 20.7)]))
+    assert inner.final_charges(search) == 1
+    # (bounded: FINAL_CHARGE_ROUNDS reads at most)
+    search = _Search(_Gear([(i / 10, 0.0) for i in range(10)]))
+    assert inner.final_charges(search) == inner.FINAL_CHARGE_ROUNDS
+    monkeypatch.setattr(inner, "FINAL_CHARGES", False)  # (POE2_SEARCH_FINAL_CHARGES=0: as before)
+    search = _Search(_Gear([(0.18, 6.8), (0.87, 32.7)]))
+    assert inner.final_charges(search) == 0 and search.gear.syncs == 0
+    assert inner.final_charges(type("NoGear", (), {"gear": None})()) == 0
+
+
+def test_finalize_and_the_fresh_score_read_the_charges_before_their_last_weighing():
+    for fn, call in ((inner.finalize_task, "final_charges(search)"), (inner.fresh_score, "final_charges(fresh)")):
+        src = inspect.getsource(fn)
+        at = src.find(call)
+        assert at > 0, fn.__name__
+        assert src.find("press_round(", 0) < at < src.find("weigh_life()", at) < src.find("weigh_uptimes()", at)
+
+
 class _Objective:
     def __init__(self, scale, flask_part):
         self.scale, self.flask_uptime_factor = scale, flask_part
