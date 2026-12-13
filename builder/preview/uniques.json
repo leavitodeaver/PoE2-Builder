@@ -218,6 +218,24 @@
     "level": 60
    },
    "basis": "The 1.0 PoB data (game-27335028 Data/Bases/flask.lua 286, hidden): Mana 333, 3 s, 10 charges used, 50 maximum, level 60; copied from Ultimate Mana Flask with those numbers (the overlay holds the real base)"
+  },
+  {
+   "name": "Covetous Blade",
+   "like": "Ultra Greatsword",
+   "type": "Two Hand Sword",
+   "weapon": {
+    "PhysicalMin": 62,
+    "PhysicalMax": 104,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25,
+    "Range": 16
+   },
+   "req": {
+    "level": 65,
+    "str": 84,
+    "dex": 59
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua (Covetous Blade: Physical 62-104, crit 5%, 1.25 attacks/s, range 16, level 65, 84 Str, 59 Dex, 4 sockets, implicit 'Leeches (15-20)% of Physical Damage as Life', written in the unique's text); the live listing's 1.25 attacks/s and 84 / 59 agree (RESEARCH112, 13 Dec). 'like' Ultra Greatsword with Covetous Blade's own weapon numbers (ITEMS14)"
   }
  ],
  "uniques": [
@@ -440,12 +458,13 @@
    "base": "Winged Dagger",
    "type": "Dagger",
    "key": "Belmund's Bane, Winged Dagger",
-   "raw": "Belmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 1\nProjectile Attacks Chain an additional time\nGrants Skill: Level (1-20) Batwing Brume\n260% increased Physical Damage\n+6.51% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
+   "raw": "Belmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 1\nProjectile Attacks Chain an additional time\nGrants Skill: Level (1-20) Batwing Brume\n(200-300)% increased Physical Damage\n+(5-7.5)% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
    "not_modelled": [
     "Batwing Brume (a granted skill with no data yet)",
     "'Projectile Attacks Chain an additional time', 'Hits with this Weapon Impale 5 times' and the two Extract lines: PoB 0.5 reads none of them (the Impale count is the build-defining one: an UNDERCOUNT until a 1.0 Impale model reads it, line 565's rules)"
    ],
    "sources": [
+    "RESEARCH112 (13 Dec 2026 ~15:10): 2 live listings give the ranges (200-300)% Physical Damage and +(5-7.5)% Critical Hit Chance (the card showed one roll, 260 / 6.51); its other lines match",
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "Chain is Winged Dagger's own implicit (the 1.0 base, PBEXPORT's export)",
     "poe2db https://poe2db.tw/us/Belmunds_Bane (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
@@ -676,6 +695,24 @@
     "PoB parses only '(200-400)% increased maximum Charges' (ModParser 950, FlaskCharges; Item.lua 2633); the other lines: engine/bridge.lua flaskData (No Mana Recovery) and assumptions.cradle_of_blood (ITEMS14)"
    ],
    "confidence": "MEDIUM (one live listing: ranges from the mod data)"
+  },
+  {
+   "name": "Sable Edge",
+   "base": "Covetous Blade",
+   "type": "Two Hand Sword",
+   "key": "Sable Edge, Covetous Blade",
+   "raw": "Sable Edge\nCovetous Blade\nLevelReq: 65\nImplicits: 1\nLeeches (15-20)% of Physical Damage as Life\nGrants Skill: Level (1-20) Feasting Blade\n(250-350)% increased Physical Damage\n+(2-3) to Level of all Melee Skills\n+(20-30) to Strength and Dexterity\nBleeding you inflict deals damage 100% faster\n25% increased Attack Speed while Leeching\nLife Leech effects are not removed when Unreserved Life is Filled\n",
+   "not_modelled": [
+    "Feasting Blade (a granted skill with no data yet: blood_harvest_reservation, 'While active, Leech cannot restore your life but instead accumulates Blood Tithe ... to gain Blood Harvest', a Buff making you Blood-Soaked and Vampirically Boosting Strike skills): grants nothing in the search, an UNDERCOUNT named; its Spirit reservation isn't read either (UNVERIFIED, the id says it reserves), an OVERCOUNT of Spirit left"
+   ],
+   "sources": [
+    "RESEARCH112 (13 Dec 2026 ~15:10): 1 live listing (item level 82, not corrupted), ranges from the listed item data: scratch/research109/dl/trade/Sable_Edge.json; no poe2db card yet",
+    "The base's implicit: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua 549 (Covetous Blade)",
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20: the listing's 'Level 19' written 'Level (1-20)' (UNVERIFIED whether this one rolls)",
+    "'25% increased Attack Speed while Leeching': PoB's Leeching box, set from the build's own Leech uptime (conditions.leeching_uptime); 'Life Leech effects are not removed ...' keeps Life Leech at full Life (conditions.LEECH_AT_FULL)",
+    "1.0 PREVIEW: subject to change (ITEMS14, 13 Dec 2026)"
+   ],
+   "confidence": "MEDIUM (one live listing's lines and ranges; the granted skill unread)"
   }
  ],
  "left_out_for_now": {

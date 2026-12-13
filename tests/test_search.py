@@ -158,7 +158,13 @@ def test_skills_some_weapon_bases_grant_keep_that_hand_to_those_bases():
     kinds = {s.granted_by for s in skeletons}
     assert kinds == {"bases:Wand", "unique:The Wicked Quill"} and not problems
     base = next(s for s in skeletons if s.granted_by == "bases:Wand")
-    assert slot_bases(ctx, base) == (("Critical Wand", "Frigid Wand", "Torture Wand", "Withered Wand"), ())
+    from builder import rules10
+
+    # (ITEMS14: under the 1.0 rules the Frigid Wand grants Shard of Winter instead, the 1.0 export's and PoB's 1.0
+    # overlay's implicit, data/pob-data-1_0/game-27335028/Data/Bases/wand.lua 82; items10.implicit_10)
+    wands = ("Critical Wand", "Torture Wand", "Withered Wand") if rules10.on() else (
+        "Critical Wand", "Frigid Wand", "Torture Wand", "Withered Wand")
+    assert slot_bases(ctx, base) == (wands, ())
     # A Shield's grant holds the off hand
     ctx = context(main_skill="Parry", ascendancies=["Titan"])
     base = next(s for s in enumerate_skeletons(ctx, ["Parry"])[0] if s.granted_by == "bases:Shield")
