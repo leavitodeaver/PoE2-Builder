@@ -8,6 +8,13 @@ import pytest
 from builder.search import objective, recovery
 
 
+@pytest.fixture(autouse=True)
+def _defence_cadence(monkeypatch):
+    """(R10 MODEL22) these figures are the drain's mechanics at the defence cadence (objective.boss_taken); the cap's
+    headline landed hits (recovery.mom_hit_reading) are tests/test_model22_mom_headline_hits.py's."""
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+
+
 def _stats(**extra) -> dict:
     # no Energy Shield, MoM 100%: every landed hit is the drain (boss_taken's landed share of PhysicalTakenHit)
     stats = {"ManaRegenRecovery": 100.0, "ManaPerSecondCost": 95.0, "sharedMindOverMatter": 100.0,

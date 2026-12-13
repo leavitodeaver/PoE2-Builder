@@ -13837,11 +13837,16 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
     FROZEN_SPITE_REACH of the boss (bosses.adds_near), `add_life` one add's maximum Life (bosses.add_life), `frozen` the
     share of those kills Frozen (the boss's Frozen share; None: not read, the headline 0)."""
     label = "Frozen Spite: Ice Fragments from Frozen adds slain next to the boss*"
+    if how.startswith("map packs"):  # (R10 MAP3: a mapping request, packs.near_kills)
+        label = "Frozen Spite: Ice Fragments from Frozen map monsters slain beside their pack*"
     hit = FROZEN_SPITE_PERCENT / 100 * max(number(add_life), 0.0)
     upper = max(number(near_kills), 0.0) * hit
     if near_kills <= 0 or add_life <= 0:
         why = ("no killable adds near the boss in this fight (the boss itself dies once)" if near_kills <= 0
                else "the boss preset has no add Life")
+        if how.startswith("map packs"):  # (R10 MAP3)
+            why = ("no map monster dies beside a living pack member (one use reaches the whole pack, or no clear read)"
+                   if near_kills <= 0 else "no map monster Life read")
         return [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": FROZEN_SPITE_ENTRY,
                  "basis": f"{FROZEN_SPITE}'s fragments need kills of Frozen enemies: {why}" + (f"; {how}" if how else ""),
                  "play": f"{FROZEN_SPITE} adds nothing against this boss alone."}]
@@ -24531,7 +24536,10 @@ def dazed_stats(build) -> dict:
             "_pin_primed": bool(getattr(build, "pin_primed", False)),
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
-            "_syzygy": getattr(build, "syzygy", None)}  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
+            "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
+            # (R10 MAP3) a mapping request's level and juice, so bosses.threshold_scale reads the map monsters' Poise
+            **{k: v for k, v in (getattr(build, "boss_stats", None) or {}).items()
+               if k in ("_mapping_level", "_map_juice")}}  # (recovery.MAPPING_KEY, packs.JUICE_KEY)
 
 
 # His Winnowing Flame's Grisly Pyres (MECH71; GEM5's verdict 14 Nov: The Unborn Lich is league-obtainable, an Abyss core
@@ -42795,7 +42803,9 @@ def kill_rate(stats: dict, own: float = 0.0, own_how: str = "") -> tuple[float, 
     """(enemies killed per second, all kills per second including your own minions Killed, how). `own`: minion_deaths'
     rate (only Killed minions, never expired or despawned ones)."""
     adds = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
-    if adds > 0:
+    if stats.get("_map_kills_how"):  # (R10 MAP1: a mapping request's kills, packs.kill_stats)
+        how = str(stats["_map_kills_how"])
+    elif adds > 0:
         how = (f"{adds:.3f} of the boss's adds killed per second (the boss preset's kill rate, LOW; every add taken as "
                "killed by the build)")
     else:
@@ -42812,7 +42822,7 @@ def kills_note(kills: tuple[float, float, str]) -> list[dict]:
     enemies, total, how = kills
     if total <= 0:
         return []
-    note = {"label": "Kills in the boss fight", "value": f"{total:.3f}/s ({enemies:.3f}/s of them enemies)", "basis": how,
+    note = {"label": "Kills while mapping" if str(how).startswith("map packs") else "Kills in the boss fight", "value": f"{total:.3f}/s ({enemies:.3f}/s of them enemies)", "basis": how,
             "confidence": "LOW"}
     if total > enemies:
         note["play"] = (f"Kill your own minions to feed on-Kill lines (Sacrifice, Explosive Demise): with it "

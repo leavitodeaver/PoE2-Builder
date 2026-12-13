@@ -5984,6 +5984,12 @@ def low_life_share(build: Any) -> tuple[float, str]:
 
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     life = bosses.life_share_of_pool(boss)
+    from builder.search import packs
+
+    if packs.MAP_ENEMY and packs.is_mapping_build(build):  # (R10 MAP3: the map monster PoB scores carries no Energy
+        # Shield (packs.map_enemy_config, not a boss); map monsters' own ES not read (some have it: an overcount of the
+        # Low Life share there, LOW-MEDIUM); the map's higher Cull, in PoB's CullMultiplier, is taken off below)
+        life, boss = 1.0, "a map monster"
     mult = number((getattr(build, "stats", None) or {}).get("CullMultiplier"))  # (the objective's base fields carry it)
     cull = min(max(1.0 - 1.0 / mult, 0.0), 0.99) if mult > 1.0 else 0.0
     share = max(LOW_LIFE_SHARE * life - cull, 0.0) / (1.0 - cull)
@@ -6305,6 +6311,14 @@ def boss_config(request: Any) -> dict:
     lands, PoB's otherwise)."""
     name = getattr(request, "boss", None)
     if not name:
+        # (R10 MAP2, the manager's 16:33 ruling) a mapping request naming no boss: its damage is scored against the MAP
+        # MONSTERS (packs.map_enemy_config: their resistances / Armour / Evasion / Culling threshold at the area level,
+        # not a boss); boss_stats carries the same level and juice
+        from builder.search import packs, recovery
+
+        stats = boss_stats(request)
+        if packs.MAP_ENEMY and packs.active(stats):
+            return {"boss": packs.map_enemy_config(stats[recovery.MAPPING_KEY], stats.get(packs.JUICE_KEY))}
         return {}
     try:
         from builder.search import bosses
@@ -6319,7 +6333,18 @@ def boss_stats(request: Any) -> dict:
     """The request's boss for the models that read it from the stats (boss_hits.boss_name's `_boss`: its hits per
     damage type, red-flash share): {} when it names none (they use the default preset)."""
     name = getattr(request, "boss", None)
-    return {"_boss": name} if name else {}
+    if name:
+        return {"_boss": name}
+    # (R10 MODEL22: recovery.MAPPING_KEY's note) a mapping request naming no boss: its Mind over Matter drain reads the
+    # mapping damage profile at the request's level
+    from builder.search import recovery
+
+    if recovery.MOM_MAPPING_PROFILE and str(getattr(request, "objective", "") or "") in ("mapping", "Objective.MAPPING"):
+        from builder.search import packs  # (R10 MAP1: the request's map juice, packs.JUICE)
+
+        return {recovery.MAPPING_KEY: float(min(getattr(request, "level", 0) or 0, recovery.MAPPING_MAX_LEVEL)),
+                packs.JUICE_KEY: packs.juice(getattr(request, "map_juice", None))[0]}
+    return {}
 
 
 MAX_EXTRA_POINTS = 2  # (R54-7: the Martyr of the First Edict's and Olroth's Boon's, one each)

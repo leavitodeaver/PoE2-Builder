@@ -391,6 +391,15 @@ def benefit_skill_time(stats: dict) -> float:
     """enemySkillTime as a "when hit" BENEFIT count may read it (Rage / charges / energy / buffs gained when hit):
     PoB's scored enemySkillTime (the defence cadence, the boss's Slow and Speed in it) rescaled to HIT_EVERY, one hit per
     damaging use, the fewest hits the tables allow (LOW). Never faster than the scored figure. Not for defences."""
+    if (stats or {}).get("_map_packs") and float(stats.get("enemySkillTime") or 0.0) > 0:
+        # (R10 MAP2: packs.with_map_packs' stats, a mapping request: one map monster hit before avoidance, the packs'
+        # pace at the build's clear; the callers that pass PoB's own stats still read the pinnacle, named)
+        return float(stats["enemySkillTime"])
+    from builder.search import packs  # (R10 MAP3: stats that carry a mapping request's level, built from build.stats or
+    # dazed_stats, read the packs' pace too, when they hold the build's clear; else the pinnacle's, as before)
+
+    if packs.active(stats or {}) and (mapped := packs.with_map_packs(stats)).get(packs.APPLIED):
+        return float(mapped["enemySkillTime"])
     name = of(stats).name
     every = float((stats or {}).get("enemySkillTime") or 0.0) or defence_hit_every(name)
     return max(every, every * HIT_EVERY[name] / defence_hit_every(name))
@@ -1136,6 +1145,10 @@ def of(stats: dict | None = None) -> Boss:
 def threshold_scale(stats: dict | None = None) -> float:
     """PoB's Heavy Stun / Freeze / Electrocute / Pin buildup x this = the buildup against the boss (938 / its poise);
     938 / 100 under the 'Poise x6 only' reading (POISE_X6_ONLY's note)."""
+    from builder.search import packs  # (R10 MAP3: a mapping request's map monsters, packs.poise_scale)
+
+    if (mapped := packs.poise_scale(stats)) is not None:
+        return mapped
     return POB_POISE / (100 if poise_x6_only(stats) else of(stats).poise)
 
 

@@ -85,6 +85,13 @@ class Objective(StrEnum):
     MAPPING = "mapping"
 
 
+class MapJuice(StrEnum):
+    """(R10 MAP1, THE USER 12 Dec: "add the juice setting, but use whatever density a t15 map with 3 tablets spawns,
+    roughly, as the default") how dense a mapping request's maps are: builder/search/packs.JUICE."""
+    PLAIN = "plain"  # a Waystone with no density lines and no tablets
+    T15_3_TABLETS = "t15_3_tablets"  # (the default) a tier-15 Waystone's density lines + 3 tablets
+
+
 class DamageType(StrEnum):
     PHYSICAL = "physical"
     FIRE = "fire"
@@ -311,6 +318,8 @@ class BuildRequest(Model):
     # type). None: the default preset (bosses.DEFAULT)
     boss: str | None = None
     dps_gate: float | None = Field(None, ge=0)  # below this, report infeasible with the closest result
+    # (R10 MAP1) a mapping request's map density (pack size, Magic / Rare packs): packs.JUICE; boss requests ignore it
+    map_juice: MapJuice = MapJuice.T15_3_TABLETS
 
     # (PREVIEW1; the user, 23 Nov 2026: announced 1.0 content, asterisked, OFF BY DEFAULT) offer the 1.0 preview gems
     # and weapon classes (builder/preview): every number they touch is "1.0 preview, subject to change"

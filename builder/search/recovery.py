@@ -577,7 +577,10 @@ def light_stun_lost(stats: dict) -> tuple[float, list[dict]]:
     from builder.search import boss_hits
 
     worst = boss_hits._worst()
-    if worst is not None and boss_hits.boss_name(stats) == worst:
+    if stats.get("_map_all_types"):  # (R10 MAP2: packs.on_you_view, the map packs at the build's clear)
+        rate, how = _light_stuns_raised(stats, "defence")
+        how = f"map packs: {how}"
+    elif worst is not None and boss_hits.boss_name(stats) == worst:
         picks = sorted(((*_light_stuns_raised(read), name) for name, read in boss_hits.real_readings(stats)),
                        key=lambda r: -r[0])
         rate, how, _ = picks[0]
@@ -1986,6 +1989,196 @@ def mom_cost_drain(drain: float, income: float, cost: float, hits: float, steady
     return (bound + steady, True) if bound < drain else (drain + steady, False)
 
 
+# (R10 MODEL22; the manager 12 Dec 11:56 (2): RE-CHECK THE BOSS'S LANDED-HIT RATE, THE USER's no-flat-rates rule) The
+# cost cap read the Mind over Matter drain at objective.boss_taken's DEFENCE cadence: PoB's scored enemySkillTime (on the
+# worst-case pinnacle 0.51 s, the Red Queen's every-strike pace, bosses.HITS_EVERY, mixed with the pooled worst hits),
+# every strike landing but for evade / block, no dodging, red-flash hits landing: 1.70-1.96 landed hits a second ALL
+# FIGHT on bt2 / bt8 / bt16 / bt17 (POE2T21301), ~110 a minute, against the ~6 a minute (4.5-9.5) of the 8 pinnacle fight
+# videos (RESEARCH41 R41-1). That cadence is the upper bound the DEFENCE floors keep on purpose (the user's MECHD4 rule:
+# defences at the fast rate); the cost cap is a DPS reading, and the cautious bound there zeroed every Mind over Matter
+# main. The model's HEADLINE hits on you (boss_hits.ailment_hits, the reading Chill / Freeze on you and the Light Stuns
+# already use) are: each real preset at its OWN cadence (bosses.HITS_EVERY for strikes, USE_EVERY for uses, the build's
+# Slows on the boss in it), evaded / blocked / avoided whole as PoB rolls it, red-flash hits AVOIDED by moving out (THE
+# USER'S RULING 21 Nov 04:32, its time cost taken off the main elsewhere: red_flash_time_share) and 2 in 3 of the rest
+# dodged by movement (THE USER'S RATE 21 Nov 05:20, boss_hits.ON_YOU_DODGE, from 8 fight videos: LOW-MEDIUM; not a flat
+# guess of ours). Deflection doesn't stop a hit landing (KeywordPopups Deflect: it prevents a share of the hit's damage):
+# it stays in the hit's size (objective.boss_taken's deflect factor). So the cap now reads that headline: the drain at the
+# landed STRIKES a second (each strike deals its damage), the per-hit bound (mom_cast_mana) at the landed USES a second
+# (a use's strikes land within ~1 s, so a pool emptied by its first strike can't refill before the next: one emptying
+# event a use, its strikes' Mana together), by one factor on the boss's cadence (the type mix the preset's damage
+# weights, as before; the per-type landed shares differ a little: LOW). On the worst-case pinnacle the real preset whose
+# hits drain the most Mana (real_readings: its own hits, shares and cadence), as chill_and_freeze_on_you resolves it.
+# A preset with no cadence table (a custom boss): the defence cadence, unchanged. The defence cadence is the row. The
+# survivability side (objective's boss_recovery, the flask overflow, the reset refunds) keeps the defence cadence (the
+# defence floor: the user's rule). POE2_MOM_HEADLINE_HITS=0: the defence cadence, as before.
+# The boss's Ignites on you (boss_hits.boss_ailments_on_you, the cap's steady part) were read at the same defence cadence;
+# for the cap they are read again at the chosen preset's headline hits (Assumptions' ailments pass, build.
+# boss_ignite_headline, per preset: mom_ignite_presets), the defence reading kept for survival.
+MOM_HEADLINE_HITS = os.environ.get("POE2_MOM_HEADLINE_HITS", "1") != "0"
+
+
+def mom_hit_reading(stats: dict, preset: str | None = None) -> tuple[dict, float, float, str, str | None]:
+    """(R10 MODEL22, the note above) (stats whose objective.boss_taken lands the headline STRIKES a second, the landed
+    USES a second, the defence cadence's landed hits a second, how, the preset read); (stats, defence, defence, "", None)
+    where the headline doesn't apply. `preset`: read that real preset only (the worst case's candidates)."""
+    from builder.search import bosses, boss_hits, objective
+
+    if MOM_MAPPING_PROFILE and _num(stats.get(MAPPING_KEY)) > 0:  # (a mapping request: MAPPING_KEY's note)
+        read, landed, defence, how = mapping_hit_reading(stats)
+        if how:
+            return read, landed, defence, how, MAPPING_PRESET
+    defence = objective.boss_taken(stats)[1]
+    if not MOM_HEADLINE_HITS or defence <= 0 or _num(stats.get("enemySkillTime")) <= 0:
+        return stats, defence, defence, "", None
+    name = boss_hits.boss_name(stats)
+    worst = boss_hits._worst()
+    reads = boss_hits.real_readings(stats) if worst is not None and name == worst else [(name, stats)]
+    best = None
+    for preset_name, read in reads:
+        if preset is not None and preset_name != preset:
+            continue
+        if preset_name not in bosses.HIT_EVERY or _num(read.get("enemySkillTime")) <= 0:
+            continue
+        on = {**read, "_onyou_source": True}
+        strikes = sum(boss_hits.ailment_hits({**on, "_onyou_cadence": "strike"}, t)[0]
+                      for t in objective.RECOVERY_DAMAGE_TYPES)
+        uses = sum(boss_hits.ailment_hits({**on, "_onyou_cadence": "use"}, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES)
+        landed = objective.boss_taken(read)[1]
+        if landed <= 0:
+            continue
+        scale = strikes / landed
+        scaled = {**read, "enemySkillTime": _num(read["enemySkillTime"]) / scale if scale > 0 else 1e12}
+        key = (mom_drain_parts(scaled)[0], uses)
+        if best is None or key > best[0]:
+            best = (key, preset_name, scaled, strikes, uses)
+    if best is None:
+        return stats, defence, defence, "", None
+    _, preset, scaled, strikes, uses = best
+    return scaled, min(uses, strikes), defence, (
+        f"{'the worst real preset for it, ' if len(reads) > 1 else ''}{preset}: {strikes:.2f} landed strikes/s in "
+        f"{min(uses, strikes):.2f} landed uses/s (its own cadence, red-flash hits avoided by moving out and 2 in 3 of the "
+        f"rest dodged: the user's rulings 21 Nov, boss_hits.ailment_hits, LOW-MEDIUM; the defence cadence's "
+        f"{defence:.2f} landed hits/s, every strike undodged, is the row)"), preset
+
+
+def mom_ignite_presets(stats: dict) -> list[str]:
+    """(R10 MODEL22) the presets mom_hit_reading may pick for `stats` (the worst case: every real one)."""
+    from builder.search import bosses, boss_hits
+
+    if MOM_MAPPING_PROFILE and _num(stats.get(MAPPING_KEY)) > 0:
+        return [MAPPING_PRESET]
+    name = boss_hits.boss_name(stats)
+    worst = boss_hits._worst()
+    names = list(bosses.REAL) if worst is not None and name == worst else [name]
+    return [n for n in names if n in bosses.HIT_EVERY]
+
+
+# (R10 MODEL22; the manager 12 Dec 11:14 (a) / 11:56 (1): a mapping request's drain reads ITS OWN fight, never the
+# pinnacle boss's) The MAPPING damage profile, for the cost cap's Mind over Matter drain on a request whose objective is
+# "mapping" and that names no boss (MAPPING_KEY in the stats; Assumptions.cap_stats). No mapping profile existed (bosses.py,
+# boss_hits.py and inner.boss_config hold the pinnacle presets only), so mapping requests read the pinnacle's hits. The
+# profile, each part labelled:
+# - the hit: PoB's own NON-BOSS enemy ("Is the enemy a Boss?: No", ConfigOptions.lua 1987-2007), from the game's monster
+#   damage table: each of Physical / Fire / Cold / Lightning monsterDamageTable[level] x 1.5 x normalEnemyDPSMult (1 / 4.40,
+#   Modules/Data.lua 295), Chaos that over 2.5 (HIGH that it is PoB's figure; MEDIUM that it is a map monster's average
+#   hit: PoB's authors' calibration, one eighth of its pinnacle figure per type, Data.lua 297), all five in one hit (PoB's
+#   "Average" damage type: each type weighted equally);
+# - the level: the character's level (PoB's default enemy level) capped at 80, 1.0's highest map area level (the
+#   manager 13:04 (3); MEDIUM-HIGH): MapTiers (1.0 export, snapshot-27339224) gives Waystone tier 1-16 = area level
+#   65-80, the uber-boss map areas are 79-80 (WorldAreas), and poe2db's Waystones page lists the same 65-80 (12 Dec).
+#   Lines that add monster levels ("Area has +1 to Monster Level", "Monsters have +1 Level": poe2db's Map Content,
+#   read only in a summary: UNVERIFIED) aren't read (a level low there);
+# - the pace: ONE monster hitting at PoB's 0.7 s (enemySpeed's placeholder; the build's Slows on the boss kept as a
+#   ratio), every hit evaded / blocked / avoided as PoB rolls it, none red-flash, none dodged (no source gives a dodge share
+#   for map monsters: the user's 2 in 3 is from pinnacle fights; it is the row). How many monsters hit at once while
+#   mapping is the build's clear speed and the map's packs: NOT modelled (LOW: one monster; named for THE USER);
+# - its Ignites on you: the boss_ailments_on_you reading at those hits, its burn scaled to the profile's Fire hit.
+# PoB's own TakenHit fields are read at the pinnacle's hits (the boss config): scaled per type by the profile's hit over
+# the one PoB was given (real_readings' linear rule: Armour against the smaller Physical hit understated, LOW-MEDIUM).
+# The Ignite chance is read at the preset's Fire share of hits, not the profile's fifth (LOW). The defences of a
+# mapping request still read the pinnacle (the floors' cautious side): a named gap.
+# POE2_MOM_MAPPING_PROFILE=0: mapping requests read the boss's hits, as before.
+MAPPING_KEY = "_mapping_level"
+MAPPING_PRESET = "mapping"
+MOM_MAPPING_PROFILE = os.environ.get("POE2_MOM_MAPPING_PROFILE", "1") != "0"
+NORMAL_ENEMY_DPS_MULT = 1 / 4.40  # PoB Modules/Data.lua 295 data.misc.normalEnemyDPSMult
+MAPPING_MAX_LEVEL = 80  # 1.0 MapTiers: Waystone tier 16 = area level 80 (the note above)
+MAPPING_HIT_EVERY = 0.7  # PoB's enemySpeed placeholder (ConfigOptions.lua 1984: 700 ms)
+
+
+@functools.lru_cache(maxsize=4)
+def _monster_damage_table(path: str) -> tuple[float, ...]:
+    text = Path(path).read_text(encoding="utf-8")
+    m = re.search(r"data\.monsterDamageTable\s*=\s*\{([^}]*)\}", text)
+    return tuple(float(v) for v in m.group(1).split(",") if v.strip()) if m else ()
+
+
+def mapping_hits(level: float) -> dict[str, float]:
+    """(R10 MODEL22, the note above) {type: the mapping profile's hit} at `level` (capped at MAPPING_MAX_LEVEL)."""
+    from builder.pob import data10
+
+    table = _monster_damage_table(str(data10.pob_data_file("Misc.lua")))
+    if not table:
+        return {}
+    lv = int(min(max(round(level), 1), MAPPING_MAX_LEVEL, len(table)))
+    hit = table[lv - 1] * 1.5 * NORMAL_ENEMY_DPS_MULT
+    return {"Physical": hit, "Fire": hit, "Cold": hit, "Lightning": hit, "Chaos": hit / 2.5}
+
+
+def mapping_hit_reading(stats: dict) -> tuple[dict, float, float, str]:
+    """(R10 MODEL22) (stats whose objective.boss_taken lands the mapping profile's hits, landed hits a second, the
+    pinnacle defence cadence's landed hits a second, how); (stats, ..., "") without MAPPING_KEY or the table."""
+    from builder.search import bosses, boss_hits, objective, packs
+
+    # (R10 MAP1: packs.py's note) the MAP PACKS, at the build's own clear: stats objective.prepare already rewrote read as
+    # they are; others are rewritten here (the same function); the one-monster profile below only with the packs off
+    # or no clear to read
+    if packs.active(stats):
+        read = stats if packs.APPLIED in stats else packs.with_map_packs(stats)
+        if reading := read.get(packs.APPLIED):
+            # (the defence floors read the same packs now, THE USER's "Use the mapping profile": one pace for both)
+            land = objective.boss_taken(read)[1]
+            return read, land, land, packs.describe(reading)
+    defence = objective.boss_taken(stats)[1]
+    level = _num(stats.get(MAPPING_KEY))
+    hits = mapping_hits(level) if MOM_MAPPING_PROFILE and level > 0 else {}
+    scored = _num(stats.get("enemySkillTime"))
+    if not hits or defence <= 0 or scored <= 0:
+        return stats, defence, defence, ""
+    name = boss_hits.boss_name(stats)
+    given = boss_hits.mean_hits(name)
+    shares = boss_hits.type_shares(name)
+    read = dict(stats)
+    for t in objective.RECOVERY_DAMAGE_TYPES:
+        if f"{t}TakenHit" in stats and given.get(t, 0) > 0 and shares.get(t, 0) > 0:
+            # (the profile's hit over PoB's, and equal type weights over the preset's: boss_taken weights by shares)
+            # (R10 MAP1, AUDIT91 A67-232: all five types in ONE hit, PoB's enemy, CalcDefence 2663; was x 1 / len(hits))
+            read[f"{t}TakenHit"] = _num(stats[f"{t}TakenHit"]) * hits[t] / given[t] / shares[t]
+        else:
+            read[f"{t}TakenHit"] = 0.0
+    slowed = scored / bosses.defence_hit_every(name)
+    evade, block = boss_hits.evade_block(stats)
+    landed = (1 - evade) * (1 - block) * boss_hits.hit_avoid_kept(stats) / (MAPPING_HIT_EVERY * slowed)
+    share = boss_hits.land_share(stats)
+    read["enemySkillTime"] = share / landed if landed > 0 else 1e12
+    lv = int(min(max(round(level), 1), MAPPING_MAX_LEVEL))
+    return read, landed, defence, (
+        f"the MAPPING profile (LOW-MEDIUM): one level-{lv} monster, PoB's own non-boss enemy from the game's monster "
+        f"damage table ({hits['Physical']:,.0f} a type, Chaos {hits['Chaos']:,.0f}), a hit every {MAPPING_HIT_EVERY:g} s"
+        + (f" x{slowed:.2f} (your Slows)" if abs(slowed - 1) > 1e-9 else "")
+        + f", {landed:.2f} landed hits/s (none dodged; how many monsters hit at once isn't modelled); the pinnacle's "
+        f"{defence:.2f} landed hits/s is the row")
+
+
+def mapping_ignite_scale(stats: dict) -> float:
+    """(R10 MODEL22) the mapping profile's Fire hit over the one PoB was given (the Ignite burn's size), 1 without it."""
+    from builder.search import boss_hits
+
+    hits = mapping_hits(_num(stats.get(MAPPING_KEY))) if MOM_MAPPING_PROFILE and _num(stats.get(MAPPING_KEY)) > 0 else {}
+    given = boss_hits.mean_hits(boss_hits.boss_name(stats)).get("Fire", 0.0)
+    return hits["Fire"] / given if hits and given > 0 else 1.0
+
+
 def es_hit_loss(stats: dict) -> float:
     """(MECHC95: BARKSKIN's note) the Energy Shield the boss's landed hits take a second (life_flows' Energy Shield part:
     each type's landed damage less its Energy Shield bypass), 0 without Energy Shield."""
@@ -2587,6 +2780,13 @@ def light_stun_sizes(stats: dict, deflect: float = 1.0) -> dict[str, float]:
     """{source type: its whole hit after mitigation, in stuns_taken_base's units} x `deflect` (the note above)."""
     from builder.search import boss_hits
 
+    from builder.search import packs
+
+    if packs.all_types_hit(stats):  # (R10 MAP2: a map hit Stuns at its whole size, every type in it: its Physical
+        # part at PHYSICAL_STUN_MORE, the others once; stated per type so stuns_taken_base's Physical factor nets out)
+        whole = sum(max(_num(stats.get(f"{t}TakenHit")), 0.0) * (PHYSICAL_STUN_MORE if t == "Physical" else 1.0)
+                    for t in boss_hits.TYPES)
+        return {t: whole / (PHYSICAL_STUN_MORE if t == "Physical" else 1.0) * deflect for t in boss_hits.TYPES}
     if boss_hits.shift_table(stats) is None:
         kept = boss_hits.type_avoid_kept(stats)  # (MECHD33 turn 4: each type x its share not avoided)
         return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * kept[t] * deflect for t in boss_hits.TYPES}

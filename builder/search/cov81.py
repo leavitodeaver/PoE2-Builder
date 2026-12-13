@@ -61,7 +61,9 @@ def tecrod_undying_mods(build) -> tuple[list[dict], list[dict]]:
         return [], []
     raw = build.call("activeSkills", supportStats=[TECROD_SOULS_STAT])["skills"]
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
-    kills = number(bosses.kill_stats(boss).get(bosses.KILLS_STAT))
+    from builder.search import packs  # (R10 MAP1: a mapping request's map packs at its own clear)
+
+    kills = number(packs.kill_stats(build, boss).get(bosses.KILLS_STAT))
     by_group: dict = {}
     for copy, (seconds, speed) in gasp.items():
         row = next((r for r in raw if r.get("name") == copy[0] and (copy[1] is None or r.get("group") == copy[1])), None)
