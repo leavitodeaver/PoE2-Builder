@@ -208,3 +208,77 @@ def test_the_chance_adds_to_lioneyes_repeats_in_one_factor():
     # inside the Presence: only the chance
     mods, _ = models.lioneye_model([LIONEYE, CHANCE], {"PresenceRadius": 60}, main, 5.0, True)
     assert {m["name"]: m["value"] for m in mods}["DPS"] == _pt.approx(25.0)
+
+
+# A failed recalculation is THAT CANDIDATE failing (PARSE2; the manager 13 Dec 16:37) ----------------------------------
+
+def _stub_build(error_text: str):
+    from builder.pob.engine import PobError
+    from builder.search.state import Build
+
+    build = object.__new__(Build)
+    build._stonefist = None
+
+    def dispatch(method, kwargs):
+        raise PobError(f"{method}: {error_text}")
+
+    build._dispatch = dispatch
+    return build
+
+
+def test_a_failed_recalculation_scores_the_change_as_invalid_and_is_counted():
+    from builder.pob.engine import PobError
+    from builder.search.state import recalc_failed_row
+
+    msg = ("bridge.lua:6420: PoB's recalculation failed (its numbers stayed the last good ones): ^1Error:\n\n^0In "
+           "'OnFrame': Classes/Item.lua:2253: attempt to index field 'slotModList' (a nil value)\n^8v0.23.1")
+    build = _stub_build(msg)
+    answer = build.call("setConfig", fields=["FullDPS", "Life"])
+    assert answer["stats"] == {"FullDPS": 0.0, "Life": 0.0} and "Item.lua:2253" in answer["recalcFailed"]
+    build.call("setConfig", fields=["FullDPS"])
+    assert build.recalc_failed == {"setConfig: In 'OnFrame': Classes/Item.lua:2253: attempt to index field "
+                                   "'slotModList' (a nil value)": 2}
+    assert build.call("setGroup", index=3, fields=[])["group"] == 3
+    with pytest.raises(PobError):  # (a load, or a new group: no stand-in answer; still counted)
+        build.call("loadXml", xml="<x/>")
+    with pytest.raises(PobError):
+        build.call("setGroup", index=None, fields=[])
+    assert sum(build.recalc_failed.values()) == 5
+    row = recalc_failed_row(build.recalc_failed)
+    assert row.startswith("PoB's calculation failed on 5 tried changes; each was scored as invalid and left out (")
+    assert recalc_failed_row({}) is None
+    # any other engine error is raised as before
+    with pytest.raises(PobError):
+        _stub_build("unknown passive node 7").call("setConfig", fields=[])
+
+
+FAIL_HOOK = """
+if not PARSE2_FAIL_WRAPPED then
+	PARSE2_FAIL_WRAPPED = true
+	local tab = build.calcsTab
+	local real = tab.BuildOutput
+	tab.BuildOutput = function(self, ...)
+		if PARSE2_FAIL then error("forced by the test") end
+		return real(self, ...)
+	end
+end
+"""
+
+
+def test_a_failed_recalculation_on_equip_puts_the_old_item_back(engine):
+    from builder.pob.engine import PobError
+
+    _spark(engine)
+    engine.call("equip", slot="Ring 2", raw=REAL, fields=[])
+    before = _life(engine)
+    engine.lua.run(FAIL_HOOK, "parse2_fail_hook")
+    engine.lua.run("PARSE2_FAIL = true", "parse2_fail_on")
+    try:
+        with pytest.raises(PobError, match="(?s)PoB's recalculation failed.*forced by the test"):
+            engine.call("equip", slot="Ring 2", raw=REAL.replace("+10 to maximum Life", "+500 to maximum Life"),
+                        fields=[])
+    finally:
+        engine.lua.run("PARSE2_FAIL = nil", "parse2_fail_off")
+    assert "+10 to maximum Life" in engine.call("equipped")["slots"]["Ring 2"]
+    engine.call("setAssumptions", mods=[], fields=[])
+    assert _life(engine) == pytest.approx(before)

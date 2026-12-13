@@ -40,7 +40,7 @@ from builder.search import involvement as involvement_mod  # (SEARCH71: the name
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
-from builder.search.state import merge_unloadable, unloadable_row  # (SEARCH73, A67-105)
+from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
@@ -666,6 +666,7 @@ class Run:
                 continue
             self.evals_done += result.get("evals", 0)
             merge_unloadable(self.__dict__.setdefault("unloadable_gems", {}), result.get("unloadable_gems"))  # (a stub Run too)
+            merge_unloadable(self.__dict__.setdefault("recalc_failed", {}), result.get("recalc_failed"))  # (PARSE2)
             # Every search's result, for comparing a run's lines: where it ended, its main group, the steps that ran
             # past the task's deadline (the hard stop caps them), its wall time, the time its clock left out, each
             # phase's seconds, evaluations and gain, its requirement raises and its reverts; the requirements
@@ -1709,6 +1710,11 @@ class Run:
         final["skipped_gems"] = skipped_gems  # (SEARCH73, AUDIT74's A67-105: the gems PoB couldn't load, named)
         if unloadable_row(skipped_gems):
             self.notes.append(unloadable_row(skipped_gems))
+        # (PARSE2, the manager 13 Dec 16:37) the changes PoB's calculation failed on: scored invalid, counted, named
+        failed = merge_unloadable(dict(getattr(self, "recalc_failed", None) or {}), final.get("recalc_failed"))
+        final["recalc_failed"] = failed
+        if recalc_failed_row(failed):
+            self.notes.append(recalc_failed_row(failed))
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
             # Said plainly, before anything else: no build met every requirement

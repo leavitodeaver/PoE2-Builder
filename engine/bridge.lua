@@ -8483,22 +8483,40 @@ function bridge.equip(args)
 	-- (JEWEL2) The item's jewel sockets open or close with it, as ItemSlotControl:Populate sets them (only a load runs it).
 	-- Before, facts and sourceLines missed a jewel socketed during a search and kept reading one whose item was swapped
 	-- away, while PoB's calculation (CalcSetup's jewelSocketCount check) had it right: probe POE2T7937
-	local equipped = slot.selItemId > 0 and build.itemsTab.items[slot.selItemId]
-	local jewelSockets = equipped and equipped.jewelSocketCount or 0
-	for i, jewelSocket in ipairs(slot.jewelSocketList or { }) do
-		jewelSocket.inactive = i > jewelSockets
+	local function openSockets(item)
+		local jewelSockets = item and item.jewelSocketCount or 0
+		for i, jewelSocket in ipairs(slot.jewelSocketList or { }) do
+			jewelSocket.inactive = i > jewelSockets
+		end
 	end
+	local equipped = slot.selItemId > 0 and build.itemsTab.items[slot.selItemId]
+	openSockets(equipped)
+	local wasActive = slot.active
 	if args.active ~= nil then
 		setSlotActive(args.slot, args.active and args.raw ~= nil)
 	end
-	forgetItem(old)
 	if args.recalc == false then
+		forgetItem(old)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
 		return { seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) }
 	end
 	local start = os.clock()
-	recalc()
+	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
+	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
+	-- and scores the candidate as invalid)
+	local ok, err = pcall(recalc)
+	if not ok then
+		slot:SetSelItemId(old and old.id or 0)
+		openSockets(old)
+		if args.active ~= nil then
+			setSlotActive(args.slot, wasActive and true or false)
+		end
+		forgetItem(equipped or nil)
+		recalc()
+		error(err, 0)
+	end
+	forgetItem(old)
 	return { seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
 

@@ -22,6 +22,21 @@ from builder.search.objective import (CLEAR_FIELDS, COST_CAP_GAP, COST_CAP_PAID,
 
 EPSILON = 1e-6  # smallest score gain worth committing
 SKIP_UNLOADABLE = os.environ.get("POE2_SEARCH_SKIP_UNLOADABLE", "1") != "0"  # (SEARCH73: Build._skip_unloadable)
+# (PARSE2) the bridge's recalc error text (engine/bridge.lua recalc) and Build._recalc_failed's switch / raised methods
+RECALC_FAILED = "PoB's recalculation failed"
+RECALC_AS_CANDIDATE = os.environ.get("POE2_SEARCH_RECALC_AS_CANDIDATE", "1") != "0"
+RECALC_RAISED = ("loadXml", "newBuild")
+
+
+def recalc_failed_row(counts: dict[str, int]) -> str | None:
+    """(PARSE2) The result's note on the changes PoB's calculation failed on (Build._recalc_failed): each was scored as
+    an invalid candidate and left out. None when none was."""
+    if not counts:
+        return None
+    total = sum(counts.values())
+    top = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
+    return (f"PoB's calculation failed on {total} tried change{'s' if total != 1 else ''}; each was scored as invalid and "
+            "left out (" + "; ".join(f"{n}x {why}" for why, n in top) + (", ..." if len(counts) > 3 else "") + ")")
 # A what-if case whose gem PoB can't load: no damage at all, so it scores NO_DAMAGE_OFFSET below every real case
 UNLOADABLE_RESULT = {"FullDPS": 0.0, "CombinedDPS": 0.0, "TotalDPS": 0.0, "SkillDPS": []}
 
@@ -550,6 +565,8 @@ class Build:
         try:
             result = self._dispatch(method, kwargs)
         except PobError as error:
+            if RECALC_FAILED in str(error) and RECALC_AS_CANDIDATE:
+                return self._recalc_failed(method, kwargs, error)
             if self._preview_reinstall(error):
                 try:
                     result = self._dispatch(method, kwargs)
@@ -573,6 +590,31 @@ class Build:
             kwargs = master_at_arms.before_call(self, method, kwargs)
             return master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
         return self.engine.call(method, **kwargs)
+
+    def _recalc_failed(self, method: str, kwargs: dict, error: BaseException) -> dict:
+        """(PARSE2; the manager 13 Dec 16:37: "a wrong number is worse than a stopped call", and a raised recalculation
+        is THAT CANDIDATE failing, never the run) PoB's calculation failed after this change (the bridge's recalc raises
+        what PoB's OnFrame used to swallow, leaving the last good numbers). Counted in self.recalc_failed ({reason: n},
+        the result's note: recalc_failed_row) and answered as a candidate with no damage (every asked field 0), so a
+        trial rejects it and puts its old state back, as for any worse candidate. An equip is already undone by the
+        bridge (the old item back, PoB's numbers good); any other change stays in PoB until the caller undoes it (a
+        caller that keeps it reads 0 from then on: the lower reading, never a wrong number).
+        POE2_SEARCH_RECALC_AS_CANDIDATE=0: raised as before."""
+        text = str(error)
+        reason = text[text.find(RECALC_FAILED) + len(RECALC_FAILED):]
+        reason = re.sub(r"^\s*\([^)]*\)\s*:?", "", reason)  # (the bridge's "(its numbers stayed ...):")
+        reason = re.sub(r"\^\d", "", reason).split("\n")
+        reason = next((line.strip() for line in reason if line.strip() and not line.strip().startswith("Error")), "?")[:160]
+        key = f"{method}: {reason}"
+        counts = self.__dict__.setdefault("recalc_failed", {})
+        counts[key] = counts.get(key, 0) + 1
+        # (a load, or a new group whose index the answer would have named: no candidate answer stands in; raised,
+        # counted)
+        if method in RECALC_RAISED or (method == "setGroup" and kwargs.get("index") is None):
+            raise error
+        fields = kwargs.get("fields") or getattr(getattr(self, "objective", None), "fields", None) or []
+        stats = {f: 0.0 for f in fields}
+        return {"seconds": 0.0, "stats": stats, "recalcFailed": reason, "results": [], "group": kwargs.get("index")}
 
     def _skip_unloadable(self, method: str, kwargs: dict, error: BaseException) -> Any:
         """(SEARCH73; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 14:59: "finalize must never ask PoB for a gem PoB
