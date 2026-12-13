@@ -4547,16 +4547,23 @@ class Search:
             for var in missing:
                 cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
         factor = 1.0
+        flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor, as weigh_uptimes keeps it)
         ratios = []
         for var in sorted(live):
             if not effects[var][1].get("in_stats"):  # (a share already in PoB's stats: LEDGER_VAR)
-                factor *= live[var] + (1.0 - live[var]) * bounded_ratio(cache[var][0])
+                share = live[var] + (1.0 - live[var]) * bounded_ratio(cache[var][0])
+                factor *= share
+                if var.startswith(FLASK_VAR):
+                    flask_part *= share
                 ratios.append(cache[var][0])
         # (SEARCH54, an OVERCOUNT between rounds) the last weighing's corrections for effects read together (a shared
         # flask / charm flag, either / or boxes) go with the product while all of a group's effects are still on
         for names, share in (getattr(self, "uptime_groups", None) or {}).items():
             if names <= live.keys():
                 factor *= share
+                if all(name.startswith(FLASK_VAR) for name in names):
+                    flask_part *= share
+        objective.flask_uptime_factor = flask_part
         factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
         floor_deltas = self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
@@ -4816,6 +4823,7 @@ class Search:
             # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
             self.gear.sync_flasks()
         objective.uptime_factor, objective.floor_deltas = 1.0, []
+        objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
         self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
         for key in [k for k in self.play_notes if k.startswith("uptime:")]:
@@ -4825,6 +4833,7 @@ class Search:
             on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
             factor = 1.0
+            flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
@@ -4833,6 +4842,8 @@ class Search:
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
+                if var.startswith(FLASK_VAR):
+                    flask_part *= share
                 if not info.get("in_stats"):
                     ratios.append(ratio)
                 floors = _uptime_floor_rows(self, var, up, on_stats, off_stats, deltas)
@@ -4849,9 +4860,11 @@ class Search:
                     "basis": f"{on:,.0f} DPS with it, {on * ratio:,.0f} without; the effects are weighed as independent "
                              f"of each other" + (f". Defences: {defence}" if defence else ""),
                     "confidence": uptime_confidence(getattr(self, "conditions", None), var)}
-            factor *= _weigh_shared_flags(self, effects, on_stats, on)
+            shared = _weigh_shared_flags(self, effects, on_stats, on)
+            factor *= shared
             factor *= _weigh_or_groups(self, effects, on_stats, on)  # (SEARCH51: A48-14 / A48-16)
             objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
+            objective.flask_uptime_factor = flask_part * shared  # (FINALIZE11: the flask slots and their shared flags)
             objective.floor_deltas = self.floor_without({var: up for var, (up, _) in effects.items()}, on_stats)
         self.build.score = objective.score(self.build.stats)
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its

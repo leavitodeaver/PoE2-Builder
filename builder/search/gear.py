@@ -1454,10 +1454,12 @@ class Gear:
         # is its DPS, so that blend is the old one. (Before, the goal VALUE was blended: on BALANCED sqrt(DPS x clear)
         # averaged, not the DPS inside it: the current item read under its settled score.)
         factor = getattr(objective, "uptime_factor", 1.0)
+        flask_part = getattr(objective, "flask_uptime_factor", 1.0)  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE)
         goal = getattr(objective, "goal", Goal.BOSS)
         try:
             if own < 1.0:
                 objective.uptime_factor = factor / own
+                objective.flask_uptime_factor = flask_part / own
                 out = [(objective.score(stats), stats) for _, stats in out]
             for i, (_, off_stats) in zip(part, scored[len(cases):]):
                 _, stats = out[i]
@@ -1472,6 +1474,7 @@ class Gear:
         finally:
             if own < 1.0:
                 objective.uptime_factor = factor
+                objective.flask_uptime_factor = flask_part
         return out
 
     def own_share(self, slot: str) -> float:  # (FLASK_OWN_SHARE; =0: 1.0, the old double count)

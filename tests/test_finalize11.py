@@ -53,3 +53,35 @@ def test_finalize_reads_its_workers_processor_share():
     assert inner.cpu_share(cpu, wall) < tail_costs.LOADED_SHARE
     src = inspect.getsource(inner.finalize_task)
     assert '"cpu share": cpu_share(cpu_started, wall)' in src and "cpu_started = time.process_time()" in src
+
+
+class _Objective:
+    def __init__(self, scale, flask_part):
+        self.scale, self.flask_uptime_factor = scale, flask_part
+
+    def dps(self, stats):
+        return stats["FullDPS"] * self.scale
+
+
+class _Build:
+    def __init__(self, scale, flask_part):
+        self.objective = _Objective(scale, flask_part)
+        self.stats = {"FullDPS": 1.0e6, "CombinedDPS": 1.0e6}
+        self.equipped = {}
+
+    def call(self, name, **_):
+        assert name == "noFlaskDps"
+        return {"FullDPS": 1.0e6, "CombinedDPS": 1.0e6}
+
+
+def test_the_fight_takes_the_flasks_off_once(monkeypatch):
+    from builder.search import flasks
+
+    # (scored x0.44 of Full DPS, of which the flask slots' own x0.6: PoB's no-flask reading has them off already)
+    once = flasks.fight_length(_Build(0.44, 0.6))
+    twice = flasks.fight_length(_Build(0.44, 1.0))
+    assert once[0] == pytest.approx(twice[0] * 0.6)
+    assert "the flask and charm slots' own x0.600 taken out" in once[1]
+    assert flasks.fight_length(_Build(0.9, 0.5))[0] == pytest.approx(twice[0] * 0.44)  # (capped at x1: never shorter)
+    monkeypatch.setattr(flasks, "FIGHT_FLASK_ONCE", False)  # (POE2_SEARCH_FIGHT_FLASK_ONCE=0: as before)
+    assert flasks.fight_length(_Build(0.44, 0.6))[0] == pytest.approx(twice[0])
