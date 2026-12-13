@@ -35,7 +35,8 @@ def test_held_right_after_the_ledger():
     a = _assumptions(scales, {WB: 0.088})
     a.ward_hold_presses()
     assert scales[WB] == pytest.approx(0.088) and scales[f"Ignite from {WB}"] == pytest.approx(0.088)
-    assert scales["Main"] == 1.0 and a.build.ward_held == (scales, {WB: 0.088, f"Ignite from {WB}": 0.088})
+    # (MODEL23: ward_held keeps the asked scales, not the share)
+    assert scales["Main"] == 1.0 and a.build.ward_held == (scales, {WB: 1.0, f"Ignite from {WB}": 1.0})
 
 
 def test_switch_off_or_nothing_told_holds_nothing(monkeypatch):
@@ -75,3 +76,28 @@ def test_hold_comes_off_when_ward_pays_for_every_use(monkeypatch):
     a.ward_hold_presses()
     a.ward_paid([{"name": WB, "wardCost": 50.0, "disabled": False, "group": 13}], [], "Main")
     assert scales[WB] == pytest.approx(1.0) and a.build.ward_held[1] == {}
+
+
+def test_a_hold_of_share_0_comes_off_again(monkeypatch):
+    """(MODEL23, TRAINFIX_12DEC (2): engine_items' finalize_sweeps test, ZeroDivisionError on TRAIN179) a Ward plan of
+    share 0 held the scale at 0 and stored 0 as the divisor: the next round read the asked rate back as 0, found Ward
+    enough for it and divided by 0. The asked scale is kept now: read back as asked, and restored when Ward pays."""
+    shares = iter([0.0, 1.0])
+    seen = []
+
+    def plan(uses, income, pool, parts, unread):
+        seen.append([u.rate for u in uses])
+        return next(shares), [{"label": "Ward", "basis": "b"}]
+    monkeypatch.setattr(models, "ward_plan", plan)
+    monkeypatch.setattr(Assumptions, "_ward_income", lambda self, skills, mods, main, uses: (0.0, [], [], 0.0))
+    monkeypatch.setattr(Assumptions, "ward_freed_time", lambda self, *a: [])
+    scales = {WB: 0.7, f"Ignite from {WB}": 0.7}
+    a = _assumptions(scales, {WB: 0.0})
+    a.ward_hold_presses()
+    assert scales[WB] == 0.0 and a.build.ward_held[1] == {WB: 0.7, f"Ignite from {WB}": 0.7}
+    skills = [{"name": WB, "wardCost": 50.0, "disabled": False, "group": 13}]
+    a.ward_paid(skills, [], "Main")
+    assert seen[-1] == [pytest.approx(0.7)] and scales[WB] == 0.0
+    a.ward_paid(skills, [], "Main")  # (share 1: was a ZeroDivisionError)
+    assert seen[-1] == [pytest.approx(0.7)]
+    assert scales == {WB: pytest.approx(0.7), f"Ignite from {WB}": pytest.approx(0.7)} and a.build.ward_held[1] == {}
