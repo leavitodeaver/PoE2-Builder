@@ -44,3 +44,57 @@
   sources: ["builder/search/models.py (MERGING_DOUBLE, merging_double_model)", "scratch/parse2/probe4.py",
             "scratch/parse2/p24335.log (POE2T24335)"]
   status: proposed
+
+- id: parse2-local-attack-chain-chance
+  title: '"Projectile Attacks have N% chance to Chain" (the 1.0 bow implicit and Alloy line; weapon-local)'
+  kind: pob_gap
+  match: '^Projectile Attacks have (\(\d+-\d+\)|\d+)% chance to Chain$'
+  replace: ['Projectile Attack Skills have {1}% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 stat local_additional_attack_chain_chance_% on BowImplicitLocalChanceToChain1 and AlloyChanceToChain1 (25-35)
+    (checked: every Mods row of game 27340507 whose id holds ChanceToChain / ExtraChain; the stat's other carrier is the
+    dagger implicit, next entry). PoB reads the 0.5 wording "N% chance to chain an additional time" (ModParser 920,
+    ChainChance, summed into ChainMax at CalcOffence 1431) but not this one. The stand-in "Projectile Attack Skills have N% chance
+    to chain an additional time" (ModParser 1303: SkillType RangedAttack) keeps "Projectile Attacks" but not the
+    weapon-local scope (a projectile attack used from another weapon set gets it too: LOW, an overcount there); "Attacks
+    with this Weapon have ..." (ModParser 1291) moved nothing in PoB (probe POE2T24337: ChainMax 2 -> 2 on Lightning
+    Arrow), "Projectile Attack Skills have 30% ..." 2 -> 2.3 (POE2T24338). On a lone boss a chain finds
+    no second target (KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"), so the line
+    moves only what reads the chain count: "per remaining Chain" damage (PoB's ChainRemaining) and the tool's ChainMax
+    readers.
+  sources: ["data/game-27340507/tables/Mods.json (BowImplicitLocalChanceToChain1, AlloyChanceToChain1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 920 / 1291", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining bow skill's tooltip chain count rises by the chance (shown as an average in PoB)."
+  status: proposed
+
+- id: parse2-local-attack-chain-always
+  title: '"Projectile Attacks Chain an additional time" (the 1.0 dagger implicit; weapon-local)'
+  kind: pob_gap
+  match: '^Projectile Attacks Chain an additional time$'
+  replace: ['Projectile Attack Skills have 100% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 DaggerImplicitExtraChain1: local_additional_attack_chain_chance_% 100 (the stat of the entry above at 100%;
+    checked as above). As above: ChainChance 100 = one more ChainMax for projectile attacks (stand-in as above); on a lone boss it moves
+    only the chain-count readers.
+  sources: ["data/game-27340507/tables/Mods.json (DaggerImplicitExtraChain1)", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining dagger attack's tooltip chain count rises by 1."
+  status: proposed
+
+- id: parse2-additional-chain-chance
+  title: '"Projectiles have N% additional chance to Chain" (the 1.0 Marksman-influenced hand wraps)'
+  kind: pob_gap
+  match: '^Projectiles have (\(\d+-\d+\)|\d+)% additional chance to Chain$'
+  replace: ['Projectiles have {1}% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 stat base_additional_chain_chance_% on HandWrapsMarksmanInfluenceChainToChainOffTerrain1 (25-45) and 2 (46-65)
+    (checked: every Mods row of game 27340507 whose id holds ChanceToChain / ChainOffTerrain; despite the id, the stat
+    is the plain chain chance; the terrain one, projectile_chance_to_chain_1_extra_time_from_terrain_%, is a different
+    stat, on other rows, which PoB reads as TerrainChainChance). Stand-in: PoB's ChainChance with ModFlag.Projectile
+    (ModParser 1307 / 920); real PoB (POE2T24337, on the gloves): ChainMax 2 -> 2.45 at 45%. On a lone boss: only the chain-count readers move (entry above).
+  sources: ["data/game-27340507/tables/Mods.json (HandWrapsMarksmanInfluenceChainToChainOffTerrain1 / 2)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 920 / 1307", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining projectile skill's tooltip chain count rises by the chance."
+  status: proposed

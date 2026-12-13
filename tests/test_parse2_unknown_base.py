@@ -360,3 +360,19 @@ def test_the_merging_skills_list_matches_the_1_0_data():
     rows = json.loads((tables / "ActiveSkills.json").read_text(encoding="utf-8"))
     typed = {r["DisplayedName"] for r in rows if 319 in (r.get("ActiveSkillTypes") or [])}
     assert typed == set(models.MERGING_SKILLS)
+
+
+# The 1.0 chain-chance lines' stand-ins (PARSE2; real PoB POE2T24339: ChainMax 2 -> 2.3 / 3 / 2.45 on Lightning Arrow) --
+
+@pytest.mark.parametrize("line, stand", [
+    ("Projectile Attacks have 30% chance to Chain", "Projectile Attack Skills have 30% chance to chain an additional time"),
+    ("Projectile Attacks have (25-35)% chance to Chain",
+     "Projectile Attack Skills have (25-35)% chance to chain an additional time"),
+    ("Projectile Attacks Chain an additional time", "Projectile Attack Skills have 100% chance to chain an additional time"),
+    ("Projectiles have 45% additional chance to Chain", "Projectiles have 45% chance to chain an additional time"),
+])
+def test_chain_chance_lines_become_pobs_chain_chance(line, stand):
+    from builder import ledger
+
+    entry, out = ledger.translate(line)
+    assert entry is not None and entry.raw["id"].startswith("parse2-") and out == [stand]
