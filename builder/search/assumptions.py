@@ -4979,20 +4979,27 @@ BELMUND_PROC = re.compile(r"^(\d+(?:\.\d+)?)% chance when you Reload an empty cl
 BELMUND_ENTRY = "model-items11-belmund-bandolier"
 
 
-def belmund_window_chance(bolts: float, firing: float, chance: float, seconds: float) -> float:
-    """The equivalent "chance to not expend Ammunition" (0..1) of a `chance` per empty-clip reload to fire free for
-    `seconds` (the note above): 4F / (4F + B / p)."""
+def belmund_window_chance(bolts: float, firing: float, chance: float, seconds: float, other: float = 0.0) -> float:
+    """The "chance to not expend Ammunition" (0..1) to ADD for a `chance` per empty-clip reload to fire free for `seconds`
+    (the note above), on top of the skill's `other` chance (0..1, PoB's own from the build's other lines): PoB SUMS
+    the chances (CalcOffence 3026-3037: EB = B / (1 - c)), so the add is 1 - B / (B / (1 - c) + 4Fp) - c, giving
+    EB = B / (1 - c) + 4Fp, the cycle's true shots a reload (AUDIT92 A67-249: before, 4F / (4F + B / p) alone, exact
+    only at c = 0: 6 bolts, 2/s, c 30% read 13.3 shots a reload vs 10.6, ~26% too many). With c = 0: 4F / (4F + B / p)."""
     if bolts <= 0 or firing <= 0 or chance <= 0 or seconds <= 0:
         return 0.0
-    free = seconds * firing
-    return free / (free + bolts / min(chance, 1.0))
+    other = min(max(other, 0.0), 1.0)
+    if other >= 1.0:
+        return 0.0  # (no bolt is ever expended: the windows add nothing)
+    shots = bolts / (1.0 - other) + seconds * firing * min(chance, 1.0)
+    return max(1.0 - bolts / shots - other, 0.0)
 
 
-def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m, proc_m
-                  ) -> tuple[list[dict], str, float]:
-    """(mods, how, bolts added) for one Ammunition skill (the note above): `count` / `firing` PoB's BoltCount / FiringRate
-    with the skill as main, `prior` the bolts this model added to it the round before."""
-    mods, parts, added = [], [], 0.0
+def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m, proc_m, free: float = 0.0,
+                  prior_q: float = 0.0) -> tuple[list[dict], str, float, float]:
+    """(mods, how, bolts added, chance added %) for one Ammunition skill (the note above): `count` / `firing` / `free` PoB's
+    BoltCount / FiringRate / ChanceToNotConsumeAmmo (%) with the skill as main, `prior` / `prior_q` the bolts and the
+    chance (%) this model added to it the round before (taken back out of PoB's: a round behind)."""
+    mods, parts, added, q = [], [], 0.0, 0.0
     if bolts_m is not None:
         base = max(count - prior, 0.0)
         added = math.floor(base * float(bolts_m.group(1)) / 100 + 1e-9)
@@ -5002,11 +5009,13 @@ def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m,
         count = base + added
     if proc_m is not None:
         chance, seconds = float(proc_m.group(1)) / 100, float(proc_m.group(2))
-        q = belmund_window_chance(count, firing, chance, seconds)
+        other = max(free - prior_q, 0.0) / 100  # (A67-249: the build's other chance, without this model's own)
+        q = belmund_window_chance(count, firing, chance, seconds, other)
         if q > 0:
             mods.append(models.raw_mod("ChanceToNotConsumeAmmo", "BASE", 100 * q, name, tag="BelmundProc"))
-        parts.append(f"{count:g} bolts a clip at {firing:.2f} a second: {q:.1%} of bolts fired free")
-    return mods, f"{name}: " + ", ".join(parts), added
+        parts.append(f"{count:g} bolts a clip at {firing:.2f} a second: +{q:.1%} chance not to expend Ammunition"
+                     + (f" on top of the build's other {other:.0%}" if other > 0 else ""))
+    return mods, f"{name}: " + ", ".join(parts), added, 100 * q
 
 
 def belmund_bandolier(build: Build, main: models.Skill | None, texts: list[str],
@@ -5018,29 +5027,34 @@ def belmund_bandolier(build: Build, main: models.Skill | None, texts: list[str],
     proc_m = next((m for t in texts if (m := BELMUND_PROC.match((t or "").strip()))), None)
     before = getattr(build, "belmund_bolts", None)
     before = before if isinstance(before, dict) else {}
-    build.belmund_bolts = {}
+    before_q = getattr(build, "belmund_chance", None)  # (A67-249: the chance this model added last round, per skill)
+    before_q = before_q if isinstance(before_q, dict) else {}
+    build.belmund_bolts, build.belmund_chance = {}, {}
     if (bolts_m is None and proc_m is None) or BELMUND_ENTRY in forbidden:
         return [], []
-    skills: list[tuple[str, float, float]] = []  # (name, bolts a clip, firing rate)
+    skills: list[tuple[str, float, float, float]] = []  # (name, bolts a clip, firing rate, chance not to expend %)
     if main is not None:
-        out = build.call("stats", fields=["BoltCount", "FiringRate"])
+        out = build.call("stats", fields=["BoltCount", "FiringRate", "ChanceToNotConsumeAmmo"])
         if number(out.get("BoltCount")) > 0:
-            skills.append((main.name, number(out.get("BoltCount")), number(out.get("FiringRate"))))
+            skills.append((main.name, number(out.get("BoltCount")), number(out.get("FiringRate")),
+                           number(out.get("ChanceToNotConsumeAmmo"))))
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
                       and (main is None or g["index"] != main.group)})
     if indices:
         for row in build.call("useRates", indices=indices)["rates"]:
             name = str(row.get("name") or "").split(":")[0].strip()  # (a stat set's label off: the skill's name)
             if number(row.get("boltCount")) > 0 and name and name not in {s[0] for s in skills}:
-                skills.append((name, number(row.get("boltCount")), number(row.get("firingRate"))))
+                skills.append((name, number(row.get("boltCount")), number(row.get("firingRate")),
+                               number(row.get("chanceNotConsumeAmmo"))))  # (bridge useRates, ITEMS14)
     label = "Belmund's Bandolier: Ammunition lines*"
     if not skills:
         return [], [{"label": label, "value": "0", "entry": BELMUND_ENTRY, "confidence": "MEDIUM",
                      "basis": "no skill of the build loads bolts (no Ammunition skill): 0"}]
     mods, parts = [], []
-    for name, count, firing in skills:
-        m, how, added = belmund_skill(name, count, firing, number(before.get(name)), bolts_m, proc_m)
-        build.belmund_bolts[name] = added
+    for name, count, firing, free in skills:
+        m, how, added, q = belmund_skill(name, count, firing, number(before.get(name)), bolts_m, proc_m, free,
+                                         number(before_q.get(name)))
+        build.belmund_bolts[name], build.belmund_chance[name] = added, q
         mods += m
         parts.append(how)
     return mods, [{"label": label, "entry": BELMUND_ENTRY, "confidence": "MEDIUM",

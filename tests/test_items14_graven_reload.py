@@ -116,3 +116,18 @@ def test_the_combo_takes_the_better_of_twice_and_once():
         twice = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, frozenset(), None, "", 0.3, True)[0]
         once = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, frozenset(), None, "", 0.3, False)[0]
         assert (twice[0]["value"] > once[0]["value"]) is better
+
+
+def test_belmund_proc_on_top_of_the_builds_other_chance():
+    # (AUDIT92 A67-249: PoB sums the chances; 6 bolts, 2/s, the build's other 30%, 25% for 4 s: 6 / 0.7 + 2 = 10.57 shots
+    # a reload, not the old 13.3)
+    q = assumptions.belmund_window_chance(6.0, 2.0, 0.25, 4.0, 0.30)
+    assert 6.0 / (1 - 0.30 - q) == pytest.approx(6.0 / 0.7 + 4 * 2 * 0.25)
+    assert assumptions.belmund_window_chance(6.0, 2.0, 0.25, 4.0) == pytest.approx(8.0 / (8.0 + 6.0 / 0.25))  # (c = 0)
+    assert assumptions.belmund_window_chance(6.0, 2.0, 0.25, 4.0, 1.0) == 0.0
+    mods, how, added, chance = assumptions.belmund_skill("Permafrost Bolts", 6.0, 2.0, 0.0, None,
+                                                         assumptions.BELMUND_PROC.match(
+                                                             "25% chance when you Reload an empty clip for that Crossbow "
+                                                             "skill to not expend Ammunition for 4 seconds"),
+                                                         30.0 + 100 * q, 100 * q)  # (PoB's reads last round's add too)
+    assert chance == pytest.approx(100 * q) and "on top of the build's other 30%" in how

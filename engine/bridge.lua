@@ -9560,6 +9560,9 @@ function bridge.useRates(args)
 				-- firing rate (CalcOffence 3020-3037), only for a skill that loads bolts
 				boltCount = type(output.BoltCount) == "number" and jsonNumber(output.BoltCount) or nil,
 				firingRate = type(output.FiringRate) == "number" and jsonNumber(output.FiringRate) or nil,
+				-- (ITEMS14, AUDIT92 A67-249: Belmund's proc on top of the skill's other chance not to expend Ammunition)
+				chanceNotConsumeAmmo = type(output.ChanceToNotConsumeAmmo) == "number"
+					and jsonNumber(output.ChanceToNotConsumeAmmo) or nil,
 				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
 				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
