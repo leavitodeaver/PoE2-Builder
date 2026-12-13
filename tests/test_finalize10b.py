@@ -19,6 +19,9 @@ def weighs(g):
 def test_light_form_puts_the_best_together_with_one_weigh(monkeypatch):
     g, puts = make([opt("Lesser Mana Flask", 1.01), opt("Ultimate Mana Flask", 1.02), opt("Topaz Charm", 1.005)],
                    monkeypatch)
+    options = {o.raw: o for o in g.candidates("Flask 1")}
+    # (FINALIZE11, AUDIT92 A67-273: an equip-dependent what-if, the current build's score plus the option's own gain)
+    g.deltas = lambda slot, raws: [(g.build.score + options[r].score - 1.0, options[r].stats) for r in raws]
     monkeypatch.setattr(gear_mod.clock, "now", lambda: 100.0)
     count, reweigh = weighs(g)
     rows = Gear.flask_fill(g, reweigh, stop=50.0)

@@ -4605,7 +4605,8 @@ class Gear:
 
         (FINALIZE10, FLASK_LIGHT's note) Already past `stop` when it starts, it runs its LIGHT form: each slot scores
         only bare_short_list's candidates, the best of each is put on, and ONE uptime weigh then judges them together
-        on the same checks (each one's own what-if score not lower too); if they fail together, they come off and each
+        on the same checks (each one's own what-if score not lower than the build it goes on, the earlier slots' picks
+        already on: AUDIT92 A67-273); if they fail together, they come off and each
         slot gets its one try as before, so no slot is left empty by the light form."""
         build, objective = self.build, self.build.objective
         self.flask_left: dict[str, str] = {}
@@ -4614,6 +4615,7 @@ class Gear:
         self.flask_light = light
         allowed = [*FLASK_SLOTS, *CHARM_SLOTS[:wildwood10.charm_slots(build, self.charges.charm_limit)]]
         out = []
+        short: dict[str, int] = {}
 
         def ranked_for(slot: str) -> tuple[list, int] | None:
             """The slot's candidates ranked (adjusted score, -price, name, option, raw what-if score) and how many there
@@ -4634,6 +4636,7 @@ class Gear:
             if (light or (stop is not None and clock.now() > stop)) and len(options) > BARE_SHORT:  # (past the window)
                 options = bare_short_list(options)
                 self.flask_short.append(slot)
+                short[slot] = len(options)  # (FINALIZE11, AUDIT92 A67-275: the row says so, as the bare fill's do)
             hard = hard_count(objective.deficits(build.stats))
             ranked = sorted(((self.adjusted(score, o), -(o.price or 0.0), o.name, o, score)
                              for o, (score, stats) in zip(options, self.deltas(slot, [o.raw for o in options]))
@@ -4667,7 +4670,8 @@ class Gear:
                 return
             out.append({"slot": slot, "name": kept.name, "price": kept.price or 0.0, "tried": False,
                         "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
-                        "dps_with": objective.dps(build.stats), "flask": True})
+                        "dps_with": objective.dps(build.stats), "flask": True,
+                        **({"short": short[slot]} if slot in short else {})})
 
         if not light:
             for slot in allowed:
@@ -4681,31 +4685,53 @@ class Gear:
         before, base_stats, spent = build.score, dict(build.stats), build.spent()
         hard = hard_count(objective.deficits(base_stats))
         weight = objective._weight(objective.deficits(base_stats))
+        # (FINALIZE11, AUDIT92 A67-273) each slot is ranked on the build that already holds the earlier slots' picks,
+        # so its own what-if is judged against THAT build's score, not the no-flask start: a pick that lowers the
+        # score is never put, however much an earlier slot gained. (A67-274) each row's own DPS step: the DPS just
+        # before its put and just after it (`steps`), the group's real weighed gain then shared out in proportion.
         put: list[tuple[str, list, int]] = []
+        steps: list[tuple[float, float]] = []
+        dropped: list[tuple[str, list, int]] = []  # (a falling-back group gives these their one real try too)
         for slot in allowed:
+            own_base, own_dps = build.score, objective.dps(build.stats)
             if (got := ranked_for(slot)) is None:
                 continue
             ranked, count = got
             if not ranked:
                 self.flask_left[slot] = f"every one of its {count} flasks / charms adds a game-limit shortfall"
                 continue
+            if ranked[0][4] < own_base - EPSILON:
+                self.flask_left[slot] = (f"the best of its {count} flasks / charms lowers the score on the build the "
+                                         "earlier slots' picks are on (its own what-if)")
+                dropped.append((slot, ranked, count))
+                continue
             self.put(slot, ranked[0][3])
             self.settle()
             put.append((slot, ranked, count))
+            steps.append((own_dps, objective.dps(build.stats)))
         if not put:
+            for slot, ranked, count in dropped:  # (alone on the start build: its one real try)
+                self.flask_left.pop(slot, None)
+                one_slot(slot, ranked, count, 1)
             return out
         if reweigh is not None:
             reweigh()
         together = (build.score >= before - EPSILON and hard_count(objective.deficits(build.stats)) <= hard
                     and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
-                    and build.spent() <= max(self.ctx.budget, spent) + 1e-9
-                    and all(ranked[0][4] >= before - EPSILON for _, ranked, _ in put))
+                    and build.spent() <= max(self.ctx.budget, spent) + 1e-9)
         if together:
-            for slot, ranked, _ in put:
+            start, total = objective.dps(base_stats), objective.dps(build.stats) - objective.dps(base_stats)
+            gains = [max(w - wo, 0.0) for wo, w in steps]
+            whole = sum(gains)
+            at = start
+            for (slot, ranked, _), gain in zip(put, gains):
                 option = ranked[0][3]
+                share = total * (gain / whole if whole > 0.0 else 1.0 / len(put))
                 out.append({"slot": slot, "name": option.name, "price": option.price or 0.0, "tried": False,
-                            "raised": build.score > before + EPSILON, "dps_without": objective.dps(base_stats),
-                            "dps_with": objective.dps(build.stats), "flask": True, "together": len(put)})
+                            "raised": build.score > before + EPSILON and (gain > 0.0 or whole <= 0.0),
+                            "dps_without": at, "dps_with": at + share, "flask": True, "together": len(put),
+                            **({"short": short[slot]} if slot in short else {})})
+                at += share
             return out
         for slot, _, _ in put:  # (they failed together: off again, and each slot its one try, as before)
             self.put(slot, None)
@@ -4713,7 +4739,8 @@ class Gear:
         if reweigh is not None:
             reweigh()
         self.flask_light = "fell back"
-        for slot, ranked, count in put:
+        for slot, ranked, count in sorted([*put, *dropped], key=lambda r: allowed.index(r[0])):
+            self.flask_left.pop(slot, None)
             one_slot(slot, ranked, count, 1)
         return out
 
@@ -4733,6 +4760,9 @@ class Gear:
                 play = (f"{f['name']} ({f['price']:g} divine) is the best-scoring flask or charm for a slot the search had "
                         "left empty, kept because the score, every floor and the budget stay as they are or better (one "
                         "weigh: a flask's part-time effects read a little high there, MEDIUM-LOW); no magic one was built")
+                if f.get("together", 1) > 1:  # (FINALIZE11, AUDIT92 A67-274)
+                    play += (f". It was kept with {f['together'] - 1} other flask / charm slot(s) on one weigh: its DPS "
+                             "here is its share of their weighed gain, in proportion to its own unweighed step (LOW)")
             elif f["raised"]:
                 play = f"{f['name']} ({f['price']:g} divine) raised the score in a slot the search had left empty"
             elif f["tried"]:

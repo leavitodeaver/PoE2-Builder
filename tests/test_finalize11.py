@@ -203,3 +203,78 @@ def test_the_light_gear_form_puts_a_rare_in_each_white_slot_late_fill_left(monke
     assert gear_module.LIGHT_GEAR  # (on by default; POE2_SEARCH_LIGHT_GEAR=0 skips it in fill_empty)
     src = inspect.getsource(gear_module.Gear.fill_empty)
     assert src.index("self.late_fill(") < src.index("self.light_gear(reweigh, skip=tried)") < src.index("bare_fill(")
+
+
+# AUDIT92 A67-273 / 274 / 275 (the flask fill's light form): an equip-dependent what-if, each slot judged against the
+# build it goes on, each row its own share, the short list named.
+def _equip_dependent(options, monkeypatch, slots):
+    from builder.search import gear as gear_mod
+    from tests.test_searchb29_flask_fill import make
+
+    g, _ = make(options, monkeypatch, slots=slots, equipped={})
+    build = g.build
+    # (the what-if: the CURRENT build's score plus the option's own (real - 1); its DPS likewise)
+    g.deltas = lambda slot, raws: [(build.score + o.real - 1.0, {"dps": build.stats["dps"] + o.stats["dps"] - 100.0})
+                                   for r in raws for o in options if o.raw == r]
+    put = g.put
+
+    def put_dps(slot, option):  # (each item adds its own DPS step)
+        put(slot, option)
+        build.stats = {"dps": 100.0 + sum(o.stats["dps"] - 100.0 for o in build.equipped.values()
+                                          if hasattr(o, "stats"))}
+    g.put = put_dps
+    monkeypatch.setattr(gear_mod.clock, "now", lambda: 100.0)
+    return g
+
+
+def test_a_light_pick_that_lowers_the_build_it_goes_on_is_not_kept(monkeypatch):
+    from builder.search.gear import Gear
+    from tests.test_searchb29_flask_fill import opt
+
+    up, down = opt("Ultimate Mana Flask", 1.10), opt("Topaz Charm", 0.99)
+    g = _equip_dependent([up, down], monkeypatch, ("Flask 1", "Charm 1"))
+    g.candidates = lambda slot: [up] if slot == "Flask 1" else [down]
+    rows = Gear.flask_fill(g, None, stop=50.0)
+    # (the old check read the charm's what-if 1.09 >= the no-flask 1.0 and kept it, its row raised=True)
+    assert [r["name"] for r in rows] == ["Ultimate Mana Flask"] and "Charm 1" not in g.build.equipped
+    assert "lowers the score on the build the earlier slots' picks are on" in g.flask_left["Charm 1"]
+
+
+def test_light_rows_carry_their_own_share_and_the_short_list(monkeypatch):
+    from builder.search import gear as gear_mod
+    from builder.search.gear import Gear
+    from tests.test_searchb29_flask_fill import opt
+
+    a = opt("Ultimate Mana Flask", 1.10, dps=130.0)
+    b = opt("Topaz Charm", 1.01, dps=110.0)
+    many = [opt(f"Filler {i}", 1.0, dps=100.0) for i in range(gear_mod.BARE_SHORT + 2)]
+    for i, o in enumerate(many):
+        o.level = i
+    a.level = b.level = 99
+    g = _equip_dependent([a, b, *many], monkeypatch, ("Flask 1", "Charm 1"))
+    g.candidates = lambda slot: [a, *many] if slot == "Flask 1" else [b]
+    rows = Gear.flask_fill(g, None, stop=50.0)
+    assert [(r["name"], r["dps_without"], r["dps_with"]) for r in rows] == [
+        ("Ultimate Mana Flask", 100.0, 130.0), ("Topaz Charm", 130.0, 140.0)]  # (not 100 -> 140 on both)
+    assert rows[0]["short"] == gear_mod.BARE_SHORT and "short" not in rows[1]
+    g.fillers, g.late_rows = rows, []
+    play = {r["var"]: r["play"] for r in Gear.filler_rows(g)}
+    assert "only the 6 highest-level items" in play["filler:Flask 1"]
+    assert "kept with 1 other flask / charm slot(s) on one weigh" in play["filler:Charm 1"]
+
+
+def test_a_dropped_light_slot_gets_its_one_try_when_the_group_falls_back(monkeypatch):
+    from builder.search.gear import Gear
+    from tests.test_searchb29_flask_fill import opt
+
+    bad = opt("Ultimate Life Flask", 1.05, real=0.97)  # (its what-if reads high; weighed, it falls: the group fails)
+    lone = opt("Topaz Charm", 0.99)  # (lowers the build with the life flask on: dropped from the group)
+    g = _equip_dependent([bad, lone], monkeypatch, ("Flask 1", "Charm 1"))
+    g.deltas = lambda slot, raws: [(g.build.score + (o.score if o is bad else o.real) - 1.0, {"dps": 100.0})
+                                   for r in raws for o in (bad, lone) if o.raw == r]
+    g.candidates = lambda slot: [bad] if slot == "Flask 1" else [lone]
+    tried = []
+    one = g.put
+    g.put = lambda slot, option: (tried.append((slot, option and option.name)), one(slot, option))[1]
+    assert Gear.flask_fill(g, None, stop=50.0) == [] and g.flask_light == "fell back"
+    assert ("Charm 1", "Topaz Charm") in tried and "none of the 1 best" in g.flask_left["Charm 1"]
