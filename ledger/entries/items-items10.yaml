@@ -1,0 +1,18 @@
+# ITEMS10 (13 Dec 2026): stand-ins for the new 1.0 uniques' lines PoB can't read (probes POE2T24120 / POE2T24121,
+# scratch/items10/probe10.py, probe10b.py; 1.0 overlay 27335028).
+
+- id: items-sword-skills-convert-physical-to-chaos
+  title: '"Sword Skills Convert N% of Physical Damage to Chaos Damage" (Makoto) as PoB''s Sword-attack conversion'
+  kind: pob_gap
+  match: '^Sword Skills Convert (\d+(?:\.\d+)?|\(\d+-\d+\))% of Physical Damage to Chaos Damage$'
+  replace: ['Sword Attacks have {1}% of Physical Damage Converted to Chaos Damage']
+  confidence: datamined
+  notes: >-
+    Makoto (live listing 11-12 Dec, RESEARCH111). PoB's generic "(%a+) skills convert N% of X damage to Y damage"
+    (ModParser 2641) tags the conversion SkillType[Sword], and PoB has no Sword skill type (Data/Global.lua SkillType has
+    no Sword entry), so the tag never matches: with vs without the line moved no output on Perfect Draw (POE2T24120 /
+    POE2T24121: 144.54 DPS both). The stand-in is PoB's own conversion with the Sword attack flag (ModFlag.Sword: a hit
+    with a sword weapon): Perfect Draw 144.54 -> 169.56 DPS (POE2T24121). An UNDERCOUNT before. "Sword Skills" read as
+    attacks made with a sword (UNVERIFIED for a non-attack skill that requires a sword; none is known).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 2641", "scratch/items10/probe10b.py (POE2T24121)"]
+  status: proposed

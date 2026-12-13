@@ -2361,6 +2361,20 @@
     "the Glory line is Gladiator Armour's own implicit (the 1.0 export)",
     "Daresso's Dance: the card names the buff but not what it grants (no KeywordPopups text read): UNVERIFIED, no reader"
    ]
+  },
+  {
+   "name": "Hinekora's Will",
+   "base": "Stellar Amulet",
+   "type": "Amulet",
+   "key": "Hinekora's Will, Stellar Amulet",
+   "only_1_0": true,
+   "raw": "Hinekora's Will\nStellar Amulet\nLevelReq: 44\nImplicits: 1\n+(5-7) to all Attributes\nGrants Skill: Level (1-20) Future-Past\n+1 to Level of all Spell Skills\n(20-30)% of Damage taken Recouped as Life\n(20-30)% of Damage taken Recouped as Mana\nSkills have 33% chance to not expend their Cooldowns when used\n33% chance for Recouped Life or Mana to have 1000% increased Recoup Speed\n",
+   "sources": [
+    "1.0 card (poe2db.tw/us/Hinekoras_Will, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 batches 11-13, held_inbox RECHECK7.txt; the manager 13 Dec 03:07)",
+    "ITEMS10 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 11",
+    "the attributes line is Stellar Amulet's own implicit (0.5 and the 1.0 export); the card lists the grant as an implicit too, written here as an explicit (the base's implicit is the attributes)"
+   ]
   }
  ]
 }

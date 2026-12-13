@@ -167,6 +167,33 @@
     "level": 1
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/boots.lua (Featherweight Boots: hidden, no defences, no requirement, no implicit, 3 sockets). 'like' Rawhide Boots with its Evasion set to 0 (ITEMS7)"
+  },
+  {
+   "name": "Cursed Blade",
+   "like": "Ultra Greatsword",
+   "type": "Two Hand Sword",
+   "weapon": {
+    "PhysicalMin": 62,
+    "PhysicalMax": 104,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25,
+    "Range": 16
+   },
+   "req": {
+    "level": 65,
+    "str": 79,
+    "dex": 57
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua (Cursed Blade: Physical 62-104, crit 5%, 1.25 attacks/s, range 16, level 65, 79 Str, 57 Dex, 4 sockets, implicit '(10-20)% increased Parried Debuff Magnitude', written in the unique's text). 'like' Ultra Greatsword (a two-hand sword, 1.0's Montante: a rename, not a swap) with Cursed Blade's own weapon numbers (ITEMS10)"
+  },
+  {
+   "name": "Scarlet Pendant",
+   "like": "Crimson Amulet",
+   "type": "Amulet",
+   "req": {
+    "level": 60
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/amulet.lua (Scarlet Pendant: level 60, implicit '(15-25)% of Skill Mana Costs Converted to Life Costs', written in the unique's text). 'like' Crimson Amulet (an amulet 1.0 doesn't rename) for the rest, its implicit dropped (ITEMS10)"
   }
  ],
  "uniques": [
@@ -507,6 +534,37 @@
     "the card has this one line (RESEARCH111: no live listing to check it)"
    ],
    "confidence": "MEDIUM (a 1.0 card)"
+  },
+  {
+   "name": "Makoto",
+   "base": "Cursed Blade",
+   "type": "Two Hand Sword",
+   "key": "Makoto, Cursed Blade",
+   "raw": "Makoto\nCursed Blade\nLevelReq: 65\nImplicits: 1\n(10-20)% increased Parried Debuff Magnitude\nGrants Skill: Level (1-20) Perfect Draw\n(300-350)% increased Physical Damage\n(13-23)% increased Attack Speed\nSword Skills Convert 73% of Physical Damage to Chaos Damage\nGain 1 Entropic Wasting every 1 seconds if you haven't Perfectly Timed a Skill Recently\nTake 100 Chaos Damage per second per Entropic Wasting while not on Low Life\nLose all Entropic Wasting when you Perfectly Time a Skill\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS10 (13 Dec 2026): live trade listing (Conquerors of Wraeclast, 1 listing, 11-12 Dec; ranges from the listed item data, RESEARCH111); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 batches 11-13, held_inbox RECHECK7.txt; the manager 13 Dec 03:07)",
+    "ITEMS10 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Cursed Blade is a 1.0 base 0.5 lacks: the preview's base row (ITEMS10)",
+    "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 15",
+    "the Parried line is Cursed Blade's own implicit (the 1.0 export)"
+   ],
+   "confidence": "HIGH (live listing: ranges)"
+  },
+  {
+   "name": "Reins of the Lord",
+   "base": "Scarlet Pendant",
+   "type": "Amulet",
+   "key": "Reins of the Lord, Scarlet Pendant",
+   "raw": "Reins of the Lord\nScarlet Pendant\nLevelReq: 60\nImplicits: 1\n(15-25)% of Skill Mana Costs Converted to Life Costs\n+(175-225) to maximum Life\n(25-50)% increased Armour\n(20-30)% increased Magnitude of Bleeding you inflict\nLosing Life causes you to gain that much Corrupted Blood\n(25-100)% reduced additional Life Loss from Corrupted Blood\nWhen Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood\n",
+   "not_modelled": [],
+   "sources": [
+    "ITEMS10 (13 Dec 2026): live trade listing (Conquerors of Wraeclast, 1 listing, 11-12 Dec; ranges from the listed item data, RESEARCH111); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 batches 11-13, held_inbox RECHECK7.txt; the manager 13 Dec 03:07)",
+    "ITEMS10 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
+    "Scarlet Pendant is a 1.0 base 0.5 lacks: the preview's base row (ITEMS10)",
+    "the Mana-to-Life cost line is Scarlet Pendant's own implicit (the 1.0 export; BaseItemTypes.Implicit_Mods, build 27312575, RESEARCH111)"
+   ],
+   "confidence": "HIGH (live listing: ranges)"
   }
  ],
  "left_out_for_now": {
