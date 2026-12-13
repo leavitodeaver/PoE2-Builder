@@ -2117,7 +2117,8 @@ def mapping_hit_reading(stats: dict) -> tuple[dict, float, float, str]:
     for t in objective.RECOVERY_DAMAGE_TYPES:
         if f"{t}TakenHit" in stats and given.get(t, 0) > 0 and shares.get(t, 0) > 0:
             # (the profile's hit over PoB's, and equal type weights over the preset's: boss_taken weights by shares)
-            read[f"{t}TakenHit"] = _num(stats[f"{t}TakenHit"]) * hits[t] / given[t] * (1 / len(hits)) / shares[t]
+            # (R10 MAP1, AUDIT91 A67-232: all five types in ONE hit, PoB's enemy, CalcDefence 2663; was x 1 / len(hits))
+            read[f"{t}TakenHit"] = _num(stats[f"{t}TakenHit"]) * hits[t] / given[t] / shares[t]
         else:
             read[f"{t}TakenHit"] = 0.0
     slowed = scored / bosses.defence_hit_every(name)

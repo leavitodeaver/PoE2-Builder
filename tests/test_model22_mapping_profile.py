@@ -41,3 +41,19 @@ def test_the_switch_and_the_request(monkeypatch):
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="mapping", level=95)) == {recovery.MAPPING_KEY: 80.0}
     assert inner.boss_stats(SimpleNamespace(boss=None, objective="boss", level=95)) == {}
     assert inner.boss_stats(SimpleNamespace(boss="The Bodach", objective="mapping", level=95)) == {"_boss": "The Bodach"}
+
+
+def test_a_mapping_hit_carries_all_five_types_at_once():
+    """(R10 MODEL23, AUDIT91 A67-232, back on model10 through the mom21 port: map-1's fix) PoB's enemy hit carries every
+    type at once (CalcDefence 2663), so the profile's hit is each type's whole size, never x 1 / the number of types:
+    read at a fifth, a Mind over Matter build looked able to cast more than it can pay."""
+    from builder.search import boss_hits
+
+    stats = {**STATS, recovery.MAPPING_KEY: 80.0}
+    read = recovery.mapping_hit_reading(stats)[0]
+    hits = recovery.mapping_hits(80)
+    name = boss_hits.boss_name(stats)
+    given, shares = boss_hits.mean_hits(name), boss_hits.type_shares(name)
+    for t in objective.RECOVERY_DAMAGE_TYPES:
+        if given.get(t, 0) > 0 and shares.get(t, 0) > 0:
+            assert read[f"{t}TakenHit"] == pytest.approx(1500 * hits[t] / given[t] / shares[t])
