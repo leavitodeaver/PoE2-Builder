@@ -563,6 +563,21 @@ def augment_effect_source(base: dict) -> tuple[str, str] | None:
 # Seconds Gear.fill_empty gives each filler item's socket fill (LOW: a search-effort setting; a fill is 1-3 what-if calls)
 FILL_EMPTY_SOCKET_SECONDS = 20.0
 
+# (FINALIZE11; the manager 13 Dec 14:56 (3), BUILDTEST10's F31: THE USER's own Benevolence request, POE2T16293, delivered
+# white "Unset Ring" x2, a plain Utility Belt and white Boots / Amulet, resistances 16 / 26 / 32 of 75) the last gear round
+# was cut before the Helmet ("each kept the item it had"), late_fill's full rounds got no time ("time ran out before real
+# items were built and scored for this slot"), and the filler trials and bare_fill fill EMPTY slots only, so a WHITE slot
+# no full round reached stayed white. The gear round's LIGHT form: each gear slot late_fill didn't decide that is still
+# empty or white (late_slots) gets one rare built in LIGHT_RARE_SECONDS (Gear.build_rare: its base and affix screens, then
+# affix by affix on the full score, floor penalties in it, so a missing resistance ranks; cut, it keeps the affixes it has:
+# partial beats empty), no sockets or anoints; put on when its what-if scores no lower and adds no game-limit shortfall,
+# kept when the budget holds after the put; one uptime weigh after the last. It runs whatever the time left, as the flask
+# fill's light form does (every slot reached), so its seconds are in the fillers' reading. A slot it fills keeps a "Not
+# finished" row naming the light rare (Continue builds a full one). LOW: 8 s a slot is a time budget. POE2_SEARCH_LIGHT_GEAR=0:
+# as before (late_fill's slots past its window stay as they were)
+LIGHT_GEAR = os.environ.get("POE2_SEARCH_LIGHT_GEAR", "1") != "0"
+LIGHT_RARE_SECONDS = 8.0
+
 
 # (SEARCHB16; the manager 1 Dec 17:08: a white item in a delivered build is an empty slot in disguise) "0" turns Gear.late_fill
 # off: before the filler pass, each gear slot the search left empty or white gets a full gear round's work on that slot alone
@@ -4364,6 +4379,7 @@ class Gear:
 
         build, objective = self.build, self.build.objective
         self.late_rows = []
+        self.light_rows = []  # (FINALIZE11: light_gear's rows)
         self.fill_seconds = {}  # (FINALIZE3: each part's seconds, finalize's "fillers" trace row)
         mark = clock.now()
         if seconds and late_fill_on():
@@ -4371,6 +4387,10 @@ class Gear:
             self.late_fill(late_end if hard_end is None else min(late_end, hard_end), reweigh, rescore)
         tried = {row["slot"] for row in self.late_rows}
         self.fill_seconds["late fill"], mark = clock.now() - mark, clock.now()
+        if LIGHT_GEAR and seconds is not None:  # (FINALIZE11: the gear round's light form, every slot late_fill left)
+            self.light_gear(reweigh, skip=tried)
+            if self.light_rows:
+                self.fill_seconds["light gear"], mark = clock.now() - mark, clock.now()
         filled = []
         # (FINALIZE2, F41) the scored trials' window; None: unbounded (the switch off, or no finalize seconds given)
         stop = (clock.now() + max(FILLERS_MIN_SECONDS, FILLERS_RATIO * seconds)
@@ -4448,6 +4468,45 @@ class Gear:
                 clock.now() - mark)  # (SEARCHB30, A67-195: in the "fillers" row; FINALIZE10: its light form named)
         self.fillers = filled
         return filled
+
+    def light_gear(self, reweigh: Callable[[], None] | None = None, skip: set[str] | frozenset = frozenset()) -> list[dict]:
+        """(FINALIZE11, LIGHT_GEAR's note) Each gear slot of late_slots not in `skip` (late_fill decided those) gets one
+        rare built in LIGHT_RARE_SECONDS, put on when its what-if scores no lower (price-adjusted) and adds no game-limit
+        shortfall, kept when the budget holds after the put; one `reweigh` after the last put. Rows in self.light_rows:
+        {slot, was, tried, before, after, kept}."""
+        build, objective = self.build, self.build.objective
+        rows: list[dict] = []
+        self.light_rows = rows
+        put_any = False
+        for slot in [s for s in self.late_slots() if not is_flask_slot(s) and s not in skip]:
+            was = build.equipped.get(slot)
+            before, spent = build.score, build.spent()
+            hard = hard_count(objective.deficits(build.stats))
+            option = self.build_rare(slot, clock.now() + LIGHT_RARE_SECONDS)
+            row = {"slot": slot, "was": was.name if was is not None else None, "tried": option.name if option else None,
+                   "before": round(before, 4), "after": None, "kept": False}
+            rows.append(row)
+            if option is None:
+                continue
+            score, stats = self.deltas(slot, [option.raw])[0]
+            row["after"] = round(self.adjusted(score, option), 4)
+            if self.adjusted(score, option) < before - EPSILON or hard_count(objective.deficits(stats)) > hard:
+                continue
+            self.put(slot, option)
+            self.settle()
+            if build.spent() > max(self.ctx.budget, spent) + 1e-9 or hard_count(objective.deficits(build.stats)) > hard:
+                self.put(slot, was)
+                self.settle()
+                continue
+            row["kept"], put_any = True, True
+            affixes = len(getattr(option, "affixes", None) or ())
+            unfinished.note(self, "gear", slot, detail=(
+                "time ran out before a full gear round reached this slot; it got a light rare instead"
+                + (f" ({affixes} affixes)" if affixes else "") + f", built in {LIGHT_RARE_SECONDS:.0f} s with no sockets "
+                "or anoints"))
+        if put_any and reweigh is not None:
+            reweigh()
+        return rows
 
     def bare_fill(self, reweigh: Callable[[], None] | None = None, short: bool = False) -> list[dict]:
         """(SEARCH71, NO_EMPTY_SLOT) Each gear slot fill_empty left empty gets the best-scoring item it can afford that

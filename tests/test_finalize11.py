@@ -135,3 +135,71 @@ def test_the_fight_takes_the_flasks_off_once(monkeypatch):
     assert flasks.fight_length(_Build(0.9, 0.5))[0] == pytest.approx(twice[0] * 0.44)  # (capped at x1: never shorter)
     monkeypatch.setattr(flasks, "FIGHT_FLASK_ONCE", False)  # (POE2_SEARCH_FIGHT_FLASK_ONCE=0: as before)
     assert flasks.fight_length(_Build(0.44, 0.6))[0] == pytest.approx(twice[0])
+
+
+# --- (3) BUILDTEST10's F31: the gear round's light form reaches every slot late_fill left -------------------------------
+
+def test_the_light_gear_form_puts_a_rare_in_each_white_slot_late_fill_left(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import gear as gear_module, unfinished
+
+    class Objective:
+        def deficits(self, stats):
+            return stats.get("deficits", [])
+
+    class FakeBuild:
+        def __init__(self):
+            self.score, self.objective, self.stats = 10.0, Objective(), {}
+            self.equipped = {"Ring 1": SimpleNamespace(name="Unset Ring"), "Ring 2": SimpleNamespace(name="Unset Ring"),
+                             "Belt": SimpleNamespace(name="Utility Belt"), "Boots": None, "Flask 1": None}
+            self.cost = 0.0
+
+        def spent(self):
+            return self.cost
+
+    rares = {"Ring 1": ("Rare Ring", 10.5, 1.0), "Ring 2": ("Rare Ring", 9.0, 1.0),  # (Ring 2's scores lower: not put)
+             "Belt": ("Rare Belt", 10.2, 50.0),  # (over the budget once put: taken off again)
+             "Boots": ("Rare Boots", 10.3, 2.0)}
+
+    class FakeGear(gear_module.Gear):
+        def __init__(self):
+            self.build, self.ctx, self.calls = FakeBuild(), SimpleNamespace(budget=20.0), []
+
+        def late_slots(self, flasks=False):
+            return ["Ring 1", "Ring 2", "Belt", "Boots", "Flask 1", "Amulet"]
+
+        def build_rare(self, slot, deadline):
+            assert deadline > 0
+            if slot not in rares:
+                return None
+            name, _, price = rares[slot]
+            return SimpleNamespace(name=name, raw=slot, price=price, affixes=("a", "b", "c"))
+
+        def deltas(self, slot, raws):
+            return [(rares[slot][1], {})]
+
+        def adjusted(self, score, option):
+            return score
+
+        def put(self, slot, option):
+            self.calls.append(("put", slot, getattr(option, "name", None)))
+            self.build.equipped[slot] = option
+            self.build.cost = sum(getattr(o, "price", 0.0) or 0.0 for o in self.build.equipped.values() if o is not None)
+
+        def settle(self):
+            return False
+
+    weighs = []
+    g = FakeGear()
+    rows = g.light_gear(lambda: weighs.append(1), skip={"Amulet"})
+    assert [(r["slot"], r["kept"]) for r in rows] == [("Ring 1", True), ("Ring 2", False), ("Belt", False),
+                                                       ("Boots", True)]
+    assert g.build.equipped["Ring 1"].name == "Rare Ring" and g.build.equipped["Ring 2"].name == "Unset Ring"
+    assert g.build.equipped["Belt"].name == "Utility Belt"  # (put, over the budget, put back)
+    assert weighs == [1]  # (one weigh after the last put)
+    parts = {r["part"]: r["detail"] for r in unfinished.rows(g) if r["step"] == "gear"}
+    assert set(parts) == {"Ring 1", "Boots"} and "a light rare instead (3 affixes)" in parts["Boots"]
+    assert gear_module.LIGHT_GEAR  # (on by default; POE2_SEARCH_LIGHT_GEAR=0 skips it in fill_empty)
+    src = inspect.getsource(gear_module.Gear.fill_empty)
+    assert src.index("self.late_fill(") < src.index("self.light_gear(reweigh, skip=tried)") < src.index("bare_fill(")
