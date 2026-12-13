@@ -1061,9 +1061,14 @@ def test_tornado_copies_read_tornado_shots_level_and_use_rate(engine):
     group = next(g for g in build.groups() if g["main"])
     gems = [dict(x, level=20) for x in group["gems"] if not x["support"]] + [
         {"name": "Tornado Shot", "support": False, "level": 20, "quality": 0, "enabled": True}]
-    build.call("setGroup", index=group["index"], gems=gems)
+    # (R10 MODEL23, TRAIN179B 01:15) the scored set pinned: which of Lightning Arrow's sets the search scores is its own
+    # choice (since MODEL20's passes it picks the Beam set on this skeleton; GEM32's LONE_BOSS_SETS scales a Beam-scored
+    # use to the arrow's damage), and the fed ProjectileCount stands for the scored set's arrows. Set 1 is the
+    # "Projectile" set (the 1.0 overlay's LightningArrowPlayer statSets[1]), the arrow fired at the Tornado
+    build.call("setGroup", index=group["index"], gems=gems, statSet=1)
     found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
     main = next(s for s in found if s.name == "Lightning Arrow")
+    assert main.stat_set == "Projectile", main.stat_set
     # (MECHC39) the boss's Chill and Freeze slow Tornado Shot's use rate (useRates) but not the fixed Speed 2.0 fed
     # below: read both unslowed
     build.call("setAssumptions", mods=[m for m in search.assumptions.mods if m.get("tag") != "BossChill"], fields=[])
@@ -1071,6 +1076,17 @@ def test_tornado_copies_read_tornado_shots_level_and_use_rate(engine):
     print(notes)
     assert "8 arrows" in notes[0]["basis"] and "-41% more" in notes[0]["basis"], notes
     assert len(mods) == 1 and mods[0]["skill"] == "Lightning Arrow" and mods[0]["scale"] > 0, mods
+    # The Beam set scored (statSets[2]): its beams are made where the arrow hits, not fired at the Tornado, so the
+    # arrows counted are the Projectile set's own (models.tornado_fired_count, PoB's setRates), not the fed 4
+    build.call("setGroup", index=group["index"], statSet=2)
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    main = next(s for s in found if s.name == "Lightning Arrow")
+    assert main.stat_set == "Beam", main.stat_set
+    mods, notes = search.assumptions.tornado_copies(found, main, {"ProjectileCount": 4, "Speed": 2.0})
+    print(notes)
+    assert "the scored Beam set's 4 projectiles" in notes[0]["basis"] and "the Projectile set's 1 a use" in notes[0]["basis"]
+    # (one arrow a use: its one ring copy at -41% gains nothing over the direct hit, so no mod; POE2T24217)
+    assert mods == [] and notes[0]["value"].startswith("x1 (shoot the boss directly)"), (mods, notes)
 
 
 def test_toxic_growth_explosion_is_held_to_its_pustule_limit(engine):
