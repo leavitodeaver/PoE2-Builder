@@ -1129,7 +1129,9 @@ def is_targe_10(base: dict) -> bool:
             or (is_shield(base.get("type")) and (name.endswith(" Targe") or name in TARGE_NAMES_10)))
 
 
-# (R10 ITEMS14, the manager 13 Dec 07:06) Every base's 1.0 implicit from the 1.0 export (builder/data/base_implicits_10.json,
+# (R10 ITEMS14, the manager 13 Dec 07:06) The 1.0 implicit of every base the export's Bases files hold (AUDIT92 A67-289:
+# no ring, claw or jewel files there, so those keep their 0.5 implicit; the 29 rings checked against live are unchanged)
+# from the 1.0 export (builder/data/base_implicits_10.json,
 # tools/gen_base_implicits10.py: PoB's 0.5 Bases/*.lua against the export game-27335028's, the game's own files). Before,
 # with the PoB data overlay off (current.txt held until release day), GameData.bases were 0.5's plus the notes' swaps
 # above, so 189 bases kept a 0.5 implicit: Assassin Garb's "5% increased Movement Speed" (gone in 1.0) let a build pass

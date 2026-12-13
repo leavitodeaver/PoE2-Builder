@@ -375,7 +375,9 @@ def bloodwell_gain(per_pct: float, uses: list[tuple[str, float, float]], life: f
             parts.append(f"{name} {per_second:.2f}/s x {cost:,.0f} Life ({steps:g}% of {life:,.0f}) x {per_pct:g}")
     if rate <= 0:
         return 0.0, "no skill of the build has an upfront Life cost of 1% of maximum Life or more: no charges, no Bloodwell"
-    held = min(rate * duration, cap) if cap > 0 else rate * duration
+    if cap <= 0:  # (AUDIT92 A67-289: no maximum charges read, nothing known to hold them: the lower reading, 0)
+        return 0.0, f"{rate:.2f} charges a second, but the flask's maximum charges weren't read: 0 (the lower reading)"
+    held = min(rate * duration, cap)
     pct = held * BLOODWELL_PER_CHARGE
     return pct, (f"{rate:.2f} charges a second ({'; '.join(parts)}); drunk as each {duration:g} s Bloodwell ends: "
                  f"{held:.0f} charges a drink (maximum {cap:.0f}) = {pct:.1f}% of Damage as Extra Physical all fight")

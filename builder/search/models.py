@@ -12227,8 +12227,10 @@ COMBO_ENTRY = "model-gem11-combo-strike-sequence"
 # implicit stat). PoB carries the stat on the support and maps it to nothing (SkillStatMap.lua: no entry; Modules: no
 # reader); Crescendo II's "Non-Final Strike Attacks faster" IS PoB's (sup_int.lua: Speed MORE unless FinalStrike, so it
 # is in each step set's Speed). combo_sequence_model then runs the combo with its last step twice (the player uses it,
-# since it is why the support is socketed: the headline; PoB's sequence without it a row in the play line). Nothing else
-# carries the stat (checked: game 26650308 GrantedEffectStatSets: the two Crescendo sets only; Mods / PassiveSkills: none).
+# since it is why the support is socketed: the headline; PoB's sequence without it a row in the play line). In 0.5 the
+# stat was on the two Crescendo sets only (checked: game 26650308 GrantedEffectStatSets; Mods / PassiveSkills: none);
+# 1.0 adds an item carrier, the Pronged / Forked Spear implicit, Mods SpearImplicitFinalStrikesRepeat1 (game 27353744;
+# ITEMS14 a9f7a5367: models.FINAL_TWICE_LINE; AUDIT92 A67-289).
 CRESCENDO_STAT = "repeat_last_step_of_combo_attack"
 # (ITEMS14, 1.0; the manager 13 Dec 07:06 (3), an UNDERCOUNT) The same stat on items: the 1.0 Pronged / Forked Spear
 # implicit "Final Strikes can be performed twice in succession" (game 27353744 Mods SpearImplicitFinalStrikesRepeat1,

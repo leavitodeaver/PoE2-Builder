@@ -2647,7 +2647,9 @@ def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], l
     note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
             "confidence": "MEDIUM", "value": f"{pct:.1f}% of Damage as Extra Physical",
             "basis": how + ". PoB reads only its maximum Charges; whole 1%s of maximum Life a use (the lower reading, "
-                           "UNVERIFIED); increased Flask Charges gained not applied to these (UNVERIFIED)",
+                           "UNVERIFIED); increased Flask Charges gained not applied to these (UNVERIFIED); the main's uses "
+                           "read as PoB's Life cost a second over one use's cost (AUDIT92 A67-289: off for a skill "
+                           "paying Life per second, and for a Crossbow, whose rate PoB charges per reload: UNVERIFIED)",
             "play": ("Drink Cradle of Blood each time Bloodwell ends (it needs no charges); its charges come from your "
                      "skills' Life costs. Without Life costs: nothing." + f" This build: {pct:.1f}%.")}
     if pct <= 0:
