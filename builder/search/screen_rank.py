@@ -169,23 +169,36 @@ CASTER_KINDS = frozenset({"Wand", "Sceptre", "Staff"})
 
 
 def required_weapon_kinds(ctx: Any) -> list[str]:
-    """The martial main-hand weapon types among the request's required hand items (required_items.required_hand_items)."""
+    """The martial main-hand weapon types among the request's required hand items (required_items.required_hand_items)
+    that weapon set 1 holds. (SEARCHB32; AUDIT92 A67-280) an item that may sit in weapon set 2 (required_items.swap_ok: a
+    ticked "may go in weapon swap", a swap-slot pick, the unique a required skill comes from) doesn't steer set 1's main:
+    a Dagger required for a set-2 Contingency Plan left only Dagger attacks. (A67-282) A Quarterstaff counts: PoB types it
+    'Staff' with sub-type 'Warstaff' (vendor Data/Bases/staff.lua), and a gem's weaponTypes 'Staff' is that quarterstaff
+    (skeletons.main_hands' own 'Warstaff' pairing), so only a caster staff (sub-type '') stays out with Wand / Sceptre."""
     from builder.data.rules import OFF_HAND_ITEMS
     from builder.search import required_items
 
     out = []
-    for _, kind, _sub in required_items.required_hand_items(ctx):
-        if kind and kind not in OFF_HAND_ITEMS and kind not in CASTER_KINDS and kind not in out:
-            out.append(kind)
+    for name, kind, sub in required_items.required_hand_items(ctx):
+        if not kind or kind in OFF_HAND_ITEMS or kind in out:
+            continue
+        if kind in CASTER_KINDS and not (kind == "Staff" and sub == "Warstaff"):
+            continue
+        if required_items.swap_ok(ctx, name, kind):
+            continue
+        out.append(kind)
     return out
 
 
 def weapon_filter(ctx: Any, skills: list[str], kinds: list[str]) -> list[str]:
-    """The skills that are Attacks usable with every required weapon kind (their weaponTypes list it; skeletons.usable_with);
-    all unchanged when none is."""
+    """The skills that are Attacks usable with a required weapon kind (their weaponTypes list it; skeletons.usable_with);
+    all unchanged when none is. (SEARCHB32; AUDIT92 A67-281) ANY of the kinds, not every one: a Sword + Mace dual wield
+    has one of them in the main hand, and a skill that needed both kept none, so the list fell back to every skill,
+    spells too (bt47's fault again). An Attack that lists no weapon type (a trap throw, Shield Throw) stays out: it
+    isn't used with the weapon, so the weapon's own lines don't pay it off (A67-283's NIT, kept by choice)."""
     from builder.search.skeletons import usable_with
 
     gems = getattr(ctx, "all_gems", None) or ctx.gems
     kept = [s for s in skills if "Attack" in ((gems.get(s) or {}).get("skillTypes") or ())
-            and (gems.get(s) or {}).get("weaponTypes") and all(usable_with(gems[s], k) for k in kinds)]
+            and (gems.get(s) or {}).get("weaponTypes") and any(usable_with(gems[s], k) for k in kinds)]
     return kept or list(skills)
