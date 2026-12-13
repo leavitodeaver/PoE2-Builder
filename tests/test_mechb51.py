@@ -18,7 +18,8 @@ def test_the_dodge_share_is_the_users_one_rate(monkeypatch):
     mods, notes = models.channel_windup_model(fotm, 1.25, 4.0, 2.0, share, dodge_how=how)
     assert mods[0]["value"] == pytest.approx(-100 * (2 / 3) / 4.0 * 0.36 / 1.25, abs=0.01)
     basis = notes[0]["basis"]
-    assert "67% of the boss's attacks (the user's rate, 21 Nov (videos)" in basis
+    # (R10 MAP4: the basis states the rolls a second and their source: roll_rate's how, the dodge share on a boss)
+    assert "0.167 a second (the user's rate, 21 Nov (videos)" in basis
     assert "50% dodged (a row): x0.964" in basis and "75% dodged (a row): x0.946" in basis
     assert "a row): " not in models.dodge_rows(0.5, str).split("75%")[0]  # (the headline's own share is no row)
     line = "Trigger Decompose every 1.2 metres travelled"

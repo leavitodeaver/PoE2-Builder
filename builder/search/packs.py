@@ -577,6 +577,21 @@ def exposure(size: float, targets: float, fight: float, delay: float) -> float:
     return total
 
 
+USE_SHARE = "LedgerUseShare"  # (the bridge's share of the main's uses its cost cap / Combo cuts leave: [0, 1], absent 1)
+
+
+def use_share(stats: dict) -> float:
+    """(R10 MAP4, AUDIT91 A67-246) The share of PoB's uses a second the main skill really makes under the search's cuts
+    on its USES (the cost cap, Assumptions.mana_cap; the Combo / walking share): the bridge's LedgerUseShare. The cap
+    reaches the clear's damage already (a "DPS" MORE line PoB holds, read a pass behind as every model reads PoB), but
+    PoB's Speed stays uncut, so a capped build's time a use read too short. A minion main isn't capped: 1."""
+    from builder.search import objective
+
+    if objective.per_second(stats, "Minion.") > objective.per_second(stats) or USE_SHARE not in (stats or {}):
+        return 1.0
+    return min(max(_num(stats.get(USE_SHARE)), 1e-6), 1.0)
+
+
 def clear_cycle(stats: dict) -> dict | None:
     """The build's map clear, from its own damage and reach (the note above): {"fight": s a pack's fight lasts,
     "travel": s to the next pack, "targets", "size", "on_you": monsters hitting you on average during the fight (the
@@ -592,7 +607,7 @@ def clear_cycle(stats: dict) -> dict | None:
     shares, size, density = mix(stats)
     parts = objective.clear_estimate(stats, damage)
     targets = min(max(_num(parts["targets"]), 1.0), size)
-    speed = _num(parts["uses_per_second"]) or 1.0
+    speed = (_num(parts["uses_per_second"]) or 1.0) * use_share(stats)
     movement = max(_num(parts["movement_speed"]) or 1.0, 0.1)
     fight = size / targets * (life / damage + 1.0 / speed)
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
@@ -700,7 +715,7 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
         return {**base, **cached}
     fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
     try:
-        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod"]), **build.boss_stats}
+        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE]), **build.boss_stats}
     except Exception:  # (a test double without a bridge: the boss preset's, said)
         return {**base, "_map_kills_how": "map packs: the build's stats couldn't be read (the boss preset's kills)"}
     rate, how = kill_rate(stats)

@@ -4448,8 +4448,8 @@ def decompose_travel_note(texts: list[str], supply: float, every: float, dodge_m
              "confidence": "LOW", "entry": DECOMPOSE_ENTRY,
              "basis": (f"its line triggers Decompose every {step:g} m travelled; how far you move in a boss fight is the "
                        "game's (no data gives it), so no uses are added (the Decompose you press is counted, held to "
-                       f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll on {dodge_share:.0%} "
-                       f"of the boss's attacks ({1 / every if every > 0 else 0:.2f}/s; {dodge_how}) makes "
+                       f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll "
+                       f"{dodge_share / every if every > 0 else 0:.2f} a second ({dodge_how}) makes "
                        f"{steps:.2f} Decompose/s, each needing a corpse ({supply:.3g}/s there): {row:.2f}/s{rows}"),
              "play": "Keep moving through the corpses: each 1.2 m sets off a Decompose on one."}]
 
@@ -37053,9 +37053,8 @@ def channel_windup_model(main: Skill | None, speed: float, every: float, every_r
         "label": f"{main.name}: a channel wind-up each dodge*", "value": f"x{head:.3f}", "confidence": "LOW",
         "entry": CHANNEL_WINDUP_ENTRY,
         "basis": (f"PoB scores the channel's hits nonstop and never reads channel_start_duration_as_%_of_{kind}_time "
-                  f"{pct}. The player holds it and restarts it after each dodge: {dodge_share:.0%} of the boss's "
-                  f"attacks ({dodge_how}: one rate for every telegraphed attack), one every "
-                  f"{every:.2f} s (the fewest hits the boss tables allow), each restart a {windup:.3f} s wind-up "
+                  f"{pct}. The player holds it and restarts it after each dodge roll: "
+                  f"{dodge_share / every:.3f} a second ({dodge_how}), each restart a {windup:.3f} s wind-up "
                   f"({pct}% of its {1 / speed:.3f} s {kind} time) with no hit: x{head:.3f}{rows}"),
         "play": (f"Hold {main.name} through the fight and restart it only after a dodge: each restart costs "
                  f"{windup:.2f} s of wind-up.")}]

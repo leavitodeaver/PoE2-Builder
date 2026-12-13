@@ -3940,6 +3940,121 @@ def dodge_share() -> tuple[float, str]:
     return float(boss_hits.ON_YOU_DODGE), str(getattr(boss_hits, "ON_YOU_DODGE_HOW", models.DODGE_HOW_DEFAULT))
 
 
+# The build's dodge rolls for the seven dodge-timed readers (R10 MAP4; THE USER 12 Dec, the manager's 18:08 (a): "I already
+# answered this, if a build requires you to dodge roll you're going to do it more often"; the repo CLAUDE.md no-flat-rates
+# rule): Mirror of Refraction's loop, a channel's wind-up, Volcano's channel, Walking Calamity (rolls COST them: a broken
+# loop, a restart) and Vivid Stampede, Corpsewade's Decompose, Volcanic Steps (rolls FEED them: metres travelled). Before,
+# all seven rolled on THE USER's 2 in 3 of the pinnacle's telegraphed attacks (dodge_share() / benefit_skill_time), on maps
+# too, whether or not the build relies on rolling, and five of them read the DEFAULT boss, not the request's.
+# - The fight's rolls: a boss request, as before (dodge_share() of the request boss's damaging uses, one a
+#   benefit_skill_time); a mapping request (packs.is_mapping_build), one roll a pack, the move to the next one, at the
+#   build's own clear (packs.kill_stats: kills a second / monsters a pack; LOW-MEDIUM: rolls dodging inside a pack's
+#   fight aren't counted, the player's to make; walking the rest of the way isn't counted as rolls).
+# - A build that RELIES on rolling (Cast on Dodge, a ROLL_RELIANT line, or a reader that rolls feed, `feeds`) rolls on
+#   purpose every ROLL_PACE s (THE USER's 2 s default, models.DODGE_EVERY, 7 Nov) where that is more often, maps AND
+#   bosses (as models.roll_cadence). Rolling still more often is a play the search chooses (inner.choose_roll_pace: 1.5 s
+#   and 1 s tried, the full score keeps the best; the rolls past the default pace charged as time away from the main
+#   skill, roll_pace_charge), with "without it / with it" rows in the play note.
+ROLL_PACE = "roll_pace"  # (the objective's attribute: s between rolls made on purpose; None = models.DODGE_EVERY)
+ROLL_PACE_OFFERED = "roll_pace_offered"  # (the build's attribute, set when a reader reads a roll-reliant build's rolls)
+ROLL_PACES = (1.5, 1.0)  # (s; the faster paces inner.choose_roll_pace tries against the default)
+
+
+def roll_pace(build) -> float:
+    """The seconds between rolls a roll-reliant build makes on purpose: the search's choice, else models.DODGE_EVERY."""
+    pace = number(getattr(getattr(build, "objective", None), ROLL_PACE, None))
+    return pace if pace > 0 else models.DODGE_EVERY
+
+
+def roll_reliant(build, texts: list[str]) -> bool:
+    """Whether the build relies on rolling (Cast on Dodge or a ROLL_RELIANT line), as Stoicism / roll_cadence read it."""
+    try:
+        gems = {g.get("name") for grp in build.groups() if grp.get("enabled") is not False for g in grp.get("gems") or []
+                if g.get("enabled", True)}
+    except Exception:  # (a stand-in build in a unit test)
+        gems = set()
+    return "Cast on Dodge" in gems or any(ROLL_RELIANT.search(t) for t in texts)
+
+
+def fight_rolls(build) -> tuple[float, float, str]:
+    """(the fight's dodge rolls a second, the seconds between the hits it counts them over, how) for the request: see
+    the note above. (0, 0, why) when nothing gives a rate."""
+    from builder.search import bosses as bosses_mod
+
+    if packs_mod.is_mapping_build(build):
+        kills = packs_mod.kill_stats(build)
+        size, rate = number(kills.get("_map_size")), number(kills.get(bosses_mod.KILLS_STAT))
+        packs = rate / size if size > 0 else 0.0
+        if packs <= 0:
+            return 0.0, 0.0, "map packs: no clear rate read (no rolls counted)"
+        return packs, 1 / packs, (f"one roll a map pack, the move to the next ({packs:.3f} packs a second at the build's "
+                                  f"clear: {kills.get('_map_kills_how', '')}; LOW-MEDIUM: rolls inside a pack's fight "
+                                  "and walking not counted)")
+    share, how = dodge_share()
+    try:
+        seen = {**build.call("stats", fields=list(dict.fromkeys(["enemySkillTime", *models.MODEL_FIELDS]))),
+                "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses_mod.DEFAULT}
+    except Exception:  # (a stand-in build in a unit test)
+        seen = {"_boss": bosses_mod.DEFAULT}
+    every = bosses_mod.benefit_skill_time(seen)
+    if every <= 0:
+        return 0.0, 0.0, "no boss hit rate (no rolls counted)"
+    return share / every, every, f"{share:.0%} of {seen['_boss']}'s attacks, one every {every:.2f} s ({how})"
+
+
+def roll_rate(build, texts: list[str], feeds: bool = False) -> dict:
+    """The build's dodge rolls for a dodge-timed reader (see the note above): {"rolls": a second, "fight": the fight's
+    own a second, "share" / "every" (share / every = rolls, for readers written as a share of the boss's hits),
+    "reliant", "pace", "how"}. `feeds`: the reader's effect is fed by rolling (the build that takes it rolls for it)."""
+    fight, every, how = fight_rolls(build)
+    reliant = feeds or roll_reliant(build, texts)
+    share = dodge_share()[0] if every > 0 and not packs_mod.is_mapping_build(build) else 1.0
+    out = {"rolls": fight, "fight": fight, "share": share, "every": every, "reliant": reliant, "pace": None,
+           "how": f"the fight's rolls: {how}"}
+    if not reliant:
+        return out
+    try:
+        setattr(build, ROLL_PACE_OFFERED, True)
+    except Exception:
+        pass
+    pace = roll_pace(build)
+    if 1 / pace > fight:
+        out.update(rolls=1 / pace, share=1.0, every=pace, pace=pace,
+                   how=(f"a roll every {pace:g} s on purpose: the build relies on rolling (THE USER 12 Dec: 'if a build "
+                        f"requires you to dodge roll you're going to do it more often'; "
+                        + (f"the search's play, faster than the {models.DODGE_EVERY:g} s default"
+                           if pace < models.DODGE_EVERY else f"THE USER's {models.DODGE_EVERY:g} s default, 7 Nov")
+                        + f"), more often than the fight's rolls ({how})"))
+    else:
+        out["how"] += f"; the build relies on rolling, and these already roll more often than every {pace:g} s"
+    return out
+
+
+def roll_pace_charge(build, main) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the rolls a roll-reliant build makes past the default pace (inner.choose_roll_pace's faster
+    play): each models.DODGE_ROLL_SECONDS (the build's own roll time) away from the main skill, as less Attack and Cast
+    Speed. Nothing at the default pace (THE USER's own default, as before)."""
+    pace = roll_pace(build)
+    if main is None or pace >= models.DODGE_EVERY:  # (inner.choose_roll_pace sets a faster pace only where offered)
+        return [], []
+    fight = fight_rolls(build)[0]
+    extra = 1 / pace - max(fight, 1 / models.DODGE_EVERY)
+    if extra <= 0:
+        return [], []
+    try:
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        seconds = number(models.dodge_roll(texts, {}).get("seconds")) or models.DODGE_ROLL_SECONDS
+    except Exception:
+        seconds = models.DODGE_ROLL_SECONDS
+    busy = min(extra * seconds, 0.95)
+    mods = [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
+             models.PLAYER_TIME_KEY: "rolling on purpose"}]
+    return mods, [{"label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
+                   "basis": (f"the build rolls every {pace:g} s on purpose to feed its roll effects (the search's play, "
+                             f"inner.choose_roll_pace), {extra:.3f} rolls a second past the {models.DODGE_EVERY:g} s "
+                             f"default, each {seconds:.3g} s away from {main.name}"), "confidence": "theory"}]
+
+
 def mana_short(build: Build, name: str) -> tuple[float, float] | None:
     """(MECHB47, RESEARCH36 R36-12) (Mana needed, the build's maximum Mana) when `name` needs a Mana pool to be cast
     (usage.py's "mana pool" requirement: The Stars Answer's mana_required_to_activate_skill 10000, "Cannot be cast if
@@ -7925,6 +8040,10 @@ class Assumptions:
                                      and not s.get("disabled")}, **build.curse_level_caps}
         build.curse_boss_level = enemy_level(build) if any(build.curse_level_caps.values()) else 0
         source_lines = build.call("sourceLines")["lines"]  # (one call: the models below all read the build's lines)
+        try:  # (R10 MAP4: roll_rate sets it again for a roll-reliant build this pass; inner.choose_roll_pace reads it)
+            setattr(build, ROLL_PACE_OFFERED, False)
+        except Exception:
+            pass
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
         line_texts = [e["text"] for e in source_lines]
         found, lifelong_notes = models.lifelong_friend(found, line_texts, skills,  # (MECHB84: Lifelong Friend)
@@ -8311,9 +8430,9 @@ class Assumptions:
             if mir_loop:  # (GEM44, R60-9: the boss's forced moves break the loop; dodge rolls a row)
                 mir_boss = {**build.call("stats", fields=["enemySkillTime"]),
                             "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses_mod.DEFAULT}
-                mir_moves = boss_hits.red_flash_rate(mir_boss)
-                mir_every = bosses_mod.benefit_skill_time(mir_boss)
-                mir_dodges = dodge_share()[0] / mir_every if mir_every > 0 else 0.0
+                mir_moves = ((0.0, "map packs: the moves between packs are the rolls counted (roll_rate)")
+                             if packs_mod.is_mapping_build(build) else boss_hits.red_flash_rate(mir_boss))
+                mir_dodges = roll_rate(build, [e["text"] for e in source_lines])["rolls"]  # (R10 MAP4: the build's rolls)
             mir_mods, mir_notes = models.mirror_of_refraction_model(
                 found, main, {**stats, **build.call("stats", fields=["ProjectileCount", "Speed", "PresenceRadius"])},
                 build.call("getConfig")["input"], forbidden, loop=mir_loop, moves=mir_moves, dodges=mir_dodges)
@@ -10466,9 +10585,10 @@ class Assumptions:
             from builder.search import bosses as bosses_mod
 
             wind_stats = build.call("stats", fields=list(dict.fromkeys(["enemySkillTime", *models.MODEL_FIELDS])))
+            wind_roll = roll_rate(build, [e["text"] for e in source_lines])  # (R10 MAP4: the build's rolls)
             wind_mods, wind_notes = models.channel_windup_model(
-                main, number(stats.get("Speed")), bosses_mod.benefit_skill_time(wind_stats),
-                number(wind_stats.get("enemySkillTime")), dodge_share()[0], forbidden, dodge_share()[1])
+                main, number(stats.get("Speed")), wind_roll["every"],
+                number(wind_stats.get("enemySkillTime")), wind_roll["share"], forbidden, wind_roll["how"])
             hand_mods, hand_notes = hand_mods + wind_mods, hand_notes + wind_notes
             hit_cut(build, wind_mods, main.name)  # (MECHB52: the restarts' wind-up is time without hits)
         bear_mods, bear_notes = models.bear_stance_model(main, number(stats.get("Speed")), forbidden,
@@ -10493,10 +10613,9 @@ class Assumptions:
             volcano_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             from builder.search import bosses as bosses_mod  # (MECHB51: R42-25's row, the rolls made anyway)
 
-            v_every = bosses_mod.benefit_skill_time(build.call("stats", fields=list(dict.fromkeys(
-                ["enemySkillTime", *models.MODEL_FIELDS]))))
             volcano_mods, volcano_notes = models.volcano_channel_model(
-                main, main.stat_set, volcano_sets, forbidden, dodge_share()[0] / v_every if v_every > 0 else 0.0,
+                main, main.stat_set, volcano_sets, forbidden,
+                roll_rate(build, [e["text"] for e in source_lines])["rolls"],  # (R10 MAP4: the build's rolls)
                 number(build.call("stats", fields=["Speed"]).get("Speed")), self.slam_feed(main),
                 number((next(iter(build.call("useRates", indices=[group["index"]])["rates"]), None) or {}).get("duration")),
                 bosses_mod.hit_radius({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)})[0],
@@ -10823,9 +10942,12 @@ class Assumptions:
             vs_every = bosses_mod.benefit_skill_time(vs_stats)  # (MECHB55: the request's boss, was the default's)
             # (MECHB55: the boss's forced moves are each one dodge roll too, boss_hits.RED_FLASH_AVOID_HOW; the
             # dodge share above already rolls for dodge x of them, so (1 - dodge) x their rate is added, no double)
-            vs_forced = boss_hits.red_flash_rate(vs_stats)[0] * (1.0 - dodge_share()[0])
+            vs_roll = roll_rate(build, [e["text"] for e in source_lines], feeds=True)  # (R10 MAP4: rolls feed its Wisps)
+            # (R10 MAP4: rolls made on purpose cover the forced moves too; maps: the moves between packs are the rolls)
+            vs_forced = (0.0 if vs_roll["pace"] or packs_mod.is_mapping_build(build)
+                         else boss_hits.red_flash_rate(vs_stats)[0] * (1.0 - dodge_share()[0]))
             vs_mods, vs_notes = models.vivid_stampede_model(
-                main, stampede, [e["text"] for e in source_lines], dodge_share()[0] / vs_every if vs_every > 0 else 0.0,
+                main, stampede, [e["text"] for e in source_lines], vs_roll["rolls"],
                 number(stats.get("Speed")), forbidden, forced=vs_forced,
                 distance=(models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                           or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
@@ -10834,6 +10956,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)
+        rp_mods, rp_notes = roll_pace_charge(build, main)  # (R10 MAP4: rolls past the default pace, the search's play)
+        hand_mods, hand_notes = hand_mods + rp_mods, hand_notes + rp_notes
         devour = next((s for s in found if s.name == models.DEVOUR and s.group is not None), None)
         if devour is not None:  # (GEM40: Devour's near / far target attack speed; COV55's row 5)
             own = 1.0
@@ -12963,12 +13087,12 @@ class Assumptions:
         if any(models.DECOMPOSE_TRAVEL.match(e["text"].strip()) for e in source_lines):  # (MECHB49: Corpsewade, a row)
             from builder.search import bosses as bosses_mod
 
-            every = bosses_mod.benefit_skill_time(build.call("stats", fields=list(dict.fromkeys(
-                ["enemySkillTime", *models.MODEL_FIELDS]))))
+            cw_roll = roll_rate(build, [e["text"] for e in source_lines], feeds=True)  # (R10 MAP4: rolls feed it)
             supply = next((number(n.get("value")) for n in corpse_notes
                            if str(n.get("label")).startswith("Corpses per second")), 0.0)
             corpse_notes = corpse_notes + models.decompose_travel_note(
-                [e["text"] for e in source_lines], supply, every, VOLCANIC_DODGE_METRES, *dodge_share())
+                [e["text"] for e in source_lines], supply, cw_roll["every"], VOLCANIC_DODGE_METRES, cw_roll["share"],
+                cw_roll["how"])
         # (MECHB31, MB-2: "if you've Triggered a Skill Recently" from every trigger rate handed PoB above, and a triggered
         # main skill's own rate)
         triggered = models.rates_by_name(mods)  # (MECHB62: summed over a spell's meta groups)
@@ -24199,9 +24323,8 @@ class Assumptions:
                 if child["name"] == "Volcanic Steps":  # (MECHB47, RESEARCH36 R36-13: a row only, LOW, never the headline)
                     from builder.search import bosses
 
-                    every = bosses.benefit_skill_time(build.call("stats", fields=list(dict.fromkeys(
-                        ["enemySkillTime", *models.MODEL_FIELDS]))))
-                    share, how = dodge_share()
+                    vst_roll = roll_rate(build, [e["text"] for e in build.call("sourceLines")["lines"]], feeds=True)  # (R10 MAP4)
+                    every, share, how = vst_roll["every"], vst_roll["share"], vst_roll["how"]
                     speed = number(rows[0].get("speed")) if rows else 0.0
 
                     def steps_at(d: float) -> float:
@@ -24211,9 +24334,8 @@ class Assumptions:
                         return dps / speed * steps_at(d) if speed > 0 else 0.0
                     steps, row_dps = steps_at(share), dps_at(share)
                     why += (f"; row (LOW; no source gives movement per boss hit, RESEARCH38 R38-18): one dodge roll "
-                            f"({VOLCANIC_DODGE_METRES:g} m, the Cast on Dodge default) on {share:.0%} of the "
-                            f"boss's attacks ({1 / every if every > 0 else 0:.2f}/s; {how}: one rate for every "
-                            f"telegraphed attack), one Steps per {VOLCANIC_STEP_METRES:g} m while embodying Kaom "
+                            f"({VOLCANIC_DODGE_METRES:g} m, the Cast on Dodge default) "
+                            f"{share / every if every > 0 else 0:.2f} a second ({how}), one Steps per {VOLCANIC_STEP_METRES:g} m while embodying Kaom "
                             f"({kaom:.0%}): {steps:.2f}/s, {row_dps:,.1f} DPS (a roll counting as travel: MEDIUM-LOW)"
                             + models.dodge_rows(share, lambda d: f"{steps_at(d):.2f}/s, {dps_at(d):,.1f} DPS"))
                 if keep < 1:
@@ -24734,9 +24856,7 @@ class Assumptions:
         if main.name == "Walking Calamity":
             from builder.search import bosses as bosses_mod
 
-            every = bosses_mod.benefit_skill_time(build.call("stats", fields=list(dict.fromkeys(
-                ["enemySkillTime", *models.MODEL_FIELDS]))))
-            dodges = dodge_share()[0] / every if every > 0 else 0.0
+            dodges = roll_rate(build, [line["text"] for line in build.call("sourceLines")["lines"]])["rolls"]  # (MAP4)
         prev = [m for m in self.mods or [] if m.get("tag") == models.BEAR_STANCE_ENTRY and m.get("skill") == main.name]
         channel = 0.0  # (MECHB63, R59-5: a channelled bear skill pays once a channel; its minimum channel's seconds)
         if main.name in models.BEAR_ONCE_A_CHANNEL:
