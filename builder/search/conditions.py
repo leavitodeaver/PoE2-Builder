@@ -1703,7 +1703,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         from builder.search.assumptions import REMNANT_SOURCES
 
         rate, why = REMNANT_SOURCES["Lingering Illusion"]
-        return rate, f"{rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
+        return rate, f"Lingering Illusion, {rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
     if re.search(r"\bculls?\b", when):
         # (MECHC54, was the flat fallback) Mist Raven's "grants you a Frenzy Charge for each enemy it Culls": the
         # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight); the raven's
@@ -3802,6 +3802,11 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
     return r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
 
 
+# (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
+# consumers before it)
+FLOW_SOURCES = "; made by: "
+
+
 def _charges_held(kind: str):
     def held(lines: list[str], stats: dict) -> tuple[float, str]:
         # (MODEL12, BUILDTEST7 F8b) who consumes this kind, recorded BEFORE any early return (no source, Conduit, a
@@ -3891,9 +3896,11 @@ def _charges_held(kind: str):
                 count, tick_text = regulation_held(stats, kind, gains, extra, removed - tick_removes, tick, most, duration,
                                                    kept)
             # (MECHC13: the charges consumed a second, for recovery on consuming one: Conditions.evidence puts them on
-            # build.charge_flow)
+            # build.charge_flow). (PBEXPORT6, BUILDTEST6 bt20 via the manager 13 Dec 15:40) the text names every source
+            # after FLOW_SOURCES: a consumer's row (Raise Zombie's "0.35/s made") said how many but never which source
             stats.setdefault("_charge_flow", {})[kind] = (
-                spent * share, f"{rate:.2f}/s made, {spent:.2f}/s wanted by " + ", ".join(stats["_consumers"][kind]))
+                spent * share, f"{rate:.2f}/s made, {spent:.2f}/s wanted by " + ", ".join(stats["_consumers"][kind])
+                + FLOW_SOURCES + "; ".join(how))
             basis = (f"{gains:.2f} gains/s{extra_text} = {rate:.2f}/s made, {spent:.2f}/s spent by " +
                      ", ".join(stats["_consumers"][kind]) +
                      f" (one per use; {share:.0%} of their uses find a charge), " + (
