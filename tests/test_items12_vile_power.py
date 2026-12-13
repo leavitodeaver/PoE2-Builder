@@ -88,3 +88,28 @@ def test_penance_is_in_the_preview_pool_and_its_grant_names_the_gem():
     entry, lines = translate("Grants Skill: Level (1-20) Load Graven Stakes")
     assert entry.id == "granted-items12-load-graven-stakes"
     assert item_lines(lines) == ["Grants Skill: Level (1-20) Graven Stakes"]
+
+
+def test_graven_stakes_explosion_scales_with_impales_on_the_boss_up_to_the_limit():
+    from builder import rules10
+    from builder.search import r10_models10 as r
+
+    if not rules10.on():
+        pytest.skip("the 1.0 limit (20) is read under the 1.0 rules")
+    mods, how = r.graven_stakes_mods(["You can apply +15 Maximum Impales on targets"], 0.0, 0.0, 1.0)
+    assert mods[0]["value"] == pytest.approx(15 * 35) and mods[0]["modFlags"] == ["Hit"]
+    assert mods[0]["statSets"] == ["Explosion"]  # (ITEMS13: both sets carry Area in PoB's 1.0 data: the set tag, not it)
+    mods, _ = r.graven_stakes_mods([], 0.0, 0.0, 1.0)
+    assert mods[0]["value"] == pytest.approx(15 * 20)
+    mods, _ = r.graven_stakes_mods([], 0.0, 40.0, 1.0)  # (Extractions above its 20 a second: 20 / 40 on the boss)
+    assert mods[0]["value"] == pytest.approx(15 * 0.5)
+    assert r.graven_stakes_mods([], 0.0, 0.0, 0.0) == ([], "")
+
+
+def test_graven_stakes_counts_its_projectile_and_its_explosion_each_use():
+    from builder.search import models
+
+    assert models.MULTI_SET_SKILLS["Graven Stakes"] == ("Projectile", "Explosion")
+    mods, notes = models.multi_set_model("Graven Stakes", "Projectile",
+                                         [{"label": "Projectile", "TotalDPS": 100.0}, {"label": "Explosion", "TotalDPS": 300.0}])
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(300.0) and notes[0]["value"] == "x4.000"

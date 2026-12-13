@@ -43686,7 +43686,8 @@ def stun_rate(stats: dict, melee: bool = False) -> tuple[float, str]:
 # others reserves Spirit is read from PoB, not assumed. POE2_SIDE_DAMAGE_SET=0: the old reading.
 SIDE_DAMAGE_SET = os.environ.get("POE2_SIDE_DAMAGE_SET", "1") != "0"
 MULTI_SET_SKILLS = {"Rolling Slam": ("First Slam", "Second Slam"), "Bonestorm": ("Projectile", "Explosion"),
-                    "Stampede": ("Slam", "Footsteps", "Explosion")}  # (MECHB80: stampede_counts below)
+                    "Stampede": ("Slam", "Footsteps", "Explosion"),  # (MECHB80: stampede_counts below)
+                    "Graven Stakes": ("Projectile", "Explosion")}  # (ITEMS13: Penance's granted skill, MULTI_SET_WHY)
 MULTI_SET_WHY = {
     "Rolling Slam": ("Both taken as hitting the boss (the second lands 1.5 m on)",
                      "MEDIUM (game text: a slam, then a second slam; PoB's own per-set numbers; both on the boss "
@@ -43697,7 +43698,16 @@ MULTI_SET_WHY = {
     "Stampede": ("the charge's footstep impacts and patch explosions counted only where they reach the boss",
                  "MEDIUM-LOW (RESEARCH73 R73-1 / R73-2: footsteps ~2.33 m apart from the game's own stride timeline "
                  "and charge speed, the last one's gap from the boss uniform over a step, the explosion's damage on "
-                 "the patch itself; the sets' radii and damage PoB's)")}
+                 "the patch itself; the sets' radii and damage PoB's)"),
+    # (ITEMS13; RESEARCH112 ~04:55, Penance's granted skill) the game's description: the stakes "embed and Detonate after
+    # a short delay" (1.0 PoB data GravenStakesPlayer: SkillType DetonatesAfterTime, base_skill_detonation_time 2000;
+    # set 1 "Projectile", set 2 "Explosion" with is_area_damage). They pierce only Normal / Magic enemies
+    # (projectiles_pierce_all_normal_and_magic_enemies), so a stake that hits the boss stays in it and its Explosion
+    # lands on the boss. The Explosion's per-Impale MORE: r10_models10.graven_stakes_mods, on that set only
+    "Graven Stakes": ("each stake that hits the boss embeds in it and its Explosion hits it ~2 s later (counted in the "
+                      "steady state: the fight's first stakes' delay not read)",
+                      "MEDIUM (the game's skill description and PoB's 1.0 data: Detonates After Time, pierces Normal / "
+                      "Magic only; PoB's own per-set numbers)")}
 # (R60-1) what moves a set's later hit off the boss the first one struck: {skill: test on a set's PoB row}
 MULTI_SET_MOVED = {"Bonestorm": bonestorm_flight_moves}
 

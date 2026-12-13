@@ -7357,7 +7357,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     wanted = (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
+    graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
+            graven_uses += (number(rate.get("speed")) if rate.get("triggered")
+                            else conditions_mod.skill_use_rate(rate, choices)[0])
         if number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0                 and number(rate.get("LedgerImpaleExtract")) <= 0:
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
@@ -7371,8 +7375,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
     necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
-    mods = mods + stack_mods + pinned_mods + necrotic_mods
-    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how) if p)
+    if main is not None and main.name == r10_models10.GRAVEN_STAKES:  # (ITEMS12: r10_models10.GRAVEN_STAKES' note)
+        graven_uses += number(build.call("stats", fields=["Speed"]).get("Speed"))
+    graven_mods, graven_how = r10_models10.graven_stakes_mods(texts, *r10_models10.impale_flow(row, others), graven_uses)
+    mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods
+    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how, graven_how) if p)
     poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
     blast = models.impale_explosion_factor(poisoned)
     if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)

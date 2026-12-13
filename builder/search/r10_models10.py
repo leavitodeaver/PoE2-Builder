@@ -244,6 +244,48 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
     return mods, how
 
 
+# (ITEMS12; the manager 13 Dec 05:11 (1): Penance's "You can apply +(10-15) Maximum Impales on targets") Graven Stakes
+# (Penance's granted skill, 1.0 PoB data game 27335028 Skills/other.lua GravenStakesPlayer). Its Projectile set inflicts
+# inflict_X_impales_on_hit_per_monster_power 1 (a Unique boss has 20 Power: 20 Impales a hit) and cannot_extract_impale;
+# its Explosion set deals graven_stakes_explosion_hit_damage_+%_final_per_impale_on_attached_target 15 ("more" per Impale
+# on the target the stake is in). Neither PoB (no SkillStatMap row for either stat) nor the tool read them (checked: grep of
+# builder/, engine/, the overlay's SkillStatMap.lua and every branch head's diff from origin/main, 13 Dec), so the
+# Explosion counted no Impales and Penance's limit moved nothing. Now: the Impales on the boss from impales_on_target over
+# the build's flow (impale_flow) plus Graven Stakes' own 20 a use (its uses a second: the main skill's Speed, or its group's
+# use rate), at the limit (impale_limit: 20 under 1.0 + the "+N Maximum Impales" lines), and the Explosion gets 15% more
+# Hit damage per Impale, as Damage MORE (ModFlags Hit) on Graven Stakes' Explosion set ONLY, through the bridge's
+# BridgeStatSet<label> tag (statSets [Explosion]). (ITEMS13: NOT by ModFlags Area: BOTH sets carry baseFlags area =
+# true in the 1.0 PoB data, so ITEMS12's Area + Hit MORE also reached the Projectile set. Its probes' x7.5 / x13.2 for a
+# x4 / x6.25 MORE are mostly the boss's Armour, not a double count: Penance's damage is all Physical, and a bigger hit
+# loses a smaller share to Armour; an Armour of ~16.7x the raw hit gives x7.53 and x13.15 for x4 and x6.25, the probes'
+# x7.53 and x13.18.) Both sets are one use (models.MULTI_SET_SKILLS). The first stake's ramp to the limit isn't read (a
+# fight-start transient; MEDIUM).
+GRAVEN_STAKES = "Graven Stakes"
+GRAVEN_EXPLOSION = "Explosion"  # its stat set 2 label (1.0 PoB data, Skills/other.lua GravenStakesPlayer)
+GRAVEN_PER_IMPALE = 15.0  # graven_stakes_explosion_hit_damage_+%_final_per_impale_on_attached_target
+GRAVEN_IMPALES_A_HIT = 20.0  # inflict_X_impales_on_hit_per_monster_power 1 x a Unique's 20 Power (KeywordPopups Power)
+
+
+def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, uses: float) -> tuple[list[dict], str]:
+    """(mods, how) for Graven Stakes' Explosion at the Impales on the boss (the note above); `uses` its uses a second."""
+    from builder.search.models import raw_mod
+
+    if uses <= 0:
+        return [], ""
+    limit = impale_limit(lines)
+    own = uses * GRAVEN_IMPALES_A_HIT
+    stack = impales_on_target(inflow + own, capacity, limit)
+    more = GRAVEN_PER_IMPALE * stack
+    mods = [dict(raw_mod("Damage", "MORE", more, GRAVEN_STAKES, tag="GravenStakes", mod_flags=["Hit"]),
+                 statSets=[GRAVEN_EXPLOSION])] if more > 0 else []
+    added = _sum(IMPALE_MAX, [(t or "").strip() for t in lines])
+    return mods, (f"Graven Stakes' Explosion: {GRAVEN_PER_IMPALE:g}% more per Impale on the boss x {stack:.1f} Impales "
+                  f"(its stakes {own:.2f} Impales a second, 20 a hit on a Unique, + the build's other {inflow:.2f}; "
+                  f"{capacity:.2f} Extractions a second; limit {limit:g}"
+                  + (f", {added:g} of it from 'Maximum Impales' lines" if added else "")
+                  + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
+
+
 # --- Mana Flask removals ------------------------------------------------------------------------------------------------
 # "Remove Ignite on you when you use a Mana Flask" (2 nodes), "Remove Shock on you when you use a Mana Flask" (1; TREAD3
 # CLAIMS 323, TREAD4 542): each Mana Flask use ends the boss's Ignite / Shock on you, at the build's own Mana Flask uses
