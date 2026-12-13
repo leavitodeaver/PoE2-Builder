@@ -1588,6 +1588,8 @@ function alternativeAdvice(a) {
     s.remove?.length ? `removes ${s.remove.join(", ")}` : ""].filter(Boolean).join("; ")}`);
   for (const g of ch.gear || []) rows.push(`${g.slot}: ${g.alternative || "empty"} (this build: ${g.delivered || "empty"})`);
   if (ch.read === false) rows.push("Its exact gems and items weren't recorded (read as a what-if).");
+  // (the manager 13 Dec 14:57: compared on this build's requirement basis) what it misses too, each no worse
+  if (a.also_misses?.length) rows.push(`Like this build it also misses ${a.also_misses.join(", ")} (each by no more than this build)`);
   const sources = (a.sources || []).map((x) => `${x.name} ${formatNumber(x.dps)} (${Math.round((x.share || 0) * 100)}%)`).join(" · ");
   return el("details", { class: "alt-advice" },
     el("summary", {}, `Alternative advice: ${formatNumber(a.dps)} DPS`
