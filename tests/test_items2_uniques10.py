@@ -65,8 +65,8 @@ def test_the_texts_models_read(ten, five):
 
     pan = _lines(ten["The Pandemonius"])
     assert any(conditions.FROZEN_INVERT.match(t) for t in pan)
-    # (ITEMS3, 11 Dec: the 1.0 card, poe2db + game text, KEEPS the Penetration; ITEMS2's "gone" reading was an UNDERCOUNT)
-    assert "Damage Penetrates 75% Cold Resistance" in pan
+    # (ITEMS14, 13 Dec: the LIVE item has no Penetration, RESEARCH112's 33 trade listings; ITEMS3's poe2db card lagged)
+    assert "Damage Penetrates 75% Cold Resistance" not in pan
     assert "Damage Penetrates 75% Cold Resistance" in _lines(five["The Pandemonius"])  # (0.5 unchanged)
     import re
 

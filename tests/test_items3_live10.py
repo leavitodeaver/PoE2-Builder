@@ -87,7 +87,7 @@ def test_only_confirmed_lines_enter():
 
 def test_the_reworked_ones_follow_the_1_0_card(ten, five):
     pan = _lines(ten["The Pandemonius"])
-    assert "Damage Penetrates 75% Cold Resistance" in pan
+    assert "Damage Penetrates 75% Cold Resistance" not in pan  # (ITEMS14: the live 1.0 item, RESEARCH112)
     assert "Hits treat Frozen Enemy Monster Elemental Resistance values as inverted" in pan
     assert "(140-200)% increased Armour" in _lines(ten["Blood Price"])
     assert "Lose 10% of your maximum Mana when you Block" in _lines(ten["Stone of Lazhwar"])
