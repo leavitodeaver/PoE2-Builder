@@ -21771,6 +21771,12 @@ class Assumptions:
                 life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
                               * press + use_spend.get(pool, 0.0))
             if life_spend > 0:
+                # (R10 MODEL25, A67-267's second half) the other groups' Life costs come off the same Life: a fixed
+                # spend, as press_mana's Mana
+                side_life, side_life_how = Assumptions.press_life(self, fed_groups)
+                if side_life > 0:
+                    extra -= side_life
+                    how += f", less {side_life:,.1f}/s the other skills' Life costs ({side_life_how})"
                 life_read, life_uses, _, life_hits_how, life_preset = recovery_mod.mom_hit_reading(stats)
                 if life_hits_how:
                     ignite_h = (getattr(self.build, "boss_ignite_headline", None) or {}).get(life_preset)
@@ -21957,12 +21963,23 @@ class Assumptions:
         main_share, main_share_how = 1.0, ""
         full_now = number((stats or {}).get("FullDPS"))
         main_now = objective.per_second(stats) if stats else 0.0
+        # (R10 MODEL25, AUDIT92 A67-267, an OVERCOUNT before: the main group's granted / triggered children happen only
+        # as the main is used, so they count WITH it: main_children_dps, at most the rest of Full DPS; PoB's cut line is on
+        # the main alone, so they read at the full pace)
+        children, children_how = 0.0, ""
+        if full_now > 0:
+            try:
+                children, children_how = Assumptions.main_children_dps(self, main)
+            except Exception:  # (a stand-in build with no PoB)
+                children, children_how = 0.0, ""
+        child_how = (f" (its group's children {children_how}: counted with it, A67-267)" if children > 0 else "")
         if full_now > 0 and 0 < main_now <= full_now * (1 + 1e-9) and cut_held > 0:
-            main_full = main_now / min(cut_held, 1.0)
-            other = max(full_now - main_now, 0.0)
-            main_share = main_full / (main_full + other)
-            main_share_how = (f"{main_full:,.0f} DPS at its full pace against the other skills' {other:,.0f}, PoB's "
-                              "Full DPS")
+            kids = min(children, max(full_now - main_now, 0.0))
+            main_full = main_now / min(cut_held, 1.0) + kids
+            other = max(full_now - main_now - kids, 0.0)
+            main_share = main_full / (main_full + other) if main_full + other > 0 else 1.0
+            main_share_how = (f"{main_full:,.0f} DPS at its full pace{child_how} against the other skills' {other:,.0f}, "
+                              "PoB's Full DPS")
         elif full_now > 0 and installed is not None and main_now <= 0:  # (the main at x0 under the cut held: PoB with
             try:                                                        # the cut out, or the x0 would hold itself)
                 free = (uncut() or {}).get("stats") or {}
@@ -21970,9 +21987,10 @@ class Assumptions:
                 free = {}
             free_full, free_main = number(free.get("FullDPS")), objective.per_second(free) if free else 0.0
             if free_full > 0 and 0 < free_main <= free_full * (1 + 1e-9):
-                main_share = free_main / free_full
-                main_share_how = (f"{free_main:,.0f} DPS at its full pace of PoB's {free_full:,.0f} Full DPS, the cost "
-                                  "cap's cut out")
+                kids = min(children, max(free_full - free_main, 0.0))
+                main_share = (free_main + kids) / free_full
+                main_share_how = (f"{free_main + kids:,.0f} DPS at its full pace{child_how} of PoB's {free_full:,.0f} "
+                                  "Full DPS, the cost cap's cut out")
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
@@ -23994,6 +24012,43 @@ class Assumptions:
             parts.append(f"{key} {cost:g} Mana (gem level {level or 20}{'' if level else ', taken as 20'}; base cost, the "
                          f"build's cost modifiers not read) x {rate:.3g} presses/s")
         return total, "; ".join(parts)
+
+    def press_life(self, skip_groups: set | None = None) -> tuple[float, str]:
+        """(R10 MODEL25, AUDIT92 A67-267's second half, an OVERCOUNT) (Life a second, how) the other groups' Life costs,
+        from the same Life a Life-cost main pays from: side_mana_spend on a use's Life (useRates lifePerSecond over its speed), at
+        the uses press_mana charges their Mana at (the ledger's granted presses, the models' own rates, else
+        skill_use_rate); a FIXED spend off the Life income, as press_mana's off the Mana. Their Mana was charged before
+        (press_mana); their Life wasn't (PoB's LifePerSecondCost is the main's own)."""
+        build = self.build
+        if not (callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))):
+            return 0.0, ""  # (a stand-in build with no groups)
+        shares = getattr(build, "player_time_shares", None) or {}
+        granted = shares.get("uses") if isinstance(shares, dict) else None
+        return side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+                               granted=granted if isinstance(granted, dict) else None,
+                               skip_ids=models.ITEM_CHARGED_COMMAND_IDS, field="lifeCost")
+
+    def main_children_dps(self, main) -> tuple[float, str]:
+        """(R10 MODEL25, AUDIT92 A67-267's first half, an OVERCOUNT) (DPS, how) of the main group's other active skills in
+        Full DPS (the ones its gems grant and trigger: child_entry_cuts' children), each its group's useRates TotalDPS as
+        PoB's Full DPS reads it. They happen only as the main is used, so the cost cap's fight split counts them with the
+        main (they wait when it waits), not with the other skills. 0 for a group out of Full DPS or a stand-in build."""
+        build = self.build
+        if main is None or main.group is None or not callable(getattr(build, "groups", None)):
+            return 0.0, ""
+        group = next((g for g in build.groups() if g.get("index") == main.group), None)
+        if not group or not group.get("fullDPS") or len(group.get("skills") or []) < 2:
+            return 0.0, ""
+        total, parts = 0.0, []
+        for position, child in enumerate(group["skills"], start=1):
+            if child.get("disabled") or child.get("name") == main.name:
+                continue
+            rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
+            dps = number(rows[0].get("TotalDPS")) if rows else 0.0
+            if dps > 0:
+                total += dps
+                parts.append(f"{child['name']} {dps:,.0f}")
+        return total, ", ".join(parts)
 
     def side_volcano(self, index: int, sets: list[dict], presses: float, stats: dict, texts=()) -> tuple[float, str, str]:
         """(MECHBB6; models.volcano_side_model) a side Volcano's entry scale, how, rows: its group `index`, its setRates
@@ -27300,7 +27355,8 @@ def model_press_rates(build) -> dict[str, float]:
 
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
                     skip_groups: set | None = None, granted: dict | None = None,
-                    skip_ids: frozenset | set = frozenset(), owned: dict | None = None) -> tuple[float, str]:
+                    skip_ids: frozenset | set = frozenset(), owned: dict | None = None,
+                    field: str = "manaCost") -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
@@ -27309,7 +27365,10 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     these left out (A67-95: the Commands press_mana charges from item_presses). `owned` (MODEL12, BUILDTEST7 F7):
     {skill name: uses a second} its own model rates (build.item_presses, models.ITEM_PRESSES): such a row is charged at
     that rate, not skill_use_rate's (one use rate per skill everywhere); a skill in models.MODEL_RATED_PRESSES its model
-    didn't record is charged 0 (its model presses it 0 times this round)."""
+    didn't record is charged 0 (its model presses it 0 times this round). `field` (R10 MODEL25, A67-267): the row's
+    cost a use to charge, "manaCost" (Mana) or "lifeCost" (Life: the row's lifePerSecond, PoB's LifePerSecondCost, over
+    its speed, as the Zerphi side reader reads a use's Life)."""
+    pool = "Life" if field == "lifeCost" else "Mana"
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
     if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
@@ -27322,7 +27381,11 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         return 0.0, ""
     total, parts = 0.0, []
     for rate in build.call("useRates", indices=indices)["rates"]:
-        cost = number(rate.get("manaCost"))
+        if field == "lifeCost":  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
+            speed = number(rate.get("speed"))
+            cost = number(rate.get("lifePerSecond")) / speed if speed > 0 else 0.0
+        else:
+            cost = number(rate.get(field))
         if cost <= 0:
             continue
         if skip_ids and rate.get("skillId") in skip_ids:
@@ -27340,7 +27403,7 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         if each <= 0:
             continue
         total += cost * each
-        parts.append(f"{rate.get('name')} {cost:,.1f} Mana x {each:.3g}/s on {why}")
+        parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
 
 
