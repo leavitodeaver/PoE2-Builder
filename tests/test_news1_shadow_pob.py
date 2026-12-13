@@ -33,7 +33,16 @@ def test_pob_scores_shadow_extraction_from_its_1_0_numbers(engine):
     extraction = _hit(engine, "Shadow Extraction 13/0 1")
     assault = _hit(engine, "Shadow Assault 13/0 1")
     assert extraction["TotalDPS"] > 0
-    assert extraction["MainHand.AverageHit"] / assault["MainHand.AverageHit"] == pytest.approx(122 / 78, rel=0.02)
+    ratio = 122 / 78
+    from builder.pob import data10
+
+    if data10.active():  # (AUDIT88 pass 36; PBEXPORT6) over PoB's 1.0 data: the data's own level-13 multipliers
+        # (game-27353744: ShadowExtractionPlayer 1.33, ShadowAssaultPlayer 0.89 = 1.49; PoB read 1.509), not poe2db's
+        # provisional 122 / 78 = 1.56
+        got = engine.lua.run('return tostring(data.skills.ShadowExtractionPlayer.levels[13].baseMultiplier / '
+                             'data.skills.ShadowAssaultPlayer.levels[13].baseMultiplier)', "pbexport6_shadow")
+        ratio = float(got[0])
+    assert extraction["MainHand.AverageHit"] / assault["MainHand.AverageHit"] == pytest.approx(ratio, rel=0.02)
     assert extraction["Speed"] / assault["Speed"] == pytest.approx(55 / 110, rel=0.02)
 
 
@@ -90,7 +99,11 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     # implicit 1922 of the installed 1.0 files; the split LOW)
     fire = engine.lua.run('local w = data.itemBases["Brazier Trap"].weapon return tostring(w.FireMin) .. "-" .. '
                           'tostring(w.FireMax) .. "/" .. tostring(data.itemBases["Spike Trap"].weapon.FireMin)', "r101_33")
-    assert fire[0] == b"7.7-12.95/nil"
+    from builder.pob import data10
+
+    # (AUDIT88 pass 36; PBEXPORT6) over PoB's 1.0 data the base is the game's own WeaponTypes row (traptool.lua:
+    # FireMin 7 / FireMax 12), not the preview's 35% split
+    assert fire[0] == (b"7-12/nil" if data10.active() else b"7.7-12.95/nil")
     # R101-31: the trap's throw rate is 1 / 0.80 s before its cooldown: the 6 s cooldown still binds (above)
     # (RECHECK2 P3; was R101-32's set-2 Dagger and 36% own Cooldown Recovery) Contingency Plan is cast with the Trap
     # (ActiveSkills contingency_plan WeaponRequirements 'Trap'), at its plain 50 s cooldown
@@ -115,8 +128,14 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
     arsonist = trap("Rarity: Normal\nArsonist's Trap\n", "Fire Trap 13/0 1")
     assert 0 < plain["MainHand.AverageHit"] < arsonist["MainHand.AverageHit"]
-    gone = trap("Rarity: Normal\nIncense Trap\n", "Fire Trap 13/0 1")
-    assert (gone.get("TotalDPS") or 0) == 0  # (a 0.5 base not in 1.0: no weapon numbers, never a guess)
+    if data10.active():
+        # (PBEXPORT6) over PoB's 1.0 data the 0.5 base is gone from PoB's own bases (checked: no "Incense Trap" in the
+        # 27353744 overlay's Data nor in data/game-27353744/tables/BaseItemTypes.json), so PoB can't even parse the item
+        absent = engine.lua.run('return tostring(data.itemBases["Incense Trap"] == nil)', "pbexport6_incense")
+        assert absent[0] == b"true"
+    else:
+        gone = trap("Rarity: Normal\nIncense Trap\n", "Fire Trap 13/0 1")
+        assert (gone.get("TotalDPS") or 0) == 0  # (a 0.5 base not in 1.0: no weapon numbers, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")
     assert (dagger.get("TotalDPS") or 0) == 0  # (a trap skill needs a trap)
 

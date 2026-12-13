@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27335028"
+_ROOT = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0"
+# (the newest regenerated overlay first: 27353744 / 816839df, then 27335028 / 0d0dc27a)
+OVERLAY = next((_ROOT / n for n in ("game-27353744", "game-27335028") if (_ROOT / n / "manifest.json").is_file()),
+               _ROOT / "game-27353744")
 
 # (gem text, damage skill name, the throw's cooldown s at the gem's level: the overlay's Data/Skills levels)
 TRAPS = [("Fire Trap 13/0 1", "Fire Trap", 6.0), ("Poison Trap 13/0 1", "Poison Trap", 3.0),
@@ -104,3 +107,34 @@ def test_trap_damage_and_trap_cooldown_recovery_reach_a_1_0_trap(engine10):
     cdr = _ring(engine10, "50% increased Cooldown Recovery Rate for throwing Traps")
     print("TRAP RECOVERY", base, cdr)
     assert float(cdr["Speed"]) == pytest.approx(float(base["Speed"]) * 1.5, rel=0.03)
+
+
+@pytest.mark.parametrize("support, chance", [("Rearm I", 25), ("Rearm II", 35)])
+def test_rearm_reaches_a_1_0_trap_s_damage_half(engine10, support, chance):
+    # (AUDIT88 A80-47) over the 1.0 data Rearm I / II linked only to the throw (Hazard), so a trap main lost its re-arm:
+    # a re-armed trap goes off again, PoB's "Chance To Rearm" DPS more by the chance
+    _trap(engine10, "Fire Trap 13/0 1")
+    base = engine10.call("stats", fields=["TotalDPS", "HazardRearmChance", "Speed"])
+    _trap(engine10, "Fire Trap 13/0 1\n" + f"{support} 1/0 1")
+    rearm = engine10.call("stats", fields=["TotalDPS", "HazardRearmChance", "Speed"])
+    print("REARM", support, base, rearm)
+    assert not base.get("HazardRearmChance") and float(rearm["HazardRearmChance"]) == pytest.approx(chance)
+    assert float(rearm["TotalDPS"]) == pytest.approx(float(base["TotalDPS"]) * (1 + chance / 100), rel=0.01)
+    assert float(rearm["Speed"]) == pytest.approx(float(base["Speed"]))  # (the throw rate is unchanged)
+
+
+def test_a_1_0_trap_needs_a_trap_weapon(engine10):
+    # (PBEXPORT6) the game's WeaponRequirements 61 ('Trap', item class TrapTool) on both halves, lost by PoB's exporter
+    # (no TrapTool in weaponClassMap): with a dagger PoB scored Fire Trap 5.79 DPS, an OVERCOUNT
+    _trap(engine10, "Fire Trap 13/0 1")
+    trap = engine10.call("stats", fields=["TotalDPS"])
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("addItem", raw="Rarity: Normal\nCinquedea\n")
+    engine10.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+    dagger = engine10.call("stats", fields=["TotalDPS"])
+    print("TRAP WEAPON", trap, dagger)
+    assert float(trap["TotalDPS"]) > 0 and not float(dagger.get("TotalDPS") or 0)
+    marked = engine10.lua.run('local n, t = 0, BRIDGE_DATA10 and BRIDGE_DATA10.trapWeapon or { } '
+                              'for e in pairs(t) do n = n + 1 end return n', "pbexport6_trapweapon")
+    assert int(marked[0]) >= 9  # (9 ThrowsTrap gems, each throw at least; their damage halves too)
