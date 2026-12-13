@@ -38,12 +38,14 @@ def test_the_lines_are_ledger_models():
 
 
 def test_hinekoras_cooldown_chance_becomes_its_average_cooldown():
-    # (ITEMS11: 33% not expended -> cooldown x 0.67 on average -> 49% more Cooldown Recovery Rate, PoB's whole numbers)
-    from builder.ledger import item_lines, translate
+    # (ITEMS11: 33% not expended -> cooldown x 0.67 on average; ITEMS14, A67-250: per skill, models.cooldown_skip_mods,
+    # which reads the stand-in's 49% for a plain skill under 1.0's at-effect timing)
+    from builder import ledger
+    from builder.search import models
 
-    entry, lines = translate("Skills have 33% chance to not expend their Cooldowns when used")
-    assert entry.id == "items-chance-to-not-expend-cooldowns"
-    assert item_lines(lines) == ["49% more Cooldown Recovery Rate"]
+    entry = ledger.model_entry("Skills have 33% chance to not expend their Cooldowns when used")
+    assert entry.id == models.COOLDOWN_SKIP_ENTRY and entry.raw["model"] == "cooldown_skip_mods"
+    assert abs(models.cooldown_skip_more(0.33, 1.0, 0.6, 0.6) - 100 * 0.33 / 0.67) < 0.01
 
 
 def test_hinekoras_faster_recoup_is_a_row_only():

@@ -11465,6 +11465,17 @@ class Assumptions:
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
         cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
         hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes
+        # (ITEMS14, A67-250: Hinekora's Will's chance not to expend Cooldowns, per skill from its own use time)
+        skip_m = next((m for t in line_texts if (m := models.COOLDOWN_SKIP_LINE.match((t or "").strip()))), None)
+        prior_skip = getattr(build, "cooldown_skip", None)
+        build.cooldown_skip = {}
+        if skip_m is not None and models.COOLDOWN_SKIP_ENTRY not in forbidden:
+            known_gems = conditions_mod.all_gems(build.ctx)
+            buffs = {s.name for s in found if "Buff" in ((known_gems.get(s.name) or {}).get("skillTypes") or [])}
+            cs_mods, cs_notes, build.cooldown_skip = models.cooldown_skip_mods(
+                build.call, found, float(skip_m.group(1)) / 100,
+                prior_skip if isinstance(prior_skip, dict) else {}, buffs)
+            hand_mods, hand_notes = hand_mods + cs_mods, hand_notes + cs_notes
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
         bgr_mods, bgr_notes = background_reload(build, found, main)
         hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes

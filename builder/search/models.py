@@ -48970,6 +48970,91 @@ def cooldown_at_effect_mods(call, skills: list[Skill]) -> tuple[list[dict], list
     return mods, notes
 
 
+# (ITEMS14, AUDIT92 A67-250) Hinekora's Will's "Skills have N% chance to not expend their Cooldowns when used" (game
+# stat base_chance_to_avoid_cooldown_%; ITEMS11 f1e2cc2c2 read it as a flat ledger stand-in, (100 N / (100 - N))% more
+# Cooldown Recovery Rate on every skill). PoB doesn't read it (its CooldownChanceNotConsume reaches only a tooltip,
+# CalcOffence 1807-1829). A skill used each time it can be: a use that expends the cooldown waits its whole cycle, one
+# that doesn't still waits its own use time (1 / PoB's CastRate, set before the cooldown cap, CalcOffence 2983-3008),
+# and a Buff re-used as it ends waits its duration. So the average gap is p x free + (1 - p) x max(cycle, free), and
+# the stand-in (which divided the whole cycle by 1 / (1 - p)) took a free use as taking no time: ~30% too many uses at a
+# 1 s cooldown and 0.6 s use, ~4% at 6 s / 0.5 s, a 10 s / 4 s Buff ~60% up for ~50% (the auditor's cases). Per skill,
+# to PoB as that skill's own CooldownRecovery MORE m with a + k / (1 + m) = the average gap, k the part of its cycle
+# PoB's recovery divides and a the part it doesn't (1.0's use time before the cooldown starts: CooldownAtEffect10's
+# added seconds, or a 1.0 single-use Warcry's cast, warcry_cooldown_cycle). Under 1.0's at-effect timing a plain skill
+# reads exactly the stand-in's p / (1 - p) (its free use and its expended one both hold the use time). Triggered,
+# channelled, totem and no-limit cooldowns: not counted (their free use's wait isn't the skill's own; no source, 0, a
+# note). The skill's cooldown is read with this model's own MORE of the round before taken back out.
+COOLDOWN_SKIP_LINE = re.compile(r"^Skills have (\d+(?:\.\d+)?)% chance to not expend their Cooldowns when used$", re.I)
+COOLDOWN_SKIP_ENTRY = "items-chance-to-not-expend-cooldowns"
+COOLDOWN_SKIP_TAG = "CooldownSkip"
+COOLDOWN_SKIP_MAX = 1000.0  # (% more: only near chance 100 with no wait of its own; a ceiling, never reached by a real roll)
+
+
+def cooldown_skip_more(chance: float, k: float, a: float, free: float) -> float:
+    """The % more Cooldown Recovery giving a skill its average gap between uses (the note above): `chance` (0..1) a use
+    doesn't expend the cooldown, `k` the seconds of its cycle PoB's recovery divides, `a` the seconds it doesn't, `free`
+    a free use's own wait (its use time, or a re-used Buff's duration). 0 when the free use waits as long as a cycle."""
+    if k <= 0 or chance <= 0:
+        return 0.0
+    chance = min(chance, 1.0)
+    gap = chance * max(free, a) + (1.0 - chance) * max(a + k, free)
+    if gap - a <= 0:
+        return COOLDOWN_SKIP_MAX
+    return min(max(k / (gap - a) - 1.0, 0.0) * 100, COOLDOWN_SKIP_MAX)
+
+
+def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, buffs: set[str]
+                       ) -> tuple[list[dict], list[dict], dict]:
+    """(mods, notes, {skill name: the % more given}) for COOLDOWN_SKIP_LINE's `chance` (0..1) on every cooldown skill of
+    `skills` (Assumptions' found list), each from its own useRates row (one call, as cooldown_at_effect_mods). `prior`:
+    the % more this model gave each skill the round before; `buffs`: the names of Buff skills (re-used as they end)."""
+    wanted = {(s.name, s.group): s for s in skills if s.group is not None and number(s.cooldown) > 0}
+    spots: dict[tuple[str, int], int] = {}
+    if wanted and chance > 0:
+        for group in call("groups")["groups"]:
+            for n, raw in enumerate(group.get("skills") or [], 1):
+                key = (raw.get("name"), group.get("index"))
+                if key in wanted and key not in spots:
+                    spots[key] = n
+    label = "Hinekora's Will: chance not to expend Cooldowns*"
+    if not spots:
+        return [], ([{"label": label, "value": "0", "entry": COOLDOWN_SKIP_ENTRY, "confidence": "MEDIUM",
+                      "basis": "no skill of the build has a cooldown: nothing to skip"}] if chance > 0 else []), {}
+    order = sorted(spots.items(), key=lambda kv: (kv[0][1], kv[1]))
+    rows = call("useRates", indices=[g for (_, g), _ in order], actives=[n for _, n in order])["rates"]
+    by = {(r.get("index"), r.get("active")): r for r in rows}
+    mods: list[dict] = []
+    parts: list[str] = []
+    given: dict[str, float] = {}
+    for (name, group), n in order:
+        skill = wanted[(name, group)]
+        row = by.get((group, n)) or next((r for r in rows if r.get("index") == group and r.get("name") == name), {})
+        cooldown, cast_rate = number(row.get("cooldown")), number(row.get("castRate"))
+        if (skill.triggered or skill.by_totem or row.get("cooldownTriggered") or row.get("cooldownChannel")
+                or row.get("cooldownNoLimit") or cooldown <= 0 or cast_rate <= 0):
+            parts.append(f"{name}: not counted (triggered, channelled, a totem's or no own use time: 0)")
+            continue
+        use = 1.0 / cast_rate
+        recovery = number(row.get("cooldownRecoveryMod")) or 1.0
+        in_pob = number(row.get("cooldownAdded10")) / recovery  # (1.0's use time, CooldownAtEffect10, not divided)
+        outside = warcry_cooldown_cycle(row) - cooldown if row.get("warcry") else 0.0
+        k = max(cooldown - in_pob, 0.0) * (1.0 + number(prior.get(name)) / 100)
+        a = in_pob + outside
+        free = max(use, number(row.get("duration"))) if name in buffs else use
+        more = cooldown_skip_more(chance, k, a, free)
+        given[name] = more
+        if more > 0:
+            mods += in_group([raw_mod("CooldownRecovery", "MORE", more, name, tag=COOLDOWN_SKIP_TAG)], group, {name})
+        parts.append(f"{name}: {k:.2f} s cooldown" + (f" + {a:.2f} s" if a > 0 else "") + f", a free use {free:.2f} s"
+                     + (" (a Buff re-used as it ends)" if name in buffs else "") + f": {more:.1f}% more")
+    return mods, [{"label": label, "entry": COOLDOWN_SKIP_ENTRY, "confidence": "MEDIUM",
+                   "value": f"{chance:.0%} a use, {len(given)} skill(s)",
+                   "basis": ("; ".join(parts) + ". The average gap between uses p x free + (1 - p) x the cycle, a skill "
+                             "used each time it can be; a free use still takes its use time. PoB doesn't read the line"),
+                   "play": "use each cooldown skill the moment it's ready: a use that doesn't expend it can go again "
+                           "at once"}], given
+
+
 def warcry_cooldown_cycle(rate: dict) -> float:
     """A Warcry useRates row's cooldown as a use cycle: 1.0 (line 854; cooldown_at_effect_1_0's note) its cast + its
     cooldown where it has one stored use, else PoB's cooldown (0 for none). 0.5: PoB's cooldown."""

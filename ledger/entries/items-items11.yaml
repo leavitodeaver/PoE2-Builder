@@ -91,12 +91,18 @@
   status: proposed
 
 - id: items-chance-to-not-expend-cooldowns
-  title: '"Skills have N% chance to not expend their Cooldowns when used" (Hinekora''s Will) as the cooldown it averages: (100 x N / (100 - N))% more Cooldown Recovery Rate'
-  kind: pob_gap
+  title: '"Skills have N% chance to not expend their Cooldowns when used" (Hinekora''s Will) as each cooldown skill''s average gap between uses (models.cooldown_skip_mods)'
+  kind: model
+  model: cooldown_skip_mods
   match: '^Skills have (\d+(?:\.\d+)?|\(\d+-\d+\))% chance to not expend their Cooldowns when used$'
-  replace: ['{100*g1/(100-g1)}% more Cooldown Recovery Rate']
-  confidence: datamined
+  confidence: MEDIUM
   notes: >-
+    (ITEMS14, AUDIT92 A67-250) Per skill, not the flat stand-in below: a free use still takes the skill's own use time
+    (1 / PoB's CastRate before the cooldown cap), a Buff re-used as it ends its duration, so the average gap is
+    p x free + (1 - p) x max(cycle, free), to PoB as that skill's own CooldownRecovery MORE (models.COOLDOWN_SKIP_LINE's
+    note). Under 1.0's cooldown-at-the-effect timing a plain skill reads the stand-in's p / (1 - p) exactly; Buffs, 0.5
+    timing and use times near the cooldown read less. Triggered / channelled / totem cooldowns not counted (0, a note).
+    Before (ITEMS11 f1e2cc2c2), the ledger rewrite '(100 N / (100 - N))% more Cooldown Recovery Rate':
     Game stat base_chance_to_avoid_cooldown_% (stat_descriptions.csd, game 27340507); its one carrier in the 1.0 game
     tables is Mods UniqueChanceToAvoidCooldown1 (checked: every table's stat columns for it and chance_to_avoid_cooldown_%,
     scratch/items11/carriers.py; second source not checked: UNVERIFIED beyond the game files). PoB's text for the same
