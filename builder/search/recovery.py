@@ -2755,6 +2755,8 @@ class _CannotSprint:
 CANNOT_SPRINT = _CannotSprint()
 SPRINT_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% increased Movement Speed while Sprinting$", re.I)
 SPRINT_EVASION = re.compile(r"^(\d+(?:\.\d+)?)% increased Evasion Rating while Sprinting$", re.I)
+# (ITEMS13; Gloomform's 1.0 line) a row only, as every "while Sprinting" line: the headline holds 0 sprint time
+SPRINT_EVASION_DOUBLED = re.compile(r"^Evasion Rating is doubled while Sprinting$", re.I)
 SPRINT_GUARD = re.compile(r"^When you stop Sprinting, gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life per second "
                           r"spent Sprinting, up to a maximum of (\d+(?:\.\d+)?)%, for (\d+(?:\.\d+)?) seconds$", re.I)
 GUARD_GAINED = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Guard gained$", re.I)
@@ -2816,6 +2818,8 @@ def sprint_row(texts: list[str], stats: dict, boss: str) -> dict | None:
     evasion = sum(float(m.group(1)) for t in lines if (m := SPRINT_EVASION.match(t)))
     if evasion:
         gains.append(f"{evasion:g}% increased Evasion Rating on the boss hits landing in that {share:.1%}")
+    if any(SPRINT_EVASION_DOUBLED.match(t) for t in lines):  # (ITEMS13: Gloomform, 1.0; the headline sprints 0)
+        gains.append(f"Evasion Rating doubled (Gloomform) on the boss hits landing in that {share:.1%}")
     guard_inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                     for t in lines if (m := GUARD_GAINED.match(t)))
     for t in lines:

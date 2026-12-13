@@ -76,3 +76,10 @@ def test_power_leylines_give_power_charges_at_the_users_75_percent():
     assert conditions._charge_rate(text, "Frenzy", {}) is None
     box = next(c for c in conditions.CONDITIONS if c.var == "usePowerCharges")
     assert any(p.search(text) for p in box.patterns()[0])
+
+
+def test_gloomforms_doubled_evasion_while_sprinting_is_a_sprint_row_gain_only():
+    stats = {"MovementSpeedMod": 1.0, "enemySkillTime": 0.7, "EvadeChance": 0, "EffectiveBlockChance": 0}
+    row = recovery.sprint_row(["Evasion Rating is doubled while Sprinting"], stats, "Xesht, We That Are One")
+    assert row is not None and "Evasion Rating doubled (Gloomform)" in row["basis"]
+    assert "count 0 in every number" in row["basis"]
