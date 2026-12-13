@@ -211,9 +211,14 @@ if not PREVIEW_1_0_INSTALLED then
 	for _, row in ipairs(%(bases)s) do
 		-- a base PoB already has wins (release day); else a copy of its nearest base with the card's numbers
 		if not data.itemBases[row.name] then
-			local like = data.itemBases[row.like]
+			-- (ITEMS10, TRAIN179B's 'no base Montante') the template under any name it has (as given, its 1.0 name, its
+			-- 0.5 name: like_names): the first this engine's own PoB data holds, whatever the process-wide reading said
+			local like
+			for _, name in ipairs(row.likes or { row.like }) do
+				like = like or data.itemBases[name]
+			end
 			if not like then
-				error("preview_1_0: no base " .. row.like)
+				error("preview_1_0: no base " .. table.concat(row.likes or { row.like }, " / "))
 			end
 			local base = copyTable(like)
 			base.implicit = nil
@@ -263,10 +268,29 @@ def _lua_row(row: dict) -> dict:
     return out
 
 
+def like_names(like: str) -> list[str]:
+    """(ITEMS10, TRAIN179B 13 Dec 01:10: 'preview_1_0: no base Montante') Every name a preview base row's template base
+    may carry: `like` as given first, then its 1.0 name and its 0.5 name (renames10.base_renames, GAP4's table by
+    BaseItemTypes Id). base_rows() names it by a PROCESS-wide reading (rules10.on() and not models.pob_data_05()), which
+    can disagree with an engine's own PoB data (a test's override, the cached installer); the install takes the first
+    name the engine's data holds. Unambiguous for today's rows: no template is a name 1.0 swaps (Ultra Greatsword ->
+    Montante, Pious Sceptre -> Chronal Sceptre; the rest unrenamed; checked: scratch/items10/likes.py over
+    base_renames_1_0.json). A branch without the table: `like` alone."""
+    try:
+        from builder.renames10 import base_renames
+
+        table = base_renames()
+    except (ImportError, AttributeError, OSError):
+        table = {}
+    names = [like, table.get(like)] + [old for old, new in table.items() if new == like]
+    return list(dict.fromkeys(n for n in names if n))
+
+
 @cache
 def installer() -> str:
     """The Lua chunk that installs every preview gem (idempotent per Lua state)."""
     rows = [_lua_row(row) for row in gem_rows()]
-    bases = [{k: base[k] for k in ("name", "like", "req", "weapon") if k in base} for base in base_rows()]
+    bases = [{k: base[k] for k in ("name", "like", "req", "weapon") if k in base} | {"likes": like_names(base["like"])}
+             for base in base_rows()]
     return INSTALLER % {"ref": lua_value(_gems_file()["curve_reference"]["skill"]), "rows": lua_value(rows),
                         "bases": lua_value(bases)}
