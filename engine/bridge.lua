@@ -8493,11 +8493,12 @@ local BOSS_FACES_BROKEN = 56
 -- PoB's own Unique Culling Strike threshold (Data/Misc.lua: 5%). The boss's `cullingStrikeUniqueThreshold` (MECHD4,
 -- bosses.cull_threshold: 5% x Life / (Life + Energy Shield), so CullMultiplier is the gain over the whole pool) replaces
 -- it in data.gameConstants, which CalcOffence reads (4071 / 4075); every resetConfig puts PoB's back first.
-local POB_CULL_UNIQUE  -- (read at the first resetConfig, once PoB's data is loaded)
 -- (R10 MAP2) Every rarity's threshold the same way: a `cullingStrike<Rarity>Threshold` key in args.boss is written into
 -- data.gameConstants["CullingStrike<Rarity>Threshold"] (a mapping request's map enemy, builder/search/packs.py
 -- map_enemy_config: PoB's one Normal enemy at the map's Life-weighted threshold); PoB's own are put back first.
-local POB_CULL = { }
+-- (R10 MAP4: ONE table for all four, the Unique one included: a second top-level local put this file's main chunk past
+-- LuaJIT's 200 locals, "main function has more than 200 local variables", so map-1 couldn't boot PoB since 386675d21)
+local POB_CULL = { }  -- (each read at the first resetConfig, once PoB's data is loaded)
 -- The Arbiter of Ash's hits (MECHC6): must equal boss_hits.config_vars(boss_hits.DEFAULT_BOSS) (tests/test_models.py)
 local BOSS_HITS_DEFAULT = { enemyPhysicalDamage = 1074, enemyFireDamage = 1282, enemyColdDamage = 0,
 	enemyLightningDamage = 0, enemyChaosDamage = 0 }
@@ -8517,9 +8518,7 @@ function bridge.resetConfig(args)
 		end
 	end
 	fresh.input.configBossFaceBroken = fresh.input.configBossFaceBroken or BOSS_FACES_BROKEN
-	POB_CULL_UNIQUE = POB_CULL_UNIQUE or data.gameConstants["CullingStrikeUniqueThreshold"]
-	data.gameConstants["CullingStrikeUniqueThreshold"] = POB_CULL_UNIQUE
-	for _, rarity in ipairs({ "Normal", "Magic", "Rare" }) do
+	for _, rarity in ipairs({ "Normal", "Magic", "Rare", "Unique" }) do
 		local key = "CullingStrike" .. rarity .. "Threshold"
 		POB_CULL[key] = POB_CULL[key] or data.gameConstants[key]
 		data.gameConstants[key] = POB_CULL[key]
