@@ -95,3 +95,24 @@ def test_its_ledger_entry():
     from builder.ledger import entries
 
     assert assumptions.GRAVEN_RELOAD_ENTRY in {e.id for e in entries()}
+
+
+def test_the_spears_final_strikes_twice_line():
+    # (ITEMS14: Pronged / Forked Spear's 1.0 implicit, the same stat as Crescendo: models.FINAL_TWICE_LINE's note)
+    from builder.search import models
+
+    assert models.final_twice_line(["Final Strikes can be performed twice in succession"])
+    assert not models.final_twice_line(["Final Strike of Supported Skills can be performed twice in succession", None])
+    assert models.final_twice_line(["  final strikes can be performed twice in succession "])
+
+
+def test_the_combo_takes_the_better_of_twice_and_once():
+    from builder.search import models
+
+    # (a Final Strike slower per damage than the rest: twice is worse; faster: better)
+    weak = [{"label": "Normal Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Final Strike", "TotalDPS": 40.0, "Speed": 1.0}]
+    strong = [{"label": "Normal Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Final Strike", "TotalDPS": 400.0, "Speed": 1.0}]
+    for sets, better in ((weak, False), (strong, True)):
+        twice = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, frozenset(), None, "", 0.3, True)[0]
+        once = models.combo_sequence_model("Primal Strikes", "Normal Strikes", sets, frozenset(), None, "", 0.3, False)[0]
+        assert (twice[0]["value"] > once[0]["value"]) is better

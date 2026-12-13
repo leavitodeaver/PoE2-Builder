@@ -12230,6 +12230,22 @@ COMBO_ENTRY = "model-gem11-combo-strike-sequence"
 # since it is why the support is socketed: the headline; PoB's sequence without it a row in the play line). Nothing else
 # carries the stat (checked: game 26650308 GrantedEffectStatSets: the two Crescendo sets only; Mods / PassiveSkills: none).
 CRESCENDO_STAT = "repeat_last_step_of_combo_attack"
+# (ITEMS14, 1.0; the manager 13 Dec 07:06 (3), an UNDERCOUNT) The same stat on items: the 1.0 Pronged / Forked Spear
+# implicit "Final Strikes can be performed twice in succession" (game 27353744 Mods SpearImplicitFinalStrikesRepeat1,
+# repeat_last_step_of_combo_attack 1; the 1.0 export's Bases; Atziri's Contempt, Tangletongue and every rare on those
+# bases, items10.implicit_10) and AssassinCoinWeaponMasteryConviction3 (the same stat; what holds it: UNVERIFIED). PoB
+# parses no form of the line (checked: vendor ModParser "final strike"; no reader of the stat). (checked: every Mods row
+# holding the stat in 27353744: those two.) It reaches the same path as Crescendo (combo_sequence_model's repeat_final,
+# the Primal Strikes Exposure), but "can be" leaves it to the player: the combo is scored both ways and the better is
+# kept (Crescendo keeps its forced repeat, GEM67's reading). Not counted, for both: Final Strike skills outside
+# COMBO_SEQUENCES. Taken as reaching the main skill whatever weapon set holds the spear (a spear in the other set while
+# the main uses this one: an overcount, UNVERIFIED how often).
+FINAL_TWICE_LINE = re.compile(r"^Final Strikes can be performed twice in succession$", re.I)
+
+
+def final_twice_line(texts: list[str] | None) -> bool:
+    """(ITEMS14) The build's lines hold the item form of Crescendo's repeat (FINAL_TWICE_LINE's note)."""
+    return any(FINAL_TWICE_LINE.match((t or "").strip()) for t in texts or [])
 # Steps that Strike more than once in one use, by the skills' own descriptions (ActiveSkills, build 26476662): Tempest
 # Flurry "the third use [Strike|Strikes] three times"; Shred "the final [Attack] [Strike|Strikes] twice". PoB's sets carry
 # no stat for it (checked: the two sets' constant stats and flags in act_int.lua / other.lua), so the set's per-use

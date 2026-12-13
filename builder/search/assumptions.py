@@ -11859,17 +11859,31 @@ class Assumptions:
         if main is not None and group and main.name in models.COMBO_SEQUENCES:  # (GEM11: a combo's step sets)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             up, up_how = models.ailment_up_of(build)  # (GEM12: Primal Strikes' spirits need a Shocked boss)
-            combo_mods, combo_notes = models.combo_sequence_model(main.name, main.stat_set, sets, forbidden,
-                                                                  up.get("Shock") if up else None, up_how,
-                                                                  bosses.hit_radius(stats)[0],  # (MECHB35, R28-1)
-                                                                  bool(models.number((main.support_stats or {}).get(
-                                                                      models.CRESCENDO_STAT))))  # (GEM67: Crescendo)
+            crescendo = bool(models.number((main.support_stats or {}).get(models.CRESCENDO_STAT)))  # (GEM67)
+            spear_twice = rules10.on() and not crescendo and models.final_twice_line(line_texts)  # (ITEMS14)
+            combo_args = (main.name, main.stat_set, sets, forbidden, up.get("Shock") if up else None, up_how,
+                          bosses.hit_radius(stats)[0])  # (MECHB35, R28-1)
+            combo_mods, combo_notes = models.combo_sequence_model(*combo_args, crescendo or spear_twice)
+            if spear_twice:  # (ITEMS14, models.FINAL_TWICE_LINE: "can be": the better of twice and once)
+                once_mods, once_notes = models.combo_sequence_model(*combo_args, False)
+                twice = combo_mods[0]["value"] if combo_mods else 0.0
+                once = once_mods[0]["value"] if once_mods else 0.0
+                spear_twice = twice > once
+                if not spear_twice:
+                    combo_mods, combo_notes = once_mods, once_notes
+                for n in combo_notes:
+                    if n.get("entry") == models.COMBO_ENTRY:
+                        n["basis"] = str(n.get("basis")) + (
+                            f" (ITEMS14: the spear's 'Final Strikes can be performed twice in succession': "
+                            f"{'used, the better' if spear_twice else 'not used, once is better'}: once {once:+.1f}%, "
+                            f"twice {twice:+.1f}% more)")
+            repeat_final = crescendo or spear_twice
             hand_mods, hand_notes = hand_mods + combo_mods, hand_notes + combo_notes
             hit_cut(build, combo_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
             if main.name == pobaudit1.PRIMAL_STRIKES:  # (POBA1 #223: the Final Strike's Exposure at its uptime, a grant 10 Dec 02:15)
                 poba1_mods, poba1_notes = pobaudit1.primal_exposure_model(
                     main, sets, models.number(build.call("stats", fields=["HitChance"]).get("HitChance")),
-                    bool(models.number((main.support_stats or {}).get(models.CRESCENDO_STAT))),
+                    repeat_final,  # (GEM67 Crescendo; ITEMS14 the spear's line where it's used)
                     conditions_mod.EXPOSURE_DURATION, build.call("poba1EnemyExposure"), forbidden)
                 hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
             fin_share, fin_how = (finality_share_of(build, source_lines) if models.FINALITY_ENTRY not in forbidden
