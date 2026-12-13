@@ -183,7 +183,13 @@ def test_delayed_reaction_spearfield_reads_the_support_and_raises_the_hazards_on
     raw = next(s for s in engine10.call("activeSkills")["skills"] if s["name"] == "Spearfield")
     main = models.Skill.of(raw)
     assert (main.early_hazard or {}).get("atEnd") == models.DELAYED_REACTION
-    stats = engine10.call("stats", fields=["AreaOfEffectRadius", "AreaOfEffectMod"])
+    stats = engine10.call("stats", fields=["AreaOfEffectRadius", "AreaOfEffectMod", "Speed", "Duration"])
+    assert models.number(stats.get("Speed")) > 0 and models.number(stats.get("Duration")) > 0
     plain = models.hazards_on_boss(main, stats)[0]
-    count, share, _ = models.delayed_reaction_shares(main, stats)
-    assert count > plain and 0 < share < 1
+    count, share, how = models.delayed_reaction_shares(main, stats)
+    # (META2, AUDIT92 A67-277) every hazard to its end (the replaced-blast row, or a pace inside the limit) raises the
+    # count over the touched ones; at PoB's own Speed the limit picks the better of pacing and full speed
+    assert models.delayed_reaction_shares(main, stats, replaced_blast=True)[0] > plain
+    assert ("pace your uses to" in how and count > plain and 0 < share < 1) or (
+        "at-once hits only" in how and count == pytest.approx(plain) and share == pytest.approx(1.0)) or (
+        "inside the limit" in how and count > plain and 0 < share < 1), how
