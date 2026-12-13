@@ -10264,7 +10264,8 @@ class Assumptions:
             hand_notes += sweep_notes
             for note in sweep_notes:
                 self.cut_entries(note.pop("entry_cut", None) or {})
-        if any(models.LIONEYE.search(t.strip()) for t in texts):  # (MECHB37: Lioneye's Glare's Repeats out of Presence)
+        # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
+        if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
             bow = "Bow" in set((build.ctx.gems.get(name) or {}).get("weaponTypes") or []) if name else False
             lion_mods, lion_notes = models.lioneye_model(texts, stats, main, metres, bow)

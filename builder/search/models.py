@@ -394,6 +394,9 @@ class Skill:
     # (R10 ITEMS6) the Spirit PoB reserves for it (bridge activeSkills spiritReserved: after Reservation Efficiency; a totem
     # skill under Ancestral Bond once, not per totem): bond_totem_spirit's cost a totem
     spirit_reserved: float = 0.0
+    # (PARSE2) an Attack that can Repeat (bridge activeSkills repeatableAttack: Barrageable or Multicastable, not
+    # NonRepeatable / Instant / Channelling / Triggered, KeywordPopups Repeat): lioneye_model
+    repeatable_attack: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -412,7 +415,7 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -40306,40 +40309,92 @@ LIONEYE = re.compile(r"^Repeatable Attacks with this Bow Repeat \+(\d+) times? i
 LIONEYE_SKIP = ("Freezing Salvo",)
 
 
+# (PARSE2; the 1.0 Double Limb Bow's implicit, an UNDERCOUNT: 0 before) "Repeatable Attacks have N% chance to Repeat an
+# additional time" (stat repeatable_attacks_repeat_chance_%, stat_descriptions 4362; carried by BowImplicitRepeatChance1
+# (20-25), ConquerorsBowAttacksRepeat1 (15-25) and AssassinCoinWeaponMasteryBombardment1 (10-15): checked, every Mods
+# row of game 27340507 holding a stat whose id contains "repeat"; the local_ / main_hand_ / off_hand_ forms of the stat
+# have no Mods row there, and the local one's text reads "DNT-UNUSED"). PoB parses no "chance to Repeat" attack line
+# (checked: vendor ModParser's one repeat key, 6188 "non-travel attack skills repeat an additional time"; ModCache's two
+# "chance to Repeat" lines are Spell ones, both unparsed). Read as Lioneye's Repeats are (above), for the main skill if
+# it is an Attack that can Repeat (the bridge's repeatableAttack: Barrageable, as Barrage's "Repeatable Bow or Projectile
+# Spear Attack", or Multicastable; KeywordPopups Repeat), any weapon (the line names none): on
+# average p = N% more Repeats a use (lines summed, at most 1: "an additional time"), each Repeat 5% longer, added to
+# Lioneye's +N where both hold (one factor (1 + N + p) / (1 + 0.05 (N + p)): two factors multiplied would overcount).
+# The chance's Repeats aren't given to PoB's RepeatCount (a fractional count: PoB's own per-Repeat modifiers aren't
+# scaled by it, LOW, an undercount there); side skills' Repeats aren't raised (an UNDERCOUNT, said).
+REPEAT_CHANCE = re.compile(r"^Repeatable Attacks have (\d+(?:\.\d+)?)% chance to Repeat an additional time$", re.I)
+
+
+def repeat_chance(texts: list[str]) -> float:
+    """The summed "Repeatable Attacks have N% chance to Repeat an additional time" chance, 0..1 (see above)."""
+    return min(sum(float(m.group(1)) for t in texts if (m := REPEAT_CHANCE.search(t.strip()))) / 100, 1.0)
+
+
 def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: float, bow_skill: bool
                   ) -> tuple[list[dict], list[dict]]:
-    """Lioneye's Glare's extra Repeats while the boss stands outside the Presence (comment above)."""
+    """Lioneye's Glare's extra Repeats while the boss stands outside the Presence, and (PARSE2) the "chance to Repeat an
+    additional time" lines (comments above)."""
     # (the bridge's sourceLines lists every variant's lines of a unique: both +1 and +2 here, probe POE2T3317; the
     # largest is the current one: game files 26650308 UniqueRepeatNoEnemyInPresence 2, patch 0.4.0 "previously 1")
     found = [float(m.group(1)) for t in texts if (m := LIONEYE.search(t.strip()))]
-    if not found or main is None:
+    chance = repeat_chance(texts)
+    if not (found or chance) or main is None:
         return [], []
-    repeats = max(found)
+    notes = []
+    repeats = 0.0
+    if found:
+        repeats, notes = _lioneye_repeats(max(found), stats, main, metres, bow_skill)
+    if chance > 0:
+        clabel = f"{main.name}: {chance:.0%} chance to Repeat an additional time*"
+        if not (main.attack and main.repeatable_attack) or main.triggered or main.name in LIONEYE_SKIP:
+            why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP
+                   else "the main skill isn't an Attack that can Repeat (Triggered, Instant and Channelling skills "
+                        "can't: KeywordPopups Repeat)")
+            notes.append({"label": clabel, "value": "+0", "basis": why, "confidence": "MEDIUM",
+                          "play": "the chance to Repeat doesn't apply to the main skill"})
+            chance = 0.0
+    total = repeats + chance
+    if total <= 0:
+        return [], notes
+    factor = (1 + total) / (1 + REPEAT_TIME * total)
+    if chance > 0:
+        alone = (1 + repeats) / (1 + REPEAT_TIME * repeats)
+        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "MEDIUM",
+                      "basis": (f"{chance:.0%} chance a use Repeats once more (lines summed, at most 100%): x{1 + total:g} "
+                                f"hits in x{1 + REPEAT_TIME * total:.3f} the time (KeywordPopups Repeat: 5% longer each)"
+                                + (f", with Lioneye's +{repeats:g} Repeats in one factor" if repeats else "")
+                                + "; each Repeat taken to hit the boss (MEDIUM); PoB doesn't read the line (0 before)"),
+                      "play": f"without it x{alone:.3f}; with it x{factor:.3f} (your {main.name} uses)"})
+    mods = [raw_mod("RepeatCount", "BASE", repeats, main.name)] if repeats else []
+    return mods + [with_hits_per_use(raw_mod("DPS", "MORE", 100 * total, main.name), 1 + total),
+                   raw_mod("Speed", "MORE", 100 * (1 / (1 + REPEAT_TIME * total) - 1), main.name)], notes
+
+
+def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bow_skill: bool
+                     ) -> tuple[float, list[dict]]:
+    """Lioneye's Glare's applied Repeats (0 where they don't apply) and its note (lioneye_model)."""
     radius = number(stats.get("PresenceRadius")) / 10
     label = f"{main.name}: Lioneye's Glare's +{repeats:g} Repeats*"
     if not (main.attack and bow_skill) or main.triggered or main.name in LIONEYE_SKIP:
         why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP else
                "the main skill isn't a bow Attack you use yourself (triggered skills can't Repeat)")
-        return [], [{"label": label, "value": "+0", "basis": why, "confidence": "MEDIUM",
-                     "play": "Lioneye's Glare's Repeats don't apply to the main skill"}]
+        return 0.0, [{"label": label, "value": "+0", "basis": why, "confidence": "MEDIUM",
+                      "play": "Lioneye's Glare's Repeats don't apply to the main skill"}]
     if radius <= 0 or metres <= radius:
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
-                     "basis": (f"the boss at {metres:g} m is inside your {radius:.1f} m Presence, so the bow doesn't "
-                               "Repeat (standing further back is the search's distance choice)"),
-                     "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
-                              f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                      "basis": (f"the boss at {metres:g} m is inside your {radius:.1f} m Presence, so the bow doesn't "
+                                "Repeat (standing further back is the search's distance choice)"),
+                      "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
+                               f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
     factor = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
-            "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats {repeats:g} more "
-                      f"times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): x{1 + repeats:g} hits in "
-                      f"x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to hit the boss (MEDIUM); PoB "
-                      "doesn't read the line (0 before); adds in the Presence would switch it off (one boss taken)"),
-            "play": (f"Keep the boss more than {radius:.1f} m away (no enemy in your Presence): without it x1; with it "
-                     f"x{factor:.3f}")}
-    return [raw_mod("RepeatCount", "BASE", repeats, main.name),
-            with_hits_per_use(raw_mod("DPS", "MORE", 100 * repeats, main.name), 1 + repeats),
-            raw_mod("Speed", "MORE", 100 * (1 / (1 + REPEAT_TIME * repeats) - 1), main.name)], [note]
-
+    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
+                      "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats "
+                                f"{repeats:g} more times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): "
+                                f"x{1 + repeats:g} hits in x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to "
+                                "hit the boss (MEDIUM); PoB doesn't read the line (0 before); adds in the Presence would "
+                                "switch it off (one boss taken)"),
+                      "play": (f"Keep the boss more than {radius:.1f} m away (no enemy in your Presence): without it x1; "
+                               f"with it x{factor:.3f}")}]
 
 # Cannons, Ready! (MECHB37; the coverage ranking's #85, an OVERCOUNT). Tactician's notable (PoB's tree: "+1 to maximum
 # number of Summoned Totems", "Skills used by Totems have 30% more Skill Speed", "Totems only use Skills when you fire an

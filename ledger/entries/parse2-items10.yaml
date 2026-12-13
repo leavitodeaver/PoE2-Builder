@@ -1,0 +1,24 @@
+# PARSE2 (13 Dec 2026): 1.0 item mod lines PoB's parser can't read, continued from parse1-items10.yaml (same evidence
+# rules: the 1.0 mod row and stat id, data/game-27340507/tables/Mods.json, and a real-PoB proof on the 1.0 overlay).
+
+- id: parse2-model-repeat-chance
+  title: '"Repeatable Attacks have N% chance to Repeat an additional time" (the 1.0 Double Limb Bow implicit; models.lioneye_model)'
+  kind: pob_gap
+  model: lioneye
+  match: '^Repeatable Attacks have (\d+(?:\.\d+)?)% chance to Repeat an additional time$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat repeatable_attacks_repeat_chance_% (stat_descriptions 4362), carried by BowImplicitRepeatChance1 (20-25,
+    the Double Limb Bow's implicit), ConquerorsBowAttacksRepeat1 (15-25) and AssassinCoinWeaponMasteryBombardment1
+    (10-15) (checked: every Mods row of game 27340507 with a stat id containing "repeat"; the local_ / main_hand_ /
+    off_hand_ forms have no Mods row, the local one reads "DNT-UNUSED"). PoB parses no "chance to Repeat" Attack line
+    (checked: vendor ModParser's only repeat key is 6188 "non-travel attack skills repeat an additional time"; ModCache's
+    two "chance to Repeat" lines are Spell ones, unparsed). models.lioneye_model reads it for a main Attack that can
+    Repeat (bridge activeSkills repeatableAttack: Barrageable, as Barrage's "Repeatable Bow or Projectile Spear Attack", or Multicastable), any weapon: p = the summed chance (at most 100%) more Repeats a use, each
+    Repeat 5% longer (KeywordPopups Repeat), added to Lioneye's +N in one factor (1 + N + p) / (1 + 0.05 (N + p)).
+    Not given to PoB's RepeatCount (fractional; PoB's per-Repeat modifiers not scaled by it: LOW, an undercount). Side
+    skills' Repeats not raised (an UNDERCOUNT). Each Repeat taken to hit the boss as the use does (MEDIUM, as Lioneye's).
+  sources: ["builder/search/models.py (REPEAT_CHANCE, repeat_chance, lioneye_model)", "scratch/parse2/probe2.py",
+            "scratch/parse2/p24329.log (POE2T24329)"]
+  status: proposed

@@ -1,0 +1,210 @@
+"""(PARSE2, the manager 13 Dec 15:04) An item whose base PoB's loaded data doesn't hold.
+
+PoB parses it with item.base nil and builds no mod list for it; its recalculation then fails at Classes/Item.lua 2253
+("attempt to index field 'slotModList' (a nil value)", probe POE2T24324), inside OnFrame, which Launch.lua catches into
+promptMsg. Before this the numbers silently stayed the last good ones: no assumption line moved them (PARSE1
+POE2T24316 / 24322 / 24323). Now: equip / itemDeltas raise and leave the slot as it was; a loadXml (an imported build)
+takes such an item out and names it in skippedItems; any failed recalculation raises.
+
+The pure half checks every base the tool itself writes into an item is one PoB holds, so a search never meets it."""
+
+from __future__ import annotations
+
+import faulthandler
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+VENDOR_BASES = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Bases"
+OVERLAY_BASES = sorted((ROOT / "data" / "pob-data-1_0").glob("game-*/Data/Bases"))
+
+
+def _base_names(folder: Path) -> set[str]:
+    names: set[str] = set()
+    for path in folder.glob("*.lua"):
+        names |= set(re.findall(r'itemBases\["([^"]+)"\]', path.read_text(encoding="utf-8")))
+    return names
+
+
+def _raw_base(raw: str) -> str | None:
+    """The base line of a unique's raw text (name, then base: the tool_uniques / preview raws carry no Rarity line)."""
+    lines = [line for line in raw.split("\n") if line.strip() and not line.startswith("Rarity:")]
+    return lines[1] if len(lines) > 1 else None
+
+
+@pytest.fixture(scope="module")
+def pob_bases() -> dict[str, set[str]]:
+    if not VENDOR_BASES.is_dir():
+        pytest.skip("no vendor PoB")
+    from builder import preview
+    from builder.preview import traps
+
+    b05 = _base_names(VENDOR_BASES)
+    # the 1.0 engine loads the overlay on top of PoB's own data (it keeps e.g. Iron Ring, which the overlay lacks)
+    b10 = b05 | (_base_names(OVERLAY_BASES[-1]) if OVERLAY_BASES else set())
+    # the preview and trap installs put these into the engine's PoB data (preview/lua.py, traps.install)
+    installed = {row["name"] for row in preview.base_rows()} | set(traps.TRAP_BASES)
+    return {"0.5": b05 | installed, "1.0": b10 | installed}
+
+
+def test_every_tool_unique_base_is_one_pob_holds(pob_bases):
+    uniques = json.loads((ROOT / "builder" / "data" / "tool_uniques.json").read_text(encoding="utf-8"))["uniques"]
+    missing = []
+    for row in uniques:
+        if row.get("raw"):
+            for base in {row.get("base"), _raw_base(row["raw"])} - {None}:
+                if base not in pob_bases["0.5"]:
+                    missing.append((row["name"], "raw", base))
+        if row.get("raw_1_0") and OVERLAY_BASES:
+            for base in {row.get("base"), _raw_base(row["raw_1_0"])} - {None}:
+                if base not in pob_bases["1.0"]:
+                    missing.append((row["name"], "raw_1_0", base))
+    assert not missing, f"tool uniques on a base PoB lacks (equip would raise): {missing}"
+
+
+def test_every_preview_unique_base_is_one_pob_holds(pob_bases):
+    from builder import preview
+
+    known = pob_bases["0.5"] | pob_bases["1.0"]
+    missing = [(row["name"], row["base"]) for row in preview.unique_rows()
+               if row.get("base") and row["base"] not in known]
+    assert not missing, f"preview uniques on a base neither PoB data nor the preview's bases hold: {missing}"
+
+
+def test_every_rare_base_the_search_offers_is_one_pob_holds(pob_bases):
+    """GameData.bases (PoB's own dump, plus the preview / trap bases) is what rare candidates are written on."""
+    from builder.data import GameData
+
+    try:
+        data = GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    from builder.pob import data10
+
+    known = pob_bases["1.0" if data10.active() else "0.5"]
+    missing = sorted({b["name"] for b in data.bases} - known)
+    assert not missing, f"bases the search can write that PoB lacks: {missing[:20]}"
+
+
+def test_skipped_item_notes_name_slot_and_reason():
+    from builder.search.inner import skipped_item_notes
+
+    assert skipped_item_notes({"className": "Witch"}) == []
+    assert skipped_item_notes(None) == []
+    note = skipped_item_notes({"skippedItems": [{"slot": "Ring 2", "why": "loadXml Ring 2: unknown base 'X'"}]})
+    assert note == ["left out the Ring 2 item: loadXml Ring 2: unknown base 'X' (the build is scored without it)"]
+
+
+# Real PoB -------------------------------------------------------------------------------------------------------------
+
+LIFE = [{"kind": "Line", "line": "+1 to maximum Life", "scale": 500.0}]
+MADE_UP = "Rarity: Rare\nProbe Ring\nNot A Real Ring\n+10 to maximum Life\n"
+REAL = "Rarity: Rare\nProbe Ring\nIron Ring\n+10 to maximum Life\n"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    eng = PobEngine()
+    yield eng
+    eng.close()
+    if enabled:
+        faulthandler.enable()
+
+
+def _spark(engine):
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    engine.call("setAssumptions", mods=[], fields=[])
+
+
+def _life(engine) -> float:
+    return engine.call("stats", fields=["Life"])["Life"]
+
+
+def test_equip_refuses_an_unknown_base_and_keeps_the_old_item(engine):
+    from builder.pob.engine import PobError
+
+    _spark(engine)
+    engine.call("equip", slot="Ring 2", raw=REAL, fields=[])
+    with_real = _life(engine)
+    with pytest.raises(PobError, match=r"unknown base 'Not A Real Ring' \(item 'Probe Ring'\)"):
+        engine.call("equip", slot="Ring 2", raw=MADE_UP, fields=[])
+    assert engine.call("equipped")["slots"].get("Ring 2", "").find("Iron Ring") >= 0
+    # the assumptions still reach the numbers (before: frozen)
+    engine.call("setAssumptions", mods=LIFE, fields=[])
+    assert _life(engine) > with_real + 400  # (+500 base, scaled by the build's increased Life)
+    engine.call("setAssumptions", mods=[], fields=[])
+    with pytest.raises(PobError, match="unknown base"):
+        engine.call("itemDeltas", cases=[{"slot": "Ring 2", "raw": MADE_UP}], fields=["Life"])
+
+
+def test_an_imported_build_leaves_out_an_unknown_base_and_scores(engine):
+    _spark(engine)
+    engine.call("equip", slot="Ring 2", raw=REAL, fields=[])
+    xml = engine.call("exportXml")
+    xml = xml if isinstance(xml, str) else xml["xml"]
+    bad = xml.replace("Iron Ring", "Not A Real Ring")
+    assert bad != xml
+    loaded = engine.call("loadXml", xml=bad)
+    assert [row["slot"] for row in loaded.get("skippedItems") or []] == ["Ring 2"]
+    assert "unknown base 'Not A Real Ring'" in loaded["skippedItems"][0]["why"]
+    base = _life(engine)
+    engine.call("setAssumptions", mods=LIFE, fields=[])
+    assert _life(engine) > base + 400
+    engine.call("setAssumptions", mods=[], fields=[])
+    # a good build loads after it (no error kept from the bad one)
+    assert not engine.call("loadXml", xml=xml).get("skippedItems")
+
+
+# The 1.0 bow implicit "Repeatable Attacks have N% chance to Repeat an additional time" (PARSE2, models.lioneye_model)
+
+CHANCE = "Repeatable Attacks have 25% chance to Repeat an additional time"
+LIONEYE = "Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"
+
+
+def test_a_chance_to_repeat_adds_its_average_repeats_to_a_repeatable_attack():
+    import pytest as _pt
+    from builder.search import models
+    from builder.search.models import Skill
+
+    main = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True)
+    mods, notes = models.lioneye_model([CHANCE], {"PresenceRadius": 40}, main, 1.0, True)  # (inside the Presence)
+    by = {m["name"]: m for m in mods}
+    assert "RepeatCount" not in by  # (a fractional count isn't given to PoB)
+    assert by["DPS"]["value"] == _pt.approx(25.0)
+    assert by["Speed"]["value"] == _pt.approx(100 * (1 / 1.0125 - 1), abs=1e-3)
+    assert notes[-1]["value"] == f"x{1.25 / 1.0125:.3f}"
+    # two lines sum; at most 100%
+    assert models.repeat_chance([CHANCE, CHANCE.replace("25", "20")]) == _pt.approx(0.45)
+    assert models.repeat_chance([CHANCE.replace("25", "80")] * 2) == 1.0
+    # not an attack that can Repeat: nothing, with a note
+    spell = Skill("Spark", group=1, spell=True, repeatable_attack=True)
+    assert models.lioneye_model([CHANCE], {}, spell, 1.0, False)[0] == []
+    assert models.lioneye_model([CHANCE], {}, Skill("Lightning Arrow", group=1, attack=True), 1.0, True)[0] == []
+    trig = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True, triggered=True)
+    assert models.lioneye_model([CHANCE], {}, trig, 1.0, True)[0] == []
+
+
+def test_the_chance_adds_to_lioneyes_repeats_in_one_factor():
+    """+2 (out of the Presence) and 25%: x(1 + 2.25) / (1 + 0.05 x 2.25), not the two factors multiplied."""
+    import pytest as _pt
+    from builder.search import models
+    from builder.search.models import Skill
+
+    main = Skill("Lightning Arrow", group=1, attack=True, repeatable_attack=True)
+    mods, _ = models.lioneye_model([LIONEYE, CHANCE], {"PresenceRadius": 40}, main, 5.0, True)
+    by = {m["name"]: m for m in mods}
+    assert by["RepeatCount"]["value"] == 2
+    assert by["DPS"]["value"] == _pt.approx(225.0)
+    assert by["Speed"]["value"] == _pt.approx(100 * (1 / 1.1125 - 1), abs=1e-3)
+    # inside the Presence: only the chance
+    mods, _ = models.lioneye_model([LIONEYE, CHANCE], {"PresenceRadius": 60}, main, 5.0, True)
+    assert {m["name"]: m["value"] for m in mods}["DPS"] == _pt.approx(25.0)
