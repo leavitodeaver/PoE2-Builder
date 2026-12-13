@@ -189,3 +189,29 @@ def test_monster_alive_reads_the_builds_damage():
     assert alive == pytest.approx(packs.monster_life(80, MAPPING) / 50_000.0)
     B.boss_stats = {"_boss": bosses.DEFAULT}
     assert packs.monster_alive(B()) is None
+
+
+# --- the same per-monster window for Freeze / Electrocute / Pin, and the keys the Conditions resolver now carries
+FREEZE = {"FreezeBuildupAvg": 10.0, "Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0}
+
+
+def test_a_map_monster_that_dies_before_its_freeze_bar_fills_is_never_frozen():
+    from builder.search import models
+
+    boss = models._immobilised_share(dict(FREEZE), "Freeze")
+    long = models._immobilised_share({**FREEZE, **MAPPING, packs.ALIVE_KEY: 1000.0}, "Freeze")
+    short = models._immobilised_share({**FREEZE, **MAPPING, packs.ALIVE_KEY: 0.3}, "Freeze")
+    assert boss[0] > 0 and "MAP MONSTERS" not in boss[1]
+    assert short[0] == 0.0 and "dies first" in short[1]
+    assert 0 < long[0] <= 1 and "MAP MONSTERS" in long[1]
+
+
+def test_map_keys_carry_the_level_juice_and_life():
+    class B:
+        boss_stats = dict(MAPPING)
+        stats = {"CombinedDPS": 50_000.0}
+    got = assumptions.models.map_keys(B())
+    assert got[recovery.MAPPING_KEY] == 80.0 and got[packs.JUICE_KEY] == "t15_3_tablets"
+    assert got[packs.ALIVE_KEY] == pytest.approx(packs.monster_alive(B()))
+    B.boss_stats = {"_boss": bosses.DEFAULT}
+    assert assumptions.models.map_keys(B()) == {}

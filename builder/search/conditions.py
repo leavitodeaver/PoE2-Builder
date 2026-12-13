@@ -18021,6 +18021,8 @@ class Conditions:
         """What the build can sustain now: var -> (value, evidence)."""
         lines = self.build.call("sourceLines")["lines"]
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
+        stats.update(models.map_keys(self.build))  # (R10 MAP3: a mapping request's map monsters for the Frozen /
+        # Electrocuted / Heavy Stunned boxes: their Poise, stun length and per-monster bars; {} otherwise)
         if self.main_skill in models.STUN_SETS:
             # (MECH120, an OVERCOUNT; MECHC74's find via the manager 29 Nov 15:35) a STUN_SETS main skill's own hits never
             # START a Heavy Stun: its use carries active_skill_hit_damage_stun_multiplier_+%_final -100 (BoneshatterPlayer,

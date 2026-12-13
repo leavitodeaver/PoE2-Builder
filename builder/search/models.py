@@ -24329,20 +24329,24 @@ def dazed_stats(build) -> dict:
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
-            # (R10 MAP3) a mapping request's level and juice, so bosses.threshold_scale reads the map monsters' Poise
-            **{k: v for k, v in (getattr(build, "boss_stats", None) or {}).items()
-               if k in ("_mapping_level", "_map_juice")},  # (recovery.MAPPING_KEY, packs.JUICE_KEY)
-            **_map_alive(build)}  # (R10 MAP3: a map monster's life under the build's damage, heavy_stun_rate's window)
+            **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
 
 
-def _map_alive(build) -> dict:
+def map_keys(build) -> dict:
+    """(R10 MAP3) The keys a reader of the build's own PoB stats needs to score a mapping request's map monsters: the
+    level and juice (recovery.MAPPING_KEY, packs.JUICE_KEY: bosses.threshold_scale reads the map monsters' Poise,
+    heavy_stun_seconds their stun length) and a map monster's life under the build's damage (packs.ALIVE_KEY: the
+    per-monster bars of heavy_stun_rate / _immobilised_share). {} when not mapping."""
     from builder.search import packs
 
+    out = {k: v for k, v in (getattr(build, "boss_stats", None) or {}).items() if k in ("_mapping_level", "_map_juice")}
+    if not out:
+        return {}
     try:
         alive = packs.monster_alive(build)
     except Exception:  # (a test double without stats)
         alive = None
-    return {packs.ALIVE_KEY: alive} if alive else {}
+    return {**out, **({packs.ALIVE_KEY: alive} if alive else {})}
 
 
 # His Winnowing Flame's Grisly Pyres (MECH71; GEM5's verdict 14 Nov: The Unborn Lich is league-obtainable, an Abyss core
@@ -30730,6 +30734,26 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         return 0.0, (f"{fill * 100:.1f}% of the bar per s, {bosses.of(stats).name}'s threshold"
                      f"{immobilise_decay(stats, ailment)[1]}: the bar never fills, no {ailment}")
     share = min(1.0, d / period)
+    from builder.search import packs  # (R10 MAP3; the manager 17:43: the map bar OVERCOUNT, as heavy_stun_rate's)
+
+    alive = number(stats.get(packs.ALIVE_KEY))
+    if alive > 0 and packs.MAP_ENEMY and packs.active(stats):
+        # each map monster its own bar from empty, dying in `alive` s: the first at the first fill (a Primed Freeze /
+        # Electrocute at the map's Primed share), then one every `period`; immobilised time clipped to its life after
+        # the first (it keeps taking your damage and dies on time)
+        primed = packs.map_primed(stats.get(packs.JUICE_KEY))
+        early = ((ailment == "Freeze" and stats.get("_primed_freeze")) or
+                 (ailment == "Electrocute" and electrocute_primed(stats)))
+        first = (primed if early else 1.0) / fill
+        n = packs.stun_cycles(alive, first, d, period)
+        held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+        share = min(1.0, held / alive)
+        return share, (f"{fill * 100:.1f}% of the bar per s (PoB's buildup per hit x {hits_per_second(stats):.2f} "
+                       f"hits/s, the map monsters' threshold); MAP MONSTERS: each its own bar from empty, living "
+                       f"{alive:.2f} s under your damage, the first {ailment} after {first:.2f} s"
+                       + (f" (Primed at {primed:.0%}, the map's rarity mix)" if early else "")
+                       + (f", {n:.2f} per monster of {d:g} s: {share:.0%} of a monster's life" if n > 0 else
+                          f": it dies first, no {ailment} (without the per-monster bar: {min(1.0, d / period):.0%})"))
     longer = f" ({pin_duration_scale(stats)[1]})" if ailment == "Pin" and pin_duration_scale(stats)[1] else ""
     longer += immobilise_decay(stats, ailment)[1]  # (MECHD13: Poise decay, '' with hits within 8 s)
     if ailment == "Freeze" and (primed := stats.get("_primed_freeze")):
