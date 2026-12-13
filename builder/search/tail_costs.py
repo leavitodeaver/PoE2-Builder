@@ -60,7 +60,7 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             # (FINALIZE9, LOW: the finish's confirm pass, its median reading (confirm_cost); with none, one finish pass)
             "confirm pass": 34.0}
 EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh",  # (recorded and read, not part of the required tail's sum)
-         "flask fill")
+         "flask fill", "flask fill (light)")
 # (FINALIZE10; POE2T24157, bt14 950 s / 3 workers on t179e: finalize ended 72 s past its hard end) the fillers' light form
 # was read as the bare fill alone (43.1 s), but on t179 the fillers also run SEARCHB30's flask / charm fill (Gear.flask_fill,
 # A67-195: bounded past the trials' window to ONE try a slot, never skipped), which took 112.5 s there (3 slots, each a
@@ -79,7 +79,7 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
-WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill")
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill", "flask fill (light)")
 RECENT = 5
 # (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
 # it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
@@ -136,8 +136,16 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     for step in STEPS:
         light, as_run = _median(runs, step + LIGHT), _median(runs, step)
         bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
-        if step == "fillers" and FLASK_RESERVE and (flask := _median(runs, "flask fill")) is not None:
-            bare = (bare or 0.0) + flask  # (FINALIZE10: the flask / charm fill runs in the light form too)
+        # (FINALIZE10, finalize-2: the flask fill's light form, gear.FLASK_LIGHT, is read once it has run: that form is
+        # what runs past the window, so the reserve holds it, not the full form's slowest reading)
+        flask = None
+        if step == "fillers" and FLASK_RESERVE:
+            flask = _median(runs, "flask fill (light)")
+            if flask is None:
+                flask = _median(runs, "flask fill")
+        if flask is not None:
+            # (the flask / charm fill runs in the light form too; AUDIT91 NIT A67-228: no bare reading reads its DEFAULT)
+            bare = (bare if bare is not None else DEFAULTS["bare fill"]) + flask
             # (a light fillers reading from before the flask fill existed holds none of it: the larger of the two, an
             # upper bound, since a light reading made with the flask fill already holds it)
             light = bare if light is None else max(light, bare)

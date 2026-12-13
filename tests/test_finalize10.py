@@ -27,13 +27,13 @@ def test_fillers_light_form_adds_the_flask_fill(tmp_path, monkeypatch):
 def test_flask_fill_alone_without_a_bare_reading(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
     tail_costs.record(1, {"fillers": 80.0, "flask fill": 70.0})
-    assert tail_costs.costs(1)["fillers"] == 70.0
+    assert tail_costs.costs(1)["fillers"] == tail_costs.DEFAULTS["bare fill"] + 70.0  # (A67-228)
     # a light fillers reading from before the flask fill (bt11 on 1 worker: 15.6 s) holds none of it: the larger reads
     tail_costs.record(1, {"fillers (light)": 15.6})
-    assert tail_costs.costs(1)["fillers"] == 70.0
-    tail_costs.record(1, {"fillers (light)": 110.0})  # (made with the flask fill: their median 62.8 is below 70)
-    assert tail_costs.costs(1)["fillers"] == 70.0
-    tail_costs.record(1, {"fillers (light)": 120.0})  # (median 110 > 70: the light readings read)
+    assert tail_costs.costs(1)["fillers"] == tail_costs.DEFAULTS["bare fill"] + 70.0  # (A67-228)
+    tail_costs.record(1, {"fillers (light)": 110.0})  # (made with the flask fill: their median 62.8 is below 87)
+    assert tail_costs.costs(1)["fillers"] == tail_costs.DEFAULTS["bare fill"] + 70.0  # (A67-228)
+    tail_costs.record(1, {"fillers (light)": 120.0})  # (median 110 > 87: the light readings read)
     assert tail_costs.costs(1)["fillers"] == 110.0
     monkeypatch.setattr(tail_costs, "FLASK_RESERVE", False)
     assert tail_costs.costs(1)["fillers"] == statistics.median([15.6, 110.0, 120.0])

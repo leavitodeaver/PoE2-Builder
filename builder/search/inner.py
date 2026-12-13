@@ -7244,8 +7244,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             step = "fillers"
             if (bare := re.search(r"\bbare fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE6: the fallback fill's part)
                 out["bare fill"] = float(bare.group(1))
-            if (flask := re.search(r"\bflask fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE10: SEARCHB30's flask part)
-                out["flask fill"] = float(flask.group(1))
+            if (flask := re.search(r"\bflask fill (\(light\) )?(\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE10: SEARCHB30's)
+                out["flask fill" + (" (light)" if flask.group(1) else "")] = float(flask.group(2))
         elif row[0].startswith("finish passes") and passes > 0:
             step, took = "finish pass", took / passes
         elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
