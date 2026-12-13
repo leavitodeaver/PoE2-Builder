@@ -722,6 +722,7 @@ PRESS_CAP_TAG = "PressCap"
 # PRESS_CAP_TAG: both readers (main_press_share here, the bridge's setUseShare) must see main_cap's one line
 MAIN_PRESS_TAG = PRESS_CAP_TAG
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
+WARD_RATE_TAGS = (PRESS_CAP_TAG, MANA_CAP_TAG)  # (R10 MODEL23, A67-241: ward_paid's main use rate reads these only)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
 OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in your Presence)
@@ -16078,8 +16079,12 @@ class Assumptions:
                 uses.append(models.WardUse(name, "triggered", triggered[key], cost, group["index"]))
             elif group["index"] == main_index and name == main:
                 held = 1.0  # (the press hook's DPS "more" on the main skill, main_cap: its rate after Combo / walking)
+                # (R10 MODEL23, AUDIT91 A67-241, an UNDERCOUNT: bt17's Ward share x0.064, not ~x0.183) only the RATE
+                # lines, the press cap's and the Mana cost cap's (bridge.USE_CUT_SOURCES' tags): a per-use damage
+                # model's DPS MORE (Whirling Slash's whirlwind stages, +185%) is damage, not uses
                 for mod in mods:
-                    if mod.get("kind") == "Raw" and mod.get("name") == "DPS" and mod.get("type") == "MORE"                             and mod.get("skill") == name:
+                    if (mod.get("kind") == "Raw" and mod.get("name") == "DPS" and mod.get("type") == "MORE"
+                            and mod.get("skill") == name and mod.get("tag") in WARD_RATE_TAGS):
                         held *= 1 + number(mod.get("value")) / 100
                 uses.append(models.WardUse(name, "main", speed * held, cost, group["index"]))
             elif rate.get("name") in scales and group.get("fullDPS"):
