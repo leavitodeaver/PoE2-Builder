@@ -77,7 +77,8 @@ def test_boss_and_other_requests_and_the_switch_are_unchanged(monkeypatch):
 def test_the_bridge_writes_every_rarity_threshold():
     lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'var:match("^cullingStrike(%a+)Threshold$")' in lua
-    assert 'for _, rarity in ipairs({ "Normal", "Magic", "Rare" }) do' in lua  # (PoB's own put back each reset)
+    # (TRAIN180 4cefe8599: the Unique threshold shares the POB_CULL table, bridge.lua's 200-local limit)
+    assert 'for _, rarity in ipairs({ "Unique", "Normal", "Magic", "Rare" }) do' in lua  # (PoB's own put back each reset)
 
 
 def test_the_rows_and_the_corpse_resistance():
