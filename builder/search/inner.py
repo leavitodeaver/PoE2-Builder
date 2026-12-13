@@ -6657,12 +6657,15 @@ def apply_press_choices(search: "Search", press: dict) -> list[str]:
 
 
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
-                virtual: dict | None = None, press: dict | None = None) -> float:
+                virtual: dict | None = None, press: dict | None = None, keep: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
-    `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit)."""
+    `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit). `keep`: a dict
+    given the side Search as keep["search"] (SEARCHB32's rescore_task reads its press_dropped)."""
     fresh = Search(engine, report, payload, skeleton, 0, full=True)
+    if keep is not None:
+        keep["search"] = fresh
     fresh.distance_settles = DISTANCE_SETTLES
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
@@ -6689,6 +6692,21 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     if press is not None and FRESH_PRESS and press != press_choices(build):  # (FINALIZE5: the delivered play)
         fresh.press_dropped = apply_press_choices(fresh, press)
     return build.objective.dps(build.stats)
+
+
+def rescore_task(engine: Any, report: Any, payload: dict, skeleton: dict, code: str, press: dict | None = None,
+                 virtual: dict | None = None) -> dict:
+    """(SEARCHB32, for UI13; the manager 12 Dec 12:24) A pool task: a SAVED result's code scored with today's search,
+    as finalize's reload check scores a delivered build (fresh_score: the ledger's passive corrections on, SEARCH63; the
+    boss config; finalize's steps on a finished build; then the delivered press choices, FINALIZE5). `virtual`: the
+    result's 1.0 virtual ascendancy (result["virtual"], saved since this change; an older result's code scores on its
+    host class alone: rescore_saved says so). Returns {dps, press_dropped, made_with}. Wrapper:
+    builder.search.rescore.rescore_saved."""
+    keep: dict = {}
+    dps = fresh_score(engine, payload, skeleton, codes.decode(code), report, virtual=virtual, press=press, keep=keep)
+    fresh = keep.get("search")
+    return {"dps": float(dps or 0.0), "press_dropped": list(getattr(fresh, "press_dropped", None) or []),
+            "made_with": made_with()}
 
 
 def restore_config(build: Any, before: dict) -> list[str]:
@@ -8026,6 +8044,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on; SEARCHD14's tests-only
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
     virtual = _virtual_state(build)
+    # (SEARCHB32, UI13: the saved result carries it, so a re-score of the saved code, rescore.rescore_saved, puts the
+    # 1.0 virtual ascendancy back as this check does; the PoB code holds only the host class)
+    result["virtual"] = virtual
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
                             press=delivered_press))  # (FINALIZE5: FRESH_PRESS)
