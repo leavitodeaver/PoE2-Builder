@@ -211,7 +211,7 @@
    "base": "Greatbow",
    "type": "Bow",
    "key": "Windripper, Greatbow",
-   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Perfect Squall\n100% increased Physical Damage\nGain 30% of Damage as Extra Lightning Damage\nGain 30% of Damage as Extra Cold Damage\n12% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n(30-50)% increased Magnitude of Non-Damaging Ailments you inflict\n",
+   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Perfect Squall\n(81-120)% increased Physical Damage\nGain (20-30)% of Damage as Extra Lightning Damage\nGain (20-29)% of Damage as Extra Cold Damage\n(12-18)% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n(30-50)% increased Magnitude of Non-Damaging Ailments you inflict\n",
    "not_modelled": [
     "Perfect Squall (a granted skill with no data yet)",
     "the two 'Penetrate infinite ... Resistance of Shocked / Chilled monsters' lines count only if PoB parses them; otherwise they show as blind spots (the audit's list) until a model reads them"
@@ -219,7 +219,8 @@
    "sources": [
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Windripper (read 23 Nov 2026; Release Version: Conquerors of Wraeclast; the '###' block is the plain Greatbow 40-82 / 1.15 / 6.5%, PoB's own base numbers)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 26 listings (13 Dec; a floor on the true range): '100% increased Physical Damage' -> '(81-120)% increased Physical Damage'; 'Gain 30% of Damage as Extra Lightning Damage' -> 'Gain (20-30)% of Damage as Extra Lightning Damage'; 'Gain 30% of Damage as Extra Cold Damage' -> 'Gain (20-29)% of Damage as Extra Cold Damage'; '12% increased Attack Speed' -> '(12-18)% increased Attack Speed'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -267,7 +268,7 @@
    "base": "Seaglass Spear",
    "type": "Spear",
    "key": "Riptide, Seaglass Spear",
-   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 0\nGrants Skill: Level (1-20) Tasalio's Charge\nAdds 121 to 237 Cold Damage\nGain (15-25)% of Damage as Extra Cold Damage against Frozen targets\n+5.88% to Critical Hit Chance\n+26 to Dexterity\n(200-300)% increased Freeze Buildup inflicted on Parried targets\n",
+   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 0\nGrants Skill: Level (1-20) Tasalio's Charge\nAdds (118-138) to (212-237) Cold Damage\nGain (15-25)% of Damage as Extra Cold Damage against Frozen targets\n+(5.06-6.83)% to Critical Hit Chance\n+(20-30) to Dexterity\n(200-300)% increased Freeze Buildup inflicted on Parried targets\n",
    "not_modelled": [
     "Tasalio's Charge (a granted skill with no data yet)"
    ],
@@ -275,7 +276,8 @@
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "Spear Throw is the spear class's own skill (the base's), not written here",
     "https://poe2db.tw/us/Riptide (read 23 Nov 2026; the '###' card is the plain Seaglass Spear, PoB's base numbers)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 281 listings (13 Dec; a floor on the true range): 'Adds 121 to 237 Cold Damage' -> 'Adds (118-138) to (212-237) Cold Damage'; '+5.88% to Critical Hit Chance' -> '+(5.06-6.83)% to Critical Hit Chance'; '+26 to Dexterity' -> '+(20-30) to Dexterity'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -284,14 +286,15 @@
    "base": "Goliath Greathelm",
    "type": "Helmet",
    "key": "Abyssus, Goliath Greathelm",
-   "raw": "Abyssus\nGoliath Greathelm\nLevelReq: 58\nImplicits: 0\n250% increased Armour\n50% increased Critical Hit Chance\n+15 to all Attributes\nEvery Rage also grants 1 to 3 Added Physical Damage to Melee Attacks\nEvery Rage also grants 1% increased physical Damage Taken\nEvery Rage also grants 1 Life gained per enemy killed\nExtra gore\n",
+   "raw": "Abyssus\nGoliath Greathelm\nLevelReq: 58\nImplicits: 0\n(200-300)% increased Armour\n(30-40)% increased Critical Hit Chance\n+(10-20) to all Attributes\nEvery Rage also grants 1 to 3 Added Physical Damage to Melee Attacks\nEvery Rage also grants 1% increased physical Damage Taken\nEvery Rage also grants 1 Life gained per enemy killed\nExtra gore\n",
    "not_modelled": [
     "the 'Every Rage also grants' lines count only if PoB parses them (Rage itself is MECH-C's model)"
    ],
    "sources": [
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Abyssus (read 23 Nov 2026; the PoE1 name reused, 1.0 text)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): poe2db's current card ranges (read 13 Dec), poe.ninja's 298 listings inside them: '250% increased Armour' -> '(200-300)% increased Armour'; '50% increased Critical Hit Chance' -> '(30-40)% increased Critical Hit Chance'; '+15 to all Attributes' -> '+(10-20) to all Attributes'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -300,7 +303,7 @@
    "base": "Twilight Longsword",
    "type": "Two Hand Sword",
    "key": "Oro's Sacrifice, Twilight Longsword",
-   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds (234-268) to (332-410) Fire Damage\n21% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
+   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds (234-268) to (332-410) Fire Damage\n(14-22)% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
    "not_modelled": [
     "Infernal Step (a granted skill with no data yet)",
     "Hits with this Weapon always Ignite targets on Full Life: PoB reads nothing from it (probe, 23 Nov), an UNDERCOUNT on the opening hit",
@@ -309,7 +312,8 @@
    "sources": [
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Oros_Sacrifice (read 23 Nov 2026; top block; the '###' block shows Level 13, 250-343 and 4% per Flame)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 202 listings (13 Dec; a floor on the true range): '21% increased Attack Speed' -> '(14-22)% increased Attack Speed'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -318,7 +322,7 @@
    "base": "Vampiric Longsword",
    "type": "Two Hand Sword",
    "key": "Agnar, Vampiric Longsword",
-   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 1\nLeeches (8-12)% of Physical Damage as Life\nGrants Skill: Level (1-20) Fangs of Agnar\nHits with this Weapon have (2-4) to (5-7) Added Cold Damage per Player Level\n+5.01% to Critical Hit Chance\n+10% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n(50-100)% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
+   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 1\nLeeches (8-12)% of Physical Damage as Life\nGrants Skill: Level (1-20) Fangs of Agnar\nHits with this Weapon have (2-4) to (5-7) Added Cold Damage per Player Level\n+(5.1-7.92)% to Critical Hit Chance\n+(10-20)% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n(50-100)% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
    "not_modelled": [
     "Fangs of Agnar (a granted skill with no data yet)"
    ],
@@ -326,7 +330,8 @@
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "the Leech implicit as Vampiric Longsword's range (the card shows a rolled 8.08%)",
     "https://poe2db.tw/us/Agnar (read 23 Nov 2026; top block; the '###' block lacks the Leech line)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 25 listings (13 Dec; a floor on the true range): '+5.01% to Critical Hit Chance' -> '+(5.1-7.92)% to Critical Hit Chance'; '+10% to Critical Damage Bonus' -> '+(10-20)% to Critical Damage Bonus'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -335,7 +340,7 @@
    "base": "Searing Wand",
    "type": "Wand",
    "key": "Ashcaller, Searing Wand",
-   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 1\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n118% increased Fire Damage\nThe next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
+   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 1\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n(49-58)% more Spell Fire Damage\nThe next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
    "not_modelled": [
     "Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)",
     "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"
@@ -343,7 +348,8 @@
    "sources": [
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)",
-    "RESEARCH53 R53-1 E"
+    "RESEARCH53 R53-1 E",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 208 listings (13 Dec; a floor on the true range): '118% increased Fire Damage' -> '(49-58)% more Spell Fire Damage'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -412,7 +418,7 @@
    "base": "Arced Blade",
    "type": "Two Hand Sword",
    "key": "Hiltless, Arced Blade",
-   "raw": "Hiltless\nArced Blade\nLevelReq: 27\nImplicits: 0\n99% increased Physical Damage\n12% increased Attack Speed\nYou are Blood-Soaked\nAttacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you\nTake Physical Damage equal to 8% of your maximum Life when you use an Attack\nPhysical damage taken this way causes Blood Loss\n",
+   "raw": "Hiltless\nArced Blade\nLevelReq: 27\nImplicits: 0\n(92-130)% increased Physical Damage\n(8-12)% increased Attack Speed\nYou are Blood-Soaked\nAttacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you\nTake Physical Damage equal to 8% of your maximum Life when you use an Attack\nPhysical damage taken this way causes Blood Loss\n",
    "not_modelled": [
     "the four Blood-Soaked / Blood Loss lines: PoB 0.5 reads none (1.0 keywords): the added Physical per 10 Blood Loss is an UNDERCOUNT and the Life taken per Attack an OVERCOUNT of survival until a Blood Loss model exists (named)"
    ],
@@ -422,7 +428,8 @@
     "poe2db https://poe2db.tw/us/Hiltless (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
-    "'Skill that consume' is the card's wording (sic)."
+    "'Skill that consume' is the card's wording (sic).",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 1131 listings (13 Dec; a floor on the true range): '99% increased Physical Damage' -> '(92-130)% increased Physical Damage'; '12% increased Attack Speed' -> '(8-12)% increased Attack Speed'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -431,7 +438,7 @@
    "base": "Rotwood Oar",
    "type": "Staff",
    "key": "The Watcher in the Dark, Rotwood Oar",
-   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n18% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
+   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n(11-20)% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
    "not_modelled": [
     "Abyssal Pact and Lightless Stalker (granted skills with no data yet)",
     "the minion death explosion: PoB 0.5 doesn't read it (an UNDERCOUNT, named)"
@@ -442,7 +449,8 @@
     "poe2db https://poe2db.tw/us/The_Watcher_in_the_Dark (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules)."
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 9 listings (13 Dec; a floor on the true range): '18% reduced Cast Speed' -> '(11-20)% reduced Cast Speed'"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },
@@ -518,14 +526,15 @@
    "base": "Chronal Sceptre",
    "type": "Sceptre",
    "key": "The Sands of Time, Chronal Sceptre",
-   "raw": "The Sands of Time\nChronal Sceptre\nLevelReq: 58\nImplicits: 1\nGrants Skill: Level (1-20) Transience\nGrants Skill: Level (1-20) Suspend in Time\n70% reduced Spirit\n(4-6)% increased Cast Speed for each different Non-Instant Spell you've Cast Recently\n3% increased Mana Regeneration Rate per 10 Reserved Spirit\n10% increased Spell Damage per 10 Unreserved Spirit\nTrigger Suspend in Time on casting a Spell\n",
+   "raw": "The Sands of Time\nChronal Sceptre\nLevelReq: 58\nImplicits: 1\nGrants Skill: Level (1-20) Transience\nGrants Skill: Level (1-20) Suspend in Time\n70% reduced Spirit\n(4-6)% increased Cast Speed for each different Non-Instant Spell you've Cast Recently\n(3-4)% increased Mana Regeneration Rate per 10 Reserved Spirit\n10% increased Spell Damage per 10 Unreserved Spirit\nTrigger Suspend in Time on casting a Spell\n",
    "not_modelled": [],
    "sources": [
     "ITEMS7 (12 Dec 2026): live trade listing 12 Dec (Conquerors of Wraeclast, 1 listing; ranges from the listed item data, RESEARCH111 turn 5); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
     "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
     "Chronal Sceptre is a 1.0 base 0.5 lacks: the preview's base row (ITEMS7)",
     "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 18 (both)",
-    "Transience: Chronal Sceptre's own skill (the 1.0 export's implicit)"
+    "Transience: Chronal Sceptre's own skill (the 1.0 export's implicit)",
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 2 listings (13 Dec; a floor on the true range): '3% increased Mana Regeneration Rate per 10 Reserved Spirit' -> '(3-4)% increased Mana Regeneration Rate per 10 Reserved Spirit'"
    ],
    "confidence": "HIGH (live listing: ranges)"
   },

@@ -45,7 +45,46 @@ UNIQUE_LINES_10: dict[str, tuple[str, list[tuple[str, str | None]], list[str]]] 
                                      ("Charms gain 1 charge per Second", None)],
                 ["+(30-50) to maximum Life per Charm", "Use a Random Charm when you Deflect a Hit",
                  "Charms use no Charges"]),
-    "Gloomform": ("256",[], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
+    # (ITEMS14) Pragmatism's 1.0 text (poe.ninja 13 Dec, 7 listings; poe2db's 1.0.0 history agrees: "No longer has Charms
+    # use no Charges", "+17% to Chaos Resistance" for -17%): Charms cannot be Used (flasks.CHARMS_BANNED), +(1-3) Charm
+    # Slots, Wildwood Empowerment from your Charms (a gap row). Its move to Maji Platemail (1.0.0 line 294) isn't made here.
+    "Pragmatism": ("poe.ninja 13 Dec; 294-296", [("Charms use no Charges", "Charms cannot be Used"),
+                                                 ("-17% to Chaos Resistance", "+17% to Chaos Resistance")],
+                   ["+(1-3) Charm Slots", "Grants Wildwood Empowerment Bonuses based on your Charms"]),
+    # (ITEMS14) Collapsing Horizon's crit range: +(3-6)% (poe2db's current card, stat local_critical_strike_chance 300-600;
+    # poe.ninja's 2 listings 3.35-5.43, inside it), not PoB's +(5-10)%: an OVERCOUNT. Its 1.0 base (Aeonic Quarterstaff,
+    # "You can apply an additional Curse") isn't made here: named in scratch/items14/stale.md.
+    "Collapsing Horizon": ("poe2db + poe.ninja 13 Dec", [("+(5-10)% to Critical Hit Chance",
+                                                          "+(3-6)% to Critical Hit Chance")], []),
+    # (ITEMS14) The caster uniques' 1.0 "more" lines. 1.0.0 line 1387 made the staff / wand / focus damage prefixes MORE
+    # multipliers "not finalised" in value, so the tool kept 0.5's "increased" line in the headline and scored a LOW
+    # half-value MORE row beside it (items10.more_spell_text_10). The live items now give the real lines (poe.ninja
+    # Conquerors of Wraeclast overviews, 13 Dec, stat ids wand_ / staff_ / foci_mod_*_spell_damage_+%_final; poe2db's
+    # Cursecarver card agrees, (34-44)%). Ranges: the span poe.ninja saw over the listings (a floor on the true range).
+    "Liminal Coil": ("poe.ninja 13 Dec (1 listing)", [("(71-113)% increased Spell Damage", "47% more Spell Damage")], []),
+    "Sire of Shards": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(50-60)% more Spell Damage")], []),
+    "Taryn's Shiver": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(53-59)% more Spell Damage")], []),
+    "The Searing Touch": ("poe.ninja 13 Dec", [("(80-120)% increased Fire Damage", "(51-62)% more Spell Fire Damage")], []),
+    "Earthbound": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(51-62)% more Spell Damage")], []),
+    "Cursecarver": ("poe.ninja + poe2db 13 Dec", [("(80-100)% increased Spell Damage", "(34-44)% more Spell Damage")], []),
+    "Dusk Vigil": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(52-59)% more Spell Damage")], []),
+    "Sanguine Diviner": ("poe.ninja 13 Dec", [("(80-100)% increased Spell Damage", "(35-45)% more Spell Damage")], []),
+    "Enezun's Charge": ("poe.ninja 13 Dec", [("(80-100)% increased Spell Damage", "(36-45)% more Spell Damage")], []),
+    "The Wicked Quill": ("poe.ninja 13 Dec", [("(60-100)% increased Spell Damage", "(31-41)% more Spell Damage")], []),
+    "Effigy of Cruelty": ("poe.ninja 13 Dec", [("(40-50)% increased Spell Damage", "(13-18)% more Spell Damage")], []),
+    "Deathrattle": ("poe.ninja 13 Dec", [("(20-40)% increased Spell Damage", "(13-16)% more Spell Damage")], []),
+    # (ITEMS14) 1.0 number changes PoB's text lacks (poe.ninja 13 Dec, the span over the listings; UNDERCOUNTS):
+    # Fairgraves' Curse (1,852 listings): Flammability (205-298)% for (30-50)%, Ignite Magnitude (75-100)% for (10-20)%
+    # (its Artillery Bow implicit, "Bow Rain Skills fire 50% increased number of Projectiles" for "50% reduced Projectile
+    # Range", is the base's: named in stale.md); Spiteful Floret (1,496): 50% Bleed chance for (20-30)%; Ako's Answer
+    # (366): +(1-3) Melee Skill levels for +1.
+    "Fairgraves' Curse": ("poe.ninja 13 Dec", [
+        ("(30-50)% increased Flammability Magnitude", "(205-298)% increased Flammability Magnitude"),
+        ("(10-20)% increased Ignite Magnitude", "(75-100)% increased Ignite Magnitude")], []),
+    "Spiteful Floret": ("poe.ninja 13 Dec", [("(20-30)% chance to cause Bleeding on Hit",
+                                              "50% chance to cause Bleeding on Hit")], []),
+    "Ako's Answer": ("poe.ninja 13 Dec", [("+1 to Level of all Melee Skills", "+(1-3) to Level of all Melee Skills")], []),
+    "Gloomform": ("256", [], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
     "Icetomb": ("263", [], ["Grants Skill: Level (1-20) Arctic Tomb"]),
     "Idle Hands": ("266", [], ["Grants Skill: Level (1-20) Idle Hands"]),
     "Keelhaul": ("278", [], ["Grants Skill: Level (1-20) Geyser"]),

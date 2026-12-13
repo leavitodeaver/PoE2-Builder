@@ -897,6 +897,7 @@ PROBED_PARSES = {
     '#% increased Damage while on Low Mana': 'Damage INC',  # Bluetongue: CombinedDPS 26.3 / 13.1 (1.0), 176.7 / 88.4
     '#% increased Immobilisation Buildup': 'EnemyImmobilisationBuildup INC',  # Agnar: FreezeBuildupAvg 0.0123 / 0.0070
     '#% more Spell Cold Damage': 'ColdDamage MORE',  # Shattered Moon: TotalDPS 197.75 / 126 (both modes)
+    '#% more Spell Fire Damage': 'MORE (Fire spells)',  # (ITEMS14) Ashcaller / The Searing Touch: POE2T26001, Fireball AverageHit 293.66 / 195.68 (x1.50, as '50% more Spell Damage')
     '#% more Spell Damage': 'Damage MORE',  # Screamcatcher: TotalDPS 22.19 / 11.68 (spell Physical: it deals no Elemental)
     '#% more Spell Physical Damage': 'PhysicalDamage MORE',  # Ervig's Cane: PhysicalHitAverage 11.6 / 7.5
     '#% of Physical Attack Damage Leeched as Life': 'PhysicalDamageLifeLeech BASE',  # Carnage Heart: LifeLeechRate 23.8 / 0
