@@ -90,7 +90,7 @@ def test_every_rare_base_the_search_offers_is_one_pob_holds(pob_bases):
 
 
 def test_skipped_item_notes_name_slot_and_reason():
-    from builder.search.inner import skipped_item_notes
+    from builder.search.import10 import skipped_item_notes
 
     assert skipped_item_notes({"className": "Witch"}) == []
     assert skipped_item_notes(None) == []

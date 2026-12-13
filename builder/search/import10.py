@@ -64,3 +64,10 @@ def radius_notes(rows: list[dict]) -> list[str]:
                      f"(not a jewel radius: e.g. a passive 1.0 removed, or one left unconnected): {', '.join(other)}; "
                      "the points come back to spend")
     return notes
+
+
+def skipped_item_notes(loaded: Any) -> list[str]:
+    """(PARSE2) One note per item a loadXml left out because PoB's loaded data has no such base (the bridge's
+    skippedItems: { slot, why }; PoB's own load drops it silently); the build is scored without it. [] when none was."""
+    rows = ((loaded or {}).get("skippedItems") or []) if isinstance(loaded, dict) else []
+    return [f"left out the {row.get('slot')} item: {row.get('why')} (the build is scored without it)" for row in rows]

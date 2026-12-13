@@ -1407,9 +1407,9 @@ class Search:
         filters = ctx.compiled.filters
         seed_xml = codes.decode(ctx.request.seed_code)
         loaded = build.call("loadXml", xml=seed_xml)
-        # (PARSE2) an item whose base this engine's PoB data lacks: the bridge took it out (it would fail PoB's whole
-        # calculation, which before left the numbers frozen); each is said, with its slot and base
-        self.seed_notes.extend(skipped_item_notes(loaded))
+        # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
+        # each is now said, with its slot and base (the bridge's skippedItems)
+        self.seed_notes.extend(import10.skipped_item_notes(loaded))
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
         self.seed_notes.extend(import10.radius_notes(self.radius_lost))
@@ -6583,13 +6583,6 @@ def _put_virtual_state(build: Any, saved: dict | None) -> None:
         from builder.preview import master_at_arms
 
         master_at_arms.put_virtual_state(build, saved)
-
-
-def skipped_item_notes(loaded: Any) -> list[str]:
-    """(PARSE2) One note per item a loadXml took out because PoB's loaded data has no such base (the bridge's
-    skippedItems: { slot, why }); the build is scored without it. [] when none was."""
-    rows = (loaded or {}).get("skippedItems") or [] if isinstance(loaded, dict) else []
-    return [f"left out the {row.get('slot')} item: {row.get('why')} (the build is scored without it)" for row in rows]
 
 
 def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
