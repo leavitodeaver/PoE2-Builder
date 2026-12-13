@@ -21900,8 +21900,30 @@ class Assumptions:
             breaks = tuple(t for t, _ in events if t)
         regens = {"Mana": number(stats.get("ManaRegenRecovery")), "Life": number(stats.get("LifeRegenRecovery")),
                   "EnergyShield": number(stats.get("EnergyShieldRegenRecovery"))}
+        # (R10 MODEL24, the manager 13 Dec 07:08 (2): models' FIGHT_SPLIT note) the main's share of the full-pace DPS:
+        # PoB's main DPS a second (objective.per_second) / the cut held, against the rest of Full DPS; 1.0 (the whole
+        # build moving with the main, as before) where Full DPS isn't read or doesn't hold the main
+        main_share, main_share_how = 1.0, ""
+        full_now = number((stats or {}).get("FullDPS"))
+        main_now = objective.per_second(stats) if stats else 0.0
+        if full_now > 0 and 0 < main_now <= full_now * (1 + 1e-9) and cut_held > 0:
+            main_full = main_now / min(cut_held, 1.0)
+            other = max(full_now - main_now, 0.0)
+            main_share = main_full / (main_full + other)
+            main_share_how = (f"{main_full:,.0f} DPS at its full pace against the other skills' {other:,.0f}, PoB's "
+                              "Full DPS")
+        elif full_now > 0 and installed is not None and main_now <= 0:  # (the main at x0 under the cut held: PoB with
+            try:                                                        # the cut out, or the x0 would hold itself)
+                free = (uncut() or {}).get("stats") or {}
+            except Exception:  # (a stand-in build with no PoB)
+                free = {}
+            free_full, free_main = number(free.get("FullDPS")), objective.per_second(free) if free else 0.0
+            if free_full > 0 and 0 < free_main <= free_full * (1 + 1e-9):
+                main_share = free_main / free_full
+                main_share_how = (f"{free_main:,.0f} DPS at its full pace of PoB's {free_full:,.0f} Full DPS, the cost "
+                                  "cap's cut out")
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
-                                         regens, hits)
+                                         regens, hits, main_share, main_share_how)
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
             row["basis"] += mom_pool_how
         if row is not None and fight is None and any(v > 0 for v in starts.values()):

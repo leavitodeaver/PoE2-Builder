@@ -31,3 +31,35 @@ def test_no_life_income_at_all_never_finishes_a_fight_the_pool_cannot_cover():
     assert scale == 0.0 and row["label"].startswith("Life paid a second")
     assert "runs dry and no income refills it" in row["basis"]
     assert "add Life recovery" in row["play"]
+
+
+# (R10 MODEL24, the manager 13 Dec 07:08 (2): models' FIGHT_SPLIT note) the other skills keep their pace
+
+
+def test_a_dry_pool_never_reads_zero_when_the_other_skills_end_the_fight():
+    # (no income; the main half of the build's full-pace DPS: k = 2,000 x 0.001 = 2, split 1 / 1)
+    s = models.cost_pace(0.0, 10.0, start=2000.0, ratio=0.001, main=0.5)
+    assert s == pytest.approx(1.0 / (10.0 - 1.0)) and s > 0
+    assert models.cost_pace(0.0, 10.0, start=2000.0, ratio=0.001, main=1.0) == 0.0  # (the main alone: as before)
+
+
+def test_main_share_one_is_the_old_reading_everywhere():
+    for args in [(2.0, 10.0, 2000.0, 0.001, 0.5), (0.0, 10.0, 2000.0, 0.01, 0.0), (5.0, 10.0, 500.0, 0.002, 1.0)]:
+        assert models.cost_pace(*args) == models.cost_pace(*args, main=1.0)
+    phases = [(0.5, 10.0), (0.5, None)]
+    old_like = models.phase_pace(2.0, 10.0, 2000.0, 0.001, phases, 1.0, 0.0)[0]
+    assert old_like == pytest.approx(models.phase_pace(2.0, 10.0, 2000.0, 0.001, phases, 1.0, 0.0, 1.0)[0])
+
+
+def test_a_gated_fight_with_a_dry_pool_ends_on_the_other_damage():
+    pace, words = models.phase_pace(0.0, 10.0, 2000.0, 0.001, [(0.5, None), (0.5, None)], 0.0, 0.0, 0.5)
+    assert 0 < pace < 1 and "never finished" not in " ".join(words)
+
+
+def test_the_cap_row_says_the_other_skills_keep_their_pace():
+    scale, row = models.mana_cap_row({"Life": (0.0, "none", 10.0)}, "Spark", [], False, starts={"Life": 2000.0},
+                                     fight=(0.001, "the boss's pool over the build's DPS"), main_share=0.5,
+                                     main_share_how="test")
+    assert scale == pytest.approx(1.0 / 9.0)
+    assert "the fight ends on the build's other damage too: Spark is 50% of its full-pace DPS (test)" in row["basis"]
+    assert "runs dry" not in row["basis"]
