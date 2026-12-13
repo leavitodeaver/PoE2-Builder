@@ -18,7 +18,7 @@ def _tool(name: str):
 
 
 def test_release_league_is_found_only_once_listed_and_softcore_trade():
-    assert prices.DEFAULT_LEAGUE == "Forbidden Rites"  # (not switched before the league exists)
+    assert prices.DEFAULT_LEAGUE == prices.RELEASE_LEAGUE  # (R10 REL4, 13 Dec: switched once poe.ninja listed it)
     before = [{"id": "Forbidden Rites", "name": "Forbidden Rites"}, {"id": "Standard", "name": "Standard"}]
     assert prices.release_league_id(before) is None
     after = before + [{"id": "HC Conquerors of Wraeclast", "name": "HC Conquerors of Wraeclast"},

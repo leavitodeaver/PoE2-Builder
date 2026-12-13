@@ -36,11 +36,22 @@ REQUEST_SPACING_SECONDS = 0.5
 # it, 24 Oct), now as an explicit setting said in every result; "Runes of Aldur" (the 0.5.0 challenge league) has no
 # local prices or fitted model yet. The user decides which to use. POE2_LEAGUE overrides it (the page and a request's
 # `league` field choose per run).
-DEFAULT_LEAGUE = "Forbidden Rites"
+# (R10 REL4, 13 Dec 2026; RELEASE_DAY.md step 6) SWITCHED to 1.0's softcore trade league: poe.ninja's league list
+# (fetched 13 Dec 16:29 CST) gives its exact id "Conquerors of Wraeclast" (release_league_id) and no longer lists
+# Forbidden Rites (it ended 7 Dec). Forbidden Rites' cache and fitted rare model stay on disk, for a request naming it.
+DEFAULT_LEAGUE = "Conquerors of Wraeclast"
 # (R10 REL1; THE USER, 8 Dec 2026, card: price league "Conquerors trade (Recommended)", from 11 Dec) 1.0's challenge
-# league (1.0.0 line 26 "### Conquerors of Wraeclast League"), softcore trade. NOT switched yet: DEFAULT_LEAGUE moves to
-# poe.ninja's exact id for it only once poe.ninja lists the league (release_league_id; scratch/r10rel/RELEASE_DAY.md).
+# league (1.0.0 line 26 "### Conquerors of Wraeclast League"), softcore trade.
 RELEASE_LEAGUE = "Conquerors of Wraeclast"
+# (R10 REL4) The league the code's FIXED trade samples were taken on, until RELEASE_DAY step 4 re-fits them (planned
+# ~16-18 Dec, once the 1.0 economy settles): jewels.VERSION_FLOORS / ADORNED_ROLLS (23 Nov), influence.MARKET_SAMPLES
+# (19 Nov), shopping.CRAFTED_JEWEL_ASK (23 Nov). A result priced on any other league says so (league_warnings). The
+# rare price model, corruption-enchant and unique-version prices are stored per league (data/prices/<league>/), so a
+# league without them is already said ("isn't fitted") or falls back to the feed, never to Forbidden Rites' files.
+SAMPLES_LEAGUE = "Forbidden Rites"
+SAMPLES_NOTE = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE}' (Nov 2026), not on this league: jewel "
+                "version floors (Voices' sockets, The Adorned's rolls), influence-mod rune prices and the finished "
+                "crafted-jewel asking price; they are re-fitted once the 1.0 economy settles")
 _NOT_SOFTCORE_TRADE = ("hc ", "hardcore", "ssf", "solo self-found", "ruthless")
 
 
@@ -161,6 +172,8 @@ class PriceFeed:
                        f"python -m builder.data prices \"{league}\")")
         if not (self.cache_dir / league / RARE_MODEL_FILE).exists():
             out.append(f"the rare price model isn't fitted on '{league}': rares are priced with its default parameters")
+        if league != SAMPLES_LEAGUE:
+            out.append(SAMPLES_NOTE)
         return out
 
     def refresh(self, league: str, force: bool = False) -> dict[str, str]:

@@ -14,7 +14,8 @@ def _feed(tmp_path, listed=("Forbidden Rites", "Runes of Aldur", "HC Runes of Al
 def test_the_default_league_is_the_setting_not_poe_ninjas_first(tmp_path, monkeypatch):
     monkeypatch.delenv("POE2_LEAGUE", raising=False)
     feed = _feed(tmp_path)
-    assert feed.default_league() == prices.DEFAULT_LEAGUE == "Forbidden Rites"  # (the manager's ruling, 18 Nov 17:50)
+    # (the manager's ruling, 18 Nov 17:50: an explicit setting; R10 REL4, 13 Dec: switched to 1.0's league, step 6)
+    assert feed.default_league() == prices.DEFAULT_LEAGUE == "Conquerors of Wraeclast"
     monkeypatch.setenv("POE2_LEAGUE", "Runes of Aldur")
     assert feed.default_league() == "Runes of Aldur"
 
@@ -32,7 +33,21 @@ def test_a_table_says_what_is_wrong_with_its_league(tmp_path, monkeypatch):
     # a league with prices and a fitted model: nothing to say
     (tmp_path / "Runes of Aldur").mkdir()
     (tmp_path / "Runes of Aldur" / prices.RARE_MODEL_FILE).write_text("{}", encoding="utf-8")
-    assert feed.league_warnings("Runes of Aldur", priced=True) == []
+    assert feed.league_warnings("Runes of Aldur", priced=True) == [prices.SAMPLES_NOTE]  # (only the fixed samples)
+    (tmp_path / prices.SAMPLES_LEAGUE).mkdir()
+    (tmp_path / prices.SAMPLES_LEAGUE / prices.RARE_MODEL_FILE).write_text("{}", encoding="utf-8")
+    assert feed.league_warnings(prices.SAMPLES_LEAGUE, priced=True) == []  # (the samples' own league: nothing to say)
+
+
+def test_a_result_on_the_new_league_says_the_fixed_samples_are_forbidden_rites(tmp_path, monkeypatch):
+    """(R10 REL4) Until RELEASE_DAY step 4 re-fits them, a result priced on 1.0's league says which fixed trade samples
+    were taken on Forbidden Rites; the uncalibrated rare model says so too."""
+    monkeypatch.delenv("POE2_LEAGUE", raising=False)
+    feed = _feed(tmp_path, listed=("Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard"))
+    table = feed.table(None, refresh=False)
+    assert table.league == "Conquerors of Wraeclast"
+    assert prices.SAMPLES_NOTE in table.warnings and "'Forbidden Rites'" in prices.SAMPLES_NOTE
+    assert any("rare price model isn't fitted on 'Conquerors of Wraeclast'" in w for w in table.warnings)
 
 
 def test_league_warnings_never_ask_poe_ninja(tmp_path, monkeypatch):
