@@ -814,6 +814,8 @@ function writeForm(request) {
   effortHint();  // (FINALIZE5: a loaded request's time against the shortest workable)
   showIssues(null);
   scheduleCheck(); // (UI3)
+  olrothTouched = request.extra_weapon_set_points != null; // (UI12) a saved request's own value stays as it was
+  olrothFromLevel();
   markFormSaved(); // (UI8; F12)
 }
 
@@ -836,6 +838,17 @@ window.addEventListener("beforeunload", (event) => {
 // the weapon type and a Shield / Focus / Quiver off hand a required item class; "no off hand" / "dual wield" have no
 // row and are kept as they were, named in the note above the table with a button to drop them
 let loadedPoints = { main: 1, set: 0 };
+// (UI12; GGG6 via the manager 12 Dec 07:53) The Olroth's Boon box started TICKED under 1.0 at ANY level (GGG5's default)
+// and was sent as the request's own value, so a low-level request counted an endgame Expedition reward. A request that
+// doesn't set it (extra_weapon_set_points null: a new request) now gets it from its LEVEL: ticked under the 1.0 rules
+// from the endgame level (options.endgame_level, constraints.ENDGAME_LEVEL = 65, GGG6's quest-by-level rule), else not;
+// it follows the level while the user hasn't touched the box; a click is the user's choice and stays (sent as before)
+let olrothTouched = false;
+function olrothFromLevel() {
+  if (olrothTouched) return;
+  const level = num("level") ?? 95;
+  $("olroth_boon").checked = !!options.rules_1_0 && level >= (options.endgame_level ?? 65);
+}
 let legacyOffhand = null;
 const OFFHAND_CLASS = { shield: "Shield", focus: "Focus", quiver: "Quiver" };
 
@@ -1565,6 +1578,7 @@ function resultHeader(result) {
         + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
         + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
+      madeWithLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
   verdict,
@@ -1620,6 +1634,40 @@ function ascendancyNodesLine(result) {
   });
   if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
   return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);
+}
+
+// (UI12; SEARCHB30 via the manager 12 Dec 10:26 / 12:02: 11 Dec results reload at 0 DPS today under a newer Mana
+// model) A reloaded saved result says what made it beside what the tool runs now, and when they differ, plainly that
+// it was made by an older version and what differs (the code version, the rules, the tree, the game data, PoB's data):
+// its DPS is the one saved THEN. result.made_with: the result's stamp (SEARCHB30; none on results saved before it);
+// result.made_now: the server's (app.made_now). A fresh result (no saved_as) says nothing.
+const MADE_PARTS = [["commit", "code version"], ["rules", "rules"], ["tree", "passive tree"], ["game_data", "game data"]];
+function madeDiffs(then, now) {
+  if (!then || !now) return [];
+  const out = [];
+  for (const [key, label] of MADE_PARTS) {
+    if (then[key] != null && now[key] != null && then[key] !== now[key]) out.push(`${label} ${then[key]} → ${now[key]}`);
+  }
+  const pob = (p) => (p ? [p.pob_commit, p.overlay ? p.overlay_stamp || p.overlay_folder : "no 1.0 overlay"].filter(Boolean).join(", ") : null);
+  if (pob(then.pob_data) && pob(now.pob_data) && pob(then.pob_data) !== pob(now.pob_data)) out.push(`PoB data ${pob(then.pob_data)} → ${pob(now.pob_data)}`);
+  if (then.dirty) out.push("made from uncommitted code");
+  return out;
+}
+function madeWithLine(result) {
+  if (!result.saved_as) return null;
+  const saved = `The DPS above is the one saved with this result (${formatNumber(result.dps?.full)}).`;
+  if (!result.made_with) {
+    return el("div", { class: "hint made-with older" }, `${saved} It was made by an older version of the tool (before results `
+      + "recorded what made them): the tool may read this build differently today. Run it again (the Search tab's Keep working) for "
+      + "today's number.");
+  }
+  const diffs = madeDiffs(result.made_with, result.made_now);
+  if (diffs.length) {
+    return el("div", { class: "hint made-with older" }, `${saved} It was made by an older version of the tool (${diffs.join("; ")}): `
+      + "the tool may read this build differently today. Run it again (the Search tab's Keep working) for today's number.");
+  }
+  return el("div", { class: "hint made-with" }, `${saved} Made by the version the tool runs now`
+    + (result.made_with.commit ? ` (${result.made_with.commit})` : "") + ".");
 }
 
 function renderResult(result) {
@@ -2282,6 +2330,8 @@ async function start() {
   setupOwned();
   globalThis.Inventory?.setup(); // (UI11) the inventory screen
   $("weapon_swap").addEventListener("change", () => { drawChips("require", "uniques"); drawChips("require", "item_classes"); }); // (UI12)
+  $("olroth_boon").addEventListener("change", () => { olrothTouched = true; }); // (UI12) the user's own choice
+  for (const kind of ["input", "change"]) $("level").addEventListener(kind, () => olrothFromLevel());
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });

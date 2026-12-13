@@ -613,6 +613,7 @@ select { max-width: 100%; }
 .inv-set-note { margin: 0; }
 .inv-swap-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.9em; margin: 0.3em 0; font-size: 0.85rem; } /* (UI12) */
 .inv-swap-ticks .swap-tick { display: inline-flex; align-items: center; gap: 0.35em; }
+.made-with.older { color: var(--warn, #e0b060); } /* (UI12) a result made by an older version */
 .inv-mod-min { display: inline-flex; flex-direction: row; align-items: center; gap: 0.3em; font-size: 0.8rem; } /* (UI12) */
 .inv-mod-min .inv-min { width: 5em; }
 .inv-swap-ticks .own { display: inline-flex; flex-direction: row; align-items: center; gap: 3px; font-size: 0.8rem; cursor: pointer; }
