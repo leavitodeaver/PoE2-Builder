@@ -59596,8 +59596,9 @@ def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skil
 # its own minion deaths keep down; His Grave Command's Bound Undead too, R93-26), the mean over the fight; the stats say
 # "active" undead minions, so temporary ones alive also count in the game: not counted here (an UNDERCOUNT, said). As
 # PoB's "+1 to Armour" / "+1% to Block chance" (ModCache: Armour BASE / BlockChance BASE) x the count, on you. A mean
-# count is a fair stand-in for a linear line; near the Block cap PoB's own cap applies. NEEDS a real-PoB apply probe
-# (written during GAMING_PARK_12DEC, no probes).
+# count is a fair stand-in for a linear line; near the Block cap PoB's own cap applies. Real PoB (POE2T24321, through
+# a Search's Assumptions.apply, scratch/parse1/probe6h.py): Skeletal Brute 0.39 alive (the boss preset's hits kill it)
+# Armour 174 -> 193; Skeletal Warrior 0.76 of 2 alive Armour 174 -> 212, Block 25 -> 26; Spark (no undead) unchanged.
 UNDEAD_PER_MINION = (
     (re.compile(r"^\+(\d+(?:\.\d+)?) to Armour per Undead Minion$", re.I), "+1 to Armour", "Armour"),
     (re.compile(r"^\+(\d+(?:\.\d+)?)% Chance to Block per Undead Minion$", re.I), "+1% to Block chance", "Block chance"),

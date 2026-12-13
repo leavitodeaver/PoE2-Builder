@@ -287,7 +287,8 @@ TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as li
 # FireEnemyDamage (the boss's hit before your mitigation) less FireTakenHit x Deflection's kept share, at the boss's Fire
 # share of hits (boss_hits.type_shares) and its landed hits; Recoup is from Hits only (KeywordPopups Recoup "When you
 # take damage from a Hit"), so a fully Blocked hit adds none, as the Physical line. x the Life Recovery rate
-# (RECOUP_RATE). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes).
+# (RECOUP_RATE). Real PoB (POE2T24314, a Spark Search against Arbiter of Ash, scratch/parse1/probe6.py): 979 Fire a
+# hit less the 862 taken, x 71% Fire hits x 0.562 landing/s = 46.8 prevented/s: 4.68 Life/s Recouped; without the line 0.
 FIRE_PREVENTED_LIFE = re.compile(rf"^{NUM}% of fire damage prevented recouped as life$", re.I)
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
              PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP,

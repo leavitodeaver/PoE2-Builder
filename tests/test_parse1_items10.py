@@ -94,7 +94,7 @@ def test_projectile_speed_to_damage_is_pobs_bow_flag():
 
 
 def test_armour_and_block_per_undead_minion_count_the_undead_alive():
-    """PARSE1 (written during GAMING_PARK_12DEC, no probe yet): "+50 to Armour / +1% Chance to Block per Undead Minion"
+    """PARSE1 (real PoB: POE2T24321): "+50 to Armour / +1% Chance to Block per Undead Minion"
     at the build's Persistent undead minions alive (models.undead_alive); temporary ones not counted, said; none: 0."""
     from builder.search import models
     from builder.search.models import Skill
@@ -115,7 +115,7 @@ def test_armour_and_block_per_undead_minion_count_the_undead_alive():
 
 
 def test_fire_damage_prevented_recoups_as_life_at_the_fire_prevented():
-    """PARSE1 (written during GAMING_PARK_12DEC, no probe yet): a 1.0 unique's "10% of Fire Damage prevented Recouped as
+    """PARSE1 (real PoB: POE2T24314): a 1.0 unique's "10% of Fire Damage prevented Recouped as
     Life": N% x the Fire the build prevents a second (hit_rates' fire_prevented) x the Life Recovery rate; none: 0, said."""
     from builder.search import recovery
     from builder.search.recovery import Income
