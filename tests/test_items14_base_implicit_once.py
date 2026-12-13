@@ -87,3 +87,30 @@ def test_the_overlay_path_adds_the_pierce_and_chain_stand_ins_too(monkeypatch):
     assert items10.base_10(plain, True) == plain
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.base_10(quiver, True) == quiver
+
+
+def test_the_crossbow_bolts_pierce_line_gets_an_attack_scoped_stand_in(monkeypatch):
+    # (ITEMS15, an UNDERCOUNT: 0.5's "(20-30)% chance to Pierce an Enemy" was read; 1.0's "Bolts Pierce 1 additional
+    # target" isn't, under either data: POE2T26020-26022. The Attack-scoped wording keeps Spells out)
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.ledger import item_lines, translate
+
+    entry, out = translate("Bolts Pierce 1 additional target")
+    assert entry is not None and entry.id == "items15-bolts-pierce"
+    assert item_lines(out) == ["Attacks have 100% chance to Pierce an Enemy"]
+    want = ["Bolts Pierce 1 additional target", "Attacks have 100% chance to Pierce an Enemy"]
+    for name in ("Piercing Crossbow", "Elegant Crossbow"):
+        assert lines(name, "Crossbow") == want, name
+        overlay = {"name": name, "type": "Crossbow", "implicit": "Bolts Pierce 1 additional target"}
+        assert items10.base_10(overlay, True)["implicit"].split("\n") == want, name
+
+
+def test_ancestral_arbalest_reads_one_bolts_pierce_stand_in(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Lightning Arrow", level=90)))
+    unique = next(u for u in ctx.data.uniques if u["name"] == "Ancestral Arbalest")
+    final = ctx.corrected_raw("Ancestral Arbalest", unique["raw"]).split("\n")
+    assert sum(x.endswith("Attacks have 100% chance to Pierce an Enemy") for x in final) == 1, final

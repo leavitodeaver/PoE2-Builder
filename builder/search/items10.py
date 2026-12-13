@@ -1013,7 +1013,8 @@ RALLY_STANDIN_10 = "Allies in your Presence gain added Attack Damage equal to (1
 IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
 # (ITEMS14, AUDIT92 A67-287) ledger entries whose PoB wording implicit_10 adds after a base's 1.0 implicit line that PoB's
 # 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
-IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain"})
+IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain",
+                                "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, probes POE2T26020-26022)
 
 
 def _ledger_standins_10(text: str) -> str:
@@ -1065,7 +1066,7 @@ BASE_IMPLICITS_10 = {
     **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
        for n in ("Bleak Crossbow", "Varnished Crossbow", "Engraved Crossbow")},
     ("Alloy Crossbow", "Crossbow"): [(None, "(10-15)% reduced Movement Speed Penalty from using Skills while moving")],
-    **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce 1 additional target")]  # (ITEMS14: the export's wording, which implicit_10 now gives; neither parses)
+    **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce 1 additional target")]  # (ITEMS14: the export's wording, which implicit_10 now gives; PoB reads neither: ITEMS15's ledger items15-bolts-pierce adds its PoB wording)
        for n in ("Piercing Crossbow", "Elegant Crossbow")},
     # (RECHECK6) Blackfire: "20% more Ignite duration" (the export's local_blackfire_implicit_ignite_duration_+%_final 20;
     # its other stat, 35% of base damage as Fire, is the weapon's damage row), not 30-40% Ignite Magnitude (an OVERCOUNT
