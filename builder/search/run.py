@@ -139,7 +139,8 @@ def finalize_costs_args(run: "Run", quick: bool) -> dict:
     return {"tail": getattr(run, "required_tail_seconds", 0.0), "fill_cost": c["quick fill"], "opening": c["opening"],
             # (the 00:44 ruling's light windows; FINALIZE6: every required step's light form, inner.owed's look-ahead)
             "light": {**{k: c[k] for k in tail_costs.STEPS}, "audit index": c["audit index"],
-                      "why items": c["why items"], "reapply fresh": c["reapply fresh"]}}  # (FINALIZE7: their look-ahead cuts)
+                      "why items": c["why items"], "reapply fresh": c["reapply fresh"],  # (FINALIZE7: their look-ahead cuts)
+                      "confirm pass": c["confirm pass"]}}  # (FINALIZE9: the finish's confirm pass, its median)
 
 
 def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
@@ -239,6 +240,25 @@ def made_with_now() -> dict:
     return made_with()
 
 
+# (FINALIZE9; BUILDTEST6 bt14 via the manager 12 Dec 11:14 / 12:06: "scale it with the run") the main group's open-socket
+# fill had a FIXED gems.FILL_SECONDS (90 s) whatever the run's length: bt14 (Deadeye Lightning Arrow, 950 s, 3 workers)
+# left 2 of the main's 5 sockets empty, "the fill's 90 s ran out". A longer run now gives it MAIN_FILL_SHARE of the asked
+# time, at most MAIN_FILL_MAX; the seconds past FILL_SECONDS are planned like the point spend's (out of the search's time,
+# so the run still ends near the seconds asked) and handed to finalize_task (`fill`). 600 s and under: no change (90 s).
+# LOW, time budgets. POE2_SEARCH_MAIN_FILL_SCALE=0: the fixed 90 s (before)
+MAIN_FILL_SHARE = 0.15
+MAIN_FILL_MAX = 300.0
+
+
+def main_fill_extra_seconds(seconds: float) -> float:
+    """(FINALIZE9) The main fill's seconds past gems.FILL_SECONDS for a run of `seconds` (0 with the switch off)."""
+    if os.environ.get("POE2_SEARCH_MAIN_FILL_SCALE", "1") == "0":
+        return 0.0
+    from builder.search.gems import FILL_SECONDS
+
+    return max(0.0, min(MAIN_FILL_MAX, MAIN_FILL_SHARE * max(0.0, seconds)) - FILL_SECONDS)
+
+
 def spend_points_seconds(seconds: float) -> float:
     """(FINALIZE1) finalize's point-spend reserve for a run of `seconds` (inner.spend_points_seconds: none with the tree
     pass on, which spends them itself, or with POE2_SEARCH_SPEND_POINTS=0)."""
@@ -327,6 +347,41 @@ PROBE_FIT = os.environ.get("POE2_SEARCH_PROBE_FIT", "1") != "0"
 PROBE_FIT_SHARE = 0.5
 PROBE_OVERRUN = 1.45
 WARM_NOTE_SECONDS = 10.0  # (FINALIZE5: a warm-up this long is said in the result's notes; LOW, a wording threshold)
+
+
+# (FINALIZE8; the manager's RULING 12 Dec 09:43, THE USER: DPS first, the search uses the full time) the reserve must
+# NEVER take the skeleton tries' time: the reserve's A/B (POE2T20745 / 20746, bt3 300 s on 1 worker, 4 seeds an arm)
+# probed 1-2 of 6 skeletons with it and 5 of 6 without, median 206 against 4,048 DPS. So the probe round's length, its
+# fit (fit_probes) and the halving rounds read the run's time less finalize's planned time WITHOUT the required tail's
+# reserve (tail_costs); the reserve comes out of the focus rounds' time only (they and every later stop read the full
+# finalize). When the asked time can't hold both, the required steps run in their light forms past the hard end (the
+# manager 12 Dec 00:51) and the Run page's hint (tail_costs.shortest_seconds) asks for the time that holds both.
+# POE2_SEARCH_PROBES_FIRST=0: the reserve comes out of the probe round's time too (before)
+PROBES_FIRST = os.environ.get("POE2_SEARCH_PROBES_FIRST", "1") != "0"
+
+
+def probe_finalize(finalize: float, reserve: float) -> float:
+    """(FINALIZE8) finalize's planned seconds as the skeleton tries read them: less the required tail's `reserve` with
+    PROBES_FIRST (never below 0), else all of it."""
+    return max(0.0, finalize - max(0.0, reserve)) if PROBES_FIRST else finalize
+
+
+# (FINALIZE9; AUDIT90's HOLD A67-211, the manager 12 Dec 11:28) from round 2 the halving rounds stopped at probe_finalize
+# + 2 probes while the improvement rounds stop at the FULL finalize, so a halving round could run into the required
+# tail's reserve, and finalize then started short: AUDIT90's sim, 300 s / 1 worker / 6 skeletons, ~33 s past the hard end
+# after the grace. Round 1 (its length and fit_probes) still reads probe_finalize, as ruled 09:43; ANOTHER halving round
+# runs only if its real length (its waves of probes at PROBE_OVERRUN, and its coarse close when more than one skeleton
+# goes on) still leaves the FULL finalize (the reserve with it): the halving rounds may take all the improvement time
+# (the closing step before finalize sizes itself from what is left: final_close's remaining - finalize), never the
+# reserve. PROBES_FIRST=0: the stop before 8a68a379c (finalize + 2 probes).
+def halving_stop(finalize: float, probe_final: float, probe: float, survivors: int, workers: int,
+                 coarse_on: bool) -> float:
+    """(FINALIZE9) The time that must remain for another halving round of `survivors` skeletons to run."""
+    if not PROBES_FIRST:
+        return probe_final + 2 * probe
+    waves = math.ceil(max(1, survivors) / max(1, workers))
+    close = coarse.CLOSE_SHARE * probe if coarse_on and survivors > 1 else 0.0
+    return finalize + waves * probe * PROBE_OVERRUN + close
 
 
 def probes_that_fit(search_seconds: float, probe: float, workers: int, count: int) -> int:
@@ -1001,6 +1056,10 @@ class Run:
         less finalize's planned time and two of the shortest probes (the least the run needs after it to deliver a build;
         plan() reads only the time, so its attributes are set again when the search plans for real)."""
         _, finalize = self.plan(1)
+        # (FINALIZE9; AUDIT90 pass 390c, the manager 12 Dec 11:51 (A67-211 wider): 8b7b77b78's probe_finalize here let
+        # the extension run into the required tail's reserve before any improvement time exists to absorb it) the
+        # extension stops on the FULL finalize, as the halving rounds do (halving_stop); only the improvement rounds give
+        # up the reserve
         return self.seconds - finalize - 2 * MIN_PROBE
 
     def set_one_screen(self, screen: list[Skeleton], required: list) -> list[Skeleton]:
@@ -1079,6 +1138,8 @@ class Run:
         # to the polish in finalize_task, so the polish's window leaves it out too)
         self.spend_seconds = spend_points_seconds(self.seconds)
         finalize += self.spend_seconds
+        self.fill_extra_seconds = main_fill_extra_seconds(self.seconds)  # (FINALIZE9: bt14's main fill, scaled)
+        finalize += self.fill_extra_seconds
         # (FINALIZE5; the manager 11 Dec 23:58 (2)) finalize's required tail (one finish pass, the filler fill, the press
         # rates), as this PC measured it at this worker count (tail_costs; the gates' CPU clock: its defaults), kept out
         # of the search's time for EVERY run, and out of the polish's window below (like the tail's)
@@ -1101,7 +1162,10 @@ class Run:
         # (SEARCH72: arm B, POE2_SEARCH_FINALIZE_FRACTION) the tail and the tree pass scaled together into the fraction
         self.tail_seconds, self.tree_pass_seconds, finalize = fit_finalize_fraction(
             self.seconds, finalize, self.tail_seconds, self.tree_pass_seconds)
-        search = max(self.remaining() - finalize, 10.0)
+        # (FINALIZE8, the manager 12 Dec 09:43: the skeleton tries first) the probe round is sized without the required
+        # tail's reserve (probe_finalize); the reserve comes out of the later improvement time
+        self.probe_finalize = probe_finalize(finalize, self.required_tail_seconds)
+        search = max(self.remaining() - self.probe_finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
         return probe, finalize
@@ -1131,7 +1195,8 @@ class Run:
         # (AUDIT79 A67-151 / A67-145: fitted at the MINIMUM probe, not the planned one: a probe round that fits at
         # MIN_PROBE is planned shorter, never cut; the planned probe (longer when time is plenty) cut a 600 s, 6-worker
         # run's 12 skeletons to 6)
-        fit = probes_that_fit(self.remaining() - finalize, MIN_PROBE, self.workers, len(skeletons))
+        fit = probes_that_fit(self.remaining() - getattr(self, "probe_finalize", finalize), MIN_PROBE, self.workers,
+                              len(skeletons))  # (FINALIZE8: without the required tail's reserve)
         if fit >= len(skeletons):
             return skeletons, probe, finalize
         kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
@@ -1221,11 +1286,14 @@ class Run:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
                 keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
-                if len(ranked) <= max(keep, self.workers) or self.remaining() < finalize + 2 * probe:
+                half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
+                survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
+                if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
+                        or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
+                                                           len(survivors), self.workers, coarse_on)):
                     alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
                     break
-                half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
-                alive = [Skeleton(**r["skeleton"]) for r in (coarse.guard(ranked, half) if coarse_on else ranked[:half])]
+                alive = [Skeleton(**r["skeleton"]) for r in survivors]
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize
@@ -1282,7 +1350,8 @@ class Run:
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
                 spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0))  # (FINALIZE5)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned - getattr(self, "required_tail_seconds", 0.0)  # (FINALIZE5)
+                        - getattr(self, "fill_extra_seconds", 0.0))  # (FINALIZE9: the main fill's extra)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -1318,6 +1387,8 @@ class Run:
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
                         **({"spend": spend, "spend_fit": spend_fit} if spend > 0 else {}),
+                        **({"fill": self.fill_extra_seconds}  # (FINALIZE9: the main fill's planned extra)
+                           if not quick and getattr(self, "fill_extra_seconds", 0.0) > 0 else {}),
                         **({"hard_end": hard_end} if hard_end is not None else {}),
                         **finalize_costs_args(self, quick),  # (FINALIZE5, A67-180: the measured costs)
                         **({"scatter": spec} if spec and chosen is best else {})})
@@ -1643,7 +1714,10 @@ class Run:
             reasons.append(f"PoB calculates no damage for {facts.get('mainSkill') or 'the main skill'} with any setup "
                            "tried, so its damage isn't modeled yet; it needs a ledger entry (Phase 4)")
         if not final["verified"]:
-            reasons.append("the exported PoB code didn't reload to the same numbers: " + ", ".join(final["verify_mismatch"]))
+            values = final.get("verify_values") or {}  # (FINALIZE9: both numbers, bt44 F22)
+            reasons.append("the exported PoB code didn't reload to the same numbers: " + ", ".join(
+                f"{k} ({values[k][0]} delivered, {values[k][1]} reloaded)" if k in values else k
+                for k in final["verify_mismatch"]))
         broken = (final.get("tree_check") or {}).get("broken") or []
         if broken:
             # Never expected: the search only allocates what PoB can path to; said loudly if it happens

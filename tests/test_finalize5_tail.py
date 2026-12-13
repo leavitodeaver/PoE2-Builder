@@ -5,7 +5,16 @@ from __future__ import annotations
 import inspect
 import json
 
+import pytest
+
 from builder.search import inner, tail_costs
+
+
+@pytest.fixture(autouse=True)
+def _one_finish_pass(monkeypatch):
+    """(FINALIZE9) these pin the reserve as the sum of STEPS: the confirm pass's second finish pass off (test_finalize9)"""
+    monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "0")
+    monkeypatch.setattr(inner, "FINISH_CONFIRM", False)
 
 
 def test_costs_default_then_follow_the_median_of_recent_runs(tmp_path, monkeypatch):
@@ -128,7 +137,8 @@ class StopBuild:
 
     def __init__(self):
         self.score, self.state, self.stop_at, self.stopped, self.restored = 1.0, "start", None, False, []
-        self.objective = SimpleNamespace(deficits=lambda stats: [], _weight=lambda d: 0.0)
+        self.objective = SimpleNamespace(deficits=lambda stats: [], _weight=lambda d: 0.0,
+                                         score=lambda stats: self.score)  # (FINALIZE8: kept_settles_back reads it)
         self.stats = {}
 
     def snapshot(self):
@@ -173,7 +183,7 @@ def test_the_late_gear_fill_stops_at_its_window_and_keeps_the_slots_it_decided(m
 
 
 def _stop_search(build):
-    return SimpleNamespace(build=build, step=lambda phase, fn, *a: fn(*a))
+    return SimpleNamespace(build=build, step=lambda phase, fn, *a: fn(*a), settle=lambda: False)  # (FINALIZE8)
 
 
 def test_a_required_step_cut_at_its_window_keeps_a_state_no_worse(monkeypatch):

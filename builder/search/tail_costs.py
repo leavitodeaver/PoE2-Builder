@@ -56,8 +56,19 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             "play": 6.0, "choices": 11.0,
             # (FINALIZE7, LOW: the reapply check's rows where the fresh score was cut, so the plain re-settles alone:
             # 0.8 / 1.2 / 1.0 s in POE2T20737 / 20738 / 20740)
-            "re-settle": 2.0}
-EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh")  # (recorded and read, not part of the required tail's sum)
+            "re-settle": 2.0,
+            # (FINALIZE9, LOW: the finish's confirm pass, its median reading (confirm_cost); with none, one finish pass)
+            "confirm pass": 34.0}
+EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh",  # (recorded and read, not part of the required tail's sum)
+         "flask fill")
+# (FINALIZE10; POE2T24157, bt14 950 s / 3 workers on t179e: finalize ended 72 s past its hard end) the fillers' light form
+# was read as the bare fill alone (43.1 s), but on t179 the fillers also run SEARCHB30's flask / charm fill (Gear.flask_fill,
+# A67-195: bounded past the trials' window to ONE try a slot, never skipped), which took 112.5 s there (3 slots, each a
+# what-if batch and a put / settle / uptime weigh), so the finish pass started with 42 s left and the export after it ran
+# past. Its part of the fillers row ("flask fill X s") is now recorded and added to the fillers' light form, its SLOWEST
+# recent reading (WORST: it scales with the empty flask / charm slots). LOW, a time budget. POE2_SEARCH_FLASK_RESERVE=0:
+# the bare fill alone (before)
+FLASK_RESERVE = os.environ.get("POE2_SEARCH_FLASK_RESERVE", "1") != "0"
 # (FINALIZE6; the manager 12 Dec 00:51, answer 1: the reserve is sized from each required step's LIGHT form, since a bigger
 # reserve than needed takes search time away, THE USER's "the search uses its full time") a reading of a step that
 # STARTED past finalize's hard end is its light form (only the light forms run there) and is recorded twice: as it ran,
@@ -68,7 +79,7 @@ ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)
-WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh")
+WORST = ("finish pass", "bare fill", "audit index", "why items", "reapply fresh", "flask fill")
 RECENT = 5
 # (FINALIZE7; POE2T20737) readings below these are not a cost: an "audit index" of ~0 s was a CUT index (inner labelled
 # it "(index built)" until FINALIZE7), and with it the slowest recent read 0, so the audit was never cut. Read past.
@@ -78,6 +89,13 @@ MAX_SECONDS = 600.0  # (a reading past this is a stalled run, not a cost: not re
 
 def on() -> bool:
     return os.environ.get("POE2_SEARCH_REQUIRED_TAIL", "1") != "0"
+
+
+def confirm_pass() -> bool:
+    """(FINALIZE9; inner.FINISH_CONFIRM) the reserve holds a SECOND finish pass, for the confirm pass a finish runs when the
+    hard end would end it after one move up (POE2_SEARCH_FINISH_CONFIRM=0: one pass, as before). Read when the plan is
+    made, as inner reads its switch at import."""
+    return os.environ.get("POE2_SEARCH_FINISH_CONFIRM", "1") != "0"
 
 
 def path() -> Path:
@@ -118,6 +136,11 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     for step in STEPS:
         light, as_run = _median(runs, step + LIGHT), _median(runs, step)
         bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
+        if step == "fillers" and FLASK_RESERVE and (flask := _median(runs, "flask fill")) is not None:
+            bare = (bare or 0.0) + flask  # (FINALIZE10: the flask / charm fill runs in the light form too)
+            # (a light fillers reading from before the flask fill existed holds none of it: the larger of the two, an
+            # upper bound, since a light reading made with the flask fill already holds it)
+            light = bare if light is None else max(light, bare)
         if light is not None:
             out[step] = light
         elif bare is not None:
@@ -127,7 +150,25 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     for step in EXTRA:
         if (as_run := _median(runs, step)) is not None:
             out[step] = as_run
+    out["confirm pass"] = confirm_cost(runs)
     return out
+
+
+def confirm_cost(runs: dict) -> float:
+    """(FINALIZE9; the manager 12 Dec 11:51 on AUDIT90's A67-219) The confirm pass's reserve and its fit test: a SLOW
+    pass, CONFIRM_QUANTILE (~90th percentile, linear between the recent finish-pass readings), not the median (812f99b7d:
+    about half the passes overran it) nor the slowest (0ba0ef3e6: 115 s made the 1-worker hint 643 s); DEFAULTS' finish
+    pass with none. The pass runs only if this much still ends by the hard end (inner.finish_to_rest). LOW, a time budget."""
+    values = sorted(float(v) for v in (runs.get("finish pass") or [])[-RECENT:] if isinstance(v, (int, float)) and v >= 0)
+    if not values:
+        return DEFAULTS["finish pass"]
+    at = CONFIRM_QUANTILE * (len(values) - 1)
+    low = int(at)
+    high = min(low + 1, len(values) - 1)
+    return values[low] + (at - low) * (values[high] - values[low])
+
+
+CONFIRM_QUANTILE = 0.9  # (the manager 12 Dec 11:51: "the ~90th percentile of recent pass times"; LOW)
 
 
 def as_run_costs(workers: int) -> dict[str, float]:
@@ -147,7 +188,7 @@ def required_tail_seconds(workers: int, measured: bool = True, run_seconds: floa
     if not on():
         return 0.0
     c = costs(workers, measured)
-    total = sum(c[s] for s in STEPS)
+    total = sum(c[s] for s in STEPS) + (c["confirm pass"] if confirm_pass() else 0.0)
     return total if run_seconds is None else min(total, RESERVE_SHARE * max(0.0, run_seconds))
 
 
@@ -184,8 +225,9 @@ def record(workers: int, measured: dict | None, warm: float | None = None) -> No
 def shortest_seconds(workers: int, measured: bool = True) -> float | None:
     """(the Run page's hint) The shortest run time that holds the required tail on this PC at `workers`: the warm-up, one
     wave of the shortest probes, finalize's least polish and point spend, and the whole required tail in its light forms
-    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped. None
-    with the switch off."""
+    (run.py's own numbers), and (FINALIZE6) never less than the time whose RESERVE_SHARE holds that tail uncapped.
+    (FINALIZE8) With run.PROBES_FIRST, never less than the time whose share after the probe round (1 - PROBE_FIT_SHARE
+    of it, less the warm-up, finalize's least polish and point spend) holds the tail. None with the switch off."""
     if not on():
         return None
     from builder.search import run as run_module
@@ -193,8 +235,13 @@ def shortest_seconds(workers: int, measured: bool = True) -> float | None:
 
     c = costs(workers, measured)
     tail = required_tail_seconds(workers, measured)
-    return max(c["warm"] + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + run_module.FINALIZE_WRAP + 5.0
-               + SPEND_POINTS_MIN + tail, tail / RESERVE_SHARE)
+    other = c["warm"] + run_module.FINALIZE_WRAP + 5.0 + SPEND_POINTS_MIN
+    shortest = max(other + run_module.MIN_PROBE * run_module.PROBE_OVERRUN + tail, tail / RESERVE_SHARE)
+    if run_module.PROBES_FIRST:  # (FINALIZE8, the manager 12 Dec 09:43: the skeleton tries keep their share first)
+        # the probe round may take PROBE_FIT_SHARE of the time less finalize's other parts, so the reserve must fit in
+        # the rest: the shortest time that holds both
+        shortest = max(shortest, other + tail / max(1e-9, 1.0 - run_module.PROBE_FIT_SHARE))
+    return shortest
 
 
 def short_note(run_seconds: float, workers: int, measured: bool = True) -> str | None:

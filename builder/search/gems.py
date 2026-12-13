@@ -2067,7 +2067,7 @@ class Gems:
                 elif not entry["cut"]:
                     reasons.append("no legal support left to try (offered, allowed, priced, usable, affordable, no clash)")
                 if entry["cut"]:
-                    reasons.append(f"the fill's {FILL_SECONDS:g} s ran out: not tried "
+                    reasons.append("the fill's time ran out: not tried "  # (FINALIZE9: its window scales now)
                                    + "; ".join(x for x in (
                                        ("supports " + ", ".join(entry.get("untried") or [])) if entry.get("untried") else "",
                                        (f"{entry['untried_sockets']} socket(s) at all") if entry.get("untried_sockets") else "",
