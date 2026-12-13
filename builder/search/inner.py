@@ -4506,7 +4506,7 @@ class Search:
     def choose_roll_pace(self) -> bool:
         """(R10 MAP4; THE USER 12 Dec: "if a build requires you to dodge roll you're going to do it more often") A build
         whose dodge-timed readers read it as relying on rolling (assumptions.roll_rate sets ROLL_PACE_OFFERED) rolls on
-        purpose every models.DODGE_EVERY s (THE USER's default); rolling faster (assumptions.ROLL_PACES) is a play
+        purpose every models.DODGE_EVERY s (THE USER's default); rolling faster (assumptions.roll_paces: down to the roll's own duration, the manager 18:38) is a play
         strategy: each tried, the higher full score kept (defence floors included; the extra rolls charged as time away
         from the main skill, assumptions.roll_pace_charge), ties to the slower pace. The play note gives "without it /
         with it": the DPS at the default pace and at the chosen one. True if the choice changed."""
@@ -4529,7 +4529,7 @@ class Search:
         default_dps = objective.dps(self.build.stats)
         tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
         best_dps = default_dps
-        for pace in assumptions_module.ROLL_PACES:
+        for pace in assumptions_module.roll_paces(self.build):
             setattr(objective, attr, pace)
             self.settle()
             dps = objective.dps(self.build.stats)

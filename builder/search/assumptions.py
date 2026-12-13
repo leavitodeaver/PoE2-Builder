@@ -3952,12 +3952,31 @@ def dodge_share() -> tuple[float, str]:
 #   fight aren't counted, the player's to make; walking the rest of the way isn't counted as rolls).
 # - A build that RELIES on rolling (Cast on Dodge, a ROLL_RELIANT line, or a reader that rolls feed, `feeds`) rolls on
 #   purpose every ROLL_PACE s (THE USER's 2 s default, models.DODGE_EVERY, 7 Nov) where that is more often, maps AND
-#   bosses (as models.roll_cadence). Rolling still more often is a play the search chooses (inner.choose_roll_pace: 1.5 s
-#   and 1 s tried, the full score keeps the best; the rolls past the default pace charged as time away from the main
+#   bosses (as models.roll_cadence). Rolling still more often is a play the search chooses (inner.choose_roll_pace: roll_paces,
+#   1.5 s and 1 s down to the build's own roll time, the full score keeps the best; the rolls past the default pace charged as time away from the main
 #   skill, roll_pace_charge), with "without it / with it" rows in the play note.
 ROLL_PACE = "roll_pace"  # (the objective's attribute: s between rolls made on purpose; None = models.DODGE_EVERY)
 ROLL_PACE_OFFERED = "roll_pace_offered"  # (the build's attribute, set when a reader reads a roll-reliant build's rolls)
-ROLL_PACES = (1.5, 1.0)  # (s; the faster paces inner.choose_roll_pace tries against the default)
+# (the manager 18:38 (2): any pace down to the roll's own duration, each costing its time; no 1 s floor)
+ROLL_PACES = (1.5, 1.0)  # (s; fixed candidates; roll_paces adds the build's roll time and the point between)
+
+
+def roll_seconds(build) -> float:
+    """The build's own dodge roll time (models.dodge_roll over its lines: DodgeRollPlayer's 0.75 s, game files, sped up
+    by its faster-roll lines)."""
+    try:
+        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        return number(models.dodge_roll(texts, {}).get("seconds")) or models.DODGE_ROLL_SECONDS
+    except Exception:  # (a stand-in build in a unit test)
+        return models.DODGE_ROLL_SECONDS
+
+
+def roll_paces(build) -> list[float]:
+    """The faster paces inner.choose_roll_pace tries: ROLL_PACES, the build's roll time (rolling back to back) and the
+    point between 1 s and it; none below the roll time, all below the default."""
+    s = roll_seconds(build)
+    got = {round(p, 3) for p in (*ROLL_PACES, (1.0 + s) / 2, s) if s - 1e-9 <= p < models.DODGE_EVERY}
+    return sorted(got, reverse=True)
 
 
 def roll_pace(build) -> float:
@@ -4008,6 +4027,7 @@ def roll_rate(build, texts: list[str], feeds: bool = False) -> dict:
     "reliant", "pace", "how"}. `feeds`: the reader's effect is fed by rolling (the build that takes it rolls for it)."""
     fight, every, how = fight_rolls(build)
     reliant = feeds or roll_reliant(build, texts)
+    walked = map_walk(build) if feeds else None
     share = dodge_share()[0] if every > 0 and not packs_mod.is_mapping_build(build) else 1.0
     out = {"rolls": fight, "fight": fight, "share": share, "every": every, "reliant": reliant, "pace": None,
            "how": f"the fight's rolls: {how}"}
@@ -4027,7 +4047,43 @@ def roll_rate(build, texts: list[str], feeds: bool = False) -> dict:
                         + f"), more often than the fight's rolls ({how})"))
     else:
         out["how"] += f"; the build relies on rolling, and these already roll more often than every {pace:g} s"
-    return out
+    return with_walk(out, walked)
+
+
+def map_walk(build) -> tuple[float, float, str] | None:
+    """(R10 MAP4, the manager 18:38) On a mapping request: (metres walked a second between packs, the share of the
+    clear spent walking, how), from the build's own clear (packs.kill_stats: the walk to the next pack at the base run
+    speed x its movement speed, over a pack's fight + travel); None on a boss request or with no clear read."""
+    from builder.search import objective as objective_mod, usage as usage_mod
+
+    if not packs_mod.is_mapping_build(build):
+        return None
+    kills = packs_mod.kill_stats(build)
+    fight, travel, walk = (number(kills.get(k)) for k in ("_map_fight", "_map_travel", "_map_walk"))
+    if fight + travel <= 0 or walk <= 0:
+        return None
+    return walk / (fight + travel), travel / (fight + travel), (
+        f"walking {walk:.1f} m to each next pack in {travel:.2f} s (objective.TRAVEL_SECONDS {objective_mod.TRAVEL_SECONDS:g} s "
+        f"at base speed, LOW, over the juice's density; {usage_mod.BASE_RUN:g} m/s base run, MEDIUM) every "
+        f"{fight + travel:.2f} s of clear")
+
+
+def with_walk(out: dict, walked: tuple[float, float, str] | None) -> dict:
+    """A movement-fed reader's rolls with the walk between map packs added as roll lengths (models.DODGE_ROLL_METRES
+    each): the metres walked a second, less those its rolls made while travelling already cover (a roll on the way is
+    part of the walk, not on top of it). Unchanged without a walk."""
+    if not walked:
+        return out
+    metres, travel_share, how = walked
+    covered = min(out["rolls"] * travel_share * models.DODGE_ROLL_METRES, metres)
+    extra = (metres - covered) / models.DODGE_ROLL_METRES
+    if extra <= 0:
+        return out
+    rolls = out["rolls"] + extra
+    return {**out, "rolls": rolls, "share": 1.0, "every": 1 / rolls, "walk": extra,
+            "how": (f"{out['how']}; + {metres - covered:.2f} m/s walked between packs ({extra:.3f} roll lengths of "
+                    f"{models.DODGE_ROLL_METRES:g} m a second; {how}; LOW-MEDIUM: movement inside a pack's fight not "
+                    "counted)")}
 
 
 def roll_pace_charge(build, main) -> tuple[list[dict], list[dict]]:
@@ -4041,11 +4097,7 @@ def roll_pace_charge(build, main) -> tuple[list[dict], list[dict]]:
     extra = 1 / pace - max(fight, 1 / models.DODGE_EVERY)
     if extra <= 0:
         return [], []
-    try:
-        texts = [e["text"] for e in build.call("sourceLines")["lines"]]
-        seconds = number(models.dodge_roll(texts, {}).get("seconds")) or models.DODGE_ROLL_SECONDS
-    except Exception:
-        seconds = models.DODGE_ROLL_SECONDS
+    seconds = roll_seconds(build)
     busy = min(extra * seconds, 0.95)
     mods = [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
              models.PLAYER_TIME_KEY: "rolling on purpose"}]
@@ -10952,7 +11004,8 @@ class Assumptions:
                 distance=(models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                           or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
                                               main.name if main is not None else "")),
-                radius=bosses_mod.hit_radius(vs_stats)[0])  # (MECHB110, R92-8: the landings at your fight distance)
+                radius=bosses_mod.hit_radius(vs_stats)[0],  # (MECHB110, R92-8: the landings at your fight distance)
+                rolls_how=vs_roll["how"])  # (R10 MAP4: the rolls' source, the walk between map packs too)
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)

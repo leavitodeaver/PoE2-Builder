@@ -587,7 +587,8 @@ def use_share(stats: dict) -> float:
     PoB's Speed stays uncut, so a capped build's time a use read too short. A minion main isn't capped: 1."""
     from builder.search import objective
 
-    if objective.per_second(stats, "Minion.") > objective.per_second(stats) or USE_SHARE not in (stats or {}):
+    if (objective.per_second(stats, "Minion.") > objective.per_second(stats)
+            or (stats or {}).get(USE_SHARE) is None):  # (the bridge leaves it nil with no cut on the uses)
         return 1.0
     return min(max(_num(stats.get(USE_SHARE)), 1e-6), 1.0)
 
@@ -597,7 +598,7 @@ def clear_cycle(stats: dict) -> dict | None:
     "travel": s to the next pack, "targets", "size", "on_you": monsters hitting you on average during the fight (the
     ranged share from the start, the melee ones after APPROACH_S), "kills": kills a second, "life": an average monster's
     Life, "damage", "shares", "juice"}; None without the level, the tables or any damage."""
-    from builder.search import objective, recovery
+    from builder.search import objective, recovery, usage
 
     level = _num((stats or {}).get(recovery.MAPPING_KEY))
     life = monster_life(level, stats) if level > 0 else 0.0
@@ -611,9 +612,11 @@ def clear_cycle(stats: dict) -> dict | None:
     movement = max(_num(parts["movement_speed"]) or 1.0, 0.1)
     fight = size / targets * (life / damage + 1.0 / speed)
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
+    # (R10 MAP4) metres walked to the next pack: the travel time at the base run speed x the build's movement speed
+    walk = travel * usage.BASE_RUN * movement
     seconds = RANGED_SHARE * exposure(size, targets, fight, 0.0) + (1 - RANGED_SHARE) * exposure(size, targets, fight,
                                                                                                  APPROACH_S)
-    return {"fight": fight, "travel": travel, "targets": targets, "size": size, "on_you": seconds / fight,
+    return {"fight": fight, "travel": travel, "walk": walk, "targets": targets, "size": size, "on_you": seconds / fight,
             "kills": size / (fight + travel), "life": life, "damage": damage, "shares": shares,
             "juice": juice(stats.get(JUICE_KEY))[0]}
 
@@ -722,7 +725,9 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     cycle = clear_cycle(stats)
     out = {bosses.KILLS_STAT: rate, bosses.CULLS_STAT: rate, bosses.ADD_LIFE_STAT: cycle["life"] if cycle else 0.0,
            "_map_kills_how": how, "_map_targets": cycle["targets"] if cycle else 0.0,
-           "_map_size": cycle["size"] if cycle else 0.0}
+           "_map_size": cycle["size"] if cycle else 0.0,
+           "_map_fight": cycle["fight"] if cycle else 0.0, "_map_travel": cycle["travel"] if cycle else 0.0,
+           "_map_walk": cycle["walk"] if cycle else 0.0}  # (R10 MAP4: the walk between packs, assumptions.roll_rate)
     try:
         setattr(build, KILLS_CACHE, out)
     except Exception:

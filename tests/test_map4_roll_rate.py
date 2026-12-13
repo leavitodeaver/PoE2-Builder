@@ -115,3 +115,46 @@ def test_a67_246_a_capped_build_clears_at_its_paid_uses(monkeypatch):
     # (none read: 1, as before; a minion main isn't capped)
     assert packs.use_share(base) == 1.0
     assert packs.use_share({**base, packs.USE_SHARE: 0.5, "Minion.CombinedDPS": 50_000.0}) == 1.0
+
+
+def test_the_search_may_roll_down_to_the_rolls_own_duration():
+    """The manager 18:38 (2): any pace down to the roll's own duration (DodgeRollPlayer 0.75 s, game files), no 1 s floor."""
+    paces = assumptions.roll_paces(fake_build({"_boss": bosses.DEFAULT}))
+    assert paces == sorted(paces, reverse=True) and paces[-1] == pytest.approx(models.DODGE_ROLL_SECONDS)
+    assert 1.0 in paces and all(models.DODGE_ROLL_SECONDS - 1e-9 <= p < models.DODGE_EVERY for p in paces)
+    # (rolling back to back: every second of the fight past the default's rolls is charged, never over the whole fight)
+    build = fake_build({"_boss": bosses.DEFAULT}, gems=["Cast on Dodge"], pace=models.DODGE_ROLL_SECONDS)
+    mods, _ = assumptions.roll_pace_charge(build, SimpleNamespace(name="Spark"))
+    busy = (1 / models.DODGE_ROLL_SECONDS - 1 / models.DODGE_EVERY) * models.DODGE_ROLL_SECONDS
+    assert -mods[0]["scale"] / 100 == pytest.approx(busy, abs=1e-3) and busy + models.DODGE_ROLL_SECONDS / 2 <= 1 + 1e-9
+
+
+MAP_CLEAR = {bosses.KILLS_STAT: 1.2, "_map_size": 6.0, "_map_fight": 3.0, "_map_travel": 2.0, "_map_walk": 7.4,
+             "_map_kills_how": "test clear"}
+
+
+def test_walking_between_packs_feeds_the_movement_readers_on_maps(monkeypatch):
+    """The manager 18:38: the walk between map packs feeds Vivid Stampede / Corpsewade / Volcanic Steps (metres
+    travelled), from the clear pace; rolls made while travelling are part of the walk, not on top of it."""
+    monkeypatch.setattr(packs, "kill_stats", lambda build: dict(MAP_CLEAR))
+    fed = assumptions.roll_rate(fake_build(MAPPING), [], feeds=True)
+    metres = 7.4 / 5.0
+    covered = (1 / models.DODGE_EVERY) * (2.0 / 5.0) * models.DODGE_ROLL_METRES
+    want = 1 / models.DODGE_EVERY + (metres - covered) / models.DODGE_ROLL_METRES
+    assert fed["rolls"] == pytest.approx(want) and fed["share"] / fed["every"] == pytest.approx(want)
+    assert "walked between packs" in fed["how"]
+    # (a reader rolls COST, not feed: no walk; a boss request: no walk)
+    assert assumptions.roll_rate(fake_build(MAPPING), [])["rolls"] == pytest.approx(0.2)
+    assert assumptions.map_walk(fake_build({"_boss": bosses.DEFAULT})) is None
+
+
+def test_the_clear_walks_at_the_base_run_speed_and_a_nil_use_share_reads_one():
+    from builder.search import usage
+
+    base = {**MAPPING, "CombinedDPS": 20_000.0, "Speed": 2.0, "AreaOfEffectRadius": 20.0,
+            "EffectiveMovementSpeedMod": 1.3}
+    cycle = packs.clear_cycle(base)
+    assert cycle["walk"] == pytest.approx(cycle["travel"] * usage.BASE_RUN * 1.3)
+    assert packs.use_share({**base, packs.USE_SHARE: None}) == 1.0  # (the bridge leaves it nil with no cut)
+    from builder.search import objective
+    assert packs.USE_SHARE in objective.CLEAR_FIELDS  # (build.stats carry it: with_map_packs' clear reads it too)

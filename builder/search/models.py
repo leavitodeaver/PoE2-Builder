@@ -51120,7 +51120,7 @@ def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
 
 def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list[str], rolls: float, attack_rate: float,
                          forbidden: set[str] = frozenset(), forced: float = 0.0, distance: float | None = None,
-                         radius: float = 0.0) -> tuple[list[dict], list[dict]]:
+                         radius: float = 0.0, rolls_how: str = "") -> tuple[list[dict], list[dict]]:
     """Vivid Stampede's Stags a second (see above) as its trigger rate (landings a second) and the per-leap more.
     `rolls` the dodge rolls a second the build makes anyway, `attack_rate` the main skill's uses a second, `forced`
     (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`; `distance` / `radius`
@@ -51169,7 +51169,8 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
         "stags": head, "landings": count,  # (MECHB110: the trigger rate is Stags x the landings that reach, not x4)
         "reach": list(hits),  # (MECHB112, MECH139's held note 18:27: WHICH leaps (1..4) reach the boss, for conditions'
         # Mórrigan per-leap Shock; before, readers took the first N leaps)
-        "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway (the user's rate)"
+        "basis": (f"Wisps from movement: {rolls:.3f} dodge rolls a second made anyway "
+                  + (f"({rolls_how})" if rolls_how else "(the user's rate)")
                   + (f" + {forced:.3f} out of the boss's forced moves (one roll each, those the dodge rate doesn't "
                      f"already roll for, MECHB55)" if forced > 0 else "")
                   + f" x {DODGE_ROLL_METRES:g} m / {VIVID_METRES_PER_WISP:g} m a Wisp = {moved:.3f} (walking not "

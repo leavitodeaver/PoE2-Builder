@@ -820,7 +820,8 @@ TRAVEL_SECONDS = 2.0  # walking to the next pack at base movement speed
 PIERCE_VALUE = 0.5  # a pierce only finds the enemies standing behind the first
 FORK_VALUE = 1.0  # a fork's two projectiles leave at an angle; count one new target
 CLEAR_PARTS = ["AreaOfEffectRadius", "ProjectileCount", "ChainMax", "PierceCount", "ForkCountMax", "Speed"]
-CLEAR_FIELDS = [*CLEAR_PARTS, *(f"Minion.{f}" for f in CLEAR_PARTS), "EffectiveMovementSpeedMod"]
+CLEAR_FIELDS = [*CLEAR_PARTS, *(f"Minion.{f}" for f in CLEAR_PARTS), "EffectiveMovementSpeedMod",
+                "LedgerUseShare"]  # (R10 MAP4, A67-246: the cap's share of the main's uses, packs.use_share)
 
 
 # (SEARCH48; SEARCHD5's b15 hand-back, the manager 29 Nov ~18:30: what still blocks b15's free-main result) A pool that
