@@ -117,3 +117,16 @@ def test_mind_over_matter_s_share_goes_to_mana_not_life():
     full = recovery.life_drain_parts(_life_stats())[0]
     half = recovery.life_drain_parts(_life_stats(sharedMindOverMatter=50))[0]
     assert half == pytest.approx(full / 2)
+
+
+def test_a_life_pool_with_no_income_names_the_drain_without_a_leading_comma(monkeypatch):
+    """(MODEL25, POE2T26057's Reins Spark: "against -2,487.7 a second of Life income (, less ...") a Life cost with no
+    Life income of its own: the row's income words begin at the drain."""
+    from builder.search import recovery
+    from builder.search.assumptions import Assumptions
+
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+    mods, notes = Assumptions.mana_cap(_fake(_life_stats(LifeRegenRecovery=0.0)), models.Skill("Spark", group=1), {})
+    text = " ".join(str(n) for n in notes)
+    assert "the boss's damage takes from that Life" in text, notes
+    assert "(, less" not in text and "income (less " in text, text

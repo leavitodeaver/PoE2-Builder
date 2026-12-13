@@ -21806,6 +21806,9 @@ class Assumptions:
                             f"time {life_steady:,.1f}/s in full: the shared pool, THE USER's 12 Dec rule"
                             + (f"; the boss's hits: {life_hits_how}" if life_hits_how else "") + ")")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
+            # (MODEL25: a pool with no income of its own begins `how` at a ", less ..." part: POE2T26057's
+            # "income (, less 2,487.7/s ...")
+            how = how[2:] if how.startswith(", ") else how
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
                            * press + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
