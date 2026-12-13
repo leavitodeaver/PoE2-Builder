@@ -3147,13 +3147,15 @@ NOT_MODELED_YET = {
                      "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
                      "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
     # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
-    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
-                     "round doesn't group traps under a Meta gem yet",
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
 # NOT_MODELED_YET, OTHER_METAS or DEPRECATED (tests/test_models.py), so none is dropped silently.
 OTHER_METAS = {
+    # (META1) moved from NOT_MODELED_YET: the search's Weaver round (gems.Gems.weaver_round) + its cost (bridge)
+    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs (bridge "
+                     "installWeaverTrapCost); PoB prices each socketed trap at its throw rate with the hidden support's "
+                     "+10% cooldown speed; the weaver round (gems.weaver_round) tries it in front of the main traps",
     "Blasphemy": "turns socketed Curses into Auras (60 Spirit per Curse): a Spirit choice, not a trigger (the Spirit step, gems.blasphemy_option)",
     "Pounce": "a Werewolf slam that triggers a socketed Mark on the highest-rarity enemy hit (the marks round, gems.mark_round)",
     "Ferocious Roar": "a Bear Warcry: Rage per enemy Power and Armour Break (the roar round, gems.roar_round; roar_model), or a "

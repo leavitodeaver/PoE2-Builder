@@ -475,6 +475,15 @@ def meta_support_settle_on() -> bool:
 # real reading sat beside the move's what-if, and the higher of the two ranked it, so a scout that lost for real (Fiery
 # Death: what-if +2.0, real -0.135) took one of the round's real trials again. With this switch a scouted move ranks on
 # its real reading only, a scout that lost is remembered as failed (RETRY_MOVE), and the next rounds' scouts skip it.
+WEAVER_TRAP = "Weaver's Trap"  # (META1: Gems.weaver_round)
+
+
+def is_trap_gem(gem: dict) -> bool:
+    """(META1) A trap skill gem Weaver's Trap can hold (not a Meta): the overlay's ThrowsTrap type, or the 1.0 preview
+    rows' trap weapon / tag (builder/preview/gems.json carries no ThrowsTrap)."""
+    types = set(gem.get("skillTypes") or [])
+    return "Meta" not in types and not gem.get("support") and (
+        "ThrowsTrap" in types or "TrapTool" in (gem.get("weaponTypes") or []) or "trap" in (gem.get("tags") or []))
 # (SEARCH69) Totems whose spirits use a socketed Attack (Gems.attack_totem_round), with the weapon types the Attack must
 # list (the gem's text: "Each warrior uses a socketed Mace Skill"); the excluded skill types are PoB's
 # SupportAncestralWarriorTotemPlayer excludeSkillTypes (act_str.lua ~536)
@@ -3995,6 +4004,48 @@ class Gems:
             if self.resolve is not None:
                 self.resolve()
         return improved
+
+    def weaver_round(self, deadline: float) -> bool:
+        """(META1, R10 1.0) Put Weaver's Trap in front of the main trap group and keep it if the build scores better.
+        PoB prices the group right once it exists (probe POE2T24420): each socketed trap at its throw's cooldown rate
+        with the hidden support's +10% cooldown speed (level 20), the socketed throws at 70% of their base costs
+        (bridge.installWeaverTrapCost), and the Weaver's own Throw set deals no damage (SEARCH35's noDamageSets, so the
+        chooser keeps a socketed trap as the calculated skill: POE2T24424). One press throws them all (no new button).
+        The Weaver takes a socket: the weakest support goes when all are taken (as totem_round)."""
+        build = self.build
+        group = build.main_group()
+        if group is None or group["fromItem"] or clock.now() > deadline:
+            return False
+        if WEAVER_TRAP not in self.ctx.gems or not self.allowed(WEAVER_TRAP):
+            return False
+        names = [g["name"] for g in group["gems"]]
+        if WEAVER_TRAP in names:
+            return False
+        active = [n for n, g in zip(names, group["gems"]) if not g["support"]]
+        if not active or not all(is_trap_gem(self.ctx.gems.get(n) or {}) for n in active):
+            return False
+        level = self.usable_level(WEAVER_TRAP)
+        if level is None or not self._offered(WEAVER_TRAP, self.budget_left(), self.usage_stats()):
+            self.left_out[WEAVER_TRAP] = "not usable: not affordable, or its attributes aren't met"
+            return False
+        before = build.score
+        old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
+        gems = [dict(g) for g in old]
+        supports = [i for i, g in enumerate(group["gems"]) if g["support"] and g["name"] not in self.required_supports]
+        if len(old) - len(active) >= SUPPORT_SLOTS and supports:
+            del gems[self.weakest_slot(group["index"], [i + 1 for i in supports]) - 1]
+        build.set_group(index=group["index"], gems=[{"name": WEAVER_TRAP, "level": level, "quality": GEM_QUALITY}, *gems])
+        if self.resolve is not None:
+            self.resolve()
+        if build.score > before + EPSILON:
+            self.left_out.pop(WEAVER_TRAP, None)
+            self.shortlist = None
+            return True
+        self.left_out[WEAVER_TRAP] = f"tried with {', '.join(active)}: the build scored no better with it"
+        build.set_group(index=group["index"], gems=old)
+        if self.resolve is not None:
+            self.resolve()
+        return False
 
     def attack_totem_round(self, group: dict, deadline: float) -> bool:
         """(SEARCH69; COV76's bt2 via the manager 9 Dec 05:37) A main group led by a totem whose spirits use a SOCKETED

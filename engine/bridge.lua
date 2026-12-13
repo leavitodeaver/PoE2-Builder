@@ -3038,6 +3038,49 @@ end
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
+-- (META1, R10 1.0) Weaver's Trap (WeaverTrapThrowPlayer, the 1.0 overlay's act_dex.lua from game 27335028): "Throws all
+-- Socketed Traps at once, expending their cooldowns"; its Throw set carries meta_skill_base_costs_equals_%_total_base_
+-- costs_from_all_socketed_skills 70 and its own level cost is 0, so one use costs 70% of the socketed skills' base costs.
+-- PoB reads neither the stat nor the meta (checked: the overlay's statMap and vendor src: no reader; probe POE2T24420:
+-- each socketed throw charged in full, Fire Trap 51 Mana, Poison Trap 43, Weaver 0). The socketed throws (ThrowsTrap in
+-- a group led by Weaver's Trap) take 30% less Cost here, so their sum is the game's 70% (MEDIUM: the game applies the
+-- Weaver's own cost modifiers to that sum, here each throw's own; the same where the build's modifiers are global).
+-- PoB already prices the rest right (POE2T24420): each socketed trap at its throw's cooldown rate with the hidden
+-- SupportWeaverTrapPlayer's base_cooldown_speed_+% (10 at level 20), and the Weaver's own Throw set deals no damage
+-- (SEARCH35's noDamageSets: POE2T24424).
+function bridge.installWeaverTrapCost()
+	if bridge.weaverTrapCost or not (data and data.skills and data.skills.WeaverTrapThrowPlayer) then
+		return
+	end
+	bridge.weaverTrapCost = 70
+	for _, set in ipairs(data.skills.WeaverTrapThrowPlayer.statSets or { }) do
+		for _, row in ipairs(set.constantStats or { }) do
+			if row[1] == "meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills" then
+				bridge.weaverTrapCost = row[2]
+			end
+		end
+	end
+	local calcs = require("Modules.CalcBase")
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { buildModList(env, activeSkill, ...) }
+		local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		local types = activeSkill and activeSkill.skillTypes or { }
+		if effect and effect.id ~= "WeaverTrapThrowPlayer" and types[SkillType.ThrowsTrap] and activeSkill.socketGroup
+				and activeSkill.skillModList then
+			for _, gem in ipairs(activeSkill.socketGroup.gemList or { }) do
+				local granted = (gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect
+				if gem.enabled ~= false and granted and granted.id == "WeaverTrapThrowPlayer" then
+					activeSkill.skillModList:NewMod("Cost", "MORE", bridge.weaverTrapCost - 100,
+						"Weaver's Trap: its use costs " .. bridge.weaverTrapCost .. "% of the socketed skills' base costs")
+					break
+				end
+			end
+		end
+		return unpack(results)
+	end
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -6335,6 +6378,7 @@ local function installDerived()
 	installLedgerSkill()
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
+	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()

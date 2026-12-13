@@ -803,7 +803,8 @@ TASK_TAIL_SHARE = 0.15
 # past finalize's (min(LATE_SWEEP_SECONDS, finalize's seconds): LOW, a search-effort setting). OFF until a gate set
 LATE_SWEEP = os.environ.get("POE2_SEARCH_LATE_SWEEP", "0") == "1"
 LATE_SWEEP_SECONDS = 30.0
-SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "marks", "mirages", "roar")
+SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "weaver", "marks",
+              "mirages", "roar")  # (META1: "weaver", Gems.weaver_round)
 # (SEARCH40; SEARCH38's next try, its 13:55 report: on 2b75b `last`'s kept-back time went to the cut round from Body
 # Armour and all 6 empty slots stayed empty, POE2T7449) POE2_SEARCH_GEAR_FIRST=last_empty: `last`, its kept-back time on
 # the EMPTY slots only (the narrow form's `only`); the cut round keeps its place for the line's next gear step. OFF
@@ -5048,6 +5049,7 @@ class Search:
             ("meta gems", self.gems.meta_round, (deadline,)),
             ("meta spells", self.gems.meta_spell_round, (deadline,)),
             ("totems", self.gems.totem_round, (deadline,)),
+            ("weaver", self.gems.weaver_round, (deadline,)),  # (META1: Weaver's Trap)
             ("marks", self.gems.mark_round, (deadline,)),
             ("mirages", self.gems.mirage_round, (deadline,)),
             ("roar", self.gems.roar_round, (deadline,)),
@@ -5172,7 +5174,8 @@ class Search:
         calls = {"ascendancy": (self.tree.ascendancy_round, (deadline,)),
                  "condition sources": (self.sources.round, (deadline,)),
                  "meta gems": (self.gems.meta_round, (deadline,)), "meta spells": (self.gems.meta_spell_round, (deadline,)),
-                 "totems": (self.gems.totem_round, (deadline,)), "marks": (self.gems.mark_round, (deadline,)),
+                 "totems": (self.gems.totem_round, (deadline,)), "weaver": (self.gems.weaver_round, (deadline,)),
+                 "marks": (self.gems.mark_round, (deadline,)),
                  "mirages": (self.gems.mirage_round, (deadline,)), "roar": (self.gems.roar_round, (deadline,))}
         gained = []
         for phase in SWEEP_ONLY:
