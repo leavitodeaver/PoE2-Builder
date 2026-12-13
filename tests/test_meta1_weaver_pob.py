@@ -64,3 +64,41 @@ def test_weaver_s_socketed_throws_cost_70_percent_and_keep_their_rate(engine10):
     # the hidden support's +10% cooldown speed at level 20: 6 s -> 5.45 s (POE2T24420)
     assert float(woven["FireTrapPlayer"]["speed"]) == pytest.approx(1.1 * float(plain["FireTrapPlayer"]["speed"]), rel=1e-3)
     assert skills["WeaverTrapThrowPlayer"].get("noDamageSets") == [1]  # (never the calculated skill: SEARCH35)
+
+
+def _full(engine, *texts):
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw="Rarity: Normal\nSpike Trap\n")
+    for k, text in enumerate(texts):
+        engine.call("addSkillGroup", text=text, main=k == len(texts) - 1)
+    for g in engine.call("groups")["groups"]:
+        engine.call("setGroup", index=g["index"], fullDPS=True, fields=[])
+    return engine.call("stats", fields=["FullDPS"])["FullDPS"]
+
+
+def test_two_trap_groups_merged_into_one_weaver_group_keep_both_traps_in_full_dps(engine10):
+    """(META2, Gems.weaver_merge) Poison Trap's own group moved into the Weaver group after it (its group removed, as
+    the merge does): both traps still count in Full DPS, each at the Weaver's +10% throw rate (no supports here), and
+    the main group is still the Weaver's. Probe POE2T24435: the merged group's Full DPS is the sum of each trap in a
+    Weaver group of its own (Fire 9.22 -> 10.14, x1.10; Poison 74.1 -> 77.35, x1.04: PoB's Poison DPS isn't linear in
+    the rate), so the merge counts nothing twice and loses nothing."""
+    apart = _full(engine10, "Poison Trap 20/0 1", "Fire Trap 20/0 1")
+    fire = _full(engine10, "Weaver's Trap 20/0 1\nFire Trap 20/0 1")
+    poison = _full(engine10, "Weaver's Trap 20/0 1\nPoison Trap 20/0 1")
+    _full(engine10, "Poison Trap 20/0 1", "Fire Trap 20/0 1")
+    main = next(g for g in engine10.call("groups")["groups"] if g.get("main"))
+    gems = [{"name": n, "level": 20, "quality": 0} for n in ("Weaver's Trap", "Fire Trap", "Poison Trap")]
+    engine10.call("setGroup", index=main["index"], gems=gems, main=True, fullDPS=True, fields=[])
+    other = next(g for g in engine10.call("groups")["groups"] if [x["name"] for x in g["gems"]] == ["Poison Trap"])
+    engine10.call("removeGroup", index=other["index"], fields=[])
+    groups = engine10.call("groups")["groups"]
+    assert len(groups) == 1 and groups[0].get("main") and groups[0]["gems"][0]["name"] == "Weaver's Trap"
+    merged = engine10.call("stats", fields=["FullDPS"])["FullDPS"]
+    assert apart > 0 and merged > apart and merged == pytest.approx(fire + poison, rel=0.01)
+    skills = groups[0].get("skills") or []
+    rates = engine10.call("useRates", indices=[groups[0]["index"]] * len(skills),
+                          actives=list(range(1, len(skills) + 1)))["rates"]
+    speed = {r.get("skillId"): float(r.get("speed") or 0) for r in rates}
+    assert speed["FireTrapPlayer"] == pytest.approx(1.1 / 6, rel=1e-3)
+    assert speed["PoisonTrapPlayer"] == pytest.approx(1.1 / 3, rel=1e-3)

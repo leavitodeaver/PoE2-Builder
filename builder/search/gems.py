@@ -4020,7 +4020,7 @@ class Gems:
             return False
         names = [g["name"] for g in group["gems"]]
         if WEAVER_TRAP in names:
-            return False
+            return self.weaver_merge(group, deadline)  # (META2: the other trap groups into it)
         active = [n for n, g in zip(names, group["gems"]) if not g["support"]]
         if not active or not all(is_trap_gem(self.ctx.gems.get(n) or {}) for n in active):
             return False
@@ -4040,12 +4040,67 @@ class Gems:
         if build.score > before + EPSILON:
             self.left_out.pop(WEAVER_TRAP, None)
             self.shortlist = None
+            self.weaver_merge(build.main_group() or group, deadline)
             return True
         self.left_out[WEAVER_TRAP] = f"tried with {', '.join(active)}: the build scored no better with it"
         build.set_group(index=group["index"], gems=old)
         if self.resolve is not None:
             self.resolve()
         return False
+
+    def weaver_merge(self, group: dict, deadline: float) -> bool:
+        """(META2, R10 1.0; META1's hand-back 4 (d)) With Weaver's Trap in front of the main traps, try each other trap
+        group of the build (enabled, not an item's or a notable's, every active gem a trap) moved into it: its traps
+        join the Weaver's socketed traps and its group goes. One press then throws them all with the hidden support's
+        cooldown speed; they lose their own group's supports and share the Weaver's. A meta gem's skills and supports
+        share its sockets (SUPPORT_SLOTS, the project's assumption for every meta gem), so a support goes for each
+        socket past the limit, the weakest first. Kept, one group at a time, only if the build scores better."""
+        build = self.build
+        improved = False
+        tried: set[tuple[str, ...]] = set()
+        while clock.now() <= deadline:
+            main = build.main_group()
+            if main is None or WEAVER_TRAP not in [g["name"] for g in main["gems"]]:
+                break
+            held = {g["name"] for g in main["gems"]}
+            other = next((g for g in build.groups() if g["index"] != main["index"] and g.get("enabled", True)
+                          and not g.get("fromItem") and g["gems"] and WEAVER_TRAP not in [x["name"] for x in g["gems"]]
+                          and tuple(x["name"] for x in g["gems"]) not in tried
+                          and all(is_trap_gem(self.ctx.gems.get(x["name"]) or {})
+                                  for x in g["gems"] if not x["support"])
+                          and any(not x["support"] and x["name"] not in held for x in g["gems"])), None)
+            if other is None:
+                break
+            tried.add(tuple(x["name"] for x in other["gems"]))
+            moved = [{"name": x["name"], "level": x["level"], "quality": x["quality"]} for x in other["gems"]
+                     if not x["support"] and x["name"] not in held]
+            gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
+            actives = [i for i, g in enumerate(main["gems"]) if not g["support"]]
+            supports = [i for i, g in enumerate(main["gems"]) if g["support"] and g["name"] not in self.required_supports]
+            over = len(gems) - 1 + len(moved) - SUPPORT_SLOTS  # (the Weaver itself takes no socket)
+            drop: set[int] = set()
+            while over > 0 and supports:
+                worst = self.weakest_slot(main["index"], [i + 1 for i in supports]) - 1
+                drop.add(worst)
+                supports.remove(worst)
+                over -= 1
+            if over > 0:
+                self.left_out.setdefault(WEAVER_TRAP, f"no socket left in it for {', '.join(m['name'] for m in moved)}")
+                continue
+            last = max(actives)
+            kept = [g for i, g in enumerate(gems) if i not in drop]
+            at = sum(1 for i in range(last + 1) if i not in drop)
+            before, snap = build.score, build.snapshot()
+            build.set_group(index=main["index"], gems=[*kept[:at], *moved, *kept[at:]])
+            build.remove_group(other["index"])
+            if self.resolve is not None:
+                self.resolve()
+            if build.score > before + EPSILON:
+                improved = True
+                self.shortlist = None
+                continue
+            build.restore(snap)
+        return improved
 
     def attack_totem_round(self, group: dict, deadline: float) -> bool:
         """(SEARCH69; COV76's bt2 via the manager 9 Dec 05:37) A main group led by a totem whose spirits use a SOCKETED
