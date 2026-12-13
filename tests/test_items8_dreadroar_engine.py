@@ -15,7 +15,11 @@ from builder.search.skeletons import enumerate_skeletons
 DREAD = ("Rarity: Unique\nDreadroar\nBloodstone Amulet\nImplicits: 1\n+35 to maximum Life\n"
          "Adds 10 to 20 Physical Damage to Attacks\n35% increased Armour\n+70 to maximum Life\n"
          "35% increased Stun Buildup\nLose all Rage when you use a Warcry to empower 1 additional Attack per 15 Rage Lost\n")
-RING = "Rarity: Rare\nProbe Band\nIron Ring\nGain 5 Rage on Melee Hit\n"
+# (ITEMS10, TRAINFIX_12DEC (5)) the Mana line lets this bare level-90 build pay for its attacks: under R10 MODEL17's
+# Mana cost cap (assumptions.main_time_share x main_use_cut, on TRAIN179) it paid for 25.5% of Boneshatter's uses, so
+# its melee hits (0.11/s, not 0.41/s) built 3.7 Rage a Warcry and Dreadroar's floor(Rage / 15) read 0: the cap working,
+# not Dreadroar (probes POE2T24112-24116, scratch/items10/probe_dread.py)
+RING = "Rarity: Rare\nProbe Band\nIron Ring\nGain 5 Rage on Melee Hit\n500% increased Mana Regeneration Rate\n"
 
 
 @pytest.fixture(scope="module")
