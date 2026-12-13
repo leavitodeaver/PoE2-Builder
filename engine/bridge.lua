@@ -7378,7 +7378,23 @@ installRadiusModel = function()
 		local percent = build and buildArg == build and radiusIncrease(override) or 0
 		local swapped = { }
 		if percent > 0 then
-			for _, entry in ipairs(socketedJewels()) do
+			local entries = socketedJewels()
+			-- (R10 MODEL23, TRAINFIX_12DEC (4)) a what-if into an EMPTY allocated socket: socketedJewels lists filled
+			-- sockets only, so the jewel a what-if puts there read its base radius (an UNDERCOUNT of every Time-Lost
+			-- jewel offered to an empty socket while the radius is enlarged; equipping it saw the larger one)
+			local repId = override and type(override.repSlotName) == "string"
+				and tonumber(override.repSlotName:match("^Jewel (%d+)$"))
+			local repSocket = repId and build.spec.nodes[repId]
+			if repSocket and repSocket.alloc and override.repItem then
+				local listed = false
+				for _, entry in ipairs(entries) do
+					listed = listed or entry.socket == repSocket
+				end
+				if not listed then
+					entries[#entries + 1] = { socket = repSocket, item = override.repItem }
+				end
+			end
+			for _, entry in ipairs(entries) do
 				local socket, item = entry.socket, entry.item
 				if override and override.repSlotName == "Jewel " .. socket.id then
 					item = override.repItem  -- the jewel a what-if puts there
