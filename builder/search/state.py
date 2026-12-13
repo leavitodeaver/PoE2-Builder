@@ -1400,7 +1400,10 @@ class Build:
         """(META2; AUDIT93 A67-294, an OVERCOUNT on budgeted requests) Summon Squire wields a COPY of your main-hand
         weapon in the bridge (engine/bridge.lua installSocketCompanions; models.COMPANION_ASSUMED), a second weapon you
         buy: its price is charged again while an enabled Squire group holds a skill and the weapon is one it may wield
-        (models.SQUIRE_WEAPONS; a Quarterstaff is PoB's Staff / Warstaff), as the bridge decides."""
+        (models.SQUIRE_WEAPONS; a Quarterstaff is PoB's Staff / Warstaff), as the bridge decides. (RESEARCH113, the
+        manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
+        for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
+        sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
         from builder.search import models
 
         option = self.equipped.get("Weapon 1")
@@ -1411,8 +1414,8 @@ class Build:
             return 0.0
         for group in groups:
             gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
-            if (group.get("enabled", True) and gems and gems[0]["name"] == "Summon Squire"
-                    and any(not g["support"] for g in gems[1:])):
+            if (group.get("enabled", True) and any(g["name"] == "Summon Squire" for g in gems)
+                    and any(not g["support"] and g["name"] != "Summon Squire" for g in gems)):
                 return float(option.price)
         return 0.0
 

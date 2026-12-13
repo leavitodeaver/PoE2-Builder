@@ -3184,8 +3184,8 @@ OTHER_METAS = {
     "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion that uses the socketed Melee Attacks, Warcries "
                      "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
                      "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
-                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a COPY of your weapon where it "
-                     "may (ASSUMED; its own gear is not chosen by the search yet); the companion round fills its group",
+                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
+                     "may (a stand-in for the Squire's own weapon: the search doesn't choose its gear yet); the companion round fills its group",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4362,10 +4362,10 @@ COMPANION_ASSUMED = {
         "damage per different socketed skill; its Attacks cost no Mana"),
     "Summon Squire": (
         "the Squire is PoB's minion for the game files' monster (45% damage, 10% life, 1 s; 80% less damage taken), one "
-        "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a COPY of your main-hand weapon where it is a non-Talisman melee martial weapon "
-        "(ASSUMED, MEDIUM-LOW: you give it an equal weapon, whose price the budget pays a second time (AUDIT93 A67-294: "
-        "Build.squire_weapon_price); its own gear is chosen in the Skills Panel and the search doesn't pick it yet; its "
-        "off-hand and armour aren't read). With any other weapon of yours it is taken as "
+        "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a copy of your main-hand weapon where it is a non-Talisman melee martial weapon: a stand-in for "
+        "the Squire's own weapon (the search doesn't choose its gear yet; MEDIUM-LOW). It has its own gear, given in "
+        "the Skills Panel (RESEARCH113), so the copy's price is paid a second time (AUDIT93 A67-294 / A67-301: "
+        "Build.squire_weapon_price); its shield and armour aren't read (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
         "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
         "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
         "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "

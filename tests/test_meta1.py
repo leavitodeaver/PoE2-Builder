@@ -271,3 +271,6 @@ def test_the_squire_s_copied_weapon_is_paid_for_twice():
     assert spent_extra("Bow", None, squire) == 0.0
     assert spent_extra("One Hand Mace", None, empty) == 0.0  # nothing socketed: it does nothing
     assert spent_extra("One Hand Mace", None, [{**squire[0], "enabled": False}]) == 0.0
+    # (AUDIT93 A67-301) wherever the Squire sits: an imported group in another order pays too
+    later = [{"enabled": True, "gems": [{"name": "Boneshatter", "support": False}, {"name": "Summon Squire", "support": False}]}]
+    assert spent_extra("One Hand Mace", None, later) == 3.0

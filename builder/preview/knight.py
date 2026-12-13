@@ -798,7 +798,8 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                       "basis": ("a Reviving Companion with the gear and melee skills you give it (90 to all Attributes, "
                                 "80% less Damage taken, 20% more Damage per different skill used in 8 s). (META2) Over "
                                 "PoB's 1.0 data its group is priced by the bridge (installSocketCompanions: the socketed "
-                                "Melee Attacks / Warcries / Marks, wielding a COPY of your weapon: ASSUMED) and the "
+                                "Melee Attacks / Warcries / Marks, wielding a copy of your weapon: a stand-in for its own weapon, "
+                                "which the search doesn't choose yet) and the "
                                 "companion round fills it; its own gear is a second build the search doesn't make "
                                 "(not chosen), and this preview's rows add nothing to it (an UNDERCOUNT where no "
                                 f"1.0 group exists){ASTERISK}")})

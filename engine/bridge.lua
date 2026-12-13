@@ -3168,8 +3168,8 @@ end
 -- requirements: they move no damage here). SquireCompanionSupport requires Melee / Warcry / Mark, excludes
 -- InbuiltTrigger / SummonsTotem, skill_unusable (you can't use them). MonsterVarieties Metadata/Monsters/Companions/
 -- SquirePlayerSummoned: DamageMultiplier 45, LifeMultiplier 10, AttackSpeed 1000 ms, no skills of its own.
--- ASSUMED (MEDIUM-LOW, labelled in models' note): its weapon is a COPY of your main-hand weapon where that is one it may
--- wield (a second equal weapon bought for it); its own equipment is chosen in the Skills Panel and the search can't pick
+-- ASSUMED (MEDIUM-LOW, labelled in models' note): its weapon is a copy of your main-hand weapon where that is one it may
+-- wield, a STAND-IN for its own weapon (RESEARCH113: the Squire has its own gear, so a second weapon is bought for it); its own equipment is chosen in the Skills Panel and the search can't pick
 -- it yet (a FOR item). Where yours is not one (a bow, crossbow, wand, sceptre, caster staff, talisman, focus, trap tool)
 -- it is taken as UNARMED (its monster damage x0.45; a skill naming its weapons doesn't fit: a lower bound). Its off-hand
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
