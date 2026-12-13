@@ -5966,6 +5966,36 @@ def voltaic_beams(build: Build, main: models.Skill | None, cut=None) -> tuple[fl
     return models.voltaic_beams_model(hits, bool(row.get("projectile")), uptime, beam, main.name, how, pob)
 
 
+def armour_implosion(build: Build, main: models.Skill | None) -> tuple[list[dict], list[dict]]:
+    """(PBEXPORT6; conditions.ARMOUR_IMPLOSION's note) (mods, notes): PoB's Implosion (Armour Implosion's triggered
+    skill) at the Implosions conditions' Armour Break cycle gives (build.armour_implosion: each Full Break its supported
+    hits Consume), not at PoB's own trigger rate. A side entry: its Full DPS scale (the note's full_dps); the main skill:
+    a DPS MORE on it. Nothing when the build has no Implosion."""
+    name = conditions_mod.IMPLOSION
+    spot = next(((g, position) for g in build.groups() if g.get("enabled", True)
+                 for position, skill in enumerate(g.get("skills") or [], start=1) if skill.get("name") == name), None)
+    if spot is None:
+        return [], []
+    group, position = spot
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+    pob = models.number(row.get("speed"))
+    real, how = getattr(build, "armour_implosion", None) or (0.0, "no Armour Break cycle read")
+    real = models.number(real)
+    if pob <= 0:
+        return [], []
+    factor = min(1.0, real / pob)
+    if abs(factor - 1.0) <= 1e-9:
+        return [], []
+    note = {"label": f"{name} (Armour Implosion): Implosions a second*", "value": f"{real:.3f}",
+            "basis": (f"one each Full Break its supported hits Consume, {real:.3f}/s, not PoB's {pob:.2f}/s trigger rate "
+                      f"(PoB reads neither the Fully Broken condition nor cannot_break_armour): x{factor:.3f}; {how}"),
+            "confidence": "MEDIUM"}
+    if main is not None and main.name == name:
+        return [models.raw_mod("DPS", "MORE", 100 * (factor - 1), skill=name)], [note]
+    note["full_dps"] = {name: factor}
+    return [], [note]
+
+
 def voltaic_wall(build: Build, main: models.Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Voltaic Barrier's wall hits (GEM58's models.voltaic_wall_model): every enabled group holding
     Voltaic Barrier that the score counts (the main group; a group in Full DPS while the score reads it, or pressed):
@@ -12541,6 +12571,10 @@ class Assumptions:
         wall_mods, wall_notes = voltaic_wall(build, main, stats)  # (GEM58: the wall Hits every 250 ms while the boss
         hand_mods, hand_notes = hand_mods + wall_mods, hand_notes + wall_notes  # stays in it; side: its entry scale)
         hit_cut(build, wall_mods, main.name if main is not None else None)
+        implosion_mods, implosion_notes = armour_implosion(build, main)  # (PBEXPORT6: the Implosion at its Consumes)
+        hand_mods, hand_notes = hand_mods + implosion_mods, hand_notes + implosion_notes
+        for note in implosion_notes:
+            build.objective.entry_scales.update(note.get("full_dps") or {})
         placed_mods, placed_notes = placed_skills(build, main, stats)  # (MECHB116: the one rule, PoB-only placed skills)
         hand_mods, hand_notes = hand_mods + placed_mods, hand_notes + placed_notes
         hit_cut(build, placed_mods, main.name if main is not None else None)
