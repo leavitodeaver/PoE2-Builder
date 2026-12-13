@@ -7970,20 +7970,32 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         except Cancelled:
             pass
 
+    # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
+    # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
+    # are named in the "finish passes" row, so the slow one can be bounded on data, not a guess)
+    parts: dict[str, float] = {}
+
+    def timed(name: str, call):
+        mark = clock.now()
+        try:
+            return call()
+        finally:
+            parts[name] = parts.get(name, 0.0) + clock.now() - mark
+
     def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
         for _ in range(DISTANCE_SETTLES):
-            if not search.settle():
+            if not timed("settle", search.settle):
                 break
-        search.conditions_round()
-        search.choose_play()
-        search.resolve()
-        search.press_round(press_end(hard))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
-        search.include_granted()
-        search.weigh_life()
-        search.weigh_uptimes()
-        search.final_choices()
-        if search.gems.refresh_infused():
-            search.weigh_uptimes()
+        timed("conditions", search.conditions_round)
+        timed("play", search.choose_play)
+        timed("resolve", search.resolve)
+        timed("press rates", lambda: search.press_round(press_end(hard)))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
+        timed("granted", search.include_granted)
+        timed("life", search.weigh_life)
+        timed("uptimes", search.weigh_uptimes)
+        timed("choices", search.final_choices)
+        if timed("infused", search.gems.refresh_infused):
+            timed("uptimes", search.weigh_uptimes)
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
                    ahead=(one_pass + owed(light, "finish pass")
@@ -7996,7 +8008,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
-                  + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
+                  + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")")
+                  + (" [" + ", ".join(f"{k} {v:.1f} s" for k, v in parts.items() if v >= 0.05) + "]" if parts else ""),
+                  round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
