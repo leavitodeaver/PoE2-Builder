@@ -28565,6 +28565,40 @@ def brink_mods(groups: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def heavy_stun_rate(stats: dict) -> tuple[float, str]:
     """Heavy Stuns of the boss per second from the main skill's hits, and how it was worked out."""
+    return heavy_stun_reading(stats)[:2]
+
+
+def heavy_stun_reading(stats: dict) -> tuple[float, str, dict | None]:
+    """heavy_stun_rate's (rate, how) and, on a mapping request's per-monster bar, {"alive", "first", "n", "d", "every"}
+    (one map monster's life, its first Heavy Stun, its stuns, their length, the cycle) for the readers of the TIME it is
+    stunned (map_stun_held); None otherwise."""
+    out = _heavy_stun(stats)
+    return out if len(out) == 3 else (*out, None)
+
+
+def map_stun_life(stats: dict) -> dict | None:
+    """heavy_stun_reading's per-monster life alone (None off a mapping request's per-monster bar): the time readers
+    take the RATE from heavy_stun_rate (which tests and callers may stand in for) and this beside it."""
+    from builder.search import packs
+
+    if not (number(stats.get(packs.ALIVE_KEY)) > 0 and packs.MAP_ENEMY and packs.active(stats)):
+        return None
+    return heavy_stun_reading(stats)[2]
+
+
+def map_stun_held(life: dict | None) -> float | None:
+    """(R10 MAP4; AUDIT92 A67-258, the HOLD: an OVERCOUNT) The share of one map monster's life it is Heavy Stunned: its
+    stuns' time cut at its death, min(n x d, alive - first) / alive, as the Freeze / Electrocute / Pin path
+    (_immobilised_share). Before, the readers took d x the per-monster rate, so a stun just before the monster died
+    counted its whole length (a 2 s monster stunned at 1.99 s read 100%; truth ~0.5%). None off the map bar."""
+    if not life or number(life.get("alive")) <= 0:
+        return None
+    alive, first, n, d = (number(life.get(k)) for k in ("alive", "first", "n", "d"))
+    held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+    return min(1.0, held / alive)
+
+
+def _heavy_stun(stats: dict) -> tuple:
     stats = at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if stats.get("Flag:CannotStun"):  # (MECH84: PoB's CannotHeavyStun beside it zeroes the buildup too)
         return 0.0, "Your Hits cannot Stun enemies: no Heavy Stuns"
@@ -28663,7 +28697,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
                   + (f", {n:.2f} per monster: one every {alive / n:.1f} s of a monster's life" if n > 0 else
                      ": it dies first, no Heavy Stun (without the per-monster bar: one every " f"{every:.1f} s)")
                   + " (per monster you hit; stuns on several monsters at once not added, LOW-MEDIUM)")
-        return (n / alive if n > 0 else 0.0), basis
+        return (n / alive if n > 0 else 0.0), basis, {"alive": alive, "first": first, "n": n, "d": d, "every": every}
     return 1 / every, basis
 
 
@@ -28808,10 +28842,35 @@ def heavy_stunned_share(stats: dict) -> tuple[float, str]:
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
+    life = map_stun_life(stats)
     d, d_how = bosses.heavy_stun_seconds(stats)  # (MECHD11: x the build's Stun Duration lines, ruling (a))
-    share = min(1.0, d * rate)  # (d / (d + refill) < 1 since MECH80)
+    held = map_stun_held(life)  # (R10 MAP4, A67-258: a map monster's stuns end at its death)
+    share = min(1.0, d * rate) if held is None else held  # (d / (d + refill) < 1 since MECH80)
+    if held is not None:
+        how += "; each stun cut at the monster's death"
     return share, (f"{how}; each lasts {d:.3g} s ({d_how}): Heavy Stunned {share:.0%} of the fight"
                    + bosses.poise_row(stats, lambda s: heavy_stunned_share(s)[0]))  # (MECHD13, R88-10's row)
+
+
+def map_stunned_or_primed(life: dict, plain_life: dict | None, stats: dict) -> tuple[float, str]:
+    """(R10 MAP4, A67-258) stunned_or_primed_share for one map monster: Heavy Stunned (map_stun_held) or Primed (its
+    bar at the map's Primed share or more, packs.map_primed: 40 / 50 / 60% by rarity, Life-weighted) of its life. Its
+    first bar: Primed from that share of the plain fill (plain_life's first) until the first stun; each later cycle the
+    same part of its refill as on a boss; all of it cut at the monster's death (MEDIUM-LOW)."""
+    from builder.search import packs
+
+    alive, first, n, d, every = (number(life.get(k)) for k in ("alive", "first", "n", "d", "every"))
+    p = packs.map_primed(stats.get(packs.JUICE_KEY))
+    plain_first = number((plain_life or {}).get("first")) or first
+    held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
+    primed = max(0.0, min(first, alive) - min(p * plain_first, alive))
+    plain_every = number((plain_life or {}).get("every")) or every
+    refill, plain_refill = max(0.0, every - d), max(0.0, plain_every - d)
+    later = max(0.0, n - 1) * max(0.0, refill - p * plain_refill)
+    primed += min(later, max(alive - first - held, 0.0))
+    share = min(1.0, (held + primed) / alive)
+    return share, (f"MAP MONSTERS: Heavy Stunned {held:.2f} s and Primed ({p:.0%}+ of the bar) {primed:.2f} s of each "
+                   f"monster's {alive:.2f} s: {share:.0%} (cut at its death, MEDIUM-LOW)")
 
 
 def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
@@ -28822,8 +28881,13 @@ def stunned_or_primed_share(stats: dict) -> tuple[float, str]:
     rate, how = heavy_stun_rate(stats)
     if rate <= 0:
         return 0.0, how
-    plain_rate, _ = heavy_stun_rate({**stats, "_crushing": (False, ""), "_primed_stun": None, "_syzygy": None})
+    plain_stats = {**stats, "_crushing": (False, ""), "_primed_stun": None, "_syzygy": None}
+    plain_rate, _ = heavy_stun_rate(plain_stats)
+    life, plain_life = map_stun_life(stats), map_stun_life(plain_stats)
     d, _ = bosses.heavy_stun_seconds(stats)  # (MECHD11: the same length heavy_stun_rate's cycle used)
+    if life is not None:  # (R10 MAP4, A67-258: one map monster's life, its stuns and Primed time cut at its death)
+        share, map_how = map_stunned_or_primed(life, plain_life, stats)
+        return share, f"{how}; {map_how}"
     every = 1.0 / rate
     refill = max(0.0, every - d)
     plain = max(0.0, 1.0 / plain_rate - d) if plain_rate > 0 else refill
@@ -31200,7 +31264,11 @@ def aggravate_cycles(supports: set[str], stats: dict) -> list[tuple[str, float, 
     hits = hits_per_second(stats)
     if set(RUPTURE_NAMES) & set(supports):
         stuns, how = heavy_stun_rate(stats)
+        life = map_stun_life(stats) if stuns > 0 else None
         stun_s = bosses.heavy_stun_base(stats)  # (R10 MAP3: a map monster's on mapping stats)
+        held = map_stun_held(life)  # (R10 MAP4, A67-258: each stun's window cut at the monster's death)
+        if held is not None and stuns > 0:
+            stun_s = min(stun_s, held * number(life["alive"]) / max(number(life["n"]), 1e-9))
         if stuns > 0 and stun_s > 0:
             out.append((RUPTURE, 1.0 / stuns, stun_s, hits,
                         False, f"the boss Heavy Stunned {stun_s:g} s every {1 / stuns:.1f} s ({how}), the main "

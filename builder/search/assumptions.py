@@ -4021,7 +4021,7 @@ def fight_rolls(build) -> tuple[float, float, str]:
     return share / every, every, f"{share:.0%} of {seen['_boss']}'s attacks, one every {every:.2f} s ({how})"
 
 
-def roll_rate(build, texts: list[str], feeds: bool = False) -> dict:
+def roll_rate(build, texts: list[str], feeds: bool = False, offer: bool = True) -> dict:
     """The build's dodge rolls for a dodge-timed reader (see the note above): {"rolls": a second, "fight": the fight's
     own a second, "share" / "every" (share / every = rolls, for readers written as a share of the boss's hits),
     "reliant", "pace", "how"}. `feeds`: the reader's effect is fed by rolling (the build that takes it rolls for it)."""
@@ -4033,8 +4033,9 @@ def roll_rate(build, texts: list[str], feeds: bool = False) -> dict:
            "how": f"the fight's rolls: {how}"}
     if not reliant:
         return out
-    try:
-        setattr(build, ROLL_PACE_OFFERED, True)
+    try:  # (offer=False: a row-only reader, Corpsewade / Volcanic Steps: no pace offered or charged for it)
+        if offer or roll_feeds_headline(build, texts):
+            setattr(build, ROLL_PACE_OFFERED, True)
     except Exception:
         pass
     pace = roll_pace(build)
@@ -4086,25 +4087,75 @@ def with_walk(out: dict, walked: tuple[float, float, str] | None) -> dict:
                     "counted)")}
 
 
-def roll_pace_charge(build, main) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the rolls a roll-reliant build makes past the default pace (inner.choose_roll_pace's faster
-    play): each models.DODGE_ROLL_SECONDS (the build's own roll time) away from the main skill, as less Attack and Cast
-    Speed. Nothing at the default pace (THE USER's own default, as before)."""
+ROLL_TIME = re.compile(r"([\d.]+)%")  # (a "Time spent dodge rolling" note's value: its share, as Search.rolling_share)
+
+
+def charged_rolling(notes: list[dict]) -> float:
+    """The share of the fight other models already charge as dodge rolling (their "Time spent dodge rolling" notes:
+    Cast on Dodge's metas, Trail of Caltrops, Mirage Archer ...), so roll_pace_charge doesn't charge those rolls twice."""
+    return sum(float(m.group(1)) / 100 for n in notes or []
+               if str(n.get("label", "")).startswith("Time spent dodge rolling")
+               and (m := ROLL_TIME.match(str(n.get("value")))))
+
+
+def roll_pace_charge(build, main, texts: list[str] | None = None,
+                     charged: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the rolls a roll-reliant build makes ON PURPOSE (R10 MAP4; AUDIT92 A67-260, the manager's ruling
+    13 Dec 06:35: "a roll made ON PURPOSE costs its time from the main skill, except rolls that double as the walk
+    between packs or dodge a hit the fight already needs dodged; charge the rest (no free 2 s rolls)"). Each at the
+    build's own roll time (roll_seconds) away from the main skill, as less Attack and Cast Speed:
+    - the rolls on purpose: 1 / pace past the fight's own (fight_rolls: the boss's attacks dodged, or one a map pack,
+      the move to the next) at the default 2 s pace too (before, only the rolls past it: an OVERCOUNT);
+    - on a map, those made while walking to the next pack are the walk itself (map_walk's travel share): free;
+    - `charged`: the share of the fight other models already charge as rolling (charged_rolling): not twice.
+    Only for a build whose HEADLINE is fed by rolling (roll_reliant: Cast on Dodge, a ROLL_RELIANT line; or Vivid
+    Stampede): Corpsewade's and Volcanic Steps' rolls are rows only, so no time is charged for them (they don't offer
+    the pace either)."""
+    if main is None or not roll_feeds_headline(build, texts):
+        return [], []
     pace = roll_pace(build)
-    if main is None or pace >= models.DODGE_EVERY:  # (inner.choose_roll_pace sets a faster pace only where offered)
-        return [], []
     fight = fight_rolls(build)[0]
-    extra = 1 / pace - max(fight, 1 / models.DODGE_EVERY)
-    if extra <= 0:
+    purposeful = max(0.0, 1 / pace - fight)
+    if purposeful <= 0:
         return [], []
+    walked = map_walk(build)
+    travel_share = walked[1] if walked else 0.0
     seconds = roll_seconds(build)
-    busy = min(extra * seconds, 0.95)
+    paid = purposeful * (1 - travel_share) * seconds
+    busy = min(max(paid - max(charged, 0.0), 0.0), 0.95)
+    if busy <= 0:
+        return [], []
     mods = [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
              models.PLAYER_TIME_KEY: "rolling on purpose"}]
     return mods, [{"label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
-                   "basis": (f"the build rolls every {pace:g} s on purpose to feed its roll effects (the search's play, "
-                             f"inner.choose_roll_pace), {extra:.3f} rolls a second past the {models.DODGE_EVERY:g} s "
-                             f"default, each {seconds:.3g} s away from {main.name}"), "confidence": "theory"}]
+                   "basis": (f"the build rolls every {pace:g} s on purpose to feed its roll effects "
+                             + ("(the search's play, inner.choose_roll_pace)" if pace < models.DODGE_EVERY
+                                else f"(THE USER's {models.DODGE_EVERY:g} s default)")
+                             + f": {purposeful:.3f} rolls a second past the fight's own ({fight:.3f}, which it needs "
+                             "dodged or walked anyway)"
+                             + (f", {travel_share:.0%} of them on the walk to the next pack (the walk itself: free)"
+                                if travel_share > 0 else "")
+                             + f", each {seconds:.3g} s away from {main.name}"
+                             + (f"; {charged:.1%} of the fight already charged as rolling by other models" if charged > 0
+                                else "") + " (AUDIT92 A67-260: rolls on purpose cost their time)"),
+                   "confidence": "theory"}]
+
+
+def roll_feeds_headline(build, texts: list[str] | None = None) -> bool:
+    """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_reliant, or a Vivid Stampede skill
+    (its Wisps from movement)."""
+    if texts is None:
+        try:
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        except Exception:
+            texts = []
+    if roll_reliant(build, texts):
+        return True
+    try:
+        return any(g.get("name") == models.VIVID_STAMPEDE for grp in build.groups() for g in grp.get("gems") or []
+                   if g.get("enabled", True))
+    except Exception:
+        return False
 
 
 def mana_short(build: Build, name: str) -> tuple[float, float] | None:
@@ -11009,7 +11060,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)
-        rp_mods, rp_notes = roll_pace_charge(build, main)  # (R10 MAP4: rolls past the default pace, the search's play)
+        rp_mods, rp_notes = roll_pace_charge(  # (R10 MAP4, A67-260: the rolls on purpose cost their time)
+            build, main, [e["text"] for e in source_lines], charged_rolling(energy_notes + stat_notes + hand_notes))
         hand_mods, hand_notes = hand_mods + rp_mods, hand_notes + rp_notes
         devour = next((s for s in found if s.name == models.DEVOUR and s.group is not None), None)
         if devour is not None:  # (GEM40: Devour's near / far target attack speed; COV55's row 5)
@@ -13140,7 +13192,7 @@ class Assumptions:
         if any(models.DECOMPOSE_TRAVEL.match(e["text"].strip()) for e in source_lines):  # (MECHB49: Corpsewade, a row)
             from builder.search import bosses as bosses_mod
 
-            cw_roll = roll_rate(build, [e["text"] for e in source_lines], feeds=True)  # (R10 MAP4: rolls feed it)
+            cw_roll = roll_rate(build, [e["text"] for e in source_lines], feeds=True, offer=False)  # (R10 MAP4: rolls feed it)
             supply = next((number(n.get("value")) for n in corpse_notes
                            if str(n.get("label")).startswith("Corpses per second")), 0.0)
             corpse_notes = corpse_notes + models.decompose_travel_note(
@@ -24376,7 +24428,7 @@ class Assumptions:
                 if child["name"] == "Volcanic Steps":  # (MECHB47, RESEARCH36 R36-13: a row only, LOW, never the headline)
                     from builder.search import bosses
 
-                    vst_roll = roll_rate(build, [e["text"] for e in build.call("sourceLines")["lines"]], feeds=True)  # (R10 MAP4)
+                    vst_roll = roll_rate(build, [e["text"] for e in build.call("sourceLines")["lines"]], feeds=True, offer=False)  # (R10 MAP4)
                     every, share, how = vst_roll["every"], vst_roll["share"], vst_roll["how"]
                     speed = number(rows[0].get("speed")) if rows else 0.0
 

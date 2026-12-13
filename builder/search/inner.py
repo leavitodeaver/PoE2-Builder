@@ -4544,7 +4544,8 @@ class Search:
             "value": f"{best_dps:,.0f} DPS",
             "basis": ("the build's roll effects feed on (or are set by) its dodge rolls, so it rolls on purpose; "
                       + "; ".join(tried) + " (the search's choice on the full score, defence floors included; rolls "
-                      "past the default charged as time away from the main skill). Without it (the default pace): "
+                      "on purpose charged as time away from the main skill, except those that dodge the fight's own "
+                      "hits or are the walk between map packs: AUDIT92 A67-260). Without it (the default pace): "
                       f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
             "confidence": "theory"}
         return best != before

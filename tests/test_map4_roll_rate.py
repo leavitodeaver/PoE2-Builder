@@ -84,12 +84,17 @@ def test_the_searchs_faster_pace_is_read_and_charged_past_the_default(monkeypatc
     assert got["rolls"] == pytest.approx(1.0) and got["pace"] == 1.0 and "search's play" in got["how"]
     main = SimpleNamespace(name="Lightning Arrow")
     mods, notes = assumptions.roll_pace_charge(build, main)
-    extra = 1.0 - 1 / models.DODGE_EVERY  # (the rolls past the default's 0.5 a second)
+    extra = 1.0 - boss_hits.ON_YOU_DODGE / 4.0  # (AUDIT92 A67-260: every roll on purpose past the fight's own dodges)
     busy = extra * models.DODGE_ROLL_SECONDS
     assert mods[0]["scale"] == pytest.approx(-100 * busy, abs=1e-3)
     assert notes[0]["label"].startswith("Time spent dodge rolling")  # (Search.rolling_share reads it)
-    # (the default pace charges nothing: THE USER's own default, as before)
-    assert assumptions.roll_pace_charge(fake_build({"_boss": bosses.DEFAULT}, gems=["Cast on Dodge"]), main) == ([], [])
+    # (the default pace is charged too: no free 2 s rolls, A67-260; a build whose headline rolls don't feed: nothing)
+    default = assumptions.roll_pace_charge(fake_build({"_boss": bosses.DEFAULT}, gems=["Cast on Dodge"]), main)[0]
+    assert -default[0]["scale"] / 100 == pytest.approx((0.5 - boss_hits.ON_YOU_DODGE / 4.0) * models.DODGE_ROLL_SECONDS,
+                                                        abs=1e-3)
+    assert assumptions.roll_pace_charge(fake_build({"_boss": bosses.DEFAULT}), main) == ([], [])
+    # (rolls other models already charge aren't charged twice)
+    assert assumptions.roll_pace_charge(build, main, charged=1.0) == ([], [])
 
 
 def test_channel_windup_reads_the_rolls_handed_in():
@@ -125,8 +130,8 @@ def test_the_search_may_roll_down_to_the_rolls_own_duration():
     # (rolling back to back: every second of the fight past the default's rolls is charged, never over the whole fight)
     build = fake_build({"_boss": bosses.DEFAULT}, gems=["Cast on Dodge"], pace=models.DODGE_ROLL_SECONDS)
     mods, _ = assumptions.roll_pace_charge(build, SimpleNamespace(name="Spark"))
-    busy = (1 / models.DODGE_ROLL_SECONDS - 1 / models.DODGE_EVERY) * models.DODGE_ROLL_SECONDS
-    assert -mods[0]["scale"] / 100 == pytest.approx(busy, abs=1e-3) and busy + models.DODGE_ROLL_SECONDS / 2 <= 1 + 1e-9
+    busy = (1 / models.DODGE_ROLL_SECONDS - assumptions.fight_rolls(build)[0]) * models.DODGE_ROLL_SECONDS
+    assert -mods[0]["scale"] / 100 == pytest.approx(busy, abs=1e-3) and busy <= 1 + 1e-9
 
 
 MAP_CLEAR = {bosses.KILLS_STAT: 1.2, "_map_size": 6.0, "_map_fight": 3.0, "_map_travel": 2.0, "_map_walk": 7.4,
@@ -158,3 +163,80 @@ def test_the_clear_walks_at_the_base_run_speed_and_a_nil_use_share_reads_one():
     assert packs.use_share({**base, packs.USE_SHARE: None}) == 1.0  # (the bridge leaves it nil with no cut)
     from builder.search import objective
     assert packs.USE_SHARE in objective.CLEAR_FIELDS  # (build.stats carry it: with_map_packs' clear reads it too)
+
+
+# --- AUDIT92 A67-258 (the HOLD, an OVERCOUNT): a map monster's Heavy Stun ends at its death
+STUN = {"HeavyStunBuildupAvg": 2.0, "Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "PhysicalHitAverage": 100.0}
+
+
+def test_a67_258_a_heavy_stun_just_before_death_counts_only_the_time_left():
+    from builder.search import fight_ramp
+
+    long_life = models.heavy_stun_reading({**STUN, **MAPPING, packs.ALIVE_KEY: 1000.0})[2]
+    first, d = long_life["first"], long_life["d"]
+    assert 0 < first < 1000 and d > 0
+    alive = first + 0.01  # (it dies 0.01 s into its first stun)
+    seen = {**STUN, **MAPPING, packs.ALIVE_KEY: alive}
+    rate, _, life = models.heavy_stun_reading(seen)
+    assert rate > 0 and life["n"] == 1.0
+    share, how = models.heavy_stunned_share(seen)
+    assert share == pytest.approx(0.01 / alive) and "cut at the monster's death" in how
+    assert share < min(1.0, d * rate) / 100  # (the old d x rate reading, the overcount: 6.4% here against 0.03%)
+    assert fight_ramp.cycle_box_share("conditionEnemyHeavyStunned", seen, 0.0, 60.0) == pytest.approx(share)
+    both, both_how = models.stunned_or_primed_share(seen)
+    assert share <= both <= 1.0 and "cut at its death" in both_how
+    # (a long-lived monster: its stuns' whole length, as before the cut, d x n / alive)
+    held = models.map_stun_held(long_life)
+    assert held == pytest.approx(min(long_life["n"] * d, 1000.0 - first) / 1000.0)
+    # (a boss request: no per-monster life, the old d x rate reading unchanged)
+    assert models.heavy_stun_reading(dict(STUN))[2] is None and models.map_stun_held(None) is None
+
+
+def test_a67_258_ruptures_window_is_cut_at_the_monsters_death():
+    long_life = models.heavy_stun_reading({**STUN, **MAPPING, packs.ALIVE_KEY: 1000.0})[2]
+    alive = long_life["first"] + 0.01
+    rows = models.aggravate_cycles({models.RUPTURE}, {**STUN, **MAPPING, packs.ALIVE_KEY: alive})
+    name, period, window, *_ = rows[0]
+    assert name == models.RUPTURE and window == pytest.approx(0.01, abs=1e-6)
+
+
+def test_a67_259_the_mapping_score_reads_the_caps_share_of_uses():
+    """AUDIT92 A67-259: objective.clear_estimate (the mapping score's own reader) cuts PoB's Speed by LedgerUseShare,
+    once (packs.clear_cycle reads it through clear_estimate, no second cut)."""
+    from builder.search import objective
+
+    base = {"CombinedDPS": 20_000.0, "Speed": 2.0, "AreaOfEffectRadius": 20.0, "EffectiveMovementSpeedMod": 1.0}
+    free = objective.clear_estimate(base, 20_000.0)
+    capped = objective.clear_estimate({**base, objective.USE_SHARE: 0.5}, 20_000.0)
+    assert capped["uses_per_second"] == pytest.approx(1.0) and free["uses_per_second"] == pytest.approx(2.0)
+    assert capped["score"] < free["score"]
+    assert objective.use_share({objective.USE_SHARE: 0.5}, "Minion.") == 1.0  # (a minion main isn't capped)
+    cycle = packs.clear_cycle({**MAPPING, **base, objective.USE_SHARE: 0.5})
+    assert cycle["fight"] == pytest.approx(cycle["size"] / cycle["targets"] * (cycle["life"] / 20_000.0 + 1 / 1.0))
+
+
+def test_a67_261_the_map_rares_credit_reaches_the_clear_damage():
+    from builder.search import objective
+
+    fake = SimpleNamespace(full=False, whole_scales={packs.RARE_CREDIT_KEY: 1.2, "some boss scale": 3.0},
+                           main_entry_scale=lambda: 1.0)
+    fake.map_rares = lambda: objective.Objective.map_rares(fake)
+    stats = {"CombinedDPS": 10_000.0}
+    assert objective.Objective.clear_damage(fake, stats) == pytest.approx(12_000.0)  # (the Rares' entry only)
+    fake.whole_scales = {}
+    assert objective.Objective.clear_damage(fake, stats) == pytest.approx(10_000.0)
+
+
+def test_a67_260_rolls_on_the_walk_between_packs_are_free(monkeypatch):
+    """The manager's A67-260 ruling: a roll on purpose costs its time, except one that doubles as the walk between packs
+    (map_walk's travel share) or dodges a hit the fight needs dodged (fight_rolls)."""
+    monkeypatch.setattr(packs, "kill_stats", lambda build: dict(MAP_CLEAR))
+    build = fake_build(MAPPING, gems=["Cast on Dodge"])
+    mods, notes = assumptions.roll_pace_charge(build, SimpleNamespace(name="Spark"))
+    fight = 0.2  # (one a pack: 1.2 kills/s over 6 a pack)
+    want = (1 / models.DODGE_EVERY - fight) * (1 - 2.0 / 5.0) * models.DODGE_ROLL_SECONDS
+    assert -mods[0]["scale"] / 100 == pytest.approx(want, abs=1e-3) and "the walk itself: free" in notes[0]["basis"]
+    # (Corpsewade / Volcanic Steps are rows only: their reader offers no pace)
+    row = fake_build(MAPPING)
+    assumptions.roll_rate(row, [], feeds=True, offer=False)
+    assert not getattr(row, assumptions.ROLL_PACE_OFFERED, False)

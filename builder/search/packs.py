@@ -587,10 +587,8 @@ def use_share(stats: dict) -> float:
     PoB's Speed stays uncut, so a capped build's time a use read too short. A minion main isn't capped: 1."""
     from builder.search import objective
 
-    if (objective.per_second(stats, "Minion.") > objective.per_second(stats)
-            or (stats or {}).get(USE_SHARE) is None):  # (the bridge leaves it nil with no cut on the uses)
-        return 1.0
-    return min(max(_num(stats.get(USE_SHARE)), 1e-6), 1.0)
+    minion = objective.per_second(stats, "Minion.") > objective.per_second(stats)
+    return objective.use_share(stats, "Minion." if minion else "")  # (one reading: clear_estimate's, A67-259)
 
 
 def clear_cycle(stats: dict) -> dict | None:
@@ -608,7 +606,7 @@ def clear_cycle(stats: dict) -> dict | None:
     shares, size, density = mix(stats)
     parts = objective.clear_estimate(stats, damage)
     targets = min(max(_num(parts["targets"]), 1.0), size)
-    speed = (_num(parts["uses_per_second"]) or 1.0) * use_share(stats)
+    speed = _num(parts["uses_per_second"]) or 1.0  # (the cap's use share already in it: objective.use_share)
     movement = max(_num(parts["movement_speed"]) or 1.0, 0.1)
     fight = size / targets * (life / damage + 1.0 / speed)
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
