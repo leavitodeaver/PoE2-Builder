@@ -143,13 +143,22 @@ def test_delayed_reaction_spearfield_counts_the_blast_at_the_end_and_the_touched
     # without a duration of its own: the gem's 2 s, and less boss movement in it
     short = models.delayed_reaction_shares(main, {**stats, "Duration": 0})[0]
     assert short == pytest.approx(touched + (reach - touched) * bosses.still_there(stats, 0.6, 2.0)[0])
-    # 1 use a second: 250 up against 70: 28% last to their end; the row where replaced ones blast too
+    # (AUDIT92 A67-277) 1 use a second: 250 would be up against 70. The oldest replaced first, so at full speed none
+    # reaches its end (not 70 / 250 of them): the better play is the pace 70 / (25 x 10) = 0.28 a second, every one
+    # to its end, or full speed with the at-once hits only; the row where replaced ones blast too
     fast = {**stats, "Speed": 1.0}
-    capped = models.delayed_reaction_shares(main, fast)[0]
-    assert capped == pytest.approx(touched + (reach - touched) * there * 70 / 250)
+    capped, capped_share, capped_how = models.delayed_reaction_shares(main, fast)
+    assert capped == pytest.approx(max(touched, count * 0.28))
+    assert capped < touched + (reach - touched) * there * 70 / 250 + 1e-9  # the old reading, an overcount
+    assert "pace your uses to 0.28" in capped_how or "full speed, the at-once hits only" in capped_how
+    assert capped_share == pytest.approx(share if count * 0.28 >= touched else 1.0)
     assert models.delayed_reaction_shares(main, fast, replaced_blast=True)[0] == pytest.approx(count)
     mods, notes = models.hazard_count_model(main, fast, delayed=True)
     assert "without it" in notes[0]["basis"] and "if a replaced hazard still blasts" in notes[0]["basis"]
+    assert capped == pytest.approx(1.0) and mods == []  # full speed, the 1 under the boss: PoB's own count
+    # (A67-278) no Speed: the limit can't be checked: the lower bound, the at-once hits only, labelled
+    blind, _, blind_how = models.delayed_reaction_shares(main, {k: v for k, v in stats.items() if k != "Speed"})
+    assert blind == pytest.approx(min(touched, count)) and "use rate is unknown" in blind_how
     early, _ = models.hazard_early_model([main], stats, main=main)
     assert early[0]["scale"] == pytest.approx(-80.0 * share, abs=0.01)
     assert models.delayed_reaction_shares(models.Skill("Brambles"), stats) is None
@@ -161,6 +170,13 @@ def test_delayed_reaction_conductive_runes_arm_first_so_none_go_off_at_once():
     stats = {"AreaOfEffectRadius": 14, "AreaOfEffectMod": 1.0, "Duration": 10.0, "Speed": 0.5}
     count, share, how = models.delayed_reaction_shares(runes, stats)
     assert share == 0.0 and "arm after 0.4 s" in how
+    # (META2, with A67-277) a count under PoB's one a use is a cut, applied (it was dropped as the plain field's
+    # lower bound); at 0.5 a second 50 would be up against the limit of 20: paced to 0.2 a second (the at-once hits
+    # are none, so full speed gives 0)
+    assert count < 1 and "pace your uses to 0.2 a second" in how
+    mods, notes = models.hazard_count_model(runes, stats, delayed=True)
+    assert mods and mods[0]["scale"] == pytest.approx(100 * (count - 1), abs=0.01)
+    assert "use it only 0.2 times a second" in notes[0]["play"]
 
 
 def test_flame_training_not_on_a_totems_attack_or_the_keepers_own_skill():
