@@ -21666,6 +21666,7 @@ class Assumptions:
         press = main_press_share(getattr(self, "mods", None), main.name)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
+        life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
             if pool in replaced:
@@ -21757,6 +21758,47 @@ class Assumptions:
                 if mom_hits_how:  # (R10 MODEL22: the boss's hits read, and the defence cadence's row)
                     how += (f"; the boss's hits: {mom_hits_how}; at the defence cadence's row the casts would keep "
                             f"{mom_row[0]:,.1f} Mana/s (here {mom_row[1]:,.1f})")
+            # (R10 MODEL24, the manager 13 Dec 07:08 (1), THE USER's 12 Dec rule: "a build needs to be able to sustain
+            # its usage costs (mana, life, ward, whatever) ... the pool can read 0 if you take a big hit, it's going to
+            # regen, you just might need to wait slightly longer"; an OVERCOUNT before) the boss's damage to Life comes
+            # off the same Life that pays Life costs, as Mind over Matter's drain comes off the Mana: the headline hits
+            # (recovery.mom_hit_reading, its preset choice: LOW where no Mind over Matter separates them), their Life
+            # part past Energy Shield and Mind over Matter (recovery.life_drain_parts), the casts between hits
+            # (recovery.mom_cost_drain: random hits, the damage over time in full first), the starting Life shared
+            # below. Only for a main with a Life cost; the survival floors keep their own (defence) reading.
+            life_spend = 0.0
+            if pool == "Life" and stats:
+                life_spend = ((own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
+                              * press + use_spend.get(pool, 0.0))
+            if life_spend > 0:
+                life_read, life_uses, _, life_hits_how, life_preset = recovery_mod.mom_hit_reading(stats)
+                if life_hits_how:
+                    ignite_h = (getattr(self.build, "boss_ignite_headline", None) or {}).get(life_preset)
+                    if ignite_h is not None and objective.BOSS_IGNITE_PER_SECOND in life_read:
+                        life_read = {**life_read, objective.BOSS_IGNITE_PER_SECOND: ignite_h[0],
+                                     objective.BOSS_IGNITED_SHARE: ignite_h[1]}
+                    extra += (objective.recoup(life_read, objective.boss_taken(life_read)[0], "Life")
+                              - objective.recoup(stats, objective.boss_taken(stats)[0], "Life"))
+                life_hit, life_steady = recovery_mod.life_drain_parts(life_read)
+                if life_hit + life_steady > 0:
+                    if "LifeCost" in stats:
+                        life_cost = number(stats.get("LifeCost"))
+                    else:
+                        try:
+                            life_cost = number(self.build.call("stats", fields=["LifeCost"]).get("LifeCost"))
+                        except Exception:  # (a stand-in build with no PoB)
+                            life_cost = 0.0
+                    life_hits_n = life_uses if life_hits_how else objective.boss_taken(life_read)[1]
+                    life_income = sum(got.values()) + extra
+                    life_charged, _ = recovery_mod.mom_cost_drain(life_hit, life_income, life_cost, life_hits_n,
+                                                                  life_steady)
+                    life_start = (life_income, life_hit, life_steady)
+                    extra -= life_charged
+                    how += (f", less {life_charged:,.1f}/s the boss's damage takes from that Life (its hits "
+                            f"{life_hit:,.1f}/s at {life_hits_n:.2f} landed a second, random in time, the Life refilling "
+                            f"between them to one {life_cost:,.1f} cost: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
+                            f"time {life_steady:,.1f}/s in full: the shared pool, THE USER's 12 Dec rule"
+                            + (f"; the boss's hits: {life_hits_how}" if life_hits_how else "") + ")")
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -21816,6 +21858,15 @@ class Assumptions:
             mom_pool_how = (f"; the starting {starts['Mana']:,.0f} Mana shared with the hits ({hit_full:,.1f}/s) and the "
                             f"damage over time ({dot:,.1f}/s) through Mind over Matter: the casts' {share:.0%} of it")
             starts["Mana"] *= share
+        if life_start is not None and "Life" in pools:  # (R10 MODEL24: the same sharing of the starting Life)
+            income0, hit_full, dot = life_start
+            spend0 = max(number(pools["Life"][2]), 0.0)
+            rest = hit_full + dot - income0
+            share = 1.0 if rest <= 0 or spend0 <= 0 else spend0 / (spend0 + rest)
+            if share < 1.0:
+                mom_pool_how += (f"; the starting {starts['Life']:,.0f} Life shared with the boss's damage to it "
+                                 f"({hit_full + dot:,.1f}/s): the Life costs' {share:.0%} of it")
+                starts["Life"] *= share
         # (MECHB70, the manager's check of MECHB69's item 4) the fight's length is MECH-C's flasks.fight_length: the boss's
         # pool (all its Life bars) over the build's Full DPS with every flask and charm OFF (bridge noFlaskDps: the longer
         # fight, the lower reading), the build's scored share of PoB's Full DPS taken off. The pace's full-pace ratio: the

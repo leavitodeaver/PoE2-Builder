@@ -63,3 +63,57 @@ def test_the_cap_row_says_the_other_skills_keep_their_pace():
     assert scale == pytest.approx(1.0 / 9.0)
     assert "the fight ends on the build's other damage too: Spark is 50% of its full-pace DPS (test)" in row["basis"]
     assert "runs dry" not in row["basis"]
+
+
+# (R10 MODEL24, the manager 13 Dec 07:08 (1): recovery.life_drain_parts, Assumptions.mana_cap's Life block) the boss's
+# damage to Life comes off the Life that pays Life costs, as Mind over Matter's drain comes off the Mana
+
+
+def _life_stats(**extra) -> dict:
+    stats = {"LifePerSecondCost": 80.0, "LifeCost": 20.0, "LifeRegenRecovery": 85.0, "enemySkillTime": 1.0,
+             "PhysicalTakenHit": 50.0, "Life": 1400.0, "Mana": 100.0}
+    stats.update(extra)
+    return stats
+
+
+def _fake(stats):
+    from types import SimpleNamespace
+
+    build = SimpleNamespace(stats=stats, call=lambda method, **kw: {"lines": []})
+    return SimpleNamespace(build=build)
+
+
+def test_the_boss_hits_share_the_life_that_pays_life_costs(monkeypatch):
+    from builder.search import objective, recovery
+    from builder.search.assumptions import Assumptions
+
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)  # (the defence cadence: objective.boss_taken)
+    stats = _life_stats()
+    hit, steady = recovery.life_drain_parts(stats)
+    hits = objective.boss_taken(stats)[1]
+    assert hit > 0 and steady == 0 and hits > 0
+    main = models.Skill("Spark", group=1)
+    mods, notes = Assumptions.mana_cap(_fake(stats), main, {})
+    cast = recovery.mom_cast_mana(85.0, 20.0, hits, hit / hits)
+    assert cast < 80.0  # (the hits leave the casts less than the 85 regenerated: before, x1 here)
+    assert 1 + mods[0]["value"] / 100 == pytest.approx(cast / 80.0, abs=1e-3), (mods, notes)
+    assert any("the boss's damage takes from that Life" in str(n) for n in notes), notes
+
+
+def test_no_damage_taken_leaves_the_life_costs_their_whole_income(monkeypatch):
+    from builder.search import recovery
+    from builder.search.assumptions import Assumptions
+
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+    stats = _life_stats(PhysicalTakenHit=0.0)
+    assert recovery.life_drain_parts(stats) == (0.0, 0.0)
+    mods, notes = Assumptions.mana_cap(_fake(stats), models.Skill("Spark", group=1), {})
+    assert not mods  # (85 regenerated pays the 80 spent)
+
+
+def test_mind_over_matter_s_share_goes_to_mana_not_life():
+    from builder.search import recovery
+
+    full = recovery.life_drain_parts(_life_stats())[0]
+    half = recovery.life_drain_parts(_life_stats(sharedMindOverMatter=50))[0]
+    assert half == pytest.approx(full / 2)
