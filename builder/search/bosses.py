@@ -1119,7 +1119,8 @@ WORST_SOURCES = {
     "hits": "each damage type at the biggest any preset deals (" + ", ".join(
         f"{t}: {n}" for t, n in WORST_HIT_FROM.items()) + "); the type mix pooled over the 12 presets' damaging skills",
     "unavoidable hits": f"{_UNAVOIDABLE:.0%} with no evade / block roll ({_UNA_FROM}), {_UNBLOCKABLE:.0%} evadable "
-                        f"but not blockable ({_EVA_FROM}): the highest of each",
+                        f"but not blockable ({_EVA_FROM}): the highest of each (the 0.x rules; under 1.0 the red flash is "
+                        "evadable: boss_hits.shares reads _worst_shares10, MODEL25)",
     "cadence": "defences at the fastest upper bound on hits (the smallest HITS_EVERY), 'when hit' benefits at the "
                "slowest one-hit-per-use rate (the largest HIT_EVERY)",
     "ailments on you": "every ailment any preset inflicts (for defence readings; not a rate for a 'while you are "

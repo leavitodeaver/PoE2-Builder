@@ -1307,9 +1307,10 @@ def test_a_search_that_ends_short_goes_back_to_the_best_feasible_build_it_saw():
 
 
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
-def test_recovery_against_a_boss():
+def test_recovery_against_a_boss(monkeypatch):
     """The optional recovery floor (the user's choice, 7 Nov): sustained recovery, less skill costs, as a share of the
     boss's damage per second after mitigation; Mana only for the damage Mind over Matter sends to it."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     from builder.search.objective import boss_recovery, with_boss_recovery
 
     # (MECHC5: 7 of the Arbiter's 20 skills can't be evaded: 0.35 + 0.65 x 0.5 of its hits land, one per 0.675 s = 1 per second)

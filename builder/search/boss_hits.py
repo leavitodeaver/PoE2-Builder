@@ -50,6 +50,78 @@ RED_FLASH: dict[str, tuple[int, int, int, str]] = {
 CONFIDENCE = ("which skills: HIGH (game files); their share of the boss's hits: LOW (flagged skills / damaging skills, no use "
               "rates in our tables)")
 
+# The 1.0 rules (MODEL25; the manager 13 Dec 07:22 (1), MODEL24's plan; an UNDERCOUNT of every evasion build's defence
+# against pinnacle bosses under 1.0 before). In game 27353744 the three-part flag
+# base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked is on 0 stat sets (163 in 26476662), and every pinnacle
+# skill that held it, or the two-part ..._dodge_roll_or_blocked, now holds base_cannot_be_blocked + base_cannot_be_parried
+# alone: the red glow still means "cannot be blocked" (KeywordPopups Block, 27353744, unchanged text), and no flag keeps
+# evasion off them. The one skill still un-evadable is Zarokh's GASilentSpiresApparitionDeathTouch (global_always_hit).
+# (checked: scratch/model25/red10.py, RESEARCH15's unavoid.py method on both builds, red_26476662.txt / red_27353744.txt:
+# every 0.x NOEVADE / NOBLOCK skill of the 11 pinnacle folders is 1.0 NOBLOCK, same skills, Death Touch excepted; every
+# stat id holding always_hit / cannot_be_avoided / can_be_avoided / cannot_be_blocked / cannot_be_parried / cannot_be_evaded /
+# unavoidable game-wide, flags_27353744.txt: no pinnacle variety carries MonsterAlwaysHits; the 1.0.0 patch notes and
+# Hotfix 1-7 notes say nothing of red flash (grep); the web: early-access guides only, UNVERIFIED for 1.0.) So under 1.0:
+# (no evade / block, evadable not blockable) = (Death Touch's, the rest of RED_FLASH's flagged count); the skill counts
+# and totals are RED_FLASH's (the same skills; their per-use shares RED_FLASH_USES and the forced moves are untouched:
+# THE USER's 21 Nov ruling "Avoided, time cost counted" is play, not a defence roll). HIGH which skills, LOW the share.
+RED_FLASH_NO_EVADE_10 = {"Zarokh, the Temporal": 1}  # Death Touch (global_always_hit, game 27353744)
+# Damaging skills a dodge roll avoids (base_skill_can_be_avoided_by_dodge_roll / skill_can_be_avoided_by_dodge_roll, an
+# opt-in flag: game 27353744, red_27353744.txt's ROLL over its rows; the same counts as 26476662's). A ROW, not read into
+# any landing share: the headline's movement dodge (ON_YOU_DODGE, R41-1) already holds the videos' dodge rolls, and the
+# defence floors take no dodge by design; how often a player rolls one in time has no source (LOW, OPEN_QUESTIONS).
+DODGE_ROLL_10: dict[str, tuple[int, int, str]] = {
+    "Arbiter of Ash": (4, 22, "Sword Cleave, Fireball Impact, ..."),
+    "Arbiter of Divinity": (18, 34, "Wing Flap combos, Triangulate splits, Zap Beams, ..."),
+    "Xesht, We That Are One": (0, 11, "none"),
+    "The King in the Mists": (0, 16, "none"),
+    "Zarokh, the Temporal": (0, 13, "none"),
+    "The Raven Trickster": (1, 35, "Rage Beam"),
+    "The Bodach": (2, 20, "Mothrower (left, right)"),
+    "Olroth, Origin of the Fall": (1, 19, "Relic Fireball Impact"),
+    "The Aberration": (10, 17, "Blade, Beams, Combo Beam, ..."),
+    "Vessel of Kulemak": (2, 9, "Cleave (and its green form)"),
+    "Atziri, the Red Queen": (0, 25, "none"),
+    "Atziri, the Fell Serpent": (0, 25, "none"),
+}
+
+
+def _shares10(name: str) -> tuple[float, float]:
+    """(no evade / block, evadable not blockable) under 1.0 for a real preset (the comment above)."""
+    una, eva, total, _ = RED_FLASH.get(name, RED_FLASH[DEFAULT_BOSS])
+    if not total:
+        return 0.0, 0.0
+    no_evade = min(RED_FLASH_NO_EVADE_10.get(name, 0), una + eva)
+    return no_evade / total, (una + eva - no_evade) / total
+
+
+def _worst_shares10() -> tuple[float, float, str]:
+    """The worst-case pinnacle under 1.0 (the user's 12 Nov rule, the highest of each stat): the highest real preset's
+    no-evade share (Zarokh's Death Touch), and the SAME unblockable total as the 0.x worst case (its no-evade +
+    evadable-unblockable columns, each the highest real preset's), so only evasion moves here, not Block. That 0.x
+    total (Xesht's 4/11 + Kulemak's 2/9 = 59%) is above any real preset's (Xesht's 36%): a question for the manager,
+    kept as it was (no Block credit added on an unasked change)."""
+    from builder.search import bosses
+    real = [n for n in bosses.REAL if n in RED_FLASH]
+    una = max(real, key=lambda n: _shares10(n)[0])
+    u = _shares10(una)[0]
+    unblockable = (max(RED_FLASH[n][0] / RED_FLASH[n][2] for n in real)
+                   + max(RED_FLASH[n][1] / RED_FLASH[n][2] for n in real))
+    top = max(sum(_shares10(n)) for n in real)
+    return u, max(unblockable - u, 0.0), (f"1.0: the highest no-evade share {u:.0%} ({una}'s Death Touch); "
+                                          f"{unblockable:.0%} unblockable, the 0.x worst case's total (the highest real "
+                                          f"preset's alone: {top:.0%})")
+
+
+def roll_share(stats: dict) -> tuple[float, str]:
+    """(the share of the boss's damaging skills a dodge roll avoids, which) under the 1.0 flag (DODGE_ROLL_10: a row)."""
+    name = boss_name(stats)
+    if name not in DODGE_ROLL_10:
+        rows = [(DODGE_ROLL_10[n][0] / DODGE_ROLL_10[n][1], n) for n in DODGE_ROLL_10]
+        share, top = min(rows)  # (worst case: the fewest rollable, the user's worst-case rule)
+        return share, f"worst case: the fewest of any real preset, {top}'s"
+    rolls, total, what = DODGE_ROLL_10[name]
+    return (rolls / total if total else 0.0), what
+
 
 def boss_name(stats: dict) -> str:
     if name := stats.get("_boss"):
@@ -111,7 +183,11 @@ def shares(stats: dict) -> tuple[float, float]:
     if "_map_packs" in (stats or {}):  # (R10 MAP1: packs.APPLIED: no unavoidable share read for map monsters, UNVERIFIED)
         return 0.0, 0.0
     name = boss_name(stats)
-    _worst()
+    worst = _worst()
+    if _rules10():  # (MODEL25: the 1.0 red flash is evadable; the comment at RED_FLASH_NO_EVADE_10)
+        if worst is not None and name == worst:
+            return _worst_shares10()[:2]
+        return _shares10(name)  # (a name RED_FLASH lacks: the default boss's, as below)
     try:
         from builder.search import bosses
         boss = bosses.PRESETS.get(name)
@@ -217,10 +293,29 @@ def landing_hits(stats: dict) -> float:
     return land_share(stats) / (number(stats.get("enemySkillTime")) or 0.7)
 
 
+def red_kept(stats: dict) -> float:
+    """The share of the boss's red-flash hits that land where they aren't moved out of: not avoided whole; under 1.0 not
+    evaded either (MODEL25: the 1.0 red flash is evadable, RED_FLASH_NO_EVADE_10's comment; the per-type skill rows hold
+    no Death Touch, which has no damage-type stat)."""
+    kept = hit_avoid_kept(stats)
+    return kept * (1 - evade_block(stats)[0]) if _rules10() else kept
+
+
 def note(stats: dict) -> dict:
     name = boss_name(stats)
     u, e = shares(stats)  # (adds the worst case's row: _worst)
     which = RED_FLASH.get(name, RED_FLASH[DEFAULT_BOSS])[3]
+    if _rules10():
+        rolls, rolled = roll_share(stats)
+        return {"label": "Boss hits you can't block (red flash; 1.0: evasion applies)",
+                "value": (f"{u + e:.0%} of {name}'s hits can't be blocked or parried"
+                          + (f", {u:.0%} can't be evaded either (Death Touch always hits)" if u else "")
+                          + f"; a dodge roll avoids {rolls:.0%} of its damaging skills ({rolled})"),
+                "basis": (f"{which}: no block credit against them; evasion now applies (game 27353744: the 'no evade, "
+                          "no block, no dodge roll' flag is on no skill, the red-flash skills carry 'cannot be blocked / "
+                          "parried' alone; KeywordPopups Block). The dodge-roll share is a row: the movement dodge "
+                          "(the user's 2 in 3) already holds the videos' rolls. Deflection still counted (LOW)"),
+                "confidence": CONFIDENCE + "; the dodge-roll share: which skills HIGH, how often a roll lands in time LOW"}
     return {"label": "Boss hits you can't evade or block (red flash)",
             "value": f"{u:.0%} of {name}'s hits" + (f", and {e:.0%} that can be evaded but not blocked" if e else ""),
             "basis": f"{which}: no evade or block credit against them (0.3.0 patch note; game files' skill flags). "
@@ -2195,7 +2290,7 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
 def kind_land_share(stats: dict, kind: str) -> float:
     """The share of the boss's `kind` hits that land (kind_land_parts summed: no dodge)."""
     red, rest = kind_land_parts(stats, kind)
-    return red * hit_avoid_kept(stats) + rest
+    return red * red_kept(stats) + rest
 
 
 def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
@@ -2230,7 +2325,7 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
         every = base * slowed
         red, rest = kind_land_parts(stats, kind, per_use=True)  # (the headline's per-USE red share)
         red_lands = bool(stats.get("_onyou_red_lands"))
-        land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
+        land = (red * red_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
         how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
                + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")
                + (" (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze)"
@@ -3041,7 +3136,7 @@ def _type_uses(stats: dict, kind: str, cadence: str, dodge: float, red_lands: bo
         return rate, (f"{name}: one damaging use every {every:.2f} s, {share:.0%} {kind}, {red:.0%} red-flash avoided, "
                       f"the rest landing {all_in:.0%} (the videos' all-in share, R41-1: your evade / block not stacked "
                       "on it)")
-    land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)
+    land = (red * red_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)
     rate = share / every * land if every > 0 else 0.0
     how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
            + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")

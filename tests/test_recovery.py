@@ -3175,13 +3175,14 @@ def test_the_freezing_hit_chills_too_so_frozen_time_is_chilled_time():
     assert "Frozen time is Chilled time" in rows[0]["basis"]
 
 
-def test_the_bosss_chill_and_freeze_on_you_count_its_own_cold_uses_not_the_defence_cadence():
+def test_the_bosss_chill_and_freeze_on_you_count_its_own_cold_uses_not_the_defence_cadence(monkeypatch):
     """(MECHC48, the manager's 19:10 ruling on RESEARCH37 R37-17; MECHC50: the user's 2 in 3 dodged and red-flash hits
     avoided, 21 Nov) Chill / Freeze events on you are one per damaging USE (bosses.HIT_EVERY) x the boss's OWN Cold share x
     the Cold hits' landing, the red-flash share avoided (a row lands it) and 2/3 of the rest dodged: a boss with no Cold hit (the
     Red Queen, whose 0.51 s set the old defence cadence) never Chills or Freezes you; the worst case reads the worst real
     preset (Olroth on this build), named; rows for 50% / 75% dodged, red-flash landing, every strike and the old defence
     cadence."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MODEL25: the 0.5 red flash, no evade; the 1.0 one is evadable: tests/test_model25_red_flash_10.py)
     from builder.search import boss_hits, bosses
 
     olroth, queen = "Olroth, Origin of the Fall", "Atziri, the Red Queen"
