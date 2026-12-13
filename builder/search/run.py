@@ -821,6 +821,17 @@ class Run:
                                   f"main skill is chosen among {len(kept)} skills carrying it, so the requirement holds "
                                   "from the first setup.")
             skills = kept
+        # (SEARCHB31; BUILDTEST10 F28) a required martial weapon: the free main among the attacks that use it
+        wielded = (screen_rank.required_weapon_kinds(self.ctx)
+                   if screen_rank.REQUIRED_WEAPON_MAIN and not minion_main and "spell" not in [k.lower() for k in kinds]
+                   else [])
+        if wielded:
+            kept = screen_rank.weapon_filter(self.ctx, skills, wielded)
+            if len(kept) < len(skills):
+                self.notes.append(f"A required {' and '.join(wielded)} and no main skill named: the main skill is chosen "
+                                  f"among the {len(kept)} attacks that use it, so the weapon's lines pay off the main "
+                                  "(a spell beside it would leave them unused).")
+            skills = kept
         self.emit("status", message=f"No main skill given: screening {len(skills)} skills")
         ascendancy = self.ctx.compiled.filters.ascendancies[0] if self.ctx.compiled.filters.ascendancies else None
         screen = []

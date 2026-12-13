@@ -156,3 +156,36 @@ def kind_filter(ctx: Any, skills: list[str], kinds: list[str]) -> list[str]:
     """The skills carrying every wanted kind; all of them unchanged when none does (two kinds no one skill has)."""
     kept = [s for s in skills if all(carries(ctx, s, k) for k in kinds)]
     return kept or list(skills)
+
+
+# (SEARCHB31; BUILDTEST10 F28, THE USER's own bt47: Benevolence required, no main named, delivered a SPELL main beside it:
+# "the main can't cast" its weapon, 5,159 DPS all from the off hand's shrine) A REQUIRED martial main-hand weapon steers a
+# free main to the attacks that use it: its lines ("with this weapon", Adds damage to Attacks, its ailments) pay off only
+# the attacks it is used with. Caster weapons (Wand, Sceptre, a Staff) and off-hand items don't narrow the list; nor a
+# request that asks for Spells, or a minion main (its own rule). All skills unchanged when none qualifies.
+# POE2_SEARCH_REQUIRED_WEAPON_MAIN=0: off.
+REQUIRED_WEAPON_MAIN = os.environ.get("POE2_SEARCH_REQUIRED_WEAPON_MAIN", "1") != "0"
+CASTER_KINDS = frozenset({"Wand", "Sceptre", "Staff"})
+
+
+def required_weapon_kinds(ctx: Any) -> list[str]:
+    """The martial main-hand weapon types among the request's required hand items (required_items.required_hand_items)."""
+    from builder.data.rules import OFF_HAND_ITEMS
+    from builder.search import required_items
+
+    out = []
+    for _, kind, _sub in required_items.required_hand_items(ctx):
+        if kind and kind not in OFF_HAND_ITEMS and kind not in CASTER_KINDS and kind not in out:
+            out.append(kind)
+    return out
+
+
+def weapon_filter(ctx: Any, skills: list[str], kinds: list[str]) -> list[str]:
+    """The skills that are Attacks usable with every required weapon kind (their weaponTypes list it; skeletons.usable_with);
+    all unchanged when none is."""
+    from builder.search.skeletons import usable_with
+
+    gems = getattr(ctx, "all_gems", None) or ctx.gems
+    kept = [s for s in skills if "Attack" in ((gems.get(s) or {}).get("skillTypes") or ())
+            and (gems.get(s) or {}).get("weaponTypes") and all(usable_with(gems[s], k) for k in kinds)]
+    return kept or list(skills)
