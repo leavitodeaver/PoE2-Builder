@@ -1,0 +1,33 @@
+"""R10 MODEL24 (the manager 13 Dec 04:18 / 06:35 (4): ITEMS11's Reins of the Lord Spark read 0 DPS once part of its cost
+became a Life cost): the cost cap's Life pool, pinned. It already pays Life costs from a FULL starting pool, spread over
+the fight (models.cost_pace's start), and from every Life recovery source (objective.SUSTAIN_POOLS["Life"]: regeneration,
+leech, on hit, flasks, recoup ...). A pool with income waits between uses (THE USER's rule: the pool regenerates, the next
+use waits): the pace is income / (spend - the starting pool's share), never 0. With NO Life income at all (ITEMS11's probe
+build: PoB's LifeRegenRecovery 0, no leech / flask / recoup), the starting Life pays its casts and nothing refills it, so
+a main that is the build's damage never finishes the fight at any pace: x0, the same reading mom21's casts-between rule
+gives at zero income (casts = h / (e^(hc/I) - 1) -> 0 as I -> 0). Pure."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import models
+
+
+def test_a_life_cost_with_income_waits_and_never_reads_zero():
+    # (10 Life/s of costs, 2 Life/s of recovery, a 2,000 Life pool spread over a fight of 0.001 fights a second)
+    steady = models.cost_pace(2.0, 10.0)
+    paced = models.cost_pace(2.0, 10.0, start=2000.0, ratio=0.001)
+    assert steady == pytest.approx(0.2) and paced == pytest.approx(2.0 / (10.0 - 2.0)) and paced > steady > 0
+
+
+def test_the_starting_life_pays_a_fight_it_covers_in_full():
+    assert models.cost_pace(0.0, 10.0, start=2000.0, ratio=0.01) == 1.0  # (k = 20 a second >= the 10 spent)
+
+
+def test_no_life_income_at_all_never_finishes_a_fight_the_pool_cannot_cover():
+    assert models.cost_pace(0.0, 10.0, start=2000.0, ratio=0.001) == 0.0
+    scale, row = models.mana_cap_row({"Life": (0.0, "none", 10.0)}, "Spark", [], False, starts={"Life": 2000.0},
+                                     fight=(0.001, "the boss's pool over the build's DPS"))
+    assert scale == 0.0 and row["label"].startswith("Life paid a second")
+    assert "runs dry and no income refills it" in row["basis"]
+    assert "add Life recovery" in row["play"]

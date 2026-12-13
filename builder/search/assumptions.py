@@ -26424,15 +26424,19 @@ class Assumptions:
                                             "PoisonChance", "PoisonChanceOnHit"])  # (PoB's main: PoisonChance, CalcSections 1091)
         chance = number(stats.get("PoisonChanceOnHit")) or number(stats.get("PoisonChance"))
         # (R10 MODEL22, AUDIT89 A67-204) the main's Poisons at the pace the cost cap lets it keep (main_use_cut)
+        # (R10 MODEL24, AUDIT92 A67-254, an OVERCOUNT) and at the share of the fight it is pressed: main_time_share (its
+        # press scale x the time objective.busy() takes x the cost cap's cut, each once), as every reader of the main's
+        # hits that objective.dps adds whole; PoB's Speed is the main pressed all fight
+        share, share_how = Assumptions.acidic_main_share(self, skills, main)
         h = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
-             * min(chance, 100.0) / 100 * main_use_cut(build, main))
+             * min(chance, 100.0) / 100 * share)
         throws, how = self.throw_rate(models.ACIDIC_CONCOCTION)
         # (PoB's PoisonDPS carries this model's own last factor, set in the round before: taken back out, so it never
         # compounds; the factor is never 0: never throwing, x1, is always among the cadences)
         last = getattr(self, "acidic_factor", 1.0) or 1.0
         if rules10.on():  # (MODEL15, GAP3: 1.0's rework, models.acidic_necrotic_model; the 0.5 burst is gone)
             cloud = self.acidic_cloud_inputs(number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0,
-                                                                              100.0) / 100)
+                                                                              100.0) / 100, (share, share_how))
             if cloud is not None:  # (MODEL20: its cloud + Detonated blast, on the 1.0 data patch's sets)
                 factor, added, notes = models.acidic_cloud_10_model(
                     throws, h, number(stats.get("PoisonStacksMax")) or 1.0, number(stats.get("PoisonDuration")),
@@ -26451,7 +26455,21 @@ class Assumptions:
         self.acidic_factor = factor
         return models.acidic_burst_mods(factor, burst), [note]
 
-    def acidic_cloud_inputs(self, main_hits: float) -> tuple | None:
+    def acidic_main_share(self, skills: list[dict], main: str | None) -> tuple[float, str]:
+        """(R10 MODEL24, AUDIT92 A67-254) (the main's share of the fight, how) for Acidic Concoction's readers of the
+        main's hits: main_time_share (press scale x (1 - busy) x the cost cap's cut, the main-skill hit cut too); a
+        build with no objective (a test double) the cost cap's cut alone (main_use_cut), as before."""
+        build = self.build
+        group = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
+        if not callable(getattr(getattr(build, "objective", None), "busy", None)):
+            cut = main_use_cut(build, main, group.get("index"))
+            return cut, ("the cost cap's cut" if cut < 1 else "")
+        skill = next((models.Skill.of(s) for s in skills if not s.get("disabled") and s.get("name") == main
+                      and s.get("group") == group.get("index")), None)
+        share = main_time_share(build, skill)
+        return share, ("its share of the fight: the press / busy time and the cost cap's cut" if share < 1 else "")
+
+    def acidic_cloud_inputs(self, main_hits: float, share: tuple[float, str] | None = None) -> tuple | None:
         """(R10 MODEL20, models.acidic_cloud_10_model) (Gas Cloud row, Explosion row, Detonations a second, the share of a
         cloud's life the boss stays inside, the share still inside at a Detonator's wait, how the Detonations, how the
         stay) for the first enabled Acidic Concoction group, from setRates; None where PoB's data has no Gas Cloud set
@@ -26473,10 +26491,16 @@ class Assumptions:
         if main and conditions_mod.DETONATOR in skill_types_of(build.ctx, main):  # (SEARCH40: skill_types)
             # (R10 MODEL22, AUDIT89 A67-204, an OVERCOUNT) at the pace the cost cap lets the main keep (main_use_cut,
             # COST_CUT_READERS' one shared path), not PoB's uncut Speed
-            cut = main_use_cut(build, main, main_group.get("index"))
+            # (R10 MODEL24, AUDIT92 A67-254, an OVERCOUNT) and at its share of the fight (acidic_main_share: the press /
+            # busy time too, main_time_share), the one share acidic_burst_lines reads the main's Poisons at
+            if share is None:
+                cut = main_use_cut(build, main, main_group.get("index"))
+                cut_how = "the cost cap's cut" if cut < 1 else ""
+            else:
+                cut, cut_how = share
             rate += max(main_hits, 0.0) * cut
             det_how = (f"{main} (a Detonator) {main_hits * cut:.2f} hits a second"
-                       + (f" (x{cut:.2f}: the cost cap's cut)" if cut < 1 else "") + f"; {det_how}")
+                       + (f" (x{cut:.2f}: {cut_how})" if cut < 1 and cut_how else "") + f"; {det_how}")
         boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
                 bosses.HELD_INPUT: getattr(build, "boss_held", None)}
         life = number(cloud.get("Duration")) or models.ACIDIC_CLOUD_SECONDS

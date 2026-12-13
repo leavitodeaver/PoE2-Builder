@@ -91,7 +91,8 @@ def test_acidic_burst_lines_reads_the_patched_sets_and_a_detonator_main(monkeypa
 
     me = SimpleNamespace(build=B(), main_skill=lambda: "Explosive Shot", throw_rate=lambda n: (0.5, "flask"),
                          acidic_factor=1.0, detonator_rate=lambda index: (0.0, "no Detonator in the build"))
-    me.acidic_cloud_inputs = lambda hits: Assumptions.acidic_cloud_inputs(me, hits)
+    me.acidic_cloud_inputs = lambda hits, share=None: Assumptions.acidic_cloud_inputs(me, hits, share)
+    me.acidic_main_share = lambda skills, main: Assumptions.acidic_main_share(me, skills, main)
     mods, notes = Assumptions.acidic_burst_lines(me)
     assert notes[0]["entry"] == models.ACIDIC_CLOUD_ENTRY_10
     assert "Explosive Shot (a Detonator) 2.00 hits a second" in notes[0]["basis"]
@@ -99,3 +100,50 @@ def test_acidic_burst_lines_reads_the_patched_sets_and_a_detonator_main(monkeypa
     sets[1:] = []  # (no data patch: the Necrotic transform alone, as before)
     mods, notes = Assumptions.acidic_burst_lines(me)
     assert notes[0]["entry"] == models.ACIDIC_ENTRY_10 and models.added_total(mods) == 0
+
+
+def test_a_detonator_main_sets_off_the_clouds_at_its_share_of_the_fight(monkeypatch):
+    """(R10 MODEL24, AUDIT92 A67-254, an OVERCOUNT) a Detonator main pressed 60% of the fight (objective.busy 0.4)
+    Detonates the clouds and lays its Poisons at that share (main_time_share), not at PoB's Speed for the whole fight."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    sets = [CLOUD, BLAST]
+    seen = {}
+
+    class B:
+        ctx = SimpleNamespace(gems={"Explosive Shot": {"skillTypes": ["Attack", conditions.DETONATOR]}}, request=None)
+        boss_held = None
+        main_cost_cut = None
+        main_hit_cut = None
+        objective = SimpleNamespace(press_scales={}, busy=lambda: 0.4)
+
+        def groups(self):
+            return [{"index": 1, "enabled": True, "skills": [{"name": "Explosive Shot"}]},
+                    {"index": 2, "enabled": True, "skills": [{"name": "Acidic Concoction"}]}]
+
+        def main_group(self):
+            return self.groups()[0]
+
+        def call(self, name, **kw):
+            if name == "activeSkills":
+                return {"skills": [{"name": "Acidic Concoction", "group": 2}, {"name": "Explosive Shot", "group": 1}]}
+            if name == "setRates":
+                return {"sets": sets}
+            return {"PoisonDPS": 1000.0, "PoisonStacksMax": 4, "PoisonDuration": 4.0, "Speed": 2.0, "HitChance": 100.0,
+                    "PoisonChance": 100.0}
+
+    me = SimpleNamespace(build=B(), main_skill=lambda: "Explosive Shot", throw_rate=lambda n: (0.5, "flask"),
+                         acidic_factor=1.0, detonator_rate=lambda index: (0.0, "no Detonator in the build"))
+    me.acidic_cloud_inputs = lambda hits, share=None: seen.setdefault("cloud", Assumptions.acidic_cloud_inputs(
+        me, hits, share))
+    me.acidic_main_share = lambda skills, main: Assumptions.acidic_main_share(me, skills, main)
+    mods, notes = Assumptions.acidic_burst_lines(me)
+    assert seen["cloud"][2] == pytest.approx(2.0 * 0.6)  # (the Detonations a second: 2 hits x 60% of the fight)
+    assert "1.20 hits a second (x0.60: its share of the fight" in notes[0]["basis"]
+    me.build.objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0)  # (pressed all fight: as before)
+    seen.clear()
+    Assumptions.acidic_burst_lines(me)
+    assert seen["cloud"][2] == pytest.approx(2.0)
