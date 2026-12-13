@@ -5543,9 +5543,22 @@ def low_life_share(build: Any) -> tuple[float, str]:
     mult = number((getattr(build, "stats", None) or {}).get("CullMultiplier"))  # (the objective's base fields carry it)
     cull = min(max(1.0 - 1.0 / mult, 0.0), 0.99) if mult > 1.0 else 0.0
     share = max(LOW_LIFE_SHARE * life - cull, 0.0) / (1.0 - cull)
+    hit_how = ""
+    if boss == "a map monster":  # (R10 MAP4, the manager 08:13: each map monster's OWN Low Life, by the hit's size)
+        from builder.search import objective as objective_mod, recovery
+
+        stats = {**(getattr(build, "stats", None) or {}), **(getattr(build, "boss_stats", None) or {})}
+        monster = packs.monster_life(number(stats.get(recovery.MAPPING_KEY)), stats)
+        minion = objective_mod.per_second(stats, "Minion.") > objective_mod.per_second(stats)
+        hit = number(stats.get(("Minion." if minion else "") + "AverageDamage"))
+        if monster > 0 and hit > 0:
+            share = packs.low_life_damage_share(hit / monster, LOW_LIFE_SHARE, cull)
+            hit_how = (f"; each hit {hit:,.0f} against an average map monster's {monster:,.0f} Life ({hit / monster:.0%} "
+                       f"of it): {share:.1%} of the damage lands on Low Life (a hit that kills from above 35% deals none "
+                       "there)")
     how = (f"Low Life is 35% of {boss}'s Life, {life:.1%} of its Life + Energy Shield"
            + (f"; the build Culls at {cull:.1%} of the pool (PoB's CullMultiplier x{mult:.3f}), never dealt"
-              if cull > 0 else ""))
+              if cull > 0 else "") + hit_how)
     return share, how
 
 

@@ -77,7 +77,8 @@ def test_boss_and_other_requests_and_the_switch_are_unchanged(monkeypatch):
 def test_the_bridge_writes_every_rarity_threshold():
     lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'var:match("^cullingStrike(%a+)Threshold$")' in lua
-    assert 'for _, rarity in ipairs({ "Normal", "Magic", "Rare" }) do' in lua  # (PoB's own put back each reset)
+    assert 'for _, rarity in ipairs({ "Normal", "Magic", "Rare", "Unique" }) do' in lua  # (PoB's own put back each
+    # reset; Unique in the same loop since MAP4's 115db6203, the 200-locals boot fix)
 
 
 def test_the_rows_and_the_corpse_resistance():

@@ -314,6 +314,27 @@ def _table(path: str, name: str) -> tuple[float, ...]:
     return tuple(float(v) for v in m.group(1).split(",") if v.strip()) if m else ()
 
 
+def low_life_damage_share(hit: float, low: float = 0.35, cull: float = 0.0) -> float:
+    """(R10 MAP4; the manager 13 Dec 08:13, per-monster Low Life) The share of the damage that counts against one map
+    monster on Low Life (its last `low` of its Life, KeywordPopups LowLife), for hits of `hit` of its Life each, the
+    fight ending at `cull` (the Cull's threshold): a hit counts on Low Life when it LANDS with the monster at `low` or
+    less, and only up to what is left above the cull (overkill isn't dealt). A build that kills from above `low` in one
+    hit deals nothing on Low Life (a one-shot: 0); a small hit tends to (low - cull) / (1 - cull), the boss reading."""
+    low, cull = min(max(low, 0.0), 1.0), min(max(cull, 0.0), 0.99)
+    smooth = max(low - cull, 0.0) / (1.0 - cull)
+    if hit <= 1e-3:
+        return smooth
+    left, on_low, total, steps = 1.0, 0.0, 0.0, 0
+    while left > cull + 1e-12 and steps < 10_000:
+        dealt = min(hit, left - cull)
+        if left <= low + 1e-12:
+            on_low += dealt
+        total += dealt
+        left -= hit
+        steps += 1
+    return on_low / total if total > 0 else 0.0
+
+
 def map_enemy_config(level: float, juice_value: object = None) -> dict:
     """bridge.resetConfig's `boss` for a mapping request (the note above): the worst-case pinnacle's hits and pace, the
     map monsters' resistances / Armour / Evasion / Culling threshold, not a boss, at the area level."""

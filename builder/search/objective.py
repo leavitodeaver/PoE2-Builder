@@ -1325,18 +1325,23 @@ class Objective:
 
     def clear_damage(self, stats: dict) -> float:
         """Damage per target while clearing: like boss DPS, but on-death effects count (clearing
-        kills enemies, which is what sets them off)."""
+        kills enemies, which is what sets them off). (R10 MAP4; the manager 13 Dec 08:13, AUDIT92 A67-261's older gap)
+        With dps()'s added sources (models' damage computed outside PoB, LedgerAddedDPS), its part-time effects' uptime_factor and its Low Life weight (life_factor: on a mapping request
+        each map monster's own Low Life, inner.low_life_share), and the map Rares' credit."""
+        added = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
+        scale = (number(getattr(self, "life_factor", 1.0)) * number(getattr(self, "uptime_factor", 1.0))
+                 * self.map_rares())
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                return no_residue(full + self.rescaled(stats), full) * self.map_rares()
-        return main_dps(stats) * self.main_entry_scale() * self.map_rares()
+                return (no_residue(full + self.rescaled(stats), full) + added) * scale
+        return (main_dps(stats) * self.main_entry_scale() + added) * scale
 
     def map_rares(self) -> float:
         """(R10 MAP4; AUDIT92 A67-261) The map Rares' "against Rare or Unique" credit (packs.rare_credit's whole_scales
         entry) on the CLEAR damage too: before, it scaled only dps(), so a mapping search's clear score never saw it
-        while the report row showed it. Only that entry: the other whole_scales are the boss fight's (a named gap: the
-        clear also leaves out added / life_factor / uptime_factor, older, AUDIT92)."""
+        while the report row showed it. Only that entry: the other whole_scales are the boss fight's (added /
+        life_factor / uptime_factor are clear_damage's own since MAP4 pass 15)."""
         from builder.search import packs
 
         return max(number((getattr(self, "whole_scales", None) or {}).get(packs.RARE_CREDIT_KEY, 1.0)), 0.0)
