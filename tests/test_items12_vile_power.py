@@ -60,3 +60,16 @@ def test_the_flask_gains_a_burst_capped_at_half_its_maximum():
     assert flasks.charges_per_second(info, gain, "Mana") == pytest.approx(base + 5.0)
     assert flasks.charges_per_second(info, gain, "Life") == pytest.approx(flasks.charges_per_second(
         info, flasks.Charges(), "Life"))
+
+
+def test_tidebreakers_anchor_drop_fires_on_the_boss_heavy_stuns_capped_by_its_cooldown():
+    from builder.search import models
+
+    mods, notes, full = models.anchor_drop_model(0.2, "test", [(3, 2.0)], 1)
+    assert notes[0]["value"] == pytest.approx(0.2) and full == {3: None} and mods
+    mods, notes, full = models.anchor_drop_model(1.5, "test", [(3, None)], 1)
+    assert notes[0]["value"] == pytest.approx(0.5) and "Cooldown's cap" in notes[0]["basis"]  # (2 s: 0.5 a second)
+    mods, notes, full = models.anchor_drop_model(0.0, "test", [(3, 2.0)], 1)
+    assert notes[0]["value"] == 0 and full == {}
+    entry = ledger.model_entry("Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies")
+    assert entry is not None and entry.raw["model"] == "anchor_drop"

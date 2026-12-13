@@ -1,0 +1,15 @@
+# ITEMS12 (13 Dec 2026): the tool_status sweep (the manager 13 Dec 04:29 (2)): 1.0 unique lines still not counted.
+
+- id: model-items12-tidebreaker-anchor-drop
+  title: "Tidebreaker: \"Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies\" (models.anchor_drop_model, Assumptions.anchor_drop)"
+  kind: model
+  model: anchor_drop
+  match: '^Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies$'
+  confidence: MEDIUM
+  notes: >-
+    One Anchor Drop a Heavy Stun of the boss (a Unique qualifies), at the boss's Heavy Stuns a second
+    (models.heavy_stun_rate), at most one per its Cooldown (2 s in the 1.0 data, PoB's useRates row first); its group
+    into Full DPS as a side group. PoB gives the skill no trigger (InbuiltTrigger), so it scored 0 before. The Anchor
+    lands 1.5 s after on the stunned boss: taken to hit (MEDIUM). Not counted: the adds' Heavy Stuns, a minion's.
+  sources: ["builder/search/models.py (anchor_drop_model)", "builder/search/assumptions.py (Assumptions.anchor_drop)", "data/pob-data-1_0/game-27335028/Data/Skills/act_str.lua (AnchorDropPlayer)"]
+  status: proposed

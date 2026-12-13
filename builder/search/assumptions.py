@@ -9321,6 +9321,9 @@ class Assumptions:
         smash_mods, smash_notes, smash_groups = self.smash_smithereens(stats, found, main)  # (COV70: Facebreaker)
         storm_mods, storm_notes = storm_mods + smash_mods, storm_notes + smash_notes
         storm_groups = {**storm_groups, **smash_groups}
+        anchor_mods, anchor_notes, anchor_groups = self.anchor_drop(stats, found, main)  # (ITEMS12: Tidebreaker)
+        storm_mods, storm_notes = storm_mods + anchor_mods, storm_notes + anchor_notes
+        storm_groups = {**storm_groups, **anchor_groups}
         feral_mods, feral_notes, feral_groups = self.feral_invocation(stats, found, main, inputs)  # (COV71)
         storm_mods, storm_notes = storm_mods + feral_mods, storm_notes + feral_notes
         storm_groups = {**storm_groups, **feral_groups}
@@ -25890,6 +25893,22 @@ class Assumptions:
                    if spot else {})
             smash_rows.append((index, row.get("cooldown")))
         return models.smash_smithereens_model(stuns, stun_how, smash_rows, main.group if main is not None else None)
+
+    def anchor_drop(self, stats: dict, found: list[models.Skill], main: models.Skill | None
+                    ) -> tuple[list[dict], list[dict], dict[int, None]]:
+        """(ITEMS12) Tidebreaker's Anchor Drop at the boss's Heavy Stuns (models.anchor_drop_model), each group holding
+        it with its own Cooldown from PoB's useRates row (as smash_smithereens)."""
+        at = sorted({s.group for s in found if s.name == models.ANCHOR_SKILL and s.group is not None})
+        if not at:
+            return [], [], {}
+        stuns, stun_how = models.heavy_stun_rate(stats)
+        rows = []
+        for index in at:
+            spot = self.skill_spot(index, models.ANCHOR_SKILL)
+            row = (next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+                   if spot else {})
+            rows.append((index, row.get("cooldown")))
+        return models.anchor_drop_model(stuns, stun_how, rows, main.group if main is not None else None)
 
     def feral_invocation(self, stats: dict, found: list[models.Skill], main: models.Skill | None,
                          inputs: models.Inputs) -> tuple[list[dict], list[dict], dict[int, None]]:

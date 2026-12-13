@@ -38922,6 +38922,55 @@ def smash_smithereens_model(stuns: float, stun_how: str, groups: list[tuple], ma
     return mods, notes, full
 
 
+# Tidebreaker's Anchor Drop (ITEMS12; the manager 13 Dec 04:29 (2), the tool_status sweep: "What triggers Anchor Drop
+# isn't counted yet"; ITEMS9's gap row, 1.0.0 notes line 351). The 1.0 Tidebreaker grants "Level (1-20) Anchor Drop" and
+# "Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies". The skill (1.0 PoB data, game 27335028,
+# act_str.lua AnchorDropPlayer): "After Heavy Stunning a Rare or Unique enemy, ... an Anchor that falls from the sky onto
+# your target, Slamming into the ground after a short delay"; Attack / Melee / Slam / Area / InbuiltTrigger / Triggered /
+# Cooldown 2 s, 1 stored use; 580% (level 1) to 1529% (level 20) base damage; trigger_anchor_drop_% 100; a 1.5 s fall
+# (skill_unscalable_fall_time_ms) and a 2.4 m radius on the stunned target. PoB gives it no trigger (as Smash to
+# Smithereens: its group scored 0). Now: one Anchor a Heavy Stun of the boss (a Unique: it qualifies), the boss's Heavy
+# Stuns a second from heavy_stun_rate (every source's fill against the boss's threshold), at most one per its Cooldown
+# (PoB's, with the build's Cooldown Recovery). The Anchor lands 1.5 s after on the stunned boss: taken to hit it (the
+# boss is Heavy Stunned when it starts falling; MEDIUM: a short Heavy Stun ending before it lands and the boss moving off
+# isn't read). Not counted: the adds' Heavy Stuns (preset adds are taken as neither Rare nor Unique: an undercount where
+# they are); a minion's Heavy Stun ("when YOU Heavy Stun", as Smash). No Heavy Stun: 0, said (CLAUDE.md: no source).
+ANCHOR_SKILL = "Anchor Drop"
+ANCHOR_COOLDOWN = 2.0  # s, AnchorDropPlayer's own (PoB's row first)
+
+
+def anchor_drop_model(stuns: float, stun_how: str, groups: list[tuple], main_group: int | None
+                      ) -> tuple[list[dict], list[dict], dict[int, None]]:
+    """(ITEMS12, the note above) `stuns` the boss's Heavy Stuns a second (heavy_stun_rate, `stun_how`); `groups`
+    [(group index, Cooldown s or None)] each holding Anchor Drop -> (a group-scoped trigger rate each, notes,
+    {side group: None} for Full DPS where the rate is above 0)."""
+    mods, notes, full = [], [], {}
+    for index, cooldown in groups:
+        wait = number(cooldown) if cooldown and number(cooldown) > 0 else ANCHOR_COOLDOWN
+        rate = min(max(0.0, number(stuns)), 1.0 / wait)
+        mods += in_group(trigger_rate(ANCHOR_SKILL, rate), index, {ANCHOR_SKILL})
+        label = "Tidebreaker: Anchor Drops a second*"
+        if rate <= 0:
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": (f"the boss is never Heavy Stunned ({stun_how}): \"Trigger Anchor Drop Skill when "
+                                    "you Heavy Stun Rare and Unique Enemies\", so no Anchor (0, CLAUDE.md: no source)"),
+                          "play": "Nothing in the build Heavy Stuns the boss: Tidebreaker's Anchor Drop adds nothing"})
+            continue
+        if index != main_group:
+            full[index] = None
+        capped = " (its Cooldown's cap)" if rate >= 1.0 / wait - 1e-9 else ""
+        notes.append({"label": label, "value": round(rate, 3), "confidence": "MEDIUM",
+                      "basis": (f"one Anchor a Heavy Stun of the boss (a Unique): {stuns:.3f} Heavy Stuns a second "
+                                f"({stun_how}), at most one per {wait:.2f} s Cooldown{capped}: \"Trigger Anchor Drop "
+                                "Skill when you Heavy Stun Rare and Unique Enemies\" (AnchorDropPlayer, 1.0 data), "
+                                "landing 1.5 s later on the stunned boss (taken to hit, MEDIUM). PoB gives it no "
+                                "trigger (0 before). The adds' Heavy Stuns not counted (an undercount where they are "
+                                "Rare); a minion's Heavy Stun does not Trigger it"),
+                      "play": (f"Heavy Stun the boss: each Heavy Stun drops Tidebreaker's Anchor on it. Without Heavy "
+                               f"Stuns +0; with them {rate:.2f} Anchors a second")})
+    return mods, notes, full
+
+
 # Seraph's Heart (COV70; the coverage ranking's gem-stat "damage" slice: support_seraphs_heart_enemy_hits_%_chance_to_treat_
 # all_resistances_as_90% "PoB never reads this stat"; 12 of NINJA1's 305 builds socket it). The support (game 26650308,
 # SupportSeraphsHeartPlayer, requireSkillTypes Persistent + Buff, constant 20): "Enemy Hits have {0}% chance to treat all
