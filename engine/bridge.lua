@@ -6302,6 +6302,11 @@ local function installDerived()
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
+			-- (ITEMS14, A67-251: assumptions.reins_petrified) PoB's global Armour multiplier, what a Global Armour BASE is
+			-- multiplied by (CalcDefence 1343 / 1357: its mods Armour, ArmourAndEvasion, Defences)
+			if env and env.player and env.player.modDB and env.player.output then
+				env.player.output.LedgerArmourMult = calcLib.mod(env.player.modDB, nil, "Armour", "ArmourAndEvasion", "Defences")
+			end
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)

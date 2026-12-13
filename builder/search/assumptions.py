@@ -4916,6 +4916,34 @@ def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) ->
     return total, "; ".join(parts) or "no press rate"
 
 
+# (ITEMS14, AUDIT92 A67-251, an OVERCOUNT) Petrified Blood's "additional Armour equal to your Unreserved maximum Life"
+# (KeywordPopups, game 27353744) doesn't say whether increased Armour applies to it (UNVERIFIED in game; poe2db's
+# keyword text is the same words). The headline is the LOWER reading, added AFTER increases: the BASE given PoB is the
+# Armour over PoB's global Armour multiplier (bridge LedgerArmourMult: calcLib.mod of Armour / ArmourAndEvasion /
+# Defences, CalcDefence 1343-1357), so PoB's multiply gives it back unscaled. The other reading (PoB's own 'armour equal
+# to reserved mana' way, before increases) is a row. And the share of the fight it is up is taken of the REDUCTION, not
+# of the Armour: PoB's Armour reduction A / (A + 10 hit) is concave in A, so the average Armour read ~7% where the
+# average reduction is ~5% (15% of 5,000 Armour against a 1,000 hit). The Armour given is the one whose reduction at the
+# boss's mean Physical hit (boss_hits.mean_hits) is (1 - up) R(A0) + up R(A0 + Life), A0 PoB's Armour without it.
+def petrified_armour_base(a0: float, delta: float, up: float, hit: float, mult: float, cap: float = 90.0,
+                          ratio: float = 10.0) -> tuple[float, float]:  # (boss_hits.ARMOUR_RATIO, PoB Data.lua)
+    """(Armour BASE to give PoB, the average reduction %) for `delta` Armour up `up` of the fight on top of `a0`, against
+    a Physical hit `hit`, PoB's global Armour multiplier `mult` (the note above). No Physical hit: the average Armour."""
+    if delta <= 0 or up <= 0:
+        return 0.0, 0.0
+    mult = mult if mult > 0 else 1.0
+    if hit <= 0:
+        return min(up, 1.0) * delta / mult, 0.0
+
+    def dr(a: float) -> float:
+        return min(100 * a / (a + ratio * hit), cap) if a > 0 else 0.0
+
+    up = min(up, 1.0)
+    r = (1 - up) * dr(a0) + up * dr(a0 + delta)
+    a_eq = a0 + delta if r >= cap else ratio * hit * r / (100 - r)
+    return max(a_eq - a0, 0.0) / mult, r
+
+
 def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(ITEMS11; boss_hits' Reins of the Lord note) (mods, notes): Petrified Blood's "additional Armour equal to your
     Unreserved maximum Life" x the share of the fight it is up, from the build's own Life loss: the boss's hits reaching
@@ -4927,7 +4955,8 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
 
     if boss_hits.REINS_ENTRY in forbidden:
         return [], []
-    wanted = [*objective.RECOVERY_INPUTS, *objective.SUSTAIN_FIELDS, "LifeUnreserved", "LifePerSecondCost", "Life"]
+    wanted = [*objective.RECOVERY_INPUTS, *objective.SUSTAIN_FIELDS, "LifeUnreserved", "LifePerSecondCost", "Life",
+              "Armour", "LedgerArmourMult", "PhysicalDamageReductionMax"]
     if missing := [f for f in dict.fromkeys(wanted) if f not in stats]:  # (the request's objective may not ask for them)
         stats = {**stats, **build.call("stats", fields=missing)}
     every = objective.benefit_every(stats)
@@ -4946,20 +4975,32 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
     up, cycle = boss_hits.reins_petrified_uptime(life, growth, fight)
     build.petrified_uptime = up
     unreserved = number(stats.get("LifeUnreserved")) or life
-    armour = up * unreserved
+    # (A67-251: petrified_armour_base's note) the lower reading, after increases, at the average reduction
+    mult = number(stats.get("LedgerArmourMult")) or 1.0
+    a0 = max(number(stats.get("Armour")) - number(getattr(build, "petrified_prior", 0.0)) * mult, 0.0)
+    phys = number(boss_hits.mean_hits(boss_hits.boss_name(stats)).get("Physical"))
+    base, avg_dr = petrified_armour_base(a0, unreserved, up, phys, mult,
+                                         number(stats.get("PhysicalDamageReductionMax")) or 90.0)
+    build.petrified_base = base
+    armour = base * mult  # (the Armour it gives, after PoB's multiply)
+    higher = up * unreserved * mult  # (the other reading: the average Armour, scaled by increases: the old headline)
     every_how = (f"one every {cycle:,.1f} s (half your {life:,.0f} Life / {growth:,.0f} a second)"
                  if cycle != float("inf") else "never (no net Corrupted Blood growth)")
     note = {"label": "Reins of the Lord: Petrified Blood*", "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
-            "value": f"+{armour:,.0f} Armour ({up:.0%} uptime)" if armour > 0 else "0 (never reached)",
+            "value": (f"+{armour:,.0f} Armour ({up:.0%} uptime of +{unreserved:,.0f}, at the average reduction)"
+                      if armour > 0 else "0 (never reached)"),
             "basis": (f"Corrupted Blood gained a second: your Life lost to damage {damage:,.0f} (the boss's hits reaching "
                       f"Life {hit:,.0f} at {landed:.2f} landed hits a second, the 'when hit' pace; your damage over time "
                       f"{dot:,.0f}) x {1 - less:.0%} (it removes as much as it adds, less the reduced additional loss) + "
                       f"Life costs {costs:,.0f} - excess Life recovery {excess:,.0f} = {growth:,.0f}; {every_how}; each "
                       + (f"up 10 s, none in the first cycle of the {fight:,.0f} s fight ({fight_how}): up {up:.0%} of it; "
                          if fight > 0 else f"up 10 s; no fight length ({fight_how}): the steady share, {up:.0%}; ")
-                      + f"Armour equal to your {unreserved:,.0f} Unreserved maximum Life x {up:.0%} = {armour:,.0f} "
-                      "(to PoB as Armour BASE, so increased Armour scales it, as PoB's own 'armour equal to your reserved "
-                      "mana': UNVERIFIED in game). Not counted (each a lower uptime): the boss's own Corrupted Blood, "
+                      + f"Armour equal to your {unreserved:,.0f} Unreserved maximum Life, up {up:.0%}: on your "
+                      f"{a0:,.0f} Armour against the boss's mean {phys:,.0f} Physical hit, the average reduction "
+                      f"{avg_dr:.1f}%, the same as +{armour:,.0f} Armour all fight (the reduction is averaged, not the "
+                      "Armour: A67-251). Added AFTER increases, the lower reading (UNVERIFIED in game: the keyword "
+                      f"doesn't say; to PoB as Armour BASE {base:,.0f} = it / your x{mult:.2f} Armour multiplier). "
+                      "Other Physical reduction left out of the curve. Not counted (each a lower uptime): the boss's own Corrupted Blood, "
                       "other skills' Life costs, Petrified Blood's delayed loss; nor its 20% hit-loss delay against one "
                       "big hit. PoB reads none of the three lines (0 before)"),
             "play": ("Petrified Blood comes from losing Life: Life costs (the Scarlet Pendant's Mana-to-Life cost), "
@@ -4974,10 +5015,15 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
                     "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
                     "basis": ("Petrified Blood prevents 20% of the Life Loss from Hit damage (then you lose 150% of it "
                               "over 4 s: counted in the recovery reading), so while it is up a hit must deal 1.25x your "
-                              "Life to kill you; the tool's score has no single-hit reading, so this row informs only")}]
+                              "Life to kill you; the tool's score has no single-hit reading, so this row informs only")},
+             {"label": "Reins of the Lord: Petrified Blood if increased Armour applies (row, not scored)",
+              "value": f"+{higher:,.0f} average Armour" if higher > 0 else "0 (never up)",
+              "entry": boss_hits.REINS_ENTRY, "confidence": "LOW",
+              "basis": (f"the other reading: the {unreserved:,.0f} Armour before increases (x{mult:.2f}), as PoB's own "
+                        "'armour equal to your reserved mana'; UNVERIFIED in game, so not the headline (A67-251)")}]
     if armour <= 0:
         return [], notes
-    return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], notes
+    return [models.raw_mod("Armour", "BASE", base, tag="PetrifiedBlood")], notes
 
 
 VILE_ENTRY = "model-items11-vile-communion"
@@ -13143,6 +13189,7 @@ class Assumptions:
                                                               low_how, forbidden)
             hand_mods, hand_notes = hand_mods + ew_mods, hand_notes + ew_notes
         build.petrified_uptime = 0.0  # (ITEMS11: Reins of the Lord's Petrified Blood, Build.added_stats; a round behind)
+        build.petrified_prior, build.petrified_base = getattr(build, "petrified_base", 0.0) or 0.0, 0.0  # (A67-251)
         if (any(boss_hits.REINS_GAIN.match((t or "").strip()) for t in texts)
                 and any(boss_hits.REINS_PETRIFY.match((t or "").strip()) for t in texts)):
             pb_mods, pb_notes = reins_petrified(build, self.cap_stats(build), forbidden)
