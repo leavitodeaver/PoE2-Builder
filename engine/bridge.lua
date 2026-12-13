@@ -3986,6 +3986,31 @@ local function setImpale(env)
 	output.LedgerImpaleCount = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),
 			num(gem["inflict_impale_X_times_on_hit"]), times)
 		+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
+	-- (R10 MODEL24, AUDIT92 A67-256, the manager's ruling 13 Dec 06:35) His Vile Intrusion (VileDisruptionPlayer) holds
+	-- inflict_impale_X_times_on_hit both as a constant 1 and per level (1 at levels 1-19, 2 at 20, 3 at 25: the 1.0
+	-- overlay's act_int.lua), which buildSkillInstanceStats sums: 2 / 3 / 4, the HEADLINE (the game files; poe2db's level
+	-- table shows the same). The 1.0.0 patch notes read 1 / 2 / 3 (the per-level part alone): published as the row's
+	-- count, LedgerImpaleCountNotes, for a gem whose set carries the stat both ways (nil otherwise)
+	output.LedgerImpaleCountNotes = nil
+	if set and gem["inflict_impale_X_times_on_hit"] then
+		local constant, leveled = 0, false
+		for _, c in ipairs(set.constantStats or { }) do
+			if c[1] == "inflict_impale_X_times_on_hit" then
+				constant = constant + num(c[2])
+			end
+		end
+		for _, s in ipairs(set.stats or { }) do
+			if s == "inflict_impale_X_times_on_hit" then
+				leveled = true
+			end
+		end
+		local perLevel = num(gem["inflict_impale_X_times_on_hit"]) - constant
+		if leveled and constant > 0 and perLevel > 0 then
+			output.LedgerImpaleCountNotes = math.max(1 + num(gem["number_of_additional_impaled_debuffs_to_apply"]),
+					perLevel, times)
+				+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
+		end
+	end
 end
 
 local function markShowAverage(env)
@@ -9431,7 +9456,7 @@ function bridge.useRates(args)
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
-					"LedgerImpaleCount", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
+					"LedgerImpaleCount", "LedgerImpaleCountNotes", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
 					-- (MECH88: each group's own ailment DPS, for the "Best <ailment> DPS" row when its source is used 0 times a
 					-- second: Assumptions.zero_use_ailments takes the next-best group's)
 					"PoisonDPS", "BleedDPS", "CorruptingBloodDPS", "BurningGroundDPS", "CausticGroundDPS",

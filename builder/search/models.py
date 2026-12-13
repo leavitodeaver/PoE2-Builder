@@ -28160,7 +28160,8 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "LedgerImpaleExtract", "AverageHit", "TotalDPS", "CritChance", "PhysicalHitAverage",
                  "PhysicalCritAverage", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
-                 "LedgerImpaleExtractEach"]  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
+                 "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
+                 "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
 IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
@@ -28251,7 +28252,20 @@ def impale_model(row: dict) -> tuple[float, str]:
                  f"Extract: {taken:.2f} Impales Extracted a hit, each {part['magnitude']:,.0f} Physical after mitigation "
                  f"(30% x{number(row.get('LedgerImpaleEffect')):.2f} magnitude), at {part['hits']:.2f} hits/s: "
                  f"{dps:,.0f} DPS (never expiring on the boss; the strongest-first pick taken as the average where the "
-                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)")
+                 "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part))
+
+
+def impale_notes_row(row: dict, part: dict) -> str:
+    """(R10 MODEL24, AUDIT92 A67-256, the manager's ruling 13 Dec 06:35) the row for a gem whose Impale count the game
+    files and the 1.0.0 patch notes give differently (His Vile Intrusion: the files' constant 1 + per-level 1 / 2 / 3,
+    summed by PoB = 2 / 3 / 4, the headline, as poe2db's level table; the notes' 1 / 2 / 3; bridge.setImpale's
+    LedgerImpaleCountNotes): the DPS at the notes' count. "" where the bridge published none."""
+    notes = number(row.get("LedgerImpaleCountNotes"))
+    if notes <= 0 or abs(notes - part["count"]) < 1e-9:
+        return ""
+    taken = min(part["chance"] * notes, part["extract"])
+    return (f"; row, the 1.0.0 patch notes' count ({notes:g} Impale(s) a hit, not the game files' {part['count']:g}): "
+            f"{part['hits'] * taken * part['magnitude']:,.0f} DPS")
 
 
 # (GEM70) Crystalline Shards (SupportCrystallineShardsPlayer; requires IceCrystal; game 26650308, PoB sup_int.lua
@@ -28422,12 +28436,19 @@ def crystal_impale_row(skill: str, explosions: float, hit: float, chance: float,
 def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) -> tuple[float, str]:
     """(DPS beyond impale_model's, how): every group's Impales (`others`: (name, uses a second, useRates row); the main
     skill's from main_row at its own rate) Extracted by every Attack group's hits, strongest Impales first, less the
-    main skill's own self-Extraction, which impale_model (and the bridge, per what-if) counts."""
+    main skill's own self-Extraction, which impale_model (and the bridge, per what-if) counts. (R10 MODEL24, A67-256) A
+    source whose row carries LedgerImpaleCountNotes (His Vile Intrusion: the 1.0.0 patch notes' count) gets a row at it."""
     sources, capacity, parts, own = [], 0.0, [], 0.0
+
+    def notes_rate(rate: float, part: dict, row: dict) -> float:  # (the same source at the notes' count)
+        notes = number(row.get("LedgerImpaleCountNotes"))
+        return rate * notes / part["count"] if notes > 0 and part["count"] > 0 else rate
+
     if main_row:
         m = impale_parts(main_row)
         if m["inflict"] > 0:
-            sources.append(("the main skill", m["hits"] * m["inflict"], m["magnitude"]))
+            rate = m["hits"] * m["inflict"]
+            sources.append(("the main skill", rate, m["magnitude"], notes_rate(rate, m, main_row)))
         capacity += m["hits"] * m["extract"]
         own = m["hits"] * min(m["inflict"], m["extract"]) * m["magnitude"] if m["extract"] > 0 else 0.0
     for name, uses, row in others:
@@ -28438,21 +28459,29 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         if hits <= 0:
             continue
         if o["inflict"] > 0:
-            sources.append((name, hits * o["inflict"], o["magnitude"]))
+            sources.append((name, hits * o["inflict"], o["magnitude"], notes_rate(hits * o["inflict"], o, row)))
             parts.append(f"{name} Impales {hits * o['inflict']:.2f}/s, each {o['magnitude']:,.0f}")
         if o["extract"] > 0:
             capacity += hits * o["extract"]
             parts.append(f"{name} Extracts {hits * o['extract']:.2f}/s")
     if not parts:
         return 0.0, ""
-    total, left = 0.0, capacity
-    for _, rate, magnitude in sorted(sources, key=lambda s: -s[2]):
-        took = min(rate, left)
-        total, left = total + took * magnitude, left - took
-    extra = max(total - own, 0.0)
+
+    def taken(at: int) -> float:  # (strongest Impales first, up to the Extractions a second)
+        total, left = 0.0, capacity
+        for source in sorted(sources, key=lambda s: -s[2]):
+            took = min(source[at], left)
+            total, left = total + took * source[2], left - took
+        return max(total - own, 0.0)
+
+    extra = taken(1)
+    row = ""
+    if any(abs(s[3] - s[1]) > 1e-12 for s in sources):
+        row = (f"; row, the 1.0.0 patch notes' Impale count where the game files give more (His Vile Intrusion's "
+               f"per-level count alone): {taken(3):,.0f} DPS")
     return extra, ("; ".join(parts) + f"; Extractions {capacity:.2f}/s, strongest Impales first: {extra:,.0f} DPS beyond "
                    "the main skill's own (each group as PoB scores it as the main skill, at its use rate; each "
-                   "Impale taken by the boss at its Impaling skill's own mitigation: MEDIUM)")
+                   "Impale taken by the boss at its Impaling skill's own mitigation: MEDIUM)" + row)
 
 
 

@@ -11,8 +11,12 @@ from tests.test_r10_models10_engine import _build, engine  # noqa: F401  (the mo
 FIELDS = ["LedgerImpaleChance", "LedgerImpaleCount", "LedgerImpaleExtractEach"]
 
 
+AMULET = "\n".join(["Rarity: Rare", "Test Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0"])
+
+
 def _with_line(build, slot, line):
-    raw = build.equipped[slot].raw.rstrip() + "\n" + line
+    worn = (getattr(build, "equipped", None) or {}).get(slot)  # (R10 MODEL24: a slot the build leaves empty gets a bare item)
+    raw = (worn.raw if worn is not None and getattr(worn, "raw", None) else AMULET).rstrip() + "\n" + line
     build.call("equip", slot=slot, raw=raw, fields=[])
     return build.call("stats", fields=FIELDS)
 
@@ -46,8 +50,17 @@ def test_a_local_extract_line_off_the_weapon_adds_nothing_the_global_one_does(en
     assert local == pytest.approx(before) and glob == pytest.approx(before + 1)
 
 
-def test_his_vile_intrusion_counts_its_own_impales_under_1_0(engine):
-    build = _build(engine, "His Vile Intrusion")
-    stats = build.call("stats", fields=FIELDS)
-    print("PROBE MODEL23 HVI", stats, flush=True)
-    assert float(stats["LedgerImpaleCount"]) >= 2  # (1.0: inflict_impale_X_times_on_hit 2 from gem level 20)
+@pytest.mark.parametrize("level, files, notes", [(19, 2, 1), (20, 3, 2), (25, 4, 3)])
+def test_his_vile_intrusion_counts_its_own_impales_under_1_0(engine, level, files, notes):
+    # (R10 MODEL24, AUDIT92 A67-256's ruling) the game files' count is the headline: VileDisruptionPlayer's constant 1
+    # + its per-level 1 / 2 / 3, summed by PoB (2 / 3 / 4); the 1.0.0 notes' 1 / 2 / 3 is the row's. HVI is granted by
+    # The Unborn Lich's variant, so the skeleton for it may hold another skill (MODEL23's first form built Feast of
+    # Flesh, POE2T26052): the gem is set here on a bare build, as its own group
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "His Vile Intrusion", "level": level}], main=True, fields=[])
+    stats = engine.call("stats", fields=FIELDS + ["LedgerImpaleCountNotes"])
+    print("PROBE MODEL24 HVI", level, stats, flush=True)
+    assert float(stats["LedgerImpaleChance"]) == 100
+    assert float(stats["LedgerImpaleCount"]) == pytest.approx(files)
+    assert float(stats["LedgerImpaleCountNotes"]) == pytest.approx(notes)
