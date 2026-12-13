@@ -4711,12 +4711,44 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
             "play": ("Petrified Blood comes from losing Life: Life costs (the Scarlet Pendant's Mana-to-Life cost), "
                      "taking hits and lower 'reduced additional Life Loss' rolls fill Corrupted Blood faster; "
                      f"without them: never; this build: {every_how}")}
+    # (ITEMS11 round 2, the manager 04:18: a labelled row, no score) Petrified Blood against one big hit: it prevents
+    # 20% of a hit's Life loss at once (the 150% comes back over 4 s), so while it is up one hit can be 1 / 0.8 = 1.25x
+    # as large before it empties your Life. No max-hit reading in the score here: a row only.
+    notes = [note, {"label": "Reins of the Lord: Petrified Blood against one big hit (row, not scored)",
+                    "value": (f"x{1 / (1 - boss_hits.PETRIFIED_PREVENT):.2f} the Life a single hit must take, {up:.0%} "
+                              "of the fight" if up > 0 else "0 (never up)"),
+                    "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
+                    "basis": ("Petrified Blood prevents 20% of the Life Loss from Hit damage (then you lose 150% of it "
+                              "over 4 s: counted in the recovery reading), so while it is up a hit must deal 1.25x your "
+                              "Life to kill you; the tool's score has no single-hit reading, so this row informs only")}]
     if armour <= 0:
-        return [], [note]
-    return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], [note]
+        return [], notes
+    return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], notes
 
 
 VILE_ENTRY = "model-items11-vile-communion"
+# (ITEMS11 round 2, the manager 04:18: a labelled row) Hinekora's Will's "N% chance for Recouped Life or Mana to have
+# M% increased Recoup Speed". Recoup returns the damage's share over its window (KeywordPopups Recoup: 8 s; some lines
+# 4 s); faster Recoup returns the same amount sooner. The score reads Recoup per second in a steady fight
+# (objective.recoup), where the amount a second is unchanged, so nothing is scored; the row says how much sooner.
+RECOUP_SPEED_CHANCE = re.compile(r"^(\d+(?:\.\d+)?)% chance for Recouped (Life|Mana|Life or Mana) to have "
+                                 r"(\d+(?:\.\d+)?)% increased Recoup Speed$", re.I)
+
+
+def recoup_speed_rows(texts: list[str]) -> list[dict]:
+    """(ITEMS11) The labelled row for "N% chance for Recouped ... to have M% increased Recoup Speed" (the note above)."""
+    rows = []
+    for t in texts:
+        if m := RECOUP_SPEED_CHANCE.match((t or "").strip()):
+            chance, faster = float(m.group(1)), float(m.group(3))
+            window = 8.0 / (1 + faster / 100)
+            rows.append({"label": f"Faster Recoup ({m.group(2)}) (row, not scored)",
+                         "value": f"{chance:g}% of Recoups over {window:.2f} s instead of 8 s",
+                         "confidence": "MEDIUM",
+                         "basis": (f"'{t.strip()}': the same amount Recouped, {1 + faster / 100:g}x sooner on {chance:g}% "
+                                   "of them; the score reads Recoup a second in a steady fight (objective.recoup), where "
+                                   "the amount is unchanged, so it moves no score; it helps refill between big hits")})
+    return rows
 # (ITEMS11; RESEARCH112, the manager 03:34 (4)) Belmund's Bandolier (1.0 unique belt, Loaded Belt). PoB reads neither line
 # (probe POE2T24127: with vs without, no output moved; the proc half-parses to an unsupported ChanceToNotConsumeAmmo 25
 # that the bridge drops). Both counted on the main skill, from its own bolts and firing rate (PoB's BoltCount, FiringRate):
@@ -12468,6 +12500,7 @@ class Assumptions:
         vc_mods, vc_notes = vile_communion(build, main, stats, texts, forbidden)  # (ITEMS11: flasks.COMMUNION_FEED)
         hand_mods, hand_notes = hand_mods + vc_mods, hand_notes + vc_notes
         bb_mods, bb_notes = belmund_bandolier(build, main, texts, forbidden)  # (ITEMS11: Belmund's Bandolier)
+        hand_notes = hand_notes + recoup_speed_rows(texts)  # (ITEMS11 round 2: Hinekora's faster Recoup, a row)
         hand_mods, hand_notes = hand_mods + bb_mods, hand_notes + bb_notes
         if any(s.name == models.HERALD_OF_ASH and s.group is not None for s in found) and main is not None:
             # (COV69: Herald of Ash's Ignite from the adds the main Attack Overkills; PoB scores the explosion 0)
