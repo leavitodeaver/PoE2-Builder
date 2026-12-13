@@ -71,3 +71,22 @@
     skill that is not a Spell: 0. Not counted: the full flask's first cast at the fight's start.
   sources: ["builder/search/assumptions.py (vile_communion, spell_casts)"]
   status: proposed
+
+- id: items-chance-to-not-expend-cooldowns
+  title: '"Skills have N% chance to not expend their Cooldowns when used" (Hinekora''s Will) as the cooldown it averages: (100 x N / (100 - N))% more Cooldown Recovery Rate'
+  kind: pob_gap
+  match: '^Skills have (\d+(?:\.\d+)?|\(\d+-\d+\))% chance to not expend their Cooldowns when used$'
+  replace: ['{100*g1/(100-g1)}% more Cooldown Recovery Rate']
+  confidence: datamined
+  notes: >-
+    Game stat base_chance_to_avoid_cooldown_% (stat_descriptions.csd, game 27340507); its one carrier in the 1.0 game
+    tables is Mods UniqueChanceToAvoidCooldown1 (checked: every table's stat columns for it and chance_to_avoid_cooldown_%,
+    scratch/items11/carriers.py; second source not checked: UNVERIFIED beyond the game files). PoB's text for the same
+    mechanic ("skills have N% chance to not consume a cooldown when used", ModParser 3437, CooldownChanceNotConsume)
+    reaches only the AVERAGE-mode tooltip breakdown (CalcOffence 1810-1829); its Speed cap reads output.Cooldown (3008),
+    so the chance never raised a use rate. A skill used each time it can be: each use expends its cooldown with chance
+    (1 - N%), so the average time between uses is cooldown x (1 - N%), PoB's own EffectiveCooldown formula: the same as
+    1 / (1 - N%) times the Cooldown Recovery Rate, i.e. (100 N / (100 - N))% more (33% -> 49% more: x0.671, not x0.67,
+    PoB's whole percentages). An UNDERCOUNT before: every cooldown-capped skill of a build wearing it.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1807-1829, 3006-3008", "data/game-27340507/files/data/statdescriptions/stat_descriptions.csd (base_chance_to_avoid_cooldown_%)"]
+  status: proposed

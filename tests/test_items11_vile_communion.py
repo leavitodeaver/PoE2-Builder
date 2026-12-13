@@ -35,3 +35,12 @@ def test_the_lines_are_ledger_models():
     for text in (SET, MORE):
         entry = ledger.model_entry(text)
         assert entry is not None and entry.raw["model"] == "vile_communion", text
+
+
+def test_hinekoras_cooldown_chance_becomes_its_average_cooldown():
+    # (ITEMS11: 33% not expended -> cooldown x 0.67 on average -> 49% more Cooldown Recovery Rate, PoB's whole numbers)
+    from builder.ledger import item_lines, translate
+
+    entry, lines = translate("Skills have 33% chance to not expend their Cooldowns when used")
+    assert entry.id == "items-chance-to-not-expend-cooldowns"
+    assert item_lines(lines) == ["49% more Cooldown Recovery Rate"]
