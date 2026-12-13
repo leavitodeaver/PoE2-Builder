@@ -84,6 +84,30 @@ UNIQUE_LINES_10: dict[str, tuple[str, list[tuple[str, str | None]], list[str]]] 
     "Spiteful Floret": ("poe.ninja 13 Dec", [("(20-30)% chance to cause Bleeding on Hit",
                                               "50% chance to cause Bleeding on Hit")], []),
     "Ako's Answer": ("poe.ninja 13 Dec", [("+1 to Level of all Melee Skills", "+(1-3) to Level of all Melee Skills")], []),
+    # (ITEMS14) Second batch, each with poe.ninja (13 Dec) and poe2db (read 13 Dec) agreeing:
+    # - Grasp of Undeath grants Mana Drain and Raise Husk only, no Galvanic Field (2,165 listings; poe2db's card): the
+    #   grant PoB's text keeps from the Galvanic Wand base is an OVERCOUNT of a skill the item doesn't give.
+    # - Reverie: (60-70)% less Life Flask Recovery (poe2db's 1.0.0 history: "previously 40-60%"). Neither PoB nor the
+    #   tool reads the line (a gap either way): the text is right, no number moves.
+    # - The Fallen Formation: "completely reworked and re-enabled" in 1.0.0 (poe2db). Its 0.5 "Banners always have maximum
+    #   Valour" and "-20 to maximum Valour" are gone (an OVERCOUNT for a Banner build), with its separate Str / Dex lines.
+    #   The live lines both sources show replace them; the allies' Life / Mana regeneration lines are gap rows. Its
+    #   "(10-15)% of your main hand Weapon's damage" line for allies is on poe.ninja only (optional): not added.
+    # - The Unleashed / Geofri's Sanctuary: the Revered Vestments implicit is "Immune to Curses" in 1.0 (poe2db's base,
+    #   the 1.0 base data, data/pob-data-1_0/game-27335028 body.lua), not "+1% to all Maximum Elemental Resistances".
+    "Grasp of Undeath": ("poe.ninja + poe2db 13 Dec", [("Grants Skill: Level (1-20) Galvanic Field", None)], []),
+    "Reverie": ("poe.ninja + poe2db 13 Dec", [("(40-60)% less Life Flask Recovery", "(60-70)% less Life Flask Recovery")],
+                []),
+    "The Fallen Formation": ("poe.ninja + poe2db 13 Dec", [
+        ("(100-200)% increased Armour and Evasion", "(90-125)% increased Armour and Evasion"),
+        ("+(20-30) to Strength", "+(10-20) to Strength and Dexterity"), ("+(20-30) to Dexterity", None),
+        ("-20 to maximum Valour", None), ("Banners always have maximum Valour", None)], [
+        "(15-20)% increased Cooldown Recovery Rate", "+60 to Spirit", "Grants Skill: Level (1-20) Enduring Legacy",
+        "Allies in your Presence Regenerate Life equal to (2-4)% of your maximum Life per second",
+        "Allies in your Presence Regenerate Mana equal to (2-4)% of your maximum Mana per second"]),
+    "The Unleashed": ("poe2db + 1.0 base data", [("+1% to all Maximum Elemental Resistances", "Immune to Curses")], []),
+    "Geofri's Sanctuary": ("poe2db + 1.0 base data", [("+1% to all Maximum Elemental Resistances", "Immune to Curses")],
+                           []),
     "Gloomform": ("256", [], ["Grants Skill: Level (1-20) Shadow Illusion", "Evasion Rating is doubled while Sprinting"]),
     "Icetomb": ("263", [], ["Grants Skill: Level (1-20) Arctic Tomb"]),
     "Idle Hands": ("266", [], ["Grants Skill: Level (1-20) Idle Hands"]),

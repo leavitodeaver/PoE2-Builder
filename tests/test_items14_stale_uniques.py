@@ -89,3 +89,19 @@ def test_preview_rows_carry_the_live_spans():
     assert "(49-58)% more Spell Fire Damage" in rows["Ashcaller"]["raw"]
     assert "Gain (20-30)% of Damage as Extra Lightning Damage" in rows["Windripper"]["raw"]
     assert any(s.startswith("ITEMS14") for s in rows["Hiltless"]["sources"])
+
+
+def test_second_batch_under_1_0(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    grasp = ("Grasp of Undeath\nGalvanic Wand\nImplicits: 1\nGrants Skill: Level (1-20) Galvanic Field\n"
+             "Grants Skill: Level (1-20) Mana Drain\n+2 to Level of all Spell Skills\n")
+    out = unique_lines_10({"name": "Grasp of Undeath", "raw": grasp})["raw"]
+    assert "Galvanic Field" not in out and "Mana Drain" in out
+    fallen = ("The Fallen Formation\nLamellar Mail\n(100-200)% increased Armour and Evasion\n+(20-30) to Strength\n"
+              "+(20-30) to Dexterity\n(8-12) Life Regeneration per second\n-20 to maximum Valour\n"
+              "Banners always have maximum Valour\n")
+    out = unique_lines_10({"name": "The Fallen Formation", "raw": fallen})["raw"]
+    assert "Valour" not in out and "+(10-20) to Strength and Dexterity" in out and "+60 to Spirit" in out
+    assert "(8-12) Life Regeneration per second" in out and "Dexterity\n+(20-30)" not in out
+    unleashed = "The Unleashed\nRevered Vestments\nImplicits: 1\n{base:1,2}+1% to all Maximum Elemental Resistances\n"
+    assert "{base:1,2}Immune to Curses" in unique_lines_10({"name": "The Unleashed", "raw": unleashed})["raw"]
