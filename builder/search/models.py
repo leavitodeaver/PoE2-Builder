@@ -23709,8 +23709,16 @@ def hazards_on_boss(main: Skill | None, stats: dict, radius: float | None = None
 # hazard lives cap / (Speed x made) s, less than its duration, so NONE reaches its end (the old cap / alive share was
 # the share of its life it lives: an OVERCOUNT). CLAUDE.md rule 2: the player picks the pace, so delayed_reaction_shares
 # takes the better of full speed (the at-once hits only) and the uses paced to the limit's rate (every hazard to its
-# end, the at-once hits scaled by the same ratio), with the pace in the play guide. Which limit behaviour the game has
-# is UNVERIFIED (not in the game data, not on poe2db). (A67-278) Speed missing: the at-once hits only (a lower bound).
+# end), with the pace in the play guide. The limit rule (the manager's 15:14 ruling: research first): KeywordPopups
+# Limit (game 27353744): "If a new effect is created while at or above the Limit, the oldest effect will disappear".
+# Conductive Runes is typed Limit (rune_hazard_base_number_of_runes_allowed 20; poe2db Conductive_Runes "Limit 20
+# active Runes", its type line lists Limit), so "oldest replaced" holds for it (checked: KeywordPopups + the skill's
+# Limit type; poe2db). Spearfield is NOT typed Limit and its spear_wall_maximum_active_spears 70 has no description
+# text (poe2db Spearfield: "Maximum 70 active spears", nothing past it): "oldest replaced" for it by analogy
+# (UNVERIFIED). Whether a disappearing hazard blasts: no source says ("disappear" read as no blast; UNVERIFIED, the
+# replaced-blast row gives the other side). (AUDIT93 A67-292) The paced uses are a USE-RATE cut (DELAYED_PACE_TAG,
+# read by Assumptions.held_cost_cut with the Mana cap's), not a damage multiplier only: ailments, on-hit effects and
+# costs a second see the paced rate. (A67-278) Speed missing: the at-once hits only (a lower bound).
 # A count below PoB's one a use is now applied as a cut (hazard_count_model dropped it as the plain field's lower
 # bound). (A67-279) The limits are hard-coded (HAZARD_LAYOUTS): Spearfield's alternate quality and the build's limit
 # mods are not read (the low side). Two readings of the duration, both written down (CLAUDE.md step 3): the 1.0 stat
@@ -23726,6 +23734,10 @@ def hazards_on_boss(main: Skill | None, stats: dict, radius: float | None = None
 DELAYED_REACTION = "Delayed Reaction"
 DELAYED_REACTION_BASE = 2.0  # seconds, support_delayed_reaction_base_hazard_duration_override: hazards with no duration
 HAZARD_ARMS = {"Conductive Runes": 0.4}  # seconds before a hazard can go off (A67-240)
+# (META2; AUDIT93 A67-292) the paced play's use-rate cut: its own DPS MORE line, read back by
+# assumptions.Assumptions.held_cost_cut with the Mana cap's, so every reader of the main's use rate (at_paid,
+# main_time_share: ailments, on-hit effects, costs a second) sees the paced rate, not only the damage
+DELAYED_PACE_TAG = "DelayedPace"
 
 
 def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
@@ -23747,6 +23759,13 @@ def hazards_made(main: Skill, stats: dict) -> float:
 
 def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = False
                             ) -> tuple[float, float, str] | None:
+    """(count a use, share at once, how): delayed_reaction_plan without its pace."""
+    plan = delayed_reaction_plan(main, stats, replaced_blast)
+    return None if plan is None else plan[:3]
+
+
+def delayed_reaction_plan(main: Skill, stats: dict, replaced_blast: bool = False
+                          ) -> tuple[float, float, str, float] | None:
     """(META1; A67-239) under Delayed Reaction, (the field's hazard hits on the boss a use, the share of them set off
     at once, how), or None (not a field, or no blast reach). `replaced_blast`: the row where a hazard replaced at the
     limit still blasts."""
@@ -23771,12 +23790,13 @@ def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = Fal
     # limit can't be checked: the lower of the two is taken (a labelled lower bound; the paced value in the row).
     pace = cap / (made * lasts) if made > 0 and lasts > 0 else 0.0
     if replaced_blast:
-        count, once, play = full, at_once, "a replaced hazard taken as blasting too (the row)"
+        count, once, ratio, play = full, at_once, 1.0, "a replaced hazard taken as blasting too (the row)"
     elif speed > 0 and speed * made * lasts <= cap:
-        count, once, play = full, at_once, f"{speed * made * lasts:.3g} up at once, inside the limit of {cap:g}"
+        count, once, ratio, play = full, at_once, 1.0, f"{speed * made * lasts:.3g} up at once, inside the limit of {cap:g}"
     elif speed > 0:
         paced = full * pace / speed
-        count, once = (paced, at_once * pace / speed) if paced >= at_once else (at_once, at_once)
+        # (A67-292) paced: a use's full count, and the uses cut to pace / Speed (the returned pace)
+        count, once, ratio = (full, at_once, pace / speed) if paced >= at_once else (at_once, at_once, 1.0)
         play = (f"{speed * made * lasts:.3g} would be up at once against the limit of {cap:g} (the oldest replaced "
                 f"first, so at full speed none lasts to its end; a replaced one taken as not blasting: UNVERIFIED): "
                 + (f"pace your uses to {pace:.3g} a second (of {speed:.3g}) so each reaches its end: x{paced:.2f} "
@@ -23784,6 +23804,7 @@ def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = Fal
                    f"full speed, the at-once hits only: x{at_once:.2f} (pacing to {pace:.3g} a second gives x{paced:.2f})"))
     else:
         count = once = min(at_once, full)
+        ratio = 1.0
         play = (f"the use rate is unknown (no Speed), so the limit of {cap:g} can't be checked: the at-once hits only "
                 f"(a lower bound; x{full:.2f} if each lasts to its end)")
     when = (f"they arm after {HAZARD_ARMS[main.name]:g} s, so none taken to go off at once (UNVERIFIED)"
@@ -23791,7 +23812,8 @@ def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = Fal
     return count, min(1.0, once / count) if count > 0 else 0.0, (
         f"Delayed Reaction: {when}; the rest at the end of their {lasts:.3g} s ("
         + ("PoB's duration" if own > 0 else "the 2 s it gives hazards with none") + f"), each hitting the boss within "
-        f"its {blast:g} m blast (MEDIUM-LOW) if it is still there: {there_how}; {play}: {count:.2g} a use. Reach: {how}")
+        f"its {blast:g} m blast (MEDIUM-LOW) if it is still there: {there_how}; {play}: {count:.2g} a use. Reach: {how}"
+    ), ratio
 
 
 def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
@@ -23801,7 +23823,9 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
         return [], []
     count, how = hazards_on_boss(main, stats)
     plain = count
-    shares = delayed_reaction_shares(main, stats) if delayed else None
+    plan = delayed_reaction_plan(main, stats) if delayed else None
+    shares = None if plan is None else plan[:3]
+    pace = 1.0 if plan is None else plan[3]
     if shares is not None:
         count, how = shares[0], shares[2] + f" (without it: {plain:.2g} a use"
         upper = delayed_reaction_shares(main, stats, replaced_blast=True)[0]
@@ -23823,15 +23847,19 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
                      f"with it x{count:.2f} on {main.name}'s damage"),
             "confidence": "LOW (the cone's angle isn't in the game data; the counts are; the boss's radius MEDIUM)"}
     if shares is not None and "pace your uses to " in shares[2]:
-        pace = shares[2].split("pace your uses to ", 1)[1].split(" a second", 1)[0]
-        note["play"] += (f". Under Delayed Reaction's hazard limit: use it only {pace} times a second so each hazard "
-                         f"reaches its end (with that pace x{count:.2f}; without it, at full speed, only the ones set "
-                         "off at once count)")
+        rate_text = shares[2].split("pace your uses to ", 1)[1].split(" a second", 1)[0]
+        note["play"] += (f". Under Delayed Reaction's hazard limit: use it only {rate_text} times a second so each "
+                         f"hazard reaches its end (with that pace x{count:.2f} a use at {pace:.0%} of the uses: "
+                         f"x{count * pace:.2f} on its damage over PoB's one a use at full speed; without it, at full "
+                         "speed, only the ones set off at once count)")
+        note["value"] = round(count * pace, 2)
     # (META2, with A67-277) under Delayed Reaction a count below PoB's one a use is a real cut (the end blasts miss a
     # boss that moved, or the pace is held down to the limit): applied, not dropped as the plain field's lower bound is.
+    pace_mods = ([raw_mod("DPS", "MORE", 100 * (pace - 1), main.name, tag=DELAYED_PACE_TAG)] if pace < 1 - 1e-9
+                 else [])  # (A67-292: the paced uses, read as a use-rate cut by every rate reader)
     if count <= 1.0 and (shares is None or abs(count - 1.0) < 1e-9):
-        return [], [note]
-    return [line("1% more Damage", 100 * (count - 1), skill=main.name)], [note]
+        return pace_mods, [note]
+    return [line("1% more Damage", 100 * (count - 1), skill=main.name), *pace_mods], [note]
 
 
 # The Companion limit (MECHB33; RESEARCH26 R26-11, plans1-four-tests-r26.md; the user, 15 Nov via the manager 21:50: "there's

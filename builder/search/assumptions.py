@@ -22118,7 +22118,10 @@ class Assumptions:
         if any(m.get("tag") == models.TOTEM_COUNT_TAG and m.get("line") == "1% more Damage" for m in mine):
             return 0.0
         line = next((m for m in mine if m.get("tag") == MANA_CAP_TAG), None)
-        return 1.0 if line is None else min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        cut = 1.0 if line is None else min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+        # (META2; AUDIT93 A67-292) Delayed Reaction's paced uses (models.DELAYED_PACE_TAG) cut the same use rate
+        pace = next((m for m in mine if m.get("tag") == models.DELAYED_PACE_TAG), None)
+        return cut if pace is None else cut * min(max(1 + number(pace.get("value")) / 100, 0.0), 1.0)
 
     @staticmethod
     def cap_stats(build) -> dict:

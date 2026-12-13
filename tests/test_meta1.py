@@ -179,6 +179,18 @@ def test_delayed_reaction_conductive_runes_arm_first_so_none_go_off_at_once():
     mods, notes = models.hazard_count_model(runes, stats, delayed=True)
     assert mods and mods[0]["scale"] == pytest.approx(100 * (count - 1), abs=0.01)
     assert "use it only 0.2 times a second" in notes[0]["play"]
+    # (AUDIT93 A67-292) the pace is a use-rate cut (0.2 / 0.5 = 40% of the uses), its own tagged line, which
+    # Assumptions.held_cost_cut reads with the Mana cap's: every rate reader (at_paid, main_time_share) sees it
+    plan = models.delayed_reaction_plan(runes, stats)
+    assert plan[3] == pytest.approx(0.4) and plan[0] == pytest.approx(count)
+    pace = [m for m in mods if m.get("tag") == models.DELAYED_PACE_TAG]
+    assert len(pace) == 1 and pace[0]["value"] == pytest.approx(-60.0) and pace[0].get("skill") == "Conductive Runes"
+    assert notes[0]["value"] == pytest.approx(round(count * 0.4, 2))
+    from builder.search.assumptions import MANA_CAP_TAG, Assumptions
+
+    assert Assumptions.held_cost_cut(mods, runes) == pytest.approx(0.4)
+    cap = models.raw_mod("DPS", "MORE", -50.0, "Conductive Runes", tag=MANA_CAP_TAG)
+    assert Assumptions.held_cost_cut([*mods, cap], runes) == pytest.approx(0.2)  # both cuts, multiplied
 
 
 def test_flame_training_not_on_a_totems_attack_or_the_keepers_own_skill():
@@ -238,3 +250,4 @@ def test_the_squire_uses_melee_martial_attacks_warcries_and_marks():
     assert not uses(gem("Totem Strike", "Attack", "Melee", "SummonsTotem", weapons=["One Hand Mace"]))
     assert not uses(gem("Inbuilt", "Attack", "Melee", "InbuiltTrigger", weapons=["One Hand Mace"]))
     assert not uses(gem("Talisman Swipe", "Attack", "Melee", weapons=["Talisman"]))
+
