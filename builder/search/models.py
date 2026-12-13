@@ -31678,6 +31678,46 @@ def group_rule_label(main_types: set[str] | None) -> tuple[str, str]:
                       "non-crossbow skill's additional projectiles fire in a spread, MEDIUM on the rule's wording, no test)")
 
 
+# (PARSE2; 1.0 item lines, an UNDERCOUNT: 0 before) "N% chance to double Projectiles of Merging Skills" (stat
+# merging_skills_%_chance_to_fire_doubled_amount_of_projectiles; carried by CrossbowImplicitMergingDoubleProjectiles1
+# (15-20, the crossbow implicit) and ConquerorsCrossbowMergingProjectiles1 (15-25): checked, every Mods row of game
+# 27340507 holding a stat whose id contains "merg"; no passive, rune or soul core row). PoB parses no such line (the
+# 1.0 still-unread list, scratch/parse2/still2.tsv: "PoB left over: to double of Merging Skills"). Merging (KeywordPopups
+# Merging: "Merging Crossbow bolts have fragments that can hit the same target at the same time to combine their damage
+# into a single Hit") is a skill type (ActiveSkillType 319, flag stat skill_is_merging; the 1.0 overlay's SkillType
+# Merging): Incendiary Shot, Fragmentation Rounds, Permafrost Bolts and Shockburst Shards (checked: the 1.0 ActiveSkills
+# rows typed 319, the same four typed Merging in the overlay's act_str.lua). Counted: on average the use fires (1 + p)
+# times its projectiles (lines summed, at most 100%: "doubled"), given to PoB as a ProjectileCount MORE on each such skill
+# (PoB scales its ProjectileCount by it, fractional: CalcOffence 1451-1453), so the shotgun fragment model
+# (_shotgun_count, from PoB's ProjectileCount) counts the extra fragments that reach the boss and Merge, at the build's
+# own distance and spread. PoB itself scores one fragment a use, so the count moves only what reads it (MEDIUM: the
+# doubled fragments taken to spread as the others do).
+MERGING_DOUBLE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Projectiles of Merging Skills$", re.I)
+MERGING_SKILLS = frozenset({"Incendiary Shot", "Fragmentation Rounds", "Permafrost Bolts", "Shockburst Shards"})
+
+
+def merging_double_model(texts: list[str], skills: list[tuple[str, set[str]]]) -> tuple[list[dict], list[dict]]:
+    """The "chance to double Projectiles of Merging Skills" lines (comments above). `skills`: (name, PoB skill types) of
+    the build's active skills; a Merging one is typed Merging (or, where the types lack it, one of MERGING_SKILLS)."""
+    chance = min(sum(float(m.group(1)) for t in texts if (m := MERGING_DOUBLE.search(t.strip()))) / 100, 1.0)
+    if chance <= 0:
+        return [], []
+    label = f"{chance:.0%} chance to double Projectiles of Merging Skills*"
+    merging = sorted({n for n, types in skills if "Merging" in types or n in MERGING_SKILLS})
+    if not merging:
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                     "basis": "no Merging skill in the build (Incendiary Shot, Fragmentation Rounds, Permafrost Bolts, "
+                              "Shockburst Shards: the 1.0 skills typed Merging)",
+                     "play": "the line does nothing without a Merging crossbow skill"}]
+    return [raw_mod("ProjectileCount", "MORE", 100 * chance, n) for n in merging], [{
+        "label": label, "value": f"x{1 + chance:.2f} projectiles", "confidence": "MEDIUM",
+        "basis": (f"{', '.join(merging)}: on average x{1 + chance:.2f} the projectiles a use (lines summed, at most "
+                  "100%), given to PoB as its projectile count, so the fragments that reach the boss and Merge into "
+                  "one hit are counted with them (the shotgun fragment model, at the build's own distance and spread; "
+                  "MEDIUM: the doubled fragments taken to spread as the others do); PoB doesn't read the line (0 before)"),
+        "play": f"without it x1; with it x{1 + chance:.2f} the projectiles of {', '.join(merging)}"}]
+
+
 RUN_AND_GUN = re.compile(r"^Projectile Attacks have a (\d+(?:\.\d+)?)% chance to fire two additional Projectiles while moving$",
                          re.I)
 

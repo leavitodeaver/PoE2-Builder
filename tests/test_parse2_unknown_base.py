@@ -319,3 +319,44 @@ def test_a_failed_recalculation_on_equip_puts_the_old_item_back(engine):
     assert "+10 to maximum Life" in engine.call("equipped")["slots"]["Ring 2"]
     engine.call("setAssumptions", mods=[], fields=[])
     assert _life(engine) == pytest.approx(before)
+
+
+# "N% chance to double Projectiles of Merging Skills" (PARSE2; the 1.0 crossbow implicit) ---------------------------
+
+MERGING = "20% chance to double Projectiles of Merging Skills"
+
+
+def test_merging_double_raises_each_merging_skills_projectile_count():
+    import pytest as _pt
+    from builder.search import models
+
+    mods, notes = models.merging_double_model(
+        [MERGING, "Adds 1 to 2 Fire Damage"],
+        [("Incendiary Shot", {"Attack", "Merging"}), ("Explosive Shot", {"Attack"}), ("Incendiary Shot", {"Merging"}),
+         ("Shockburst Shards", set())])  # (the name list stands in where the types lack it)
+    assert len(mods) == 2  # (one per Merging skill; Explosive Shot isn't one)
+    assert all(m["name"] == "ProjectileCount" and m["type"] == "MORE" and m["value"] == _pt.approx(20.0) for m in mods)
+    assert notes[0]["value"] == "x1.20 projectiles"
+    assert "Incendiary Shot, Shockburst Shards" in notes[0]["basis"]
+    # summed, at most doubled
+    mods, _ = models.merging_double_model([MERGING, MERGING.replace("20", "25")], [("Permafrost Bolts", {"Merging"})])
+    assert mods[0]["value"] == _pt.approx(45.0)
+    mods, _ = models.merging_double_model([MERGING.replace("20", "70")] * 2, [("Permafrost Bolts", {"Merging"})])
+    assert mods[0]["value"] == _pt.approx(100.0)
+    # no Merging skill: nothing, said
+    mods, notes = models.merging_double_model([MERGING], [("Explosive Shot", {"Attack"})])
+    assert mods == [] and notes[0]["value"] == "+0"
+    assert models.merging_double_model(["Adds 1 to 2 Fire Damage"], [("Incendiary Shot", {"Merging"})]) == ([], [])
+
+
+def test_the_merging_skills_list_matches_the_1_0_data():
+    """MERGING_SKILLS is the 1.0 ActiveSkills rows typed Merging (319), where that export is on this PC."""
+    from pathlib import Path as _P
+    from builder.search import models
+
+    tables = _P(__file__).resolve().parents[1] / "data" / "game-27340507" / "tables"
+    if not (tables / "ActiveSkills.json").is_file():
+        pytest.skip("no 1.0 game export here")
+    rows = json.loads((tables / "ActiveSkills.json").read_text(encoding="utf-8"))
+    typed = {r["DisplayedName"] for r in rows if 319 in (r.get("ActiveSkillTypes") or [])}
+    assert typed == set(models.MERGING_SKILLS)

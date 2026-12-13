@@ -22,3 +22,25 @@
   sources: ["builder/search/models.py (REPEAT_CHANCE, repeat_chance, lioneye_model)", "scratch/parse2/probe2.py",
             "scratch/parse2/p24329.log (POE2T24329)"]
   status: proposed
+
+- id: parse2-model-merging-double
+  title: '"N% chance to double Projectiles of Merging Skills" (the 1.0 crossbow implicit; models.merging_double_model)'
+  kind: pob_gap
+  model: merging_double
+  match: '^(\d+(?:\.\d+)?)% chance to double Projectiles of Merging Skills$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat merging_skills_%_chance_to_fire_doubled_amount_of_projectiles, carried by
+    CrossbowImplicitMergingDoubleProjectiles1 (15-20, the crossbow implicit) and ConquerorsCrossbowMergingProjectiles1
+    (15-25) (checked: every Mods row of game 27340507 with a stat id containing "merg"). PoB reads no such line (1.0
+    still-unread list). Merging is a skill type (ActiveSkillType 319, skill_is_merging; KeywordPopups Merging): the 1.0
+    rows typed 319 are Incendiary Shot, Fragmentation Rounds, Permafrost Bolts and Shockburst Shards (checked: ActiveSkills;
+    the overlay's act_str.lua types the same four Merging). Counted: x(1 + p) projectiles a use (lines summed, at most
+    100%) as a ProjectileCount MORE on each such skill, which the shotgun fragment model reads (its fragments that reach
+    the boss Merge into one hit). MEDIUM: the doubled fragments taken to spread as the others do. Real PoB (probe
+    POE2T24335, Incendiary Shot, 1.0 overlay game-27353744): ProjectileCount 10 -> 12, TotalDPS 18.75 -> 22.40 (x1.195,
+    the converged second pass).
+  sources: ["builder/search/models.py (MERGING_DOUBLE, merging_double_model)", "scratch/parse2/probe4.py",
+            "scratch/parse2/p24335.log (POE2T24335)"]
+  status: proposed

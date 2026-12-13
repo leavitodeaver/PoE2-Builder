@@ -10543,6 +10543,10 @@ class Assumptions:
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
             gun_mods, gun_notes = models.run_and_gun_model(texts, stats, main, main_types, standing)
             hand_mods, hand_notes = hand_mods + gun_mods, hand_notes + gun_notes
+        if any(models.MERGING_DOUBLE.search(t.strip()) for t in texts):  # (PARSE2: the 1.0 crossbow implicit)
+            merge_mods, merge_notes = models.merging_double_model(
+                texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
+            hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
