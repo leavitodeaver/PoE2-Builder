@@ -1708,13 +1708,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC54: POWER_SUPPORTS' note)
         return power_support_rate(support, stats)
     if wording10.contains(full, "destroyed by an enemy will drop a remnant"):
-        # (MECHC54; THE USER'S RULING, 9 Nov, reconfirmed 20 Nov for Void Illusion "Yes, same 5 s", via the manager 19:45
-        # 22 Nov: the boss destroys a dodge-roll copy every 5 s) Lingering Illusion's Power Charge Remnants, as
-        # assumptions.REMNANT_SOURCES reads them (GEM's Empowered Sparks code too): 1.76 Remnants a copy, LOW
-        from builder.search.assumptions import REMNANT_SOURCES
-
-        rate, why = REMNANT_SOURCES["Lingering Illusion"]
-        return rate, f"Lingering Illusion, {rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
+        # (MECHC54; PBEXPORT7, THE USER's 13 Dec ruling "from the build", replacing the 9 Nov flat copy every 5 s)
+        # Lingering Illusion's Power Charge Remnants, as assumptions.remnant_supply reads them (GEM's Empowered Sparks
+        # code too): the build's dodge rolls x the boss's uses (models.lingering_illusion_rate), 1.76 Remnants a copy, LOW
+        reliant = "Cast on Dodge" in (stats.get("_gem_names") or set())  # (its own "whenever you dodge roll": no reason)
+        rate, why = models.lingering_illusion_rate(stats, reliant)
+        return rate, f"Lingering Illusion, {rate:.3f}/s: {why} (LOW; each Remnant picked up)"
     if re.search(r"\bculls?\b", when):
         # (MECHC54, was the flat fallback) Mist Raven's "grants you a Frenzy Charge for each enemy it Culls": the
         # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight); the raven's

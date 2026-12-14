@@ -1560,7 +1560,7 @@ def test_explosive_transmutation_counts_every_remnant_source_the_build_has():
         return next(m["value"] for m in mods if m.get("key") == "triggerRate"), notes
 
     explosion = skill("Transmutation Explosion", cooldown=0.0)
-    breach, illusion = REMNANT_SOURCES["Into the Breach"][0], REMNANT_SOURCES["Lingering Illusion"][0]
+    breach, illusion = REMNANT_SOURCES["Into the Breach"][0], models.lingering_illusion_rate({})[0]  # (PBEXPORT7)
     rate, notes = run([explosion, skill("Into the Breach"), skill("Lingering Illusion")])
     assert rate == pytest.approx(breach + illusion)
     assert any("Lingering Illusion" in n["basis"] for n in notes)  # (MECHC26: the Purple Flame note may follow it)
@@ -1577,8 +1577,8 @@ def test_explosive_transmutation_counts_every_remnant_source_the_build_has():
                       ["Remnants you create reappear once, 1 second after being collected"])
     assert rate == pytest.approx(2 * breach) and any("twice" in n["basis"] for n in notes)  # (MECHC26: by content)
     assert assumptions.REMNANT_SOURCES["Siphon Elements"][0] == 0.0  # listed, labelled, not counted yet
-    # the user's rate (9 Nov): a dodge-roll copy destroyed every 5 s, 1.76 Power Charge Remnants each
-    assert REMNANT_SOURCES["Lingering Illusion"][0] == pytest.approx(1.76 / 5)
+    # (PBEXPORT7, THE USER's 13 Dec ruling) no flat rate: the build's rolls x the boss's uses, 1.76 Remnants a copy
+    assert REMNANT_SOURCES["Lingering Illusion"][0] == 0.0 and illusion > 0
 
 
 def test_infusion_supply_counts_each_element_from_the_build_s_sources():

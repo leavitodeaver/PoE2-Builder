@@ -5,7 +5,7 @@ import faulthandler
 
 import pytest
 
-from builder.search import assumptions, recovery
+from builder.search import assumptions, models, recovery
 from builder.search.assumptions import (BREACH, EXTRA_REMNANT_STAT, REMNANT_SOURCES, Assumptions, breach_flame_rate,
                                         support_remnant_scale)
 
@@ -92,7 +92,7 @@ def test_remnant_supply_scales_a_supported_source_only():
     supply, _ = hook.remnant_supply([skill(BREACH, {"breach_flame_spawn_rate_ms": 1400})], chance=0.0)
     assert supply == pytest.approx(1 / 1.4)
     supply, _ = hook.remnant_supply([skill("Lingering Illusion", support=20)], chance=0.0)
-    assert supply == pytest.approx(REMNANT_SOURCES["Lingering Illusion"][0] * 1.96 / 1.76)
+    assert supply == pytest.approx(models.lingering_illusion_rate({})[0] * 1.96 / 1.76)  # (PBEXPORT7: from the build)
 
 
 def test_life_remnants_gain_their_supports_extra_remnants():

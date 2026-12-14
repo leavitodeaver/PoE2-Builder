@@ -1624,18 +1624,29 @@ def test_natures_archon_raises_the_overgrown_share_for_accelerated_growth():
 
 
 def test_void_illusion_explodes_at_the_destroyed_copy_rate_and_takes_pobs_flat_entry_out():
-    """GEM27: explosions a second = min(rolls, 1 / cooldown, one destroyed copy every 5 s), each at PoB's explosion; the
-    rolls' time off the main skill unless already charged; not worth it: 0; PoB's own Full DPS entry cut (MECHB45's tally)."""
-    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=100.0, pob=104.8, main="Boneshatter")
-    assert dps == pytest.approx(400.0 / models.ILLUSION_DESTROYED_EVERY)
+    """GEM27 / PBEXPORT7 (THE USER's 13 Dec ruling, 'from the build'): explosions a second = the copies the build's rolls
+    make (held to 1 / cooldown) x the chance a boss use comes in the copy's 2 s (1 - e^(-2 / U)), at most one a boss use,
+    each at PoB's explosion; the fight's own rolls cost nothing; rolling more on purpose costs the EXTRA rolls' time and
+    only when worth it; no boss use rate: 0; PoB's own Full DPS entry cut (MECHB45's tally)."""
+    hit = 1 - math.exp(-models.VOID_COPY_SECONDS / 1.5)
+    # no rolls of the fight's own: rolls on purpose every max(2 s, the 4 s cooldown), all 1 / 4 s of them charged
+    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=100.0, pob=104.8, main="Boneshatter",
+                                                  use_every=1.5)
+    assert dps == pytest.approx(400.0 * hit / 4.0)
     assert notes[0]["label"].startswith("Time spent dodge rolling")
-    assert mods[0]["scale"] == pytest.approx(-100 * models.DODGE_ROLL_SECONDS / models.ILLUSION_DESTROYED_EVERY)
+    assert mods[0]["scale"] == pytest.approx(-100 * models.DODGE_ROLL_SECONDS / 4.0)
     assert notes[-1]["entry_cut"] == {models.VOID_ILLUSION: 104.8} and "taken out" in notes[-1]["basis"]
-    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=100.0, charged=True, main="Boneshatter")
-    assert dps == pytest.approx(80.0) and mods == [] and len(notes) == 1  # (rolling already charged elsewhere)
-    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=1000.0, main="Boneshatter")
+    # the fight's own rolls every 2.5 s already reach the cooldown: free, no time charged
+    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=100.0, main="Boneshatter", fight_gap=2.5,
+                                                  use_every=1.5)
+    assert dps == pytest.approx(400.0 * hit / 4.0) and mods == [] and len(notes) == 1
+    # a slow boss caps it at one copy a boss use
+    assert models.void_illusion_model(400.0, 0.0, fight_gap=0.5, use_every=10.0, charged=True)[0] == pytest.approx(
+        400.0 * min(1 / 0.5 * (1 - math.exp(-2 / 10.0)), 1 / 10.0))
+    dps, mods, notes = models.void_illusion_model(400.0, 4.0, main_dps=1000.0, main="Boneshatter", use_every=1.5)
     assert dps == 0.0 and notes[0]["entry_cut"] == {}  # (not worth rolling for; no Full DPS entry given)
-    assert models.void_illusion_model(0.0, 4.0)[0] == 0.0
+    assert models.void_illusion_model(0.0, 4.0, use_every=1.5)[0] == 0.0
+    assert models.void_illusion_model(400.0, 4.0, fight_gap=2.0)[0] == 0.0  # (no boss use rate: 0)
 
 
 def test_gale_force_fires_on_landed_boss_hits_with_a_stage_held_and_takes_pobs_flat_entry_out():

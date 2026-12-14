@@ -6,7 +6,6 @@ Remnants each: assumptions.REMNANT_SOURCES), whose description is the same in Po
 import types
 
 from builder.search import conditions, models
-from builder.search.assumptions import REMNANT_SOURCES
 
 LINGERING = ("While active, creates a short-lived illusory copy of yourself whenever you dodge roll. The copy can be "
              "damaged by enemies, and copies that are destroyed by an enemy will drop a Remnant that grants you a "
@@ -22,11 +21,11 @@ def _flow(lines, wanted=1.44):
 def test_raise_zombie_s_power_charges_name_lingering_illusion():
     stats = _flow([LINGERING])
     flow = stats["_charge_flow"]["Power"]
-    assert flow[0] == __import__("pytest").approx(REMNANT_SOURCES["Lingering Illusion"][0], rel=1e-3)
+    assert flow[0] == __import__("pytest").approx(models.lingering_illusion_rate({})[0], rel=1e-3)  # (PBEXPORT7)
     assert conditions.FLOW_SOURCES in flow[1] and "Lingering Illusion" in flow[1].split(conditions.FLOW_SOURCES)[1]
     build = types.SimpleNamespace(charge_wanted=stats["_charge_wanted"], charge_flow=stats["_charge_flow"])
     rate, how = conditions.charges_reaching(build, "Power", "Raise Zombie")
-    assert rate > 0 and "Lingering Illusion" in how and "the user's ruling" in how
+    assert rate > 0 and "Lingering Illusion" in how and "from the build" in how
 
 
 def test_no_source_still_says_so():
