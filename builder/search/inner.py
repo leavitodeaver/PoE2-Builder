@@ -382,6 +382,17 @@ PRESS_KEEP_TRIAL = os.environ.get("POE2_SEARCH_PRESS_KEEP_TRIAL", "0") == "1"
 # held it. The lowest rate stays allowed (as PRESS_FIT's). POE2_SEARCH_NAMED_MAIN_TIME=0: as before.
 NAMED_MAIN_TIME = os.environ.get("POE2_SEARCH_NAMED_MAIN_TIME", "1") != "0"
 NAMED_MAIN_TIME_MIN = 1e-6  # (a share of the fight: "no time" within float noise)
+# (SEARCHB32; the manager 13 Dec 15:26, bt8: Toxic Growth named, 378 DPS played 100%, Bow Shot alone ~2,000) THE USER's
+# rule needs the named main only ABOVE HALF the damage, but the press rates are coarse (PRESS_RATES): Bow Shot's lowest
+# rate 0.25/s took 23% of the time and the main fell to 36.8% (POE2T24600), so the rule left Bow Shot at 0 and the build
+# at 100% main. Where a named main's press trial falls under the line (NAMED_MAIN_TIME's `under`) and a lower rate keeps
+# it, _press_one bisects between them (NAMED_LINE_STEPS trials, each scored for real) for the highest rate that keeps the
+# main's involved share at least involvement.INVOLVED_SHARE + NAMED_LINE_MARGIN; that rate is kept only if it scores
+# higher than the pick among the plain rates. (The rough line for bt8: t <= 378 / (378 + 2,000), ~16% of the time, ~630
+# DPS.) POE2_SEARCH_NAMED_LINE=0: off (the plain rates only, as before).
+NAMED_LINE = os.environ.get("POE2_SEARCH_NAMED_LINE", "1") != "0"
+NAMED_LINE_STEPS = max(1, int(os.environ.get("POE2_SEARCH_NAMED_LINE_STEPS", "5") or "5"))
+NAMED_LINE_MARGIN = 0.02  # (two points over half: the delivered build's re-settles move the share a little)
 # (SEARCH61; the manager's approved fix (a), 4 Dec: SEARCH60's POE2T11248 / 11250) a build whose models cycle between two
 # states (5f4e2f03ca, Leap Slam 2/s: 58,076.9 / 57,637.8 each settle) or slide for several settles (69b25958d1: Leap Slam
 # 2/s's Rage cost reaches the cost check a settle later, 958 -> 124) reads whichever state a FIXED count of settles lands
@@ -2883,15 +2894,46 @@ class Search:
             if out:
                 fits -= out
                 self.press_rows[name]["starves_main"] = sorted(out)
+        current = rates[-1]  # (the state the last trial left)
+        line: list[float] = []
+        if named and NAMED_LINE and floor <= 0:
+            # (SEARCHB32, NAMED_LINE) the rate on the named-main line, between the highest plain rate that keeps the
+            # main over it and the lowest that puts it under
+            from builder.search.involvement import INVOLVED_SHARE
+
+            low = starved.get(rates[0], (False, False))
+            under = sorted(r for r in rates if r != rates[0] and starved[r][1] and not low[1])
+            lo = max((r for r in rates if under and r < under[0] and r in fits), default=None)
+            if under and lo is not None:
+                hi, tried = under[0], []
+                for _ in range(NAMED_LINE_STEPS):
+                    mid = round((lo + hi) / 2, 4)
+                    if not lo + 1e-4 < mid < hi - 1e-4:
+                        break
+                    trials[mid] = trial(mid)
+                    tried.append(mid)
+                    share = self.named_main_share()
+                    keeps = (share is not None and share >= INVOLVED_SHARE + NAMED_LINE_MARGIN
+                             and (not PRESS_FIT or overs.get(mid, 0.0) <= 1e-6)
+                             and not (starved[mid][0] and not low[0]))
+                    if keeps:
+                        fits.add(mid)
+                        line.append(mid)
+                        lo = mid
+                    else:
+                        hi = mid
+                if tried:
+                    current = tried[-1]
+                    self.press_rows[name]["named_line"] = {
+                        "tried": {r: round(trials[r][1], 1) for r in tried}, "kept_rates": list(line)}
         best = rates[0]
-        for rate in rates[1:]:
+        for rate in sorted(set(rates[1:]) | set(line)):
             if rate in fits and trials[rate][0] > trials[best][0] + EPSILON:
                 best = rate
         if start in trials and start in fits and trials[start][0] >= trials[best][0] - EPSILON:
             best = start  # (no change for a gain under EPSILON)
-        if len(fits) < len(rates):
+        if any(r not in fits for r in rates):
             self.press_rows[name]["past_fight"] = {r: round(overs[r], 4) for r in rates if r not in fits}
-        current = rates[-1]  # (the state the last trial left)
         if floor > 0 and best > floor:
             # (SEARCH45) pressed above its floor: kept only if it also beats the skill switched off (the floor's own
             # off check is upkeep_round's, upkeep_drop_losers)
@@ -2933,6 +2975,20 @@ class Search:
             s = involvement_mod.share(rows) if rows else None
             under = s is not None and s <= involvement_mod.INVOLVED_SHARE
         return no_time, under
+
+    def named_main_share(self) -> float | None:
+        """(SEARCHB32, NAMED_LINE) The named main's involved share of the build as it stands (involvement.share over the
+        objective's involved rows), None where it isn't read."""
+        from builder.search import involvement as involvement_mod
+
+        objective = self.build.objective
+        if not getattr(objective, "involvement", None):
+            return None
+        try:
+            rows = objective.involved_rows(self.build.stats)
+        except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
+            return None
+        return involvement_mod.share(rows) if rows else None
 
     def _side_pool(self) -> tuple[dict[str, dict], list[dict]] | None:
         """(SEARCH56; SYNERGY1 split it out) {name: gem} of the skills the side presses step may add (not in the build, not
@@ -6931,13 +6987,17 @@ def final_charges(search: Any) -> int:
 
 
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
-                virtual: dict | None = None, press: dict | None = None, out: dict | None = None) -> float:
+                virtual: dict | None = None, press: dict | None = None, out: dict | None = None,
+                keep: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
     `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit). (FINALIZE8; AUDIT86
-    pass 382's NIT) `out`: given, its "press_dropped" gets the delivered press choices the fresh build couldn't keep."""
+    pass 382's NIT) `out`: given, its "press_dropped" gets the delivered press choices the fresh build couldn't keep.
+    `keep`: a dict given the side Search as keep["search"] (SEARCHB32's rescore_task reads its press_dropped)."""
     fresh = Search(engine, report, payload, skeleton, 0, full=True)
+    if keep is not None:
+        keep["search"] = fresh
     fresh.distance_settles = DISTANCE_SETTLES
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
@@ -6967,6 +7027,21 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
         if out is not None:
             out["press_dropped"] = list(fresh.press_dropped)
     return build.objective.dps(build.stats)
+
+
+def rescore_task(engine: Any, report: Any, payload: dict, skeleton: dict, code: str, press: dict | None = None,
+                 virtual: dict | None = None) -> dict:
+    """(SEARCHB32, for UI13; the manager 12 Dec 12:24) A pool task: a SAVED result's code scored with today's search,
+    as finalize's reload check scores a delivered build (fresh_score: the ledger's passive corrections on, SEARCH63; the
+    boss config; finalize's steps on a finished build; then the delivered press choices, FINALIZE5). `virtual`: the
+    result's 1.0 virtual ascendancy (result["virtual"], saved since this change; an older result's code scores on its
+    host class alone: rescore_saved says so). Returns {dps, press_dropped, made_with}. Wrapper:
+    builder.search.rescore.rescore_saved."""
+    keep: dict = {}
+    dps = fresh_score(engine, payload, skeleton, codes.decode(code), report, virtual=virtual, press=press, keep=keep)
+    fresh = keep.get("search")
+    return {"dps": float(dps or 0.0), "press_dropped": list(getattr(fresh, "press_dropped", None) or []),
+            "made_with": made_with()}
 
 
 def restore_config(build: Any, before: dict) -> list[str]:
@@ -8413,6 +8488,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
     virtual = _virtual_state(build)
     fresh_out: dict = {}  # (FINALIZE8: what the fresh score couldn't keep of the delivered play)
+    # (SEARCHB32, UI13: the saved result carries it, so a re-score of the saved code, rescore.rescore_saved, puts the
+    # 1.0 virtual ascendancy back as this check does; the PoB code holds only the host class)
+    result["virtual"] = virtual
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
         lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
                             press=delivered_press, out=fresh_out))  # (FINALIZE5: FRESH_PRESS; FINALIZE8: out)

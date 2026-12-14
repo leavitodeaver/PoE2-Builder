@@ -889,6 +889,17 @@ class Run:
                                   f"main skill is chosen among {len(kept)} skills carrying it, so the requirement holds "
                                   "from the first setup.")
             skills = kept
+        # (SEARCHB31; BUILDTEST10 F28) a required martial weapon: the free main among the attacks that use it
+        wielded = (screen_rank.required_weapon_kinds(self.ctx)
+                   if screen_rank.REQUIRED_WEAPON_MAIN and not minion_main and "spell" not in [k.lower() for k in kinds]
+                   else [])
+        if wielded:
+            kept = screen_rank.weapon_filter(self.ctx, skills, wielded)
+            if len(kept) < len(skills):
+                self.notes.append(f"A required {' and '.join(wielded)} and no main skill named: the main skill is chosen "
+                                  f"among the {len(kept)} attacks that use it, so the weapon's lines pay off the main "
+                                  "(a spell beside it would leave them unused).")
+            skills = kept
         self.emit("status", message=f"No main skill given: screening {len(skills)} skills")
         ascendancy = self.ctx.compiled.filters.ascendancies[0] if self.ctx.compiled.filters.ascendancies else None
         screen = []
@@ -1856,6 +1867,7 @@ class Run:
             "radius_jewels": final.get("radius_jewels") or [], "tree_check": final.get("tree_check"),
             "reapply_drift": final.get("reapply_drift"),  # (SEARCH32: inner.reapply_drift)
             "press_choices": final.get("press_choices") or {},  # (FINALIZE5: the delivered press split, FRESH_PRESS)
+            "virtual": final.get("virtual") or {},  # (SEARCHB32, UI13: the 1.0 virtual ascendancy, for rescore_saved)
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
             "corpse_pairs": final.get("corpse_pairs") or [],  # (SEARCH72: Sacrifice + undead minion trials)

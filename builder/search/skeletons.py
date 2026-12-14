@@ -597,6 +597,20 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     picked = paste[:FREE_MAIN_FROM_PASTE]
     picked += [n for n in shortlist if n != saved.main_skill and n not in picked][:FREE_MAIN_FROM_SCREEN]
     starts, notes = [], []
+    # (SEARCHB32, F28's import path: SEARCHB31's bf2152019 left it) a required martial weapon keeps the extra starts to
+    # the attacks that use it, as Run.skeletons keeps the screen's (screen_rank.weapon_filter; none qualifying: unchanged)
+    from builder.search import screen_rank
+
+    request = ctx.request
+    wielded = (screen_rank.required_weapon_kinds(ctx)
+               if screen_rank.REQUIRED_WEAPON_MAIN and picked and not screen_rank.minion_main_wanted(request)
+               and "spell" not in [k.lower() for k in screen_rank.main_kinds_wanted(request)] else [])
+    if wielded:
+        kept = screen_rank.weapon_filter(ctx, picked, wielded)
+        if len(kept) < len(picked):
+            notes.append(f"a required {' and '.join(wielded)}: the other starts are among the attacks that use it "
+                         f"({', '.join(kept)}), so the weapon's lines pay off the main")
+        picked = kept
     labels = {saved.label}
     for name in picked:
         if name in ctx.compiled.filters.forbidden_gems or name in UNCAPPED_MAIN or name in SCREEN_HELD:
