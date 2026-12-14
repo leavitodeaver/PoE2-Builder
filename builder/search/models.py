@@ -13921,7 +13921,11 @@ def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stat
 # consumes come from the build's other hits. The triggered skill (TriggeredElementalDischargePlayer): "Triggered when
 # supported skill Consumes Ignite, Shock, or Freeze, to deal damage of Types matching the Consumed Ailments": Fire 40-60%,
 # Cold 80-120%, Lightning 1-120% of Intelligence (PoB maps each under its config box conditionIgniteConsumed /
-# FreezeConsumed / ShockConsumed, all off in the optimizer, and gives the triggered skill no rate: so 0 today). Cooldown
+# FreezeConsumed / ShockConsumed, all off in the optimizer, and gives the triggered skill no rate: so 0 today). (PBEXPORT7,
+# BUILDTEST11 F40) That holds on PoB's 0.5 data only: the 1.0 overlay's entry (data/pob-data-1_0/game-27353744
+# sup_int.lua TriggeredElementalDischargePlayer) scores plain spell_{min,max}imum_base_{fire,cold,lightning}_damage per
+# level with no Consumed gate, so PoB counts it nonstop (bt23 81,189 DPS); assumptions.discharge_entry_cut takes that
+# entry out of Full DPS over the overlay and this model owns the number. Cooldown
 # 1 s, 1 stored use (game files 26476662 GrantedEffectsPerLevel: Cooldown 1000, StoredUses 1; PoB's levels the same).
 # Patch notes (grep_notes.py --history "Elemental Discharge": 0.1.1 made it a triggered skill, 0.2.0g gave it no cost;
 # no later entry; no hit is not proof of no silent change).
