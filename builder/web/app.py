@@ -313,6 +313,34 @@ def theme_options() -> list[dict]:
     return themes.catalog()
 
 
+GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$")  # (Context.granted_by's pattern)
+
+
+def granted_skill_names(game) -> set[str]:
+    """(THE USER 14 Dec) The skills an obtainable unique (not gone_unique), a passive or a non-hidden weapon base grants,
+    by the name in its "Grants Skill:" line, the same reading as builder/search/context.Context.granted_by."""
+    from builder.search.context import gone_unique
+
+    names: set[str] = set()
+    for unique in game.uniques:
+        if gone_unique(unique["name"], unique.get("raw")):
+            continue
+        for line in (unique.get("raw") or "").splitlines():
+            if m := GRANTS_SKILL.search(re.sub(r"\{[^}]*\}", "", line)):
+                names.add(m.group(1))
+    for node in game.tree["nodes"]:
+        for line in node.get("stats") or []:
+            if m := GRANTS_SKILL.search(line):
+                names.add(m.group(1))
+    for base in game.bases:
+        if base.get("hidden"):
+            continue
+        for line in (base.get("implicit") or "").splitlines():
+            if not line.startswith("{") and (m := GRANTS_SKILL.match(line)):
+                names.add(m.group(1))
+    return names
+
+
 def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
     LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
@@ -321,8 +349,17 @@ def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     gone = gone_gems()
     out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
     offered: set[str] = set()
+    granted = granted_skill_names(game or data)  # (THE USER 14 Dec: every item-granted skill must be selectable)
     for gem in data.gems:
         name = gem["name"]
+        if name in granted and not gem["support"]:
+            # (THE USER 14 Dec, "if any item-granted skill can't be selected as a main or secondary skill": Tear Through
+            # Reality) a skill an obtainable unique, passive or weapon base grants stays selectable even when its free
+            # gem copy is gone (gone_gems: Solar Orb, Coiling Bolts; the 1.0 overlay's stubs, whose liveness reads "dead
+            # in files" because a granted skill has no gem item). The search never sockets it as a gem (Context.gems
+            # still leaves it out); it brings its source (Context.skill_source / granted_by, skeletons.skill_problems).
+            offered.add(name)
+            continue
         if name in gone:
             why = gone[name]
         elif gem.get("legacy") and name not in LIVE_LEGACY:
