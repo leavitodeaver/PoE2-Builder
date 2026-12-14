@@ -13921,7 +13921,11 @@ def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stat
 # consumes come from the build's other hits. The triggered skill (TriggeredElementalDischargePlayer): "Triggered when
 # supported skill Consumes Ignite, Shock, or Freeze, to deal damage of Types matching the Consumed Ailments": Fire 40-60%,
 # Cold 80-120%, Lightning 1-120% of Intelligence (PoB maps each under its config box conditionIgniteConsumed /
-# FreezeConsumed / ShockConsumed, all off in the optimizer, and gives the triggered skill no rate: so 0 today). Cooldown
+# FreezeConsumed / ShockConsumed, all off in the optimizer, and gives the triggered skill no rate: so 0 today). (PBEXPORT7,
+# BUILDTEST11 F40) That holds on PoB's 0.5 data only: the 1.0 overlay's entry (data/pob-data-1_0/game-27353744
+# sup_int.lua TriggeredElementalDischargePlayer) scores plain spell_{min,max}imum_base_{fire,cold,lightning}_damage per
+# level with no Consumed gate, so PoB counts it nonstop (bt23 81,189 DPS); assumptions.discharge_entry_cut takes that
+# entry out of Full DPS over the overlay and this model owns the number. Cooldown
 # 1 s, 1 stored use (game files 26476662 GrantedEffectsPerLevel: Cooldown 1000, StoredUses 1; PoB's levels the same).
 # Patch notes (grep_notes.py --history "Elemental Discharge": 0.1.1 made it a triggered skill, 0.2.0g gave it no cost;
 # no later entry; no hit is not proof of no silent change).
@@ -16529,8 +16533,12 @@ STRONGER_FIELDS = [f"{a}{f}" for a in STRONG_AILMENTS for f in ("DPS", "Duration
 
 def spectral_strength(main: Skill) -> float:
     """A Spectral Projectile's hit over the attack's own projectile's (spectral_volley_model's own reading, MECHB51)."""
-    own = number((main.support_stats or {}).get(SPECTRAL_OWN_STAT)) or -60.0
-    more_stat = number((main.support_stats or {}).get(SPECTRAL_MORE_STAT)) or 20.0
+    # (PBEXPORT7, F40 sweep, an OVERCOUNT x2.5 over the 1.0 overlay) 1.0's SupportSpectralVolleyPlayer sets the own
+    # projectiles' stat to 0 and the Spectral ones' to -20 (0.5: -60 / +20; overlay game-27353744 sup_dex.lua): the
+    # 0.5 defaults stand in only for a missing stat, never for a 0 ("0 or -60" read -60, a Spectral hit x2.0 not x0.8).
+    gem_stats = main.support_stats or {}
+    own = number(gem_stats[SPECTRAL_OWN_STAT]) if gem_stats.get(SPECTRAL_OWN_STAT) is not None else -60.0
+    more_stat = number(gem_stats[SPECTRAL_MORE_STAT]) if gem_stats.get(SPECTRAL_MORE_STAT) is not None else 20.0
     scale, _ = support_part_scale(main, "spectral")
     return scale.get("Damage", 1.0 + more_stat / 100.0) / max(1.0 + own / 100.0, 1e-6)
 
@@ -51841,8 +51849,12 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
     projectiles = max(number(stats.get("ProjectileCount")) or 1.0, 1.0)
     if speed <= 0 or hits <= 0:
         return [], []
-    own = number((main.support_stats or {}).get(SPECTRAL_OWN_STAT)) or -60.0
-    more_stat = number((main.support_stats or {}).get(SPECTRAL_MORE_STAT)) or 20.0
+    # (PBEXPORT7, F40 sweep, an OVERCOUNT x2.5 over the 1.0 overlay) 1.0's SupportSpectralVolleyPlayer sets the own
+    # projectiles' stat to 0 and the Spectral ones' to -20 (0.5: -60 / +20; overlay game-27353744 sup_dex.lua): the
+    # 0.5 defaults stand in only for a missing stat, never for a 0 ("0 or -60" read -60, a Spectral hit x2.0 not x0.8).
+    gem_stats = main.support_stats or {}
+    own = number(gem_stats[SPECTRAL_OWN_STAT]) if gem_stats.get(SPECTRAL_OWN_STAT) is not None else -60.0
+    more_stat = number(gem_stats[SPECTRAL_MORE_STAT]) if gem_stats.get(SPECTRAL_MORE_STAT) is not None else 20.0
     scale, part_notes = support_part_scale(main, "spectral")
     more = scale.get("Damage", 1.0 + more_stat / 100.0)
     one = hits / speed / projectiles / max(1.0 + own / 100.0, 1e-6) * more  # (a Spectral Projectile's damage)

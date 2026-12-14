@@ -6131,6 +6131,53 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     return {**stats, "_main_share": main_time_share(build, main)}
 
 
+def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
+    """([one note carrying entry_cut] or []) PoB's own Full DPS for Elemental Discharge's triggered skill over the 1.0
+    overlay (PBEXPORT7, BUILDTEST11 F40): 1.0's TriggeredElementalDischargePlayer has no Consumed gate, so PoB scores it
+    nonstop. Its useRates TotalDPS with the build's own boxes (off) times the share left to cut (_child_left). Nothing
+    on PoB's 0.5 data (gated: PoB scores it 0 there) or when the group is out of Full DPS."""
+    if models.pob_data_05() or not group.get("fullDPS"):
+        return []
+    plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+    pob = models.number(plain.get("TotalDPS")) * _child_left(build, group)
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    entry = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                if e.get("name") == models.DISCHARGE_SKILL)
+    pob = min(pob, entry)  # (useRates' TotalDPS read 100,086 on bt23 against the 83,288 entry: never cut past it)
+    if pob <= 0:
+        return []
+    return [{"label": f"{models.DISCHARGE_SKILL}* (PoB's own entry)", "value": f"-{pob:,.1f} DPS",
+             "confidence": "MEDIUM", "entry_cut": {models.DISCHARGE_SKILL: pob},
+             "basis": f"PoB's 1.0 data scores Elemental Discharge nonstop, with no Consumed gate ({pob:,.1f} DPS in "
+                      "Full DPS): taken out, the trigger-rate reading kept (F40)."}]
+
+
+def owned_entry_cuts(build: Build, owner: str, entry: str) -> dict[str, float]:
+    """({entry: DPS to cut} or {}) PoB's own Full DPS for a support-granted skill that one of our models scores itself,
+    over the 1.0 overlay only (PBEXPORT7's F40 sweep): in each enabled Full DPS group holding `owner` (a skill or gem of
+    that name), every skill named `entry` (GAP5 strips the 1.0 names' empty context tag) at its useRates TotalDPS x
+    _child_left, capped at PoB's own SkillDPS rows of that name. Per group, never by name alone: Brinerot's own "Living
+    Bolt" (BrinerotLivingLightningZapPlayer, not our model's) shares the stripped name. Nothing when PoB scores it 0."""
+    if models.pob_data_05():
+        return {}
+    pob = 0.0
+    for group in build.groups():
+        if not group.get("enabled") or not group.get("fullDPS"):
+            continue
+        names = {s["name"] for s in group.get("skills") or ()} | {g.get("name") for g in group.get("gems") or ()}
+        spots = [i for i, s in enumerate(group.get("skills") or (), start=1) if s["name"] == entry]
+        if owner not in names or not spots:
+            continue
+        rows = build.call("useRates", indices=[group["index"]] * len(spots), actives=spots)["rates"] or []
+        pob += sum(models.number(r.get("TotalDPS")) for r in rows) * _child_left(build, group)
+    if pob <= 0:
+        return {}
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    pob = min(pob, sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                       if e.get("name") == entry))
+    return {entry: pob} if pob > 0 else {}
+
+
 def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Elemental Discharge (GEM5's models.elemental_discharge_model; GEM6 wires it): in each
     enabled group holding the triggered skill (PoB adds it beside a spell the support supports), the supported spell's
@@ -6138,7 +6185,14 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     call only (useRates `config`; they stay off in the build, so PoB's own DPS never counts it: no double count), its
     Cooldown, and the boss's uptimes after the consume cut (MECH69's build.ailment_uptimes, which already takes the
     support's own consume off). The spell's casts a second are its hits: a spell hitting the boss more than once a cast
-    (Spark's projectiles) is read low (LOW-side, labelled in the model's MEDIUM)."""
+    (Spark's projectiles) is read low (LOW-side, labelled in the model's MEDIUM).
+    (PBEXPORT7, BUILDTEST11 F40, an OVERCOUNT ~x10 over the 1.0 overlay) "PoB's own DPS never counts it" holds only on
+    PoB's 0.5 data, whose TriggeredElementalDischargePlayer damage stats are gated on the Consumed boxes. The overlay's
+    1.0 data (data/pob-data-1_0/game-27353744 sup_int.lua TriggeredElementalDischargePlayer) has plain
+    spell_minimum/maximum_base_*_damage with no gate, so PoB scores the triggered skill nonstop (bt23: 81,189 of 88,187)
+    beside this model. Over the overlay (models.pob_data_05() False) this model owns the number: PoB's own Full DPS entry
+    for it (its useRates TotalDPS with the boxes off, as the build has them) is cut (MECHB45's tally, entry_cut), the
+    trigger-rate reading kept."""
     found = [(each, position) for each in build.groups() if each["enabled"]
              for position, skill in enumerate(each["skills"], start=1) if skill["name"] == models.DISCHARGE_SKILL]
     if not found:
@@ -6149,8 +6203,10 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     total, notes = 0.0, []
     intelligence = models.number(build.call("stats", fields=["Int"]).get("Int")) if rules10.on() else 0.0  # (A65-56)
     for each, position in found:
+        cut = discharge_entry_cut(build, each, position)
         spot = next((i for i, s in enumerate(each["skills"], start=1) if s["name"] != models.DISCHARGE_SKILL), None)
         if spot is None:
+            notes += cut  # (no spell to trigger it: our model reads 0, PoB's ungated 1.0 entry still comes out)
             continue
         spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
@@ -6164,6 +6220,7 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         dps, these = models.elemental_discharge_model(
             element_hits, spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
             spell=each["skills"][spot - 1]["name"], how=how)
+        these = [*these, *cut]
         press_add(build, each, str(spell_row.get("name") or each["skills"][spot - 1]["name"]), press,
                   "ElementalDischarge", lambda f, row=row, hits=spell_hits, spell=each["skills"][spot - 1]["name"],
                   element_hits=element_hits, how=how:
@@ -13345,6 +13402,8 @@ class Assumptions:
         hand_notes += lightning_notes
         for note in lightning_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        if lightning > 0:  # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
+            self.cut_entries(owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt"))
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes
@@ -13364,6 +13423,8 @@ class Assumptions:
         discharge, discharge_notes = elemental_discharge(build, main)  # (GEM5's model; MECH69's ailment uptimes)
         hand_mods += [models.added_input("ElementalDischarge", discharge)] if discharge > 0 else []
         hand_notes += discharge_notes
+        for note in discharge_notes:  # (PBEXPORT7, F40: PoB's ungated 1.0 entry, MECHB45's tally)
+            self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
         mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("HeraldOfThunder", thunder)] if thunder > 0 else []
@@ -13470,6 +13531,9 @@ class Assumptions:
         shout, shout_notes = battershout(build)  # (MECH72: Battershout's explosions, PoB holds no damage)
         hand_mods += [models.added_input("Battershout", shout)] if shout > 0 else []
         hand_notes += shout_notes
+        # (PBEXPORT7, F40 sweep) 1.0's TriggeredBattershoutExplosionPlayer has its own base Physical damage (0.5: none)
+        # and no cooldown, so PoB may score it nonstop beside this model: its own entry out (none when it scores 0).
+        self.cut_entries(owned_entry_cuts(build, conditions_mod.BATTERSHOUT, conditions_mod.BATTERSHOUT))
         landings = (getattr(build, "thunderous_impact", None) or (0.0, ""))  # (R10 MECHAB1, 1.0.0 line 346: its hit)
         if landings[0] > 0:
             impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(build),
