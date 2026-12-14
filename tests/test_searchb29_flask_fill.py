@@ -114,6 +114,7 @@ def test_past_the_fillers_window_each_slot_gets_one_try_not_none(monkeypatch):
     """SEARCHB30 (AUDIT89 A67-195): bounded past fill_empty's stop, never skipped."""
     worse = opt("Ultimate Life Flask", 1.05, real=0.98)
     fine = opt("Lesser Life Flask", 1.01)
+    monkeypatch.setattr(gear_mod, "FLASK_LIGHT", False)  # (FINALIZE10: the per-slot form; its light form in test_finalize10b)
     g, puts = make([worse, fine], monkeypatch, slots=("Flask 1",), equipped={})
     monkeypatch.setattr(gear_mod.clock, "now", lambda: 100.0)
     assert Gear.flask_fill(g, stop=50.0) == [] and "none of the 1 best" in g.flask_left["Flask 1"]

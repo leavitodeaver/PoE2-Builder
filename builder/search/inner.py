@@ -4560,16 +4560,23 @@ class Search:
             for var in missing:
                 cache[var] = _without(self, var, effects[var][1], on_stats, on)[:2]
         factor = 1.0
+        flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor, as weigh_uptimes keeps it)
         ratios = []
         for var in sorted(live):
             if not effects[var][1].get("in_stats"):  # (a share already in PoB's stats: LEDGER_VAR)
-                factor *= live[var] + (1.0 - live[var]) * bounded_ratio(cache[var][0])
+                share = live[var] + (1.0 - live[var]) * bounded_ratio(cache[var][0])
+                factor *= share
+                if var.startswith(FLASK_VAR):
+                    flask_part *= share
                 ratios.append(cache[var][0])
         # (SEARCH54, an OVERCOUNT between rounds) the last weighing's corrections for effects read together (a shared
         # flask / charm flag, either / or boxes) go with the product while all of a group's effects are still on
         for names, share in (getattr(self, "uptime_groups", None) or {}).items():
             if names <= live.keys():
                 factor *= share
+                if all(name.startswith(FLASK_VAR) for name in names):
+                    flask_part *= share
+        objective.flask_uptime_factor = flask_part
         factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state measured)
         floor_deltas = self.floor_without(live, on_stats=None)
         if factor != objective.uptime_factor or floor_deltas != objective.floor_deltas:
@@ -4829,6 +4836,7 @@ class Search:
             # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
             self.gear.sync_flasks()
         objective.uptime_factor, objective.floor_deltas = 1.0, []
+        objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
         self.uptime_groups: dict[frozenset[str], float] = {}  # (SEARCH54: effects read together -> their correction)
         for key in [k for k in self.play_notes if k.startswith("uptime:")]:
@@ -4838,6 +4846,7 @@ class Search:
             on = _models_at_rest(self)
             on_stats = dict(self.build.stats)
             factor = 1.0
+            flask_part = 1.0  # (FINALIZE11: the flask / charm slots' share of the factor)
             ratios = []
             for var, (up, info) in sorted(effects.items()):
                 if on < UPTIME_MIN_DPS:  # (SEARCH48: near-zero DPS, the ratios are noise: no weighing)
@@ -4846,6 +4855,8 @@ class Search:
                 self.uptime_cache[var] = (ratio, deltas)
                 share = 1.0 if info.get("in_stats") else up + (1.0 - up) * bounded_ratio(ratio)  # (LEDGER_VAR: in PoB's stats)
                 factor *= share
+                if var.startswith(FLASK_VAR):
+                    flask_part *= share
                 if not info.get("in_stats"):
                     ratios.append(ratio)
                 floors = _uptime_floor_rows(self, var, up, on_stats, off_stats, deltas)
@@ -4862,9 +4873,11 @@ class Search:
                     "basis": f"{on:,.0f} DPS with it, {on * ratio:,.0f} without; the effects are weighed as independent "
                              f"of each other" + (f". Defences: {defence}" if defence else ""),
                     "confidence": uptime_confidence(getattr(self, "conditions", None), var)}
-            factor *= _weigh_shared_flags(self, effects, on_stats, on)
+            shared = _weigh_shared_flags(self, effects, on_stats, on)
+            factor *= shared
             factor *= _weigh_or_groups(self, effects, on_stats, on)  # (SEARCH51: A48-14 / A48-16)
             objective.uptime_factor = capped_uptime_factor(factor, ratios)  # (SEARCH48: never past the best state)
+            objective.flask_uptime_factor = flask_part * shared  # (FINALIZE11: the flask slots and their shared flags)
             objective.floor_deltas = self.floor_without({var: up for var, (up, _) in effects.items()}, on_stats)
         self.build.score = objective.score(self.build.stats)
         # (SEARCH52; RAMP2's ask, the manager 1 Dec 00:19) the last WEIGHED headline, for fight_ramp.real_fight: at its
@@ -6875,6 +6888,44 @@ def apply_press_choices(search: "Search", press: dict) -> list[str]:
     return dropped
 
 
+# (FINALIZE11; the manager 13 Dec 14:56 (1): BUILDTEST6's bt21, delivered 182,309 against its own code scored fresh
+# 101,444, the same clear score both ways) every flask's and charm's uptime comes from the charge state Gear.charges, read
+# by Gear.sync_flasks: in the gear round, and at a code's load (adopt_code_items). Its fight length (flasks.fight_length:
+# the boss's pool / the build's DPS) is the DPS of THAT moment; the re-read at every weigh (CHARGE_SYNC) is off by default
+# (SEARCH56: it moved builds, "to be explained"). So the fresh score kept the charges read at load, before its first
+# settle (37,986 DPS: a 382 s fight, Melting Maelstrom's 69 s of effect 18% of it, x0.598), and the delivered build kept its
+# last gear round's (82%): neither was read on the finished build (probes POE2T24180-24183, scratch/finalize11). Now the
+# finished build's charges are read again once it has settled, and it settles again while that moves its flask uptimes
+# (FINAL_CHARGE_ROUNDS at most), in finalize before its last weighing and in the fresh score at the same point, so both
+# read the build as delivered. POE2_SEARCH_FINAL_CHARGES=0: as before.
+FINAL_CHARGES = os.environ.get("POE2_SEARCH_FINAL_CHARGES", "1") != "0"
+FINAL_CHARGE_ROUNDS = 3  # (LOW: a bound on PoB work, not a game number; each round one charge read + up to 4 settles)
+
+
+def final_charges(search: Any) -> int:
+    """(FINALIZE11: FINAL_CHARGES' note) Read the settled build's flask and charm charges again (Gear.sync_flasks) and
+    settle while that moves a slot's uptime: the rounds that moved it (0: none, or the switch off / no gear)."""
+    gear = getattr(search, "gear", None)
+    if not FINAL_CHARGES or gear is None:
+        return 0
+
+    def shares() -> list:  # (each slot's uptime and recovery: bt16's Mana flask moved its recovery, 1.4 -> 20.7 a second)
+        return [(r["slot"], round(float(r["uptime"]), 4), round(float(r.get("recovery") or 0.0), 2))
+                for r in gear.flask_report()]
+
+    moved = 0
+    for _ in range(FINAL_CHARGE_ROUNDS):
+        before = shares()
+        gear.sync_flasks()
+        if shares() == before:
+            break
+        moved += 1
+        for _ in range(4):
+            if not search.settle():
+                break
+    return moved
+
+
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
                 virtual: dict | None = None, press: dict | None = None, out: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
@@ -6902,6 +6953,7 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.choose_play()
     fresh.resolve()
     fresh.press_round(float("inf"))
+    final_charges(fresh)  # (FINALIZE11: the finished build's charges, as finalize reads them)
     fresh.weigh_life()  # (SEARCH41: LIFE_AFTER_PRESS)
     fresh.weigh_uptimes()
     if fresh.gems.refresh_infused():
@@ -7374,6 +7426,16 @@ def press_end(hard: "FinalizeClock", owe: float = 0.0) -> float:
     return max(min(hard.clamp(float("inf")), hard.before(owe)), clock.now()) if owe > 0 else hard.clamp(float("inf"))
 
 
+def cpu_share(cpu_started: float, wall_started: float) -> float:
+    """(FINALIZE11; the manager 13 Dec 14:56 (2): "stop recording readings from loaded-PC runs") The processor seconds
+    this worker's process used over the wall seconds since finalize started (PoB's LuaJIT runs in this process, on one
+    thread): near 1 on a quiet PC, well under it when other work shares the cores. Rounded; 1.0 with no time passed."""
+    took = time.perf_counter() - wall_started
+    if took <= 0:
+        return 1.0
+    return round(max(0.0, time.process_time() - cpu_started) / took, 3)
+
+
 def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[str, float]:
     """(FINALIZE5, builder/search/tail_costs.py) The wall seconds finalize's required steps took, from its TimedTrace
     rows ([label, score, work, wall, evals], cumulative): the last "press rates" row, the "fillers" row and the "finish
@@ -7394,8 +7456,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             step = "fillers"
             if (bare := re.search(r"\bbare fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE6: the fallback fill's part)
                 out["bare fill"] = float(bare.group(1))
-            if (flask := re.search(r"\bflask fill (\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE10: SEARCHB30's flask part)
-                out["flask fill"] = float(flask.group(1))
+            if (flask := re.search(r"\bflask fill (\(light\) )?(\d+(?:\.\d+)?) s", row[0])):  # (FINALIZE10: SEARCHB30's)
+                out["flask fill" + (" (light)" if flask.group(1) else "")] = float(flask.group(2))
         elif row[0].startswith("finish passes") and passes > 0:
             step, took = "finish pass", took / passes
         elif row[0].startswith(("gem levels", "open sockets", "granted presses")):  # (the 00:44 ruling's steps)
@@ -7861,6 +7923,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     use_cpu_clock(payload, engine)
     hard = FinalizeClock(hard_end)  # (FINALIZE3, F41: the run's hard end; None from the run: no hard end)
     started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
+    cpu_started = time.process_time()  # (FINALIZE11: the share of finalize's wall time this worker got the processor)
     polish_seconds, fill_seconds = finalize_windows(seconds, gems_module.FILL_SECONDS)  # (SEARCH65: FINALIZE_CLOCK)
     fill_seconds += max(0.0, float(fill or 0.0))  # (FINALIZE9: bt14, the main fill's planned extra, run.main_fill_extra_seconds)
     deadline = clock.now() + polish_seconds
@@ -8069,6 +8132,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                           round(build.score, 4)])
     elif search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
         trace.append(["granted presses", round(build.score, 4)])
+    if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
+        trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
     search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
     search.weigh_uptimes()  # exact for the finished build
     trace.append(["uptimes", round(build.score, 4)])
@@ -8120,20 +8185,32 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         except Cancelled:
             pass
 
+    # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
+    # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
+    # are named in the "finish passes" row, so the slow one can be bounded on data, not a guess)
+    parts: dict[str, float] = {}
+
+    def timed(name: str, call):
+        mark = clock.now()
+        try:
+            return call()
+        finally:
+            parts[name] = parts.get(name, 0.0) + clock.now() - mark
+
     def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
         for _ in range(DISTANCE_SETTLES):
-            if not search.settle():
+            if not timed("settle", search.settle):
                 break
-        search.conditions_round()
-        search.choose_play()
-        search.resolve()
-        search.press_round(press_end(hard))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
-        search.include_granted()
-        search.weigh_life()
-        search.weigh_uptimes()
-        search.final_choices()
-        if search.gems.refresh_infused():
-            search.weigh_uptimes()
+        timed("conditions", search.conditions_round)
+        timed("play", search.choose_play)
+        timed("resolve", search.resolve)
+        timed("press rates", lambda: search.press_round(press_end(hard)))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
+        timed("granted", search.include_granted)
+        timed("life", search.weigh_life)
+        timed("uptimes", search.weigh_uptimes)
+        timed("choices", search.final_choices)
+        if timed("infused", search.gems.refresh_infused):
+            timed("uptimes", search.weigh_uptimes)
 
     finish_to_rest(search, finished_pass, done=1, hard=hard,  # (FINALIZE3: past the hard end, its capped last pass)
                    ahead=(one_pass + owed(light, "finish pass")
@@ -8146,7 +8223,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
     trace.append([f"finish passes {search.finish_passes}" + ("" if search.finish_at_rest else " (NOT at rest: DPS "
-                  + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")"), round(build.score, 4)])
+                  + " -> ".join(f"{r:,.0f}" for r in search.finish_readings) + ")")
+                  + (" [" + ", ".join(f"{k} {v:.1f} s" for k, v in parts.items() if v >= 0.05) + "]" if parts else ""),
+                  round(build.score, 4)])
     if search.finish_note:  # (SEARCH46, the manager's interim ruling 28 Nov 03:45: the lower of the last two states)
         trace.append([search.finish_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
@@ -8312,8 +8391,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
         "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
-        "tail_costs": tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
-                                 hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
+        "tail_costs": {**tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
+                                    hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
+                       # (FINALIZE11: tail_costs.LOADED_SHARE: a run whose worker got too little of the processor is a
+                       # loaded PC's run, and its readings aren't recorded)
+                       "cpu share": cpu_share(cpu_started, wall)},
     }
     # The search's config inputs the reload dropped come back first, so the check below re-settles the build as delivered
     # (SEARCH33, probe POE2T5455): PoB writes an input equal to its own default as a Placeholder, so the chosen "Boss at

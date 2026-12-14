@@ -1544,6 +1544,19 @@ def full_pace_stats(stats: dict, cut: float, entry: str | None = None) -> dict:
     return out
 
 
+# (FINALIZE11; found on BUILDTEST6's bt21, the manager 13 Dec 14:56 (1)) the fight is PoB's Full DPS with every flask and
+# charm OFF (noFlaskDps), scaled by the build's scored share of Full DPS (objective.dps / FullDPS). That share held the
+# flask and charm slots' own uptime factors too, so a part-time flask was taken off twice: its factor (Melting
+# Maelstrom's x0.598 at 18% up in bt21's fresh score) made the fight longer, a longer fight spreads its starting uses
+# thinner, and its uptime and factor fall again: an UNDERCOUNT that feeds itself wherever the charges are read again
+# (inner.final_charges, CHARGE_SYNC). bt21's 101,444 itself came from charges never read again (inner.FINAL_CHARGES' note):
+# this fix alone moved it by nothing (probe POE2T24182); with both, the fresh score reads 183,830 (POE2T24184). The
+# slots' own part (objective.flask_uptime_factor: weigh_uptimes / follow_uptimes keep it, their shared flags included;
+# Gear's own-share what-if keeps it in step) now comes out of that share, capped at x1 (never a shorter fight than PoB's
+# no-flask one). POE2_SEARCH_FIGHT_FLASK_ONCE=0: the share as it was.
+FIGHT_FLASK_ONCE = os.environ.get("POE2_SEARCH_FIGHT_FLASK_ONCE", "1") != "0"
+
+
 def fight_length(build, boss: str | None = None, stats: dict | None = None, plain: bool = False,
                  main_cut: float = 1.0, uncut=None) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
@@ -1641,8 +1654,13 @@ def fight_length(build, boss: str | None = None, stats: dict | None = None, plai
             ours = 0.0
         if 0 < ours < float(stats["FullDPS"]):
             scale = ours / float(stats["FullDPS"])
+            flask_part = float(getattr(objective, "flask_uptime_factor", 1.0) or 1.0)
+            once = ""
+            if FIGHT_FLASK_ONCE and 0 < flask_part < 1.0:  # (FINALIZE11: the flasks are off in PoB's reading already)
+                scale = min(1.0, scale / flask_part)
+                once = f", the flask and charm slots' own x{flask_part:.3f} taken out: they are off here already"
             scale_how = (f" (x{scale:.3f}: the build's scored DPS against PoB's Full DPS"
-                         + (", both at the full pace" if main_cut < 1.0 else "") + ")")
+                         + (", both at the full pace" if main_cut < 1.0 else "") + once + ")")
     dps *= scale
     if dps <= 0 or pool <= 0:
         out = (0.0, "no DPS without flasks and charms read: their starting stock isn't counted")

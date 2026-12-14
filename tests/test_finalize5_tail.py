@@ -19,6 +19,7 @@ def _one_finish_pass(monkeypatch):
 
 def test_costs_default_then_follow_the_median_of_recent_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     assert tail_costs.costs(1) == tail_costs.DEFAULTS
     assert tail_costs.required_tail_seconds(1) == sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS)
     for finish in (10.0, 20.0, 30.0, 40.0, 50.0, 60.0):  # (the last RECENT kept: 20-60, median 40)
@@ -75,7 +76,7 @@ def test_the_late_press_rounds_end_their_trials_by_the_hard_end(monkeypatch):
     assert inner.press_end(hard) == float("inf")
     src = inspect.getsource(inner.finalize_task)
     assert 'press_round(float("inf"))' not in src and src.count("press_round(press_end(hard))") == 1 and 'press_round(press_end(hard, owed(light, "press rates")))' in src  # (FINALIZE6: the late round less the rest)
-    assert '"tail_costs": tail_costs(trace, finish_here,' in src and 'hard_at=None if hard.end is None else hard.end - started' in src  # (FINALIZE6: the light forms)
+    assert '"tail_costs": {**tail_costs(trace, finish_here,' in src and 'hard_at=None if hard.end is None else hard.end - started' in src  # (FINALIZE6: the light forms)
 
 
 def _run(seconds=120.0, workers=1, cpu_clock=False):

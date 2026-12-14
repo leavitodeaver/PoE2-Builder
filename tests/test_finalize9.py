@@ -104,6 +104,7 @@ def test_the_switch_off_is_the_one_pass_cut(monkeypatch):
 def test_the_confirm_pass_is_budgeted_on_a_slow_pass(monkeypatch, tmp_path):
     from builder.search import tail_costs
 
+    monkeypatch.setattr(tail_costs, "P90", False)  # (FINALIZE11: the slowest-reading rule, POE2_SEARCH_RESERVE_P90=0)
     monkeypatch.setenv("POE2_FINALIZE_COSTS", str(tmp_path / "c.json"))
     monkeypatch.setenv("POE2_SEARCH_FINISH_CONFIRM", "0")
     one = tail_costs.required_tail_seconds(1)

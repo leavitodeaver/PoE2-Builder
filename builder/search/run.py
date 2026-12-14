@@ -1450,8 +1450,10 @@ class Run:
                 self.notes.append(
                     f"UNSETTLED: the delivered DPS ({unsettled['delivered']:,.0f}) moves when the same build is settled "
                     f"again ({', '.join(f'{d:,.0f}' for d in unsettled['after'])})"
-                    + (f" or when its code is scored from scratch ({unsettled['fresh'] or 0:,.0f})"
-                       if unsettled.get("fresh") is not None or not _finalize_clock() else
+                    + (f" or when its code is scored from scratch ({unsettled['fresh']:,.0f})"
+                       if unsettled.get("fresh") is not None else
+                       # (FINALIZE11; BUILDTEST6's bt16: a fresh score that never ran printed as "(0)")
+                       " (its code's fresh score not run: cut by the time limit, or switched off)" if not _finalize_clock() else
                        " (its code not scored from scratch: POE2_SEARCH_FINALIZE_CLOCK, the fresh score only when asked)")
                     + ": a model reads its own last output or state the search "
                     "carried, so this number depends on how the build was reached; treat it as uncertain")

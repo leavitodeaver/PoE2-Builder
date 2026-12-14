@@ -1234,6 +1234,7 @@ class Objective:
         # Effects the build keeps up for part of the fight (conditions.MIN_UPTIME .. FULL_UPTIME; Search.weigh_uptimes): the
         # product over them of (u + (1 - u) x DPS without it / DPS with all on), refreshed each conditions round
         self.uptime_factor = 1.0
+        self.flask_uptime_factor = 1.0  # (FINALIZE11: the flask / charm slots' part of uptime_factor, flasks.fight_length)
         # and the stats that change with all such effects off at once (off - on; Search.floor_without): the floors count
         # an effect only at full uptime, so a defence that leans on them counts only with them off (deficits takes the worst)
         self.floor_deltas: list[dict[str, float]] = []
