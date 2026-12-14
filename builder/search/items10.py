@@ -1230,6 +1230,23 @@ def _base_lines(text: str | None) -> list[str]:
     return [line for line in (text or "").split("\n") if line.strip()]
 
 
+_HEADER = re.compile(r"^(?:Rarity|Variant|Selected Variant|Selected Variant Group|Base Variant|Selected Base Variant|"
+                     r"Requires|League|Source|Quality|Sockets|LevelReq|Radius|Limited to|Item Level|Has Alt Variant|"
+                     r"Selected Alt Variant)\b|^\{base:[\d,]+\}")
+
+
+def _header_end(lines: list[str]) -> int | None:
+    """The index after a PoB unique text's header (its Rarity line, name, base, then Variant / League / LevelReq / ...
+    and {base:N} base-name lines), where its "Implicits:" line goes; None for a text too short to have one."""
+    k = 1 if lines and lines[0].startswith("Rarity:") else 0
+    k += 2  # (the name and base lines)
+    if len(lines) < k:
+        return None
+    while k < len(lines) and _HEADER.search(lines[k]):
+        k += 1
+    return k
+
+
 def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
     """(ITEMS14) A unique's base implicit lines rebuilt from the 1.0 export (implicit_10's note): in its "Implicits: N"
     block, a line that is one of its base's 0.5 implicit lines and not a 1.0 one is dropped, and each 1.0 line its base
@@ -1241,7 +1258,14 @@ def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
     lines = unique["raw"].split("\n")
     start = next((k for k, line in enumerate(lines) if line.startswith("Implicits:")), None)
     if start is None:
-        return unique
+        # (ITEMS16, an UNDERCOUNT: a unique whose PoB text has no "Implicits:" line, its 0.5 base having none, lost its
+        # base's new 1.0 implicit: Lioneye's Glare's Heavy Bow "Mark Skills have +1 to Limit", Matsya, Nebuloch,
+        # Collapsing Horizon, The Fallen Formation; every one on its live listings, poe.ninja 13 Dec) an empty
+        # "Implicits: 0" block after the text's header, so the lines below go in as for any other unique
+        start = _header_end(lines)
+        if start is None:
+            return unique
+        lines = lines[:start] + ["Implicits: 0"] + lines[start:]
     try:
         count = int(lines[start].split(":")[1])
     except ValueError:

@@ -247,11 +247,12 @@
    "type": "Dagger",
    "key": "Winter's Bite, Glass Shank",
    "only_1_0": true,
-   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nFreezes targets with Opening Blows\n",
+   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nHits with this Weapon Impale Frozen Enemies 5 times\nTreat Cold Damage as though it was Physical for determining Impale Magnitude\nFreezes targets with Opening Blows\n(42-50)% less Freeze Duration on Enemies\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026; the page's guess check STRONG): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
-    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')"
+    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')",
+    "ITEMS16 (13 Dec 2026; ITEMS14's scratch/items14/stale.md): poe.ninja 13 Dec, 101 listings, every one with three lines the card lacked: 'Hits with this Weapon Impale Frozen Enemies 5 times', 'Treat Cold Damage as though it was Physical for determining Impale Magnitude', '(42-50)% less Freeze Duration on Enemies' (live > the card). PoB reads only the Freeze Duration drawback (EnemyFreezeDuration MORE; probes POE2T26033 PoB 0.5 data, POE2T26034 the 1.0 overlay); the two Impale lines parse under neither: an UNDERCOUNT for a Freeze + Impale build (gap rows), for the Impale model's owner"
    ]
   },
   {
