@@ -61,6 +61,10 @@ def test_nothing_changes_without_a_cut_on_the_main_or_with_the_switch_off(monkey
 
 def test_clear_damage_and_the_source_rows_read_the_same_cut():
     o = bare("Magma Spray", {"Magma Spray": 0.0}, added=150.0)
+    # (R10 MAP4 pass 15: the clear reads the model's added damage as dps() does, the manager 13 Dec 08:13; the main
+    # entry's own cut is the same, 0)
+    assert o.clear_damage(STATS) == pytest.approx(150.0) == pytest.approx(o.dps(STATS))
+    o.added_dps = 0.0
     assert o.clear_damage(STATS) == pytest.approx(0.0)
     rows = entry_rows(o, STATS, {"Magma Spray model": 150.0}, "Magma Barrier", {})
     assert rows[0]["dps"] == pytest.approx(0.0)
