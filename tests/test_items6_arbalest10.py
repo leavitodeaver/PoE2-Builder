@@ -43,8 +43,11 @@ def test_ancestral_arbalest_is_in_the_1_0_pool_only():
     row = ten["Ancestral Arbalest"]
     assert row["base"] == "Piercing Crossbow" and row["type"] == "Crossbow"
     body = row["raw"].splitlines()
-    assert body[:4] == ["Ancestral Arbalest", "Piercing Crossbow", "LevelReq: 50", "Implicits: 1"]
-    assert body[4:] == ARBALEST_LINES  # (the listing's lines; the per-Spirit ranges are the item data's, not its roll)
+    # (ITEMS16: since ITEMS15's e9fb42757 / 265c424e5 the 1.0 implicit "Bolts Pierce 1 additional target", which PoB
+    # parses under neither data, carries its ledger stand-in items15-bolts-pierce as a second implicit line)
+    assert body[:4] == ["Ancestral Arbalest", "Piercing Crossbow", "LevelReq: 50", "Implicits: 2"]
+    assert body[4:] == ARBALEST_LINES[:1] + ["Bolts fired by Crossbow Attacks have 100% chance to Pierce an Enemy"] + (
+        ARBALEST_LINES[1:])  # (the listing's lines; the per-Spirit ranges are the item data's, not its roll)
     assert "Ancestral Arbalest" not in old
 
 

@@ -1516,8 +1516,9 @@ def sunsplinter_10(raw: str) -> str:
 #   list (scratch/research109/dl/trade/items.json: "Horns of Brynden", no "Bynden"); the notes don't list it. Its 1.0
 #   lines aren't confirmed (no live listing read; RESEARCH111's page: the 0.5 text): kept.
 # - The Dancing Mirage -> Vow of Naoma (1.0.0 lines 337-339; the notes spell it "Noama", the trade site's list "Naoma"):
-#   "Now grants the Dancing Mirages Skill" (line 338): no listing or card confirms its 1.0 text, so the 0.5 text is kept
-#   and the granted skill is missing (an UNDERCOUNT: a movement skill with Tailwind; no damage line).
+#   "Now grants the Dancing Mirages Skill" (line 338). ITEMS16 (13 Dec): 4 live listings confirm its 1.0 text, now
+#   tool_uniques.json's only_1_0 "Vow of Naoma" (replaces_1_0 The Dancing Mirage: PoB's row leaves the 1.0 pool, so this
+#   rename no longer reaches it there; kept for the runeforging recipes and renames10's name matching).
 # Mjolner / Mjölner needs no rename: PoB drops the accent the trade site keeps, and the price payload keys every price
 # under its accent-free name too (context.make_payload, liveness.plain; base_variants.ascii_name for the recipes).
 UNIQUE_NAMES_10 = {"Horns of Bynden": "Horns of Brynden", "The Dancing Mirage": "Vow of Naoma"}

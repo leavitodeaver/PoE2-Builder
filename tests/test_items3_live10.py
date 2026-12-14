@@ -80,9 +80,10 @@ def test_granted_levels_keep_the_users_roll_rule(ten):
 
 
 def test_only_confirmed_lines_enter():
-    # "earlier version" / patch-note-only rows (Horns of Brynden, Vow of Naoma) aren't staged: renames are REL1's
+    # "earlier version" / patch-note-only rows (Horns of Brynden) aren't staged: renames are REL1's (Vow of Naoma: staged by
+    # ITEMS16 once 4 live listings confirmed its 1.0 text, RESEARCH113 batch 35; test_items16_vow_of_naoma)
     names = {r["name"] for r in tool_uniques()}
-    assert not {"Horns of Brynden", "Vow of Naoma", "Silver Wolves Heirloom", "Requiem"} & names
+    assert not {"Horns of Brynden", "Silver Wolves Heirloom", "Requiem"} & names
 
 
 def test_the_reworked_ones_follow_the_1_0_card(ten, five):
