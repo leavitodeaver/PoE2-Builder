@@ -3153,6 +3153,177 @@ local function installSkyfallMinion()
 	data.skills.SkyfallPlayer.minionList = { "VerisiumCometSpawn" }
 end
 
+-- (META1, R10 1.0; MODEL14's named UNDERCOUNTS) 1.0's companion Meta gems that use their SOCKETED skills, which PoB
+-- prices at 0 (probe POE2T24400 on the 1.0 overlay 27335028: Demon Magus + Fireball, Keeper of the Flame + Falling
+-- Thunder both TotalDPS 0; PoB has no minion for either and no code reads their stats: checked vendor src for
+-- skill_disabled_unless_cloned / used_by_demon_magus / socketed_into_minion: no hit). The pattern is Spirit Vessel's
+-- (above): a minion whose skill list is the group's socketed skills of the allowed types, more damage per DIFFERENT
+-- socketed skill, and the socketed skills disabled for you. Numbers (game 27340507):
+--   Demon Magus: ActiveSkills summon_demon_magus "Summon a Reviving Demon Magus which casts socketed Spells";
+--     DemonMagusPlayer damage_+%_final_per_skill_socketed_into_minion_gem 15 (poe2db: "Minion deals 15% more Damage per
+--     different socketed Skill"); SupportDemonMagusPlayer requires Spell, excludes Triggered / Persistent / Meta /
+--     CreatesMinion / HasUsageCondition / InbuiltTrigger, its stat skill_disabled_unless_cloned (you can't cast them);
+--     MonsterVarieties Metadata/Monsters/Companions/DemonMagusPlayerSummoned: LifeMultiplier 300, DamageMultiplier 100,
+--     AttackSpeed 1000 ms, AttackCrit 5% (a spell's damage is its own base, so the monster's damage multiplier moves
+--     nothing: PoB applies it to minion Attacks only).
+--   Keeper of the Flame: ActiveSkills chayula_clone "The Keeper will use socketed Quarterstaff Skills";
+--     ChayulaClonePlayer damage_+%_final_per_skill_socketed_into_minion_gem 20, attacks_do_not_cost_mana;
+--     ChayulaCloneSupport requires Melee, SupportWeaponRestrictions Quarterstaff, skill_unusable;
+--     Metadata/Monsters/SummonedChayulaClone: LifeMultiplier 150, DamageMultiplier 100, AttackSpeed 720 ms, AttackCrit 5%.
+--     ASSUMED (MEDIUM): it hits with a monster's base damage as a Quarterstaff (PoB's minion weapon: the ally damage
+--     table x 1.0 x attack time), as Spirit Vessel's companion does; its weapon is in no game table.
+-- The minion's copy of a socketed skill takes THAT GEM's level and quality as you have them (item +levels included),
+-- but no higher than PoB's own minion rule allows (AUDIT90 A67-220): the highest gem level whose levelRequirement the
+-- companion's minion level meets (CalcActiveSkill createMinionSkills; a level-20 Magus is minion level 40, which
+-- allows Fireball 10: it needs 36 at 10, 41 at 11). The game's squish_dynamic_minion_effects_levels_if_level_insufficient
+-- (an implicit stat of DemonMagusPlayer, ChayulaClonePlayer, SpiritVesselPlayer and SquireCompanionPlayer, no
+-- description text) says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED: PoB's rule, MEDIUM.
+-- Which socketed skill it uses: PoB's minion main skill (the first socketed one, as Spirit Vessel); the companion AI's
+-- rotation over several is in no data (RE-CHECK at 1.0, scratch/manager/r10/recheck/META1.md).
+-- GAPS, said: the Demon Magus' spell costs are YOURS (parent_pays_for_me, active_skill_minion_mana_cost_+%_final -50:
+-- "Cost of Spells cast by Minion are paid by you", 50% less) and NOTHING charges them yet (AUDIT90 A67-221: an
+-- OVERCOUNT where Mana is short; a GAP said in the companion's note); Summon Squire (its own equipment) is not here.
+-- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
+-- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
+-- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
+function bridge.installSocketCompanions()
+	if bridge.socketCompanions or not (data and data.skills and data.minions) then
+		return
+	end
+	bridge.socketCompanions = { }
+	local kinds = {
+		DemonMagusPlayer = { minion = "DemonMagusMeta", types = { "Spell" }, more = 15, label = "Demon Magus",
+			reason = "Socketed in Demon Magus: only its Magus casts it",
+			data = { name = "Demon Magus", monsterTags = { "demon", "caster" }, life = 3, damage = 1, damageSpread = 0.2,
+				attackTime = 1, attackRange = 80, accuracy = 1, critChance = 5, baseDamageIgnoresAttackSpeed = true,
+				weaponType1 = "None", monsterCategory = "Demon" } },
+		ChayulaClonePlayer = { minion = "KeeperOfTheFlameMeta", types = { "Melee" }, weapon = "Staff", more = 20, label = "Keeper of the Flame",
+			reason = "Socketed in Keeper of the Flame: only the Keeper uses it",
+			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
+				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff",
+				baseDamageIgnoresAttackSpeed = true } },  -- (AUDIT91 A67-237: MonsterTypes SummonedChayulaClone has it)
+	}
+	for id, kind in pairs(kinds) do
+		local skill = data.skills[id]
+		if skill then
+			for _, set in ipairs(skill.statSets or { }) do  -- the game's own "more per socketed skill" where it has one
+				for _, row in ipairs(set.constantStats or { }) do
+					if row[1] == "damage_+%_final_per_skill_socketed_into_minion_gem" then
+						kind.more = row[2]
+					end
+				end
+			end
+			local entry = kind.data
+			entry.fireResist, entry.coldResist, entry.lightningResist, entry.chaosResist = 0, 0, 0, 0
+			entry.companionFireResist, entry.companionColdResist = 0, 0
+			entry.companionLightningResist, entry.companionChaosResist = 0, 0
+			entry.baseMovementSpeed, entry.spawnLocation = 37, { }
+			entry.monsterCategory = entry.monsterCategory or "Humanoid"
+			entry.skillList, entry.modList = { }, { }
+			data.minions[kind.minion] = entry
+			skill.minionList = { kind.minion }
+			bridge.socketCompanions[id] = kind
+			bridge.socketCompanions[kind.minion] = kind
+		end
+	end
+	local function companionOf(group)
+		for _, gem in ipairs(group and group.gemList or { }) do
+			local effect = (gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect
+			if effect and gem.enabled ~= false and bridge.socketCompanions[effect.id] then
+				return bridge.socketCompanions[effect.id], effect.id
+			end
+		end
+	end
+	local function fits(kind, effect)
+		if not effect or effect.support or not effect.skillTypes or bridge.socketCompanions[effect.id] then
+			return false
+		end
+		if effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
+			or effect.skillTypes[SkillType.CreatesMinion] or effect.skillTypes[SkillType.Triggered]
+			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger] then
+			return false
+		end
+		if kind.weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
+			local weapons = effect.weaponTypes
+			if weapons and next(weapons) and not weapons[kind.weapon] then
+				return false
+			end
+		end
+		for _, name in ipairs(kind.types) do
+			if effect.skillTypes[SkillType[name]] then
+				return true
+			end
+		end
+		return false
+	end
+	bridge.socketCompanionFits = fits
+	local calcs = require("Modules.CalcBase")
+	local create = calcs.createMinionSkills
+	calcs.createMinionSkills = function(env, activeSkill)
+		local minion = activeSkill.minion
+		local kind = minion and bridge.socketCompanions[minion.type]
+		if not (kind and activeSkill.socketGroup) then
+			return create(env, activeSkill)
+		end
+		local ids, seen, levels = { }, { }, { }
+		for _, gem in ipairs(activeSkill.socketGroup.gemList or { }) do
+			local effect = gem.enabled ~= false and ((gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect)
+			if effect and fits(kind, effect) and not seen[effect.id] then
+				seen[effect.id] = true
+				ids[#ids + 1] = effect.id
+				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
+			end
+		end
+		-- your own (disabled) copy of the gem carries its level with item / passive +levels: take that where found
+		for _, other in ipairs(env.player.activeSkillList or { }) do
+			local effect = other.activeEffect
+			if other.socketGroup == activeSkill.socketGroup and effect and levels[effect.grantedEffect.id] then
+				levels[effect.grantedEffect.id] = { level = effect.level, quality = effect.quality }
+			end
+		end
+		minion.minionData.skillList = ids
+		local plain = calcs.createActiveSkill
+		calcs.createActiveSkill = function(effect, ...)
+			local want = effect and effect.grantedEffect and levels[effect.grantedEffect.id]
+			-- (AUDIT90 A67-220: the socketed gem's level, but no higher than PoB's minion rule allows, which has set
+			-- effect.level already: the highest level whose requirement the companion's minion level meets,
+			-- CalcActiveSkill 1171-1176. The game's squish_dynamic_minion_effects_levels_if_level_insufficient on all
+			-- four companions says a too-low companion cuts the copies' levels; its exact rule UNVERIFIED, MEDIUM)
+			if want and effect.grantedEffect.levels and effect.grantedEffect.levels[want.level] then
+				effect.level, effect.quality = math.min(want.level, effect.level or want.level), want.quality
+			end
+			return plain(effect, ...)
+		end
+		local ok, err = pcall(create, env, activeSkill)
+		calcs.createActiveSkill = plain
+		if not ok then
+			error(err)
+		end
+		for _, minionSkill in ipairs(minion.activeSkillList) do
+			if #ids == 0 then  -- nothing socketed: it does nothing (PoB would give it a basic hit)
+				minionSkill.skillModList:NewMod("Damage", "MORE", -100, kind.label .. ": no socketed skill")
+			else
+				minionSkill.skillModList:NewMod("Damage", "MORE", kind.more * #ids, kind.label .. ": per different socketed skill")
+			end
+		end
+	end
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill)
+		buildModList(env, activeSkill)
+		if activeSkill.actor ~= env.player or not activeSkill.socketGroup then
+			return
+		end
+		local kind = companionOf(activeSkill.socketGroup)
+		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		if kind and fits(kind, effect) then
+			local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
+				or activeSkill.activeEffect.statSet.skillFlags
+			flags.disable = true
+			activeSkill.disableReason = kind.reason
+		end
+	end
+end
+
 -- Augments socketed in the equipment (COV-B, COVB3), for the lines PoB parses with a multiplier it never sets:
 -- Idolatry's "per Idol in your Equipment" / "per non-Idol Augment in your Equipment" (Multiplier IdolsInEquipment,
 -- NonIdolAugmentsInEquipment) and the Carved Majesty rune's "+3 to Spirit per Idol socketed in your Equipment".
@@ -6381,6 +6552,7 @@ local function installDerived()
 	installLedgerShare()
 	installLedgerSkill()
 	installSpiritVessel()
+	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()

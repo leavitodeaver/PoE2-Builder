@@ -2230,7 +2230,9 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 # adds less, capped at 7.5 s), so 7.5 s goes beside it in the note: LOW until in-game test #21 settles it. A longer
 # revival means fewer deaths (Cast on Minion Death, Grim Feast): with 12 s, up to 1.6x fewer than at 7.5 s.
 # (checked: the game's GrantedEffectStatSets carry it at 12000 on 17 player sets (8 here are monsters'); PoB's Data/Skills on
-# 14 of them; the other three, DemonMagusPlayer, SoulCrystalPlayer and SummonMercenaryCompanionPlayer, aren't PoB skills.)
+# 14 of them; the other three, DemonMagusPlayer, SoulCrystalPlayer and SummonMercenaryCompanionPlayer, aren't PoB 0.5
+# skills. META1: DemonMagusPlayer is a 1.0 overlay stub with a bridge-made minion; whether its 12 s reaches
+# revive_seconds there is UNVERIFIED, AUDIT90 A67-220's NIT)
 def revive_seconds(reviving: list[Skill]) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
     own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how."""
@@ -3139,18 +3141,15 @@ NOT_MODELED_YET = {
     # active_skill_minion_mana_cost_+%_final -50; SupportDemonMagusPlayer (Spells, used_by_demon_magus); granted by the
     # Infernalist notable Vassal of K'Tash (AscendancyWitch1Notable7). A demon companion casting the socketed Spells: PoB
     # 0.5 has no such minion and its 1.0 export has no Minions.lua entry wired for it (GEMMAP1: minions and commands need
-    # Minions.lua), so nothing can price its casts yet. An UNDERCOUNT for builds that take the notable: said, not dropped.
-    "Demon Magus": "Infernalist (Vassal of K'Tash) demon companion that casts the socketed Spells, 15% more damage per "
-                   "socketed skill, half their Mana cost: a minion's casts, which need a PoB minion definition (none yet)",
+    # Minions.lua), so nothing priced its casts before META1 (an UNDERCOUNT then).
+    # (META1) Demon Magus moved to OTHER_METAS: engine/bridge.lua installSocketCompanions prices its casts
     # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
-    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills, which no model prices yet
-    # (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
+    # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills; those left below no model prices
+    # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
     "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
                      "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
                      "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
-    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving Companion using socketed "
-                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana: a "
-                           "companion's uses, which need a PoB minion definition (none yet)",
+    # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
     "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
                      "round doesn't group traps under a Meta gem yet",
 }
@@ -3174,6 +3173,17 @@ OTHER_METAS = {
                      "bridge adds its monster to PoB (210% damage and life, 1 s attacks, 25% increased attack speed, 5% "
                      "crit), so PoB prices the companion (spirit_vessel_notes); the gear round tries Forgotten Warden with the best "
                      "shapeshift skills, then supports, in its group (gems.spirit_vessel_round)",
+    # (META1, R10 1.0; MODEL14's named UNDERCOUNTS) the companions that use their socketed skills, as Spirit Vessel's
+    "Demon Magus": "Infernalist notable Vassal of K'Tash: a Reviving demon companion that casts the socketed Spells, 15% "
+                   "more damage per different socketed skill, its Spells' costs paid by you at 50% less (game files "
+                   "27340507). The bridge adds its monster to PoB (installSocketCompanions: 300% life, 1 s, 5% crit; a "
+                   "Spell's damage is its own base), the copies at the socketed gems' levels, no higher than its minion level allows; the companion round "
+                   "fills its group (gems.spirit_vessel_round); its Spells' Mana costs are NOT yet charged to your Mana (a GAP, said in its note)",
+    "Keeper of the Flame": "Acolyte of Chayula notable Order of the Keepers: a Reviving companion that uses the socketed "
+                           "Quarterstaff skills, 20% more damage per different socketed skill, its Attacks cost no Mana "
+                           "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
+                           "life, 0.72 s attacks, 5% crit, a monster's base damage as a Quarterstaff: ASSUMED); the "
+                           "companion round fills its group (gems.spirit_vessel_round)",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4177,8 +4187,38 @@ def add_corpses_note(stats: dict | None) -> str:
 
 SPIRIT_VESSEL = "Spirit Vessel"
 SPIRIT_VESSEL_TYPES = {"Bear", "Wolf", "Wyvern"}  # the skill types its companion copies (engine/bridge.lua)
-# Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, Spirit Vessel's skills
-GRANTED_FILLED = {*META_GEMS, SPIRIT_VESSEL}
+# (META1, R10 1.0) Every companion Meta gem whose companion uses the group's socketed skills (engine/bridge.lua
+# installSpiritVessel and installSocketCompanions): gem name -> (PoB's skill name, the skill types its companion uses,
+# the weapon types those skills must allow or None). Game files 27340507: SupportDemonMagusPlayer requires Spell and
+# excludes Triggered / Persistent / Meta / CreatesMinion / HasUsageCondition / InbuiltTrigger; ChayulaCloneSupport requires
+# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). Summon Squire (Knight) is NOT here: its companion
+# wears its own equipment (mercenary_companion_*), a gear choice of its own; an UNDERCOUNT, said in NOT_MODELED_YET.
+SOCKET_COMPANIONS_05 = {SPIRIT_VESSEL: (SPIRIT_VESSEL, frozenset(SPIRIT_VESSEL_TYPES), None)}
+SOCKET_COMPANIONS_10 = {**SOCKET_COMPANIONS_05,
+                        "Demon Magus": ("Summon Demon Magus", frozenset({"Spell"}), None),
+                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"}))}
+COMPANION_EXCLUDED = frozenset({"Meta", "Persistent", "Triggered", "CreatesMinion", "HasUsageCondition", "InbuiltTrigger"})
+
+
+def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
+    """The companion Metas of the rules in force (the two 1.0 gems exist only in 1.0's data)."""
+    return SOCKET_COMPANIONS_10 if rules10.on() else SOCKET_COMPANIONS_05
+
+
+def companion_uses(companion: str, gem: dict) -> bool:
+    """`gem` (a Context gem row) is a skill `companion`'s companion would use: the bridge's rule, read from the row."""
+    row = socket_companions().get(companion)
+    if row is None or gem.get("support"):
+        return False
+    types = set(gem.get("skillTypes") or [])
+    excluded = {"Meta"} if companion == SPIRIT_VESSEL else COMPANION_EXCLUDED  # (Spirit Vessel's rule unchanged)
+    if not row[1] & types or types & excluded:
+        return False
+    return row[2] is None or bool(row[2] & set(gem.get("weaponTypes") or []))
+
+
+# Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, a companion's skills
+GRANTED_FILLED = {*META_GEMS, *SOCKET_COMPANIONS_10}
 SPIRIT_VESSEL_ASSUMED = (
     "the companion is PoB's minion for the game files' monster (210% damage and life, 1 s attacks, 25% increased attack "
     "speed, 5% crit chance), 20% more damage per different socketed skill. Its level: the game files' "
@@ -4238,22 +4278,142 @@ def granted_level_notes(items: list[tuple]) -> list[dict]:
 
 
 def spirit_vessel_groups(skills: list[dict]) -> set[int]:
-    """Spirit Vessel groups holding a skill its companion uses: extra damage groups, counted through Full DPS."""
-    return {v["group"] for v in skills if v["name"] == SPIRIT_VESSEL and not v["disabled"]
-            and any(s.get("group") == v.get("group") and s["name"] != SPIRIT_VESSEL for s in skills)}
+    """Companion groups (Spirit Vessel, and under 1.0 Demon Magus / Keeper of the Flame: socket_companions) holding a
+    skill the companion uses: extra damage groups, counted through Full DPS."""
+    names = {row[0] for row in socket_companions().values()}
+    return {v["group"] for v in skills if v["name"] in names and not v["disabled"]
+            and any(s.get("group") == v.get("group") and s["name"] not in names for s in skills)}
 
 
 def spirit_vessel_notes(skills: list[dict]) -> list[dict]:
     """The guide's note for each Spirit Vessel group holding something it uses (engine/bridge.lua installSpiritVessel
     adds the companion to PoB; the socketed skills show as disabled for you)."""
     notes = []
-    for vessel in (s for s in skills if s["name"] == SPIRIT_VESSEL and not s["disabled"]):
-        copied = sorted({s["name"] for s in skills if s.get("group") == vessel.get("group") and s["name"] != SPIRIT_VESSEL})
-        if copied:
+    names = {row[0] for row in socket_companions().values()}
+    for vessel in (s for s in skills if s["name"] in names and not s["disabled"]):
+        copied = sorted({s["name"] for s in skills if s.get("group") == vessel.get("group") and s["name"] not in names})
+        if not copied:
+            continue
+        if vessel["name"] == SPIRIT_VESSEL:
             notes.append({"label": f"Spirit Vessel's companion uses {', '.join(copied)}", "value": len(copied),
                           "basis": SPIRIT_VESSEL_ASSUMED + "; you can't use them yourself (its hidden support)",
                           "confidence": "theory"})
+        else:
+            notes.append({"label": f"{vessel['name']}'s companion uses {', '.join(copied)}*", "value": len(copied),
+                          "basis": COMPANION_ASSUMED.get(vessel["name"], "") + "; you can't use them yourself (its "
+                                   "hidden support)", "confidence": "MEDIUM"})
     return notes
+
+
+# (META1) what the 1.0 companions' prices rest on (engine/bridge.lua installSocketCompanions has the evidence)
+COMPANION_ASSUMED = {
+    "Summon Demon Magus": (
+        "the Demon Magus is PoB's minion for the game files' monster (300% life, 1 s, 5% crit); it casts the FIRST "
+        "socketed Spell (PoB's minion main skill; how its AI picks among several is in no data: RE-CHECK at 1.0), at that "
+        "gem's level and quality but no higher than its minion level allows (PoB's minion rule; a level-20 Magus casts Fireball at 10 at most: MEDIUM, the game's level squish stat has no stated rule), scaled by minion modifiers, not yours, "
+        "with the group's supports as PoB gives any minion's skills; 15% more damage per different socketed skill; its "
+        "Spells cost YOU their Mana at 50% less in the game, which is NOT yet charged to your Mana here (a GAP: an "
+        "OVERCOUNT where your Mana can't pay them; routed to the Mana cap's owner)"),
+    "Keeper of the Flame": (
+        "the Keeper is PoB's minion for the game files' monster (150% life, 0.72 s attacks, 5% crit) hitting with a "
+        "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
+        "the FIRST socketed Quarterstaff skill at that gem's level, no higher than its minion level allows (MEDIUM), scaled by minion modifiers; 20% more "
+        "damage per different socketed skill; its Attacks cost no Mana"),
+}
+
+
+
+# (META1, R10 1.0) Flame Training (KeywordPopups ChayulasTeachings: "Flame Training causes Attacks to Gain 4% of Damage
+# as Extra Chaos Damage, and stacks up to 5 times"; BuffDefinitions chayulas_teachings "You Gain Chaos damage with
+# Attacks"). Who has it: the Acolyte of Chayula notable Shared Teachings ("You and your Keeper of the Flame Melee Hits
+# grant the other Flame Training"; its stats chayulas_teachings_%_damage_to_gain_as_chaos 4, maximum_chayulas_teachings
+# 5, melee_attack_hits_grant_your_clone_chayulas_teachings) and the Keeper's own melee_attack_hits_grant_owner_
+# chayulas_teachings (ChayulaClonePlayer). (checked: every stat holding "chayulas_teachings" in game 27340507: the four
+# above, used only by ChayulaClonePlayer and AscendancyMonk3Notable7 (scratch/meta1/research/statuse.py); poe2db
+# Acolyte_of_Chayula / Keeper_of_the_Flame agree.) With no Shared Teachings the maximum is 0 (no other source of
+# maximum_chayulas_teachings): nothing. PoB parses none of it (no reader of the stats; the node line is not a mod).
+# Stacks on you: one a Keeper Melee Hit (PoB's minion Speed x its hit chance, the group's useRates row), each lasting
+# FLAME_TRAINING_SECONDS: min(5, hits a second x seconds). The DURATION IS IN NO TABLE OR PAGE (BuffDefinitions has
+# none; the grant stats carry none; poe2db gives none): 4 s (as "Recently"), LOW, a named flat number (the manager is
+# told; rows at 8 s and 0). The gain goes on your main skill when it is an Attack (other Attack groups: not counted,
+# said). NOT modelled (an UNDERCOUNT, said): the Keeper's own Flame Training from YOUR melee hits.
+SHARED_TEACHINGS = re.compile(r"^You and your Keeper of the Flame Melee Hits grant the other Flame Training$", re.I)
+FLAME_TRAINING_PER_STACK = 4.0  # chayulas_teachings_%_damage_to_gain_as_chaos (Shared Teachings)
+FLAME_TRAINING_MAX = 5  # maximum_chayulas_teachings (Shared Teachings)
+FLAME_TRAINING_SECONDS = 4.0  # LOW: a stack's duration is in no data (see above)
+
+
+def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | None, how: str = "",
+                         keeper_groups: "set[int] | frozenset[int]" = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): your Flame Training stacks from the Keeper of the Flame's Melee Hits (see above). `keeper_groups`:
+    the Keeper groups (a main socketed in one is the Keeper's skill, not yours)."""
+    if not any(SHARED_TEACHINGS.search(t.strip()) for t in texts):
+        return [], []
+    stacks = lambda secs: min(float(FLAME_TRAINING_MAX), max(keeper_hits, 0.0) * secs)
+    held = stacks(FLAME_TRAINING_SECONDS)
+    gain = FLAME_TRAINING_PER_STACK * held
+    keepers = main is not None and main.group is not None and main.group in keeper_groups
+    # (AUDIT91 A67-235) a totem's Attack: your buffs taken as not reaching your totems (MEDIUM; UNVERIFIED for this
+    # buff), a row with it
+    on_main = main is not None and main.attack and not main.by_totem and not keepers
+    why_not = ("The main skill is the Keeper's own (socketed in it): your Flame Training isn't on it" if keepers else
+               f"The main Attack is used by a totem: your buff taken as not reaching it (MEDIUM; +{gain:.0f}% if it "
+               "does)" if main is not None and main.attack and main.by_totem else
+               "The main skill isn't an Attack: no gain counted")
+    note = {"label": "Flame Training from your Keeper of the Flame*", "value": f"{held:.2f} stacks, +{gain:.1f}%",
+            "confidence": "LOW",
+            "basis": (f"Shared Teachings: the Keeper's Melee Hits grant you Flame Training ({FLAME_TRAINING_PER_STACK:g}% "
+                      f"of Attack Damage as extra Chaos a stack, up to {FLAME_TRAINING_MAX}); its hits {keeper_hits:.2f}/s "
+                      f"({how or 'no Keeper of the Flame group using a skill'}); a stack lasting "
+                      f"{FLAME_TRAINING_SECONDS:g} s (in no data: LOW), so {held:.2f} held. Rows: "
+                      f"{stacks(2.0):.2f} stacks at 2 s, {stacks(8.0):.2f} at 8 s; 0 with no Keeper hitting. "
+                      + ("On the main Attack" if on_main else why_not)
+                      + "; other Attack groups and the Keeper's own stacks from your hits not counted (UNDERCOUNTS)"),
+            "play": (f"Keep your Keeper of the Flame hitting the boss: without it +0%; with it +{gain:.0f}% of Damage "
+                     "as Chaos on your Attacks" if gain > 0 else "No Keeper of the Flame hits: Flame Training +0%")}
+    if gain <= 0 or not on_main:
+        return [], [note]
+    return [line("Gain 1% of Damage as Extra Chaos Damage", gain, skill=main.name)], [note]
+
+
+
+# (META1, R10 1.0) Byrnabas' Storm Caster (1.0.0 line 230: "grants the Storm Caster Skill, which creates a Lightning
+# Tornado or Cold Tornado periodically sweeping through enemies"). Game 27340507: ByrnabasLightningPlayer (the Buff that
+# conjures) base_cooldown_modifiable_repeat_interval_ms 6000 with cooldown_recovery_modifiers_also_apply_to_repeat_
+# interval; ByrnabasTornadoLightningPlayer (the tornado: Spell, Triggered, InbuiltTrigger) base_skill_effect_duration
+# 6000, a hit every archon_of_chayula_tornado_attack_interval_ms 200 to enemies in its area, chasing them (archon_of_
+# chayula_chase_enemies_for_ms 1000; tornado_movement_speed_+%_final -50). PoB computes the tornado's hit (the overlay's
+# stub, lightning 11-202 at level 20) but gives it no rate (probe POE2T24411: Speed 0, TotalDPS 0): the UNDERCOUNT.
+# Rate: tornadoes up = its duration (PoB's, with the build's duration modifiers) / its interval (6 s / the Buff's
+# Cooldown Recovery), each hitting 1 / 0.2 s: hits a second = up x 5. No limit stat sits on the tornado (checked: every
+# "max_number_of_storms" / "storm_skill_limit" stat in game 27340507 sits on other storms, Morgana's Tempest's support
+# and Byrnabas' own UniqueStormLimit1 "+1 to Limit of Storm Skills"; statuse.py): uncapped overlap (UNVERIFIED).
+# The boss is in the tornado's area each hit (it chases the boss; the area radius 2.5 m: MEDIUM); no stay cut.
+STORM_CASTER = "Storm Caster"
+STORM_CASTER_INTERVAL = 6.0  # base_cooldown_modifiable_repeat_interval_ms 6000 (ByrnabasLightningPlayer)
+STORM_CASTER_HIT_INTERVAL = 0.2  # archon_of_chayula_tornado_attack_interval_ms 200 (the tornado)
+STORM_CASTER_DURATION = 6.0  # base_skill_effect_duration 6000 (the tornado), where PoB gives none
+
+
+def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0
+                       ) -> tuple[list[dict], list[dict], set[int]]:
+    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above)."""
+    tornado = next((s for s in found if s.name == STORM_CASTER and s.spell and s.group is not None), None)
+    if tornado is None or (main is not None and main.group == tornado.group):
+        return [], [], set()
+    conjurer = next((s for s in found if s.name == STORM_CASTER and not s.spell and s.group == tornado.group), None)
+    recovery = max(number(conjurer.cooldown_recovery) if conjurer is not None else 1.0, 1e-9)
+    every = STORM_CASTER_INTERVAL / recovery
+    lasts = number(duration) or STORM_CASTER_DURATION
+    up = lasts / every
+    rate = up / STORM_CASTER_HIT_INTERVAL
+    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "MEDIUM",
+            "basis": (f"a tornado every {every:.2f} s ({STORM_CASTER_INTERVAL:g} s / Cooldown Recovery x{recovery:.2f}), "
+                      f"each lasting {lasts:.2f} s (PoB's duration), so {up:.2f} up at once, each hitting every "
+                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {rate:.2f} hits a second"
+                      + (f" of {hit:,.1f}" if hit > 0 else "") + ". It chases the boss: every hit lands (MEDIUM); no "
+                      "limit on overlapping tornadoes (no limit stat on it: UNVERIFIED). PoB gave it no rate (0 before)")}
+    return trigger_rate(STORM_CASTER, rate), [note], {tornado.group}
 
 
 # Unearth's Bone Constructs (MECHB21; AUDIT28 A28-5, an UNDERCOUNT, and an OVERCOUNT found probing it). The game
@@ -5435,6 +5595,17 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             elif meta in TOTEM_METAS and name in (stats.get("_totem_curse_up") or {}):
                 up, how = stats["_totem_curse_up"][name]  # (MECH101: TOTEM_CURSE's note)
                 uses.append(CurseUse(name, min(1.0, max(0.0, up)), f"cast by {meta}: {how}", duration=duration))
+            elif meta in socket_companions() and name in (stats.get("_companion_casts") or {}):
+                # (META1, AUDIT90 A67-223) a companion that casts its socketed skills (the Demon Magus): recast as it
+                # runs out at the companion's own cast rate (PoB's minion use rate for its group, minionSpeed); its
+                # AI's timing is in no data (MEDIUM); a 0 rate is 0 (no source)
+                speed = number(stats["_companion_casts"][name])
+                cycle = duration + 1 / speed if speed > 0 else 0.0
+                up = duration / cycle if cycle > 0 else 0.0
+                uses.append(CurseUse(name, up, f"cast by {meta}'s companion ({speed:.2f} casts a second, PoB's minion "
+                                               f"use rate), recast as it runs out ({lasts} each; its AI's timing is in "
+                                               f"no data: MEDIUM): {up:.0%} of the fight", duration=duration,
+                                     rate=1 / cycle if cycle > 0 else 0.0))
             elif meta is not None:
                 uses.append(CurseUse(name, 1.0, f"triggered by {meta}: assumed applied when needed (LOW: no model gives "
                                                 "its trigger rate)", flat=True))
@@ -23569,11 +23740,146 @@ def hazards_on_boss(main: Skill | None, stats: dict, radius: float | None = None
                    + (f", + {reach:g} m trigger reach" if reach else "") + f") holds {under:.2g}, so {count:.2g} a use")
 
 
-def hazard_count_model(main: Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
-    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one."""
+
+# (META1, R10 1.0) Delayed Reaction on a hazard FIELD (HAZARD_LAYOUTS). SupportDelayedReactionPlayer (the 1.0 overlay's
+# sup_dex.lua, from game 27335028): "causing those Hazards to only be able to trigger immediately after creation or at
+# the end of their duration", hazards_trigger_at_end_of_duration_instead, support_delayed_reaction_base_hazard_duration_
+# override 2000, support_sunblast_hazard_hazard_damage_+%_final 15 (PoB reads the 15% more: its statMap). PoB reads
+# neither of the other two (checked: vendor src and the overlay's statMap, the bridge reads the stat only for
+# MECHB2's early check). A field laid under the boss: the hazards its footprint covers trigger at once (immediately
+# after creation, so MECHB2's 80% less applies to them), and every other one goes off at the END OF ITS DURATION,
+# hitting the boss when its blast reaches it.
+# (AUDIT91 HOLD A67-239) The 2 s is only for hazards with NO duration ("Hazards created by Supported Skills that have no
+# duration gain a base duration of 2 seconds": gem_stat_descriptions, overlay 27335028); Spearfield and Conductive
+# Runes both have base_skill_effect_duration 10000, so the end is PoB's Duration (10 s x the build's modifiers), and the
+# end blasts take bosses.still_there over it (the project's rule for a delayed hit; ~20% still there at 10 s on the
+# default boss). The field's hazard limit (Spearfield 70, Runes 20): above it the oldest are replaced before their end;
+# a replaced one is taken as NOT blasting (UNVERIFIED: a row gives the count if it does).
+# (META2, AUDIT92 HOLD A67-277) Under "the oldest replaced first", above the limit's rate cap / (made x lasts) a
+# hazard lives cap / (Speed x made) s, less than its duration, so NONE reaches its end (the old cap / alive share was
+# the share of its life it lives: an OVERCOUNT). CLAUDE.md rule 2: the player picks the pace, so delayed_reaction_shares
+# takes the better of full speed (the at-once hits only) and the uses paced to the limit's rate (every hazard to its
+# end), with the pace in the play guide. The limit rule (the manager's 15:14 ruling: research first): KeywordPopups
+# Limit (game 27353744): "If a new effect is created while at or above the Limit, the oldest effect will disappear".
+# Conductive Runes is typed Limit (rune_hazard_base_number_of_runes_allowed 20; poe2db Conductive_Runes "Limit 20
+# active Runes", its type line lists Limit), so "oldest replaced" holds for it (checked: KeywordPopups + the skill's
+# Limit type; poe2db). Spearfield is NOT typed Limit and its spear_wall_maximum_active_spears 70 has no description
+# text (poe2db Spearfield: "Maximum 70 active spears", nothing past it): "oldest replaced" for it by analogy
+# (UNVERIFIED). Whether a disappearing hazard blasts: no source says ("disappear" read as no blast; UNVERIFIED, the
+# replaced-blast row gives the other side). (AUDIT93 A67-292) The paced uses are a USE-RATE cut (DELAYED_PACE_TAG,
+# read by Assumptions.held_cost_cut with the Mana cap's), not a damage multiplier only: ailments, on-hit effects and
+# costs a second see the paced rate. (A67-278) Speed missing: the at-once hits only (a lower bound).
+# A count below PoB's one a use is now applied as a cut (hazard_count_model dropped it as the plain field's lower
+# bound). (A67-279) The limits are hard-coded (HAZARD_LAYOUTS): Spearfield's alternate quality and the build's limit
+# mods are not read (the low side). Two readings of the duration, both written down (CLAUDE.md step 3): the 1.0 stat
+# rows give the 2 s only to hazards with no duration (gem_stat_descriptions, above), while the gem's own overlay
+# description (game-27353744 sup_dex.lua 1908, every 1.0 folder) says "Created Hazards have significantly lowered
+# duration", which would cut Spearfield's 10 s too. The stats are followed (they carry the number); if the text is
+# right, the end blasts come sooner and the boss is more often still there (an UNDERCOUNT here, UNVERIFIED).
+# Blast reach: Spearfield's active_skill_base_secondary_area_of_effect_radius 6 (0.6 m, read as the spear's blast:
+# MEDIUM-LOW, HAZARD_REACH_ROWS), Conductive Runes' scored Explosion set's radius (PoB's AreaOfEffectRadius, 1.4 m).
+# (A67-240) Conductive Runes arm after 400 ms (HAZARD_ARMS), so whether any go off "immediately after creation" is
+# UNVERIFIED: taken as none (all at the end; the count is no higher either way). UNVERIFIED: that a hazard at its end
+# goes off with no enemy on it (the plain reading of "trigger at the end of their duration instead").
+DELAYED_REACTION = "Delayed Reaction"
+DELAYED_REACTION_BASE = 2.0  # seconds, support_delayed_reaction_base_hazard_duration_override: hazards with no duration
+HAZARD_ARMS = {"Conductive Runes": 0.4}  # seconds before a hazard can go off (A67-240)
+# (META2; AUDIT93 A67-292) the paced play's use-rate cut: its own DPS MORE line, read back by
+# assumptions.Assumptions.held_cost_cut with the Mana cap's, so every reader of the main's use rate (at_paid,
+# main_time_share: ailments, on-hit effects, costs a second) sees the paced rate, not only the damage
+DELAYED_PACE_TAG = "DelayedPace"
+
+
+def delayed_reaction_blast(main: Skill, stats: dict) -> float | None:
+    """(META1) metres from the boss's edge within which a field's hazard going off at its end hits it, or None."""
+    if main.name == "Spearfield":
+        return HAZARD_REACH_ROWS["Spearfield"]
+    if main.name == "Conductive Runes":
+        return number(stats.get("AreaOfEffectRadius")) / 10 or None
+    return None
+
+
+def hazards_made(main: Skill, stats: dict) -> float:
+    """(META1) hazards one use of a HAZARD_LAYOUTS field makes (as hazards_on_boss counts them), 0 if none."""
+    per_metre, fixed, cap, _, base, _ = HAZARD_LAYOUTS[main.name]
+    field = (number(stats.get("AreaOfEffectRadius")) / 10 if base is None
+             else base * math.sqrt(max(number(stats.get("AreaOfEffectMod")) or 1.0, 0.0)))
+    return min(cap, fixed or math.floor(per_metre * field + 1e-9)) if field > 0 else 0.0
+
+
+def delayed_reaction_shares(main: Skill, stats: dict, replaced_blast: bool = False
+                            ) -> tuple[float, float, str] | None:
+    """(count a use, share at once, how): delayed_reaction_plan without its pace."""
+    plan = delayed_reaction_plan(main, stats, replaced_blast)
+    return None if plan is None else plan[:3]
+
+
+def delayed_reaction_plan(main: Skill, stats: dict, replaced_blast: bool = False
+                          ) -> tuple[float, float, str, float] | None:
+    """(META1; A67-239) under Delayed Reaction, (the field's hazard hits on the boss a use, the share of them set off
+    at once, how), or None (not a field, or no blast reach). `replaced_blast`: the row where a hazard replaced at the
+    limit still blasts."""
+    blast = delayed_reaction_blast(main, stats) if main.name in HAZARD_LAYOUTS else None
+    if blast is None:
+        return None
+    touched = hazards_on_boss(main, stats)[0]
+    reach, how = hazards_on_boss(main, stats, reach=blast)
+    reach = max(reach, touched)
+    own = number(stats.get("Duration"))
+    lasts = own if own > 0 else DELAYED_REACTION_BASE
+    there, there_how = bosses.still_there(stats, blast, lasts)
+    made, cap = hazards_made(main, stats), HAZARD_LAYOUTS[main.name][2]
+    at_once = 0.0 if main.name in HAZARD_ARMS else touched
+    full = at_once + (reach - at_once) * there  # a use's hits when every hazard lasts to its end
+    speed = number(stats.get("Speed"))
+    # (AUDIT92 A67-277) the limit, under "the oldest replaced first": at a steady rate above cap / (made x lasts) a
+    # hazard lives cap / (Speed x made) s, shorter than its duration, so NONE reaches its end (not cap / alive of them).
+    # CLAUDE.md rule 2: the player picks the pace as a play strategy, so the better of (a) full speed, the at-once hits
+    # only, and (b) pacing the uses down to the limit's rate, every hazard to its end (DPS is linear in the rate on
+    # each side, so one of these two ends is the best pace). (A67-278) Speed missing or 0: the rate is unknown, so the
+    # limit can't be checked: the lower of the two is taken (a labelled lower bound; the paced value in the row).
+    pace = cap / (made * lasts) if made > 0 and lasts > 0 else 0.0
+    if replaced_blast:
+        count, once, ratio, play = full, at_once, 1.0, "a replaced hazard taken as blasting too (the row)"
+    elif speed > 0 and speed * made * lasts <= cap:
+        count, once, ratio, play = full, at_once, 1.0, f"{speed * made * lasts:.3g} up at once, inside the limit of {cap:g}"
+    elif speed > 0:
+        paced = full * pace / speed
+        # (A67-292) paced: a use's full count, and the uses cut to pace / Speed (the returned pace)
+        count, once, ratio = (full, at_once, pace / speed) if paced >= at_once else (at_once, at_once, 1.0)
+        play = (f"{speed * made * lasts:.3g} would be up at once against the limit of {cap:g} (the oldest replaced "
+                f"first, so at full speed none lasts to its end; a replaced one taken as not blasting: UNVERIFIED): "
+                + (f"pace your uses to {pace:.3g} a second (of {speed:.3g}) so each reaches its end: x{paced:.2f} "
+                   f"against x{at_once:.2f} at full speed (the at-once hits only)" if paced >= at_once else
+                   f"full speed, the at-once hits only: x{at_once:.2f} (pacing to {pace:.3g} a second gives x{paced:.2f})"))
+    else:
+        count = once = min(at_once, full)
+        ratio = 1.0
+        play = (f"the use rate is unknown (no Speed), so the limit of {cap:g} can't be checked: the at-once hits only "
+                f"(a lower bound; x{full:.2f} if each lasts to its end)")
+    when = (f"they arm after {HAZARD_ARMS[main.name]:g} s, so none taken to go off at once (UNVERIFIED)"
+            if main.name in HAZARD_ARMS else f"the {touched:.2g} under the boss go off at once (immediately after creation)")
+    return count, min(1.0, once / count) if count > 0 else 0.0, (
+        f"Delayed Reaction: {when}; the rest at the end of their {lasts:.3g} s ("
+        + ("PoB's duration" if own > 0 else "the 2 s it gives hazards with none") + f"), each hitting the boss within "
+        f"its {blast:g} m blast (MEDIUM-LOW) if it is still there: {there_how}; {play}: {count:.2g} a use. Reach: {how}"
+    ), ratio
+
+
+def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -> tuple[list[dict], list[dict]]:
+    """A main hazard skill's hazards on the boss per use (hazards_on_boss) as "1% more Damage" over PoB's one.
+    `delayed`: Delayed Reaction supports it (META1: delayed_reaction_shares)."""
     if main is None or main.name not in HAZARD_LAYOUTS:
         return [], []
     count, how = hazards_on_boss(main, stats)
+    plain = count
+    plan = delayed_reaction_plan(main, stats) if delayed else None
+    shares = None if plan is None else plan[:3]
+    pace = 1.0 if plan is None else plan[3]
+    if shares is not None:
+        count, how = shares[0], shares[2] + f" (without it: {plain:.2g} a use"
+        upper = delayed_reaction_shares(main, stats, replaced_blast=True)[0]
+        how += f"; {upper:.2g} if a replaced hazard still blasts)" if upper > count + 1e-9 else ")"
     radius_how = bosses.hit_radius(stats)[1]
     upper = bosses.hit_radius(stats, "upper")[0]
     big = bosses.HIT_RADIUS[bosses.LARGEST_RADIUS]
@@ -23590,9 +23896,20 @@ def hazard_count_model(main: Skill | None, stats: dict) -> tuple[list[dict], lis
             "play": (f"Lay {main.name} under the boss and keep it there: without it (one a use, PoB's count) x1.00; "
                      f"with it x{count:.2f} on {main.name}'s damage"),
             "confidence": "LOW (the cone's angle isn't in the game data; the counts are; the boss's radius MEDIUM)"}
-    if count <= 1.0:
-        return [], [note]
-    return [line("1% more Damage", 100 * (count - 1), skill=main.name)], [note]
+    if shares is not None and "pace your uses to " in shares[2]:
+        rate_text = shares[2].split("pace your uses to ", 1)[1].split(" a second", 1)[0]
+        note["play"] += (f". Under Delayed Reaction's hazard limit: use it only {rate_text} times a second so each "
+                         f"hazard reaches its end (with that pace x{count:.2f} a use at {pace:.0%} of the uses: "
+                         f"x{count * pace:.2f} on its damage over PoB's one a use at full speed; without it, at full "
+                         "speed, only the ones set off at once count)")
+        note["value"] = round(count * pace, 2)
+    # (META2, with A67-277) under Delayed Reaction a count below PoB's one a use is a real cut (the end blasts miss a
+    # boss that moved, or the pace is held down to the limit): applied, not dropped as the plain field's lower bound is.
+    pace_mods = ([raw_mod("DPS", "MORE", 100 * (pace - 1), main.name, tag=DELAYED_PACE_TAG)] if pace < 1 - 1e-9
+                 else [])  # (A67-292: the paced uses, read as a use-rate cut by every rate reader)
+    if count <= 1.0 and (shares is None or abs(count - 1.0) < 1e-9):
+        return pace_mods, [note]
+    return [line("1% more Damage", 100 * (count - 1), skill=main.name), *pace_mods], [note]
 
 
 # The Companion limit (MECHB33; RESEARCH26 R26-11, plans1-four-tests-r26.md; the user, 15 Nov via the manager 21:50: "there's
@@ -37458,7 +37775,8 @@ def cadiro_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
 # and Ice Shards' Projectile set don't carry it) with what delays the trigger:
 #   - an arming time of 0.5 s or more (Ice Shards' shards arm in 1.5 s: never early; Brambles' 0.4 s doesn't help);
 #   - Controlled Hazard ("can't trigger for 3 seconds after creation") or Delayed Reaction ("trigger at the end of
-#     their duration instead", whose -70% duration still leaves Spearfield 3 s): never early.
+#     their duration instead"; in 1.0 its 2 s is only for hazards with no duration, Spearfield keeps its 10 s): never
+#     early, except a FIELD's hazards under the boss, which go off at creation (META1, delayed_reaction_shares).
 # Who sets it off (LOW, a play assumption; KeywordPopups Hazard: "destroyed when traversed by an enemy"):
 #   - hazards (Spearfield, Brambles): placed where the boss stands, so it traverses them at once: all early (x0.2).
 #     Laying them in the boss's path at least 0.5 s ahead avoids it: the play guide's "with it" row.
@@ -37501,7 +37819,8 @@ def hazard_early_share(early: dict, breaker: bool = True) -> tuple[float, str]:
 
 
 def hazard_early_model(skills: list[Skill], stats: dict, forbidden: set[str] = frozenset(),
-                       hitters: set[str] | None = None, own: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                       hitters: set[str] | None = None, own: set[str] = frozenset(),
+                       main: Skill | None = None) -> tuple[list[dict], list[dict]]:
     """`hitters`: the build's skills that hit (assumptions: gem types Attack or Damage, no minion); None = not known,
     taken as a breaker present (the old reading). (MECHB89) `own`: skills whose own model takes the early share
     itself (a main Grim Pillars scored on its Explosion: grim_pillars_model), left out here."""
@@ -37516,6 +37835,12 @@ def hazard_early_model(skills: list[Skill], stats: dict, forbidden: set[str] = f
         seen.add(skill.name)
         less = number(early.get("more")) / 100  # -0.8
         share, why = hazard_early_share(early, hitters is None or bool(hitters - {skill.name}))
+        # (META1) Delayed Reaction on the main's field: the ones under the boss trigger at once, so early
+        field = (delayed_reaction_shares(main, stats) if early.get("atEnd") and main is not None
+                 and skill.name == main.name else None)
+        if field is not None:
+            share, why = field[1], (f"{field[2]}; the {field[1]:.0%} under the boss are set off in their first 0.5 s"
+                                    " (LOW, a play assumption: laid under it)")
         factor = (1 + less * share + rearm) / (1 + rearm)
         by_boss = (1 + less + rearm) / (1 + rearm)
         if factor != 1:
