@@ -8537,8 +8537,8 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     others = stats.get("_break_others") or []  # (MECH89: the other hitting groups' Breaks, break_others)
     if not how and not others:
         return 0.0, ""
-    if stats.get("_main_cannot_break"):  # (PBEXPORT6)
-        how.insert(0, f"the main skill Breaks no Armour ({ARMOUR_IMPLOSION}: 'preventing it from Breaking Armour itself')")
+    if (why := stats.get("_main_cannot_break")):  # (PBEXPORT6; PBEXPORT7: NO_BREAK_SUPPORTS / the stat)
+        how.insert(0, f"the main skill Breaks no Armour ({why if isinstance(why, str) else ARMOUR_IMPLOSION})")
     scale, scaled = break_amount_scale(lines, stats)
     if scaled:
         rate, share = rate * scale, share * scale
@@ -8703,6 +8703,18 @@ RUNEFORGED = "Runeforged Blades"
 # PoB's entry to those Implosions. Not in PoB's 0.5 data (checked: no ArmourImplosion in vendor Data/Skills), so it moves
 # only builds over the 1.0 overlay.
 ARMOUR_IMPLOSION, IMPLOSION = "Armour Implosion", "Implosion"
+# (PBEXPORT7; the manager's 13 Dec 20:15 rulings, AUDIT93 A67-298) The supports whose own text says the supported skill
+# Breaks no Armour, kept out of the main skill's Breaks (_main_cannot_break) and out of a SIDE group's (break_others):
+# Armour Implosion ("preventing it from Breaking Armour itself"), Exploit Weakness (the same words) and Battershout
+# ("cannot themselves Break Armour") (checked: the descriptions in the 1.0 overlay game-27353744's sup_str.lua 9266 /
+# 3552 / 803 and PoB 0.5's sup_str.lua 3250 / 729; each support's stat set also carries cannot_break_armour). By name
+# because the stat doesn't always reach the supported skill: on real PoB over the overlay (probe POE2T20310, an Infernal
+# Cry group each) Battershout's cannot_break_armour reaches the Warcry's supportStats, Armour Implosion's does NOT. Any
+# other carrier is read by the stat itself where it reaches (Runeforged Blades' support set carries it too, other.lua
+# 14814, though its text doesn't say so: read only through the stat, labelled).
+NO_BREAK_SUPPORTS = {ARMOUR_IMPLOSION: "'preventing it from Breaking Armour itself'",
+                     "Exploit Weakness": "'preventing it from Breaking Armour itself'",
+                     "Battershout": "'cannot themselves Break Armour'"}
 
 
 # Exploit Weakness and Leap Slam Consume the Full Break for their own gain (MECH131; SYNERGY2's consumed-states check, the
@@ -10917,15 +10929,21 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
     names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     by_name: dict[str, dict] = {}
+    by_group: dict[tuple, dict] = {}  # (PBEXPORT7: the same skill in two groups keeps each group's own support stats)
     for s in skills:
         if not s.get("disabled"):
             by_name.setdefault(s["name"], s)
+            by_group.setdefault((s.get("group"), s["name"]), s)
+    no_break = {g["index"]: next((n["name"] for n in g.get("gems") or [] if n.get("enabled", True)
+                                  and n["name"] in NO_BREAK_SUPPORTS), None)
+                for g in groups if g.get("enabled") is not False}  # (PBEXPORT7, A67-298: NO_BREAK_SUPPORTS' note)
     out = []
     for index, row in sorted(rows.items(), key=lambda kv: str(kv[0])):
         if index == main_index or not names.get(index):
             continue
         name = row.get("name") or names[index][0]
-        skill = by_name.get(name) or by_name.get(names[index][0]) or {}
+        skill = (by_group.get((index, name)) or by_group.get((index, names[index][0])) or by_name.get(name)
+                 or by_name.get(names[index][0]) or {})
         got = {stat: number(value) for part in ("levelStats", "supportStats")
                for stat, value in (skill.get(part) or {}).items() if value}
         types = set((every.get(names[index][0]) or {}).get("skillTypes") or ())
@@ -10935,8 +10953,10 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
         conditional = [(n, st, c) for (n, st), c in zip(CONDITIONAL_BREAKS.values(), (marked, frozen)) if c and c[1] > 0]
         if not texts and not conditional:
             continue
-        if got.get(CANNOT_BREAK):
-            out.append((name, 0.0, f"{name} cannot Break Armour (cannot_break_armour)"))
+        if got.get(CANNOT_BREAK) or no_break.get(index):
+            out.append((name, 0.0, f"{name} cannot Break Armour (" + (
+                f"{no_break[index]}: {NO_BREAK_SUPPORTS[no_break[index]]}" if no_break.get(index) else
+                "cannot_break_armour") + ")"))
             continue
         if row.get("triggered"):
             uses, why = number(row.get("speed")), "PoB's trigger rate"
@@ -15983,6 +16003,21 @@ class Conditions:
         return sum(number(main.get("Speed")) * models.hit_fraction(main)
                    if name == self.main_skill else rates.get(name, self._chosen_use(name)) for name in attacks)
 
+    def main_cannot_break(self, skills: list[dict]) -> str:
+        """(PBEXPORT7; the manager's 13 Dec 20:15 ruling) Why the main skill Breaks no Armour ("" when it can): a
+        NO_BREAK_SUPPORTS support with it, or a support's cannot_break_armour on its activeSkills entry (`skills`, the bridge's,
+        supportStats holding CANNOT_BREAK). An active's OWN stat (Leap Slam, Sunder, High Velocity Rounds) isn't read here."""
+        for support, words in NO_BREAK_SUPPORTS.items():
+            if self.main_supported_by(support):
+                return f"{support}: {words}"
+        group = self.build.main_group()
+        for s in skills:
+            if (not s.get("disabled") and s.get("name") == self.main_skill
+                    and (group is None or s.get("group") in (None, group.get("index")))
+                    and number((s.get("supportStats") or {}).get(CANNOT_BREAK))):
+                return "a support's cannot_break_armour on it (the game's stat)"
+        return ""
+
     def main_supported_by(self, support: str) -> bool:
         """(PBEXPORT6) Whether an enabled `support` sits in an enabled group with the main skill."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -19395,7 +19430,7 @@ class Conditions:
                 armour_stats["_runeforged_uses"] = blades  # (MECH98: its Attacks Consume the Full Break; RUNEFORGED's note)
             if RIVEN_SKILL not in gem_types and (implode := self.runeforged_uses(gems, ARMOUR_IMPLOSION)):
                 armour_stats["_implosion_uses"] = implode  # (PBEXPORT6: ARMOUR_IMPLOSION's note)
-            armour_stats["_main_cannot_break"] = self.main_supported_by(ARMOUR_IMPLOSION)
+            armour_stats["_main_cannot_break"] = self.main_cannot_break(raw["skills"])  # (PBEXPORT7: widened)
             if RIVEN_SKILL not in gem_types and FBA_CONSUME_ON:  # (MECH131: Exploit Weakness, Leap Slam; FBA_CONSUMERS)
                 eat_main, eat_side, eat_who = self.fba_consumer_uses(gems)
                 if eat_main + eat_side > 0:
