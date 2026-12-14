@@ -1238,7 +1238,29 @@ class Tree:
         # skip every later try
         notables_of = lambda ids: {i for i in ids if nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
         everywhere = set.intersection(*(notables_of(ids) for _, ids in tries))
-        for promised, ids in tries:
+        # (GGG6, bt23) each real try is a resolve, and the search's resolve does not settle in one pass (bt23's delivered
+        # build, nothing changed: 9.781 -> 9.515 -> 9.5135 -> 9.5131), so a try was judged against a score one resolve
+        # less settled than its own and read as a loss (Heavy Snows + Refracted Infusion: 9.600 against 9.781, but 9.598
+        # against the settled 9.513, DPS 18,642 -> 20,012). The tries are judged against the build resolved once more as
+        # it is (`settled`); the what-ifs keep `before`, the footing they were scored on. Under SEARCH66's snapshot take-back
+        # (its switch, ON by default) a round that keeps nothing still gives the build back exactly (`origin`, the state
+        # before this settle); with the switch off, the old take-back as it was (no settle)
+        settled, origin = before, None
+        if self.resolve is not None and self.snapshot_reverts():
+            origin = build.snapshot()
+            self.resolve()
+            settled = build.score
+        # (GGG6, BUILDTEST6 bt23 Stormweaver Arc, the manager 13 Dec 17:34) after a loss, the next try is the one holding
+        # the FEWEST notables of the tries that lost (ties: the order above, gains first, then by the what-if). Before,
+        # the tries went in what-if order: bt23's top five all held Tempest Caller, Force of Will or Constant Gale (each
+        # broke Arc's costs or its damage share once resolved), so FALLBACKS ran out on near copies and 0 of 8 points
+        # were spent, while an allocation without them (Heavy Snows, Shaper of Winter, Storm's Recollection, what-if
+        # level) was never tried
+        pending = list(tries)
+        while pending:
+            suspects = set().union(*lost_sets) if lost_sets else set()
+            pick = min(range(len(pending)), key=lambda k: (len(notables_of(pending[k][1]) & suspects), k))
+            promised, ids = pending.pop(pick)
             notables = notables_of(ids)
             if lost_sets:
                 common = set.intersection(*lost_sets)
@@ -1257,11 +1279,11 @@ class Tree:
             if missing_required or over:  # (RECHECK2, 21d415923: over its budget, never reverted for scoring worse)
                 return True
             if promised <= before + EPSILON:
-                lost = build.score + bonus < before - EPSILON  # (a spend-only change: no gain was promised)
+                lost = build.score + bonus < settled - EPSILON  # (a spend-only change: no gain was promised)
             else:
-                lost = build.worse(before - bonus)
+                lost = build.worse(settled - bonus)
             if not lost:
-                return build.score + bonus > before + EPSILON or spent(ids) > spent(current)
+                return build.score + bonus > settled + EPSILON or spent(ids) > spent(current)
             if snap is not None:
                 build.restore(snap)  # (the gear the restriction took off comes back too)
             else:
@@ -1269,6 +1291,8 @@ class Tree:
                 if self.resolve is not None:
                     self.resolve()
             lost_sets.append(notables - everywhere)
+        if origin is not None:
+            build.restore(origin)  # (GGG6: nothing kept: the build as it was before the settle)
         return False
 
     def granted_points_bonus(self, current: list[int], nodes: dict) -> Callable[[list[int]], float]:

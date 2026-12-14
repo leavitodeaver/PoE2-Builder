@@ -87,7 +87,7 @@ def test_a_losing_ascendancy_commit_gives_the_build_back_exactly(monkeypatch):
     assert not _tree(build).ascendancy_round(None)
     assert build.alloc == {5}
     assert build.score == before  # (before the fix: before - 2 x drift, the commit's resolve and the take-back's)
-    assert build.restored == 1
+    assert build.restored == 2  # (the try's take-back, then GGG6's settle before the tries undone: bt23)
 
 
 def test_the_switch_off_keeps_the_old_take_back(monkeypatch):

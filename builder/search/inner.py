@@ -4190,6 +4190,10 @@ class Search:
         spent = build.call("summary").get("ascendancyAllocated", ASCENDANCY_POINTS)
         if spent >= self.tree.ascendancy_points():  # (R10 NEWD2: less the 1.0 virtual nodes held, new_nodes.py)
             return False
+        # (GGG6, BUILDTEST6 bt23) the build resolved once more as it is first: the resolve doesn't settle in one pass
+        # (bt23: 9.781 -> 9.515 with nothing changed), and the round's kept allocation (9.598, after its own resolve) was
+        # put back here for scoring under the unsettled 9.781, so 0 of 8 points were delivered
+        self.resolve()
         before, snap = build.score, build.snapshot()
         self.step("ascendancy points", self.tree.ascendancy_round)
         if build.score < before - EPSILON:
