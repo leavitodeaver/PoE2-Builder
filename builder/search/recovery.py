@@ -1174,7 +1174,21 @@ LEECH_HIT_FIELDS = ("CritChance", "CritMultiplier", "AverageHit", "MainHand.Aver
 LEECH_FIELDS = tuple(f for pool in LEECH_POOLS for f in (
     f"{pool}LeechRate", f"{pool}LeechInstantRate", f"{pool}LeechInstances", f"{pool}LeechInstanceRate",
     f"Max{pool}LeechRate", f"{pool}RecoveryRateMod", f"{pool}LeechDuration", pool,
-    f"Max{pool}LeechInstance")) + LEECH_HIT_FIELDS  # (MECHC69: + duration, pool; MECHC84: + PoB's per-hit cap, hits)
+    f"Max{pool}LeechInstance")) + LEECH_HIT_FIELDS + (  # (MECHC69: + duration, pool; MECHC84: + PoB's per-hit cap, hits)
+    "LedgerLifeLeechRateRaw", "LedgerLifeLeechWindow")  # (ITEMS16, AUDIT94 A67-303: Feasting Blade's window, _window)
+# Feasting Blade's Blood Harvest window (ITEMS16, AUDIT94 A67-303; r10_models10.FEASTING_BLADE's note): with the search's
+# LedgerLifeLeechWindow flag the bridge (setLeechWindow) scales PoB's LifeLeechRate alone to LedgerLifeLeechWindow x
+# itself, after the calculation, keeping the rate before it as LedgerLifeLeechRateRaw. PoB's instance fields aren't scaled,
+# so the stacked-sum check and the one-instance / R78 readings run on the raw rate, and what they keep is then scaled by
+# the share (the window's cut taken as the raw rate's: the same hits, MEDIUM).
+
+
+def _window(stats: dict, pool: str) -> tuple[float, float]:
+    """(PoB's {pool} Leech rate before Feasting Blade's window, the window share, 1 where none)."""
+    rate, share = _num(stats.get(f"{pool}LeechRate")), _num(stats.get("LedgerLifeLeechWindow"))
+    if pool != "Life" or share <= 0 or stats.get("LedgerLifeLeechRateRaw") is None:
+        return rate, 1.0
+    return _num(stats.get("LedgerLifeLeechRateRaw")), share
 # One Leech instance at a time per resource (MECHC69; POBR1's pobr finding via the manager 27 Nov 03:10, a likely
 # OVERCOUNT in PoB and in us; checked HIGH: KeywordPopups Leech (26650308) "Only one instance of Leech for each resource
 # can provide recovery at a time", LifeLeech / ManaLeech / EnergyShieldLeech "You can only recover from a single
@@ -1242,7 +1256,7 @@ def leech_lift_mods(stats: dict) -> list[dict]:
 def _leech_summed(stats: dict, pool: str) -> bool:
     """Whether PoB's {pool} Leech rate is its stacked sum under its rate cap (leech_rows' check; lifting the per-hit cap
     elsewhere would only raise a rate we can't take apart)."""
-    cap, rate = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}LeechRate"))
+    cap, rate = _num(stats.get(f"Max{pool}LeechRate")), _window(stats, pool)[0]  # (A67-303: the raw rate)
     mod = _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
     summed = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
     return cap > 0 and abs(_num(stats.get(f"{pool}LeechInstantRate")) + min(summed, cap) * mod - rate) <= 1e-6 * max(rate, 1.0)
@@ -1402,8 +1416,9 @@ def leech_rows(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
     keep = 1.0 - min(max(resist, 0.0), 1.0)
     out = {}
     for pool in LEECH_POOLS:
-        rate = _num(stats.get(f"{pool}LeechRate"))
-        if rate <= 0:
+        scaled = _num(stats.get(f"{pool}LeechRate"))
+        rate, window = _window(stats, pool)  # (A67-303: Feasting Blade's window, _window's note)
+        if scaled <= 0 or rate <= 0:
             continue
         instant = _num(stats.get(f"{pool}LeechInstantRate"))
         uncapped = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
@@ -1431,10 +1446,26 @@ def leech_rows(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
             kept = alone = rate * keep
             how = ("PoB's rate isn't its stacked sum here (Immortal Ambition / unaffected by non-instant Leech): "
                    "the one-instance rule and the amount / speed lines not read") if ONE_LEECH else ""
+        if window != 1.0:  # (A67-303: what the readings keep, in Blood Harvest only)
+            kept, alone = kept * window, alone * window
+            rows = {k: v * window for k, v in rows.items()} if rows is not None else None
+            how = "; ".join(h for h in (how, f"Leech restores Life only in Blood Harvest (Feasting Blade): x{window:.4f} "
+                                             f"of PoB's {rate:,.1f}/s before the window") if h)
+            rate = scaled
         lost = rate - kept if signed else max(rate - kept, 0.0)
         if abs(lost) > 1e-9 or how:
             out[pool] = (lost, max(alone - kept, 0.0), how, rows)
     return {pool: v for pool, v in out.items() if abs(v[0]) > 1e-9}
+
+
+def leech_kept(stats: dict, resist: float, texts=(), pool: str = "Life") -> tuple[float, float]:
+    """(the {pool} Leech a second the tool keeps against a boss with `resist` (leech_rows' headline: the one-instance
+    rule), the same before the one-instance rule (the boss's resistance alone, leech_rows' second number)). ITEMS16
+    (AUDIT94 A67-302): Feasting Blade's Blood Tithe a second."""
+    rate = _num(stats.get(f"{pool}LeechRate"))
+    lost, single, _how, _rows = leech_rows(stats, resist, texts).get(pool, (0.0, 0.0, "", None))
+    kept = max(rate - lost, 0.0)
+    return kept, kept + max(single, 0.0)
 
 
 def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[dict]:

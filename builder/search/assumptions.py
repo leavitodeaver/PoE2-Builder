@@ -18521,38 +18521,57 @@ class Assumptions:
         # the Harvest window (a Strike main's Vampiric Boost at full: 30% more Physical, 30% of Physical Leeched as Life;
         # PoB's own Leech rate and cap, POE2T26026), then ON
         base = [m for m in self.mods or [] if m.get("tag") != r10_models10.FEASTING_ENTRY]
-        fields = sorted(set(objective.fields) | {"LifeLeechRate"})
-        keys, dps, life = {}, {}, {}
+        fields = sorted(set(objective.fields) | {"LifeLeechRate"} | set(recovery_mod.LEECH_FIELDS))
+        keys, dps, life, kept = {}, {}, {}, {}
+        # (ITEMS16, AUDIT94 A67-302; the manager's ruling 13 Dec 17:46: the boss's Leech resistance lowers the leech
+        # amount itself, which is what the Tithe counts; UNVERIFIED in game) Tithe a second = the Life the tool's own
+        # reading of the build's Leech restores against this boss (recovery.leech_kept: the resistance at PoB's enemy
+        # level, the one-instance rule as the headline; the resistance alone, before that rule, a labelled row)
+        resist = recovery_mod.leech_resistance(enemy_level(build))
 
-        def trial(name: str, extra: list[dict]) -> None:
+        def trial(name: str, extra: list[dict]) -> dict:
             got = build.call("setAssumptions", mods=base + extra, fields=fields)["stats"]
             keys[name], dps[name], life[name] = objective.choice_key(got), objective.dps(got), number(got.get("LifeLeechRate"))
+            kept[name] = recovery_mod.leech_kept(got, resist, texts)
+            return got
         trial("off", [])
         leech = life["off"]
-        h, how = r10_models10.blood_harvest_share(leech, level)
-        window = leech
-        if strike and h > 0:
+        tithe, tithe_stacked = kept["off"]
+        h, how = r10_models10.blood_harvest_share(tithe, level)
+        h_stacked = r10_models10.blood_harvest_share(tithe_stacked, level)[0]
+        window, raw_on = leech, leech
+        more = [m for m in r10_models10.vampiric_boost_mods(main.name, h) if m["name"] == "PhysicalDamage"] if (
+            strike and h > 0) else []
+        if more:
             got = build.call("setAssumptions", mods=base + r10_models10.vampiric_boost_mods(main.name, 1.0),
                              fields=["LifeLeechRate"])["stats"]
             window = max(number(got.get("LifeLeechRate")), leech)
-        share = h * window / leech if leech > 0 else 0.0
+            # (A67-304: the ON pass's own rate before the window holds its 30h% more Physical: the share is taken of
+            # it, so the boost counts once)
+            got = build.call("setAssumptions", mods=base + more, fields=["LifeLeechRate"])["stats"]
+            raw_on = number(got.get("LifeLeechRate")) or leech
+        share = h * window / raw_on if raw_on > 0 else 0.0
         on_mods = [models.raw_mod("LedgerLifeLeechWindow", "FLAG", 1, tag=r10_models10.FEASTING_ENTRY),
                    models.raw_mod("LedgerLifeLeechWindowShare", "BASE", 100 * share, tag=r10_models10.FEASTING_ENTRY)]
-        if strike and h > 0:
-            on_mods += [m for m in r10_models10.vampiric_boost_mods(main.name, h) if m["name"] == "PhysicalDamage"]
+        on_mods += more
         trial("on", on_mods)
         build.call("setAssumptions", mods=self.mods or [], fields=[])
         on = keys["on"] > keys["off"] and h > 0
-        rows = (f"without it (OFF): {dps['off']:,.0f} DPS, Leech {life['off']:,.0f} Life/s; with it (ON): "
-                f"{dps['on']:,.0f} DPS, Leech {life['on']:,.0f} Life/s averaged (in Blood Harvest {window:,.0f}/s, "
-                f"{h:.0%} of the fight; none outside it)")
+        rows = (f"without it (OFF): {dps['off']:,.0f} DPS, Leech {kept['off'][0]:,.1f} Life/s against the boss "
+                f"({life['off']:,.0f}/s in PoB); with it (ON): {dps['on']:,.0f} DPS, Leech {kept['on'][0]:,.1f} Life/s "
+                f"averaged ({life['on']:,.1f}/s in PoB; in Blood Harvest {window:,.0f}/s in PoB, {h:.1%} of the fight; "
+                f"none outside it)")
+        stacked_row = (f"Tithe before the one-instance rule (the boss's resistance alone): {tithe_stacked:,.1f}/s, "
+                       f"{h_stacked:.1%} in Blood Harvest (without the rule) / {tithe:,.1f}/s, {h:.1%} (with it, scored)")
         main_part = (f"{main.name} is a Strike: x{1 + r10_models10.VAMPIRIC_MORE_PHYS / 100 * h:.3f} Physical"
                      if strike else f"{main.name if main else 'no main skill'} isn't a Strike: no damage from it")
         note = {"label": f"{r10_models10.FEASTING_BLADE} (Sable Edge): {'ON' if on else 'OFF'}*",
-                "value": f"{'ON' if on else 'OFF'}, Blood Harvest {h:.0%}", "confidence": "MEDIUM",
+                "value": f"{'ON' if on else 'OFF'}, Blood Harvest {h:.1%}", "confidence": "MEDIUM",
                 "entry": r10_models10.FEASTING_ENTRY,
-                "basis": (f"{how}; {main_part}. The search keeps whichever scores higher: {rows}. Read: 1 Tithe per Life "
-                          "the Leech would restore at PoB's capped rate (UNVERIFIED; the uncapped rate fills faster); "
+                "basis": (f"{how}; {main_part}. The search keeps whichever scores higher: {rows}. {stacked_row}. Read: "
+                          f"1 Tithe per Life the Leech restores after the boss's Leech resistance ({resist:.2%}) and the "
+                          "one-instance rule (the manager's ruling 13 Dec: the resistance lowers the leech amount the "
+                          "Tithe counts; UNVERIFIED in game: before the resistance, Tithe would fill far faster); "
                           "Blood-Soaked's Blood Stance effects and increased Duration on the buff not counted (an "
                           "UNDERCOUNT where they apply). 1.0 data game 27353744 (BloodHarvestReservationPlayer, "
                           "KeywordPopups BloodHarvest / VampiricBoost)"),

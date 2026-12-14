@@ -1713,13 +1713,17 @@ def stance_mods(lines: Iterable[str], sand: float, blood: float, how: str) -> tu
 # and your Strike skills are Vampirically Boosted, 30% more Physical damage and Leech 30% of Physical damage as Life. It
 # reserves no Spirit (GrantedEffectsPerLevel Reservation empty) and is a Persistent buff: switching it off is free, so the
 # search plays it ON or OFF, whichever scores higher (assumptions.Assumptions.feasting_blade; OFF the safe fallback).
-# ON, from the build's own leech (no flat rate): Tithe a second T = the Life a second its Leech would restore (PoB's
-# LifeLeechRate, its cap applied; a Tithe of 1 per Life is the reading, UNVERIFIED: the uncapped rate is the other row);
+# ON, from the build's own leech (no flat rate): Tithe a second T = the Life a second its Leech restores against the boss
+# (ITEMS16, AUDIT94 A67-302 and the manager's ruling 13 Dec 17:46: recovery.leech_kept, the tool's own reading after the
+# boss's Leech resistance and the one-instance rule; the resistance alone, before that rule, a labelled row; a Tithe of 1
+# per Life restored, and the resistance cutting it, UNVERIFIED in game);
 # a cycle is X / T to fill plus D in Harvest, so the Harvest share h = D / (D + X / T); no Leech, never: h = 0. Leech
 # restores Life only in the window: every reader of PoB's LifeLeechRate sees h x the window's rate (engine/bridge.lua
 # setLeechWindow), the window's rate PoB's own LifeLeechRate with a Strike main's Vampiric Boost at full
 # (vampiric_boost_mods: its leech and cap rules, not a sum of ours: PoB turns 18% Leech of ~850 Physical a second into
-# 15 Life a second on one build, POE2T26026). A Strike main gets 30h% more Physical (MORE; exact for the average) and
+# 15 Life a second on one build, POE2T26026); the share is taken of the ON pass's own rate before the window, which holds
+# its 30h% more Physical already (A67-304: the boost once); the tool's Leech readers (recovery.leech_rows) take their
+# cuts on that raw rate, then the share (A67-303). A Strike main gets 30h% more Physical (MORE; exact for the average) and
 # counts h as Boosted. Its Leech outside the window still runs (it fills Tithe), so PoB's "Leeching" box keeps its share
 # (UNVERIFIED that Tithe-filling Leech counts as Leeching; Sable Edge also keeps Leech at full Life).
 # Not modelled: Blood-Soaked (Blood Stance effects; an UNDERCOUNT for skills that have them); increased Skill Effect
@@ -1750,8 +1754,9 @@ def blood_harvest_share(tithe_rate: float, level: int, seconds: float = HARVEST_
         return 0.0, f"no Life Leech, so no Blood Tithe: never in Blood Harvest (level {level}: {need:,.0f} Tithe)"
     fill = need / t
     h = seconds / (seconds + fill)
-    return h, (f"{t:,.0f} Tithe a second (the Life your Leech would restore) fills level {level}'s {need:,.0f} in "
-               f"{fill:.1f} s, then {seconds:g} s of Blood Harvest: {h:.0%} of the fight")
+    return h, (f"{t:,.1f} Tithe a second (the Life your Leech restores against the boss) fills level {level}'s "
+               f"{need:,.0f} in "
+               f"{fill:.1f} s, then {seconds:g} s of Blood Harvest: {h:.1%} of the fight")
 
 
 def vampiric_boost_mods(skill: str, share: float) -> list[dict]:

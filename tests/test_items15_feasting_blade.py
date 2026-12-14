@@ -25,12 +25,13 @@ def test_tithe_and_share_from_the_builds_own_leech():
 
 
 class _Build:
-    """PoB's stand-in: Leech `leech` Life/s, +10 Life/s per point of PhysicalDamageLifeLeech BASE; DPS 1000 x(1 + Physical
-    MORE); the bridge's window: LifeLeechRate x LedgerLifeLeechWindowShare / 100 under the flag. The objective's choice: DPS,
-    less a floor when the averaged Leech falls under `need` Life/s."""
+    """PoB's stand-in: Leech `leech` Life/s, +10 Life/s per point of PhysicalDamageLifeLeech BASE, x(1 + Physical MORE)
+    (the Leech is of the hits); DPS 1000 x(1 + Physical MORE); the bridge's window: LifeLeechRate x
+    LedgerLifeLeechWindowShare / 100 under the flag, LedgerLifeLeechRateRaw the rate before it. The enemy level `level`
+    (1: no Leech resistance). The objective's choice: DPS, less a floor when the averaged Leech falls under `need`."""
 
-    def __init__(self, leech=810.0, need=0.0, strike=True):
-        self.leech, self.need = leech, need
+    def __init__(self, leech=810.0, need=0.0, strike=True, level=1):
+        self.leech, self.need, self.level = leech, need, level
         self.blood_harvest = 0.0
         tags = ["attack", "melee", "strike"] if strike else ["attack", "melee"]
         self.ctx = SimpleNamespace(gems={"Main": {"skillTypes": ["Attack", "Melee"], "tags": tags}})
@@ -41,11 +42,18 @@ class _Build:
         self.objective = SimpleNamespace(fields=["FullDPS"], dps=lambda stats: stats["FullDPS"], choice_key=key)
 
     def call(self, method, mods=(), fields=()):
+        if method == "stats":
+            return {"LedgerEnemyLevel": self.level}
         flag = any(m.get("name") == "LedgerLifeLeechWindow" for m in mods)
         share = sum(m["value"] for m in mods if m.get("name") == "LedgerLifeLeechWindowShare") / 100
         more = sum(m["value"] for m in mods if m.get("name") == "PhysicalDamage")
-        rate = self.leech + 10 * sum(m["value"] for m in mods if m.get("name") == "PhysicalDamageLifeLeech")
-        return {"stats": {"FullDPS": 1000.0 * (1 + more / 100), "LifeLeechRate": rate * (share if flag else 1)}}
+        raw = (self.leech + 10 * sum(m["value"] for m in mods if m.get("name") == "PhysicalDamageLifeLeech")) * (
+            1 + more / 100)
+        stats = {"FullDPS": 1000.0 * (1 + more / 100), "LifeLeechRate": raw * (share if flag else 1),
+                 "LedgerLifeLeechRateRaw": raw}
+        if flag:
+            stats["LedgerLifeLeechWindow"] = share
+        return {"stats": stats}
 
 
 def _run(build, previous=None, forbidden=frozenset()):
@@ -61,18 +69,61 @@ def test_a_strike_with_no_survival_need_plays_it_on(monkeypatch):
     h = 0.5
     more = next(m for m in mods if m["name"] == "PhysicalDamage")
     assert more["value"] == pytest.approx(30 * h) and more["skill"] == "Main"
-    window = 810 + 300  # (PoB's window reading, the stand-in's)
+    window = (810 + 300) * 1.3  # (PoB's window reading, the stand-in's: the Vampiric Boost at full)
     assert not any(m["name"] == "PhysicalDamageLifeLeech" for m in mods)  # (the window's Leech rides the share)
     share = next(m for m in mods if m["name"] == "LedgerLifeLeechWindowShare")["value"] / 100
-    assert share * 810 == pytest.approx(h * window, rel=1e-3)  # (Leech only in Harvest, at the window's rate)
+    # (AUDIT94 A67-304: the share is of the ON pass's own rate, which holds its 30h% more already: the boost once)
+    assert share * 810 * (1 + 0.3 * h) == pytest.approx(h * window, rel=1e-3)
     assert any(m["name"] == "LedgerLifeLeechWindow" for m in mods)
     assert notes[0]["value"].startswith("ON") and "without it (OFF)" in notes[0]["play"]
     assert build.blood_harvest == pytest.approx(h)  # (main_boosted_share counts it)
 
 
+def test_the_bosss_leech_resistance_cuts_the_tithe(monkeypatch):
+    """AUDIT94 HOLD A67-302 (the manager's ruling 13 Dec 17:46): Tithe fills from the Leech the tool keeps against the
+    boss (its resistance at PoB's enemy level), not PoB's raw rate."""
+    from builder.search import recovery
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    build = _Build(level=82)
+    resist = recovery.leech_resistance(82)
+    assert resist == pytest.approx(0.9316)
+    mods, notes = _run(build)
+    want = r.blood_harvest_share(810 * (1 - resist), 19)[0]
+    assert want < 0.1  # (on PoB's raw 810/s it would be 0.5)
+    assert build.blood_harvest == pytest.approx(want, rel=1e-6)
+    more = next(m for m in mods if m["name"] == "PhysicalDamage")
+    assert more["value"] == pytest.approx(30 * want, rel=1e-3)
+    basis = notes[0]["basis"]
+    assert "boss's Leech resistance (93.16%)" in basis and "before the one-instance rule" in basis
+
+
+def test_leech_rows_read_the_raw_rate_under_the_window():
+    """AUDIT94 FINDING A67-303: with the window on, PoB's LifeLeechRate alone is scaled; the stacked-sum check, the
+    one-instance / R78 readings and the per-hit cap lift read the raw rate, and what they keep is scaled by the share."""
+    from builder.search import recovery
+
+    base = {"Life": 2000.0, "LifeLeechInstances": 6.0, "LifeLeechInstanceRate": 40.0, "LifeLeechInstantRate": 0.0,
+            "MaxLifeLeechRate": 400.0, "LifeRecoveryRateMod": 1.0, "LifeLeechDuration": 2.0,
+            "MaxLifeLeechInstance": 200.0, "AverageHit": 1500.0, "CritChance": 0.0, "CritMultiplier": 1.0,
+            "LifeLeechRate": 240.0, "LedgerLifeLeechRateRaw": 240.0}
+    resist = recovery.leech_resistance(82)
+    full = recovery.leech_rows(base, resist)["Life"]
+    kept_full = 240.0 - full[0]
+    windowed = dict(base, LifeLeechRate=60.0, LedgerLifeLeechWindow=0.25)
+    got = recovery.leech_rows(windowed, resist)["Life"]
+    assert 60.0 - got[0] == pytest.approx(0.25 * kept_full, rel=1e-9)
+    assert got[3] is not None and got[3]["strongest"] == pytest.approx(0.25 * full[3]["strongest"], rel=1e-9)
+    assert "only in Blood Harvest" in got[2] and "isn't its stacked sum" not in got[2]
+    assert recovery.leech_lift_mods(windowed) == recovery.leech_lift_mods(base) != []  # (the lift kept: no flip)
+    assert recovery.leech_kept(windowed, resist) == pytest.approx(tuple(0.25 * x for x in recovery.leech_kept(base, resist)))
+    # (no window: the raw field alone changes nothing)
+    assert recovery.leech_rows(dict(base, LedgerLifeLeechWindow=0), resist) == recovery.leech_rows(base, resist)
+
+
 def test_a_build_that_needs_its_leech_plays_it_off(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "1.0")
-    build = _Build(need=700.0)  # (ON averages 0.5 x 1,110 = 555 Life/s: short of the 700 it needs)
+    build = _Build(need=800.0)  # (ON averages 0.5 x 1,443 = 722 Life/s: short of the 800 it needs)
     mods, notes = _run(build)
     assert mods == [] and notes[0]["value"].startswith("OFF") and build.blood_harvest == 0
     assert "Leave Feasting Blade switched off" in notes[0]["play"]
@@ -106,7 +157,7 @@ def test_last_passs_own_mods_are_left_out_of_the_trial(monkeypatch):
     mods, _ = _run(build, previous=old)
     assert all(99 not in v for v in seen)
     share = next(m for m in mods if m["name"] == "LedgerLifeLeechWindowShare")["value"] / 100
-    assert share * 810 == pytest.approx(0.5 * 1110, rel=1e-3)
+    assert share * 810 * 1.15 == pytest.approx(0.5 * 1110 * 1.3, rel=1e-3)
 
 
 def test_main_boosted_share_counts_blood_harvest(monkeypatch):
