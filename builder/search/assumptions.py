@@ -2529,7 +2529,8 @@ def background_reload(build: Build, found: list, main) -> tuple[list[dict], list
     """(R10 MECHBB3, 1.0.0 line 908; models.background_reload_1_0) the main Crossbow ammo skill's reload hidden behind the
     pressed side ammo skills' firing: each side Crossbow group's presses a second (the press model's press_scales x its
     useRates speed, a round behind) x one press's firing time (models.press_action); no call unless the main reloads."""
-    if main is None or not rules10.on() or main.group is None:
+    if main is None or not rules10.on() or main.group is None or main.name == r10_models10.GRAVEN_STAKES:
+        # (ITEMS14: Graven Stakes doesn't Reload at all, graven_reload: no reload to hide)
         return [], []
     main_stats = build.call("stats", fields=["FiringRate", "EffectiveBoltCount", "EffectiveReloadTime",
                                              "ChanceToNotConsumeAmmo"])
@@ -2548,6 +2549,117 @@ def background_reload(build: Build, found: list, main) -> tuple[list[dict], list
         if presses > 0:
             sides.append((str(row.get("name")), presses, models.press_action(row)))
     return models.background_reload_1_0(main, main_stats, sides)
+
+
+GRAVEN_RELOAD_ENTRY = "model-items14-graven-stakes-no-reload"
+
+
+def graven_other_ammo(build: Build) -> bool:
+    """(ITEMS14) The build has an enabled Ammunition skill other than Graven Stakes (its gems typed CrossbowAmmoSkill /
+    CrossbowSkill), the one in use while Penance's Overload refills the stakes (r10_models10.OVERLOAD_LINE's note)."""
+    for group in build.groups():
+        if not group.get("enabled"):
+            continue
+        for gem in group.get("gems") or []:
+            name = str(gem.get("name") or "")
+            if name and name != r10_models10.GRAVEN_STAKES and gem.get("enabled", True) is not False \
+                    and set(skill_types_of(build.ctx, name)) & CROSSBOW_AMMO_TYPES:
+                return True
+    return False
+
+
+def graven_stakes_uses(build: Build, firing: float, free: float, texts: list[str]) -> float:
+    """(ITEMS14) Graven Stakes' shots a second with no Reload (r10_models10.graven_stakes_rate) at PoB's `firing` rate;
+    0.5's rules: `firing` as it is."""
+    if not rules10.on():
+        return firing
+    return r10_models10.graven_stakes_rate(firing, free, r10_models10.overload_interval(texts),
+                                           graven_other_ammo(build))[0]
+
+
+def graven_reload(build: Build, found: list, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(ITEMS14; r10_models10.OVERLOAD_LINE's note) Graven Stakes as the main skill can't Reload: its shots a second from
+    Penance's Overload while the build's other Ammunition skill is in use, against PoB's Speed with normal reloads."""
+    if (main is None or not rules10.on() or main.name != r10_models10.GRAVEN_STAKES
+            or GRAVEN_RELOAD_ENTRY in set(build.ctx.request.forbid_ledger_entries)):
+        return [], []
+    second = sorted({s.name for s in found if s.group is not None and s.group != main.group and not s.triggered
+                     and s.name != main.name and set(skill_types_of(build.ctx, s.name)) & CROSSBOW_AMMO_TYPES})
+    if not second and graven_other_ammo(build):  # (impale's reading: the same answer)
+        second = ["your other Ammunition skill"]
+    row = build.call("stats", fields=["Speed", "FiringRate", "ChanceToNotConsumeAmmo", "EffectiveReloadTime"])
+    speed = models.number(row.get("Speed"))
+    if speed <= 0:
+        return [], []
+    firing = models.number(row.get("FiringRate")) or speed
+    free = min(models.number(row.get("ChanceToNotConsumeAmmo")), 100.0)
+    interval = r10_models10.overload_interval(texts)
+    rate, how = r10_models10.graven_stakes_rate(firing, free, interval, bool(second))
+    factor = rate / speed
+    reload = models.number(row.get("EffectiveReloadTime"))
+    rows = [f"PoB's reading (it Reloads normally): x1.000"]
+    if second and interval > 0 and reload > 0 and free < 100:
+        # (UNVERIFIED: the Reload keyword's passive path, a full clip once inactive for its Reload time, plus Overload)
+        k = 1.0 / (1.0 - free / 100.0)
+        bolts = min(r10_models10.GRAVEN_BOLTS + reload / interval, r10_models10.OVERLOAD_CAP * r10_models10.GRAVEN_BOLTS)
+        passive = k * bolts / (reload + k * bolts / firing)
+        rows.append(f"if it also Reloads passively after {reload:.2f} s inactive (UNVERIFIED): x{passive / speed:.3f}")
+    use = (f"use {', '.join(second)} while the stakes refill, then switch back" if second
+           else "add a second Ammunition skill to use while the stakes refill")
+    note = {"label": "Graven Stakes can't Reload: bolts from Penance's Overload only (1.0)*", "value": f"x{factor:.3f}",
+            "confidence": "MEDIUM", "entry": GRAVEN_RELOAD_ENTRY,
+            "basis": (f"{how}; against PoB's {speed:.2f}/s with normal Reloads (its stat set holds "
+                      "active_skill_cannot_manually_reload, read as no Reload at all, as on every other skill holding it: "
+                      "RESEARCH112). The other Ammunition skill's damage in the rest of the fight isn't added (an "
+                      "UNDERCOUNT). Rows: " + "; ".join(rows)),
+            "play": f"Graven Stakes can't Reload: {use}. " + "; ".join(rows) + f"; this reading: x{factor:.3f}."}
+    mod = models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)
+    return models.copy_only([mod], found, main, lambda c: True), [note]
+
+
+BLOODWELL_ENTRY = "model-items14-cradle-of-blood-bloodwell"
+
+
+def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(ITEMS14; r10_models10.BLOODWELL_LINE's note) Cradle of Blood's Bloodwell from the build's upfront Life costs."""
+    if not rules10.on() or BLOODWELL_ENTRY in set(build.ctx.request.forbid_ledger_entries):
+        return [], []
+    gain_m = next((m for t in texts if (m := r10_models10.LIFE_COST_CHARGES.match((t or "").strip()))), None)
+    well_m = next((m for t in texts if (m := r10_models10.BLOODWELL_LINE.match((t or "").strip()))), None)
+    if gain_m is None or well_m is None:
+        return [], []
+    flask = next((o for o in (getattr(build, "equipped", None) or {}).values()
+                  if getattr(o, "raw", None)
+                  and any(r10_models10.BLOODWELL_LINE.match(line.strip()) for line in o.raw.splitlines())), None)
+    cap = number(((build.call("flaskData", raws=[flask.raw])["results"] or [{}])[0] or {}).get("chargesMax")) \
+        if flask is not None else 0.0
+    row = build.call("stats", fields=["Life", "LifeCost", "LifePerSecondCost"])
+    life = number(row.get("Life"))
+    uses: list[tuple[str, float, float]] = []
+    if main is not None and number(row.get("LifeCost")) > 0:
+        uses.append((main.name, number(row.get("LifePerSecondCost")) / number(row.get("LifeCost")), number(row.get("LifeCost"))))
+    indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
+                      and (main is None or g["index"] != main.group)})
+    if indices:
+        choices = models.press_choices(build)
+        for rate in build.call("useRates", indices=indices)["rates"]:
+            cost = number(rate.get("lifeCost"))
+            if cost > 0:
+                per_second = number(rate.get("speed")) if rate.get("triggered") else models.press_use_rate(
+                    rate, models.press_choice(rate, choices))[0]
+                uses.append((str(rate.get("name") or "another skill"), per_second, cost))
+    pct, how = r10_models10.bloodwell_gain(float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
+    note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
+            "confidence": "MEDIUM", "value": f"{pct:.1f}% of Damage as Extra Physical",
+            "basis": how + ". PoB reads only its maximum Charges; whole 1%s of maximum Life a use (the lower reading, "
+                           "UNVERIFIED); increased Flask Charges gained not applied to these (UNVERIFIED); the main's uses "
+                           "read as PoB's Life cost a second over one use's cost (AUDIT92 A67-289: off for a skill "
+                           "paying Life per second, and for a Crossbow, whose rate PoB charges per reload: UNVERIFIED)",
+            "play": ("Drink Cradle of Blood each time Bloodwell ends (it needs no charges); its charges come from your "
+                     "skills' Life costs. Without Life costs: nothing." + f" This build: {pct:.1f}%.")}
+    if pct <= 0:
+        return [], [note]
+    return [models.raw_mod("DamageGainAsPhysical", "BASE", pct, tag="Bloodwell")], [note]
 
 
 def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
@@ -5050,6 +5162,34 @@ def perfect_timing_rate(build: Build, main: models.Skill | None, stats: dict) ->
     return total, "; ".join(parts) or "no press rate"
 
 
+# (ITEMS14, AUDIT92 A67-251, an OVERCOUNT) Petrified Blood's "additional Armour equal to your Unreserved maximum Life"
+# (KeywordPopups, game 27353744) doesn't say whether increased Armour applies to it (UNVERIFIED in game; poe2db's
+# keyword text is the same words). The headline is the LOWER reading, added AFTER increases: the BASE given PoB is the
+# Armour over PoB's global Armour multiplier (bridge LedgerArmourMult: calcLib.mod of Armour / ArmourAndEvasion /
+# Defences, CalcDefence 1343-1357), so PoB's multiply gives it back unscaled. The other reading (PoB's own 'armour equal
+# to reserved mana' way, before increases) is a row. And the share of the fight it is up is taken of the REDUCTION, not
+# of the Armour: PoB's Armour reduction A / (A + 10 hit) is concave in A, so the average Armour read ~7% where the
+# average reduction is ~5% (15% of 5,000 Armour against a 1,000 hit). The Armour given is the one whose reduction at the
+# boss's mean Physical hit (boss_hits.mean_hits) is (1 - up) R(A0) + up R(A0 + Life), A0 PoB's Armour without it.
+def petrified_armour_base(a0: float, delta: float, up: float, hit: float, mult: float, cap: float = 90.0,
+                          ratio: float = 10.0) -> tuple[float, float]:  # (boss_hits.ARMOUR_RATIO, PoB Data.lua)
+    """(Armour BASE to give PoB, the average reduction %) for `delta` Armour up `up` of the fight on top of `a0`, against
+    a Physical hit `hit`, PoB's global Armour multiplier `mult` (the note above). No Physical hit: the average Armour."""
+    if delta <= 0 or up <= 0:
+        return 0.0, 0.0
+    mult = mult if mult > 0 else 1.0
+    if hit <= 0:
+        return min(up, 1.0) * delta / mult, 0.0
+
+    def dr(a: float) -> float:
+        return min(100 * a / (a + ratio * hit), cap) if a > 0 else 0.0
+
+    up = min(up, 1.0)
+    r = (1 - up) * dr(a0) + up * dr(a0 + delta)
+    a_eq = a0 + delta if r >= cap else ratio * hit * r / (100 - r)
+    return max(a_eq - a0, 0.0) / mult, r
+
+
 def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(ITEMS11; boss_hits' Reins of the Lord note) (mods, notes): Petrified Blood's "additional Armour equal to your
     Unreserved maximum Life" x the share of the fight it is up, from the build's own Life loss: the boss's hits reaching
@@ -5061,7 +5201,8 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
 
     if boss_hits.REINS_ENTRY in forbidden:
         return [], []
-    wanted = [*objective.RECOVERY_INPUTS, *objective.SUSTAIN_FIELDS, "LifeUnreserved", "LifePerSecondCost", "Life"]
+    wanted = [*objective.RECOVERY_INPUTS, *objective.SUSTAIN_FIELDS, "LifeUnreserved", "LifePerSecondCost", "Life",
+              "Armour", "LedgerArmourMult", "PhysicalDamageReductionMax"]
     if missing := [f for f in dict.fromkeys(wanted) if f not in stats]:  # (the request's objective may not ask for them)
         stats = {**stats, **build.call("stats", fields=missing)}
     every = objective.benefit_every(stats)
@@ -5080,20 +5221,32 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
     up, cycle = boss_hits.reins_petrified_uptime(life, growth, fight)
     build.petrified_uptime = up
     unreserved = number(stats.get("LifeUnreserved")) or life
-    armour = up * unreserved
+    # (A67-251: petrified_armour_base's note) the lower reading, after increases, at the average reduction
+    mult = number(stats.get("LedgerArmourMult")) or 1.0
+    a0 = max(number(stats.get("Armour")) - number(getattr(build, "petrified_prior", 0.0)) * mult, 0.0)
+    phys = number(boss_hits.mean_hits(boss_hits.boss_name(stats)).get("Physical"))
+    base, avg_dr = petrified_armour_base(a0, unreserved, up, phys, mult,
+                                         number(stats.get("PhysicalDamageReductionMax")) or 90.0)
+    build.petrified_base = base
+    armour = base * mult  # (the Armour it gives, after PoB's multiply)
+    higher = up * unreserved * mult  # (the other reading: the average Armour, scaled by increases: the old headline)
     every_how = (f"one every {cycle:,.1f} s (half your {life:,.0f} Life / {growth:,.0f} a second)"
                  if cycle != float("inf") else "never (no net Corrupted Blood growth)")
     note = {"label": "Reins of the Lord: Petrified Blood*", "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
-            "value": f"+{armour:,.0f} Armour ({up:.0%} uptime)" if armour > 0 else "0 (never reached)",
+            "value": (f"+{armour:,.0f} Armour ({up:.0%} uptime of +{unreserved:,.0f}, at the average reduction)"
+                      if armour > 0 else "0 (never reached)"),
             "basis": (f"Corrupted Blood gained a second: your Life lost to damage {damage:,.0f} (the boss's hits reaching "
                       f"Life {hit:,.0f} at {landed:.2f} landed hits a second, the 'when hit' pace; your damage over time "
                       f"{dot:,.0f}) x {1 - less:.0%} (it removes as much as it adds, less the reduced additional loss) + "
                       f"Life costs {costs:,.0f} - excess Life recovery {excess:,.0f} = {growth:,.0f}; {every_how}; each "
                       + (f"up 10 s, none in the first cycle of the {fight:,.0f} s fight ({fight_how}): up {up:.0%} of it; "
                          if fight > 0 else f"up 10 s; no fight length ({fight_how}): the steady share, {up:.0%}; ")
-                      + f"Armour equal to your {unreserved:,.0f} Unreserved maximum Life x {up:.0%} = {armour:,.0f} "
-                      "(to PoB as Armour BASE, so increased Armour scales it, as PoB's own 'armour equal to your reserved "
-                      "mana': UNVERIFIED in game). Not counted (each a lower uptime): the boss's own Corrupted Blood, "
+                      + f"Armour equal to your {unreserved:,.0f} Unreserved maximum Life, up {up:.0%}: on your "
+                      f"{a0:,.0f} Armour against the boss's mean {phys:,.0f} Physical hit, the average reduction "
+                      f"{avg_dr:.1f}%, the same as +{armour:,.0f} Armour all fight (the reduction is averaged, not the "
+                      "Armour: A67-251). Added AFTER increases, the lower reading (UNVERIFIED in game: the keyword "
+                      f"doesn't say; to PoB as Armour BASE {base:,.0f} = it / your x{mult:.2f} Armour multiplier). "
+                      "Other Physical reduction left out of the curve. Not counted (each a lower uptime): the boss's own Corrupted Blood, "
                       "other skills' Life costs, Petrified Blood's delayed loss; nor its 20% hit-loss delay against one "
                       "big hit. PoB reads none of the three lines (0 before)"),
             "play": ("Petrified Blood comes from losing Life: Life costs (the Scarlet Pendant's Mana-to-Life cost), "
@@ -5108,10 +5261,15 @@ def reins_petrified(build: Build, stats: dict, forbidden: set[str] = frozenset()
                     "entry": boss_hits.REINS_ENTRY, "confidence": "MEDIUM",
                     "basis": ("Petrified Blood prevents 20% of the Life Loss from Hit damage (then you lose 150% of it "
                               "over 4 s: counted in the recovery reading), so while it is up a hit must deal 1.25x your "
-                              "Life to kill you; the tool's score has no single-hit reading, so this row informs only")}]
+                              "Life to kill you; the tool's score has no single-hit reading, so this row informs only")},
+             {"label": "Reins of the Lord: Petrified Blood if increased Armour applies (row, not scored)",
+              "value": f"+{higher:,.0f} average Armour" if higher > 0 else "0 (never up)",
+              "entry": boss_hits.REINS_ENTRY, "confidence": "LOW",
+              "basis": (f"the other reading: the {unreserved:,.0f} Armour before increases (x{mult:.2f}), as PoB's own "
+                        "'armour equal to your reserved mana'; UNVERIFIED in game, so not the headline (A67-251)")}]
     if armour <= 0:
         return [], notes
-    return [models.raw_mod("Armour", "BASE", armour, tag="PetrifiedBlood")], notes
+    return [models.raw_mod("Armour", "BASE", base, tag="PetrifiedBlood")], notes
 
 
 VILE_ENTRY = "model-items11-vile-communion"
@@ -5156,20 +5314,27 @@ BELMUND_PROC = re.compile(r"^(\d+(?:\.\d+)?)% chance when you Reload an empty cl
 BELMUND_ENTRY = "model-items11-belmund-bandolier"
 
 
-def belmund_window_chance(bolts: float, firing: float, chance: float, seconds: float) -> float:
-    """The equivalent "chance to not expend Ammunition" (0..1) of a `chance` per empty-clip reload to fire free for
-    `seconds` (the note above): 4F / (4F + B / p)."""
+def belmund_window_chance(bolts: float, firing: float, chance: float, seconds: float, other: float = 0.0) -> float:
+    """The "chance to not expend Ammunition" (0..1) to ADD for a `chance` per empty-clip reload to fire free for `seconds`
+    (the note above), on top of the skill's `other` chance (0..1, PoB's own from the build's other lines): PoB SUMS
+    the chances (CalcOffence 3026-3037: EB = B / (1 - c)), so the add is 1 - B / (B / (1 - c) + 4Fp) - c, giving
+    EB = B / (1 - c) + 4Fp, the cycle's true shots a reload (AUDIT92 A67-249: before, 4F / (4F + B / p) alone, exact
+    only at c = 0: 6 bolts, 2/s, c 30% read 13.3 shots a reload vs 10.6, ~26% too many). With c = 0: 4F / (4F + B / p)."""
     if bolts <= 0 or firing <= 0 or chance <= 0 or seconds <= 0:
         return 0.0
-    free = seconds * firing
-    return free / (free + bolts / min(chance, 1.0))
+    other = min(max(other, 0.0), 1.0)
+    if other >= 1.0:
+        return 0.0  # (no bolt is ever expended: the windows add nothing)
+    shots = bolts / (1.0 - other) + seconds * firing * min(chance, 1.0)
+    return max(1.0 - bolts / shots - other, 0.0)
 
 
-def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m, proc_m
-                  ) -> tuple[list[dict], str, float]:
-    """(mods, how, bolts added) for one Ammunition skill (the note above): `count` / `firing` PoB's BoltCount / FiringRate
-    with the skill as main, `prior` the bolts this model added to it the round before."""
-    mods, parts, added = [], [], 0.0
+def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m, proc_m, free: float = 0.0,
+                  prior_q: float = 0.0) -> tuple[list[dict], str, float, float]:
+    """(mods, how, bolts added, chance added %) for one Ammunition skill (the note above): `count` / `firing` / `free` PoB's
+    BoltCount / FiringRate / ChanceToNotConsumeAmmo (%) with the skill as main, `prior` / `prior_q` the bolts and the
+    chance (%) this model added to it the round before (taken back out of PoB's: a round behind)."""
+    mods, parts, added, q = [], [], 0.0, 0.0
     if bolts_m is not None:
         base = max(count - prior, 0.0)
         added = math.floor(base * float(bolts_m.group(1)) / 100 + 1e-9)
@@ -5179,11 +5344,13 @@ def belmund_skill(name: str, count: float, firing: float, prior: float, bolts_m,
         count = base + added
     if proc_m is not None:
         chance, seconds = float(proc_m.group(1)) / 100, float(proc_m.group(2))
-        q = belmund_window_chance(count, firing, chance, seconds)
+        other = max(free - prior_q, 0.0) / 100  # (A67-249: the build's other chance, without this model's own)
+        q = belmund_window_chance(count, firing, chance, seconds, other)
         if q > 0:
             mods.append(models.raw_mod("ChanceToNotConsumeAmmo", "BASE", 100 * q, name, tag="BelmundProc"))
-        parts.append(f"{count:g} bolts a clip at {firing:.2f} a second: {q:.1%} of bolts fired free")
-    return mods, f"{name}: " + ", ".join(parts), added
+        parts.append(f"{count:g} bolts a clip at {firing:.2f} a second: +{q:.1%} chance not to expend Ammunition"
+                     + (f" on top of the build's other {other:.0%}" if other > 0 else ""))
+    return mods, f"{name}: " + ", ".join(parts), added, 100 * q
 
 
 def belmund_bandolier(build: Build, main: models.Skill | None, texts: list[str],
@@ -5195,29 +5362,34 @@ def belmund_bandolier(build: Build, main: models.Skill | None, texts: list[str],
     proc_m = next((m for t in texts if (m := BELMUND_PROC.match((t or "").strip()))), None)
     before = getattr(build, "belmund_bolts", None)
     before = before if isinstance(before, dict) else {}
-    build.belmund_bolts = {}
+    before_q = getattr(build, "belmund_chance", None)  # (A67-249: the chance this model added last round, per skill)
+    before_q = before_q if isinstance(before_q, dict) else {}
+    build.belmund_bolts, build.belmund_chance = {}, {}
     if (bolts_m is None and proc_m is None) or BELMUND_ENTRY in forbidden:
         return [], []
-    skills: list[tuple[str, float, float]] = []  # (name, bolts a clip, firing rate)
+    skills: list[tuple[str, float, float, float]] = []  # (name, bolts a clip, firing rate, chance not to expend %)
     if main is not None:
-        out = build.call("stats", fields=["BoltCount", "FiringRate"])
+        out = build.call("stats", fields=["BoltCount", "FiringRate", "ChanceToNotConsumeAmmo"])
         if number(out.get("BoltCount")) > 0:
-            skills.append((main.name, number(out.get("BoltCount")), number(out.get("FiringRate"))))
+            skills.append((main.name, number(out.get("BoltCount")), number(out.get("FiringRate")),
+                           number(out.get("ChanceToNotConsumeAmmo"))))
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") is not None
                       and (main is None or g["index"] != main.group)})
     if indices:
         for row in build.call("useRates", indices=indices)["rates"]:
             name = str(row.get("name") or "").split(":")[0].strip()  # (a stat set's label off: the skill's name)
             if number(row.get("boltCount")) > 0 and name and name not in {s[0] for s in skills}:
-                skills.append((name, number(row.get("boltCount")), number(row.get("firingRate"))))
+                skills.append((name, number(row.get("boltCount")), number(row.get("firingRate")),
+                               number(row.get("chanceNotConsumeAmmo"))))  # (bridge useRates, ITEMS14)
     label = "Belmund's Bandolier: Ammunition lines*"
     if not skills:
         return [], [{"label": label, "value": "0", "entry": BELMUND_ENTRY, "confidence": "MEDIUM",
                      "basis": "no skill of the build loads bolts (no Ammunition skill): 0"}]
     mods, parts = [], []
-    for name, count, firing in skills:
-        m, how, added = belmund_skill(name, count, firing, number(before.get(name)), bolts_m, proc_m)
-        build.belmund_bolts[name] = added
+    for name, count, firing, free in skills:
+        m, how, added, q = belmund_skill(name, count, firing, number(before.get(name)), bolts_m, proc_m, free,
+                                         number(before_q.get(name)))
+        build.belmund_bolts[name], build.belmund_chance[name] = added, q
         mods += m
         parts.append(how)
     return mods, [{"label": label, "entry": BELMUND_ENTRY, "confidence": "MEDIUM",
@@ -7866,8 +8038,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
-            graven_uses += (number(rate.get("speed")) if rate.get("triggered")
-                            else conditions_mod.skill_use_rate(rate, choices)[0])
+            side = (number(rate.get("speed")) if rate.get("triggered")
+                    else conditions_mod.skill_use_rate(rate, choices)[0])
+            # (ITEMS14: it can't Reload, so at most its Overload refill's rate; no chance-not-to-consume read: 0%)
+            graven_uses += min(side, graven_stakes_uses(build, number(rate.get("speed")) or side, 0.0, texts))
         if number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0                 and number(rate.get("LedgerImpaleExtract")) <= 0:
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
@@ -7882,7 +8056,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
     necrotic_mods, necrotic_how = r10_models10.impale_necrotic_mods(texts, build)  # (R10 MODEL12: per Necrotic Poison)
     if main is not None and main.name == r10_models10.GRAVEN_STAKES:  # (ITEMS12: r10_models10.GRAVEN_STAKES' note)
-        graven_uses += number(build.call("stats", fields=["Speed"]).get("Speed"))
+        # (ITEMS14: no Reload, so its rate is the Overload refill's, graven_reload's, not PoB's Speed with Reloads)
+        g_row = build.call("stats", fields=["Speed", "FiringRate", "ChanceToNotConsumeAmmo"])
+        g_speed = number(g_row.get("Speed"))
+        graven_uses += min(g_speed, graven_stakes_uses(build, number(g_row.get("FiringRate")) or g_speed,
+                                                       min(number(g_row.get("ChanceToNotConsumeAmmo")), 100.0), texts))
     graven_mods, graven_how = r10_models10.graven_stakes_mods(texts, *r10_models10.impale_flow(row, others), graven_uses)
     mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods
     other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how, graven_how) if p)
@@ -11659,9 +11837,26 @@ class Assumptions:
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
         cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
         hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes
+        # (ITEMS14, A67-250: Hinekora's Will's chance not to expend Cooldowns, per skill from its own use time)
+        skip_m = next((m for t in line_texts if (m := models.COOLDOWN_SKIP_LINE.match((t or "").strip()))), None)
+        prior_skip = getattr(build, "cooldown_skip", None)
+        build.cooldown_skip = {}
+        if skip_m is not None and models.COOLDOWN_SKIP_ENTRY not in forbidden:
+            known_gems = conditions_mod.all_gems(build.ctx)
+            buffs = {s.name for s in found if "Buff" in ((known_gems.get(s.name) or {}).get("skillTypes") or [])}
+            cs_mods, cs_notes, build.cooldown_skip = models.cooldown_skip_mods(
+                build.call, found, float(skip_m.group(1)) / 100,
+                prior_skip if isinstance(prior_skip, dict) else {}, buffs)
+            hand_mods, hand_notes = hand_mods + cs_mods, hand_notes + cs_notes
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
         bgr_mods, bgr_notes = background_reload(build, found, main)
         hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes
+        # (ITEMS14: Graven Stakes can't Reload; its bolts from Penance's Overload, r10_models10.OVERLOAD_LINE)
+        gsr_mods, gsr_notes = graven_reload(build, found, main, line_texts)
+        hand_mods, hand_notes = hand_mods + gsr_mods, hand_notes + gsr_notes
+        # (ITEMS14: Cradle of Blood's Bloodwell, r10_models10.BLOODWELL_LINE)
+        cob_mods, cob_notes = cradle_of_blood(build, main, line_texts)
+        hand_mods, hand_notes = hand_mods + cob_mods, hand_notes + cob_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))
@@ -12113,17 +12308,31 @@ class Assumptions:
         if main is not None and group and main.name in models.COMBO_SEQUENCES:  # (GEM11: a combo's step sets)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             up, up_how = models.ailment_up_of(build)  # (GEM12: Primal Strikes' spirits need a Shocked boss)
-            combo_mods, combo_notes = models.combo_sequence_model(main.name, main.stat_set, sets, forbidden,
-                                                                  up.get("Shock") if up else None, up_how,
-                                                                  bosses.hit_radius(stats)[0],  # (MECHB35, R28-1)
-                                                                  bool(models.number((main.support_stats or {}).get(
-                                                                      models.CRESCENDO_STAT))))  # (GEM67: Crescendo)
+            crescendo = bool(models.number((main.support_stats or {}).get(models.CRESCENDO_STAT)))  # (GEM67)
+            spear_twice = rules10.on() and not crescendo and models.final_twice_line(line_texts)  # (ITEMS14)
+            combo_args = (main.name, main.stat_set, sets, forbidden, up.get("Shock") if up else None, up_how,
+                          bosses.hit_radius(stats)[0])  # (MECHB35, R28-1)
+            combo_mods, combo_notes = models.combo_sequence_model(*combo_args, crescendo or spear_twice)
+            if spear_twice:  # (ITEMS14, models.FINAL_TWICE_LINE: "can be": the better of twice and once)
+                once_mods, once_notes = models.combo_sequence_model(*combo_args, False)
+                twice = combo_mods[0]["value"] if combo_mods else 0.0
+                once = once_mods[0]["value"] if once_mods else 0.0
+                spear_twice = twice > once
+                if not spear_twice:
+                    combo_mods, combo_notes = once_mods, once_notes
+                for n in combo_notes:
+                    if n.get("entry") == models.COMBO_ENTRY:
+                        n["basis"] = str(n.get("basis")) + (
+                            f" (ITEMS14: the spear's 'Final Strikes can be performed twice in succession': "
+                            f"{'used, the better' if spear_twice else 'not used, once is better'}: once {once:+.1f}%, "
+                            f"twice {twice:+.1f}% more)")
+            repeat_final = crescendo or spear_twice
             hand_mods, hand_notes = hand_mods + combo_mods, hand_notes + combo_notes
             hit_cut(build, combo_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
             if main.name == pobaudit1.PRIMAL_STRIKES:  # (POBA1 #223: the Final Strike's Exposure at its uptime, a grant 10 Dec 02:15)
                 poba1_mods, poba1_notes = pobaudit1.primal_exposure_model(
                     main, sets, models.number(build.call("stats", fields=["HitChance"]).get("HitChance")),
-                    bool(models.number((main.support_stats or {}).get(models.CRESCENDO_STAT))),
+                    repeat_final,  # (GEM67 Crescendo; ITEMS14 the spear's line where it's used)
                     conditions_mod.EXPOSURE_DURATION, build.call("poba1EnemyExposure"), forbidden)
                 hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
             fin_share, fin_how = (finality_share_of(build, source_lines) if models.FINALITY_ENTRY not in forbidden
@@ -13319,6 +13528,7 @@ class Assumptions:
                                                               low_how, forbidden)
             hand_mods, hand_notes = hand_mods + ew_mods, hand_notes + ew_notes
         build.petrified_uptime = 0.0  # (ITEMS11: Reins of the Lord's Petrified Blood, Build.added_stats; a round behind)
+        build.petrified_prior, build.petrified_base = getattr(build, "petrified_base", 0.0) or 0.0, 0.0  # (A67-251)
         if (any(boss_hits.REINS_GAIN.match((t or "").strip()) for t in texts)
                 and any(boss_hits.REINS_PETRIFY.match((t or "").strip()) for t in texts)):
             pb_mods, pb_notes = reins_petrified(build, self.cap_stats(build), forbidden)
@@ -15697,8 +15907,8 @@ class Assumptions:
             "confidence": "MEDIUM",
             "basis": f"{how}. 'Instead': each type-specific Remnant effect at x{keep:.2f} (Infusions, Life / Mana "
                      "Remnants' own recovery and their heal on allies, Sanguine Revelry's Rage, Into the Breach's Flames, "
-                     "Wildwood's Blooms, Remnants of Kalguur's Ward); 'when you collect a Remnant' lines keep 100% (a "
-                     "Power Charge Remnant is still a Remnant). Not cut: Grim Feast's Grim Remnants, Verisium / Runic "
+                     "Wildwood's Blooms, Remnants of Kalguur's Ward, Grim Feast's stored Life); 'when you collect a "
+                     "Remnant' lines keep 100% (a Power Charge Remnant is still a Remnant). Not cut: Verisium / Runic "
                      "Extraction Infusions (an OVERCOUNT where the build has them)"}]
 
     def remnant_delay_of(self, name: str) -> tuple[float, str] | None:

@@ -6868,6 +6868,11 @@ local function installDerived()
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
+			-- (ITEMS14, A67-251: assumptions.reins_petrified) PoB's global Armour multiplier, what a Global Armour BASE is
+			-- multiplied by (CalcDefence 1343 / 1357: its mods Armour, ArmourAndEvasion, Defences)
+			if env and env.player and env.player.modDB and env.player.output then
+				env.player.output.LedgerArmourMult = calcLib.mod(env.player.modDB, nil, "Armour", "ArmourAndEvasion", "Defences")
+			end
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)
@@ -10208,6 +10213,9 @@ function bridge.useRates(args)
 				-- firing rate (CalcOffence 3020-3037), only for a skill that loads bolts
 				boltCount = type(output.BoltCount) == "number" and jsonNumber(output.BoltCount) or nil,
 				firingRate = type(output.FiringRate) == "number" and jsonNumber(output.FiringRate) or nil,
+				-- (ITEMS14, AUDIT92 A67-249: Belmund's proc on top of the skill's other chance not to expend Ammunition)
+				chanceNotConsumeAmmo = type(output.ChanceToNotConsumeAmmo) == "number"
+					and jsonNumber(output.ChanceToNotConsumeAmmo) or nil,
 				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
 				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
@@ -10216,6 +10224,8 @@ function bridge.useRates(args)
 				-- (META2, A67-293) a Weaver-socketed throw's own share of the socketed traps' summed base Mana cost
 				-- (bridge.weaverSumCosts): the other reading's cost is manaCost x this
 				weaverOwnShare = skill.weaverOwnShare and jsonNumber(skill.weaverOwnShare) or nil,
+				-- (ITEMS14, Cradle of Blood's charges per 1% of maximum Life in a skill's Upfront Cost) PoB's LifeCost
+				lifeCost = type(output.LifeCost) == "number" and jsonNumber(output.LifeCost) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316
@@ -13774,8 +13784,20 @@ function bridge.flaskData(args)
 			end
 			-- a flask that "cannot be Used but applies its Effect constantly" (Lavianga's Spirits): PoB has no rule for it
 			for _, modLine in ipairs(item.explicitModLines or { }) do
-				if modLine.line and modLine.line:lower():find("cannot be used but applies its effect constantly", 1, true) then
+				local text = modLine.line and modLine.line:lower() or ""
+				if text:find("cannot be used but applies its effect constantly", 1, true) then
 					entry.constant = true
+				end
+				-- (ITEMS14: Cradle of Blood, 1.0) "No Mana Recovery" / "No Life Recovery": PoB parses neither (no ModParser
+				-- form), so its flask data kept the base's 333 Mana; the flask recovers nothing
+				if text == "no mana recovery" then
+					entry.manaTotal, entry.noRecovery = 0, true
+				elseif text == "no life recovery" then
+					entry.lifeTotal, entry.noRecovery = 0, true
+				end
+				-- (ITEMS14) "Requires no charge to use" (PoB: no form): usable at any charge count
+				if text == "requires no charge to use" then
+					entry.noChargeNeeded = true
 				end
 			end
 		end

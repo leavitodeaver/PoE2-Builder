@@ -203,6 +203,39 @@
     "level": 65
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/belt.lua (Loaded Belt: level 65, charmLimit 0, implicits 'Has (1-3) Charm Slot', 'Grenade Skills have +1 Cooldown Use', 'Ammunition Skills load (100-150)% increased number of Bolts', written in the unique's text, the charm slots at the live (1-2)). 'like' Heavy Belt (a 0.5 belt 1.0 doesn't rename; not among the 11 swapped names) for the rest, its implicit dropped (ITEMS11)"
+  },
+  {
+   "name": "Anemic Flask",
+   "like": "Ultimate Mana Flask",
+   "type": "Flask",
+   "flask": {
+    "mana": 333,
+    "duration": 3,
+    "chargesUsed": 10,
+    "chargesMax": 50
+   },
+   "req": {
+    "level": 60
+   },
+   "basis": "The 1.0 PoB data (game-27335028 Data/Bases/flask.lua 286, hidden): Mana 333, 3 s, 10 charges used, 50 maximum, level 60; copied from Ultimate Mana Flask with those numbers (the overlay holds the real base)"
+  },
+  {
+   "name": "Covetous Blade",
+   "like": "Ultra Greatsword",
+   "type": "Two Hand Sword",
+   "weapon": {
+    "PhysicalMin": 62,
+    "PhysicalMax": 104,
+    "CritChanceBase": 5,
+    "AttackRateBase": 1.25,
+    "Range": 16
+   },
+   "req": {
+    "level": 65,
+    "str": 84,
+    "dex": 59
+   },
+   "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua (Covetous Blade: Physical 62-104, crit 5%, 1.25 attacks/s, range 16, level 65, 84 Str, 59 Dex, 4 sockets, implicit 'Leeches (15-20)% of Physical Damage as Life', written in the unique's text); the live listing's 1.25 attacks/s and 84 / 59 agree (RESEARCH112, 13 Dec). 'like' Ultra Greatsword with Covetous Blade's own weapon numbers (ITEMS14)"
   }
  ],
  "uniques": [
@@ -425,12 +458,13 @@
    "base": "Winged Dagger",
    "type": "Dagger",
    "key": "Belmund's Bane, Winged Dagger",
-   "raw": "Belmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 1\nProjectile Attacks Chain an additional time\nGrants Skill: Level (1-20) Batwing Brume\n260% increased Physical Damage\n+6.51% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
+   "raw": "Belmund's Bane\nWinged Dagger\nLevelReq: 61\nImplicits: 1\nProjectile Attacks Chain an additional time\nGrants Skill: Level (1-20) Batwing Brume\n(200-300)% increased Physical Damage\n+(5-7.5)% to Critical Hit Chance\nHits with this Weapon Impale 5 times\nExtracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds\nTargets you have Extracted Impale from cannot ever recover Life\n",
    "not_modelled": [
     "Batwing Brume (a granted skill with no data yet)",
     "'Projectile Attacks Chain an additional time', 'Hits with this Weapon Impale 5 times' and the two Extract lines: PoB 0.5 reads none of them (the Impale count is the build-defining one: an UNDERCOUNT until a 1.0 Impale model reads it, line 565's rules)"
    ],
    "sources": [
+    "RESEARCH112 (13 Dec 2026 ~15:10): 2 live listings give the ranges (200-300)% Physical Damage and +(5-7.5)% Critical Hit Chance (the card showed one roll, 260 / 6.51); its other lines match",
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "Chain is Winged Dagger's own implicit (the 1.0 base, PBEXPORT's export)",
     "poe2db https://poe2db.tw/us/Belmunds_Bane (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
@@ -633,16 +667,52 @@
    "key": "Penance, Conscripted Instrument",
    "raw": "Penance\nConscripted Instrument\nLevelReq: 65\nImplicits: 0\nGrants Skill: Level (1-20) Load Graven Stakes\n(250-300)% increased Physical Damage\n(30-50)% increased Projectile Speed\n(20-30)% reduced Attack Speed\nYou can apply +(10-15) Maximum Impales on targets\nInactive Ammunition Skills Overload a bolt every second\nEnemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on them to targets within 2 metres\n",
    "not_modelled": [
-    "'Inactive Ammunition Skills Overload a bolt every second' (Overloaded Ammunition: load up to 1.5x the maximum bolts; KeywordPopups Overload, game 27353744): what it gives depends on the build swapping between Ammunition skills; not modelled yet (UNVERIFIED whether PoB reads it: see the probe in ITEMS12's report)",
     "'Enemies killed with this Weapon explode ... per Impale on them': kills only, so nothing on a lone boss (its death ends the fight); the boss preset's adds' explosions not modelled yet (an undercount there)"
    ],
    "sources": [
     "ITEMS12 (13 Dec 2026): 1 live trade listing (Conquerors of Wraeclast, item level 82, not corrupted; ranges from the listed item data); RESEARCH112 (13 Dec ~04:55; held_inbox ITEMS12.txt; THE USER's uniques page scratch/manager/research/uniques-1-0-READABLE.md '### Penance'; raw scratch/research109/dl/trade/Penance.json). No poe2db card yet.",
     "ITEMS12 (13 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
     "Conscripted Instrument is in the 1.0 PoB data (Bases/crossbow.lua, no implicit): the listing's 103-352 Physical and 1.20 attacks/s match its 28-96 and 1.65 with the 267% / 27% rolls",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the listing's 'Level 18 Load Graven Stakes' is written 'Level (1-20)' (one listing only: UNVERIFIED whether it rolls)"
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the listing's 'Level 18 Load Graven Stakes' is written 'Level (1-20)' (one listing only: UNVERIFIED whether it rolls)",
+    "ITEMS14 (13 Dec 2026): 'Inactive Ammunition Skills Overload a bolt every second' is now modelled as Graven Stakes' only refill (assumptions.graven_reload, r10_models10.OVERLOAD_LINE; RESEARCH112: it can't Reload); its Overload on the build's OTHER Ammunition skills isn't (an undercount at most)"
    ],
    "confidence": "MEDIUM (one live listing: ranges from its item data)"
+  },
+  {
+   "name": "Cradle of Blood",
+   "base": "Anemic Flask",
+   "type": "Flask",
+   "key": "Cradle of Blood, Anemic Flask",
+   "raw": "Cradle of Blood\nAnemic Flask\nLevelReq: 60\nImplicits: 0\nNo Mana Recovery\nGains (2-5) Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost\n(200-400)% increased maximum Charges\nRequires no charge to use\nConsumes all charges when used to grant Bloodwell for (8-12) seconds",
+   "not_modelled": [
+    "the charge line's rounding per use: taken as whole 1%s of maximum Life (floor, the lower reading; UNVERIFIED)",
+    "Bloodwell's 'charges consumed' taken as the charges the flask holds at use (all of them, the line)"
+   ],
+   "sources": [
+    "ITEMS14 (13 Dec 2026): RESEARCH112 (13 Dec ~08:05; held_inbox ITEMS14.txt): 1 live trade listing (Conquerors of Wraeclast, item level 82; this roll 4 charges), newly on the trade list at 07:47",
+    "1.0 PoB data game-27335028 ModItemExclusive.lua 39-40 (UniqueFlaskChargeGainFromLifeCosts1 (2-5), UniqueFlaskConsumesChargesToGrantBloodwell1 (8-12) s); Misc.lua 229 BloodwellMagnitudePerChargesMultiplier 0.1",
+    "KeywordPopups (game 27353744) Bloodwell: 'a Buff that causes you to Gain 1% of Damage as Extra Physical damage per 10 Flask charges consumed to grant it'",
+    "PoB parses only '(200-400)% increased maximum Charges' (ModParser 950, FlaskCharges; Item.lua 2633); the other lines: engine/bridge.lua flaskData (No Mana Recovery) and assumptions.cradle_of_blood (ITEMS14)"
+   ],
+   "confidence": "MEDIUM (one live listing: ranges from the mod data)"
+  },
+  {
+   "name": "Sable Edge",
+   "base": "Covetous Blade",
+   "type": "Two Hand Sword",
+   "key": "Sable Edge, Covetous Blade",
+   "raw": "Sable Edge\nCovetous Blade\nLevelReq: 65\nImplicits: 1\nLeeches (15-20)% of Physical Damage as Life\nGrants Skill: Level (1-20) Feasting Blade\n(250-350)% increased Physical Damage\n+(2-3) to Level of all Melee Skills\n+(20-30) to Strength and Dexterity\nBleeding you inflict deals damage 100% faster\n25% increased Attack Speed while Leeching\nLife Leech effects are not removed when Unreserved Life is Filled\n",
+   "not_modelled": [
+    "Feasting Blade (ITEMS15: its data is in game 27353744 / that overlay's Skills/other.lua BloodHarvestReservationPlayer: while active and not in Blood Harvest, Leech gains Blood Tithe instead of restoring Life; at 8,100 Tithe (level 19; 9,900 at 1, 8,000 at 20; the unit, Life leeched, UNVERIFIED) all Tithe goes for Blood Harvest, 10 s: Blood-Soaked, and Strike skills Vampirically Boosted (KeywordPopups VampiricBoost: 30% more Physical damage, Leech 30% of Physical damage as Life)): not modelled, the search scores it switched OFF, a play the item allows (an UNDERCOUNT only for a Strike build whose Harvest gain beats the Leech Life it gives up; the both-sides design is in ITEMS15's report). It reserves no Spirit (checked: GrantedEffectsPerLevel Reservation empty at levels 1 / 19 / 20, where 90 skills carry one at 19, e.g. Herald of Ash 30; the overlay's levels hold no spiritReservationFlat; poe2db not checked)"
+   ],
+   "sources": [
+    "RESEARCH112 (13 Dec 2026 ~15:10): 1 live listing (item level 82, not corrupted), ranges from the listed item data: scratch/research109/dl/trade/Sable_Edge.json; no poe2db card yet",
+    "The base's implicit: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua 549 (Covetous Blade)",
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20: the listing's 'Level 19' written 'Level (1-20)' (UNVERIFIED whether this one rolls)",
+    "'25% increased Attack Speed while Leeching': PoB's Leeching box, set from the build's own Leech uptime (conditions.leeching_uptime); 'Life Leech effects are not removed ...' keeps Life Leech at full Life (conditions.LEECH_AT_FULL)",
+    "1.0 PREVIEW: subject to change (ITEMS14, 13 Dec 2026)"
+   ],
+   "confidence": "MEDIUM (one live listing's lines and ranges; the granted skill unread)"
   }
  ],
  "left_out_for_now": {

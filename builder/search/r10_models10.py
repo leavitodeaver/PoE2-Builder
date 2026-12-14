@@ -286,6 +286,103 @@ def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, use
                   + f") = {more:.0f}% more (MEDIUM; PoB reads neither stat)")
 
 
+# (ITEMS14; the manager 13 Dec 06:53 / 07:06 (2), RESEARCH112's answer (1), MEDIUM; an OVERCOUNT before) Load Graven
+# Stakes can't Reload. Its stat set GravenStakesAmmoPlayer (game 27353744 GrantedEffectStatSets 1019) holds
+# base_number_of_crossbow_bolts 5 and active_skill_cannot_manually_reload, and no bolt source of its own. Its text says
+# "cannot be Reloaded manually", which alone would leave the Reload keyword's automatic path (on running out) and its
+# passive path (after the skill is deactivated for its Reload time) open (KeywordPopups 1136). But every other holder of
+# the stat reads it as no Reload at all (checked by RESEARCH112: every stat set holding it, GravenStakesAmmoPlayer,
+# HailstormRoundsAmmo (player + 2 rogue exiles), SupportCombatReloadPlayer ("cannot Reload normally, instead loading bolts
+# when you Dodge Roll"); the stat's own hidden description "Supported Crossbow Ammunition Skills cannot Reload"; poe2db's
+# Load_Graven_Stakes page has the skill text only). So the headline takes it as never reloading. Its bolts come from
+# Penance's "Inactive Ammunition Skills Overload a bolt every second" (OVERLOAD_LINE): while ANOTHER Ammunition skill is
+# the one in use, it gains a bolt a second, up to 1.5x its bolts (KeywordPopups 314 Overload). Each bolt lasts
+# k = 1 / (1 - the chance not to consume Ammunition) shots. A cycle of T s on the other skill (T <= 7.5 s with 5 bolts:
+# no bolt is wasted) gives T bolts, fired in kT / F s at PoB's firing rate F. So Graven Stakes fires kF / (F + k) shots a
+# second whatever T is, and is in use F' = k / (F + k) of the fight. The factor on the main skill is that rate over PoB's
+# Speed (which assumes normal reloads). This is the play that feeds it, with the build's own second Ammunition skill (a
+# side group, not triggered, typed CrossbowAmmoSkill / CrossbowSkill). With no second Ammunition skill nothing makes it
+# inactive and nothing refills it, so the rate is 0 past the first clip (CLAUDE.md: no source means 0, with a note). The
+# other skill's damage in its share of the fight isn't added to the headline (an UNDERCOUNT, said in the note). The
+# rows: PoB's reading (normal reloads, x1) and the passive-reload reading (UNVERIFIED: the refill then also gets a full
+# clip each time the skill has been inactive for its Reload time). Not modelled: the line's Overload on the build's
+# OTHER Ammunition skills (their 1.5x clips; an undercount at most).
+OVERLOAD_LINE = re.compile(r"^Inactive Ammunition Skills Overload a bolt every (?:second|(\d+(?:\.\d+)?) seconds)$", re.I)
+GRAVEN_BOLTS = 5.0  # base_number_of_crossbow_bolts on GravenStakesAmmoPlayer
+OVERLOAD_CAP = 1.5  # KeywordPopups Overload: "up to 1.5 times their maximum number of bolts"
+
+
+def overload_interval(lines: Iterable[str]) -> float:
+    """Seconds between Overloaded bolts from the build's lines (OVERLOAD_LINE; the shortest), 0 without one."""
+    found = [float(m.group(1) or 1.0) for t in lines if (m := OVERLOAD_LINE.match((t or "").strip()))]
+    return min(found) if found else 0.0
+
+
+def graven_stakes_rate(firing: float, free: float, interval: float, second: bool) -> tuple[float, str]:
+    """(Graven Stakes' shots a second, how) with no Reload (the note above). `firing`: PoB's firing rate; `free`: the chance
+    not to consume Ammunition (%); `interval`: Penance's seconds a bolt (0: none); `second`: the build has another
+    Ammunition skill to use while it refills."""
+    if firing <= 0:
+        return 0.0, "no firing rate read from PoB"
+    if free >= 100:
+        return firing, f"every shot consumes no Ammunition, so the stakes never run out: {firing:.2f} shots/s"
+    if interval <= 0:
+        return 0.0, "no line refills its bolts (it can't Reload): its first clip only"
+    if not second:
+        return 0.0, ("no other Ammunition skill to use while it refills: Penance's Overload refills only an INACTIVE "
+                     "Ammunition skill, so past its first clip it fires nothing")
+    k = 1.0 / (1.0 - free / 100.0)
+    gain = 1.0 / interval
+    rate = k * gain * firing / (firing + k * gain)
+    return rate, (f"a bolt each {interval:g} s while another Ammunition skill is in use (up to "
+                  f"{OVERLOAD_CAP * GRAVEN_BOLTS:g}), {k:.2f} shots a bolt ({free:g}% chance not to consume Ammunition), "
+                  f"fired at PoB's {firing:.2f}/s: {rate:.2f} shots/s, in use {rate / firing:.0%} of the fight")
+
+
+# --- Bloodwell (Cradle of Blood) ---------------------------------------------------------------------------------------
+# (ITEMS14; RESEARCH112 13 Dec ~08:05, the manager 07:51 "then Cradle of Blood") Cradle of Blood (1.0 unique Anemic Flask):
+# "Gains (2-5) Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost", "(200-400)% increased
+# maximum Charges", "Requires no charge to use", "Consumes all charges when used to grant Bloodwell for (8-12) seconds"
+# (1.0 PoB data ModItemExclusive 39-40). Bloodwell (KeywordPopups, game 27353744): "Gain 1% of Damage as Extra Physical
+# damage per 10 Flask charges consumed to grant it" (Misc BloodwellMagnitudePerChargesMultiplier 0.1). PoB reads only the
+# maximum Charges (FlaskCharges INC); the rest: here.
+# - Charges a second r: each skill use with an upfront Life cost gains g x floor(100 x cost / maximum Life) charges
+#   (whole 1%s: the lower reading, UNVERIFIED), at the build's own uses: the main skill's (PoB's LifePerSecondCost /
+#   LifeCost) and each other group's at its press rate (useRates lifeCost). No Life cost: 0 (CLAUDE.md: no flat rate).
+# - The play: drink it as each Bloodwell ends (every D s; it needs no charges), so each drink consumes r x D charges, up to
+#   the flask's maximum C, for a Bloodwell held all fight at min(rD, C) / 10 % (waiting to fill it gives the same average
+#   where rD < C: C / 10 for D s every C / r s). As DamageGainAsPhysical BASE (PoB's "Gain N% of Damage as Extra
+#   Physical Damage", ModCache). Not read: "increased Flask Charges gained" on these charges (UNVERIFIED whether it
+#   applies: the lower reading); the first fill's ramp (MEDIUM).
+LIFE_COST_CHARGES = re.compile(r"^Gains (\d+(?:\.\d+)?) Charges? when you use a skill per 1% of maximum Life in that "
+                               r"Skill's Upfront Cost$", re.I)
+BLOODWELL_LINE = re.compile(r"^Consumes all charges when used to grant Bloodwell for (\d+(?:\.\d+)?) seconds$", re.I)
+BLOODWELL_PER_CHARGE = 0.1  # % of Damage as Extra Physical per charge consumed (Misc BloodwellMagnitudePerChargesMultiplier)
+
+
+def bloodwell_gain(per_pct: float, uses: list[tuple[str, float, float]], life: float, cap: float,
+                   duration: float) -> tuple[float, str]:
+    """(% of Damage as Extra Physical held, how) for Cradle of Blood (the note above). `uses`: (skill, uses a second, its
+    upfront Life cost a use); `cap`: the flask's maximum charges; `duration`: Bloodwell's seconds."""
+    if life <= 0 or duration <= 0 or per_pct <= 0:
+        return 0.0, "no maximum Life or Bloodwell duration read"
+    rate, parts = 0.0, []
+    for name, per_second, cost in uses:
+        steps = math.floor(100.0 * cost / life + 1e-9)
+        got = per_second * per_pct * steps
+        if got > 0:
+            rate += got
+            parts.append(f"{name} {per_second:.2f}/s x {cost:,.0f} Life ({steps:g}% of {life:,.0f}) x {per_pct:g}")
+    if rate <= 0:
+        return 0.0, "no skill of the build has an upfront Life cost of 1% of maximum Life or more: no charges, no Bloodwell"
+    if cap <= 0:  # (AUDIT92 A67-289: no maximum charges read, nothing known to hold them: the lower reading, 0)
+        return 0.0, f"{rate:.2f} charges a second, but the flask's maximum charges weren't read: 0 (the lower reading)"
+    held = min(rate * duration, cap)
+    pct = held * BLOODWELL_PER_CHARGE
+    return pct, (f"{rate:.2f} charges a second ({'; '.join(parts)}); drunk as each {duration:g} s Bloodwell ends: "
+                 f"{held:.0f} charges a drink (maximum {cap:.0f}) = {pct:.1f}% of Damage as Extra Physical all fight")
+
+
 # --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------
 # (ITEMS13; the manager 13 Dec 05:11 / 05:20 (2), ITEMS12's design, ITEMS8's both-sides rule) Powertread's 1.0 line "20%
 # chance when you spawn a Remnant for it to be a Power Charge Remnant instead" (1.0 PoB data ModItemExclusive
@@ -301,8 +398,9 @@ def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, use
 #   Breach's Flames, Wildwood's Blooms, Remnants of Kalguur's Ward. "When you collect a Remnant" lines (any Remnant: the
 #   pickup lines, Khatal's Rejuvenation, Transmutation Explosion's) keep 100%: a Power Charge Remnant is still a Remnant
 #   (KeywordPopups Remnant: "Walking over a Remnant collects it").
-# Not cut (an OVERCOUNT, labelled): Grim Feast's Grim Remnants (its stored Life), Verisium / Runic Extraction Infusions
-# (whether "you spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
+# Grim Feast's Grim Remnants (their stored Life's forced revives) at (1 - the share) too (ITEMS14, AUDIT92 A67-252:
+# models.minion_alive_model). Not cut (an OVERCOUNT, labelled): Verisium / Runic Extraction Infusions (whether "you
+# spawn" covers a Remnant an add leaves: UNVERIFIED). MEDIUM.
 POWER_REMNANT = re.compile(r"^(\d+(?:\.\d+)?)% chance when you spawn a Remnant for it to be a Power Charge Remnant "
                            r"instead$", re.I)
 

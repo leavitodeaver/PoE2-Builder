@@ -87,6 +87,7 @@ def test_penance_is_in_the_preview_pool_and_its_grant_names_the_gem():
     assert penance["base"] == "Conscripted Instrument" and "Load Graven Stakes" in penance["raw"]
     entry, lines = translate("Grants Skill: Level (1-20) Load Graven Stakes")
     assert entry.id == "granted-items12-load-graven-stakes"
+    assert entry.raw.get("pob_data") == "1.0"  # (TRAIN180A: 0.5 PoB has no Graven Stakes gem; test_engine_ledger skips it)
     assert item_lines(lines) == ["Grants Skill: Level (1-20) Graven Stakes"]
 
 

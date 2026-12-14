@@ -1,0 +1,71 @@
+# ITEMS14 (13 Dec 2026): 1.0 unique lines the tool now models (the manager 13 Dec 07:06).
+
+- id: model-items14-graven-stakes-no-reload
+  title: "Load Graven Stakes can't Reload; Penance's \"Inactive Ammunition Skills Overload a bolt every second\" refills it (assumptions.graven_reload)"
+  kind: model
+  model: graven_reload
+  stats: ["active_skill_cannot_manually_reload", "base_number_of_crossbow_bolts"]
+  skill: [Graven Stakes]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH112 (13 Dec): the ammo stat set GravenStakesAmmoPlayer (game 27353744) holds active_skill_cannot_manually_reload
+    and no bolt source; every other holder of the stat reads it as no Reload at all, so the headline takes no Reload.
+    Bolts come from Penance's Overload line only, a bolt a second while another Ammunition skill is in use, up to 1.5x
+    its 5 bolts (KeywordPopups Overload). Shots a second kF / (F + k) (k shots a bolt from the chance not to consume
+    Ammunition, F PoB's firing rate), over PoB's Speed with normal Reloads, as DPS more / less on the main skill. No
+    second Ammunition skill: 0 past the first clip (no source). Rows: PoB's reading (x1); the passive-Reload reading
+    (UNVERIFIED). The other Ammunition skill's damage in the rest of the fight isn't added (an undercount).
+  sources: ["builder/search/r10_models10.py (OVERLOAD_LINE, graven_stakes_rate)", "builder/search/assumptions.py (graven_reload)", "scratch/manager/held_inbox/ITEMS14.txt (RESEARCH112, 13 Dec ~07:05)"]
+  test_in_game: "Equip Penance with a second Ammunition skill; empty Load Graven Stakes and check it doesn't Reload; time how many stakes it holds after 5 s on the other skill."
+  status: proposed
+
+- id: model-items14-cradle-of-blood-bloodwell
+  title: "Cradle of Blood (1.0): charges from the build's upfront Life costs, Bloodwell's 1% of Damage as Extra Physical per 10 charges (assumptions.cradle_of_blood)"
+  kind: model
+  model: cradle_of_blood
+  match: '^Consumes all charges when used to grant Bloodwell for (\d+(?:\.\d+)?) seconds$'
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH112 (13 Dec, one live listing) and the 1.0 PoB data (ModItemExclusive 39-40; Misc
+    BloodwellMagnitudePerChargesMultiplier 0.1; KeywordPopups Bloodwell). Charges a second from each skill use's upfront
+    Life cost (whole 1%s of maximum Life: the lower reading), the main's (LifePerSecondCost / LifeCost) and the other
+    groups' at their press rates (bridge useRates lifeCost). Drunk as each Bloodwell ends: min(charges a second x its
+    duration, the flask's maximum) / 10 % of Damage as Extra Physical, DamageGainAsPhysical BASE. No Life cost: 0.
+    Bridge flaskData: "No Mana Recovery" zeroes its Mana, "Requires no charge to use" makes a use cost 0 charges
+    (flasks.charges_per_use).
+  sources: ["builder/search/r10_models10.py (BLOODWELL_LINE, bloodwell_gain)", "builder/search/assumptions.py (cradle_of_blood)", "data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua"]
+  test_in_game: "With Cradle of Blood and a skill costing 5% of Life, use the skill 10 times, drink: Bloodwell should read (10 x 5 x g) / 10 % Extra Physical."
+  status: proposed
+
+# ITEMS14 (13 Dec 2026; AUDIT92 A67-287, an UNDERCOUNT 577519de2 made): two 1.0 base-implicit wordings PoB's 0.5 ModParser
+# can't read (probes POE2T24420, POE2T26013), where the 0.5 wording they replace was read. Uniques' lines through the
+# ledger (Context.corrected_raw); a rare's base implicit through items10.implicit_10, which adds the same stand-in
+# (IMPLICIT_LEDGER_10), as uniq10-rally's.
+
+- id: items14-surpassing-pierce
+  title: '"+N% Surpassing chance to Pierce a target" (1.0 quivers: Penetrating Quiver, Drillneck): PoB''s "N% chance to Pierce an Enemy"'
+  kind: pob_gap
+  match: '^\+(\d+(?:\.\d+)?|\(\d+-\d+\))% Surpassing chance to Pierce a target$'
+  replace: ['{1}% chance to Pierce an Enemy']
+  confidence: datamined
+  notes: >-
+    PoB parses "N% chance to Pierce an Enemy" as PierceChance BASE N (probe POE2T26013, 130% read as 130), and its
+    PierceCount adds PierceChance / 100 (CalcOffence 1500), so a Surpassing chance past 100% (one sure Pierce plus the
+    rest as a chance of a second) reads as the same average count. The 1.0 wording is not read (extra text).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "builder/data/base_implicits_10.json (Penetrating Quiver)", "scratch/audit92/p287/out.txt"]
+  status: proposed
+
+- id: items14-projectile-attacks-chain
+  title: '"Projectile Attacks have N% chance to Chain" (1.0 Warden / Guardian / Protector Bow, Ironbound): PoB''s "Attacks have N% chance to Chain an additional time"'
+  kind: pob_gap
+  match: '^Projectile Attacks have (\d+(?:\.\d+)?|\(\d+-\d+\))% chance to Chain$'
+  replace: ['Attacks have {1}% chance to Chain an additional time']
+  confidence: MEDIUM
+  notes: >-
+    PoB reads none of the scoped forms ("Projectile Attacks have ... an additional time", "Attack Projectiles ...":
+    probe POE2T26013). "Attacks have N% chance to Chain an additional time" is ChainChance BASE N with the Attack flag
+    (ChainMax adds ChainChance / 100, CalcOffence 1431). The Attack scope is used, not "Projectiles have" (which would
+    reach projectile Spells too, an overcount): the line is on bows, whose wearer's attacks are Bow skills; a
+    non-Projectile Attack that Chains would also gain it (UNVERIFIED that any can be used with a bow).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1431", "builder/data/base_implicits_10.json (Warden Bow)", "scratch/audit92/p287/out.txt"]
+  status: proposed

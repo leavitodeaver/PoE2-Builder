@@ -31,36 +31,15 @@ def test_elevore_unread_lines_are_gap_rows():
     assert "Charms use no Charges" not in gaps  # (PoB parses it: CharmsUseNoCharges; flasks.CHARMS_FREE reads it)
 
 
-PRAGMATISM = ("Pragmatism\nExplorer Armour\nImplicits: 0\n{range:0.5}(200-260)% increased Armour and Evasion\n"
-              "{range:0.5}+(10-20)% to all Elemental Resistances\n-17% to Chaos Resistance\nCharms use no Charges\n")
+def test_pragmatism_and_fairgraves_are_main_s():
+    # (UNIQ10 and RECHECK6 own them in items10.UNIQUE_TEXT_10; ITEMS14's copies were dropped at the merge, 13 Dec)
+    from builder.search.flasks import CHARMS_UNUSABLE
+    from builder.search.items10 import UNIQUE_TEXT_10
+    from builder.search.unique_lines10 import UNIQUE_LINES_10
 
-
-def test_pragmatism_bans_charms_under_1_0(monkeypatch):
-    # (poe.ninja 13 Dec + poe2db's 1.0.0 history: "No longer has Charms use no Charges")
-    monkeypatch.setenv("POE2_RULES", "1.0")
-    raw = unique_lines_10({"name": "Pragmatism", "raw": PRAGMATISM})["raw"].splitlines()
-    assert "Charms use no Charges" not in raw and "Charms cannot be Used" in raw
-    assert "+17% to Chaos Resistance" in raw and "+(1-3) Charm Slots" in raw
-    assert "Grants Wildwood Empowerment Bonuses based on your Charms" in coverage.tool_unique_gaps()["Pragmatism"]
-
-
-def test_charms_cannot_be_used_zeroes_every_charm():
-    from dataclasses import replace
-
-    from builder.search.flasks import CHARMS_BANNED, Charges, charm_charges_used, uptime, uses_per_second
-
-    assert CHARMS_BANNED.search("Pragmatism\nMaji Platemail\nCharms cannot be Used")
-    info = {"kind": "Charm", "chargesUsed": 40, "duration": 2.0}
-    hit = "Some Charm\nUsed when you take Fire damage from a Hit"
-    gain = Charges(boss_hits=0.25, boss_types=("Fire",), charm=0.5)
-    banned = replace(gain, charms_banned=True)
-    assert uses_per_second(info, gain, hit, None)[0] > 0 and uptime(info, gain, None, hit) > 0
-    assert uses_per_second(info, banned, hit, None)[0] == 0.0 and uptime(info, banned, None, hit) == 0.0
-    assert charm_charges_used([(info, hit)], banned)[0] == 0.0
-    both = replace(banned, charms_free=True)  # (a build with Elevore too: still none)
-    assert uses_per_second(info, both, hit, None)[0] == 0.0 and uptime(info, both, None, hit) == 0.0
-    flask = {"kind": "Life", "chargesUsed": 10, "duration": 3.0}
-    assert uptime(flask, banned, "Life", "Life Flask") == uptime(flask, gain, "Life", "Life Flask")  # (flasks untouched)
+    assert "Pragmatism" in UNIQUE_TEXT_10 and "Fairgraves' Curse" in UNIQUE_TEXT_10
+    assert "Pragmatism" not in UNIQUE_LINES_10 and "Fairgraves' Curse" not in UNIQUE_LINES_10
+    assert CHARMS_UNUSABLE.search("Charms cannot be Used")
 
 
 def test_caster_uniques_take_their_1_0_more_lines(monkeypatch):
@@ -105,3 +84,63 @@ def test_second_batch_under_1_0(monkeypatch):
     assert "(8-12) Life Regeneration per second" in out and "Dexterity\n+(20-30)" not in out
     unleashed = "The Unleashed\nRevered Vestments\nImplicits: 1\n{base:1,2}+1% to all Maximum Elemental Resistances\n"
     assert "{base:1,2}Immune to Curses" in unique_lines_10({"name": "The Unleashed", "raw": unleashed})["raw"]
+
+
+def test_bases_take_the_1_0_export_implicits(monkeypatch):
+    # (round 2: builder/data/base_implicits_10.json; the overlay off, GameData.bases were 0.5's)
+    from builder.search.items10 import implicit_10
+
+    garb = {"name": "Assassin Garb", "type": "Body Armour", "implicit": "5% increased Movement Speed"}
+    bow = {"name": "Artillery Bow", "type": "Bow", "implicit": "50% reduced Projectile Range"}
+    belt = {"name": "Heavy Belt", "type": "Belt", "implicit": "(20-30)% increased Stun Threshold\nHas (1-3) Charm Slot"}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert implicit_10(garb) is garb
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert implicit_10(garb)["implicit"] is None  # (the false 5% toward THE USER's 25% movement floor: gone)
+    assert implicit_10(bow)["implicit"] == "Bow Rain Skills fire 50% increased number of Projectiles"
+    assert implicit_10(belt)["implicit"] == "Has (1-2) Charm Slot\n(20-30)% increased Stun Threshold"  # (live (1-2) kept)
+    spear = implicit_10({"name": "Helix Spear", "type": "Spear", "implicit": "Grants Skill: Spear Throw"})
+    assert spear["implicit"] == "Grants Skill: Spear Throw\nPhysical Damage with Hits is Lucky"
+
+
+def test_unique_base_lines_rebuilt(monkeypatch):
+    from builder.search.items10 import unique_implicits_10
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    fair = ("Fairgraves' Curse\nArtillery Bow\nImplicits: 2\nGrants Skill: Level (1-20) Phantasmal Arrow\n"
+            "50% reduced Projectile Range\nAdds (76-98) to (126-193) Fire Damage\n")
+    out = unique_implicits_10({"name": "Fairgraves' Curse", "base": "Artillery Bow", "raw": fair})["raw"].split("\n")
+    assert out[2] == "Implicits: 2" and "50% reduced Projectile Range" not in out
+    assert out[3:5] == ["Bow Rain Skills fire 50% increased number of Projectiles",
+                        "Grants Skill: Level (1-20) Phantasmal Arrow"]
+    cospri = ("Rarity: UNIQUE\nCospri's Will\nAssassin Garb\nBase Variant: Regular Base\nBase Variant: Runemastered\n"
+              "{base:2}Runemastered Assassin Garb\n{base:1}Assassin Garb\nImplicits: 2\n"
+              "{range:0.5}Grants Skill: Level (1-20) Withering Presence\n{base:1,2}5% increased Movement Speed\n"
+              "{range:0.5}(150-200)% increased Evasion and Energy Shield\n")
+    out = unique_implicits_10({"name": "Cospri's Will", "base": "Assassin Garb", "raw": cospri})["raw"]
+    assert "{base:2}5% increased Movement Speed" in out and "{base:1,2}5%" not in out  # (Runemastered keeps it)
+    palm = "Guiding Palm\nShrine Sceptre\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\n+10 to Strength\n"
+    row = {"name": "Guiding Palm", "base": "Shrine Sceptre", "raw": palm}
+    assert unique_implicits_10(row) is row  # (a base grant the unique left out isn't given back)
+    gate = ("Rarity: UNIQUE\nWaistgate\nHeavy Belt\nBase Variant: Regular Base\nBase Variant: Runemastered\n"
+            "{base:2}Runemastered Heavy Belt\n{base:1}Heavy Belt\nImplicits: 3\n"
+            "{base:1,2}{range:0.5}(20-30)% increased Stun Threshold\n{base:1,2}{range:0.5}Has (1-2) Charm Slot\n"
+            "{base:2}{range:1}Flasks gain (0.5-1) charges per Second\n+(50-80) to maximum Life\n")
+    out = unique_implicits_10({"name": "Waistgate", "base": "Heavy Belt", "raw": gate})["raw"]
+    assert out.count("Charm Slot") == 1 and "Implicits: 3" in out  # (its own (1-2) kept, not doubled)
+
+
+def test_a_renamed_grant_keeps_its_0_5_name_with_the_overlay_off(monkeypatch):
+    # (Perching Staff: 1.0 spells it "Spiralling Conspiracy"; 0.5 PoB's skills know only "Spiraling": test_cov66)
+    from builder.pob import data10
+    from builder.search import items10
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(data10, "active", lambda: False)
+    assert items10.export_implicit_10("Perching Staff") == (True, "Grants Skill: Level (1-20) Spiraling Conspiracy")
+    raven = ("The Raven's Flock\nPerching Staff\nImplicits: 1\nGrants Skill: Level (1-20) Spiraling Conspiracy\n"
+             "(8-16)% increased Cast Speed\n")
+    row = {"name": "The Raven's Flock", "base": "Perching Staff", "raw": raven}
+    assert "Grants Skill: Level (1-20) Spiraling Conspiracy" in items10.unique_implicits_10(row)["raw"].split("\n")
+    monkeypatch.setattr(data10, "active", lambda: True)
+    assert items10.export_implicit_10("Perching Staff")[1] == "Grants Skill: Level (1-20) Spiralling Conspiracy"

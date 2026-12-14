@@ -101,7 +101,8 @@ def test_per_unique_care(ten):
     assert _implicits(ten["Solerai's Radiance"]) == ["+(140-180) to Armour", "Has (1-2) Charm Slot"]
     # Shattered Moon: the listings grant only its two skills (no Frigid Wand implicit)
     assert _implicits(ten["Shattered Moon"]) == []
-    assert _implicits(ten["Spinehail"]) == ["+100% Surpassing chance to Pierce a target"]
+    # (ITEMS14, A67-287: PoB's wording of the 1.0 Pierce line follows it, ledger items14-surpassing-pierce)
+    assert _implicits(ten["Spinehail"]) == ["+100% Surpassing chance to Pierce a target", "100% chance to Pierce an Enemy"]
     assert _implicits(ten["The Flame of Hope"]) == ["Targets can be affected by +1 of your Poisons at the same time"]
 
 

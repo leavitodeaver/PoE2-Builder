@@ -156,7 +156,6 @@ class Charges:
     # Charges.of reads the build's lines (CHARM_NOT_CONSUME)
     charm_not_consume: float = 0.0
     charms_free: bool = False  # (MECHC25) "Charms use no Charges" (Elevore in 1.0): see CHARMS_FREE
-    charms_banned: bool = False  # (ITEMS14) "Charms cannot be Used" (Pragmatism in 1.0): see CHARMS_BANNED
     mind_pct: float = 0.0  # (MECHC61) Mind Phylacteries' % of maximum Mana a charm use without charges costs: MIND_MANA
     mana_max: float = 0.0  # (MECHC61) maximum Mana, read only with MIND_MANA's line
     # (MECHC21, AUDIT31 A31-21) "N% chance when a Charm is used to use another Charm without consuming Charges" (charms13,
@@ -353,7 +352,6 @@ class Charges:
 
             gain = replace(gain, charm_not_consume=charm_not_consume(texts),
                            charms_free=any(CHARMS_FREE.search(t) for t in texts),
-                           charms_banned=any(CHARMS_BANNED.search(t) for t in texts),
                            corrupted_charm_duration_inc=corrupted_charm_duration(texts))
             if mind := max((float(m.group(1)) for t in texts if (m := MIND_MANA.search(t))), default=0.0):
                 # (MECHC61: MIND_MANA's note)
@@ -1759,12 +1757,6 @@ def charm_extra_uses(gain: Charges, raw: str) -> tuple[float, str]:
 # granted charges not scaled (as the INC; charges_per_second).
 CHARM_GAIN_MORE = re.compile(r"^(\d+(?:\.\d+)?)% (more|less) Charm Charges gained$", re.I)
 CHARMS_FREE = re.compile(r"^\s*charms use no charges\s*$", re.I | re.M)
-# (ITEMS14, the manager 13 Dec 06:24) "Charms cannot be Used" (stat cannot_use_charms): 1.0's Pragmatism (poe.ninja's
-# Conquerors of Wraeclast overview 13 Dec, 7 listings; poe2db's 1.0.0 history: "No longer has Charms use no Charges").
-# PoB parses it to nothing (ModCache: no template), so before, a build wearing it kept its charms' effects and uses (an
-# OVERCOUNT). Now an equipped charm has no uptime, no uses and spends no charges while a line holds it. Its "Grants
-# Wildwood Empowerment Bonuses based on your Charms" is a gap row (not counted).
-CHARMS_BANNED = re.compile(r"^\s*charms cannot be used\s*$", re.I | re.M)
 
 
 # (MECHC61; COV57's offence ranking row 40, gate build 2b75c: an UNDERCOUNT of charm uses) Mind Phylacteries, the Huntress
@@ -1832,6 +1824,8 @@ def charges_per_use(info: dict, gain: Charges) -> float:
     only shows it; its charmData.chargesUsed has only the charm's own local line): before, Zerphi's Genesis's increase
     was missed (an OVERCOUNT) and belt affixes', passives' and Ryslatha's Coil's reductions (an undercount). Not rounded
     (the game's rounding of the total is UNVERIFIED; PoB floors the local line)."""
+    if info.get("noChargeNeeded"):  # (ITEMS14: "Requires no charge to use", Cradle of Blood; bridge flaskData)
+        return 0.0
     used = info.get("chargesUsed") or 0
     if info.get("kind") == "Flask":
         # (POBAFIX3, rank 103 / #966: Charges.life_used_inc's note) the build's "increased / reduced Flask Charges used"
@@ -1919,8 +1913,6 @@ def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = ""
         return 1.0
     if thrown(gain, pool) or (pool == "Life" and gain.life_flask_unusable):
         return 0.0
-    if gain.charms_banned and info.get("kind") == "Charm":  # (ITEMS14: CHARMS_BANNED)
-        return 0.0
     if (free := free_charm_uses(info, gain, trigger)) is not None:
         share = min(1.0, free[0] * duration(info, gain))
         if (extra := charm_extra_uses(gain, trigger)[0]) > 0:
@@ -2005,9 +1997,6 @@ def charm_charges_used(charms: list[tuple[dict, str]], gain: Charges) -> tuple[f
         used = charges_per_use(info, gain)  # (MECHC19, COV22: after "increased / reduced Charm Charges used")
         if info.get("kind") != "Charm" or used <= 0 or info.get("constant") or KILL_TRIGGER in raw.lower():
             continue
-        if gain.charms_banned:  # (ITEMS14: CHARMS_BANNED) never used, so none spent
-            how.append("Charms cannot be Used: none spent")
-            continue
         if gain.charms_free:  # (MECHC25) "Charms use no Charges": its uses spend none
             how.append("Charms use no Charges: none spent")
             continue
@@ -2070,8 +2059,6 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
     used = charges_per_use(info, gain)
     if not info.get("kind") or info.get("constant") or KILL_TRIGGER in raw.lower():
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"
-    if gain.charms_banned and info.get("kind") == "Charm":  # (ITEMS14: CHARMS_BANNED)
-        return 0.0, "Charms cannot be Used (Pragmatism)"
     if (free := free_charm_uses(info, gain, raw)) is not None:
         return free
     if used <= 0:

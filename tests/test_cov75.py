@@ -256,7 +256,7 @@ READERS_D = {
                   r"^Recover 10% of maximum Life and Mana per Fragile Regrowth lost over 4 seconds$"],  # (1.0 only)
     "Keeper of the Arc": [r"^Runic Influx: "],
     "The Infinite Pursuit": [r"^15% increased Movement Speed$", r"Hazard Critical Hit Chance$"],
-    "Splinter of Lorrata": [r"^Poison you inflict is Necrotic$"],
+    "Splinter of Lorrata": [r"^Poison inflicted with this weapon is Necrotic$"],  # (ITEMS14: the live, weapon-local line)
     "Byrnabas": [r"^\+1 to Limit of Storm Skills$"],
     "Gloomform": [r"^Enemies in your Presence are Blinded$"],
 }
