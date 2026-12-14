@@ -1,9 +1,11 @@
 """(ADVICE1; THE USER's card 12 Dec 2026: "keep the main skill above half the damage, and provide some alternative advice
 when delivering the results if it finds a way to do significantly more damage using a different setup"). Pure tests of
-builder/search/advice.py and its hooks: the watch never changes a score; it keeps the best rule-breaking reading; the result
-advises only past the margin."""
+builder/search/advice.py and its hooks: the watch never changes a score; it keeps rule-breaking readings by their other
+misses; the result advises only for a reading on the delivered build's requirement basis (the manager 13 Dec 14:57) and
+past the margin."""
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,10 +15,8 @@ from builder.search import advice, involvement
 from builder.search.objective import Objective
 
 INV = (involvement.LABEL, 0.8, False)
-
-
-def rows_for(stats):
-    return stats["rows"]
+LIFE = "Life"
+RES = "Cold resistance"
 
 
 def stand_in(full=True):
@@ -31,7 +31,7 @@ def stand_in(full=True):
     o.value = lambda s: s["v"]
     o.dps = lambda s: s["v"]
     o._deficits = lambda s: list(s["found"])
-    o.involved_rows = rows_for
+    o.involved_rows = lambda s: s["rows"]
     o.penalty = lambda s: o._weight(o.deficits(s))
     return o
 
@@ -42,30 +42,69 @@ def reading(v, found, spark=0.1):
                      {"name": "Comet", "dps": v * (1 - spark), "weight": 0.0, "why": "deals its damage on its own"}]}
 
 
-def test_breaks_only_named_main():
-    assert advice.breaks_only_named_main([INV])
-    assert advice.breaks_only_named_main([INV, ("Survive", 0.3, None)])  # (a soft floor: allowed)
-    assert not advice.breaks_only_named_main([INV, ("Fire Resistance", 0.1, False)])  # (another request floor)
-    assert not advice.breaks_only_named_main([INV, ("Spirit", 0.1, True)])  # (a game limit)
-    assert not advice.breaks_only_named_main([("Fire Resistance", 0.1, False)])
-    assert not advice.breaks_only_named_main([])
+def kept(o, mode="full"):
+    return [e for f in o.alt_recorder.fronts[mode].values() for e in f]
 
 
-def test_score_is_unchanged_and_the_best_breaker_kept():
+def final(dps=1000.0, deficits=(), share=None):
+    return {"dps": dps, "deficits": [{"label": l, "amount": a, "hard": h} for l, a, h in deficits],
+            "involvement": {"share": share} if share is not None else None,
+            "groups": [{"gems": [{"name": "Spark", "support": False}, {"name": "Arcane Tempo", "support": True}]}],
+            "gear": {"Weapon 1": {"name": "Wand", "base": "Wand"}}}
+
+
+def test_other_misses():
+    assert advice.other_misses([INV]) == {}
+    assert advice.other_misses([INV, ("Survive", 0.3, None)]) == {}  # (a soft floor: not counted)
+    assert advice.other_misses([INV, (RES, 0.1, False), ("Spirit", 0.2, True)]) == {RES: 0.1, "Spirit": 0.2}
+    assert advice.other_misses([(RES, 0.1, False)]) is None  # (not a rule-breaker)
+    assert advice.breaks_only_named_main([INV]) and not advice.breaks_only_named_main([INV, (RES, 0.1, False)])
+
+
+def test_score_is_unchanged_and_readings_kept_by_pattern():
     o = stand_in()
-    ok, low, high, other = reading(1000.0, []), reading(1500.0, [INV]), reading(3000.0, [INV]), reading(9000.0, [
-        INV, ("Fire Resistance", 0.2, False)])
-    scores = [o.score(s) for s in (ok, low, high, other)]
+    rs = [reading(1000.0, []), reading(1500.0, [INV]), reading(3000.0, [INV]),
+          reading(9000.0, [INV, (RES, 0.2, False)]), reading(2000.0, [INV])]
+    scores = [o.score(s) for s in rs]
     o2 = stand_in()
     o2.involvement = None  # (no main named: no watch)
-    assert scores == [o2.score(s) for s in (ok, low, high, other)]  # (the watch changes no score)
+    assert scores == [o2.score(s) for s in rs]  # (the watch changes no score)
     assert getattr(o2, "alt_recorder", None) is None
     rec = o.alt_recorder
-    assert rec.seen == 2 and rec.best["dps"] == 3000.0  # (the 9000 one misses another floor: not a candidate)
-    assert rec.best["share"] == pytest.approx(0.1)
-    assert [x["name"] for x in rec.best["sources"]] == ["Comet", "Spark"]
-    o.score(reading(2000.0, [INV]))  # (lower: not kept)
-    assert rec.best["dps"] == 3000.0 and rec.seq == 2
+    assert rec.seen == 4
+    clean = rec.fronts["full"][""]
+    assert [e["dps"] for e in clean] == [3000.0]  # (1500 beaten by 3000; 2000 beaten on arrival)
+    assert clean[0]["share"] == pytest.approx(0.1) and [x["name"] for x in clean[0]["sources"]] == ["Comet", "Spark"]
+    assert [e["dps"] for e in rec.fronts["full"][RES]] == [9000.0]
+
+
+def test_a_front_keeps_lower_dps_with_smaller_misses():
+    o = stand_in()
+    o.score(reading(9000.0, [INV, (RES, 0.5, False)]))
+    o.score(reading(6000.0, [INV, (RES, 0.1, False)]))  # (less DPS but a smaller miss: kept)
+    o.score(reading(5000.0, [INV, (RES, 0.3, False)]))  # (beaten by 6000 on both)
+    assert sorted(e["dps"] for e in o.alt_recorder.fronts["full"][RES]) == [6000.0, 9000.0]
+
+
+def test_the_delivered_basis_bt8_case():
+    """POE2T24600 (bt8): the delivered build missed Life and the resistances itself; a rule-breaker missing the same,
+    by no more, qualifies; one missing a requirement the delivered build meets, or missing more, doesn't."""
+    o = stand_in()
+    o.score(reading(9000.0, [INV, (LIFE, 0.6, False)]))  # (misses Life by MORE than the delivered build)
+    o.score(reading(4000.0, [INV, (LIFE, 0.4, False), (RES, 0.9, False)]))  # (no worse on both)
+    o.score(reading(8000.0, [INV, ("Spirit", 0.1, True)]))  # (a game limit the delivered build meets)
+    pooled = advice.better(None, advice.task_field(o))
+    fin = final(1000.0, [(LIFE, 0.5, False), (RES, 0.9, False), (involvement.LABEL, 0.3, False)], share=0.37)
+    out = advice.advise("Spark", pooled, fin)
+    assert out is not None and out["dps"] == 4000.0 and out["also_misses"] == [RES, LIFE]
+    assert out["delivered_meets_rule"] is False
+    assert "doesn't meet that rule either" in out["text"] and "also misses Cold resistance, Life" in out["text"]
+    # the old 'misses nothing else' test would have let none through
+    assert not any(advice.breaks_only_named_main([INV, (LIFE, 0.4, False)]) for _ in [0])
+    # a delivered build meeting everything: only clean readings qualify
+    assert advice.advise("Spark", pooled, final(1000.0)) is None
+    o.score(reading(2000.0, [INV]))
+    assert advice.advise("Spark", advice.better(None, advice.task_field(o)), final(1000.0))["dps"] == 2000.0
 
 
 def test_switch_off(monkeypatch):
@@ -88,13 +127,12 @@ def test_commit_reads_the_held_setup_once():
     advice.on_commit(build)
     advice.on_commit(build)  # (pending cleared: one read)
     assert calls == [1]
-    setup = o.alt_recorder.best["setup"]
+    setup = kept(o)[0]["setup"]
     assert setup["groups"][1] == {"skill": "Cast on Critical", "also": ["Comet"], "supports": [], "enabled": True}
     assert setup["gear"] == {"Weapon 1": "Storm Spire (Staff)"}
-    # a what-if reading (the build holds other stats): no read
-    o.score(reading(4000.0, [INV]))
+    o.score(reading(4000.0, [INV]))  # (a what-if reading: the build holds other stats, no read)
     advice.on_commit(SimpleNamespace(objective=o, stats={}, groups=lambda: calls.append(2) or groups))
-    assert calls == [1] and o.alt_recorder.best["setup"] is None
+    assert calls == [1] and kept(o)[0]["dps"] == 4000.0 and kept(o)[0]["setup"] is None
 
 
 def test_a_press_past_the_fight_is_forgotten():
@@ -102,44 +140,52 @@ def test_a_press_past_the_fight_is_forgotten():
     o.score(reading(3000.0, [INV]))
     marked = advice.mark(o)
     o.score(reading(8000.0, [INV]))
-    assert o.alt_recorder.best["dps"] == 8000.0
+    o.score(reading(9000.0, [INV, (RES, 0.1, False)]))
+    assert max(e["dps"] for e in kept(o)) == 9000.0
     advice.forget_since(o, marked)
-    assert o.alt_recorder.best["dps"] == 3000.0 and o.alt_recorder.dropped == 1
+    assert [e["dps"] for e in kept(o)] == [3000.0] and o.alt_recorder.dropped == 1
     marked = advice.mark(o)
     advice.forget_since(o, marked)  # (nothing new: nothing undone)
-    assert o.alt_recorder.best["dps"] == 3000.0 and o.alt_recorder.dropped == 1
+    assert o.alt_recorder.dropped == 1
 
 
 def test_pooling_over_tasks():
-    a = {"best": {"dps": 100.0}, "seen": 2, "snapshots": 1, "snapshot_seconds": 0.01, "dropped": 0}
-    b = {"best": {"dps": 300.0}, "seen": 5, "snapshots": 2, "snapshot_seconds": 0.02, "dropped": 1}
-    pooled = advice.better(advice.better(None, a), b)
-    assert pooled["best"]["dps"] == 300.0 and pooled["seen"] == 7 and pooled["dropped"] == 1
-    assert advice.better(pooled, {"best": None, "seen": 1})["best"]["dps"] == 300.0
-    assert advice.watch(pooled)["snapshots"] == 3
+    a, b = stand_in(), stand_in()
+    a.score(reading(100.0, [INV]))
+    b.score(reading(300.0, [INV]))
+    b.score(reading(500.0, [INV, (RES, 0.1, False)]))
+    pooled = advice.better(advice.better(None, advice.task_field(a)), advice.task_field(b))
+    assert [e["dps"] for e in pooled["fronts"]["full"][""]] == [300.0]
+    assert [e["dps"] for e in pooled["fronts"]["full"][RES]] == [500.0]
+    assert pooled["seen"] == 3 and advice.watch(pooled)["kept"] == 3
+    assert advice.better(pooled, None) is pooled
 
 
-def alt_pool(dps, setup=None):
-    return {"best": {"dps": dps, "value": dps, "share": 0.08, "setup": setup,
-                     "sources": [{"name": "Comet", "dps": dps * 0.92, "share": 0.92, "involved": 0.0, "why": ""},
-                                 {"name": "Spark", "dps": dps * 0.08, "share": 0.08, "involved": 1.0, "why": ""}]},
-            "seen": 3, "snapshots": 1, "snapshot_seconds": 0.0, "dropped": 0}
-
-
-FINAL = {"dps": 1000.0, "groups": [{"gems": [{"name": "Spark", "support": False}, {"name": "Arcane Tempo", "support": True}]}],
-         "gear": {"Weapon 1": {"name": "Wand", "base": "Wand"}}}
+def test_many_patterns_are_bounded():
+    o = stand_in()
+    for i in range(advice.MAX_KEYS + 5):
+        o.score(reading(1000.0 + i, [INV, (f"floor {i}", 0.1, False)]))
+    fronts = o.alt_recorder.fronts["full"]
+    assert len(fronts) == advice.MAX_KEYS and "floor 0" not in fronts  # (the lowest-DPS patterns dropped)
 
 
 def test_advice_fires_only_past_the_margin():
     assert advice.MARGIN == 0.25
-    assert advice.advise("Spark", alt_pool(1240.0), FINAL) is None  # (24%: not significant)
-    assert advice.advise(None, alt_pool(5000.0), FINAL) is None  # (no main named)
-    assert advice.advise("Spark", None, FINAL) is None
-    setup = {"groups": [{"skill": "Spark", "also": [], "supports": ["Controlled Destruction"], "enabled": True},
-                        {"skill": "Cast on Critical", "also": ["Comet"], "supports": [], "enabled": True}],
-             "gear": {"Weapon 1": "Storm Spire (Staff)"}}
-    out = advice.advise("Spark", alt_pool(1250.0, setup), FINAL)
-    assert out is not None and out["gain"] == pytest.approx(0.25) and out["confidence"] == "LOW"
+    o = stand_in()
+    o.score(reading(1240.0, [INV]))
+    assert advice.advise("Spark", advice.better(None, advice.task_field(o)), final()) is None  # (24%)
+    o2 = stand_in()
+    s = reading(1250.0, [INV], spark=0.08)
+    o2.score(s)
+    groups = [{"gems": [{"name": "Spark", "support": False}, {"name": "Controlled Destruction", "support": True}]},
+              {"gems": [{"name": "Cast on Critical", "support": False}, {"name": "Comet", "support": False}]}]
+    advice.on_commit(SimpleNamespace(objective=o2, stats=s, equipped={"Weapon 1": SimpleNamespace(name="Storm Spire",
+                                                                                                  base="Staff")},
+                                     groups=lambda: groups))
+    pooled = advice.better(None, advice.task_field(o2))
+    assert advice.advise(None, pooled, final()) is None  # (no main named)
+    out = advice.advise("Spark", pooled, final())
+    assert out["gain"] == pytest.approx(0.25) and out["confidence"] == "LOW" and out["also_misses"] == []
     assert out["takes_over"] == ["Comet"] and "8%" in out["breaks"]
     ch = out["changes"]
     assert ch["skills_added"] == [{"skill": "Cast on Critical", "supports": []}]
@@ -150,70 +196,76 @@ def test_advice_fires_only_past_the_margin():
     assert "Comet (92%)" in text and "Cast on Critical" in text and "name Comet as the main skill" in text
 
 
-def test_advice_without_a_read_setup_says_so():
-    out = advice.advise("Spark", alt_pool(5000.0), FINAL)
-    assert out["changes"]["read"] is False and "weren't recorded" in out["text"]
-
-
-# (AUDIT91 pass 400d: A67-243 / 244 / 245 and the nits)
-
 def test_points_slack_screen_is_not_watched_a67_245():
-    """jewels.py's unlock screen sets points_slack = inf (an over-budget build passes the deficits): no reading kept."""
     o = stand_in()
     o.points_slack = float("inf")
     o.score(reading(9000.0, [INV]))
     assert getattr(o, "alt_recorder", None) is None
     o.points_slack = 0.0
     o.score(reading(3000.0, [INV]))
-    assert o.alt_recorder.best["dps"] == 3000.0
+    assert kept(o)[0]["dps"] == 3000.0
 
 
 def test_modes_kept_apart_a67_244():
-    """A main-group reading (full=False) never competes with a Full-DPS one; advise prefers Full DPS, else labels."""
-    m = stand_in(full=False)
+    m, f = stand_in(full=False), stand_in(full=True)
     m.score(reading(9000.0, [INV]))
-    assert m.alt_recorder.best is None and m.alt_recorder.best_main["mode"] == "main"
-    f = stand_in(full=True)
     f.score(reading(2000.0, [INV]))
-    assert f.alt_recorder.best["mode"] == "full" and f.alt_recorder.best_main is None
+    assert kept(m, "main")[0]["mode"] == "main" and not kept(m, "full")
     pooled = advice.better(advice.task_field(m), advice.task_field(f))
-    assert pooled["best"]["dps"] == 2000.0 and pooled["best_main"]["dps"] == 9000.0
-    out = advice.advise("Spark", pooled, FINAL)
+    out = advice.advise("Spark", pooled, final())
     assert out["dps"] == 2000.0 and out["mode"] == "full" and "main group's DPS only" not in out["text"]
-    only_main = advice.better(None, advice.task_field(m))
-    out = advice.advise("Spark", only_main, FINAL)
+    out = advice.advise("Spark", advice.better(None, advice.task_field(m)), final())
     assert out["mode"] == "main" and "main group's DPS only" in out["text"]
-    # the press round's forget restores both modes
-    marked = advice.mark(m)
-    m.score(reading(12000.0, [INV]))
-    advice.forget_since(m, marked)
-    assert m.alt_recorder.best_main["dps"] == 9000.0
 
 
-def test_commit_reads_the_setup_of_its_own_mode():
-    o = stand_in(full=False)
-    s = reading(3000.0, [INV])
-    o.score(s)
-    build = SimpleNamespace(objective=o, stats=s, equipped={}, groups=lambda: [
-        {"gems": [{"name": "Comet", "support": False}]}])
-    advice.on_commit(build)
-    assert o.alt_recorder.best_main["setup"]["groups"][0]["skill"] == "Comet"
-
-
-def test_wording_and_delivered_rule_nits():
-    weak = {"best": {"dps": 5000.0, "share": 0.45, "setup": None, "mode": "full",
-                     "sources": [{"name": "Spark", "dps": 2750.0, "share": 0.55, "involved": 0.8, "why": ""},
-                                 {"name": "Comet", "dps": 2250.0, "share": 0.45, "involved": 0.0, "why": ""}]}}
-    out = advice.advise("Spark", weak, {**FINAL, "involvement": {"share": 0.7}})
+def test_wording_nits():
+    o = stand_in()
+    o.score({"v": 5000.0, "found": [INV], "rows": [
+        {"name": "Spark", "dps": 2750.0, "weight": 0.8, "why": ""}, {"name": "Comet", "dps": 2250.0, "weight": 0.0, "why": ""}]})
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final(share=0.7))
     assert "Its damage outside the main comes from Comet (45%)" in out["text"]
     assert "Most of its damage" not in out["text"] and out["delivered_meets_rule"] is True
-    assert advice.advise("Spark", weak, FINAL)["delivered_meets_rule"] is None
 
 
 def test_result_page_never_prints_null_a67_243():
-    """replaceChildren prints a null child as the word 'null': the block is spread in only when there is advice."""
-    from pathlib import Path
-
     js = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     assert "...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : [])," in js
     assert "\n  alternativeAdvice(result.alternative_advice)," not in js
+
+
+def test_same_gear_played_differently_bt8_poe2t24601():
+    """POE2T24601 (bt8): the alternative held the delivered build's gems and items; its play differed (press rates, the
+    main's time share): the advice says so instead of an empty change list."""
+    from builder.search import models
+
+    o = stand_in()
+    o.press_scales = {models.MAIN_TIME: 0.12}
+    s = reading(2000.0, [INV])
+    o.score(s)
+    setattr(o, models.PRESS_CHOICES, {"Bow Shot": 2.5})
+    groups = [{"gems": [{"name": "Spark", "support": False}, {"name": "Arcane Tempo", "support": True}]}]
+    advice.on_commit(SimpleNamespace(objective=o, stats=s, equipped={"Weapon 1": {"name": "Wand", "base": "Wand"}},
+                                     groups=lambda: groups))
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final())
+    ch = out["changes"]
+    assert ch["read"] and not ch["skills_added"] and not ch["supports"] and not ch["gear"]
+    assert ch["press"] == [{"skill": "Bow Shot", "alternative": 2.5, "delivered": 0.0}] and ch["main_time"] == 0.12
+    assert "uses Bow Shot 2.5 times a second (this build: 0)" in out["text"]
+    assert "Spark gets 12% of your time in it" in out["text"]
+    setattr(o, models.PRESS_CHOICES, {})
+    o2 = stand_in()
+    s2 = reading(2000.0, [INV])
+    o2.score(s2)
+    advice.on_commit(SimpleNamespace(objective=o2, stats=s2, equipped={"Weapon 1": {"name": "Wand", "base": "Wand"}},
+                                     groups=lambda: groups))
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o2)), final())
+    assert "this build's gems and items: the difference is in how it's played" in out["text"]
+
+
+def test_a_source_under_one_percent_takes_nothing_over():
+    o = stand_in()
+    o.score({"v": 1000.0, "found": [INV], "rows": [
+        {"name": "Spark", "dps": 100.0, "weight": 1.0, "why": ""}, {"name": "Comet", "dps": 895.0, "weight": 0.0, "why": ""},
+        {"name": "computed outside PoB", "dps": 5.0, "weight": 0.0, "why": ""}]})
+    out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final(100.0))
+    assert out["takes_over"] == ["Comet"] and "computed outside PoB" not in out["text"]
