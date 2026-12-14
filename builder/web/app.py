@@ -988,6 +988,12 @@ def get_result(name: str) -> dict:
     # (UI10; UIBREAK3 F42) a choose-one option taken names its parent, so the header can say which was chosen
     if result.get("ascendancy_nodes"):
         result["ascendancy_nodes"] = with_choice_parents(result["ascendancy_nodes"])
+    if result.get("gear") and result.get("code"):
+        # (THE USER 14 Dec: "there are no details for each item on the gear result page") a saved result made before
+        # run.fill_item_lines: its quick rares / kept items get their lines from the result's own code
+        from builder.search.run import fill_item_lines
+
+        fill_item_lines(result["gear"], result["code"])
     if result.get("gear"):
         # The shopping list at today's prices (the one saved with the run had the prices of its day)
         request = BuildRequest.model_validate(result["request"])

@@ -1854,7 +1854,9 @@ class Run:
                       "basis": f"monster life cleared per second in a map pack of {PACK_SIZE} (PLAN.md §5.5); "
                                "PoB doesn't model clear speed"},
             "stats": facts["stats"], "checks": checks, "code": final["code"], "verified": final["verified"],
-            "gear": final["gear"], "spent": spent, "owned": owned, "groups": final["groups"], "conditions": final["conditions"],
+            # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
+            "gear": fill_item_lines(final["gear"], final["code"]), "spent": spent, "owned": owned,
+            "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
             "main_skill_warning": named_zero,
@@ -2072,6 +2074,51 @@ def tree_nodes(code: str | None) -> set[int]:
         return set()
     match = re.search(r'<Spec\b[^>]*\bnodes="([^"]*)"', codes.decode(code))
     return {int(n) for n in match.group(1).split(",") if n.strip().isdigit()} if match else set()
+
+
+_ITEM_TAG = re.compile(r"^(?:\{[^}]*\})+")
+_ITEM_TAIL = ("Corrupted", "Sanctified", "Mirrored", "Sockets:", "Rune:", "Catalyst:", "CatalystQuality:", "<ModRange",
+              "Unidentified", "Split", "Fractured Item", "Synthesised Item")
+
+
+def fill_item_lines(gear: dict, code: str | None) -> dict:
+    """(THE USER 14 Dec: "there are no details for each item on the gear result page") A gear entry whose affixes list is
+    empty (the finish's quick rares, items kept from the user's code, magic charms) shows only its name and base. Fill
+    each such non-unique entry's affixes with its item's explicit lines from the delivered code (the lines after
+    'Implicits: N' and its N implicit lines, tags stripped; sockets / runes / corruption left to their own fields), and
+    its implicits with those N lines. An entry that already lists affixes is left as it is. Read-only: nothing scored."""
+    if not code or not gear:
+        return gear
+    try:
+        xml = codes.decode(code)
+    except Exception:  # noqa: BLE001 (an unreadable code: the entries stay as they are)
+        return gear
+    texts = {m.group(1): m.group(2) for m in re.finditer(r'<Item id="(\d+)"[^>]*>(.*?)</Item>', xml, re.S)}
+    slots = {}
+    for tag in re.findall(r"<Slot\b[^>]*>", xml):  # (attributes in any order: PoB writes itemId before name)
+        name, item_id = re.search(r'\bname="([^"]+)"', tag), re.search(r'\bitemId="(\d+)"', tag)
+        if name and item_id and item_id.group(1) != "0":
+            slots[name.group(1)] = item_id.group(1)
+    for slot, entry in gear.items():
+        if not isinstance(entry, dict) or entry.get("affixes") or entry.get("unique") or slot not in slots:
+            continue
+        text = texts.get(slots[slot])
+        if not text:
+            continue
+        lines = [_ITEM_TAG.sub("", line.strip()) for line in text.strip().splitlines()]
+        at = next((i for i, line in enumerate(lines) if line.startswith("Implicits:")), None)
+        if at is None:
+            continue
+        try:
+            count = int(lines[at].split(":", 1)[1])
+        except ValueError:
+            continue
+        implicits = [line for line in lines[at + 1:at + 1 + count] if line]
+        explicit = [line for line in lines[at + 1 + count:] if line and not line.startswith(_ITEM_TAIL)]
+        entry["affixes"] = explicit
+        if implicits and not entry.get("implicits"):
+            entry["implicits"] = implicits
+    return gear
 
 
 def _gear_view(gear: dict | None) -> dict | None:
