@@ -18,7 +18,7 @@ def test_onslaught_hit_flag_drop_installed():
 def test_bridge_adds_no_top_level_local():
     # engine/bridge.lua is at Lua's 200-local limit (R10_COMMON): the fix is a bridge.* field
     text = BRIDGE.read_text(encoding="utf-8")
-    assert len(re.findall(r"^local\b", text, re.M)) == 191  # (main 519eca693 had 190; COV82 0373cf5a4 added GAIN_NAME: 191, TRAIN 175)
+    assert len(re.findall(r"^local\b", text, re.M)) == 190  # (main 519eca693 had 190; COV82 0373cf5a4 added GAIN_NAME: 191, TRAIN 175; META2 cb04deb9d moved one into a do-block: 190, TRAIN181)
 
 
 def test_our_uptime_reads_the_line():
@@ -107,7 +107,7 @@ def test_radius_jewel_inner_lines_get_the_fixes():
     assert 'tag.skillType == SkillType.Mark' in body and 'mod.name = "CurseEffect"' in body
     assert 'mod[t].var == "Empowered"' in body
     assert 'tag.type, tag.actor = "ActorCondition", "parent"' in body
-    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 191  # (TRAIN 175: COV82 0373cf5a4)
+    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190  # (TRAIN 175: COV82 0373cf5a4; TRAIN181: cb04deb9d, 190)
 
 
 def test_radius_inner_lines_reach_the_models():
@@ -124,7 +124,7 @@ def test_radius_inner_lines_reach_the_models():
     assert 'add("passive:" .. tostring(node.dn or id) .. " (radius of "' in body
     drop = text.index("(POBA3B, POE2T18215) a radius jewel's")
     assert "text = nil" in text[drop:drop + 600]
-    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 191  # (TRAIN 175: COV82 0373cf5a4)
+    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190  # (TRAIN 175: COV82 0373cf5a4; TRAIN181: cb04deb9d, 190)
 
 
 def test_loaded_tree_gets_the_parse_fixes():

@@ -138,6 +138,8 @@ def test_spent_charges_the_copies_beyond_the_owned_entries():
                                 character_runes=character_runes or {}, groups=lambda: [{"gems": [{"name": g, "support": True} for g in grp]}
                                                                      for grp in gem_groups])
         build.owned_extra = lambda copies: Build.owned_extra(build, copies)
+        # (TRAIN181: META2's 0f07ba810 Build.spent adds the Squire's weapon copy; no Weapon 1 here, so 0)
+        build.squire_weapon_price = lambda groups: Build.squire_weapon_price(build, groups)
         return Build.spent(build)
     assert ItemOption  # (the real option type carries `runes`)
     # items: each option's price already holds its runes as RuneCatalog.price charged them (0 only for owned copies):
