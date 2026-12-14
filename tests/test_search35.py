@@ -308,7 +308,7 @@ def test_a_cut_gear_round_goes_on_first_when_a_task_resumes_its_pass_with_empty_
         blocks = SimpleNamespace(**{n: fake for n in (
             "gear_round", "ascendancy_round", "optimize_supports", "grow", "attributes_round", "jewel_round", "round",
             "optimize_persistent", "granted_meta_round", "meta_round", "meta_spell_round", "totem_round", "mark_round",
-            "mirage_round", "roar_round", "swap_round")}, resume=gear_resume)
+            "mirage_round", "roar_round", "swap_round", "weaver_round")}, resume=gear_resume)
         search = SimpleNamespace(passes=0, passes_done=0, line_passes=1, resume_step="supports", resume_sweep=True,
                                  current_step=None, kicked=set(), build=SimpleNamespace(equipped={}),
                                  gear=blocks, tree=blocks, gems=blocks, jewels=blocks, sources=blocks,

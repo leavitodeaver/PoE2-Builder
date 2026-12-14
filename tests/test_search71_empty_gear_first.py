@@ -23,7 +23,7 @@ def _run(monkeypatch, empty, done=False, resume="supports", on=True, gear_first=
     blocks = SimpleNamespace(**{n: fake for n in (
         "gear_round", "ascendancy_round", "optimize_supports", "grow", "attributes_round", "jewel_round", "round",
         "optimize_persistent", "granted_meta_round", "meta_round", "meta_spell_round", "totem_round", "mark_round",
-        "mirage_round", "roar_round", "swap_round")}, resume=None)  # (no cut full round: the rule doesn't need one)
+        "mirage_round", "roar_round", "swap_round", "weaver_round")}, resume=None)  # (no cut full round: the rule doesn't need one)
     search = SimpleNamespace(passes=0, passes_done=0, line_passes=1, resume_step=resume, resume_sweep=True,
                              current_step=None, kicked=set(), build=SimpleNamespace(equipped={}),
                              gear=blocks, tree=blocks, gems=blocks, jewels=blocks, sources=blocks,

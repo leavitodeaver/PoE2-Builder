@@ -24,7 +24,7 @@ def test_the_narrow_gear_first_works_only_the_empty_slots(monkeypatch):
         blocks = SimpleNamespace(**{n: fake for n in (
             "gear_round", "ascendancy_round", "optimize_supports", "grow", "attributes_round", "jewel_round", "round",
             "optimize_persistent", "granted_meta_round", "meta_round", "meta_spell_round", "totem_round", "mark_round",
-            "mirage_round", "roar_round", "swap_round")}, resume=gear_resume)
+            "mirage_round", "roar_round", "swap_round", "weaver_round")}, resume=gear_resume)
         search = SimpleNamespace(passes=0, passes_done=0, line_passes=1, resume_step="supports", resume_sweep=True,
                                  current_step=None, kicked=set(), build=SimpleNamespace(equipped={}),
                                  gear=blocks, tree=blocks, gems=blocks, jewels=blocks, sources=blocks,
@@ -95,7 +95,7 @@ def test_the_gear_goes_last_only_when_the_resumed_pass_runs_out(monkeypatch):
         blocks = SimpleNamespace(**{n: fake for n in (
             "gear_round", "ascendancy_round", "optimize_supports", "grow", "attributes_round", "jewel_round", "round",
             "optimize_persistent", "granted_meta_round", "meta_round", "meta_spell_round", "totem_round", "mark_round",
-            "mirage_round", "roar_round", "swap_round")}, resume="Body Armour")
+            "mirage_round", "roar_round", "swap_round", "weaver_round")}, resume="Body Armour")
         search = SimpleNamespace(passes=0, passes_done=0, line_passes=1, resume_step="supports", resume_sweep=True,
                                  current_step=None, kicked=set(), build=SimpleNamespace(equipped={}),
                                  gear=blocks, tree=blocks, gems=blocks, jewels=blocks, sources=blocks,
