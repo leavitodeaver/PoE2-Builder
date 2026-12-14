@@ -446,3 +446,26 @@ def test_the_shotgun_skills_come_from_the_data_in_use(monkeypatch):
     entry = next(e for e in gem_stat_entries() if e.raw["id"] == "gem-shotgun-fragments-merge")
     assert "Shockburst Shards" in models._skill_names(entry)
     assert models._entry_stat_sets(entry)["Shockburst Shards"] == ["Projectile"]
+
+
+def test_the_1_0_name_sweep_fixes():
+    """PARSE2's 1.0 name sweep (13 Dec): 1.0 names a 0.5-keyed list missed."""
+    from builder.search import conditions, models
+
+    assert "Galvanic Rounds" in models.SEQUENCE_SKILLS and "Shockburst Rounds" in models.SEQUENCE_SKILLS
+    assert "Galvanic Rounds" in models.CROSSBOW_SEQUENCE_RATIO
+    assert "Galvanic Rounds" in models.ROD_BEAM_MAKERS and "Shockburst Shards" not in models.ROD_BEAM_MAKERS
+    assert "Armour Break" in conditions.BREAK_ENDURANCE_10
+    assert models._shotgun_skill_files.__wrapped__ is not None  # (cached reader)
+
+
+def test_a_ledger_skill_list_reaches_the_renamed_1_0_skill():
+    """The ledger's skill lists match each listed name's other-patch twin (renames10.names), never a behaviour-changed
+    rename's (the crossbow pair stays apart)."""
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    names = models._skill_names(SimpleNamespace(raw={"skill": ["Spiraling Conspiracy", "Shockburst Rounds"]}))
+    assert "Spiralling Conspiracy" in names  # (a name-only rename)
+    assert "Galvanic Rounds" not in names  # (behaviour: changed)

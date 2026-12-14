@@ -7731,6 +7731,12 @@ def gem_stat_support_stats() -> list[str]:
 def _skill_names(entry) -> list[str]:
     names = entry.raw.get("skill") or []
     names = [names] if isinstance(names, str) else list(names)
+    # (PARSE2's 1.0 name sweep, 13 Dec; R10_COMMON rule 5) a listed skill's other-patch name (renames10.names: not where
+    # the rename changed what it does, as the crossbow pair), so a 0.5-named entry reaches its 1.0 skill
+    from builder import renames10
+
+    for name in list(names):
+        names += [n for n in sorted(renames10.names(name)) if n not in names]
     if entry.raw.get("shotgun_skills"):  # (PARSE2: the shotgun skills of the data in use, as well as the listed ones)
         names += [n for n in shotgun_table() if n not in names]
     return names
@@ -15234,7 +15240,12 @@ LIGHTNING_ROD = "Lightning Rod"
 SHOCKCHAIN_ROD = "Shockchain Arrow"  # (COV77: its arrow lodges as a Lightning Rod)
 ROD_MAKERS = (LIGHTNING_ROD, SHOCKCHAIN_ROD)
 ROD_BEAM_MAKERS = {"Lightning Arrow": "MEDIUM: named by the Rod's own text",
-                   "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'"}
+                   "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'",
+                   # (PARSE2's 1.0 name sweep) 1.0's beams moved with the crossbow pair swap: Shockburst Shards (0.5's
+                   # Galvanic Shards) "no longer ... Chains" (1.0.0 line 916), Galvanic Rounds (0.5's Shockburst Rounds)
+                   # "emit Chaining Lightning beams when they Hit" (the 1.0 overlay's description; Beam set
+                   # number_of_chains 2)
+                   "Galvanic Rounds": "MEDIUM-LOW: its 1.0 text's 'Chaining Lightning beams'"}
 ROD_CHAINS, ROD_LIFE, ROD_LIMIT = 8.0, 20.0, 10.0  # (lightning_rod_number_of_chains_allowed, its duration, its Limit)
 ROD_BEAMS_STAT, ROD_CHAINS_STAT = "lightning_arrow_maximum_number_of_extra_targets", "number_of_chains"
 ROD_ENTRY = "model-ramp14-lightning-rod-chains"
@@ -31720,7 +31731,9 @@ def _shotgun_skill_files(files: tuple[str, ...]) -> tuple[tuple[str, float | Non
             labels = tuple(part.split('"', 1)[0] for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part)
             sd = next((float(m.group(1)) for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part
                        for m in [_SPREAD_SD.search(part)] if m), None)
-            rows.append((name.group(1), sd, labels))
+            # (the 1.0 data's context templates, "X (<<support_context_spell>>)": the bridge's GAP5 block strips them)
+            clean = re.sub(r"\s*\(\s*(<<[^>]*>>)?\s*\)\s*$", "", name.group(1))
+            rows.append((clean, sd, labels))
     return tuple(rows)
 
 
@@ -31764,7 +31777,11 @@ class _ShotgunNames:
 
 SHOTGUN_SKILLS = _ShotgunNames()
 SEQUENCE_SKILLS = frozenset({"Crossbow Shot", "Explosive Shot", "High Velocity Rounds", "Glacial Bolt", "Rapid Shot",
-                             "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem"})
+                             "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem",
+                             "Galvanic Rounds"})
+# (PARSE2's 1.0 name sweep, 13 Dec) "Galvanic Rounds": 1.0's name for 0.5's Shockburst Rounds (the crossbow pair swap,
+# renames_1_0.yaml), still sequence-fired (checked: the 1.0 overlay's GalvanicRoundsPlayer Projectile set carries
+# projectiles_crossbow_barrage, as every other name here but Oil Barrage / Requiem; no 0.5 skill has the name).
 # (MECHB44, the manager 04:15-04:40; RESEARCH35 R35-15, projectile-group-rule-scope.md) KeywordPopups 74 caps only
 # projectiles fired "from the same source at the same time" (a simultaneous spread); ones fired in sequence can each hit,
 # and crossbow skills are exempt (KeywordPopups 122). Bows: one arrow of a plain shot's spread hits a target, MEDIUM-HIGH
@@ -45733,7 +45750,7 @@ def group_exception_model(main: Skill | None, stats: dict,
 CROSSBOW_SEQUENCE_ENTRY = "model-mechb45-crossbow-sequence-projectiles"
 CROSSBOW_SEQUENCE_RATIO = {"Crossbow Shot": 10.0, "Explosive Shot": 10.0, "High Velocity Rounds": 10.0,
                            "Glacial Bolt": 10.0, "Rapid Shot": None, "Armour Piercing Rounds": None, "Ice Shards": None,
-                           "Shockburst Rounds": None, "Requiem": None}  # crossbow_barrage_attack_time_ratio_% or None
+                           "Shockburst Rounds": None, "Requiem": None, "Galvanic Rounds": None}  # crossbow_barrage_attack_time_ratio_% or None
 CROSSBOW_DEFAULT_RATIO, CROSSBOW_ROW_RATIO = 100.0, 10.0  # PoB's default when unspecified; the sibling skills' 10
 
 

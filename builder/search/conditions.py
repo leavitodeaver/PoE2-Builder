@@ -1801,7 +1801,9 @@ ENDURANCE_SUPPORTS = {"Enduring Impact I": ("stun", 1.0), "Enduring Impact II": 
 # stats and keep them; second source: 1.0.0 line 1174's own list I, II, III.) The 1.0 gem description isn't known
 # before the 11 Dec export: ENDURANCE_SUPPORT_TEXT keeps 0.5's text (WAITS-1.0-DATA).
 ENDURANCE_PER_FULL_BREAK_10 = 0.10 * models.BOSS_POWER  # (Surpassing: 2 charges a Full Break of a Unique boss)
-BREAK_ENDURANCE_10 = ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance")
+BREAK_ENDURANCE_10 = ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance", "Armour Break")
+# ("Armour Break": the 1.0 data's name for 0.5's Armour Break I, the same gem SupportArmourBreakPlayer: PARSE2's 1.0 name
+# sweep, 13 Dec; the 1.0 overlay's Gems.lua; renames_1_0.yaml's merged row)
 # (R10 MECH147, 1.0.0 lines 1239 / 1240, routed from MECHCB1) "Enduring Impact I: ... +10% Surpassing Chance to gain an
 # Endurance Charge per enemy Power on Heavily Stunning with Supported Skills" (II: +15%): on a Unique boss (20 Power,
 # models.BOSS_POWER) 200% / 300% Surpassing = 2 / 3 Endurance Charges a Heavy Stun (KeywordPopups SurpassChance: one per
