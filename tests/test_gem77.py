@@ -26,8 +26,8 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 50
-    new_10 = {"Frantic Rapid Attacks"}  # (a 1.0 name, line 1321: not in the 0.5 data)
+    assert len(GONE_GEMS_10) == 52  # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec)
+    new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical"}  # (1.0 names: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
     # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable

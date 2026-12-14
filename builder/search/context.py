@@ -175,6 +175,14 @@ GONE_GEMS_10: dict[str, str] = {
         ("Refutation", 1044))},
     "Catharsis": _GONE_10_DELETED.format(1205),
     "Volatility": _GONE_10_DELETED.format(1371),
+    # (THE USER 14 Dec, the search recommended it: "inexorable crit ... which I don't think exists anymore") The 1.0.0
+    # notes, lines 1277 / 1278: "Inexorable Critical I / II: Can no longer be obtained". The 1.0 files keep the same gems
+    # (SupportGemInevitableCritical / ...Two) under new names (renames_1_0.yaml, GAP3), and PoB's 1.0 data overlay offers
+    # them by those names, so the old names above missed them. Not a blanket rule for renamed gone gems: Projectile
+    # Acceleration III's id became Ballistics, which poe2db lists as a current support (checked 14 Dec), so it stays.
+    # UNVERIFIED against poe2db for these two (no page found): a re-check line belongs in r10/recheck.
+    "Inexorable Critical": _GONE_10.format(1277) + " (the 1.0 files' name for Inexorable Critical I)",
+    "Avowed Inexorable Critical": _GONE_10.format(1278) + " (the 1.0 files' name for Inexorable Critical II)",
 }
 # Deleted outright in 1.0 (no imported copy survives): lines 1205, 1371 (A65-101 checked: every "deleted ... logging in"
 # line in 1.0.0.md is 555, 1205 or 1371). AUDIT66 A66-40 (the manager's ruling, 8 Dec): GONE_GEMS_10 is THE removed-gems
