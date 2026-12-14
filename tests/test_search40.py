@@ -270,10 +270,14 @@ def test_finalize_spends_ascendancy_points_the_search_left_unspent():
             state["spent"], state["score"] = after, score_after
         # (TRAIN174) the fake tree answers Tree.ascendancy_points (R10 NEWD2's finalize reads it): no virtual nodes, all 8
         tree = SimpleNamespace(ascendancy_round=None, ascendancy_points=lambda: 8)
-        return SimpleNamespace(build=build, step=step, tree=tree), ran, state
+        # (GGG6, bt23) finalize settles the build (one more resolve) before it reads the score it compares with
+        settles: list[int] = []
+        return SimpleNamespace(build=build, step=step, tree=tree, settles=settles,
+                               resolve=lambda: settles.append(len(ran))), ran, state
 
     s, ran, state = search(0, 8, 10.5)
     assert Search.spend_ascendancy(s) and ran == ["ascendancy points"] and state["spent"] == 8
+    assert s.settles == [0]  # (settled once, before the round)
     s, ran, state = search(8, 8, 10.5)
     assert not Search.spend_ascendancy(s) and ran == []
     s, ran, state = search(2, 8, 9.0)  # (spent, the score fell: put back)

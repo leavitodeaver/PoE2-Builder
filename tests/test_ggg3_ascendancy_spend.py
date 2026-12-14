@@ -263,3 +263,65 @@ def test_a_neutral_allocation_spends_the_points_when_every_gain_loses():
     tree = _tree(build, asc, {6: "Notable", 7: "Notable"}, [[6], [7]])
     assert tree.ascendancy_round(None)
     assert build.alloc == {7}
+
+
+def test_bt23_after_a_loss_the_try_with_fewest_lost_notables_comes_next():
+    """(GGG6, BUILDTEST6 bt23 Stormweaver Arc on main c9fef442c: 0 of 8 points spent) Every gaining what-if holds 2
+    (Tempest Caller: Arc's costs break once resolved) or 3 (Force of Will); in what-if order the tries ran out on near
+    copies of them and the clean allocation [4, 5], level by the what-if, was never tried. Now it comes second."""
+    asc = {1: [2, 3, 4, 5, 6], 2: [1], 3: [1], 4: [1], 5: [1], 6: [1]}
+    kinds = {i: "Notable" for i in (2, 3, 4, 5, 6)}
+    value = {2: -10.0, 3: -10.0, 4: 0.0, 5: 0.0, 6: 0.0}
+    whatif = {2: 1.0, 3: 0.5, 4: 0.0, 5: 0.0, 6: 0.0}
+    build = _Build(set(), value, whatif)
+    tree = _tree(build, asc, kinds, [[2, 3], [2, 4], [2, 5], [3, 4], [3, 5], [3, 6], [4, 5]])
+    tried = _spy(tree)
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {4, 5}
+    assert tried == [[2, 3], [4, 5]], tried
+
+
+class _UnsettledBuild(_Build):
+    """(GGG6, bt23) a build whose score reads 1.0 high until its first resolve (the search's resolve settles over more
+    than one pass: bt23 9.781 -> 9.515 with nothing changed)."""
+
+    def __init__(self, alloc, value, whatif):
+        self.unsettled = 1.0
+        super().__init__(alloc, value, whatif)
+
+    def value(self):
+        return super().value() + self.unsettled
+
+    def resolve(self):
+        self.unsettled = 0.0
+        super().resolve()
+
+    def node_deltas(self, cases):  # (a what-if reads the same unsettled state the build is in)
+        return [(s + self.unsettled, x) for s, x in super().node_deltas(cases)]
+
+    def snapshot(self):
+        return (set(self.alloc), self.score, self.unsettled)
+
+    def restore(self, snap):
+        self.alloc, self.score, self.unsettled = set(snap[0]), snap[1], snap[2]
+
+
+def test_bt23_the_tries_are_judged_against_the_build_resolved_once_more(monkeypatch):
+    """A clean allocation gaining 0.5 for real read as a loss against the unsettled score (4.5 after its own resolve
+    against 5.0); against the build resolved as it is (4.0) it gains and is kept."""
+    monkeypatch.delenv(Tree.SWITCH_SNAPSHOT, raising=False)
+    asc = {1: [7], 7: [1]}
+    build = _UnsettledBuild(set(), {7: 0.5}, {7: 0.5})
+    assert build.score == 1.0
+    tree = _tree(build, asc, {7: "Notable"}, [[7]])
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {7} and build.score == 0.5
+
+
+def test_bt23_a_round_that_keeps_nothing_gives_the_unsettled_build_back(monkeypatch):
+    monkeypatch.delenv(Tree.SWITCH_SNAPSHOT, raising=False)
+    asc = {1: [7], 7: [1]}
+    build = _UnsettledBuild(set(), {7: -0.5}, {7: 0.5})
+    tree = _tree(build, asc, {7: "Notable"}, [[7]])
+    assert not tree.ascendancy_round(None)
+    assert build.alloc == set() and build.score == 1.0 and build.unsettled == 1.0
