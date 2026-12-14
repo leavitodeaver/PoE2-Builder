@@ -63,8 +63,12 @@ def test_10_red_kept_tanky_row(r10, monkeypatch):
 def test_10_worst_case(r10):
     u, e = boss_hits.shares(_stats(bosses.WORST))
     assert u == pytest.approx(1 / 22)  # Zarokh's Death Touch: the highest no-evade share
-    assert u + e == pytest.approx(4 / 11 + 2 / 9)  # the 0.x worst case total: Block unchanged
+    assert u + e == pytest.approx(4 / 11)  # Xesht's: the highest REAL unblockable share (the manager, 13 Dec 07:56)
     assert "1.0" in boss_hits._worst_shares10()[2]
+
+
+def test_worst_case_05_keeps_its_composite(r05):
+    assert boss_hits.shares(_stats(bosses.WORST)) == pytest.approx((4 / 11, 2 / 9))
 
 
 def test_10_note_and_roll_row(r10):

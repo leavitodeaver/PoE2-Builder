@@ -96,20 +96,17 @@ def _shares10(name: str) -> tuple[float, float]:
 
 def _worst_shares10() -> tuple[float, float, str]:
     """The worst-case pinnacle under 1.0 (the user's 12 Nov rule, the highest of each stat): the highest real preset's
-    no-evade share (Zarokh's Death Touch), and the SAME unblockable total as the 0.x worst case (its no-evade +
-    evadable-unblockable columns, each the highest real preset's), so only evasion moves here, not Block. That 0.x
-    total (Xesht's 4/11 + Kulemak's 2/9 = 59%) is above any real preset's (Xesht's 36%): a question for the manager,
-    kept as it was (no Block credit added on an unasked change)."""
+    no-evade share (Zarokh's Death Touch), and the highest REAL preset's unblockable share (Xesht's 4/11). The manager's
+    ruling, 13 Dec 07:56: "a composite above every real boss isn't a worst case anyone fights". The 0.x worst case
+    summed two bosses' columns (Xesht's 4/11 no-evade + Kulemak's 2/9 evadable = 59%); the 0.5 rules keep it."""
     from builder.search import bosses
     real = [n for n in bosses.REAL if n in RED_FLASH]
     una = max(real, key=lambda n: _shares10(n)[0])
-    u = _shares10(una)[0]
-    unblockable = (max(RED_FLASH[n][0] / RED_FLASH[n][2] for n in real)
-                   + max(RED_FLASH[n][1] / RED_FLASH[n][2] for n in real))
-    top = max(sum(_shares10(n)) for n in real)
-    return u, max(unblockable - u, 0.0), (f"1.0: the highest no-evade share {u:.0%} ({una}'s Death Touch); "
-                                          f"{unblockable:.0%} unblockable, the 0.x worst case's total (the highest real "
-                                          f"preset's alone: {top:.0%})")
+    blk = max(real, key=lambda n: sum(_shares10(n)))
+    u, unblockable = _shares10(una)[0], sum(_shares10(blk))
+    return u, max(unblockable - u, 0.0), (f"1.0: the highest no-evade share {u:.0%} ({una}'s Death Touch), the highest "
+                                          f"real unblockable share {unblockable:.0%} ({blk}'s; the manager's 13 Dec "
+                                          "ruling: no composite above every real boss)")
 
 
 def roll_share(stats: dict) -> tuple[float, str]:

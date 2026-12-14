@@ -6451,9 +6451,9 @@ def ailment_summed_row(rate: float, row_rate: float) -> str:
 # trigger fires and nothing is cast): capped at what the income pays, the lower reading. (Checked, MECHD25: the
 # stats triggered_skills_ignore_cost and skill_usable_with_insufficient_mana sit on no table row (audit39 gf.py uses:
 # Mods, PassiveSkills, every stat set), and KeywordPopups Energy / Meta state no cost rule: nothing lets a trigger
-# skip its cost in this data.) Left out: the build's other
-# skills' costs (a looser cap); its pool spent once over the fight (a tighter one); objective.SUSTAIN_LEFT_OUT's
-# sources; for Life, the boss's hits that also drain it (a looser cap).
+# skip its cost in this data.) The build's other skills' costs come off the income as a fixed spend (Mana:
+# Assumptions.press_mana, MECHD33; Life: press_life, R10 MODEL25 A67-267); for Life, the boss's hits that also drain
+# it come off too (R10 MODEL24, 028ba7d45). Left out: objective.SUSTAIN_LEFT_OUT's sources.
 MANA_CAP_LABEL = "Mana paid a second: the use rate the build can sustain*"
 COST_FEED_FIELDS = {"Mana": "manaPerSecond", "Life": "lifePerSecond", "EnergyShield": "esPerSecond"}
 ES_COST_FIELD = "ESPerSecondCost"  # (MECHB66: PoB's per-second Energy Shield cost, CalcOffence 6217)
@@ -6508,8 +6508,9 @@ def main_hit_income(got: dict[str, float], made: dict[str, float]) -> float:
 # Before, the whole build's DPS was taken to move with s, so a pool with no income that couldn't pay the whole fight read
 # x0 ("never finished") even when the other skills end the fight; and every capped build read its fight long. Now the
 # fight's length is the boss's pool / (D_main s + D_other) (`main` = D_main / (D_main + D_other) at the full pace): a
-# build with other damage never reads 0 from one dry pool. The other skills' own costs are not read here (each pays its
-# own; the build's other cost lines are said in the row), and the time the main waits goes to them: PoB's Full DPS
+# build with other damage never reads 0 from one dry pool. The other skills' own costs come off the income as a fixed
+# spend (Mana: Assumptions.press_mana; Life: press_life, R10 MODEL25 A67-267), the main group's children count with
+# the main (Assumptions.main_children_dps, A67-267), and the time the main waits goes to them: PoB's Full DPS
 # already counts them at their own rates, so nothing is added for it. The named-main over-half rule still judges the
 # build. MEDIUM-LOW (the main's share read from the stats with flasks on, the fight from the no-flask reading).
 
@@ -6676,7 +6677,8 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                   + f" run at x{worst:.3f}, and {main}'s DPS with them"
                   + (" (meta-triggered spells pay their own costs: RESEARCH60 R60-4, HIGH; a trigger the build can't "
                      "pay for taken as not cast, UNVERIFIED)" if triggered else "")
-                  + ". Not counted: the build's other skills' costs"),
+                  + ". The build's other skills' costs come off the income as a fixed spend (their Mana: "
+                     "Assumptions.press_mana; their Life: press_life, A67-267)"),
         "confidence": "MEDIUM (the rates and costs PoB's; the income the sustain share's own)",
         "play": ((f"This build spends {pool} faster than it recovers it ({spend:,.0f} against {income:,.0f} a second): add "
                   f"{pool} recovery (regeneration, leech, on hit, a flask) or cheaper skills; as built it keeps up "
