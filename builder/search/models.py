@@ -17973,10 +17973,25 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
 # Shockchain Arrow (KeywordPopups LightningAilment) but no other skill's Electrocute share is published yet (an UNDERCOUNT
 # where the build Electrocutes with other skills, labelled; MECH-A's item). Siphoning Strike's Power Charge on a consume
 # is not counted here (MECH-C's charges). MEDIUM.
+# (R10 GEM10, 13 Dec 2026; 1.0.0 line 916) 1.0 swapped the crossbow pair: 0.5's Shockburst Rounds is 1.0's Galvanic
+# Rounds (its sets "Projectile" / "Beam": no Pulse), and 0.5's Galvanic Shards became Shockburst Shards, which "Now causes
+# a pulse of damage when hitting shocked enemies, dealing more Damage and having higher Area of Effect based on the
+# number of fragments that hit. It can no longer Shock or build up Electrocution". The 1.0 data (overlay game-27353744
+# act_str.lua ShockburstShardsPlayer): "Rapidly fire charged bolts that fragment in flight, releasing damaging pulses
+# upon Hitting an enemy affected by a Lightning Ailment ... These fragments can Merge"; sets "Projectile" (54% at 20)
+# and "Pulse" (47% at 20, a 1.5 m area, +10% more Area of Effect per Merged fragment that generated the pulse); both
+# carry never_shock and active_skill_electrocutes_as_though_dealt_damage_+%_final -100. So it is Shockburst Rounds' row
+# again under its 1.0 name: the Pulse only on hits that find the boss Shocked or Electrocuted (the game's text names
+# any Lightning Ailment, the patch note "shocked": the wider data text taken), from the build's other sources, no
+# consume. The pulse's damage "based on the number of fragments that hit": read as Merging (KeywordPopups Merging,
+# "combine their damage into a single Hit"): the pulse scales with the Merged fragments as the bolt's hit does, which
+# the shotgun fragment model's skill-wide DPS line gives both sets alike (MEDIUM-LOW; RE-CHECK at 1.0,
+# r10/recheck/GEM10.md). Its growing area moves no lone-boss number beyond area readers (not claimed to move none).
 SHOCK_SETS = {
     "Siphoning Strike": ("Dash", "Shockwave", True, "model-gem19-siphoning-strike-shock"),
     "Shockburst Rounds": ("Projectile", "Pulse", False, "model-gem19-shockburst-rounds-lightning-ailment"),
     "Shockchain Arrow": ("Projectile", "Shockwave", True, "model-gem19-shockchain-arrow-lightning-ailment"),
+    "Shockburst Shards": ("Projectile", "Pulse", False, "model-gem10-shockburst-shards-pulse"),
 }
 
 
