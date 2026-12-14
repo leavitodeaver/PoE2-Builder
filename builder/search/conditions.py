@@ -16006,7 +16006,10 @@ class Conditions:
     def main_cannot_break(self, skills: list[dict]) -> str:
         """(PBEXPORT7; the manager's 13 Dec 20:15 ruling) Why the main skill Breaks no Armour ("" when it can): a
         NO_BREAK_SUPPORTS support with it, or a support's cannot_break_armour on its activeSkills entry (`skills`, the bridge's,
-        supportStats holding CANNOT_BREAK). An active's OWN stat (Leap Slam, Sunder, High Velocity Rounds) isn't read here."""
+        supportStats holding CANNOT_BREAK), or (the manager 14 Dec 03:39) the main's OWN cannot_break_armour on the stat
+        set it uses (the bridge's setStats; checked: every set of Leap Slam, Sunder (Wave, Shockwave) and High Velocity
+        Rounds (Projectile, Vs Armour Broken) carries it in PoB 0.5's act_str.lua and the 1.0 overlay's: the game's stat
+        is the evidence)."""
         for support, words in NO_BREAK_SUPPORTS.items():
             if self.main_supported_by(support):
                 return f"{support}: {words}"
@@ -16016,6 +16019,12 @@ class Conditions:
                     and (group is None or s.get("group") in (None, group.get("index")))
                     and number((s.get("supportStats") or {}).get(CANNOT_BREAK))):
                 return "a support's cannot_break_armour on it (the game's stat)"
+        for s in skills:  # (PBEXPORT7: its own stat, per stat set)
+            if not s.get("disabled") and s.get("name") == self.main_skill and (
+                    group is None or s.get("group") in (None, group.get("index"))):
+                own = next((r for r in s.get("setStats") or [] if r.get("chosen")), None)
+                if own is not None and number((own.get("stats") or {}).get(CANNOT_BREAK)):
+                    return f"its own stat set '{own.get('label') or own.get('index')}' carries cannot_break_armour (the game's stat)"
         return ""
 
     def main_supported_by(self, support: str) -> bool:
@@ -19061,6 +19070,7 @@ class Conditions:
                   if n.get("enabled", True) and n["name"] != self.main_skill
                   and not (every.get(n["name"]) or {"support": True}).get("support")}
         raw = self.build.call("activeSkills", levelStats=[self.main_skill, *sorted(beside)],
+                              setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)

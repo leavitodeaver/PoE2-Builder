@@ -58,7 +58,7 @@ def test_the_main_gate_reads_a_support_s_stat_and_nothing_else():
     stat = [{"name": "Earthquake", "group": 1, "supportStats": {conditions.CANNOT_BREAK: 1}}]
     assert "cannot_break_armour" in _cond(["Earthquake", "Runeforged Blades"], stat)
     assert _cond(["Earthquake", "Brutality I"], [{"name": "Earthquake", "group": 1, "supportStats": {}}]) == ""
-    # an active's OWN stat (levelStats) isn't read by this gate
+    # levelStats (every set merged) is not what the gate reads: setStats is
     own = [{"name": "Earthquake", "group": 1, "supportStats": {}, "levelStats": {conditions.CANNOT_BREAK: 1}}]
     assert _cond(["Earthquake"], own) == ""
 
@@ -70,3 +70,13 @@ def test_the_basis_names_the_support(monkeypatch):
              "_break_others": [("Side Slam", 100.0, "Side Slam 100/s")]}
     _, basis = conditions._armour_broken(["Break 100 Armour on Hit"], stats)
     assert "Breaks no Armour (Battershout" in basis
+
+
+def test_the_main_gate_reads_its_own_stat_on_the_set_it_uses():
+    """(the manager 14 Dec 03:39) the main's OWN cannot_break_armour, on the stat set it uses (the bridge's setStats)."""
+    sets = [{"index": 1, "label": "Wave", "chosen": True, "stats": {conditions.CANNOT_BREAK: 1}},
+            {"index": 2, "label": "Shockwave", "chosen": False, "stats": {}}]
+    own = [{"name": "Sunder", "group": 1, "supportStats": {}, "setStats": sets}]
+    assert "'Wave'" in _cond(["Sunder"], own, main="Sunder")
+    other = [{**own[0], "setStats": [{**sets[0], "chosen": False}, {**sets[1], "chosen": True}]}]
+    assert _cond(["Sunder"], other, main="Sunder") == ""  # (the set in use doesn't carry it)
