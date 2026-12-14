@@ -61,3 +61,20 @@ def test_a_shade_draws_the_boss_s_uses_and_a_plain_copy_only_the_dodged_one():
     assert dps == 0.0 and mods == []  # (no dodging rolls: nothing aims at a copy)
     dps, _, notes = models.void_illusion_model(400.0, 4.0, main="Boneshatter", fight_gap=2.5, use_every=1.5, draws=False)
     assert dps == pytest.approx(400.0 * plain) and "draws no attacks" in notes[-1]["basis"]
+
+
+def test_a_copy_s_remnants_come_from_the_build_s_own_gem_level_and_quality():
+    """AUDIT95 A67-306: the copy skill's chance_%_to_create_additional_remnant at the build's gem (bt20: level 2 / quality
+    20 -> 24 on real PoB, POE2T20316), not the level-20 gem's 76; the level-20 76 only when the build can't be read."""
+    class Build:
+        def call(self, method, **kw):
+            return {"skills": [{"name": "Lingering Illusion", "group": 5, "levelStats": {}},
+                               {"name": "", "group": 5, "levelStats": {"chance_%_to_create_additional_remnant": 24}},
+                               {"name": "", "group": 7, "levelStats": {"chance_%_to_create_additional_remnant": 99}}]}
+    chance = models.lingering_chance(Build())
+    assert chance[0] == 24.0 and "own level and quality" in chance[1]
+    stats = {"_boss": "Arbiter of Ash"}
+    low = models.lingering_illusion_rate(stats, chance=chance)[0]
+    assert low == pytest.approx(models.lingering_illusion_rate(stats)[0] * 1.24 / 1.76)
+    assert models.lingering_illusion_rate({**stats, "_lingering_chance": chance})[0] == pytest.approx(low)
+    assert models.lingering_chance(object())[0] == 76.0  # (a stand-in build: the level-20 fallback)

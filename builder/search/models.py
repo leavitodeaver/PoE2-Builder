@@ -20795,7 +20795,32 @@ VOID_ILLUSION = "Void Illusion"
 VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
 VOID_COPY_SECONDS = 2.0  # VoidIllusionSpawnPlayer base_skill_effect_duration 2000 (PoB 0.5 and the 1.0 overlay)
 LINGERING_COPY_SECONDS = 3.0  # LingeringIllusionSpawnPlayer base_skill_effect_duration 3000 (PoB 0.5 and the 1.0 overlay)
-LINGERING_REMNANTS_A_COPY = 1.76  # 1 + its level-20 chance_%_to_create_additional_remnant 76 (assumptions.LINGERING_OWN_CHANCE)
+LINGERING_REMNANTS_A_COPY = 1.76  # 1 + its level-20 chance_%_to_create_additional_remnant 76: the FALLBACK only
+# (PBEXPORT7, AUDIT95 A67-306, an OVERCOUNT at a low gem: was the level-20 gem's 1.76 for every build) A copy's Remnants:
+# 1 + the copy skill's OWN chance_%_to_create_additional_remnant at the build's gem level and quality (lingering_chance):
+# +4% a level (0 at 1, 76 at 20, the overlay's and PoB 0.5's LingeringIllusionSpawnPlayer levels) and +1% a quality point.
+# Quality reaches the copy (checked: the game's GrantedEffectQualityStats row 188 sits on GrantedEffect 313,
+# LingeringIllusionSpawnPlayer, stat chance_%_to_create_additional_remnant at 1000 permille; PoB 0.5's and the overlay's
+# qualityStats on that skill say the same; real PoB POE2T20316, bt20on.xml's level 2 / quality 20 gem: the copy skill (an
+# unnamed activeSkills entry in Lingering Illusion's group) reads 24 = 4 + 20). Not read (a stand-in build): the
+# level-20 76%, said.
+LINGERING_CHANCE_STAT = "chance_%_to_create_additional_remnant"
+
+
+def lingering_chance(build) -> tuple[float, str]:
+    """(PBEXPORT7, A67-306) (the Lingering Illusion copy skill's chance_%_to_create_additional_remnant, how): PoB's value
+    for the unnamed copy skill in an enabled Lingering Illusion group (its level and quality), else the level-20 76%."""
+    try:
+        skills = [s for s in build.call("activeSkills", levelStats=[""])["skills"] if not s.get("disabled")]
+    except Exception:
+        skills = []
+    groups = {s.get("group") for s in skills if s.get("name") == "Lingering Illusion"}
+    for s in skills:
+        value = (s.get("levelStats") or {}).get(LINGERING_CHANCE_STAT)
+        if s.get("name") == "" and s.get("group") in groups and value is not None:
+            return number(value), (f"{number(value):g}% at the gem's own level and quality (the copy skill's "
+                                   f"{LINGERING_CHANCE_STAT}, PoB's)")
+    return 76.0, "76% (the level-20 gem's: the build's own gem not read)"
 # (PBEXPORT7, the manager 14 Dec 03:39: does the copy draw the boss's attacks?) WHICH boss uses reach a copy:
 # - 1.0's Void Illusion makes SHADES ("creates a short-lived Shade whenever you dodge roll", ActiveSkills void_illusion,
 #   snapshot-27353744; the overlay's VoidIllusionSpawnPlayer carries SkillType.CreatesShades), and KeywordPopups Shade:
@@ -20841,10 +20866,14 @@ def copies_destroyed(gap: float, copy_seconds: float, use_every: float, cooldown
     return min(made, dodges, 1 / use_every) * min(max(share, 0.0), 1.0)
 
 
-def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False) -> tuple[float, str]:
-    """(PBEXPORT7) (Lingering Illusion's Power Charge Remnants a second at gem level 20, how) from the build's dodge
-    rolls (roll_cadence(stats, reliant)) and the boss preset's uses (see the note above)."""
+def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
+                            chance: tuple[float, str] | None = None) -> tuple[float, str]:
+    """(PBEXPORT7) (Lingering Illusion's Power Charge Remnants a second, how) from the build's dodge rolls
+    (roll_cadence(stats, reliant)) and the boss preset's uses (see the note above); `chance`: lingering_chance's (the
+    copy's additional-Remnant %, how), else stats["_lingering_chance"], else the level-20 76%."""
     stats = stats or {}
+    chance = chance or stats.get("_lingering_chance") or (76.0, "76% (the level-20 gem's: the build's own gem not read)")
+    per = 1 + max(number(chance[0]), 0.0) / 100
     gap, roll_how = roll_cadence(stats, reliant)
     use, where = boss_use_every(stats)
     if gap <= 0:
@@ -20854,13 +20883,13 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False) ->
     dodge_gap = roll_cadence(stats, False)[0] or math.inf  # (no dodging rolls: nothing aims at a copy)
     copies = copies_destroyed(gap, LINGERING_COPY_SECONDS, use, draws=False, dodge_gap=dodge_gap)
     rows = [copies_destroyed(gap, LINGERING_COPY_SECONDS, use, draws=False, dodge_gap=dodge_gap, share=s)
-            * LINGERING_REMNANTS_A_COPY for s in DODGED_ON_COPY_ROWS]
-    drawn = copies_destroyed(gap, LINGERING_COPY_SECONDS, use) * LINGERING_REMNANTS_A_COPY
-    return copies * LINGERING_REMNANTS_A_COPY, (
+            * per for s in DODGED_ON_COPY_ROWS]
+    drawn = copies_destroyed(gap, LINGERING_COPY_SECONDS, use) * per
+    return copies * per, (
         f"copies from the build's rolls, {roll_how}; the copy draws no attacks (no taunt or Shade in its game data; "
         f"poe2db unchecked), so only the boss use a dodging roll dodged reaches it ({where}: a use every {use:.2f} s; "
         f"{DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED): {copies:.3f} copies a second x "
-        f"{LINGERING_REMNANTS_A_COPY:g} Power Charge Remnants (THE USER's 13 Dec ruling, 'from the build'); rows: none "
+        f"{per:g} Power Charge Remnants ({chance[1]}) (THE USER's 13 Dec ruling, 'from the build'); rows: none "
         f"land on it {rows[0]:.3f}/s, every dodged use does {rows[1]:.3f}/s, every boss use while it stands "
         f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0")
 
