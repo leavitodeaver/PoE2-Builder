@@ -2,7 +2,7 @@
 (conditions.no_event_rate's note): each line the audit found has its own event from the build, or reads 0 with a note."""
 import pytest
 
-from builder.search import conditions
+from builder.search import conditions, models
 
 
 @pytest.fixture(scope="module")
@@ -100,8 +100,8 @@ def test_mist_raven_culls_at_the_builds_kills_and_lingering_illusion_at_the_user
     illusion = ("While active, creates a short-lived illusory copy of yourself whenever you dodge roll. The copy can be "
                 "damaged by enemies, and copies that are destroyed by an enemy will drop a Remnant that grants you a "
                 "Power Charge on pickup.")
-    rate, how = conditions._charge_rate(illusion, "Power", STATS)  # (the user's ruling: a copy destroyed every 5 s)
-    assert rate == pytest.approx(0.352) and "5 s" in how and "the user" in how
+    rate, how = conditions._charge_rate(illusion, "Power", STATS)  # (PBEXPORT7: THE USER's 13 Dec ruling)
+    assert rate == pytest.approx(models.lingering_illusion_rate(STATS)[0]) and rate > 0 and "from the build" in how
 
 
 def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine, monkeypatch):

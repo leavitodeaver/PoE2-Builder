@@ -12259,6 +12259,26 @@ function bridge.activeSkills(args)
 			end
 			skills[#skills].levelStats = bridge.addRenamed10(stats)  -- (PBEXPORT5, A80-45: 0.5 ids read their 1.0 rename)
 		end
+		if wantStats[effect.name] and args and type(args.setStats) == "table" and effect.statSets and effect.statSets[1] then
+			-- (PBEXPORT7, the manager 14 Dec 03:39) each stat set's value of the asked stats (args.setStats = { ids }),
+			-- and which set the skill uses now (its instance's statSet, else the first): a reader that must know a
+			-- stat PER SET (cannot_break_armour on Leap Slam / Sunder / High Velocity Rounds) rather than levelStats' merge
+			local instance = activeSkill.activeEffect.srcInstance
+			local chosen = instance and instance.statSet and instance.statSet[effect.id] or 1
+			local rows = { }
+			for k, set in ipairs(effect.statSets) do
+				local ok, built = pcall(calcLib.buildSkillInstanceStats, activeSkill.activeEffect, effect, set, altGemQuality())
+				local got = setmetatable({ }, { __jsontype = "object" })
+				for _, stat in ipairs(args.setStats) do
+					local value = ok and built and built[stat]
+					if type(value) == "number" then
+						got[stat] = value
+					end
+				end
+				rows[#rows + 1] = { index = k, label = set.label or "", chosen = (k == chosen), stats = got }
+			end
+			skills[#skills].setStats = rows
+		end
 		if args and args.supportStats then
 			-- the named stats of the supports on this skill, summed (conditions.armour_broken_uptime: Armour Break supports)
 			local stats = setmetatable({ }, { __jsontype = "object" })

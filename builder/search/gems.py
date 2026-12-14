@@ -219,7 +219,10 @@ KALGUURAN_LIMITS = ((80, 6), (65, 5), (45, 4), (33, 3), (17, 2), (1, 1))  # (cha
 GLOBAL_BENEFIT_SUPPORTS = frozenset({
     "Precision I", "Precision II", "Clarity I", "Clarity II", "Vitality I", "Vitality II", "Herbalism I", "Herbalism II",
     "Cannibalism I", "Cannibalism II", "Thornskin I", "Thornskin II", "Mysticism I", "Mysticism II", "Direstrike I",
-    "Direstrike II", "Upwelling I", "Upwelling II", "Warm Blooded", "Cool Headed", "Strong Hearted"})
+    "Direstrike II", "Upwelling I", "Upwelling II", "Warm Blooded", "Cool Headed", "Strong Hearted",
+    # (PBEXPORT7, the manager 14 Dec 03:39 via MAP4) flagged in 1.0's SupportGems (game-27353744: the last column, as the
+    # pin test reads it); 1.0-only gems (not in PoB 0.5's sup_*.lua: checked), so nothing moves on 0.5
+    "Puppet Master I", "Puppet Master II", "Atmospheric Mana"})
 LINEAGE_COPIES = re.compile(r"You can Socket (an|\d+) additional cop(?:y|ies) of each Lineage Support Gem", re.I)
 META_TRIALS = 3  # spells per meta gem tried for real (trigger rates show only after a resolve)
 # (SEARCH33) Support changes each side group gets per supports step (side_groups / optimize_supports), and how far the

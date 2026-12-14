@@ -3993,7 +3993,9 @@ CORPSE_SOURCES = {"Sacrifice": "your undead Reviving Minions in place of corpses
                                "them, capped by their revival (models.sacrifice_corpses, LOW)"}
 # Skills of those types that still work without a corpse: never set to 0, the part that needs corpses said in the guide
 CORPSE_OPTIONAL = {
-    "Raise Zombie": "consumes a Power Charge when there's no corpse; zombies from corpses not counted",
+    "Raise Zombie": ("a raise consumes a corpse or a Power Charge; the zombies from both are counted in its zombie-count "
+                     "row (MECHB53: the corpses the boss preset's adds and Sacrifice's undead minions supply, the Power "
+                     "Charges the build makes; AUDIT95 A67-310)"),
     "Unearth": "its bone spikes hit without corpses; its Bone Constructs only from the corpses and dead Reviving minions "
                "the build supplies (unearth_constructs)",
     # (Ritualist's As the Whispers Demand grants it with head_hunt_without_a_corpse; RitualSacrificePlayer's
@@ -20772,66 +20774,196 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
 # damaged by enemies, and copies that are destroyed by an enemy will cause damaging explosions. Copies created this way
 # have 1 Life"; the copy (VoidIllusionSpawnPlayer, GrantedEffectsPerLevel): Cooldown 4000 ms, 3 stored uses, 2 s
 # duration (base_skill_effect_duration 2000). So explosions a second = the copies the build's dodge rolls make (held to
-# 1 / cooldown: the stored uses only bunch them) x the share an enemy destroys. A boss destroying a copy is the boss's
-# AI (no data gives it): the user's own rate for dodge-roll copies, "the boss destroys one of your dodge-roll copies
-# every 5 s" (9 Nov, Lingering Illusion; questions_for_morning.md "Answered 9 Nov ~03:05" 2), is used here too: the
-# user confirmed on 20 Nov (card, 21:50; the manager 21:55) that Void Illusion's copies use the same rate (LOW: a flat
-# rate the boss's AI decides; these copies have 1 Life and last 2 s). A player who takes it rolls to feed
-# it (CLAUDE.md): every max(DODGE_EVERY, the time per destroyed copy) s, the rolls' time off the main skill (the user,
-# 7 Nov), not charged twice when another model already charges rolling, and only when the explosions beat that time.
-# Each explosion: PoB's own use (its useRates TotalDPS / speed). Counted whether or not its group is in Full DPS (a
-# persistent buff: the copies come on their own), PoB's entry out of Full DPS. LOW.
+# 1 / cooldown: the stored uses only bunch them) x the share an enemy destroys.
+# (PBEXPORT7; THE USER's card, 13 Dec ~19:4x, via the manager 13 Dec 20:15: "From the build", replacing the flat "the
+# boss destroys one of your dodge-roll copies every 5 s" of 9 Nov, confirmed for Void Illusion 20 Nov) Copies come only
+# as often as the build dodge rolls (roll_cadence: one roll a move out of the boss's attacks, THE USER's 30 Nov ruling, or
+# the build's own rolling where it relies on rolling; no boss preset with a use rate: no rolls), and each is destroyed
+# only by a boss use that comes while it stands. A copy has 1 Life (Lingering Illusion's: 1% of yours) and lasts its own
+# duration (base_skill_effect_duration: Void Illusion 2000 ms, Lingering Illusion 3000 ms; the same in PoB's 0.5 data and
+# in the 1.0 overlay game-27353744), so it is destroyed with chance 1 - e^(-D / U), U the seconds between the boss
+# preset's damaging uses (bosses.USE_EVERY, slowed by the build's Slows as fight_move_gap reads them), those uses taken as
+# random in time, each one that comes while a copy stands reaching it (the copy stands where you rolled from, where the
+# boss aims: LOW, the upper reading of reach), and at most one copy destroyed a boss use. No rolls or no boss use rate:
+# 0, said. Rows: THE USER's literal reading (every roll's copy destroyed, at most one a boss use: min(1 / roll gap, 1 / U))
+# and no rolls (0). Skill-duration mods on the copies aren't read (a small UNDERCOUNT where the build has them).
+# Void Illusion: the fight's own rolls cost nothing extra (you roll to dodge anyway). A player who takes it may roll more
+# on purpose (CLAUDE.md): every max(DODGE_EVERY, its cooldown) s, the EXTRA rolls' time off the main skill (the user,
+# 7 Nov), not charged when another model already charges rolling (then the build rolls every DODGE_EVERY s at no cost
+# here), and only when that gain beats the time. Each explosion: PoB's own use (its useRates TotalDPS / speed). Counted
+# whether or not its group is in Full DPS (a persistent buff: the copies come on their own), PoB's entry out of Full
+# DPS. LOW.
 VOID_ILLUSION = "Void Illusion"
 VOID_ILLUSION_ENTRY = "model-gem27-void-illusion"
-ILLUSION_DESTROYED_EVERY = 5.0  # the user's rate for dodge-roll copies destroyed by a boss (9 Nov; Void Illusion's too: 20 Nov), LOW
+VOID_COPY_SECONDS = 2.0  # VoidIllusionSpawnPlayer base_skill_effect_duration 2000 (PoB 0.5 and the 1.0 overlay)
+LINGERING_COPY_SECONDS = 3.0  # LingeringIllusionSpawnPlayer base_skill_effect_duration 3000 (PoB 0.5 and the 1.0 overlay)
+LINGERING_REMNANTS_A_COPY = 1.76  # 1 + its level-20 chance_%_to_create_additional_remnant 76: the FALLBACK only
+# (PBEXPORT7, AUDIT95 A67-306, an OVERCOUNT at a low gem: was the level-20 gem's 1.76 for every build) A copy's Remnants:
+# 1 + the copy skill's OWN chance_%_to_create_additional_remnant at the build's gem level and quality (lingering_chance):
+# +4% a level (0 at 1, 76 at 20, the overlay's and PoB 0.5's LingeringIllusionSpawnPlayer levels) and +1% a quality point.
+# Quality reaches the copy (checked: the game's GrantedEffectQualityStats row 188 sits on GrantedEffect 313,
+# LingeringIllusionSpawnPlayer, stat chance_%_to_create_additional_remnant at 1000 permille; PoB 0.5's and the overlay's
+# qualityStats on that skill say the same; real PoB POE2T20316, bt20on.xml's level 2 / quality 20 gem: the copy skill (an
+# unnamed activeSkills entry in Lingering Illusion's group) reads 24 = 4 + 20). Not read (a stand-in build): the
+# level-20 76%, said.
+LINGERING_CHANCE_STAT = "chance_%_to_create_additional_remnant"
+
+
+def lingering_chance(build) -> tuple[float, str]:
+    """(PBEXPORT7, A67-306) (the Lingering Illusion copy skill's chance_%_to_create_additional_remnant, how): PoB's value
+    for the unnamed copy skill in an enabled Lingering Illusion group (its level and quality), else the level-20 76%."""
+    try:
+        skills = [s for s in build.call("activeSkills", levelStats=[""])["skills"] if not s.get("disabled")]
+    except Exception:
+        skills = []
+    groups = {s.get("group") for s in skills if s.get("name") == "Lingering Illusion"}
+    for s in skills:
+        value = (s.get("levelStats") or {}).get(LINGERING_CHANCE_STAT)
+        if s.get("name") == "" and s.get("group") in groups and value is not None:
+            return number(value), (f"{number(value):g}% at the gem's own level and quality (the copy skill's "
+                                   f"{LINGERING_CHANCE_STAT}, PoB's)")
+    return 76.0, "76% (the level-20 gem's: the build's own gem not read)"
+# (PBEXPORT7, the manager 14 Dec 03:39: does the copy draw the boss's attacks?) WHICH boss uses reach a copy:
+# - 1.0's Void Illusion makes SHADES ("creates a short-lived Shade whenever you dodge roll", ActiveSkills void_illusion,
+#   snapshot-27353744; the overlay's VoidIllusionSpawnPlayer carries SkillType.CreatesShades), and KeywordPopups Shade:
+#   "Enemies cannot distinguish between you and your Shades, and will target a Shade as if it were you": it DRAWS the
+#   boss's uses, so every use while it stands reaches it (1 - e^(-D/U), the reading above; draws=True).
+# - Lingering Illusion (0.5 and 1.0: "an illusory copy of yourself ... can be damaged by enemies") and 0.5's Void
+#   Illusion (the same words) say nothing of drawing attacks (checked: KeywordPopups has Taunt and Shade but no entry
+#   for these copies; the copy monsters Metadata/Monsters/Clone/*FourCloneImmobile extend clone.ot / cloneimmobile.ot,
+#   whose Stats hold no taunt / aggro / target stat, and its client Targetable says targetable = false; its one mod,
+#   9618 MirrorArrowEnergyShield, is Energy Shield; LingeringIllusionSpawnPlayer has no CreatesShades; poe2db not
+#   checked: UNVERIFIED). So only the use AIMED at it counts: the boss use the roll dodged, aimed at the spot you left
+#   where the copy now stands, at most one a dodging roll (the fight's own rolls, roll_cadence without rolling on
+#   purpose: each is a move out of one boss use; rolls on purpose dodge nothing and leave a copy nothing aims at), at
+#   most one a boss use; the share of those dodged uses that land on the copy's spot DODGED_ON_COPY is UNVERIFIED
+#   (labelled; the boss may track you instead): rows 0 (none reach it), 1 (every dodged use does) and the
+#   draws-attacks reading. Logged for Tuesday's auditor.
+DODGED_ON_COPY = 0.5
+DODGED_ON_COPY_ROWS = (0.0, 1.0)
+
+
+def boss_use_every(stats: dict | None = None) -> tuple[float, str]:
+    """(PBEXPORT7) (seconds between the boss preset's damaging uses, slowed by the build's Slows; 0 = no rate, the
+    preset) for `stats` (FIGHT_BOSS or "_boss", else bosses.DEFAULT; "enemySkillTime" as fight_move_gap reads it)."""
+    stats = stats or {}
+    name = stats.get(FIGHT_BOSS) or stats.get("_boss") or bosses.DEFAULT
+    scored = number(stats.get("enemySkillTime"))
+    slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
+    return number(bosses.USE_EVERY.get(name)) * slowed, name
+
+
+def copies_destroyed(gap: float, copy_seconds: float, use_every: float, cooldown: float = 0.0, draws: bool = True,
+                     dodge_gap: float = 0.0, share: float = DODGED_ON_COPY) -> float:
+    """(PBEXPORT7) Dodge-roll copies destroyed a second (see the notes above): a copy every `gap` s (held to 1 /
+    `cooldown`), each standing `copy_seconds`. `draws` (a Shade): destroyed by any boss use (one every `use_every` s,
+    random in time) while it stands. Else: only the use a DODGING roll (one every `dodge_gap` s; 0 = every roll)
+    dodged, `share` of them landing on it. At most one a boss use; 0 without rolls or boss uses."""
+    if gap <= 0 or use_every <= 0 or copy_seconds <= 0:
+        return 0.0
+    made = 1 / gap if cooldown <= 0 else min(1 / gap, 1 / cooldown)
+    if draws:
+        return min(made * (1 - math.exp(-copy_seconds / use_every)), 1 / use_every)
+    dodges = 1 / dodge_gap if dodge_gap > 0 else made
+    return min(made, dodges, 1 / use_every) * min(max(share, 0.0), 1.0)
+
+
+def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
+                            chance: tuple[float, str] | None = None) -> tuple[float, str]:
+    """(PBEXPORT7) (Lingering Illusion's Power Charge Remnants a second, how) from the build's dodge rolls
+    (roll_cadence(stats, reliant)) and the boss preset's uses (see the note above); `chance`: lingering_chance's (the
+    copy's additional-Remnant %, how), else stats["_lingering_chance"], else the level-20 76%."""
+    stats = stats or {}
+    chance = chance or stats.get("_lingering_chance") or (76.0, "76% (the level-20 gem's: the build's own gem not read)")
+    # (AUDIT95 A67-309) at most one additional Remnant a copy: a chance above 100% making a second one is UNVERIFIED,
+    # so it is capped at 100% and the uncapped reading is a row
+    raw = max(number(chance[0]), 0.0)
+    per, uncapped = 1 + min(raw, 100.0) / 100, 1 + raw / 100
+    gap, roll_how = roll_cadence(stats, reliant)
+    use, where = boss_use_every(stats)
+    if gap <= 0:
+        return 0.0, f"no dodge rolls ({roll_how}): no copies, 0 (THE USER's 13 Dec ruling)"
+    if use <= 0:
+        return 0.0, f"no boss use rate ({where}): no copy destroyed, 0 (THE USER's 13 Dec ruling)"
+    dodge_gap = roll_cadence(stats, False)[0] or math.inf  # (no dodging rolls: nothing aims at a copy)
+    copies = copies_destroyed(gap, LINGERING_COPY_SECONDS, use, draws=False, dodge_gap=dodge_gap)
+    rows = [copies_destroyed(gap, LINGERING_COPY_SECONDS, use, draws=False, dodge_gap=dodge_gap, share=s)
+            * per for s in DODGED_ON_COPY_ROWS]
+    drawn = copies_destroyed(gap, LINGERING_COPY_SECONDS, use) * per
+    return copies * per, (
+        f"copies from the build's rolls, {roll_how}; the copy draws no attacks (no taunt or Shade in its game data; "
+        f"poe2db unchecked), so only the boss use a dodging roll dodged reaches it ({where}: a use every {use:.2f} s; "
+        f"{DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED): {copies:.3f} copies a second x "
+        f"{per:g} Power Charge Remnants ({chance[1]}) (THE USER's 13 Dec ruling, 'from the build'); rows: none "
+        f"land on it {rows[0]:.3f}/s, every dodged use does {rows[1]:.3f}/s, every boss use while it stands "
+        f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0"
+        + (f"; the chance capped at 100% (a second extra Remnant UNVERIFIED): uncapped {raw:g}% "
+           f"{copies * uncapped:.3f}/s" if raw > 100 else ""))
 
 
 def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, pob: float = 0.0,
                         roll_seconds: float = DODGE_ROLL_SECONDS, charged: bool = False,
-                        main: str = "") -> tuple[float, list[dict], list[dict]]:
+                        main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
+                        where: str = "", draws: bool = True) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
-    `charged`: another model already has the build rolling every DODGE_EVERY s."""
+    `charged`: another model already has the build rolling every DODGE_EVERY s; `fight_gap`: seconds between the
+    fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
+    `where`; 0 = no rate); `draws`: its copies are Shades that draw the boss's uses (1.0), else only the dodged use
+    reaches one (DODGED_ON_COPY's note)."""
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
+    fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
     label = "Void Illusion: explosions when the boss destroys your dodge-roll copies*"
     out = {VOID_ILLUSION: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
     took = f"PoB rates the explosion at its cooldown ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
-    if blast <= 0:
+    if blast <= 0 or use_every <= 0:
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
-                          "entry_cut": out, "basis": took + "PoB gives the explosion no damage here"}]
-    cap = min(1 / cooldown if cooldown > 0 else float("inf"), 1 / ILLUSION_DESTROYED_EVERY)
-    every = DODGE_EVERY if charged else max(DODGE_EVERY, 1 / cap)
-    rate = min(1 / every, cap)
-    dps = rate * blast
-    busy = 0.0 if charged else min(roll_seconds / every, 0.95)
-    lost = busy * max(number(main_dps), 0.0)
-    basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, 2 s; it "
-             f"explodes only when an enemy destroys it: the boss destroys one every {ILLUSION_DESTROYED_EVERY:g} s at "
-             f"most (the user's rate for dodge-roll copies, 9 Nov, confirmed for Void Illusion 20 Nov; LOW), a roll every "
-             f"{every:g} s"
-             + (" (another model already has the build rolling)" if charged else " (rolling to feed it)")
-             + f": {rate:.3f} explosions a second at {blast:,.1f} each")
-    if dps <= lost:
+                          "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
+                                                             f"no boss use rate ({where}): no copy destroyed, 0")}]
+    hit = 1 - math.exp(-VOID_COPY_SECONDS / use_every)
+    free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
+    reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
+    free = copies_destroyed(free_gap, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+    purpose = max(DODGE_EVERY, cooldown)
+    busy = lost = 0.0
+    every, dps = free_gap, free
+    if not charged and (fight_gap <= 0 or purpose < fight_gap):
+        extra = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
+        p_busy = min(roll_seconds * extra, 0.95)
+        p_lost = p_busy * max(number(main_dps), 0.0)
+        p_dps = copies_destroyed(purpose, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+        if p_dps - p_lost > free:
+            every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
+    rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
+             + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
+    basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
+             f"{VOID_COPY_SECONDS:g} s; it explodes only when an enemy destroys it: "
+             + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
+                f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
+                f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
+                f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED)")
+             + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
+             + f": {dps / blast:.3f} explosions a second at {blast:,.1f} each")
+    if dps <= 0:
+        why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
+               "it gives: not counted" if fight_gap <= 0 and not charged else "")
         return 0.0, [], [{"label": "Void Illusion: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
-                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out,
-                          "basis": basis + f"; rolling costs {main or 'the main skill'} {busy:.0%} of its time "
-                                           f"({lost:,.1f} DPS): not counted",
-                          "play": f"Rolling for Void Illusion costs more than it gives here: {dps:,.1f} DPS vs {lost:,.1f} lost."}]
+                          "entry": VOID_ILLUSION_ENTRY, "entry_cut": out, "basis": basis + why,
+                          "play": "Rolling for Void Illusion costs more than it gives here: 0 DPS from it."}]
     mods = [{**line("1% more Attack and Cast Speed", -100 * busy, skill=main),
                PLAYER_TIME_KEY: "Void Illusion's rolls"}] if busy > 0 and main else []
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
-                  "basis": (f"the build rolls every {every:g} s for Void Illusion's copies, each roll {roll_seconds:.3g} "
-                            f"s away from {main}"), "confidence": "theory"}] if mods else []
+                  "basis": (f"the build rolls every {every:g} s for Void Illusion's copies (beyond the fight's own "
+                            f"rolls), each roll {roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
+    literal = min(1 / every, 1 / cooldown if cooldown > 0 else 1 / every, 1 / use_every) * blast
     return dps, mods, roll_note + [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
         "entry_cut": out, "basis": basis,
-        "play": (f"Dodge roll near the boss so it hits your copy (every {every:g} s; assumed: the boss destroys one copy "
-                 f"every {ILLUSION_DESTROYED_EVERY:g} s, the user's rate (20 Nov), LOW): {dps:,.1f} DPS"
-                 + (f", net of the rolls' time ({lost:,.1f})" if lost > 0 else "")
-                 + f"; rolling every {DODGE_EVERY:g} s with the boss destroying every copy the cooldown allows: "
-                   f"{min(1 / DODGE_EVERY, 1 / cooldown if cooldown > 0 else 1 / DODGE_EVERY) * blast:,.1f} (before "
-                   f"the rolls' time); never rolling, or "
-                   f"the boss ignoring the copies: 0.")}]
+        "play": ((f"Dodge roll near the boss so it hits your copy (every {every:g} s): {dps:,.1f} DPS"
+                  + (f", net of the extra rolls' time ({lost:,.1f})" if lost > 0 else ""))
+                 + (f"; with only the fight's own rolls: {free:,.1f}" if busy > 0 else "")
+                 + f"; every roll's copy destroyed (the upper reading): {literal:,.1f}; never rolling, or the boss "
+                   f"ignoring the copies: 0.")}]
 
 
 # Wind Dancer's Gale Force (GEM27; an OVERCOUNT: sweep probe POE2T3595, a Wind Dancer group in Full DPS beside
@@ -20904,7 +21036,7 @@ def gale_force_model(landed: float, every: float, blast: float, cooldown: float 
 #   buildup") x 15% x 20 = 3 Power Charges a Heavy Stun on a Unique, held to the Power Charge maximum (RESEARCH37 R37-6:
 #   HIGH for the text, MEDIUM that "modified by" multiplies; a player guide: "use Wing Blast to generate 3 power charges"
 #   on bosses); the 15%-a-stun reading is a row;
-# - Lingering Illusion (its copies' Remnants grant a Power Charge on pickup): the user's one destroyed copy every 5 s x
+# - Lingering Illusion (its copies' Remnants grant a Power Charge on pickup): the build's destroyed copies (PBEXPORT7) x
 #   1.76 Remnants (assumptions.REMNANT_SOURCES); a picked-up Remnant's charge counts as generated by the supported skill
 #   (RESEARCH36 R36-16, MEDIUM: the Remnant is its only charge source since 0.4.0);
 # - any other supported skill: its Power Charges not read: 0, said (an UNDERCOUNT where it makes some).
