@@ -15895,7 +15895,7 @@ class Assumptions:
                 rate *= got
                 condition = f"{condition}; {got:.0%} collected ({walk['note']['label'].rstrip('*')})"
             if name != BREACH and not solved_here:  # (MECHC60: the source's own supports' additional Remnants)
-                own = (linger[0] / 100 if name == "Lingering Illusion"  # (already in its row's rate; A67-306)
+                own = (min(linger[0], 100.0) / 100 if name == "Lingering Illusion"  # (its row's; A67-306 / A67-309)
                        else snap_own if name == "Snap" else 0.0)  # (MECHC69: Snap's own quality chance, likewise)
                 scale, support = support_remnant_scale(skills, name, (chance or 0.0) + own)
                 if support > 0:

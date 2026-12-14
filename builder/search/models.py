@@ -3993,7 +3993,9 @@ CORPSE_SOURCES = {"Sacrifice": "your undead Reviving Minions in place of corpses
                                "them, capped by their revival (models.sacrifice_corpses, LOW)"}
 # Skills of those types that still work without a corpse: never set to 0, the part that needs corpses said in the guide
 CORPSE_OPTIONAL = {
-    "Raise Zombie": "consumes a Power Charge when there's no corpse; zombies from corpses not counted",
+    "Raise Zombie": ("a raise consumes a corpse or a Power Charge; the zombies from both are counted in its zombie-count "
+                     "row (MECHB53: the corpses the boss preset's adds and Sacrifice's undead minions supply, the Power "
+                     "Charges the build makes; AUDIT95 A67-310)"),
     "Unearth": "its bone spikes hit without corpses; its Bone Constructs only from the corpses and dead Reviving minions "
                "the build supplies (unearth_constructs)",
     # (Ritualist's As the Whispers Demand grants it with head_hunt_without_a_corpse; RitualSacrificePlayer's
@@ -20873,7 +20875,10 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
     copy's additional-Remnant %, how), else stats["_lingering_chance"], else the level-20 76%."""
     stats = stats or {}
     chance = chance or stats.get("_lingering_chance") or (76.0, "76% (the level-20 gem's: the build's own gem not read)")
-    per = 1 + max(number(chance[0]), 0.0) / 100
+    # (AUDIT95 A67-309) at most one additional Remnant a copy: a chance above 100% making a second one is UNVERIFIED,
+    # so it is capped at 100% and the uncapped reading is a row
+    raw = max(number(chance[0]), 0.0)
+    per, uncapped = 1 + min(raw, 100.0) / 100, 1 + raw / 100
     gap, roll_how = roll_cadence(stats, reliant)
     use, where = boss_use_every(stats)
     if gap <= 0:
@@ -20891,7 +20896,9 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
         f"{DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED): {copies:.3f} copies a second x "
         f"{per:g} Power Charge Remnants ({chance[1]}) (THE USER's 13 Dec ruling, 'from the build'); rows: none "
         f"land on it {rows[0]:.3f}/s, every dodged use does {rows[1]:.3f}/s, every boss use while it stands "
-        f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0")
+        f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0"
+        + (f"; the chance capped at 100% (a second extra Remnant UNVERIFIED): uncapped {raw:g}% "
+           f"{copies * uncapped:.3f}/s" if raw > 100 else ""))
 
 
 def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, pob: float = 0.0,

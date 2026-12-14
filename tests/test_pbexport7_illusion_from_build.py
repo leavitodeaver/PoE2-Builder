@@ -78,3 +78,18 @@ def test_a_copy_s_remnants_come_from_the_build_s_own_gem_level_and_quality():
     assert low == pytest.approx(models.lingering_illusion_rate(stats)[0] * 1.24 / 1.76)
     assert models.lingering_illusion_rate({**stats, "_lingering_chance": chance})[0] == pytest.approx(low)
     assert models.lingering_chance(object())[0] == 76.0  # (a stand-in build: the level-20 fallback)
+
+
+def test_the_extra_remnant_chance_is_capped_at_100_with_the_uncapped_reading_a_row():
+    """AUDIT95 A67-309: at most one additional Remnant a copy (2 a copy); the uncapped reading only as a row."""
+    stats = {"_boss": "Arbiter of Ash"}
+    base = models.lingering_illusion_rate(stats, chance=(0.0, "test"))[0]
+    rate, how = models.lingering_illusion_rate(stats, chance=(150.0, "test"))
+    assert rate == pytest.approx(base * 2.0) and "capped at 100%" in how and "uncapped 150%" in how
+    assert "capped" not in models.lingering_illusion_rate(stats, chance=(24.0, "test"))[1]
+
+
+def test_raise_zombie_s_corpse_note_says_its_corpse_zombies_are_counted():
+    """AUDIT95 A67-310: the row counts the Sacrifice raises: the note no longer says corpse zombies aren't counted."""
+    note = models.CORPSE_OPTIONAL["Raise Zombie"]
+    assert "not counted" not in note and "counted" in note
