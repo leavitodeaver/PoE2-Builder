@@ -60589,7 +60589,8 @@ def explosive_spear_frenzy_throws(speed: float, flow: tuple | None) -> tuple[flo
     """(JEWEL17) (Explosive Spear's Frenzy-Charged throws a second, how) from build.charge_flow["Frenzy"] (Conditions'
     _charges_held: (charges spent a second x the share of consumer uses that find one, "... S/s wanted by <names>")): the
     spear's throws x that share, when the spear is among the named consumers; else 0."""
-    if not flow or speed <= 0 or EXPLOSIVE_SPEAR not in str(flow[1]):
+    # (PBEXPORT6) the consumers only: the sources follow conditions.FLOW_SOURCES ("; made by: ")
+    if not flow or speed <= 0 or EXPLOSIVE_SPEAR not in str(flow[1]).split("; made by: ")[0]:
         return 0.0, "no Frenzy Charge reaches the spear (no source, or the spear not among the consumers)"
     m = re.search(r"([\d.]+)/s wanted by", str(flow[1]))
     wanted = float(m.group(1)) if m else 0.0

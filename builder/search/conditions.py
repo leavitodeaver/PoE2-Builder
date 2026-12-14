@@ -1714,7 +1714,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         from builder.search.assumptions import REMNANT_SOURCES
 
         rate, why = REMNANT_SOURCES["Lingering Illusion"]
-        return rate, f"{rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
+        return rate, f"Lingering Illusion, {rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
     if re.search(r"\bculls?\b", when):
         # (MECHC54, was the flat fallback) Mist Raven's "grants you a Frenzy Charge for each enemy it Culls": the
         # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight); the raven's
@@ -3835,6 +3835,11 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
     return r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
 
 
+# (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
+# consumers before it)
+FLOW_SOURCES = "; made by: "
+
+
 def _charges_held(kind: str):
     def held(lines: list[str], stats: dict) -> tuple[float, str]:
         # (MODEL12, BUILDTEST7 F8b) who consumes this kind, recorded BEFORE any early return (no source, Conduit, a
@@ -3924,9 +3929,11 @@ def _charges_held(kind: str):
                 count, tick_text = regulation_held(stats, kind, gains, extra, removed - tick_removes, tick, most, duration,
                                                    kept)
             # (MECHC13: the charges consumed a second, for recovery on consuming one: Conditions.evidence puts them on
-            # build.charge_flow)
+            # build.charge_flow). (PBEXPORT6, BUILDTEST6 bt20 via the manager 13 Dec 15:40) the text names every source
+            # after FLOW_SOURCES: a consumer's row (Raise Zombie's "0.35/s made") said how many but never which source
             stats.setdefault("_charge_flow", {})[kind] = (
-                spent * share, f"{rate:.2f}/s made, {spent:.2f}/s wanted by " + ", ".join(stats["_consumers"][kind]))
+                spent * share, f"{rate:.2f}/s made, {spent:.2f}/s wanted by " + ", ".join(stats["_consumers"][kind])
+                + FLOW_SOURCES + "; ".join(how))
             basis = (f"{gains:.2f} gains/s{extra_text} = {rate:.2f}/s made, {spent:.2f}/s spent by " +
                      ", ".join(stats["_consumers"][kind]) +
                      f" (one per use; {share:.0%} of their uses find a charge), " + (
@@ -8512,22 +8519,27 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     armour = number(stats.get("_enemy_armour"))
     rate, share, full, how = 0.0, 0.0, 0.0, []
     for text in lines:
+        if stats.get("_main_cannot_break"):  # (PBEXPORT6: ARMOUR_IMPLOSION's note: the supported main Breaks nothing)
+            break
         if not qualifies(text, main_types) or (r := _armour_break_source(text, stats)) is None:
             continue
         rate, share, full = rate + r[0], share + r[1], full + r[2]
         how.append(f"{text[:60]} ({r[3]})")
-    if (apex := stats.get("_final_break")) and apex[0] > 0:  # (MECH89: Rending Apex, final_strike_break)
+    if (apex := stats.get("_final_break")) and apex[0] > 0 and not stats.get("_main_cannot_break"):  # (MECH89)
         rate += apex[0]
         how.append(apex[1])
     for key, (name, state) in CONDITIONAL_BREAKS.items():  # (MECH89: Mark for Death, Brittle Armour: (%, share, how))
         got = stats.get(key)
-        if got and got[1] > 0 and (r := _armour_break_source(MARK_BREAK_LINE.format(f"{got[0]:g}"), stats)):
+        if (got and got[1] > 0 and not stats.get("_main_cannot_break")
+                and (r := _armour_break_source(MARK_BREAK_LINE.format(f"{got[0]:g}"), stats))):
             rate += r[0] * got[1]
             how.append(f"{name}: {got[0]:g}% of the main skill's Physical hit on the {state} boss ({r[3]}) x "
                        f"{got[1]:.0%} {state} ({got[2]})")
     others = stats.get("_break_others") or []  # (MECH89: the other hitting groups' Breaks, break_others)
     if not how and not others:
         return 0.0, ""
+    if stats.get("_main_cannot_break"):  # (PBEXPORT6)
+        how.insert(0, f"the main skill Breaks no Armour ({ARMOUR_IMPLOSION}: 'preventing it from Breaking Armour itself')")
     scale, scaled = break_amount_scale(lines, stats)
     if scaled:
         rate, share = rate * scale, share * scale
@@ -8571,8 +8583,9 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
                                                         number(stats.get("_riven_seconds")) or RIVEN_SECONDS)
         how.insert(0, riven)
     elif ((shouts := number(stats.get("_battershout_uses"))) + number(stats.get("_runeforged_uses"))
+          + number(stats.get("_implosion_uses"))
           + sum(number(x) for x in (stats.get("_fba_consumers") or (0.0, 0.0, ""))[:2])) > 0 and armour > 0:
-        blades = number(stats.get("_runeforged_uses"))
+        blades = number(stats.get("_runeforged_uses")) + number(stats.get("_implosion_uses"))  # (PBEXPORT6)
         eat_main, eat_side, eat_who = stats.get("_fba_consumers") or (0.0, 0.0, "")
         stats["_break_cycle"] = None  # (RAMP2: Battershout's / Runeforged's Consume cycle keeps its steady reading)
         who = " and ".join(n for n, r in ((BATTERSHOUT + "'s Warcry", shouts), (RUNEFORGED + "'s Attack hits", blades),
@@ -8581,6 +8594,7 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
         stats["_broken_stint"] = (held, 1 / total)  # (MECH133: each stint ends at a Consume; sundered_share)
         up, rate_all, stats["_battershout_breaks"], shout = _battershout_cycle(to_break, full, held, total, who)
         stats["_battershout_rate"] = rate_all * shouts / total  # (its share of the Consumes: explosions)
+        stats["_implosion_rate"] = rate_all * number(stats.get("_implosion_uses")) / total  # (PBEXPORT6: Implosions)
         if eat_main > 0 and rate_all > 0:  # (MECH131: the main's own hits on the Fully Broken boss; FBA_CONSUMERS)
             time_up, up = up, min(1.0, rate_all / total)
             shout += (f"; the main skill Consumes it itself, so {up:.1%} of its hits land on the Fully Broken boss "
@@ -8678,6 +8692,18 @@ BATTERSHOUT = "Battershout"
 # added to the consumers (both: one cycle, Battershout's explosions at its share of the Consumes). The blades' damage on
 # adds isn't counted (a lone boss).
 RUNEFORGED = "Runeforged Blades"
+# Armour Implosion (PBEXPORT6; BUILDTEST6 bt19 via the manager 13 Dec 15:40, an OVERCOUNT over the 1.0 overlay: the
+# Implosion was 57% of bt19's ON DPS). A 1.0 support (the 27353744 overlay's sup_str.lua SupportArmourImplosionPlayer:
+# "Supports Attacks and Warcries that Hit, causing them to Trigger an Implosion when they Hit an enemy with Fully Broken
+# Armour but preventing it from Breaking Armour itself"; stats consume_enemy_fully_broken_armour_to_trigger_armour_implosion
+# and cannot_break_armour; its triggered TriggeredArmourImplosionPlayer is named "Implosion"). PoB scores the Implosion in
+# Full DPS at its own trigger rate whatever the boss's Armour: no PoB code reads the consume stat, and the flag PoB maps
+# cannot_break_armour to (CannotArmourBreak, SkillStatMap 1585) is read nowhere (checked: grep of vendor src, engine and
+# builder). Here, as Runeforged Blades: its supported hits Consume each Full Break (_battershout_cycle), each Consume one
+# Implosion; a supported MAIN skill's own Breaks don't count (_main_cannot_break); Assumptions.armour_implosion scales
+# PoB's entry to those Implosions. Not in PoB's 0.5 data (checked: no ArmourImplosion in vendor Data/Skills), so it moves
+# only builds over the 1.0 overlay.
+ARMOUR_IMPLOSION, IMPLOSION = "Armour Implosion", "Implosion"
 
 
 # Exploit Weakness and Leap Slam Consume the Full Break for their own gain (MECH131; SYNERGY2's consumed-states check, the
@@ -15941,20 +15967,29 @@ class Conditions:
         cut = models.number(models.press_choices(self.build).get(models.BYPASS_CUT)) if models.PLAYER_TIME else 0.0
         return bypass_time_shared(out, timing, 1.0 - min(max(cut, 0.0), 1.0))  # (TIME1 Stage 2: the search's cut)
 
-    def runeforged_uses(self, gems: dict) -> float:
-        """Hits per second of the Attacks Runeforged Blades supports (MECH98; RUNEFORGED's note): the main skill's
-        Speed x hit chance if it is one, else each enabled group's use rate (one hit a use, LOW), summed."""
+    def runeforged_uses(self, gems: dict, support: str = RUNEFORGED) -> float:
+        """Hits per second of the Attacks Runeforged Blades (or `support`: PBEXPORT6, Armour Implosion) supports
+        (MECH98; RUNEFORGED's note): the main skill's Speed x hit chance if it is one, else each enabled group's use
+        rate (one hit a use, LOW), summed."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         attacks = {n["name"] for g in groups
-                   if any(n.get("enabled", True) and n["name"] == RUNEFORGED for n in g.get("gems") or [])
+                   if any(n.get("enabled", True) and n["name"] == support for n in g.get("gems") or [])
                    for n in g.get("gems") or []
-                   if n.get("enabled", True) and n["name"] != RUNEFORGED and not (gems.get(n["name"]) or {}).get("support")}
+                   if n.get("enabled", True) and n["name"] != support and not (gems.get(n["name"]) or {}).get("support")}
+        attacks.discard(IMPLOSION)  # (PBEXPORT6: the support's own triggered skill isn't a supported hit)
         if not attacks:
             return 0.0
         rates = self._group_uses(groups, attacks - {self.main_skill})
         main = models.at_paid(self.build, self.build.call("stats", fields=["Speed", "HitChance"]))  # (R10 MODEL18)
         return sum(number(main.get("Speed")) * models.hit_fraction(main)
                    if name == self.main_skill else rates.get(name, self._chosen_use(name)) for name in attacks)
+
+    def main_supported_by(self, support: str) -> bool:
+        """(PBEXPORT6) Whether an enabled `support` sits in an enabled group with the main skill."""
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        return any(any(n.get("enabled", True) and n["name"] == support for n in g.get("gems") or [])
+                   and any(n.get("enabled", True) and n["name"] == self.main_skill for n in g.get("gems") or [])
+                   for g in groups)
 
     def battershout_uses(self, gems: dict) -> float:
         """Uses per second of the Warcries Battershout supports (MECH72): the main skill's Speed if it is one, else each
@@ -19313,6 +19348,8 @@ class Conditions:
         self.build.overbreak = None  # (MECH134: set below; Assumptions -> models.overbreak_mods)
         self.riven_share = 0.0  # (share of the fight Riven Armour is up: _riven_cycle)
         self.battershout = (0.0, 0.0, "")  # (MECH72: explosions/s, the boss's Armour, basis: _battershout_cycle)
+        # (PBEXPORT6: ARMOUR_IMPLOSION's note) (Implosions a second, basis) for Assumptions.armour_implosion
+        self.build.armour_implosion = (0.0, "no Armour Break source in the build: no Full Break for it to Consume")
         self.riven_how = ""
         if "Ferocious Roar" in gem_types and (roar := self.roar_evidence()):
             broken, stats["_full_break_rate"] = roar, roar[2] / models.full_break_duration([line["text"] for line in lines])
@@ -19357,6 +19394,9 @@ class Conditions:
                 armour_stats["_battershout_uses"] = shout  # (MECH72: its Warcry Consumes the Full Break; _battershout_cycle)
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):
                 armour_stats["_runeforged_uses"] = blades  # (MECH98: its Attacks Consume the Full Break; RUNEFORGED's note)
+            if RIVEN_SKILL not in gem_types and (implode := self.runeforged_uses(gems, ARMOUR_IMPLOSION)):
+                armour_stats["_implosion_uses"] = implode  # (PBEXPORT6: ARMOUR_IMPLOSION's note)
+            armour_stats["_main_cannot_break"] = self.main_supported_by(ARMOUR_IMPLOSION)
             if RIVEN_SKILL not in gem_types and FBA_CONSUME_ON:  # (MECH131: Exploit Weakness, Leap Slam; FBA_CONSUMERS)
                 eat_main, eat_side, eat_who = self.fba_consumer_uses(gems)
                 if eat_main + eat_side > 0:
@@ -19373,6 +19413,9 @@ class Conditions:
                     stats[key] = armour_stats[key]
             self.riven_share = number(armour_stats.get("_riven_share"))  # (GEM3's riven_armour_model reads it)
             self.riven_how = basis if self.riven_share > 0 else ""
+            if armour_stats.get("_implosion_uses"):  # (PBEXPORT6: Assumptions.armour_implosion reads it)
+                self.build.armour_implosion = (number(armour_stats.get("_implosion_rate")), basis or (
+                    "no Full Break for it to Consume (its supported skill cannot Break Armour; no other Break source)"))
             if number(armour_stats.get("_battershout_rate")) > 0:  # (models.battershout_model reads it)
                 self.battershout = (number(armour_stats["_battershout_rate"]), number(raw.get("enemyArmour")), basis)
             if basis:
