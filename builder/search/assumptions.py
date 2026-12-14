@@ -6614,7 +6614,8 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
         fight_gap, _ = models.roll_cadence(seen)
         use_every, where = models.boss_use_every(seen)
         return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
-                                          main.name if main is not None else "", fight_gap, use_every, where)
+                                          main.name if main is not None else "", fight_gap, use_every, where,
+                                          rules10.on())  # (PBEXPORT7: 1.0's copies are Shades)
     return 0.0, [], []
 
 
