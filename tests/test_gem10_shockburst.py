@@ -46,3 +46,19 @@ def test_the_ledger_has_the_entry():
     from builder.ledger import entries
 
     assert any(e.raw.get("id") == ENTRY for e in entries())
+
+
+# Charged / Polar Sparks (1.0): the triggered skill is named plain "Spark" in the 1.0 data ------------------------------
+
+def test_the_charged_sparks_trigger_is_found_by_its_id_not_the_spark_gem():
+    assert models.empowered_spark_row({"name": "Spark", "id": "TriggeredEmpoweredSparkPlayer"})  # (Charged Sparks')
+    assert models.empowered_spark_row({"name": "Spark", "id": "TriggeredEmpoweredSparkPlayerTwo"})  # (Polar Sparks')
+    assert models.empowered_spark_row({"name": "Empowered Sparks", "id": "TriggeredSparkEmpowerPlayer"})  # (0.5)
+    assert not models.empowered_spark_row({"name": "Spark", "id": "SparkPlayer"})  # (the Spark skill gem)
+    assert not models.empowered_spark_row({"name": "Power Siphon", "id": "PowerSiphonPlayer"})
+    if not (OVERLAY / "Data" / "Skills" / "sup_int.lua").is_file():
+        pytest.skip("no 1.0 overlay here")
+    for file, sid in (("sup_int.lua", "TriggeredEmpoweredSparkPlayer"), ("act_int.lua", "TriggeredEmpoweredSparkPlayerTwo")):
+        text = (OVERLAY / "Data" / "Skills" / file).read_text(encoding="utf-8", errors="replace")
+        block = text.split(f'skills["{sid}"]', 1)[1].split('\nskills["', 1)[0]
+        assert '\tname = "Spark",' in block  # (why the name match missed it at 1.0)

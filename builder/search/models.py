@@ -21092,7 +21092,23 @@ EMPOWERED_SPARKS_SUPPORTS = ("Empowered Sparks I", "Empowered Sparks II", "Charg
 # then. builder/data/tool_gems.json's hand-added "Empowered Sparks II" (0.5 numbers) goes once the 1.0 export carries
 # Polar Sparks (a release-day item, GEM77's report).
 EMPOWERED_SPARKS_SKILLS = ("Empowered Sparks", "Charged Sparks", "Polar Sparks")
-EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0
+# (R10 GEM10, 13 Dec 2026; an UNDERCOUNT / OVERCOUNT at 1.0) The 1.0 data names the supports' triggered skill plain
+# "Spark" (overlay game-27353744: sup_int.lua TriggeredEmpoweredSparkPlayer, Charged Sparks', and act_int.lua
+# TriggeredEmpoweredSparkPlayerTwo, Polar Sparks'; PoB 0.5 named them "Empowered Sparks"), so a name match never found it
+# under 1.0: real PoB POE2T28008 (Spark main, side Power Siphon + Charged Sparks) had no Charged Sparks note and PoB's own
+# rate for the triggered Spark (45.6 DPS before the build's cuts) stayed in Full DPS. The triggered skill is now found by
+# its granted effect's id as well (the bridge's groups() skill rows carry `id`), never by the bare name "Spark" (that is
+# also the Spark skill gem's name). The shared cut (cut_entries) is by SkillDPS name: with a Spark main beside it, the
+# cut spreads over both "Spark" entries (the total is right; the split between them is not).
+EMPOWERED_SPARKS_IDS = ("TriggeredSparkEmpowerPlayer", "TriggeredEmpoweredSparkPlayer", "TriggeredEmpoweredSparkPlayerTwo")
+
+
+def empowered_spark_row(row: dict) -> bool:
+    """Whether a bridge groups() skill row is the Empowered / Charged / Polar Sparks support's triggered Spark."""
+    return row.get("id") in EMPOWERED_SPARKS_IDS or row.get("name") in EMPOWERED_SPARKS_SKILLS
+
+
+EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0  # (1.0 data: support_on_power_charge_gain_next_X_spells_trigger_charged_spark_on_use 3)
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
 UNIQUE_MONSTER_POWER = 20.0  # (KeywordPopups Power: "Unique monsters always have 20 Power", RESEARCH37 R37-6)
