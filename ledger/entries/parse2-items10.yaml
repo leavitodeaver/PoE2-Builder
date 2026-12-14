@@ -1,0 +1,100 @@
+# PARSE2 (13 Dec 2026): 1.0 item mod lines PoB's parser can't read, continued from parse1-items10.yaml (same evidence
+# rules: the 1.0 mod row and stat id, data/game-27340507/tables/Mods.json, and a real-PoB proof on the 1.0 overlay).
+
+- id: parse2-model-repeat-chance
+  title: '"Repeatable Attacks have N% chance to Repeat an additional time" (the 1.0 Double Limb Bow implicit; models.lioneye_model)'
+  kind: pob_gap
+  model: lioneye
+  match: '^Repeatable Attacks have (\d+(?:\.\d+)?)% chance to Repeat an additional time$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat repeatable_attacks_repeat_chance_% (stat_descriptions 4362), carried by BowImplicitRepeatChance1 (20-25,
+    the Double Limb Bow's implicit), ConquerorsBowAttacksRepeat1 (15-25) and AssassinCoinWeaponMasteryBombardment1
+    (10-15) (checked: every Mods row of game 27340507 with a stat id containing "repeat"; the local_ / main_hand_ /
+    off_hand_ forms have no Mods row, the local one reads "DNT-UNUSED"). PoB parses no "chance to Repeat" Attack line
+    (checked: vendor ModParser's only repeat key is 6188 "non-travel attack skills repeat an additional time"; ModCache's
+    two "chance to Repeat" lines are Spell ones, unparsed). models.lioneye_model reads it for a main Attack that can
+    Repeat (bridge activeSkills repeatableAttack: Barrageable, as Barrage's "Repeatable Bow or Projectile Spear Attack", or Multicastable), any weapon: p = the summed chance (at most 100%) more Repeats a use, each
+    Repeat 5% longer (KeywordPopups Repeat), added to Lioneye's +N in one factor (1 + N + p) / (1 + 0.05 (N + p)).
+    Not given to PoB's RepeatCount (fractional; PoB's per-Repeat modifiers not scaled by it: LOW, an undercount). Side
+    skills' Repeats not raised (an UNDERCOUNT). Each Repeat taken to hit the boss as the use does (MEDIUM, as Lioneye's). With Barrage (AUDIT93 A67-297): these Repeats are ADDED to Barrage's on the empowered use (2 + 25% = 3.25 hits, not 3 x 1.25 = 3.75; models.barrage_model added=, models.repeats_added), Lioneye's +N likewise.
+  sources: ["builder/search/models.py (REPEAT_CHANCE, repeat_chance, lioneye_model)", "scratch/parse2/probe2.py",
+            "scratch/parse2/p24329.log (POE2T24329)"]
+  status: proposed
+
+- id: parse2-model-merging-double
+  title: '"N% chance to double Projectiles of Merging Skills" (the 1.0 crossbow implicit; models.merging_double_model)'
+  kind: pob_gap
+  model: merging_double
+  match: '^(\d+(?:\.\d+)?)% chance to double Projectiles of Merging Skills$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat merging_skills_%_chance_to_fire_doubled_amount_of_projectiles, carried by
+    CrossbowImplicitMergingDoubleProjectiles1 (15-20, the crossbow implicit) and ConquerorsCrossbowMergingProjectiles1
+    (15-25) (checked: every Mods row of game 27340507 with a stat id containing "merg"). PoB reads no such line (1.0
+    still-unread list). Merging is a skill type (ActiveSkillType 319, skill_is_merging; KeywordPopups Merging): the 1.0
+    rows typed 319 are Incendiary Shot, Fragmentation Rounds, Permafrost Bolts and Shockburst Shards (checked: ActiveSkills;
+    the overlay's act_str.lua types the same four Merging). Counted: x(1 + p) projectiles a use (lines summed, at most
+    100%) as a ProjectileCount MORE on each such skill, which the shotgun fragment model reads (its fragments that reach
+    the boss Merge into one hit). MEDIUM: the doubled fragments taken to spread as the others do. Real PoB (probe
+    POE2T24335, Incendiary Shot, 1.0 overlay game-27353744): ProjectileCount 10 -> 12, TotalDPS 18.75 -> 22.40 (x1.195,
+    the converged second pass).
+  sources: ["builder/search/models.py (MERGING_DOUBLE, merging_double_model)", "scratch/parse2/probe4.py",
+            "scratch/parse2/p24335.log (POE2T24335)"]
+  status: proposed
+
+- id: parse2-local-attack-chain-chance
+  title: '"Projectile Attacks have N% chance to Chain" (the 1.0 bow implicit and Alloy line; weapon-local)'
+  kind: pob_gap
+  match: '^Projectile Attacks have (\(\d+-\d+\)|\d+)% chance to Chain$'
+  replace: ['Projectile Attack Skills have {1}% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 stat local_additional_attack_chain_chance_% on BowImplicitLocalChanceToChain1 and AlloyChanceToChain1 (25-35)
+    (checked: every Mods row of game 27340507 whose id holds ChanceToChain / ExtraChain; the stat's other carrier is the
+    dagger implicit, next entry). PoB reads the 0.5 wording "N% chance to chain an additional time" (ModParser 920,
+    ChainChance, summed into ChainMax at CalcOffence 1431) but not this one. The stand-in "Projectile Attack Skills have N% chance
+    to chain an additional time" (ModParser 1303: SkillType RangedAttack) keeps "Projectile Attacks" but not the
+    weapon-local scope (a projectile attack used from another weapon set gets it too: LOW, an overcount there); "Attacks
+    with this Weapon have ..." (ModParser 1291) moved nothing in PoB (probe POE2T24337: ChainMax 2 -> 2 on Lightning
+    Arrow), "Projectile Attack Skills have 30% ..." 2 -> 2.3 (POE2T24338). On a lone boss a chain finds
+    no second target (KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"), so the line
+    moves only what reads the chain count: "per remaining Chain" damage (PoB's ChainRemaining) and the tool's ChainMax
+    readers.
+  sources: ["data/game-27340507/tables/Mods.json (BowImplicitLocalChanceToChain1, AlloyChanceToChain1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 920 / 1291", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining bow skill's tooltip chain count rises by the chance (shown as an average in PoB)."
+  status: proposed
+
+- id: parse2-local-attack-chain-always
+  title: '"Projectile Attacks Chain an additional time" (the 1.0 dagger implicit; weapon-local)'
+  kind: pob_gap
+  match: '^Projectile Attacks Chain an additional time$'
+  replace: ['Projectile Attack Skills have 100% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 DaggerImplicitExtraChain1: local_additional_attack_chain_chance_% 100 (the stat of the entry above at 100%;
+    checked as above). As above: ChainChance 100 = one more ChainMax for projectile attacks (stand-in as above); on a lone boss it moves
+    only the chain-count readers.
+  sources: ["data/game-27340507/tables/Mods.json (DaggerImplicitExtraChain1)", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining dagger attack's tooltip chain count rises by 1."
+  status: proposed
+
+- id: parse2-additional-chain-chance
+  title: '"Projectiles have N% additional chance to Chain" (the 1.0 Marksman-influenced hand wraps)'
+  kind: pob_gap
+  match: '^Projectiles have (\(\d+-\d+\)|\d+)% additional chance to Chain$'
+  replace: ['Projectiles have {1}% chance to chain an additional time']
+  confidence: datamined
+  notes: >-
+    1.0 stat base_additional_chain_chance_% on HandWrapsMarksmanInfluenceChainToChainOffTerrain1 (25-45) and 2 (46-65)
+    (checked: every Mods row of game 27340507 whose id holds ChanceToChain / ChainOffTerrain; despite the id, the stat
+    is the plain chain chance; the terrain one, projectile_chance_to_chain_1_extra_time_from_terrain_%, is a different
+    stat, on other rows, which PoB reads as TerrainChainChance). Stand-in: PoB's ChainChance with ModFlag.Projectile
+    (ModParser 1307 / 920); real PoB (POE2T24337, on the gloves): ChainMax 2 -> 2.45 at 45%. On a lone boss: only the chain-count readers move (entry above).
+  sources: ["data/game-27340507/tables/Mods.json (HandWrapsMarksmanInfluenceChainToChainOffTerrain1 / 2)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 920 / 1307", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
+  test_in_game: "A chaining projectile skill's tooltip chain count rises by the chance."
+  status: proposed

@@ -254,7 +254,8 @@ BLOCK_RECOUP_MANA = re.compile(rf"^(?:{NUM}% of )?damage blocked is recouped as 
 # charm_x%_of_chaos_damage_from_hits_prevented_recouped_as_life_and_mana_during_effect (checked: Stats ids holding chaos
 # with prevent / recoup over Mods, PassiveSkills, SoulCoreStats and GrantedEffectStatSets, game 26650308: one Mods row,
 # UniqueCharmRecoupChaosDamagePrevented1; the non-charm twin x%_of_chaos_damage_from_hits_prevented_recouped_as_life_and_
-# mana has no user; second source PoB's Uniques/flask.lua 124). The Chaos you prevent per hit: PoB's ChaosEnemyDamage (the hit before your mitigation) less ChaosTakenHit
+# mana has no user; second source PoB's Uniques/flask.lua 124). The Chaos you prevent per hit: PoB's ChaosTakenDamage (the hit after your 'taken as' shifts, before your mitigation;
+# AUDIT92 A67-285: ChaosEnemyDamage, before the shifts, counted Chaos shifted away as prevented) less ChaosTakenHit
 # (after it, x Deflection's expected kept share): what Deflection prevents counts (MECHD23: KeywordPopups Deflect
 # "preventing 40% of the damage from those Hits"), at the boss's Chaos share of hits, at its landed hits (the gain pace,
 # as the Physical line). x the charm's uptime (flasks.uptime with its trigger); the same amount to Life and to Mana, each
@@ -284,10 +285,12 @@ TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as li
 # (PARSE1, 1.0; an UNDERCOUNT before: still.tsv "PoB left over: prevented Recouped as Life") a 1.0 unique's "10% of Fire
 # Damage prevented Recouped as Life" (UniqueFireDamagePreventedRecouped1, fire_damage_prevented_recouped_as_life_%). PoB
 # parses it with leftover text, so never applies it. The Fire you prevent per hit as CHAOS_PREVENTED's Chaos: PoB's
-# FireEnemyDamage (the boss's hit before your mitigation) less FireTakenHit x Deflection's kept share, at the boss's Fire
+# FireTakenDamage (the boss's hit after your 'taken as' shifts, before your mitigation; AUDIT92 A67-285: FireEnemyDamage,
+# before the shifts, counted Fire shifted away as prevented) less FireTakenHit x Deflection's kept share, at the boss's Fire
 # share of hits (boss_hits.type_shares) and its landed hits; Recoup is from Hits only (KeywordPopups Recoup "When you
 # take damage from a Hit"), so a fully Blocked hit adds none, as the Physical line. x the Life Recovery rate
-# (RECOUP_RATE). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes).
+# (RECOUP_RATE). Real PoB (POE2T24314, a Spark Search against Arbiter of Ash, scratch/parse1/probe6.py): 979 Fire a
+# hit less the 862 taken, x 71% Fire hits x 0.562 landing/s = 46.8 prevented/s: 4.68 Life/s Recouped; without the line 0.
 FIRE_PREVENTED_LIFE = re.compile(rf"^{NUM}% of fire damage prevented recouped as life$", re.I)
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
              PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP,

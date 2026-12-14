@@ -394,6 +394,9 @@ class Skill:
     # (R10 ITEMS6) the Spirit PoB reserves for it (bridge activeSkills spiritReserved: after Reservation Efficiency; a totem
     # skill under Ancestral Bond once, not per totem): bond_totem_spirit's cost a totem
     spirit_reserved: float = 0.0
+    # (PARSE2) an Attack that can Repeat (bridge activeSkills repeatableAttack: Barrageable or Multicastable, not
+    # NonRepeatable / Instant / Channelling / Triggered, KeywordPopups Repeat): lioneye_model
+    repeatable_attack: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -412,7 +415,7 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -7755,7 +7758,24 @@ def gem_stat_support_stats() -> list[str]:
 
 def _skill_names(entry) -> list[str]:
     names = entry.raw.get("skill") or []
-    return [names] if isinstance(names, str) else list(names)
+    names = [names] if isinstance(names, str) else list(names)
+    # (PARSE2's 1.0 name sweep, 13 Dec; R10_COMMON rule 5) a listed skill's other-patch name (renames10.names: not where
+    # the rename changed what it does, as the crossbow pair), so a 0.5-named entry reaches its 1.0 skill
+    from builder import renames10
+
+    for name in list(names):
+        names += [n for n in sorted(renames10.names(name)) if n not in names]
+    if entry.raw.get("shotgun_skills"):  # (PARSE2: the shotgun skills of the data in use, as well as the listed ones)
+        names += [n for n in shotgun_table() if n not in names]
+    return names
+
+
+def _entry_stat_sets(entry) -> dict | None:
+    """An entry's `stat_sets`, with shotgun_table's labels for a `shotgun_skills` entry's skills it doesn't list."""
+    sets = entry.raw.get("stat_sets")
+    if sets is None or not entry.raw.get("shotgun_skills"):
+        return sets
+    return {**{n: list(labels) for n, (_, labels) in shotgun_table().items() if labels}, **sets}
 
 
 def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats: dict | None = None,
@@ -7800,8 +7820,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                     continue
             set_why, on_sets = "", None
             if entry.raw.get("stat_sets") is not None:  # (acts on some of the skill's stat sets only: stat_set_counts)
-                counted, set_why = stat_set_counts(skill, entry.raw["stat_sets"])
-                on_sets = stat_set_labels(skill, entry.raw["stat_sets"])
+                counted, set_why = stat_set_counts(skill, _entry_stat_sets(entry))
+                on_sets = stat_set_labels(skill, _entry_stat_sets(entry))
                 if counted and on_sets and getattr(skill, "stat_set", None) not in on_sets and (
                         entry.raw.get("share") in SHARES or entry.raw.get("uptime") in UPTIMES):
                     # (a size worked out from the calculated set's own output, Speed or ProjectileCount: not made off it)
@@ -8794,7 +8814,24 @@ def shotgun_distance(stats: dict, skill: Skill | None = None) -> tuple[float, st
 # MECHC93's slice). projectile_distance_variance 10 (each fragment's range varies by 10%) moves nothing here: their range
 # is far past point-blank (these sets carry no range override). PoB reads none of these stats (checked: grep over
 # vendor/PathOfBuilding-PoE2/src outside Data/Skills: no hit).
-SHOTGUN_SPREAD_SD = {"Incendiary Shot": 9.0, "Fragmentation Rounds": 8.0, "Permafrost Bolts": 14.0, "Galvanic Shards": 14.0}
+SHOTGUN_SPREAD_SD_05 = {"Incendiary Shot": 9.0, "Fragmentation Rounds": 8.0, "Permafrost Bolts": 14.0, "Galvanic Shards": 14.0}
+
+
+class _ShotgunSpread:
+    """SHOTGUN_SPREAD_SD: each shotgun skill's spread sd from shotgun_table (PARSE2), else the 0.5 value."""
+
+    def get(self, name: str, default=None):
+        sd = (shotgun_table().get(name) or (None, ()))[0]
+        return sd if sd is not None else SHOTGUN_SPREAD_SD_05.get(name, default)
+
+    def __getitem__(self, name: str) -> float:
+        sd = self.get(name)
+        if sd is None:
+            raise KeyError(name)
+        return sd
+
+
+SHOTGUN_SPREAD_SD = _ShotgunSpread()
 SHOTGUN_CLOSE = 1.0  # m: the "standing in its body" row
 
 
@@ -15236,7 +15273,12 @@ LIGHTNING_ROD = "Lightning Rod"
 SHOCKCHAIN_ROD = "Shockchain Arrow"  # (COV77: its arrow lodges as a Lightning Rod)
 ROD_MAKERS = (LIGHTNING_ROD, SHOCKCHAIN_ROD)
 ROD_BEAM_MAKERS = {"Lightning Arrow": "MEDIUM: named by the Rod's own text",
-                   "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'"}
+                   "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'",
+                   # (PARSE2's 1.0 name sweep) 1.0's beams moved with the crossbow pair swap: Shockburst Shards (0.5's
+                   # Galvanic Shards) "no longer ... Chains" (1.0.0 line 916), Galvanic Rounds (0.5's Shockburst Rounds)
+                   # "emit Chaining Lightning beams when they Hit" (the 1.0 overlay's description; Beam set
+                   # number_of_chains 2)
+                   "Galvanic Rounds": "MEDIUM-LOW: its 1.0 text's 'Chaining Lightning beams'"}
 ROD_CHAINS, ROD_LIFE, ROD_LIMIT = 8.0, 20.0, 10.0  # (lightning_rod_number_of_chains_allowed, its duration, its Limit)
 ROD_BEAMS_STAT, ROD_CHAINS_STAT = "lightning_arrow_maximum_number_of_extra_targets", "number_of_chains"
 ROD_ENTRY = "model-ramp14-lightning-rod-chains"
@@ -24223,29 +24265,40 @@ OLROTH_EMPOWERS = "support_empowers_x_additional_other_skills"
 
 
 def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float, recovery: float = 1.0,
-                  cast: float = BARRAGE_CAST, extra: float = 0.0) -> tuple[float, float, str]:
+                  cast: float = BARRAGE_CAST, extra: float = 0.0, added: float = 0.0) -> tuple[float, float, str]:
     """(the main skill's damage over the fight with Barrage, as a factor of its damage without, PoB's own factor, how).
     `speed`: the main skill's attacks a second; `repeats`: Barrage's repeats; `less`: its % less damage; `extra`: more
-    attacks each Barrage Empowers (Olroth's Conviction, OLROTH_EMPOWERS; MECHB32)."""
+    attacks each Barrage Empowers (Olroth's Conviction, OLROTH_EMPOWERS; MECHB32). `added`: the Repeats every use
+    already gets from lioneye_model (Lioneye's +N, the "chance to Repeat an additional time" lines' average; AUDIT93
+    A67-297): ADDED to Barrage's on the empowered use (Barrage's 2 + a 25% chance = 3.25 hits, not 3 x 1.25 = 3.75),
+    and the factor returned is over lioneye_model's own x(1 + added) / (1 + 5% added), which its mods already give
+    every use (so the two DPS MOREs multiply to the right total)."""
     pob = 1 + (1 + repeats) * (1 - less / 100) / 100  # (PoB's DPS MORE, read as a percent: probe POE2T1173)
     if speed <= 0:
         return 1.0, pob, "the main skill attacks 0 times a second: Barrage gives nothing"
     t = 1.0 / speed
+    added = max(0.0, added)
     cooldown = min((BARRAGE_COOLDOWN + cooldown_pct / 100 * t) / (recovery or 1.0), BARRAGE_MAX_COOLDOWN)
-    longer = t * (1 + BARRAGE_REPEAT_TIME * repeats)  # (the empowered use: 5% longer per repeat)
+    longer = t * (1 + BARRAGE_REPEAT_TIME * (repeats + added))  # (the empowered use: 5% longer per repeat)
+    plain = t * (1 + BARRAGE_REPEAT_TIME * added)  # (a normal use, with the added Repeats only)
     k = 1 + max(0.0, extra)  # (Empowered attacks a Barrage: 1, or 1 + Olroth's Conviction's)
     period = max(cooldown, cast + k * longer)
-    normal = max(0.0, (period - cast - k * longer) / t)
-    empowered = (1 + repeats) * (1 - less / 100)
-    factor = t * (k * empowered + normal) / period
+    normal = max(0.0, (period - cast - k * longer) / plain)
+    empowered = (1 + repeats + added) * (1 - less / 100)
+    alone = (1 + added) / (1 + BARRAGE_REPEAT_TIME * added)  # (lioneye_model's own factor on every use)
+    factor = t * (k * empowered + normal * (1 + added)) / period / alone
     how = (f"Barrage pressed each time it's up: "
            + (f"{k:g} empowered attacks (Olroth's Conviction's +{extra:g}; each with the repeats, MEDIUM) "
               if k > 1 else "one empowered attack ")
-           + f"({1 + repeats:g} sequences x {1 - less / 100:.0%} "
+           + f"({1 + repeats:g} sequences"
+           + (f" + {added:g} added Repeats a use (Lioneye's / the chance to Repeat lines: added, not multiplied)"
+              if added else "")
+           + f" x {1 - less / 100:.0%} "
            f"damage = x{empowered:.2f}) every {period:.2f} s (its cooldown {cooldown:.2f} s: 2 s + {cooldown_pct:g}% of "
            f"the {t:.2f} s attack, over Cooldown Recovery; at most 30 s), {normal:.1f} normal attacks between, its "
            f"{cast:g} s cast in the cycle, the empowered use {BARRAGE_REPEAT_TIME:.0%} longer per repeat: x{factor:.3f} of "
-           f"the main skill's damage without it (PoB counts x{pob:.3f}). Frenzy Charges at PoB's held count")
+           f"the main skill's damage without it" + (f" (over the added Repeats' own x{alone:.3f})" if added else "")
+           + f" (PoB counts x{pob:.3f}). Frenzy Charges at PoB's held count")
     if factor < 1.0:  # (its cast costs more than its repeats give: not pressed)
         return 1.0, pob, how + ": a net loss, so not pressed (x1.000)"
     return factor, pob, how
@@ -31825,9 +31878,94 @@ def rod_model(skills: list[Skill], stats: dict, main: Skill | None,
 # group of Fragments created". The keyword and the newer patch note are taken (both readings written here; RESEARCH asked).
 # The name is shared by every fragment skill (Escape Shot's, Ice-Tipped Arrows', Fragments of the Past's), all one hit a
 # group on the boss.
-SHOTGUN_SKILLS = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts"})
+SHOTGUN_SKILLS_05 = frozenset({"Galvanic Shards", "Fragmentation Rounds", "Incendiary Shot", "Permafrost Bolts"})
+# (PARSE2, the manager 13 Dec 17:45: 1.0 renamed Galvanic Shards to Shockburst Shards, a behaviour-changed rename, so the
+# name list dropped it: PoB's one fragment a shot at 1.0, an UNDERCOUNT of ~x5-8) The shotgun skills are now read from
+# the PoB data in use (shotgun_table: every player skill whose stat set carries the game's projectiles_can_shotgun, its
+# set labels and its projectiles_normal_distribution_spread_standard_deviation), so a rename can't drop one again;
+# SHOTGUN_SKILLS_05 / SHOTGUN_SPREAD_SD_05 stay as the fallback where no skill file can be read. Left out by name
+# (SHOTGUN_NOT_COUNTED): Ice Fragments (MECHB83's ruling above) and 1.0's Ethereal Knives (checked: the 1.0 overlay's
+# act_dex.lua, its Standard and Stealth sets carry the stat, but with total_projectile_spread_angle_override 60 and
+# active_skill_projectile_speed_+%_variation_final 110: a fan of separate knives, not Merging fragments in a normal
+# spread, so this Merged-hit model doesn't fit it; PoB's one knife a use stands, an UNDERCOUNT routed to the gem lane).
+SHOTGUN_STAT = "projectiles_can_shotgun"
+SHOTGUN_NOT_COUNTED = {"Ice Fragments": "one Ice Fragment of a group hits (KeywordPopups IceFragment; MECHB83)",
+                       "Ethereal Knives": "a 60-degree fan of separate knives, not Merging fragments (PARSE2)"}
+_SPREAD_SD = re.compile(r'"projectiles_normal_distribution_spread_standard_deviation",\s*(-?\d+(?:\.\d+)?)')
+
+
+@functools.lru_cache(maxsize=4)
+def _shotgun_skill_files(files: tuple[str, ...]) -> tuple[tuple[str, float | None, tuple[str, ...]], ...]:
+    """(name, spread sd or None, labels of the stat sets carrying SHOTGUN_STAT) of every skill in these PoB player skill
+    files (act_*.lua, other.lua: not minion / spectre / support files)."""
+    from pathlib import Path
+
+    rows = []
+    for path in map(Path, files):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for block in re.split(r'\n(?=skills\[")', text):
+            if f'"{SHOTGUN_STAT}"' not in block:
+                continue
+            name = re.search(r'\n\tname = "([^"]*)"', block)
+            if not name:
+                continue
+            parts = re.split(r'\n\t\t\tlabel = "', block)
+            labels = tuple(part.split('"', 1)[0] for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part)
+            sd = next((float(m.group(1)) for part in parts[1:] if f'"{SHOTGUN_STAT}"' in part
+                       for m in [_SPREAD_SD.search(part)] if m), None)
+            # (the 1.0 data's context templates, "X (<<support_context_spell>>)": the bridge's GAP5 block strips them)
+            clean = re.sub(r"\s*\(\s*(<<[^>]*>>)?\s*\)\s*$", "", name.group(1))
+            rows.append((clean, sd, labels))
+    return tuple(rows)
+
+
+def shotgun_table() -> dict[str, tuple[float | None, tuple[str, ...]]]:
+    """{skill: (spread sd, stat set labels)} of the shotgun skills in the PoB data in use (data10.pob_data_file: the
+    1.0 overlay's copy of each skill file while it is active, else the vendored PoB's), less SHOTGUN_NOT_COUNTED; the
+    0.5 lists where none can be read."""
+    from builder.pob import data10
+
+    rows = _shotgun_skill_files(tuple(str(data10.pob_data_file(f"Skills/{name}.lua"))
+                                      for name in ("act_dex", "act_int", "act_str", "other")))
+    table: dict[str, tuple[float | None, tuple[str, ...]]] = {}
+    for name, sd, labels in rows:
+        if name not in SHOTGUN_NOT_COUNTED and name not in table:
+            table[name] = (sd, labels)
+    if not table:
+        table = {name: (SHOTGUN_SPREAD_SD_05.get(name), ("Projectile",)) for name in SHOTGUN_SKILLS_05}
+    return table
+
+
+class _ShotgunNames:
+    """SHOTGUN_SKILLS: shotgun_table's names (and the 0.5 ones), read when asked (the data in use can change)."""
+
+    def _names(self) -> frozenset[str]:
+        return frozenset(shotgun_table()) | SHOTGUN_SKILLS_05
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._names()
+
+    def __iter__(self):
+        return iter(sorted(self._names()))
+
+    def __len__(self) -> int:
+        return len(self._names())
+
+    def __or__(self, other):
+        return self._names() | frozenset(other)
+
+    __ror__ = __or__
+
+
+SHOTGUN_SKILLS = _ShotgunNames()
 SEQUENCE_SKILLS = frozenset({"Crossbow Shot", "Explosive Shot", "High Velocity Rounds", "Glacial Bolt", "Rapid Shot",
-                             "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem"})
+                             "Armour Piercing Rounds", "Ice Shards", "Shockburst Rounds", "Oil Barrage", "Requiem",
+                             "Galvanic Rounds"})
+# (PARSE2's 1.0 name sweep, 13 Dec) "Galvanic Rounds": 1.0's name for 0.5's Shockburst Rounds (the crossbow pair swap,
+# renames_1_0.yaml), still sequence-fired (checked: the 1.0 overlay's GalvanicRoundsPlayer Projectile set carries
+# projectiles_crossbow_barrage, as every other name here but Oil Barrage / Requiem; no 0.5 skill has the name).
 # (MECHB44, the manager 04:15-04:40; RESEARCH35 R35-15, projectile-group-rule-scope.md) KeywordPopups 74 caps only
 # projectiles fired "from the same source at the same time" (a simultaneous spread); ones fired in sequence can each hit,
 # and crossbow skills are exempt (KeywordPopups 122). Bows: one arrow of a plain shot's spread hits a target, MEDIUM-HIGH
@@ -31846,6 +31984,46 @@ def group_rule_label(main_types: set[str] | None) -> tuple[str, str]:
                                "a LOW row)")
     return "MEDIUM", ("one projectile of a group fired together a target (KeywordPopups 74; RESEARCH35 R35-15: a "
                       "non-crossbow skill's additional projectiles fire in a spread, MEDIUM on the rule's wording, no test)")
+
+
+# (PARSE2; 1.0 item lines, an UNDERCOUNT: 0 before) "N% chance to double Projectiles of Merging Skills" (stat
+# merging_skills_%_chance_to_fire_doubled_amount_of_projectiles; carried by CrossbowImplicitMergingDoubleProjectiles1
+# (15-20, the crossbow implicit) and ConquerorsCrossbowMergingProjectiles1 (15-25): checked, every Mods row of game
+# 27340507 holding a stat whose id contains "merg"; no passive, rune or soul core row). PoB parses no such line (the
+# 1.0 still-unread list, scratch/parse2/still2.tsv: "PoB left over: to double of Merging Skills"). Merging (KeywordPopups
+# Merging: "Merging Crossbow bolts have fragments that can hit the same target at the same time to combine their damage
+# into a single Hit") is a skill type (ActiveSkillType 319, flag stat skill_is_merging; the 1.0 overlay's SkillType
+# Merging): Incendiary Shot, Fragmentation Rounds, Permafrost Bolts and Shockburst Shards (checked: the 1.0 ActiveSkills
+# rows typed 319, the same four typed Merging in the overlay's act_str.lua). Counted: on average the use fires (1 + p)
+# times its projectiles (lines summed, at most 100%: "doubled"), given to PoB as a ProjectileCount MORE on each such skill
+# (PoB scales its ProjectileCount by it, fractional: CalcOffence 1451-1453), so the shotgun fragment model
+# (_shotgun_count, from PoB's ProjectileCount) counts the extra fragments that reach the boss and Merge, at the build's
+# own distance and spread. PoB itself scores one fragment a use, so the count moves only what reads it (MEDIUM: the
+# doubled fragments taken to spread as the others do).
+MERGING_DOUBLE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Projectiles of Merging Skills$", re.I)
+MERGING_SKILLS = frozenset({"Incendiary Shot", "Fragmentation Rounds", "Permafrost Bolts", "Shockburst Shards"})
+
+
+def merging_double_model(texts: list[str], skills: list[tuple[str, set[str]]]) -> tuple[list[dict], list[dict]]:
+    """The "chance to double Projectiles of Merging Skills" lines (comments above). `skills`: (name, PoB skill types) of
+    the build's active skills; a Merging one is typed Merging (or, where the types lack it, one of MERGING_SKILLS)."""
+    chance = min(sum(float(m.group(1)) for t in texts if (m := MERGING_DOUBLE.search(t.strip()))) / 100, 1.0)
+    if chance <= 0:
+        return [], []
+    label = f"{chance:.0%} chance to double Projectiles of Merging Skills*"
+    merging = sorted({n for n, types in skills if "Merging" in types or n in MERGING_SKILLS})
+    if not merging:
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                     "basis": "no Merging skill in the build (Incendiary Shot, Fragmentation Rounds, Permafrost Bolts, "
+                              "Shockburst Shards: the 1.0 skills typed Merging)",
+                     "play": "the line does nothing without a Merging crossbow skill"}]
+    return [raw_mod("ProjectileCount", "MORE", 100 * chance, n) for n in merging], [{
+        "label": label, "value": f"x{1 + chance:.2f} projectiles", "confidence": "MEDIUM",
+        "basis": (f"{', '.join(merging)}: on average x{1 + chance:.2f} the projectiles a use (lines summed, at most "
+                  "100%), given to PoB as its projectile count, so the fragments that reach the boss and Merge into "
+                  "one hit are counted with them (the shotgun fragment model, at the build's own distance and spread; "
+                  "MEDIUM: the doubled fragments taken to spread as the others do); PoB doesn't read the line (0 before)"),
+        "play": f"without it x1; with it x{1 + chance:.2f} the projectiles of {', '.join(merging)}"}]
 
 
 RUN_AND_GUN = re.compile(r"^Projectile Attacks have a (\d+(?:\.\d+)?)% chance to fire two additional Projectiles while moving$",
@@ -40603,40 +40781,100 @@ LIONEYE = re.compile(r"^Repeatable Attacks with this Bow Repeat \+(\d+) times? i
 LIONEYE_SKIP = ("Freezing Salvo",)
 
 
+# (PARSE2; the 1.0 Double Limb Bow's implicit, an UNDERCOUNT: 0 before) "Repeatable Attacks have N% chance to Repeat an
+# additional time" (stat repeatable_attacks_repeat_chance_%, stat_descriptions 4362; carried by BowImplicitRepeatChance1
+# (20-25), ConquerorsBowAttacksRepeat1 (15-25) and AssassinCoinWeaponMasteryBombardment1 (10-15): checked, every Mods
+# row of game 27340507 holding a stat whose id contains "repeat"; the local_ / main_hand_ / off_hand_ forms of the stat
+# have no Mods row there, and the local one's text reads "DNT-UNUSED"). PoB parses no "chance to Repeat" attack line
+# (checked: vendor ModParser's one repeat key, 6188 "non-travel attack skills repeat an additional time"; ModCache's two
+# "chance to Repeat" lines are Spell ones, both unparsed). Read as Lioneye's Repeats are (above), for the main skill if
+# it is an Attack that can Repeat (the bridge's repeatableAttack: Barrageable, as Barrage's "Repeatable Bow or Projectile
+# Spear Attack", or Multicastable; KeywordPopups Repeat), any weapon (the line names none): on
+# average p = N% more Repeats a use (lines summed, at most 1: "an additional time"), each Repeat 5% longer, added to
+# Lioneye's +N where both hold (one factor (1 + N + p) / (1 + 0.05 (N + p)): two factors multiplied would overcount).
+# With Barrage these Repeats are added to its own on the empowered use too (barrage_model added=, AUDIT93 A67-297).
+# The chance's Repeats aren't given to PoB's RepeatCount (a fractional count: PoB's own per-Repeat modifiers aren't
+# scaled by it, LOW, an undercount there); side skills' Repeats aren't raised (an UNDERCOUNT, said).
+REPEAT_CHANCE = re.compile(r"^Repeatable Attacks have (\d+(?:\.\d+)?)% chance to Repeat an additional time$", re.I)
+
+
+def repeat_chance(texts: list[str]) -> float:
+    """The summed "Repeatable Attacks have N% chance to Repeat an additional time" chance, 0..1 (see above)."""
+    return min(sum(float(m.group(1)) for t in texts if (m := REPEAT_CHANCE.search(t.strip()))) / 100, 1.0)
+
+
 def lioneye_model(texts: list[str], stats: dict, main: Skill | None, metres: float, bow_skill: bool
                   ) -> tuple[list[dict], list[dict]]:
-    """Lioneye's Glare's extra Repeats while the boss stands outside the Presence (comment above)."""
+    """Lioneye's Glare's extra Repeats while the boss stands outside the Presence, and (PARSE2) the "chance to Repeat an
+    additional time" lines (comments above)."""
     # (the bridge's sourceLines lists every variant's lines of a unique: both +1 and +2 here, probe POE2T3317; the
     # largest is the current one: game files 26650308 UniqueRepeatNoEnemyInPresence 2, patch 0.4.0 "previously 1")
     found = [float(m.group(1)) for t in texts if (m := LIONEYE.search(t.strip()))]
-    if not found or main is None:
+    chance = repeat_chance(texts)
+    if not (found or chance) or main is None:
         return [], []
-    repeats = max(found)
+    notes = []
+    repeats = 0.0
+    if found:
+        repeats, notes = _lioneye_repeats(max(found), stats, main, metres, bow_skill)
+    if chance > 0:
+        clabel = f"{main.name}: {chance:.0%} chance to Repeat an additional time*"
+        if not (main.attack and main.repeatable_attack) or main.triggered or main.name in LIONEYE_SKIP:
+            why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP
+                   else "the main skill isn't an Attack that can Repeat (Triggered, Instant and Channelling skills "
+                        "can't: KeywordPopups Repeat)")
+            notes.append({"label": clabel, "value": "+0", "basis": why, "confidence": "MEDIUM",
+                          "play": "the chance to Repeat doesn't apply to the main skill"})
+            chance = 0.0
+    total = repeats + chance
+    if total <= 0:
+        return [], notes
+    factor = (1 + total) / (1 + REPEAT_TIME * total)
+    if chance > 0:
+        alone = (1 + repeats) / (1 + REPEAT_TIME * repeats)
+        notes.append({"label": clabel, "value": f"x{factor / alone:.3f}", "confidence": "MEDIUM",
+                      "basis": (f"{chance:.0%} chance a use Repeats once more (lines summed, at most 100%): x{1 + total:g} "
+                                f"hits in x{1 + REPEAT_TIME * total:.3f} the time (KeywordPopups Repeat: 5% longer each)"
+                                + (f", with Lioneye's +{repeats:g} Repeats in one factor" if repeats else "")
+                                + "; each Repeat taken to hit the boss (MEDIUM); PoB doesn't read the line (0 before)"),
+                      "play": f"without it x{alone:.3f}; with it x{factor:.3f} (your {main.name} uses)"})
+    mods = [raw_mod("RepeatCount", "BASE", repeats, main.name)] if repeats else []
+    return mods + [with_hits_per_use(raw_mod("DPS", "MORE", 100 * total, main.name), 1 + total),
+                   raw_mod("Speed", "MORE", 100 * (1 / (1 + REPEAT_TIME * total) - 1), main.name)], notes
+
+
+def repeats_added(mods: list[dict]) -> float:
+    """The Repeats a use lioneye_model's mods add (its DPS MORE's hits a use, less the use itself), 0 without one: for
+    barrage_model's `added` (AUDIT93 A67-297)."""
+    return max((number(m.get(HIT_CUT_PER_USE)) - 1 for m in mods
+                if m.get("name") == "DPS" and m.get("type") == "MORE" and HIT_CUT_PER_USE in m), default=0.0)
+
+
+def _lioneye_repeats(repeats: float, stats: dict, main: Skill, metres: float, bow_skill: bool
+                     ) -> tuple[float, list[dict]]:
+    """Lioneye's Glare's applied Repeats (0 where they don't apply) and its note (lioneye_model)."""
     radius = number(stats.get("PresenceRadius")) / 10
     label = f"{main.name}: Lioneye's Glare's +{repeats:g} Repeats*"
     if not (main.attack and bow_skill) or main.triggered or main.name in LIONEYE_SKIP:
         why = (f"{main.name}'s own Repeat model isn't combined with it (an undercount)" if main.name in LIONEYE_SKIP else
                "the main skill isn't a bow Attack you use yourself (triggered skills can't Repeat)")
-        return [], [{"label": label, "value": "+0", "basis": why, "confidence": "MEDIUM",
-                     "play": "Lioneye's Glare's Repeats don't apply to the main skill"}]
+        return 0.0, [{"label": label, "value": "+0", "basis": why, "confidence": "MEDIUM",
+                      "play": "Lioneye's Glare's Repeats don't apply to the main skill"}]
     if radius <= 0 or metres <= radius:
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
-                     "basis": (f"the boss at {metres:g} m is inside your {radius:.1f} m Presence, so the bow doesn't "
-                               "Repeat (standing further back is the search's distance choice)"),
-                     "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
-                              f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                      "basis": (f"the boss at {metres:g} m is inside your {radius:.1f} m Presence, so the bow doesn't "
+                                "Repeat (standing further back is the search's distance choice)"),
+                      "play": (f"Stand more than {radius:.1f} m from the boss for +{repeats:g} Repeats a use "
+                               f"(x{(1 + repeats) / (1 + REPEAT_TIME * repeats):.2f})")}]
     factor = (1 + repeats) / (1 + REPEAT_TIME * repeats)
-    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
-            "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats {repeats:g} more "
-                      f"times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): x{1 + repeats:g} hits in "
-                      f"x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to hit the boss (MEDIUM); PoB "
-                      "doesn't read the line (0 before); adds in the Presence would switch it off (one boss taken)"),
-            "play": (f"Keep the boss more than {radius:.1f} m away (no enemy in your Presence): without it x1; with it "
-                     f"x{factor:.3f}")}
-    return [raw_mod("RepeatCount", "BASE", repeats, main.name),
-            with_hits_per_use(raw_mod("DPS", "MORE", 100 * repeats, main.name), 1 + repeats),
-            raw_mod("Speed", "MORE", 100 * (1 / (1 + REPEAT_TIME * repeats) - 1), main.name)], [note]
-
+    return repeats, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM",
+                      "basis": (f"the boss at {metres:g} m, outside your {radius:.1f} m Presence: each use Repeats "
+                                f"{repeats:g} more times, each Repeat {REPEAT_TIME:.0%} longer (KeywordPopups Repeat): "
+                                f"x{1 + repeats:g} hits in x{1 + REPEAT_TIME * repeats:.2f} the time; each Repeat taken to "
+                                "hit the boss (MEDIUM); PoB doesn't read the line (0 before); adds in the Presence would "
+                                "switch it off (one boss taken)"),
+                      "play": (f"Keep the boss more than {radius:.1f} m away (no enemy in your Presence): without it x1; "
+                               f"with it x{factor:.3f}")}]
 
 # Cannons, Ready! (MECHB37; the coverage ranking's #85, an OVERCOUNT). Tactician's notable (PoB's tree: "+1 to maximum
 # number of Summoned Totems", "Skills used by Totems have 30% more Skill Speed", "Totems only use Skills when you fire an
@@ -45821,7 +46059,7 @@ def group_exception_model(main: Skill | None, stats: dict,
 CROSSBOW_SEQUENCE_ENTRY = "model-mechb45-crossbow-sequence-projectiles"
 CROSSBOW_SEQUENCE_RATIO = {"Crossbow Shot": 10.0, "Explosive Shot": 10.0, "High Velocity Rounds": 10.0,
                            "Glacial Bolt": 10.0, "Rapid Shot": None, "Armour Piercing Rounds": None, "Ice Shards": None,
-                           "Shockburst Rounds": None, "Requiem": None}  # crossbow_barrage_attack_time_ratio_% or None
+                           "Shockburst Rounds": None, "Requiem": None, "Galvanic Rounds": None}  # crossbow_barrage_attack_time_ratio_% or None
 CROSSBOW_DEFAULT_RATIO, CROSSBOW_ROW_RATIO = 100.0, 10.0  # PoB's default when unspecified; the sibling skills' 10
 
 
@@ -59906,8 +60144,9 @@ def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skil
 # its own minion deaths keep down; His Grave Command's Bound Undead too, R93-26), the mean over the fight; the stats say
 # "active" undead minions, so temporary ones alive also count in the game: not counted here (an UNDERCOUNT, said). As
 # PoB's "+1 to Armour" / "+1% to Block chance" (ModCache: Armour BASE / BlockChance BASE) x the count, on you. A mean
-# count is a fair stand-in for a linear line; near the Block cap PoB's own cap applies. NEEDS a real-PoB apply probe
-# (written during GAMING_PARK_12DEC, no probes).
+# count is a fair stand-in for a linear line; near the Block cap PoB's own cap applies. Real PoB (POE2T24321, through
+# a Search's Assumptions.apply, scratch/parse1/probe6h.py): Skeletal Brute 0.39 alive (the boss preset's hits kill it)
+# Armour 174 -> 193; Skeletal Warrior 0.76 of 2 alive Armour 174 -> 212, Block 25 -> 26; Spark (no undead) unchanged.
 UNDEAD_PER_MINION = (
     (re.compile(r"^\+(\d+(?:\.\d+)?) to Armour per Undead Minion$", re.I), "+1 to Armour", "Armour"),
     (re.compile(r"^\+(\d+(?:\.\d+)?)% Chance to Block per Undead Minion$", re.I), "+1% to Block chance", "Block chance"),

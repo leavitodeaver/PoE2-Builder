@@ -1452,7 +1452,10 @@ class Search:
         build.phase = "seed"
         filters = ctx.compiled.filters
         seed_xml = codes.decode(ctx.request.seed_code)
-        build.call("loadXml", xml=seed_xml)
+        loaded = build.call("loadXml", xml=seed_xml)
+        # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
+        # each is now said, with its slot and base (the bridge's skippedItems)
+        self.seed_notes.extend(import10.skipped_item_notes(loaded))
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
         self.seed_notes.extend(import10.radius_notes(self.radius_lost))
@@ -5791,6 +5794,7 @@ class Search:
             "passes": self.passes, "passes_done": self.passes_done, "problems": self.problems, "reverts": build.reverts,
             "restore_drift": restore_drift(build), "over_budget": build.over_budget, "gear": self.gear_census(),
             "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
+            "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
             "line": {"passes": self.line_passes, "resume": self.resume_step},  # (M1: the line's pass, where it goes on)
             **({"press_rest": {"reads": getattr(self, "rest_reads", 0), "settles": getattr(self, "rest_settles", 0),
                                "cycles": getattr(self, "rest_cycles", 0), "unsettled": getattr(self, "rest_unsettled", 0)}}
@@ -8365,6 +8369,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "finish_at_rest": getattr(search, "finish_at_rest", True),
         "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "unloadable_gems": dict(getattr(build, "unloadable_gems", None) or {}),  # (SEARCH73, A67-105: Run's row)
+        "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)

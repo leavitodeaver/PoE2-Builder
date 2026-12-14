@@ -329,7 +329,9 @@
 - id: parse1-non-fire-taken-as-fire
   title: "Xoph's Blood (1.0), \"N% of Non-Fire Damage is taken as Fire Damage\""
   kind: pob_gap
-  match: '^(\d+)% of Non-Fire Damage is taken as Fire [Dd]amage$'
+  # (PARSE2, AUDIT92 A67-284, an UNDERCOUNT: the tool's own 1.0 template, tool_uniques.json raw_1_0, reads "(10-20)% of
+  # Non-Fire Damage taken as Fire Damage", with no "is" and a range, so the searched item never translated)
+  match: '^(\(\d+-\d+\)|\d+)% of Non-Fire Damage (?:is )?taken as Fire [Dd]amage$'
   replace: ['{1}% of Physical Damage taken as Fire Damage', '{1}% of Cold Damage taken as Fire Damage',
             '{1}% of Lightning Damage taken as Fire Damage', '{1}% of Chaos Damage taken as Fire Damage']
   confidence: datamined
@@ -362,8 +364,10 @@
     build's undead minions alive on average (models.undead_alive, the count The Dark Defiler and Sacrifice of Loyalty
     use: Persistent CreatesUndeadMinion summons at their limit less the share the build's own minion deaths keep down;
     His Grave Command's Bound Undead too). The stats say "active" undead minions, so temporary ones (a duration) alive
-    also count in the game: not counted (an UNDERCOUNT, said in the note). NEEDS a real-PoB apply probe after the game
-    (written during GAMING_PARK_12DEC, no probes): a Skeletal Warrior build with each line, Armour / Block before / after.
+    also count in the game: not counted (an UNDERCOUNT, said in the note). Real PoB (POE2T24321, a Search's
+    Assumptions.apply with a ring carrying both lines): Skeletal Brute (0.39 alive: the boss preset's hits kill it)
+    Armour 174 -> 193; Skeletal Warrior (0.76 of 2 alive) Armour 174 -> 212, Block 25 -> 26; Spark (no undead minion)
+    unchanged; the ring without the lines: no change.
   sources: ["data/game-27340507/tables/Mods.json (UniqueArmourPerUndeadMinion1, UniqueBlockPerUndeadMinion1)",
             "scratch/manager/research/uniques-1-0-GAME.md 1295-1296", "builder/search/models.py (undead_alive)"]
   status: proposed
@@ -382,8 +386,9 @@
     mirrors the Chaos charm line's (recovery.CHAOS_PREVENTED, MECHC49): the boss's Fire per hit before your mitigation
     (PoB's FireEnemyDamage) less what you take (FireTakenHit x Deflection's kept share), at the boss's Fire share of hits
     and its landed hits a second (Assumptions.hit_rates), x N% x the Life Recovery rate. Recoup is from Hits only
-    (KeywordPopups Recoup). NEEDS a real-PoB apply probe after the game (written during GAMING_PARK_12DEC, no probes):
-    a Fire-resistant build against a Fire-hitting boss preset, Life recovery before / after.
+    (KeywordPopups Recoup). Real PoB (POE2T24314, a Spark Search against Arbiter of Ash, an amulet with +60% Fire
+    Resistance): the boss's 979 Fire a hit less the 862 taken, x 71% of its hits Fire x 0.562 landing/s = 46.8 Fire
+    prevented/s, 4.68 Life/s Recouped (LifePreventedRecoup); without the line 0.
   sources: ["data/game-27340507/tables/Mods.json (UniqueFireDamagePreventedRecouped1)",
             "scratch/manager/research/uniques-1-0-GAME.md 1232", "builder/search/recovery.py (FIRE_PREVENTED_LIFE)"]
   status: proposed

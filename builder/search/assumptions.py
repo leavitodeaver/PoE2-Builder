@@ -4726,9 +4726,11 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
     return 0.0, 0.0, [], []
 
 
-def barrage(build: Build, main: models.Skill | None, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
+def barrage(build: Build, main: models.Skill | None, found: list[models.Skill], added: float = 0.0
+            ) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Barrage beside a Barrageable main attack (models.barrage_model, MECHB30): PoB's DPS MORE taken
-    back to the model's factor (a DPS MORE on the main skill), from Barrage's level stats and the main skill's Speed."""
+    back to the model's factor (a DPS MORE on the main skill), from Barrage's level stats and the main skill's Speed.
+    `added`: the Repeats a use lioneye_model already gives (models.repeats_added; AUDIT93 A67-297)."""
     if main is None or not main.attack:
         return [], []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -4746,7 +4748,8 @@ def barrage(build: Build, main: models.Skill | None, found: list[models.Skill]) 
     factor, pob, how = models.barrage_model(number(stats.get("Speed")), repeats,
                                             number(level.get("empower_barrage_damage_-%_final_with_repeated_projectiles")),
                                             number(level.get("empower_barrage_cooldown_%_of_attack_time")),
-                                            barrage.cooldown_recovery, barrage.cast_time or models.BARRAGE_CAST, extra)
+                                            barrage.cooldown_recovery, barrage.cast_time or models.BARRAGE_CAST, extra,
+                                            added)
     # PoB's own factor, measured: the main skill's TotalDPS with Barrage's group on over off (probe POE2T1174: x1.020,
     # where its level stats rebuild x1.016: PoB's repeats or repeat damage differ a little from the stats read here)
     if barrage.group is not None:
@@ -10837,11 +10840,14 @@ class Assumptions:
             hand_notes += sweep_notes
             for note in sweep_notes:
                 self.cut_entries(note.pop("entry_cut", None) or {})
-        if any(models.LIONEYE.search(t.strip()) for t in texts):  # (MECHB37: Lioneye's Glare's Repeats out of Presence)
+        # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
+        repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
+        if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
             bow = "Bow" in set((build.ctx.gems.get(name) or {}).get("weaponTypes") or []) if name else False
             lion_mods, lion_notes = models.lioneye_model(texts, stats, main, metres, bow)
             hand_mods, hand_notes = hand_mods + lion_mods, hand_notes + lion_notes
+            repeats_added = models.repeats_added(lion_mods)
             hit_cut(build, lion_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
         if any(conditions_mod.DARK_ENTROPY.match(t.strip()) for t in texts):  # (MECH87: per Withered stack, R30-8)
             de_mods, de_notes = conditions_mod.dark_entropy_mods(
@@ -11110,6 +11116,10 @@ class Assumptions:
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
             gun_mods, gun_notes = models.run_and_gun_model(texts, stats, main, main_types, standing)
             hand_mods, hand_notes = hand_mods + gun_mods, hand_notes + gun_notes
+        if any(models.MERGING_DOUBLE.search(t.strip()) for t in texts):  # (PARSE2: the 1.0 crossbow implicit)
+            merge_mods, merge_notes = models.merging_double_model(
+                texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
+            hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
@@ -13217,7 +13227,7 @@ class Assumptions:
         command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines],
                                                                       command_extras(build))  # (MECHB114)
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
-        barrage_mods, barrage_notes = barrage(build, main, found)  # (MECHB30: PoB's +2% for one empowered attack a cooldown)
+        barrage_mods, barrage_notes = barrage(build, main, found, repeats_added)  # (MECHB30: PoB's +2% for one empowered attack a cooldown)
         hand_mods, hand_notes = hand_mods + barrage_mods, hand_notes + barrage_notes
         press_mods, press_notes = empowered_presses(build, main)  # (MECHB32: Mantra, Unleash; PoB 0)
         hand_mods, hand_notes = hand_mods + press_mods, hand_notes + press_notes
@@ -19095,15 +19105,19 @@ class Assumptions:
         chaos = [(o, m) for o in usable for t in str(o.raw or "").split("\n")
                  if (m := recovery.CHAOS_PREVENTED.match(t.strip()))]
         if chaos:
-            more = build.call("stats", fields=["ChaosEnemyDamage", "ChaosTakenHit"])
+            # (PARSE2, AUDIT92 A67-285: both sides AFTER the player's "taken as" shifts. ChaosEnemyDamage is the boss's
+            # hit BEFORE them (CalcDefence 2355), so Chaos shifted away counted as prevented; ChaosTakenDamage is the same
+            # hit after them and before mitigation, what ChaosTakenHit is built from (2412-2433, 2549 -> 2661), as PoB's
+            # own mitigated damage reads PhysicalTakenDamage - PhysicalTakenHit, 3445)
+            more = build.call("stats", fields=["ChaosTakenDamage", "ChaosTakenHit"])
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Chaos", 0.0)
-            raw, kept = number(more.get("ChaosEnemyDamage")), max(number(more.get("ChaosTakenHit")), 0.0)
+            raw, kept = number(more.get("ChaosTakenDamage")), max(number(more.get("ChaosTakenHit")), 0.0)
             # (MECHD23: what Deflection prevents counts: KeywordPopups Deflect "preventing 40% of the damage from those
             # Hits"; a Deflected hit still deals damage, so it is a Hit you take damage from, Recoup's own condition)
             per = max(raw - kept * deflect, 0.0)
             out["chaos_prevented"] = per * share * landed
-            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
                                 f"Deflection, x {share:.0%} of its hits Chaos x {landed:.3f} landing/s (Deflection's "
                                 "share counted as prevented: KeywordPopups Deflect)")
             infos = build.call("flaskData", raws=[o.raw for o, _ in chaos])["results"]
@@ -19114,12 +19128,12 @@ class Assumptions:
         gate = texts + [str(o.get("text") or "").strip() for o in source.get("overrides") or []]  # (COV77: the gate
         # only; hit_income takes each override line at its share, models.weighted_texts)
         if any(recovery.FIRE_PREVENTED_LIFE.match(t) for t in gate):  # (PARSE1: recovery.FIRE_PREVENTED_LIFE's note)
-            more = build.call("stats", fields=["FireEnemyDamage", "FireTakenHit"])
+            more = build.call("stats", fields=["FireTakenDamage", "FireTakenHit"])  # (A67-285: as the Chaos block's)
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Fire", 0.0)
-            raw, kept = number(more.get("FireEnemyDamage")), max(number(more.get("FireTakenHit")), 0.0)
+            raw, kept = number(more.get("FireTakenDamage")), max(number(more.get("FireTakenHit")), 0.0)
             out["fire_prevented"] = max(raw - kept * deflect, 0.0) * share * landed
-            out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+            out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
                                f"Deflection, x {share:.0%} of its hits Fire x {landed:.3f} landing/s")
         if any(p.search(t) for p in (recovery.PREVENTED_ES, recovery.PREVENTED_LIFE, recovery.PREVENTED_LIFE_TRIBUTE)
                for t in gate):

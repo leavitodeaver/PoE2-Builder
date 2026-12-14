@@ -2486,12 +2486,39 @@ end
 
 -- PoB v0.23 and earlier pass constructor arguments through new(); current PoB forbids that and
 -- expects new("Item"):Item(raw). Supporting both lets the release serve as a cross-check.
-local function makeItem(raw)
+-- (PARSE2) `where` given (equip, itemDeltas): an item whose base PoB's loaded data doesn't hold is an error, not an
+-- item. PoB parses it with item.base nil, builds no mod list for it, and Item:GetModList then fails inside the
+-- recalculation (Classes/Item.lua 2253, "attempt to index field 'slotModList' (a nil value)": probe POE2T24324).
+-- That failure happens in PoB's OnFrame, which Launch.lua 113 catches into promptMsg, so before this the numbers
+-- silently stayed as they were before the equip (PARSE1 POE2T24316 / 24322 / 24323: no assumption line moved them).
+local function makeItem(raw, where)
 	local ok, item = pcall(new, "Item", raw)
-	if ok and item then
-		return item
+	if not (ok and item) then
+		item = new("Item"):Item(raw)
 	end
-	return new("Item"):Item(raw)
+	if where and item and not item.base then
+		local lines = { }
+		for line in tostring(raw):gmatch("[^\r\n]+") do
+			line = line:match("^%s*(.-)%s*$")
+			if line ~= "" then
+				lines[#lines + 1] = line
+			end
+		end
+		local at = 1
+		for i, line in ipairs(lines) do
+			if line:match("^Rarity:") then
+				at = i
+				break
+			end
+		end
+		local rarity = (lines[at] or ""):match("^Rarity:%s*(%a+)") or ""
+		local named = rarity:upper() == "RARE" or rarity:upper() == "UNIQUE"
+		local base = lines[at + (named and 2 or 1)] or "?"
+		-- (level 0: no bridge.lua position, so loadXml can show the message as it is)
+		error(string.format("%s: unknown base '%s' (item '%s'): PoB's loaded data has no such base", where, base,
+			named and (lines[at + 1] or "?") or base), 0)
+	end
+	return item
 end
 
 local function nodeById(id)
@@ -6587,11 +6614,32 @@ local function calculator()
 end
 
 -- Full recalculation through PoB's normal path, as after any edit in the GUI
+-- (PARSE2) An error in PoB's rebuild is caught by Launch.lua 113 (launch:OnFrame's PCall) into promptMsg, and
+-- calcsTab.mainOutput keeps the last good build's numbers: every call read them as if this change had been made.
+-- Now it is raised, and promptMsg cleared, so the engine isn't left holding it (ShowErrMsg sets it only while it is
+-- nil, so one kept error also hid every later one, and loadXml refused every later build on it). Every PoB
+-- ShowPrompt / ShowErrMsg is an error (checked: grep of vendor src, Launch.lua 75-95 / 113, the CalcsTab /
+-- ConfigTab / PartyTab / PassiveSpec parse errors; Export/ isn't loaded).
+-- (PARSE2, AUDIT93 A67-300) BRIDGE_STALE: the reason of a failed recalculation no recalculation has succeeded since.
+-- A failed change other than an equip stays in PoB, and every call that doesn't recalculate (stats, outputAll, ...)
+-- would read the last good build's numbers for the changed one. While it is set, bridge_dispatch first tries one
+-- recalculation (a passing failure clears it) and refuses the answer of any call that ends with it still set (a
+-- data-only method excepted: BRIDGE_STALE_FREE), with the same "PoB's recalculation failed" error, which the search
+-- scores as that candidate failing (state.Build._recalc_failed). A successful recalculation, load or new build clears it.
+BRIDGE_STALE = nil
 local function recalc()
 	installRadiusModel()
 	installDerived()
+	__mainObject__.promptMsg = nil
 	build.buildFlag = true
 	runCallback("OnFrame")
+	local prompt = __mainObject__.promptMsg
+	if prompt then
+		__mainObject__.promptMsg = nil
+		BRIDGE_STALE = tostring(prompt)
+		error("PoB's recalculation failed (its numbers stayed the last good ones): " .. tostring(prompt))
+	end
+	BRIDGE_STALE = nil
 end
 
 -- rules10_on() as the engine sees it (tests: the Lua switch agrees with builder/rules10.py on()).
@@ -6619,6 +6667,7 @@ end
 function bridge.newBuild()
 	wipeGlobalCache()
 	newBuild()
+	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
 end
 
@@ -6638,10 +6687,33 @@ end
 function bridge.loadXml(args)
 	wipeGlobalCache()
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
+	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
 	loadBuildFromXML(args.xml, args.name or "build")
+	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
+	-- misspelt base): PoB's load keeps an item only if it has a base (ItemsTab.lua 1276 'if item.base then'), so the
+	-- item was dropped SILENTLY and its slot points at an item id PoB doesn't hold (probe POE2T24325: no freeze here,
+	-- an unsaid undercount). skippedItems names each such slot, with the dropped item's base line from the XML. The
+	-- slots are read from the XML's own <Slot name itemId> elements (PoB's loaded slots no longer point at it: POE2T24326)
+	local skipped, seen = { }, { }
+	for attrs in args.xml:gmatch("<Slot%s([^>]*)>") do
+		local slotName, id = attrs:match('name="([^"]*)"'), tonumber(attrs:match('itemId="(%d+)"')) or 0
+		if slotName and id > 0 and not build.itemsTab.items[id] and not seen[slotName .. "#" .. id] then
+			seen[slotName .. "#" .. id] = true
+			local text = args.xml:match('<Item[^>]-id="' .. id .. '"[^>]*>(.-)</Item>')
+			local why = "PoB dropped item " .. id
+			if text then
+				local raw = (text:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&amp;", "&"))
+				local ok, err = pcall(makeItem, raw, "loadXml " .. slotName)
+				why = ok and why or tostring(err)
+			end
+			skipped[#skipped + 1] = { slot = slotName, why = why }
+		end
+	end
+	table.sort(skipped, function(a, b) return a.slot < b.slot end)
 	if __mainObject__.promptMsg then
 		error("PoB rejected the build: " .. tostring(__mainObject__.promptMsg))
 	end
+	BRIDGE_STALE = nil  -- (PARSE2, A67-300: the loaded build calculated)
 	local saved = args.xml:match('<BuilderTraveller choices="([^"]*)"')
 	if saved and saved ~= "" then
 		local choices = { }
@@ -6653,7 +6725,11 @@ function bridge.loadXml(args)
 	elseif radiusIncrease(nil) > 0 then
 		recalc()  -- the load calculated before the radius model was back in place
 	end
-	return bridge.summary()
+	local summary = bridge.summary()
+	if #skipped > 0 then
+		summary.skippedItems = skipped
+	end
+	return summary
 end
 
 function bridge.exportXml()
@@ -7540,7 +7616,7 @@ function bridge.itemDeltas(args)
 	local results = { }
 	local start = os.clock()
 	for i, case in ipairs(args.cases) do
-		local item = makeItem(case.raw)
+		local item = makeItem(case.raw, "itemDeltas " .. tostring(case.slot))  -- (PARSE2: makeItem's note)
 		-- A flask or charm counts only in an active slot; `active` sets that for this what-if alone
 		local slot = case.active ~= nil and build.itemsTab.slots[case.slot]
 		local wasActive = slot and slot.active
@@ -8604,7 +8680,8 @@ end
 function bridge.equip(args)
 	local slot, old = slotItem(args.slot)
 	if args.raw then
-		local item = makeItem(args.raw)
+		-- (PARSE2) an unknown base raises here, before the slot changes: the old item stays (makeItem's note)
+		local item = makeItem(args.raw, "equip " .. tostring(args.slot))
 		build.itemsTab:AddItem(item, true)
 		slot:SetSelItemId(item.id)
 	else
@@ -8613,22 +8690,40 @@ function bridge.equip(args)
 	-- (JEWEL2) The item's jewel sockets open or close with it, as ItemSlotControl:Populate sets them (only a load runs it).
 	-- Before, facts and sourceLines missed a jewel socketed during a search and kept reading one whose item was swapped
 	-- away, while PoB's calculation (CalcSetup's jewelSocketCount check) had it right: probe POE2T7937
-	local equipped = slot.selItemId > 0 and build.itemsTab.items[slot.selItemId]
-	local jewelSockets = equipped and equipped.jewelSocketCount or 0
-	for i, jewelSocket in ipairs(slot.jewelSocketList or { }) do
-		jewelSocket.inactive = i > jewelSockets
+	local function openSockets(item)
+		local jewelSockets = item and item.jewelSocketCount or 0
+		for i, jewelSocket in ipairs(slot.jewelSocketList or { }) do
+			jewelSocket.inactive = i > jewelSockets
+		end
 	end
+	local equipped = slot.selItemId > 0 and build.itemsTab.items[slot.selItemId]
+	openSockets(equipped)
+	local wasActive = slot.active
 	if args.active ~= nil then
 		setSlotActive(args.slot, args.active and args.raw ~= nil)
 	end
-	forgetItem(old)
 	if args.recalc == false then
+		forgetItem(old)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
 		return { seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) }
 	end
 	local start = os.clock()
-	recalc()
+	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
+	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
+	-- and scores the candidate as invalid)
+	local ok, err = pcall(recalc)
+	if not ok then
+		slot:SetSelItemId(old and old.id or 0)
+		openSockets(old)
+		if args.active ~= nil then
+			setSlotActive(args.slot, wasActive and true or false)
+		end
+		forgetItem(equipped or nil)
+		recalc()
+		error(err, 0)
+	end
+	forgetItem(old)
 	return { seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
 
@@ -11416,6 +11511,13 @@ function bridge.activeSkills(args)
 			-- a Slam (Seismic Cry), a Shield attack (Fortifying Cry)
 			repeatable = (types[SkillType.Multicastable] and not types[SkillType.Instant] and not types[SkillType.Channel]
 				and not types[SkillType.Triggered]) and true or nil,
+			-- (PARSE2) an Attack that can Repeat, for "Repeatable Attacks have N% chance to Repeat" (models.lioneye_model):
+			-- Barrage's own text "your next Repeatable Bow or Projectile Spear Attack" is required Barrageable; the game's
+			-- Spark-type Multicastable too; never NonRepeatable (the game's type 90), Instant, Channelling or Triggered.
+			-- Which melee attacks count as Repeatable (no Barrageable type) is UNVERIFIED: they read 0 (an undercount)
+			repeatableAttack = (types[SkillType.Attack] and (types[SkillType.Barrageable] or types[SkillType.Multicastable])
+				and not types[SkillType.NonRepeatable] and not types[SkillType.Instant] and not types[SkillType.Channel]
+				and not types[SkillType.Triggered]) and true or nil,
 			slam = types[SkillType.Slam] and true or nil,
 			shield = types[SkillType.RequiresShield] and true or nil,
 			instant = (effect.castTime or 0) == 0 or nil,
@@ -14057,6 +14159,10 @@ function bridge.bloodbarrierScale()
 	return { found = false }
 end
 
+-- (PARSE2, A67-300) methods that read no build numbers: answered while BRIDGE_STALE is set
+BRIDGE_STALE_FREE = { rules10 = true, rules10On = true, rules10Live = true, classes = true, findGems = true,
+	parseLines = true, statMapTypes = true, dumpData = true, treeVersion10 = true, newBuild = true, loadXml = true }
+
 function bridge_dispatch(method, jsonArgs)
 	local fn = bridge[method]
 	if not fn then
@@ -14064,9 +14170,16 @@ function bridge_dispatch(method, jsonArgs)
 	end
 	local args = dkjson.decode(jsonArgs) or { }
 	installRadiusModel()
+	if BRIDGE_STALE and not BRIDGE_STALE_FREE[method] then
+		pcall(recalc)  -- (A67-300: a passing failure clears; a lasting one stays set)
+	end
 	local ok, result = xpcall(fn, debug.traceback, args)
 	if not ok then
 		return false, tostring(result)
+	end
+	if BRIDGE_STALE and not BRIDGE_STALE_FREE[method] then
+		return false, "PoB's recalculation failed (an earlier change's rebuild failed and none has worked since, so "
+			.. "this answer would be the last good build's numbers): " .. BRIDGE_STALE
 	end
 	return true, dkjson.encode(result or { })
 end
