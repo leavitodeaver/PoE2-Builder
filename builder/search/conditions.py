@@ -15653,9 +15653,18 @@ STAT_SET_NEEDS = [
 # Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
 # display_statset_no_hit_damage; the manager 12 Dec 08:52 (3)) are blocked too: their cloud's Poison is added beside the
 # scored set and their Explosion counted at the share Detonated (models.DETONATED_SETS' note, NO_HIT_PLAIN).
+# (R10 GEM10, 13 Dec 2026; an OVERCOUNT of ~x3.9 a knife) 1.0's Ethereal Knives "Stealth" set: the game's
+# display_statset_no_hit_damage and "Does not Hit, but Impales targets as though Hitting" (the 1.0 overlay game-27353744
+# act_dex.lua EtherealKnivesPlayer and its ethereal_knives_statset_1 text; poe2db's 1.0 page, 13 Dec: "The spectral
+# knives do not Hit targets or deal damage, but inflict powerful Spectral Impales"), which PoB scores as Hits at its
+# 105-305% Attack Damage: real PoB POE2T28002, a level-20 Ethereal Knives with one dagger, 109.6 DPS on the Stealth set
+# vs 28.2 on Standard (the same 15 knives and Speed), and a fresh skeleton started on the Stealth set. Its Spectral
+# Impales are builder/preview/stealth.py's row (never the headline). "Stealth" labels no other 1.0 skill's set (checked:
+# every label in the overlay's act_*.lua / other.lua), so the label blocks this skill alone.
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
                     "Poison Cloud": {"Gas Arrow"},
-                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"}}
+                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"},
+                    "Stealth": {"Ethereal Knives"}}
 
 
 def stat_set_needs(label: str | None) -> list[str | None]:
