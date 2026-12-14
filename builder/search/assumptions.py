@@ -7034,8 +7034,18 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
             continue
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         own = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
+        name = skills[n - 1]["name"]
+        if own > 0 and cut is not None and main is not None and main.name == name and group["index"] != main_index:
+            # (R10 GEM10, POE2T28009) 1.0 names the triggered skill "Spark", the Spark gem's own name, and the shared cut
+            # is by SkillDPS name: its useRates rate (45.6) is over its Full DPS entry (13.5, after the build's lines),
+            # which alone cleared to 0 but beside a Spark main took the rest off the MAIN Spark (scale 0.36). So the cut
+            # is held to what the same-named entries hold beyond the main skill's own (PoB's TotalDPS).
+            got = build.call("stats", fields=["SkillDPS", "TotalDPS"])
+            same = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0)
+                       for e in got.get("SkillDPS") or [] if e.get("name") == name)
+            own = min(own, max(same - models.number(got.get("TotalDPS")), 0.0))
         if own > 0 and cut is not None:
-            cut({skills[n - 1]["name"]: own})  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
+            cut({name: own})  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
         src = next((i for i, x in enumerate(skills, 1) if not models.empowered_spark_row(x)
                     and not x.get("disabled")), 0)
         if not src:
