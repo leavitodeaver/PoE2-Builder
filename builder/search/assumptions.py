@@ -6152,6 +6152,32 @@ def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
                       "Full DPS): taken out, the trigger-rate reading kept (F40)."}]
 
 
+def owned_entry_cuts(build: Build, owner: str, entry: str) -> dict[str, float]:
+    """({entry: DPS to cut} or {}) PoB's own Full DPS for a support-granted skill that one of our models scores itself,
+    over the 1.0 overlay only (PBEXPORT7's F40 sweep): in each enabled Full DPS group holding `owner` (a skill or gem of
+    that name), every skill named `entry` (GAP5 strips the 1.0 names' empty context tag) at its useRates TotalDPS x
+    _child_left, capped at PoB's own SkillDPS rows of that name. Per group, never by name alone: Brinerot's own "Living
+    Bolt" (BrinerotLivingLightningZapPlayer, not our model's) shares the stripped name. Nothing when PoB scores it 0."""
+    if models.pob_data_05():
+        return {}
+    pob = 0.0
+    for group in build.groups():
+        if not group.get("enabled") or not group.get("fullDPS"):
+            continue
+        names = {s["name"] for s in group.get("skills") or ()} | {g.get("name") for g in group.get("gems") or ()}
+        spots = [i for i, s in enumerate(group.get("skills") or (), start=1) if s["name"] == entry]
+        if owner not in names or not spots:
+            continue
+        rows = build.call("useRates", indices=[group["index"]] * len(spots), actives=spots)["rates"] or []
+        pob += sum(models.number(r.get("TotalDPS")) for r in rows) * _child_left(build, group)
+    if pob <= 0:
+        return {}
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    pob = min(pob, sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                       if e.get("name") == entry))
+    return {entry: pob} if pob > 0 else {}
+
+
 def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Elemental Discharge (GEM5's models.elemental_discharge_model; GEM6 wires it): in each
     enabled group holding the triggered skill (PoB adds it beside a spell the support supports), the supported spell's
@@ -13376,6 +13402,8 @@ class Assumptions:
         hand_notes += lightning_notes
         for note in lightning_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        if lightning > 0:  # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
+            self.cut_entries(owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt"))
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes
@@ -13503,6 +13531,9 @@ class Assumptions:
         shout, shout_notes = battershout(build)  # (MECH72: Battershout's explosions, PoB holds no damage)
         hand_mods += [models.added_input("Battershout", shout)] if shout > 0 else []
         hand_notes += shout_notes
+        # (PBEXPORT7, F40 sweep) 1.0's TriggeredBattershoutExplosionPlayer has its own base Physical damage (0.5: none)
+        # and no cooldown, so PoB may score it nonstop beside this model: its own entry out (none when it scores 0).
+        self.cut_entries(owned_entry_cuts(build, conditions_mod.BATTERSHOUT, conditions_mod.BATTERSHOUT))
         landings = (getattr(build, "thunderous_impact", None) or (0.0, ""))  # (R10 MECHAB1, 1.0.0 line 346: its hit)
         if landings[0] > 0:
             impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(build),

@@ -72,3 +72,38 @@ def test_cut_never_passes_pobs_own_entry(overlay):
     build.entry = 83288.3  # (bt23 POE2T20318: useRates' TotalDPS read above the SkillDPS entry)
     (note,) = assumptions.discharge_entry_cut(build, build.groups()[0], 2)
     assert note["entry_cut"] == {models.DISCHARGE_SKILL: 83288.3}
+
+
+class EntryBuild(FakeBuild):
+    def __init__(self, groups, totals, entries):
+        super().__init__(0.0, groups)
+        self.totals, self.entries = totals, entries
+
+    def call(self, name, **kw):
+        self.calls.append((name, kw))
+        if name == "useRates":
+            return {"rates": [{"TotalDPS": self.totals[(i, a)]} for i, a in zip(kw["indices"], kw["actives"])]}
+        if name == "stats":
+            return {"SkillDPS": self.entries}
+        return {}
+
+
+def _g(index, skills, gems=(), full=True):
+    return {"index": index, "enabled": True, "fullDPS": full, "skills": [{"name": s} for s in skills],
+            "gems": [{"name": g} for g in gems]}
+
+
+def test_owned_cut_takes_only_the_owning_groups_bolts_not_brinerots(overlay):
+    # (the gem's bolts in group 1; Brinerot's own "Living Bolt", not our model's, in group 2: same stripped name)
+    groups = [_g(1, ("Arc", "Living Lightning", "Living Bolt")), _g(2, ("Living Bolt",))]
+    build = EntryBuild(groups, {(1, 3): 900.0, (2, 1): 400.0}, [{"name": "Living Bolt", "dps": 1300.0, "count": 1}])
+    assert assumptions.owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt") == {"Living Bolt": 900.0}
+
+
+def test_owned_cut_battershout_by_its_support_gem_capped_and_none_on_05(overlay, monkeypatch):
+    groups = [_g(1, ("Infernal Cry", "Battershout"), gems=("Infernal Cry", "Battershout"))]
+    build = EntryBuild(groups, {(1, 2): 5000.0}, [{"name": "Battershout", "dps": 4000.0, "count": 1}])
+    assert assumptions.owned_entry_cuts(build, "Battershout", "Battershout") == {"Battershout": 4000.0}
+    assert assumptions.owned_entry_cuts(EntryBuild(groups, {(1, 2): 0.0}, []), "Battershout", "Battershout") == {}
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    assert assumptions.owned_entry_cuts(build, "Battershout", "Battershout") == {}
