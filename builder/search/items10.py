@@ -1014,7 +1014,7 @@ IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
 # (ITEMS14, AUDIT92 A67-287) ledger entries whose PoB wording implicit_10 adds after a base's 1.0 implicit line that PoB's
 # 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
 IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain",
-                                "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, probes POE2T26020-26022)
+                                "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, bolts only: POE2T26020-26030)
 
 
 def _ledger_standins_10(text: str) -> str:
@@ -1230,6 +1230,23 @@ def _base_lines(text: str | None) -> list[str]:
     return [line for line in (text or "").split("\n") if line.strip()]
 
 
+_HEADER = re.compile(r"^(?:Rarity|Variant|Selected Variant|Selected Variant Group|Base Variant|Selected Base Variant|"
+                     r"Requires|League|Source|Quality|Sockets|LevelReq|Radius|Limited to|Item Level|Has Alt Variant|"
+                     r"Selected Alt Variant)\b|^\{base:[\d,]+\}")
+
+
+def _header_end(lines: list[str]) -> int | None:
+    """The index after a PoB unique text's header (its Rarity line, name, base, then Variant / League / LevelReq / ...
+    and {base:N} base-name lines), where its "Implicits:" line goes; None for a text too short to have one."""
+    k = 1 if lines and lines[0].startswith("Rarity:") else 0
+    k += 2  # (the name and base lines)
+    if len(lines) < k:
+        return None
+    while k < len(lines) and _HEADER.search(lines[k]):
+        k += 1
+    return k
+
+
 def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
     """(ITEMS14) A unique's base implicit lines rebuilt from the 1.0 export (implicit_10's note): in its "Implicits: N"
     block, a line that is one of its base's 0.5 implicit lines and not a 1.0 one is dropped, and each 1.0 line its base
@@ -1241,7 +1258,14 @@ def unique_implicits_10(unique: dict, moves: dict | None = None) -> dict:
     lines = unique["raw"].split("\n")
     start = next((k for k, line in enumerate(lines) if line.startswith("Implicits:")), None)
     if start is None:
-        return unique
+        # (ITEMS16, an UNDERCOUNT: a unique whose PoB text has no "Implicits:" line, its 0.5 base having none, lost its
+        # base's new 1.0 implicit: Lioneye's Glare's Heavy Bow "Mark Skills have +1 to Limit", Matsya, Nebuloch,
+        # Collapsing Horizon, The Fallen Formation; every one on its live listings, poe.ninja 13 Dec) an empty
+        # "Implicits: 0" block after the text's header, so the lines below go in as for any other unique
+        start = _header_end(lines)
+        if start is None:
+            return unique
+        lines = lines[:start] + ["Implicits: 0"] + lines[start:]
     try:
         count = int(lines[start].split(":")[1])
     except ValueError:
@@ -1516,8 +1540,9 @@ def sunsplinter_10(raw: str) -> str:
 #   list (scratch/research109/dl/trade/items.json: "Horns of Brynden", no "Bynden"); the notes don't list it. Its 1.0
 #   lines aren't confirmed (no live listing read; RESEARCH111's page: the 0.5 text): kept.
 # - The Dancing Mirage -> Vow of Naoma (1.0.0 lines 337-339; the notes spell it "Noama", the trade site's list "Naoma"):
-#   "Now grants the Dancing Mirages Skill" (line 338): no listing or card confirms its 1.0 text, so the 0.5 text is kept
-#   and the granted skill is missing (an UNDERCOUNT: a movement skill with Tailwind; no damage line).
+#   "Now grants the Dancing Mirages Skill" (line 338). ITEMS16 (13 Dec): 4 live listings confirm its 1.0 text, now
+#   tool_uniques.json's only_1_0 "Vow of Naoma" (replaces_1_0 The Dancing Mirage: PoB's row leaves the 1.0 pool, so this
+#   rename no longer reaches it there; kept for the runeforging recipes and renames10's name matching).
 # Mjolner / Mjölner needs no rename: PoB drops the accent the trade site keeps, and the price payload keys every price
 # under its accent-free name too (context.make_payload, liveness.plain; base_variants.ascii_name for the recipes).
 UNIQUE_NAMES_10 = {"Horns of Bynden": "Horns of Brynden", "The Dancing Mirage": "Vow of Naoma"}

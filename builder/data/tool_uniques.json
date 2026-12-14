@@ -247,11 +247,12 @@
    "type": "Dagger",
    "key": "Winter's Bite, Glass Shank",
    "only_1_0": true,
-   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nFreezes targets with Opening Blows\n",
+   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nHits with this Weapon Impale Frozen Enemies 5 times\nTreat Cold Damage as though it was Physical for determining Impale Magnitude\nFreezes targets with Opening Blows\n(42-50)% less Freeze Duration on Enemies\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026; the page's guess check STRONG): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
-    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')"
+    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')",
+    "ITEMS16 (13 Dec 2026; ITEMS14's scratch/items14/stale.md): poe.ninja 13 Dec, 101 listings, every one with three lines the card lacked: 'Hits with this Weapon Impale Frozen Enemies 5 times', 'Treat Cold Damage as though it was Physical for determining Impale Magnitude', '(42-50)% less Freeze Duration on Enemies' (live > the card). PoB reads only the Freeze Duration drawback (EnemyFreezeDuration MORE; probes POE2T26033 PoB 0.5 data, POE2T26034 the 1.0 overlay); the two Impale lines parse under neither: an UNDERCOUNT for a Freeze + Impale build (gap rows), for the Impale model's owner"
    ]
   },
   {
@@ -2385,6 +2386,21 @@
     "granted skill levels written Level (1-20) (THE USER's rule, 8 Dec); the source shows Level 11",
     "the attributes line is Stellar Amulet's own implicit (0.5 and the 1.0 export); the card lists the grant as an implicit too, written here as an explicit (the base's implicit is the attributes)"
    ]
+  },
+  {
+   "name": "Vow of Naoma",
+   "base": "Wayfarer Jacket",
+   "type": "Body Armour",
+   "key": "Vow of Naoma, Wayfarer Jacket",
+   "only_1_0": true,
+   "raw": "Vow of Naoma\nWayfarer Jacket\nLevelReq: 40\nImplicits: 0\nGrants Skill: Level (1-20) Dancing Mirages\n(150-200)% increased Evasion and Energy Shield\n+(20-30)% to Lightning Resistance\n20% less Damage taken if you have not been Hit Recently\n100% increased Evasion Rating if you have been Hit Recently",
+   "sources": [
+    "ITEMS16 (13 Dec 2026): 4 live listings (trade site, Conquerors of Wraeclast, read by RESEARCH113 batch 35 at 17:53: scratch/research109/dl/trade/Vow_of_Naoma.json; held_inbox/ITEMS16.txt): all 4 carry these lines, ranges as the listings give them; required level 40, 36 Dex / 36 Int; base Wayfarer Jacket (the listings' Runemastered Wayfarer Jacket is its runeforged form)",
+    "The Dancing Mirage renamed and reworked (1.0.0 lines 337-339, renames_1_0.yaml): under the 1.0 rules this row takes the place of PoB's 0.5 The Dancing Mirage. Lightning Resistance +(20-30)% (0.5: +(10-20)%: the 0.5 text under the 1.0 name UNDERCOUNTED it); 'Now grants the Dancing Mirages Skill' (line 338) confirmed on every listing",
+    "Grants Skill level: written (1-20) by THE USER's rule (8 Dec: item-granted skill levels roll up to 20; the listing's level is not written). The listings show Level 9 / 11 / 13 at item level 35 / 44 / 53",
+    "PoB's 1.0 overlay (game-27353744 Data/Uniques/body.lua) still holds The Dancing Mirage's 0.5 text: live > the overlay > ours (ITEMS14's stand)"
+   ],
+   "replaces_1_0": "The Dancing Mirage"
   }
  ]
 }

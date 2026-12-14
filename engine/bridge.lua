@@ -4900,6 +4900,30 @@ function bridge.setNoHitDamage(env)
 	end
 end
 
+-- (R10 ITEMS15, the manager 13 Dec 16:55: Feasting Blade, r10_models10.FEASTING_BLADE's note) Leech restores Life only in
+-- Blood Harvest: with the search's LedgerLifeLeechWindow flag, the main skill's LifeLeechRate (and LifeLeechGainRate)
+-- becomes LedgerLifeLeechWindowShare / 100 of itself (the Harvest share x the window's rate over the build's own: the
+-- assumptions' feasting_blade sets it), after the calculation, so every reader of the output sees Leech only in the
+-- window. LedgerLifeLeechRateRaw: the rate before it, the Tithe the build's Leech gathers a second outside the window.
+function bridge.setLeechWindow(env)
+	local output = env and env.player and env.player.output
+	local modDB = env and env.player and env.player.modDB
+	if not output or not modDB then
+		return
+	end
+	local raw = type(output.LifeLeechRate) == "number" and output.LifeLeechRate or 0
+	output.LedgerLifeLeechRateRaw = raw
+	if not modDB:Flag(nil, "LedgerLifeLeechWindow") then
+		return
+	end
+	local share = math.max(modDB:Sum("BASE", nil, "LedgerLifeLeechWindowShare"), 0) / 100
+	output.LifeLeechRate = raw * share
+	if type(output.LifeLeechGainRate) == "number" then
+		output.LifeLeechGainRate = math.max(output.LifeLeechGainRate - raw + raw * share, 0)
+	end
+	output.LedgerLifeLeechWindow = share
+end
+
 -- Ailments of a main skill used 0 times a second (R10 MECH148, the manager's 05:58 order; COV76 build test bt3, an
 -- OVERCOUNT: an Infernalist's Detonate Dead with no corpse on a lone boss, Speed 0, still scored Bleed 784 + Poison 494 +
 -- Ignite 36). PoB's ailment stacks (CalcOffence 5253-5262) scale by Duration x uses a second (or Duration / max(Cooldown,
@@ -6866,6 +6890,7 @@ local function installDerived()
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
+			bridge.setLeechWindow(env)  -- (R10 ITEMS15: Feasting Blade, Leech restores Life only in Blood Harvest)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
 			-- (ITEMS14, A67-251: assumptions.reins_petrified) PoB's global Armour multiplier, what a Global Armour BASE is

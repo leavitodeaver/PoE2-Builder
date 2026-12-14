@@ -4,20 +4,46 @@
 # Arbalest's, on a Piercing Crossbow) replaced 0.5's "(20-30)% chance to Pierce an Enemy", which PoB read, with a line
 # PoB reads under neither data (probe POE2T26020). Through items10.IMPLICIT_LEDGER_10 like items14-surpassing-pierce.
 - id: items15-bolts-pierce
-  title: '"Bolts Pierce N additional target(s)" (1.0 Piercing / Elegant Crossbow, Ancestral Arbalest): PoB''s "Attacks have N00% chance to Pierce an Enemy"'
+  title: '"Bolts Pierce N additional target(s)" (1.0 Piercing / Elegant Crossbow, Ancestral Arbalest): PoB''s "Bolts fired by Crossbow Attacks have N00% chance to Pierce an Enemy"'
   kind: pob_gap
   match: '^Bolts Pierce (\d) additional targets?$'
-  replace: ['Attacks have {1}00% chance to Pierce an Enemy']
+  replace: ['Bolts fired by Crossbow Attacks have {1}00% chance to Pierce an Enemy']
   confidence: MEDIUM
   notes: >-
     The game stat is crossbow_bolt_additional_number_of_targets_to_pierce (the 1.0 overlay's ModItemExclusive
     CrossbowImplicitAdditionalPierce1, stat_descriptions "Bolts Pierce {0} additional target"). PoB parses none of
     "Bolts Pierce ...", "... with Crossbows", "Attacks with Crossbows Pierce ..." or "Crossbow Attacks Pierce ...";
-    "Projectiles Pierce 1 additional target" parses but reaches Spells too (Spark PierceCount 1: an overcount for a
-    caster holding the crossbow). "Attacks have 100% chance to Pierce an Enemy" is PierceChance BASE 100 with the
-    Attack flag, and PoB's PierceCount adds PierceChance / 100 (CalcOffence 1500): Armour Piercing Rounds PierceCount
-    0 -> 1, Spark 0, under both PoB 0.5 data and the 1.0 overlay (probes POE2T26021 / POE2T26022). A crossbow's attacks
-    are its bolts; Grenades are crossbow attacks too and would take the count (UNVERIFIED whether a Grenade is a bolt;
-    KeywordPopups Grenade says they can't Fork or Chain and says nothing of Pierce).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "data/pob-data-1_0/game-27353744/Data/ModItemExclusive.lua 311", "scratch/items15/p26020.log", "scratch/items15/p26021.log", "scratch/items15/p26022.log"]
+    "Projectiles Pierce 1 additional target" parses but reaches Spells too (POE2T26020). BOLTS ONLY (the manager 17:03,
+    RESEARCH113 r113_answers.txt (1), HIGH from the data: no Grenade skill carries CrossbowSkill or CrossbowAmmoSkill;
+    Grenades are typed Grenade + Projectile; poe2wiki agrees), so the stand-in uses PoB's own bolt rule, ModParser 1346
+    "bolts fired by crossbow attacks have": PierceChance BASE N00 with ModFlag.Crossbow and SkillType CrossbowSkill;
+    PoB's PierceCount adds PierceChance / 100 (CalcOffence 1500). Armour Piercing Rounds PierceCount 0 -> 1; Explosive /
+    Gas / Flash Grenade, Charged Bolts (Shock and Awe's grant, AUDIT93 NIT A67-299; overlay only) and Spark 0, under
+    PoB 0.5 data and the 1.0 overlay (POE2T26028 / POE2T26029). The first stand-in, "Attacks have N00% chance to
+    Pierce an Enemy" (e9fb42757), gave the grenades and Charged Bolts 1 too (POE2T26030: an OVERCOUNT of their Pierce
+    count; no single-target DPS moved).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1346", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1500", "data/pob-data-1_0/game-27353744/Data/ModItemExclusive.lua 311", "scratch/research113/r113_answers.txt", "scratch/items15/p26020.log", "scratch/items15/p26028.log", "scratch/items15/p26029.log", "scratch/items15/p26030.log"]
+  status: proposed
+
+- id: model-items15-feasting-blade
+  title: "Sable Edge's Feasting Blade played ON or OFF, whichever the objective scores higher (assumptions.Assumptions.feasting_blade)"
+  kind: model
+  model: feasting_blade
+  match: '^Grants Skill: Level (\d+) Feasting Blade$'
+  skill: [Feasting Blade]
+  stats: ["skill_grants_lose_all_blood_tithe_when_at_x_to_gain_blood_harvest", "skill_grants_gain_blood_tithe_instead_of_recovering_life_from_leech_if_no_blood_harvest", "base_skill_effect_duration"]
+  confidence: MEDIUM
+  notes: >-
+    The manager's 13 Dec 16:55 ruling. 1.0 data game 27353744 (BloodHarvestReservationPlayer; BuffDefinitions
+    blood_harvest_reservation / blood_harvest; KeywordPopups BloodHarvest, VampiricBoost). Outside Blood Harvest Leech
+    gains Tithe instead of restoring Life; at 10000 - 100 x level Tithe (8,100 at 19), 10 s of Blood Harvest: Strikes 30%
+    more Physical and Leech 30% of Physical as Life. Tithe a second = the Life the build's Leech would restore (PoB's
+    LifeLeechRate before the window, bridge output LedgerLifeLeechRateRaw; 1 Tithe per Life, UNVERIFIED). Harvest share
+    h = 10 / (10 + X / Tithe a second). ON: the bridge's setLeechWindow makes PoB's LifeLeechRate h x the window's rate
+    (PoB's own LifeLeechRate with the Strike's Vampiric Boost at full, its rules and cap), so every reader of it sees
+    Leech only in the window; a Strike main gets PhysicalDamage MORE 30h and h counts as Boosted. The objective's
+    choice_key decides ON / OFF on the previous pass's mods; OFF (nothing changed) is the fallback. It reserves no Spirit
+    (GrantedEffectsPerLevel). Not counted: Blood-Soaked's Blood Stance effects; increased Duration on the buff.
+  sources: ["builder/search/r10_models10.py (FEASTING_BLADE)", "builder/search/assumptions.py (feasting_blade)", "engine/bridge.lua (setLeechWindow)", "scratch/items15/p26023.log", "scratch/items15/p26024.log", "scratch/items15/p26025.log"]
+  test_in_game: "With Sable Edge and Feasting Blade active, Leech a boss: Life shouldn't rise from Leech until Blood Harvest starts; time the fill against the build's Leech per second."
   status: proposed
