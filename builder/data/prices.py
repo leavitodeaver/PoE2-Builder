@@ -36,11 +36,34 @@ REQUEST_SPACING_SECONDS = 0.5
 # it, 24 Oct), now as an explicit setting said in every result; "Runes of Aldur" (the 0.5.0 challenge league) has no
 # local prices or fitted model yet. The user decides which to use. POE2_LEAGUE overrides it (the page and a request's
 # `league` field choose per run).
-DEFAULT_LEAGUE = "Forbidden Rites"
+# (R10 REL4, 13 Dec 2026; RELEASE_DAY.md step 6) SWITCHED to 1.0's softcore trade league: poe.ninja's league list
+# (fetched 13 Dec 16:29 CST) gives its exact id "Conquerors of Wraeclast" (release_league_id) and no longer lists
+# Forbidden Rites (it ended 7 Dec). Forbidden Rites' cache and fitted rare model stay on disk, for a request naming it.
+DEFAULT_LEAGUE = "Conquerors of Wraeclast"
 # (R10 REL1; THE USER, 8 Dec 2026, card: price league "Conquerors trade (Recommended)", from 11 Dec) 1.0's challenge
-# league (1.0.0 line 26 "### Conquerors of Wraeclast League"), softcore trade. NOT switched yet: DEFAULT_LEAGUE moves to
-# poe.ninja's exact id for it only once poe.ninja lists the league (release_league_id; scratch/r10rel/RELEASE_DAY.md).
+# league (1.0.0 line 26 "### Conquerors of Wraeclast League"), softcore trade.
 RELEASE_LEAGUE = "Conquerors of Wraeclast"
+# (R10 REL4) The league the code's FIXED trade samples were taken on, until RELEASE_DAY step 4 re-fits them (planned
+# ~16-18 Dec, once the 1.0 economy settles): jewels.VERSION_FLOORS / ADORNED_ROLLS (23 Nov), influence.MARKET_SAMPLES
+# (19 Nov), shopping.CRAFTED_JEWEL_ASK (23 Nov). A result priced on any other league says so (league_warnings). The
+# rare price model, corruption-enchant and unique-version prices are stored per league (data/prices/<league>/), so a
+# league without them is already said ("isn't fitted") or falls back to the feed, never to Forbidden Rites' files.
+SAMPLES_LEAGUE = "Forbidden Rites"
+SAMPLES_NOTE = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE}' (Nov 2026), not on this league: jewel "
+                "version floors (Voices' sockets, The Adorned's rolls), influence-mod rune prices and the finished "
+                "crafted-jewel asking price; they are re-fitted once the 1.0 economy settles")
+# (R10 REL4, the manager 13 Dec 16:39) Rares on 1.0's league before its re-fit. One trade batch (13 Dec 16:42-16:49 CST,
+# 18 requests; scratch/rel4/rare_check.py / rare_check.json): 10 calibrate.GENERIC packages (3-4 affixes, tiers 1-3),
+# 8 priced (instant buyout, median of the 5 cheapest). Against those, the UNFITTED default parameters were off by a
+# median x3.47 (signed: too low, median x0.29); Forbidden Rites' fitted model converted by the two leagues' exalted rates
+# (x3.93) by x10.05 (too low, x0.10). So the interim is the unfitted default (what a league without a fitted model
+# already uses: no code change to the prices), labelled here. Per sample (live / default): helmet 0.092 / 0.117, body
+# armour 0.69 / 0.58, gloves 0.046 / 0.039, boots 1.80 / 0.21, ring 0.46 / 0.18, belt 13.0 / 0.58 (11 listed), amulet
+# 0.85 / 0.18 (2 listed), bow 25.0 / 0.23 (1 listed). LOW confidence: 8 samples, day-3 asking prices.
+INTERIM_RARES = {RELEASE_LEAGUE: (
+    "rares are priced with the unfitted default parameters: interim, until the re-fit (a 13 Dec check of 8 trade "
+    "samples: typically within x3.5 of the asking price, and mostly TOO LOW, up to x20-100 on items with several "
+    "tier-1/2 lines such as a belt or a bow; closer than Forbidden Rites' model, which was x10 off)")}
 _NOT_SOFTCORE_TRADE = ("hc ", "hardcore", "ssf", "solo self-found", "ruthless")
 
 
@@ -160,7 +183,10 @@ class PriceFeed:
             out.append(f"no local poe.ninja prices for '{league}': uniques, gems and currency are unpriced (fetch them: "
                        f"python -m builder.data prices \"{league}\")")
         if not (self.cache_dir / league / RARE_MODEL_FILE).exists():
-            out.append(f"the rare price model isn't fitted on '{league}': rares are priced with its default parameters")
+            out.append(f"the rare price model isn't fitted on '{league}': "
+                       + INTERIM_RARES.get(league, "rares are priced with its default parameters"))
+        if league != SAMPLES_LEAGUE:
+            out.append(SAMPLES_NOTE)
         return out
 
     def refresh(self, league: str, force: bool = False) -> dict[str, str]:
