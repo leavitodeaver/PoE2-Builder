@@ -840,6 +840,10 @@ def test_a_skill_some_wand_bases_grant_is_the_main_skill(engine, skill, ascendan
                     and s.weapon == s.granted_by.split(":")[1])  # (the main hand; the off hand: the Malice test below)
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    from builder import rules10
+
+    if rules10.on() and skill == "Chaos Bolt":  # (ITEMS14, as test_search.py: under the 1.0 rules the Frigid Wand grants
+        bases = bases - {"Frigid Wand"}  # Shard of Winter, game-27335028/Data/Bases/wand.lua 82; items10.implicit_10)
     assert search.gear.slots["Weapon 1"].bases == tuple(sorted(bases))
     options = search.gear.options("Weapon 1")
     assert options and {o.base for o in options} <= bases and not any(o.unique for o in options)
