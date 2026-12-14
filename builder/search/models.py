@@ -16533,8 +16533,12 @@ STRONGER_FIELDS = [f"{a}{f}" for a in STRONG_AILMENTS for f in ("DPS", "Duration
 
 def spectral_strength(main: Skill) -> float:
     """A Spectral Projectile's hit over the attack's own projectile's (spectral_volley_model's own reading, MECHB51)."""
-    own = number((main.support_stats or {}).get(SPECTRAL_OWN_STAT)) or -60.0
-    more_stat = number((main.support_stats or {}).get(SPECTRAL_MORE_STAT)) or 20.0
+    # (PBEXPORT7, F40 sweep, an OVERCOUNT x2.5 over the 1.0 overlay) 1.0's SupportSpectralVolleyPlayer sets the own
+    # projectiles' stat to 0 and the Spectral ones' to -20 (0.5: -60 / +20; overlay game-27353744 sup_dex.lua): the
+    # 0.5 defaults stand in only for a missing stat, never for a 0 ("0 or -60" read -60, a Spectral hit x2.0 not x0.8).
+    gem_stats = main.support_stats or {}
+    own = number(gem_stats[SPECTRAL_OWN_STAT]) if gem_stats.get(SPECTRAL_OWN_STAT) is not None else -60.0
+    more_stat = number(gem_stats[SPECTRAL_MORE_STAT]) if gem_stats.get(SPECTRAL_MORE_STAT) is not None else 20.0
     scale, _ = support_part_scale(main, "spectral")
     return scale.get("Damage", 1.0 + more_stat / 100.0) / max(1.0 + own / 100.0, 1e-6)
 
@@ -51845,8 +51849,12 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
     projectiles = max(number(stats.get("ProjectileCount")) or 1.0, 1.0)
     if speed <= 0 or hits <= 0:
         return [], []
-    own = number((main.support_stats or {}).get(SPECTRAL_OWN_STAT)) or -60.0
-    more_stat = number((main.support_stats or {}).get(SPECTRAL_MORE_STAT)) or 20.0
+    # (PBEXPORT7, F40 sweep, an OVERCOUNT x2.5 over the 1.0 overlay) 1.0's SupportSpectralVolleyPlayer sets the own
+    # projectiles' stat to 0 and the Spectral ones' to -20 (0.5: -60 / +20; overlay game-27353744 sup_dex.lua): the
+    # 0.5 defaults stand in only for a missing stat, never for a 0 ("0 or -60" read -60, a Spectral hit x2.0 not x0.8).
+    gem_stats = main.support_stats or {}
+    own = number(gem_stats[SPECTRAL_OWN_STAT]) if gem_stats.get(SPECTRAL_OWN_STAT) is not None else -60.0
+    more_stat = number(gem_stats[SPECTRAL_MORE_STAT]) if gem_stats.get(SPECTRAL_MORE_STAT) is not None else 20.0
     scale, part_notes = support_part_scale(main, "spectral")
     more = scale.get("Damage", 1.0 + more_stat / 100.0)
     one = hits / speed / projectiles / max(1.0 + own / 100.0, 1e-6) * more  # (a Spectral Projectile's damage)
