@@ -1446,7 +1446,9 @@ class Build:
         total = sum(option.price or 0.0 for option in self.equipped.values())
         total += sum(price or 0.0 for _, price in self.character_runes.values())
         gem_copies: dict[str, int] = {}
-        for group in self.groups():
+        groups = self.groups()
+        total += self.squire_weapon_price(groups)
+        for group in groups:
             for gem in group["gems"]:
                 priced = self.ctx.gem_price(gem["name"]) if gem["support"] else None
                 if priced:
@@ -1454,6 +1456,29 @@ class Build:
                 if gem["support"]:
                     gem_copies[gem["name"]] = gem_copies.get(gem["name"], 0) + 1
         return total + self.owned_extra(gem_copies)
+
+    def squire_weapon_price(self, groups: list[dict]) -> float:
+        """(META2; AUDIT93 A67-294, an OVERCOUNT on budgeted requests) Summon Squire wields a COPY of your main-hand
+        weapon in the bridge (engine/bridge.lua installSocketCompanions; models.COMPANION_ASSUMED), a second weapon you
+        buy: its price is charged again while an enabled Squire group holds a skill and the weapon is one it may wield
+        (models.SQUIRE_WEAPONS; a Quarterstaff is PoB's Staff / Warstaff), as the bridge decides. (RESEARCH113, the
+        manager 17:03: the Squire has its OWN gear, so pricing a weapon for it is right; the copy of yours is a stand-in
+        for the Squire's own weapon, which the search doesn't choose yet.) (AUDIT93 A67-301) wherever Summon Squire
+        sits in the group (an imported group in another order), as the bridge copies the weapon wherever it sits."""
+        from builder.search import models
+
+        option = self.equipped.get("Weapon 1")
+        if option is None or not option.price:
+            return 0.0
+        kind = option.type if option.type != "Staff" or option.sub_type == "Warstaff" else None
+        if kind not in models.SQUIRE_WEAPONS:
+            return 0.0
+        for group in groups:
+            gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+            if (group.get("enabled", True) and any(g["name"] == "Summon Squire" for g in gems)
+                    and any(not g["support"] and g["name"] != "Summon Squire" for g in gems)):
+                return float(option.price)
+        return 0.0
 
     def owned_extra(self, gem_copies: dict[str, int]) -> float:
         """(UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the market price of the gem copies the build uses

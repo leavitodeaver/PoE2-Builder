@@ -13838,6 +13838,7 @@ class Assumptions:
         faerie_mods, faerie_notes = faerie_fire(build, found)  # (MECHB31, MB-11: Periphery's Azmerian Swarms)
         mods, notes = mods + faerie_mods, notes + faerie_notes
         notes += corpse_notes + models.spirit_vessel_notes(skills)
+        notes += self.weaver_cost_notes(main, found)  # (META2, A67-293: the Weaver cost reading scored)
         ft_mods, ft_notes = self.flame_training(main, source_lines)  # (META1: Shared Teachings' Flame Training)
         mods, notes = mods + ft_mods, notes + ft_notes
         notes += models.granted_level_notes([(o.name, o.raw, o.granted_basis) for o in build.equipped.values() if o is not None and o.unique])
@@ -22378,6 +22379,21 @@ class Assumptions:
         gain = {n: max(0.0, (full - number(r.get("FullDPS"))) - (own - number(r.get("CombinedDPS")))) / each
                 for n, r in zip(names, got)}
         return [dataclasses.replace(c, hex_other=gain.get(c.name, 0.0)) if c.hexblast else c for c in curses]
+
+    def weaver_cost_notes(self, main, found: list | None) -> list[dict]:
+        """(META2, AUDIT93 A67-293) models.weaver_cost_notes for a main trap socketed with an enabled Weaver's Trap."""
+        if main is None:
+            return []
+        group = next((g for g in self.build.groups() if g["index"] == main.group), None)
+        gems = [g for g in (group or {}).get("gems") or [] if g.get("enabled", True)]
+        if not any(g.get("name") == "Weaver's Trap" for g in gems):
+            return []
+        traps = [g["name"] for g in gems if not g.get("support") and g.get("name") != "Weaver's Trap"]
+        at = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x["name"] == main.name), 0)
+        if not at:
+            return []
+        row = next(iter(self.build.call("useRates", indices=[main.group], actives=[at])["rates"]), {})
+        return models.weaver_cost_notes(row, traps)
 
     def mana_cap(self, main, feeders: dict[int, list[dict]], found: list | None = None) -> tuple[list[dict], list[dict]]:
         """(MECHB64, models.mana_cap_row; R60-4) (mods, notes): the main skill's DPS scaled to the pace its cost pools

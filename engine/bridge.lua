@@ -3186,10 +3186,151 @@ end
 -- fits() excludes what the supports exclude (SupportDemonMagusPlayer: Triggered / Persistent / Meta / CreatesMinion /
 -- HasUsageCondition / InbuiltTrigger) and holds the Keeper to Quarterstaff skills (ChayulaCloneSupport's
 -- SupportWeaponRestrictions), as models.companion_uses does for the search (A67-222: imported groups too).
+-- (META1, R10 1.0) Weaver's Trap (WeaverTrapThrowPlayer, the 1.0 overlay's act_dex.lua from game 27335028): "Throws all
+-- Socketed Traps at once, expending their cooldowns"; its Throw set carries meta_skill_base_costs_equals_%_total_base_
+-- costs_from_all_socketed_skills 70 and its own level cost is 0, so one use costs 70% of the socketed skills' base costs.
+-- PoB reads neither the stat nor the meta (checked: the overlay's statMap and vendor src: no reader; probe POE2T24420:
+-- each socketed throw charged in full, Fire Trap 51 Mana, Poison Trap 43, Weaver 0). The socketed throws (ThrowsTrap in
+-- a group led by Weaver's Trap) take 30% less Cost here, so their sum is the game's 70% (MEDIUM: the game applies the
+-- Weaver's own cost modifiers to that sum, here each throw's own; the same where the build's modifiers are global).
+-- (META2, research) That a trap the Weaver throws pays NOTHING of its own beyond the 70% stays MEDIUM (UNVERIFIED): the
+-- stat's text, "This Skill's base cost is equal to 70% of the base costs of Socketed Skills" (skill_stat_descriptions,
+-- game 27353744), and poe2db Weavers_Trap (the same line; "Cost: 0 Mana" for the gem itself) say only what the Weaver
+-- costs; neither says the thrown traps are or aren't charged. The hidden support carries no skill_unusable (poe2db
+-- the same), so the traps can still be thrown by hand at their own cost. Its cooldown speed runs -9% (level 1) to +10%
+-- (level 20); the gem drops at level 13 (+3%, poe2db).
+-- PoB already prices the rest right (POE2T24420): each socketed trap at its throw's cooldown rate with the hidden
+-- SupportWeaverTrapPlayer's base_cooldown_speed_+% (10 at level 20), and the Weaver's own Throw set deals no damage
+-- (SEARCH35's noDamageSets: POE2T24424).
+-- (META2, AUDIT93 A67-293, the manager 15:55 / 16:42) THE GAME'S WORDING READ LITERALLY: "This Skill's base cost is
+-- equal to 70% of the base costs of Socketed Skills" (meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_
+-- skills): ONE Weaver use costs 70% of the SUM of every socketed trap's base cost, then the use's own cost modifiers.
+-- META1's reading charged each throw 70% of its OWN base cost; the main trap's (PoB's ManaPerSecondCost, which the Mana
+-- cap and the cost readers take) left the other socketed traps' costs uncharged (the side-spend readers skip the main
+-- group): an OVERCOUNT where Mana binds, larger since META2's weaver_merge puts traps with different cooldowns in one
+-- group. Now each socketed throw also carries the OTHER socketed throws' level costs as <Resource>CostBase (CalcOffence
+-- 2231 adds it to the base before the supports' multiplier, INC and MORE), so a throw's cost is 70% of the sum x its
+-- own cost modifiers: the Weaver use's are taken as the main throw's (the same supports and global lines; a support
+-- that can't support one of the traps, or a line naming one trap, differs: MEDIUM). The use rate stays the main
+-- throw's (one Weaver press throws them all). UNVERIFIED (not in-game tested; poe2db Weavers_Trap carries the same
+-- line). "Base cost" here is the level table's cost (as PoB's own base), the supports' multiplier then applied to the
+-- sum, which equals MECH140's Animus reading (base x multiplier, summed) where the traps share the group's supports.
+-- The other reading (each throw 70% of its own) is the result note's row (models.weaver_cost_notes) via useRates'
+-- weaverOwnShare. Costs are summed per env: a throw rebuilt in a copied env (CalcActiveSkill copyActiveSkill) sees only
+-- the throws built in it (its own: the old reading there).
+function bridge.weaverLevelCosts(activeSkill)  -- (not a local: the main chunk is at Lua's 200-local limit)
+	local effect = activeSkill.activeEffect
+	local grantedEffect = effect and effect.grantedEffect
+	local level = effect and (effect.grantedEffectLevel
+		or (grantedEffect and grantedEffect.levels and grantedEffect.levels[effect.level]))
+	local out = { }
+	for resource, value in pairs(level and level.cost or { }) do
+		local cost = data.costs and data.costs[resource]
+		if type(value) == "number" and cost then
+			out[resource] = value / (cost.Divisor or 1)
+		end
+	end
+	return out
+end
+
+function bridge.weaverSumCosts(env, activeSkill)
+	if not (env and activeSkill.socketGroup and activeSkill.skillModList) then
+		return
+	end
+	env.weaverThrows = env.weaverThrows or { }
+	local list = env.weaverThrows[activeSkill.socketGroup] or { }
+	env.weaverThrows[activeSkill.socketGroup] = list
+	for k = #list, 1, -1 do  -- (a rebuilt throw: its old mod list is gone)
+		if list[k].skill == activeSkill then
+			table.remove(list, k)
+		end
+	end
+	table.insert(list, { skill = activeSkill, costs = bridge.weaverLevelCosts(activeSkill), mods = { } })
+	local total = { }
+	for _, entry in ipairs(list) do
+		for resource, value in pairs(entry.costs) do
+			total[resource] = (total[resource] or 0) + value
+		end
+	end
+	for _, entry in ipairs(list) do
+		for resource, value in pairs(total) do
+			local mod = entry.mods[resource]
+			if not mod then
+				mod = modLib.createMod(resource .. "CostBase", "BASE", 0,
+					"Weaver's Trap: the other socketed traps' base costs (one use pays 70% of their sum)")
+				entry.mods[resource] = mod
+				entry.skill.skillModList:AddMod(mod)
+			end
+			mod.value = value - (entry.costs[resource] or 0)
+		end
+		local mana = total.Mana or 0
+		entry.skill.weaverOwnShare = mana > 0 and (entry.costs.Mana or 0) / mana or nil
+	end
+end
+
+function bridge.installWeaverTrapCost()
+	if bridge.weaverTrapCost or not (data and data.skills and data.skills.WeaverTrapThrowPlayer) then
+		return
+	end
+	bridge.weaverTrapCost = 70
+	for _, set in ipairs(data.skills.WeaverTrapThrowPlayer.statSets or { }) do
+		for _, row in ipairs(set.constantStats or { }) do
+			if row[1] == "meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills" then
+				bridge.weaverTrapCost = row[2]
+			end
+		end
+	end
+	local calcs = require("Modules.CalcBase")
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { buildModList(env, activeSkill, ...) }
+		local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		local types = activeSkill and activeSkill.skillTypes or { }
+		if effect and effect.id ~= "WeaverTrapThrowPlayer" and types[SkillType.ThrowsTrap] and activeSkill.socketGroup
+				and activeSkill.skillModList then
+			for _, gem in ipairs(activeSkill.socketGroup.gemList or { }) do
+				local granted = (gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect
+				if gem.enabled ~= false and granted and granted.id == "WeaverTrapThrowPlayer" then
+					activeSkill.skillModList:NewMod("Cost", "MORE", bridge.weaverTrapCost - 100,
+						"Weaver's Trap: its use costs " .. bridge.weaverTrapCost .. "% of the socketed skills' base costs")
+					bridge.weaverSumCosts(env, activeSkill)
+					break
+				end
+			end
+		end
+		return unpack(results)
+	end
+end
+
+-- (META2, R10 1.0) Summon Squire (the Knight; game 27353744): SquireCompanionPlayer "Summon a Reviving Companion to aid
+-- you in combat. Your Squire can be given equipment in the Skills Panel and will use socketed Skills". PoB has no minion
+-- for it (the overlay's entry has no minionList, Minions.lua no Squire): it priced 0, an UNDERCOUNT. Its lines
+-- (squire_companion.lua; poe2db Summon_Squire, the same text): "Squire is one level lower than you"
+-- (mercenary_companion_level_equals_player_level_minus_1: YOUR level - 1; checked: game stat + poe2db header; not
+-- in-game tested. AUDIT93 A67-295, RESEARCH112: poe2db's "40 at gem 20" is its generic minion-level column, which
+-- this stat overrides; the gem level only raises its attributes); "Can only use Non-Talisman Melee Martial
+-- Weapons / Can only use Melee Attacks, Warcries and Marks / Cannot use Skills granted by Equipment"; "Squire deals 20%
+-- more Damage for each different Skill they have used in the past 8 seconds" (dynamic_minion_skills_used_in_8_seconds_
+-- damage_+%_final; it does NOT carry the Magus' per-socketed-skill stat); "Squire takes 80% less Damage"; +30% to all
+-- Elemental Resistances; attributes from its level and +25 per socketed gem of that attribute (for its gear's
+-- requirements: they move no damage here). SquireCompanionSupport requires Melee / Warcry / Mark, excludes
+-- InbuiltTrigger / SummonsTotem, skill_unusable (you can't use them). MonsterVarieties Metadata/Monsters/Companions/
+-- SquirePlayerSummoned: DamageMultiplier 45, LifeMultiplier 10, AttackSpeed 1000 ms, no skills of its own.
+-- ASSUMED (MEDIUM-LOW, labelled in models' note): its weapon is a copy of your main-hand weapon where that is one it may
+-- wield, a STAND-IN for its own weapon (RESEARCH113: the Squire has its own gear, so a second weapon is bought for it); its own equipment is chosen in the Skills Panel and the search can't pick
+-- it yet (a FOR item). Where yours is not one (a bow, crossbow, wand, sceptre, caster staff, talisman, focus, trap tool)
+-- it is taken as UNARMED (its monster damage x0.45; a skill naming its weapons doesn't fit: a lower bound). Its off-hand
+-- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
+-- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
+-- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
 	end
+	-- the 1.0 melee martial weapon types (Data/Bases: no Claw base in 1.0; a Quarterstaff is Staff / Warstaff)
+	local SQUIRE_WEAPONS = { ["One Hand Mace"] = true, ["Two Hand Mace"] = true, ["One Hand Sword"] = true,
+		["Two Hand Sword"] = true, ["One Hand Axe"] = true, ["Two Hand Axe"] = true, Dagger = true, Spear = true,
+		Flail = true, Staff = true, Claw = true }
 	bridge.socketCompanions = { }
 	local kinds = {
 		DemonMagusPlayer = { minion = "DemonMagusMeta", types = { "Spell" }, more = 15, label = "Demon Magus",
@@ -3202,13 +3343,19 @@ function bridge.installSocketCompanions()
 			data = { name = "Keeper of the Flame", monsterTags = { "human" }, life = 1.5, damage = 1, damageSpread = 0,
 				attackTime = 0.72, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "Staff",
 				baseDamageIgnoresAttackSpeed = true } },  -- (AUDIT91 A67-237: MonsterTypes SummonedChayulaClone has it)
+		-- (META2) Summon Squire: see the note above installSocketCompanions. `moreStat`: its more is per different skill USED in 8 s
+		SquireCompanionPlayer = { minion = "SquireMeta", types = { "Melee", "Warcry", "Mark" }, squire = true, more = 20,
+			moreStat = "dynamic_minion_skills_used_in_8_seconds_damage_+%_final", label = "Squire",
+			exclude = { "InbuiltTrigger", "SummonsTotem" }, reason = "Socketed in Summon Squire: only your Squire uses it",
+			data = { name = "Squire", monsterTags = { "human" }, life = 0.1, damage = 0.45, damageSpread = 0.2,
+				attackTime = 1, attackRange = 6, accuracy = 1, critChance = 5, weaponType1 = "None" } },
 	}
 	for id, kind in pairs(kinds) do
 		local skill = data.skills[id]
 		if skill then
 			for _, set in ipairs(skill.statSets or { }) do  -- the game's own "more per socketed skill" where it has one
 				for _, row in ipairs(set.constantStats or { }) do
-					if row[1] == "damage_+%_final_per_skill_socketed_into_minion_gem" then
+					if row[1] == (kind.moreStat or "damage_+%_final_per_skill_socketed_into_minion_gem") then
 						kind.more = row[2]
 					end
 				end
@@ -3238,14 +3385,23 @@ function bridge.installSocketCompanions()
 		if not effect or effect.support or not effect.skillTypes or bridge.socketCompanions[effect.id] then
 			return false
 		end
-		if effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
+		if not kind.squire and (effect.skillTypes[SkillType.Meta] or effect.skillTypes[SkillType.Persistent]
 			or effect.skillTypes[SkillType.CreatesMinion] or effect.skillTypes[SkillType.Triggered]
-			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger] then
+			or effect.skillTypes[SkillType.HasUsageCondition] or effect.skillTypes[SkillType.InbuiltTrigger]) then
 			return false
 		end
-		if kind.weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
+		for _, name in ipairs(kind.exclude or { }) do  -- (META2) SquireCompanionSupport's own excludes, in place of the above
+			if SkillType[name] and effect.skillTypes[SkillType[name]] then
+				return false
+			end
+		end
+		local weapon = kind.weapon
+		if kind.squire then  -- (META2) the Squire's weapon: a copy of yours where it may wield it, else none
+			weapon = bridge.squireWeapon or "None"
+		end
+		if weapon then  -- (A67-222) the Keeper: a skill that names its weapons must allow a Quarterstaff
 			local weapons = effect.weaponTypes
-			if weapons and next(weapons) and not weapons[kind.weapon] then
+			if weapons and next(weapons) and not weapons[weapon] then
 				return false
 			end
 		end
@@ -3309,6 +3465,25 @@ function bridge.installSocketCompanions()
 	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill)
+		local squire = data.skills.SquireCompanionPlayer
+		if squire and env.player then
+			-- (META2) per calculation: your weapon, if the Squire may wield it, is its copy (PoB's minionUses with no
+			-- item set: CalcActiveSkill uses env.player.weaponData1, CalcPerform adds the item's mods to the minion)
+			local item = env.player.itemList and env.player.itemList["Weapon 1"]
+			local base = item and item.base
+			local kindName = base and base.type
+			if kindName == "Staff" then
+				kindName = (base.subType == "Warstaff") and "Staff" or nil
+			end
+			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
+			squire.minionUses = bridge.squireWeapon and { ["Weapon 1"] = true } or nil
+			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
+				env.squireLevelMod = true
+				env.modDB:NewMod("SkillData", "LIST", { key = "minionLevel",
+					value = math.max(1, (env.build.characterLevel or 1) - 1) }, "Summon Squire: one level lower than you",
+					{ type = "SkillId", skillId = "SquireCompanionPlayer" })
+			end
+		end
 		buildModList(env, activeSkill)
 		if activeSkill.actor ~= env.player or not activeSkill.socketGroup then
 			return
@@ -6553,6 +6728,7 @@ local function installDerived()
 	installLedgerSkill()
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
+	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
 	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()
@@ -10037,6 +10213,9 @@ function bridge.useRates(args)
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
+				-- (META2, A67-293) a Weaver-socketed throw's own share of the socketed traps' summed base Mana cost
+				-- (bridge.weaverSumCosts): the other reading's cost is manaCost x this
+				weaverOwnShare = skill.weaverOwnShare and jsonNumber(skill.weaverOwnShare) or nil,
 				-- (MECH140, R93-16: Animus Splinters' press costs its % of the socketed skills' BASE costs, then the meta's
 				-- own cost modifiers) the level table's Mana cost x the supports' SupportManaMultiplier (CalcOffence 2217-2245's
 				-- finalBaseCost before INC / MORE / efficiency), and this skill's Mana cost modifiers as CalcOffence 2310-2316

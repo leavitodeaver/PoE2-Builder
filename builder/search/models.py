@@ -3146,17 +3146,17 @@ NOT_MODELED_YET = {
     # (R10 MODEL14; RECHECK4's test on the REAL 1.0 data, the same loop's next three new 1.0 Meta gems; skills-1-0-GAME.md
     # + GrantedEffectStatSets 27312575) each a companion or trap that uses its socketed skills; those left below no model prices
     # yet (UNDERCOUNTS for builds that take them; said, not dropped). Summon Squire is the Knight's (NEWD5's lane): tell it.
-    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion using socketed skills and its own equipment, "
-                     "+25 attributes per socketed gem of that attribute, 20% more damage per different skill used in "
-                     "the past 8 s: a companion's uses, which need a PoB minion definition (none yet)",
+    # (META2) Summon Squire moved to OTHER_METAS (installSocketCompanions)
     # (META1) Keeper of the Flame moved to OTHER_METAS (installSocketCompanions)
-    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of their base costs: the trap "
-                     "round doesn't group traps under a Meta gem yet",
 }
 # Meta skills that gain no Energy: what each does, and what the search needs to use it (PLAN.md "Meta gems, all of them").
 # Every Meta gem the game files mark live (data/game-*/live.json) is in exactly one of META_GEMS, NO_ENERGY_ON_A_BOSS,
 # NOT_MODELED_YET, OTHER_METAS or DEPRECATED (tests/test_models.py), so none is dropped silently.
 OTHER_METAS = {
+    # (META1) moved from NOT_MODELED_YET: the search's Weaver round (gems.Gems.weaver_round) + its cost (bridge)
+    "Weaver's Trap": "throws all socketed Traps at once, spending their cooldowns, at 70% of the SUM of their base "
+                     "costs a use (bridge installWeaverTrapCost / weaverSumCosts; UNVERIFIED, weaver_cost_notes); PoB prices each socketed trap at its throw rate with the hidden support's "
+                     "+10% cooldown speed; the weaver round (gems.weaver_round) tries it in front of the main traps",
     "Blasphemy": "turns socketed Curses into Auras (60 Spirit per Curse): a Spirit choice, not a trigger (the Spirit step, gems.blasphemy_option)",
     "Pounce": "a Werewolf slam that triggers a socketed Mark on the highest-rarity enemy hit (the marks round, gems.mark_round)",
     "Ferocious Roar": "a Bear Warcry: Rage per enemy Power and Armour Break (the roar round, gems.roar_round; roar_model), or a "
@@ -3184,6 +3184,11 @@ OTHER_METAS = {
                            "(game files 27340507). The bridge adds its monster to PoB (installSocketCompanions: 150% "
                            "life, 0.72 s attacks, 5% crit, a monster's base damage as a Quarterstaff: ASSUMED); the "
                            "companion round fills its group (gems.spirit_vessel_round)",
+    "Summon Squire": "Knight notable Esteemed Mentor: a Reviving Companion that uses the socketed Melee Attacks, Warcries "
+                     "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
+                     "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
+                     "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
+                     "may (a stand-in for the Squire's own weapon: the search doesn't choose its gear yet); the companion round fills its group",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4191,13 +4196,20 @@ SPIRIT_VESSEL_TYPES = {"Bear", "Wolf", "Wyvern"}  # the skill types its companio
 # installSpiritVessel and installSocketCompanions): gem name -> (PoB's skill name, the skill types its companion uses,
 # the weapon types those skills must allow or None). Game files 27340507: SupportDemonMagusPlayer requires Spell and
 # excludes Triggered / Persistent / Meta / CreatesMinion / HasUsageCondition / InbuiltTrigger; ChayulaCloneSupport requires
-# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). Summon Squire (Knight) is NOT here: its companion
-# wears its own equipment (mercenary_companion_*), a gear choice of its own; an UNDERCOUNT, said in NOT_MODELED_YET.
+# Melee with SupportWeaponRestrictions Quarterstaff (PoB's "Staff"). (META2) Summon Squire (Knight, game 27353744):
+# SquireCompanionSupport requires Melee / Warcry / Mark and excludes only InbuiltTrigger / SummonsTotem; "Can only use
+# Non-Talisman Melee Martial Weapons" (the 1.0 PoB types below). Its weapon in the bridge is a copy of yours where it
+# may wield it (ASSUMED, MEDIUM-LOW; engine/bridge.lua installSocketCompanions), so a skill fits there only if it allows
+# YOUR weapon: this table's set is the search's wider filter.
+SQUIRE_WEAPONS = frozenset({"One Hand Mace", "Two Hand Mace", "One Hand Sword", "Two Hand Sword", "One Hand Axe",
+                            "Two Hand Axe", "Dagger", "Spear", "Flail", "Staff", "Claw"})
 SOCKET_COMPANIONS_05 = {SPIRIT_VESSEL: (SPIRIT_VESSEL, frozenset(SPIRIT_VESSEL_TYPES), None)}
 SOCKET_COMPANIONS_10 = {**SOCKET_COMPANIONS_05,
                         "Demon Magus": ("Summon Demon Magus", frozenset({"Spell"}), None),
-                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"}))}
+                        "Keeper of the Flame": ("Keeper of the Flame", frozenset({"Melee"}), frozenset({"Staff"})),
+                        "Summon Squire": ("Summon Squire", frozenset({"Melee", "Warcry", "Mark"}), SQUIRE_WEAPONS)}
 COMPANION_EXCLUDED = frozenset({"Meta", "Persistent", "Triggered", "CreatesMinion", "HasUsageCondition", "InbuiltTrigger"})
+SQUIRE_EXCLUDED = frozenset({"InbuiltTrigger", "SummonsTotem"})  # (META2) SquireCompanionSupport's own excludes
 
 
 def socket_companions() -> dict[str, tuple[str, frozenset, frozenset | None]]:
@@ -4211,10 +4223,14 @@ def companion_uses(companion: str, gem: dict) -> bool:
     if row is None or gem.get("support"):
         return False
     types = set(gem.get("skillTypes") or [])
-    excluded = {"Meta"} if companion == SPIRIT_VESSEL else COMPANION_EXCLUDED  # (Spirit Vessel's rule unchanged)
+    excluded = ({"Meta"} if companion == SPIRIT_VESSEL else SQUIRE_EXCLUDED if companion == "Summon Squire"
+                else COMPANION_EXCLUDED)  # (Spirit Vessel's rule unchanged)
     if not row[1] & types or types & excluded:
         return False
-    return row[2] is None or bool(row[2] & set(gem.get("weaponTypes") or []))
+    weapons = set(gem.get("weaponTypes") or [])
+    if companion == "Summon Squire" and not weapons:  # (META2) a Warcry / Mark names no weapon: any
+        return True
+    return row[2] is None or bool(row[2] & weapons)
 
 
 # Granted skills whose group the search fills (gems.granted_meta_round): an Energy meta's spell, a companion's skills
@@ -4305,6 +4321,34 @@ def spirit_vessel_notes(skills: list[dict]) -> list[dict]:
     return notes
 
 
+WEAVER_COST_READING = (
+    "Weaver's Trap's cost, the game's wording read literally (\"This Skill's base cost is equal to 70% of the base costs "
+    "of Socketed Skills\"; poe2db Weavers_Trap the same; UNVERIFIED: not in-game tested): one use pays 70% of the SUM "
+    "of its socketed traps' base costs, then the use's own cost modifiers (here the main trap's: the same supports and "
+    "global lines), at the main trap's use rate (engine/bridge.lua weaverSumCosts; AUDIT93 A67-293)")
+
+
+def weaver_cost_notes(row: dict | None, traps: list[str]) -> list[dict]:
+    """(META2, AUDIT93 A67-293) The result note naming the Weaver cost reading scored (WEAVER_COST_READING) for a main
+    trap thrown by Weaver's Trap. `row`: the main trap's useRates row (manaCost: one use's Mana under the literal reading;
+    speed: uses a second; weaverOwnShare: its own share of the summed base Mana cost, from the bridge); `traps`: the
+    socketed traps' names. The other reading (each throw pays 70% of its OWN base cost) is a row only where it differs
+    by more than 1% (the manager's ruling, 15:55)."""
+    if not row:
+        return []
+    cost, speed = number(row.get("manaCost")), number(row.get("speed"))
+    share = number(row.get("weaverOwnShare")) if row.get("weaverOwnShare") is not None else 1.0
+    per_second = cost * speed
+    basis = (f"{WEAVER_COST_READING}: {', '.join(traps)}, {cost:,.0f} Mana a use x {speed:.3g} uses a second = "
+             f"{per_second:,.1f} Mana a second")
+    if 0 < share < 0.99:
+        basis += (f". Row, the other reading (each trap pays 70% of its own base cost, the main one's {share:.0%} of the "
+                  f"sum): {cost * share:,.0f} Mana a use, {per_second * share:,.1f} a second")
+    return [{"label": "Weaver's Trap: Mana a use (70% of the socketed traps' summed base costs)", "value": round(cost, 1),
+             "basis": basis + ". RE-CHECK in game: one Weaver use's Mana cost with two traps socketed",
+             "confidence": "UNVERIFIED"}]
+
+
 # (META1) what the 1.0 companions' prices rest on (engine/bridge.lua installSocketCompanions has the evidence)
 COMPANION_ASSUMED = {
     "Summon Demon Magus": (
@@ -4319,6 +4363,16 @@ COMPANION_ASSUMED = {
         "monster's base damage as a Quarterstaff (its weapon is in no game table: ASSUMED, as Spirit Vessel's); it uses "
         "the FIRST socketed Quarterstaff skill at that gem's level, no higher than its minion level allows (MEDIUM), scaled by minion modifiers; 20% more "
         "damage per different socketed skill; its Attacks cost no Mana"),
+    "Summon Squire": (
+        "the Squire is PoB's minion for the game files' monster (45% damage, 10% life, 1 s; 80% less damage taken), one "
+        "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a copy of your main-hand weapon where it is a non-Talisman melee martial weapon: a stand-in for "
+        "the Squire's own weapon (the search doesn't choose its gear yet; MEDIUM-LOW). It has its own gear, given in "
+        "the Skills Panel (RESEARCH113), so the copy's price is paid a second time (AUDIT93 A67-294 / A67-301: "
+        "Build.squire_weapon_price); its shield and armour aren't read (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
+        "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
+        "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
+        "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "
+        "uses not counted: UNVERIFIED, the low side)"),
 }
 
 

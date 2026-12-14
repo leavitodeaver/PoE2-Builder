@@ -20,7 +20,9 @@ def test_the_1_0_companions_are_modelled_not_left_out():
     for name in ("Demon Magus", "Keeper of the Flame"):
         assert name in models.OTHER_METAS and name not in models.NOT_MODELED_YET
         assert name in models.GRANTED_FILLED and name in models.SOCKET_COMPANIONS_10
-    assert "Summon Squire" in models.NOT_MODELED_YET  # (its own equipment: not here yet, said)
+    # (META2) Summon Squire too: its weapon a copy of yours (ASSUMED, said in COMPANION_ASSUMED)
+    assert "Summon Squire" in models.OTHER_METAS and "Summon Squire" not in models.NOT_MODELED_YET
+    assert "Summon Squire" in models.GRANTED_FILLED and "Summon Squire" in models.COMPANION_ASSUMED
     assert models.SPIRIT_VESSEL in models.socket_companions()
 
 
@@ -232,3 +234,43 @@ def test_the_assumptions_reader_takes_the_keepers_speed_times_hit_chance():
     assert mods == [] and notes[0]["value"].startswith("0.00 stacks")
     a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5}])  # no hit chance read: taken as 100%
     assert a.flame_training(main, lines)[0][0]["scale"] == pytest.approx(8.0)
+
+
+def test_the_squire_uses_melee_martial_attacks_warcries_and_marks():
+    """(META2) SquireCompanionSupport: requires Melee / Warcry / Mark, excludes only InbuiltTrigger / SummonsTotem;
+    "Can only use Non-Talisman Melee Martial Weapons"."""
+    uses = lambda g: models.companion_uses("Summon Squire", g)
+    assert uses(gem("Boneshatter", "Attack", "Melee", weapons=["One Hand Mace", "Two Hand Mace"]))
+    assert uses(gem("Falling Thunder", "Attack", "Melee", weapons=["Staff"]))  # a Quarterstaff is a melee martial one
+    assert uses(gem("Infernal Cry", "Warcry", "Area"))  # names no weapon: any
+    assert uses(gem("Sniper's Mark", "Mark", "Spell"))
+    assert uses(gem("Spark Strike", "Attack", "Melee", "Persistent", weapons=["Spear"]))  # not the Magus' excludes
+    assert not uses(gem("Lightning Arrow", "Attack", "Projectile", weapons=["Bow"]))
+    assert not uses(gem("Fireball", "Spell", "Projectile"))
+    assert not uses(gem("Totem Strike", "Attack", "Melee", "SummonsTotem", weapons=["One Hand Mace"]))
+    assert not uses(gem("Inbuilt", "Attack", "Melee", "InbuiltTrigger", weapons=["One Hand Mace"]))
+    assert not uses(gem("Talisman Swipe", "Attack", "Melee", weapons=["Talisman"]))
+
+
+def test_the_squire_s_copied_weapon_is_paid_for_twice():
+    """(META2; AUDIT93 A67-294) the Squire's weapon is a copy of yours bought for it: its price joins the budget while
+    an enabled Squire group holds a skill and the weapon is one it may wield (not a bow, not a caster staff)."""
+    from types import SimpleNamespace
+
+    from builder.search import state
+
+    def spent_extra(kind, sub, groups):
+        weapon = SimpleNamespace(price=3.0, type=kind, sub_type=sub)
+        return state.Build.squire_weapon_price(SimpleNamespace(equipped={"Weapon 1": weapon}), groups)
+
+    squire = [{"enabled": True, "gems": [{"name": "Summon Squire", "support": False}, {"name": "Boneshatter", "support": False}]}]
+    empty = [{"enabled": True, "gems": [{"name": "Summon Squire", "support": False}]}]
+    assert spent_extra("One Hand Mace", None, squire) == 3.0
+    assert spent_extra("Staff", "Warstaff", squire) == 3.0
+    assert spent_extra("Staff", None, squire) == 0.0  # a caster staff: it goes unarmed, nothing bought
+    assert spent_extra("Bow", None, squire) == 0.0
+    assert spent_extra("One Hand Mace", None, empty) == 0.0  # nothing socketed: it does nothing
+    assert spent_extra("One Hand Mace", None, [{**squire[0], "enabled": False}]) == 0.0
+    # (AUDIT93 A67-301) wherever the Squire sits: an imported group in another order pays too
+    later = [{"enabled": True, "gems": [{"name": "Boneshatter", "support": False}, {"name": "Summon Squire", "support": False}]}]
+    assert spent_extra("One Hand Mace", None, later) == 3.0
