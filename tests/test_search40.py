@@ -229,7 +229,8 @@ def test_last_empty_gives_the_kept_back_time_to_the_empty_slots_alone(monkeypatc
         blocks = SimpleNamespace(**{n: fake for n in (
             "gear_round", "ascendancy_round", "optimize_supports", "grow", "attributes_round", "jewel_round", "round",
             "optimize_persistent", "granted_meta_round", "meta_round", "meta_spell_round", "totem_round", "mark_round",
-            "mirage_round", "roar_round", "swap_round")}, resume="Body Armour")
+            "mirage_round", "roar_round", "swap_round", "weaver_round")}, resume="Body Armour")  # (TRAIN181: META1's
+        # weaver step, as META2's 7271c2745 gave test_search's stub)
         search = SimpleNamespace(passes=0, passes_done=0, line_passes=1, resume_step="supports", resume_sweep=True,
                                  current_step=None, kicked=set(), build=SimpleNamespace(equipped={}),
                                  gear=blocks, tree=blocks, gems=blocks, jewels=blocks, sources=blocks,
