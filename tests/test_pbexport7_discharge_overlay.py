@@ -13,6 +13,7 @@ from builder.search import assumptions, models
 class FakeBuild:
     def __init__(self, total, groups):
         self.total, self._groups, self.calls = total, groups, []
+        self.entry = total
         self.objective = SimpleNamespace(press_scales={}, entry_scales={})
 
     def groups(self):
@@ -22,6 +23,8 @@ class FakeBuild:
         self.calls.append((name, kw))
         if name == "useRates":
             return {"rates": [{"TotalDPS": self.total, "cooldown": 1.0}]}
+        if name == "stats":
+            return {"SkillDPS": [{"name": models.DISCHARGE_SKILL, "dps": self.entry, "count": 1}]}
         return {}
 
 
@@ -39,8 +42,8 @@ def test_overlay_cuts_pobs_ungated_entry_read_with_the_boxes_off(overlay):
     (note,) = assumptions.discharge_entry_cut(build, build.groups()[0], 2)
     assert note["entry_cut"] == {models.DISCHARGE_SKILL: 81189.0}
     assert "F40" in note["basis"]
-    name, kw = build.calls[-1]
-    assert name == "useRates" and "config" not in kw  # (the build's own boxes, off: what PoB's Full DPS counts)
+    name, kw = next(c for c in build.calls if c[0] == "useRates")
+    assert "config" not in kw  # (the build's own boxes, off: what PoB's Full DPS counts)
 
 
 def test_no_cut_on_05_data_or_outside_full_dps_or_when_pob_reads_0(monkeypatch):
@@ -62,3 +65,10 @@ def test_discharge_alone_still_cuts_pobs_entry(overlay, monkeypatch):
     build = FakeBuild(500.0, [_group(skills=(models.DISCHARGE_SKILL,))])
     dps, notes = assumptions.elemental_discharge(build, None)
     assert dps == 0.0 and [n["entry_cut"] for n in notes] == [{models.DISCHARGE_SKILL: 500.0}]
+
+
+def test_cut_never_passes_pobs_own_entry(overlay):
+    build = FakeBuild(100085.9, [_group()])
+    build.entry = 83288.3  # (bt23 POE2T20318: useRates' TotalDPS read above the SkillDPS entry)
+    (note,) = assumptions.discharge_entry_cut(build, build.groups()[0], 2)
+    assert note["entry_cut"] == {models.DISCHARGE_SKILL: 83288.3}

@@ -6140,6 +6140,10 @@ def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
         return []
     plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     pob = models.number(plain.get("TotalDPS")) * _child_left(build, group)
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    entry = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                if e.get("name") == models.DISCHARGE_SKILL)
+    pob = min(pob, entry)  # (useRates' TotalDPS read 100,086 on bt23 against the 83,288 entry: never cut past it)
     if pob <= 0:
         return []
     return [{"label": f"{models.DISCHARGE_SKILL}* (PoB's own entry)", "value": f"-{pob:,.1f} DPS",
