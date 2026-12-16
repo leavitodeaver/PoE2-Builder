@@ -26,6 +26,7 @@ from builder.request.constraints import PRESSED_PERSISTENT, CompiledRequest, com
 from builder.request.schema import BuildRequest, DefenceStyle, GearTier
 from builder.search import alloys, anoints, base_variants, cultivated, desecrated, essences, granted_rolls, influence
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
+from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -911,7 +912,8 @@ class Context:
             price, confidence = priced
             options.setdefault(base["type"], []).extend(self.granted_versions(ItemOption(
                 unique["name"], base["name"], base["type"], base.get("subType"),
-                self.corrected_raw(unique["name"], unique["raw"]), True,
+                # (ITEMS19) a pool unique (Grip of Kulemak) is offered bare: its lines are pool_uniques.trial's choice
+                self.corrected_raw(unique["name"], pool_uniques.plain_raw(unique["name"], unique["raw"])), True,
                 price, confidence, (base.get("req") or {}).get("level") or 0)))
             # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
             for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):

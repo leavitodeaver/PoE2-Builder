@@ -1436,6 +1436,11 @@ UNIQUE_TEXT_10 = {
         ("(40-60)% increased Evasion Rating", "+(30-50) to Evasion Rating"),
         ("+(60-100) to Accuracy Rating", "+(30-50) to maximum Energy Shield"),
         ("+(5-10) to Intelligence", "+(15-25) to Intelligence")], []),
+    # (ITEMS19) Grip of Kulemak's two downsides, on every live listing (trade, 16 Dec: 20 fetched; poe.ninja Conquerors
+    # 13 Dec, 2,360 listings, both non-optional), which PoB's generated text lacks: "(20-30)% reduced Presence Area of
+    # Effect" / "(20-30)% reduced Light Radius" (the trade site's ranges -30..-20 for both). Its pool lines:
+    # pool_uniques.py.
+    "Grip of Kulemak": ("live 16 Dec", [], ["(20-30)% reduced Presence Area of Effect", "(20-30)% reduced Light Radius"]),
     "Nightscale": ("290-292", [
         ("Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently", None),
         ("150% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently",

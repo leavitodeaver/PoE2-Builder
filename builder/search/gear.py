@@ -29,6 +29,7 @@ from builder.search import alloys, anoints, cultivated, desecrated, essences, in
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
+from builder.search import pool_uniques  # (ITEMS19: Grip of Kulemak's pool lines, chosen per build)
 from builder.search.context import ARMOUR_SLOTS, JEWELLERY_SLOTS, SLOT_TYPE, ItemOption, implicit_variant, implicit_variants
 from builder.search.flasks import (
     CHARM_SLOTS, FLASK_SLOTS, RECOVERY_FIELDS, Charges, charges_per_second, is_flask_slot,
@@ -3894,6 +3895,10 @@ class Gear:
                     grown = cultivated.trial(self, slot, target, deadline)
                     if grown is not target:
                         choice = grown
+                    target = choice or current  # (ITEMS19: Grip of Kulemak with the pool lines the build wants)
+                    pooled = pool_uniques.trial(self, slot, target, deadline)
+                    if pooled is not target:
+                        choice = pooled
                     target = choice or current
                     if glimpse_enchant_enabled():  # (SEARCHC9: a modifiable-while-Corrupted unique's special enchant)
                         glimpsed = self.glimpse_enchant_trial(slot, target, deadline)
