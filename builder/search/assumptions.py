@@ -6684,7 +6684,8 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
         use_every, where = models.boss_use_every(seen)
         return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
                                           main.name if main is not None else "", fight_gap, use_every, where,
-                                          rules10.on())  # (PBEXPORT7: 1.0's copies are Shades)
+                                          rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
+                                          mechr1.void_shade_seconds(build, row))  # (MECHR4: the Shade's own seconds)
     return 0.0, [], []
 
 

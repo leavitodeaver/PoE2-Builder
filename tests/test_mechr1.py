@@ -957,3 +957,35 @@ def test_greentusk_engage_reads_the_off_hand_item_only(monkeypatch):
     assert mechr1.greentusk_engage(B("item:Weapon 2", engage), "Engage", texts)[0][mechr1.GREENTUSK_ENGAGE_USE] == 0.25
     assert mechr1.greentusk_engage(B("item:Weapon 1", engage), "Test Strike", texts)[0] == {}
     assert mechr1.greentusk_engage(B("item:Weapon 2", []), "Test Strike", texts)[0] == {}
+
+
+def test_void_illusion_shade_stands_its_own_seconds(monkeypatch):
+    """(MECHR4, row 2) 1.0 Void Illusion Shades have 1 Life (any boss Hit destroys one: Shade Life moves nothing); how
+    long one stands does: PoB's duration (Skill Effect Duration) x the Shade duration lines; "Shade duration is
+    infinite": until destroyed. More seconds standing: more destroyed by the boss's uses, more explosions."""
+    import math
+
+    from builder import rules10
+    from builder.preview import stealth
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+    class B:
+        def __init__(self, lines):
+            self.lines = lines
+
+        def call(self, what, **kw):
+            return {"lines": [{"text": t, "source": "tree"} for t in self.lines]}
+
+    monkeypatch.setattr(stealth, "shade_inputs", lambda build: (stealth.SHADE_SECONDS * 1.5, 0.5, "Shade duration +50%"))
+    seconds, how = mechr1.void_shade_seconds(B([]), {"duration": 2.4})
+    assert seconds == pytest.approx(2.4 * 1.5) and "2.40" in how and "+50%" in how
+    assert mechr1.void_shade_seconds(B([]), {})[0] == pytest.approx(3.0)
+    assert mechr1.void_shade_seconds(B(["Shade duration is infinite"]), {"duration": 2.0})[0] == math.inf
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.void_shade_seconds(B(["Shade duration is infinite"]), {})[0] == models.VOID_COPY_SECONDS
+    # the model: longer-standing Shades are destroyed more often; never expiring: one a boss use at most
+    base = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True)[0]
+    longer = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(4.0, "x"))[0]
+    never = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(math.inf, "inf"))
+    assert base < longer < never[0] and never[0] == pytest.approx(100.0 / 4.0) and "never expiring" in never[2][-1]["basis"]

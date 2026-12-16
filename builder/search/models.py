@@ -20948,14 +20948,17 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
 def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, pob: float = 0.0,
                         roll_seconds: float = DODGE_ROLL_SECONDS, charged: bool = False,
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
-                        where: str = "", draws: bool = True) -> tuple[float, list[dict], list[dict]]:
+                        where: str = "", draws: bool = True,
+                        copy: tuple[float, str] = (VOID_COPY_SECONDS, "")) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
     `charged`: another model already has the build rolling every DODGE_EVERY s; `fight_gap`: seconds between the
     fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
     `where`; 0 = no rate); `draws`: its copies are Shades that draw the boss's uses (1.0), else only the dodged use
-    reaches one (DODGED_ON_COPY's note)."""
+    reaches one (DODGED_ON_COPY's note); `copy`: (the copy's seconds, how), mechr1.void_shade_seconds' (MECHR4: the
+    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s."""
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
+    copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
     label = "Void Illusion: explosions when the boss destroys your dodge-roll copies*"
     out = {VOID_ILLUSION: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
@@ -20964,10 +20967,10 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
                                                              f"no boss use rate ({where}): no copy destroyed, 0")}]
-    hit = 1 - math.exp(-VOID_COPY_SECONDS / use_every)
+    hit = 1 - math.exp(-copy_s / use_every)
     free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
     reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
-    free = copies_destroyed(free_gap, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+    free = copies_destroyed(free_gap, copy_s, use_every, cooldown, **reach) * blast
     purpose = max(DODGE_EVERY, cooldown)
     busy = lost = 0.0
     every, dps = free_gap, free
@@ -20975,13 +20978,14 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         extra = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
         p_busy = min(roll_seconds * extra, 0.95)
         p_lost = p_busy * max(number(main_dps), 0.0)
-        p_dps = copies_destroyed(purpose, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+        p_dps = copies_destroyed(purpose, copy_s, use_every, cooldown, **reach) * blast
         if p_dps - p_lost > free:
             every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
              + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
     basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
-             f"{VOID_COPY_SECONDS:g} s; it explodes only when an enemy destroys it: "
+             + ("never expiring" if copy_s == math.inf else f"{copy_s:.2f} s") + (f" ({copy[1]})" if copy[1] else "")
+             + "; it explodes only when an enemy destroys it: "
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
                 f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "

@@ -482,3 +482,23 @@
     test_greentusk_engage_reads_the_off_hand_item_only.
   sources: ["builder/search/mechr1.py (greentusk_engage, greentusk_engage_option)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
   status: proposed
+
+- id: model-mechr4-void-illusion-shade-seconds
+  title: "Void Illusion (1.0): its Shade stands its own seconds (Skill Effect Duration, Shade duration lines, \"Shade duration is infinite\")"
+  kind: model
+  model: void_illusion
+  match: '^Shade duration is infinite$'
+  stats: []
+  skill: [Void Illusion]
+  confidence: MEDIUM
+  notes: >-
+    models.void_illusion_model read every copy at the 2 s base. 1.0's copy is a Shade (KW 1108: Shade duration "affected
+    by modifiers to Skill Effect Duration"): mechr1.void_shade_seconds takes PoB's own duration for the copy skill (its
+    useRates row), x the build's "N% increased Shade duration" (stealth.shade_inputs), and "Shade duration is infinite"
+    (UniqueShadesDoNotExpire1) stands until destroyed; longer standing, more Shades destroyed by the boss's uses, more
+    explosions. The manager's row (Shade Life, Resilient Shades) REJECTED: 1.0's text "Shades created this way have 1
+    Life" (ActiveSkills void_illusion; VoidIllusionSpawnPlayer has no skill_shade_base_maximum_life), so increased / more
+    Shade Life leaves a few Life, which any damaging boss Hit takes (checked: Stats ids holding "shade" and their users,
+    16 Dec; poe2db not fetched: UNVERIFIED there). Test: test_mechr1 test_void_illusion_shade_stands_its_own_seconds.
+  sources: ["builder/search/mechr1.py (void_shade_seconds)", "builder/search/models.py (void_illusion_model copy=)", "builder/search/assumptions.py (void_illusion)"]
+  status: proposed

@@ -1117,3 +1117,48 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
         f"Engage pressed (Greentusk in the off hand): its Parried is consumed by the main skill's next hit ({per:.2f} "
         f"hit(s) a Parried), then {PARRIED_IMMUNE_S:g} s of immunity (KW Consume) before the next press: {box:.0%} of "
         f"the main skill's hits on a Parried boss, each {use:.2f} s press {lost:.0%} of its time" + tail)
+
+
+# --- Void Illusion's Shade: its own seconds (MECHR4, the manager's row 2 from GEMR4; an UNDERCOUNT before) -------------
+# Row 2 asked for the Shades' Life (and Resilient Shades'): REJECTED as moving no build. 1.0's text (ActiveSkills
+# void_illusion, game 27404403): "creates a short-lived Shade whenever you dodge roll. Shades created this way have 1
+# Life, and Trigger an explosion if destroyed by an enemy Hit"; VoidIllusionSpawnPlayer carries no
+# skill_shade_base_maximum_life (the Shade skills that do: Scapegoat and the act_dex Shade makers). So at most 1 Life x
+# every "Shades have N% increased maximum Life" (shade_maximum_life_+%: the 1.0 tree's Shade Life nodes, Substitution,
+# coins, jewels, the Kurgal dagger mod) x Resilient Shades' 50% more: a few Life, which any damaging boss Hit takes
+# (checked: Stats ids holding "shade" and their users, ActiveSkills void_illusion, the overlay's VoidIllusionSpawnPlayer,
+# 16 Dec; second source: the same 1.0 description on the skill; poe2db not fetched: UNVERIFIED there). What DID move it:
+# how long the Shade stands, read at the 2 s base before (models.void_illusion_model's "skill-duration mods aren't read"):
+# - PoB's own duration for the copy skill (its useRates row: base_skill_effect_duration 2000 x the build's Skill Effect
+#   Duration modifiers; KW 1108 Shade: "affected by modifiers to Skill Effect Duration"), else the 2 s base;
+# - x the build's "N% increased Shade duration" (stealth.shade_inputs' ShadeDuration total, which PoB can't read; summed
+#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM);
+# - "Shade duration is infinite" (UniqueShadesDoNotExpire1, shades_do_not_expire): the Shade stands until destroyed.
+# 1.0 only (0.5's copy isn't a Shade).
+SHADES_NEVER_EXPIRE = re.compile(r"^Shade duration is infinite$|^Shades do not expire$", re.I)
+
+
+def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
+    """(seconds a Void Illusion Shade stands, how) (see above); (2.0, "") under 0.5 or on a stand-in build."""
+    import math
+
+    from builder.search.models import VOID_COPY_SECONDS, number
+
+    if not rules10.on():
+        return VOID_COPY_SECONDS, ""
+    try:
+        lines = [str(e.get("text") or "").strip() for e in build.call("sourceLines")["lines"]]
+    except (KeyError, TypeError, AttributeError):
+        return VOID_COPY_SECONDS, ""
+    if any(SHADES_NEVER_EXPIRE.match(t) for t in lines):
+        return math.inf, "Shade duration is infinite: it stands until destroyed"
+    pob = number((row or {}).get("duration"))
+    base = pob if pob > 0 else VOID_COPY_SECONDS
+    from builder.preview import stealth
+
+    shade_s, _, how = stealth.shade_inputs(build)
+    scale = shade_s / stealth.SHADE_SECONDS if stealth.SHADE_SECONDS > 0 else 1.0
+    seconds = base * scale
+    parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
+             else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]
+    return seconds, ", ".join(p for p in parts if p)
