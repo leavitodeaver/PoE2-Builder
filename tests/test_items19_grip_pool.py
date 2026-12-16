@@ -102,7 +102,8 @@ def test_the_trial_gives_the_ring_the_lines_the_build_wants(rules10):
     gear = FakeGear([held, plain])
     out = trial(gear, "Ring 1", held, deadline=float("inf"))
     assert out is not held and out.name == GRIP and out.version.startswith(pool_uniques.LABEL)
-    assert len(out.variants) == 4 and out.price == plain.price and out.price_note == pool_uniques.PRICE_NOTE
+    assert len(out.variants) == 4 and out.price == plain.price and out.confidence == "estimate (LOW)"
+    assert "UNKNOWN for this roll" in out.price_note
     assert sum("Critical" in line for line in out.raw.splitlines()) >= 3  # the crit lines first
     assert gear.calls == [2 + 91, 1]  # one batch for the pool, one for the copy
     # not repeated until the score moves
@@ -130,3 +131,23 @@ def test_the_search_offers_the_bare_grip(rules10, monkeypatch):
     assert len(grips) == 1
     lines = grips[0].raw.splitlines()
     assert all(line in lines for line in DOWNSIDES) and not any(l.startswith("{variant:") for l in lines)
+
+
+def test_a_recorded_trade_price_for_the_roll_is_used_else_it_is_marked_unknown(rules10):
+    """(AUDIT98 A67-364) the chosen roll is priced on its own recorded trade price, else labelled estimate (LOW)."""
+    import time
+
+    from builder.data import unique_versions
+    from builder.search.pool_uniques import rolled_price
+
+    import dataclasses
+
+    held = dataclasses.replace(option(GRIP, "Grip of Kulemak\nAbyssal Signet", price=3.0),  # (1.0 of it: socketed runes)
+                               variants=("A", "B", "C", "D"))
+    ctx = SimpleNamespace(ssf=False, unique_versions={unique_versions.key(GRIP, ("D", "C", "B", "A")): {
+        "name": GRIP, "variants": ["A", "B", "C", "D"], "priced_at": time.time(), "listed": 3, "price": 40.0}})
+    priced = rolled_price(ctx, held, 2.0)
+    assert priced.price == 41.0 and priced.confidence.startswith("trade, this version (3 listed")
+    unknown = rolled_price(SimpleNamespace(ssf=False, unique_versions={}), held, 2.0)
+    assert unknown.price == 3.0 and unknown.confidence == "estimate (LOW)" and "A, B, C, D" in unknown.price_note
+    assert rolled_price(SimpleNamespace(ssf=True), held, 2.0) is held

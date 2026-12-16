@@ -5,8 +5,8 @@ every build was offered that one copy. Here (POOLS_10) the plain offer is the it
 line) and trial() (gear.GearSearch.gear_round's hook, full rounds, after the Cultivation trial) scores every pool line
 alone on that bare item in ONE what-if batch, keeps the best `count` that gain (two lines sharing a wording never
 together: an UNVERIFIED rule, the cautious side; no live listing fetched shows one), and offers that copy when it beats
-the slot's item after its price. Price: the plain unique's (the feed has one price for every copy; a copy with chosen
-lines may cost far more: LOW; the Trade button prices the roll), as the jewel lane's Against the Darkness (two of 23).
+the slot's item after its price. Price (rolled_price, AUDIT98 A67-364): the roll's own recorded trade price, else the
+feed's any-roll price labelled "estimate (LOW)" and UNKNOWN for this roll, as the jewel lane's chosen versions.
 Under POE2_RULES=0.5, or POE2_POOL_UNIQUES=0: nothing changes (PoB's fixed copy).
 
 Grip of Kulemak (Abyssal Signet). PoB (Data/Uniques/Special/Generated.lua) fixes variants 1-4 (double Power, Hindered,
@@ -36,6 +36,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -75,8 +76,6 @@ ONE_OF_10 = {
 }
 ONE_OF_LABEL = "Variant"
 LABEL = "Pool lines"
-PRICE_NOTE = ("priced as the plain unique: the feed has one price for every copy, one with these lines may cost far "
-              "more (LOW); the Trade button prices this roll")
 
 
 def enabled() -> bool:
@@ -177,6 +176,26 @@ def trial(gear, slot: str, target, deadline: float):
     return best
 
 
+def rolled_price(ctx, option, feed: float | None):
+    """(AUDIT98 A67-364; as jewels.Jewels.rolled_price) The chosen roll's price: its own trade price when a Trade click
+    or the version job recorded one (unique_versions, per name and chosen lines), plus the runes the trial socketed; else
+    the feed's any-roll price, labelled "estimate (LOW)" with a note that this roll's price is UNKNOWN (no flat premium:
+    no data gives one). SSF: as it is."""
+    from builder.data import unique_versions
+
+    if getattr(ctx, "ssf", False) or option.price is None:
+        return option
+    runes = option.price - (feed or 0.0)  # (what gear.socketed added)
+    priced = unique_versions.lookup(getattr(ctx, "unique_versions", None), option.name, option.variants)
+    if priced is not None and priced.get("listed") and priced.get("price") is not None:
+        day = time.strftime("%Y-%m-%d", time.localtime(priced["priced_at"]))
+        return dataclasses.replace(option, price=priced["price"] + runes, price_note="",
+                                   confidence=f"trade, this version ({priced['listed']} listed, {day})")
+    return dataclasses.replace(option, confidence="estimate (LOW)", price_note=(
+        f"price UNKNOWN for this roll ({', '.join(option.variants)}): the price feed's {feed or 0.0:g} div is any "
+        f"{option.name}'s floor, one with these lines may cost far more; the Trade button prices this roll"))
+
+
 def _trial_one(gear, slot: str, target, plain, deadline: float):
     from builder.search.gems import RETRY_MOVE
     from builder.search.state import EPSILON
@@ -192,6 +211,7 @@ def _trial_one(gear, slot: str, target, plain, deadline: float):
         return target
     # Its sockets filled first (Morior's lines count per Socket filled: PoB's RunesSocketedIn<slot>), the runes' cost in
     # its price; an item with no socket (Grip) comes back as it was
+    feed = plain.price
     socketed = getattr(gear, "socketed", None)
     if socketed is not None:
         plain = socketed(slot, plain, deadline)
@@ -203,9 +223,9 @@ def _trial_one(gear, slot: str, target, plain, deadline: float):
         return target
     if (plain.price or 0.0) > gear.left_for(slot) + 1e-9:
         return target
-    option = dataclasses.replace(
+    option = rolled_price(gear.ctx, dataclasses.replace(
         plain, raw=with_lines(bare, chosen), version=f"{LABEL}: " + " / ".join(name for name, _ in chosen),
-        variants=tuple(name for name, _ in chosen), price_note=PRICE_NOTE)
+        variants=tuple(name for name, _ in chosen)), feed)
     (score, _), = gear.deltas(slot, [option.raw])
     if gear.adjusted(score, option) > gear.adjusted(base, target) + EPSILON:
         return option
