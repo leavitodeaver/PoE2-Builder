@@ -317,3 +317,93 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
     held = st.get("_main_share")  # (its share of the player's time, the cost cap in it: as Meginord's Pride reads it)
     uses = number(st.get("Speed")) * (number(held) if held is not None else models.main_paid_cut(build))
     return stunforged_10(main, gains, uses, "; ".join(parts), forbidden)
+
+
+# Viridi's Lead (1.0 Lineage support; the overlay game-27404403 sup_dex.lua SupportViridisLeadPlayer; Companion skills):
+# "causing the Companion to gain Critical Hit Chance and Critical damage Bonus when you Critically Hit with an attack":
+# minion_critical_strike_chance_+%_per_recent_attack_crit_up_to_cap 10 (cap 100) and
+# minion_critical_strike_multiplier_+_per_recent_attack_crit_up_to_cap 5 (cap 50); gem_stat_descriptions: "Companions from
+# Supported Skills have {0}% increased Critical Hit Chance for each time you've Critically Struck Recently with an
+# Attack, up to {1}%" (and the Critical Bonus line). PoB maps none of the four (checked: vendor SkillStatMap.lua /
+# Modules grep per_recent_attack_crit: none). Recently = 4 s (KeywordPopups Recently; models.RECENTLY).
+# Model (the build's own crits; no flat rate): YOUR Attack crits a second (the main skill's, at its share of the fight,
+# when it is your Attack; each other group's own Attack rows' crits, conditions.side_hit_rows; a minion's crits aren't
+# yours, CRIT_RECENTLY's note) x 4 s = the mean count Recently n; the Companion group's minions gain CritChance INC
+# min(100, 10 n) and CritMultiplier BASE min(50, 5 n) (the cap taken on the mean: a slight overcount where n is near the
+# cap, LOW). On the supported group's minions alone (the bridge's group tag).
+VIRIDI = "Viridi's Lead"
+VIRIDI_STATS = ("minion_critical_strike_chance_+%_per_recent_attack_crit_up_to_cap",
+                "minion_critical_strike_chance_+%_per_recent_attack_crit_cap",
+                "minion_critical_strike_multiplier_+_per_recent_attack_crit_up_to_cap",
+                "minion_critical_strike_multiplier_+_per_recent_attack_crit_cap")
+VIRIDI_10 = (10.0, 100.0, 5.0, 50.0)
+VIRIDI_ENTRY = "model-gemr1-viridis-lead"
+MINION_TYPES = {"Minion", "CreatesMinion", "Companion"}
+
+
+def attack_crits(main_attack_crits: float, side_rows, skill_types=None) -> tuple[float, str]:
+    """(your Attack crits a second, how): the main's (given) + each of your side Attack rows' crits. `skill_types`:
+    name -> the skill's types (a side row's own "types" are its damage types); None: the row's."""
+    total, parts = max(0.0, main_attack_crits), []
+    if main_attack_crits > 0:
+        parts.append(f"the main skill {main_attack_crits:.2f}/s")
+    for row in side_rows or ():
+        types = set(skill_types(str(row.get("name") or "")) if skill_types else row.get("types") or ())
+        if "Attack" not in types or types & MINION_TYPES or ":" in str(row.get("name") or ""):
+            continue
+        if (k := number(row.get("crits"))) > 0:
+            total += k
+            parts.append(f"{row.get('name')} {k:.2f}/s")
+    return total, ", ".join(parts)
+
+
+def viridi_10(name: str, group, crits: float, how: str, values=VIRIDI_10,
+              forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if VIRIDI_ENTRY in forbidden:
+        return [], []
+    per_chance, cap_chance, per_bonus, cap_bonus = values
+    n = max(0.0, crits) * models.RECENTLY
+    chance, bonus = min(cap_chance, per_chance * n), min(cap_bonus, per_bonus * n)
+    mods = []
+    for stat, kind, value in (("CritChance", "INC", chance), ("CritMultiplier", "BASE", bonus)):
+        if value > 0:
+            mod = models.raw_mod(stat, kind, round(value, 4), tag=VIRIDI_ENTRY, minion=True)
+            if group is not None:
+                mod["group"] = group
+            mods.append(mod)
+    return mods, [{
+        "label": f"{name}: Viridi's Lead from your Attack crits*",
+        "value": f"+{chance:.3g}% increased Critical Hit Chance, +{bonus:.3g}% Critical Bonus", "entry": VIRIDI_ENTRY,
+        "confidence": "MEDIUM (the cap on the mean count, LOW)",
+        "basis": (f"Viridi's Lead (1.0): the Companion gains {per_chance:g}% increased Critical Hit Chance (up to "
+                  f"{cap_chance:g}%) and +{per_bonus:g}% Critical Bonus (up to {cap_bonus:g}%) for each time you've "
+                  f"Critically Hit with an Attack Recently (4 s): {crits:.2f} of your Attack crits a second "
+                  f"({how or 'no Attack of yours crits'}) = {n:.2f} Recently on average. A minion's crits aren't yours"),
+        "play": (f"Viridi's Lead: crit with your own Attacks beside {name}: without them +0; {cap_chance / per_chance:g} "
+                 "crits in any 4 s fill it")}]
+
+
+def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: every enabled group holding Viridi's Lead with a Companion skill."""
+    from builder.search import models
+    if not rules10.on():
+        return [], []
+    build = assumptions.build
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False
+              and any(n["name"] == VIRIDI and n.get("enabled", True) for n in g.get("gems") or [])]
+    if not groups:
+        return [], []
+    st = models.at_main_share(build.call("stats", fields=models.MODEL_FIELDS))
+    main_crits = (models.crits_per_second(st) if main is not None and getattr(main, "attack", False)
+                  and not getattr(main, "summon", None) else 0.0)
+    from builder.search.context import skill_types_of
+    crits, how = attack_crits(main_crits, getattr(build, "side_rows", None) or [],
+                              lambda name: skill_types_of(build.ctx, name))
+    mods, notes = [], []
+    for g in groups:
+        name = next((n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] != VIRIDI
+                     and not (build.ctx.gems.get(n["name"]) or {}).get("support")), VIRIDI)
+        m, n = viridi_10(name, g["index"], crits, how, VIRIDI_10, forbidden)
+        mods, notes = mods + m, notes + n
+    return mods, notes

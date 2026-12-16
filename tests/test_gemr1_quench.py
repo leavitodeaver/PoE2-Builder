@@ -122,3 +122,31 @@ def test_is_strike_reads_type_or_tag():
     build = SimpleNamespace(ctx=ctx)
     assert r10_gemr1.is_strike(build, "Armour Breaker") and r10_gemr1.is_strike(build, "Boneshatter")
     assert not r10_gemr1.is_strike(build, "Rolling Slam") and not r10_gemr1.is_strike(build, "Nothing")
+
+
+# --- Viridi's Lead (R10 GEMR1) -----------------------------------------------------------------------------------------
+def test_attack_crits_skip_minions_and_spells():
+    rows = [{"name": "Lightning Arrow", "types": ["Attack", "Projectile"], "crits": 0.5},
+            {"name": "Spark", "types": ["Spell"], "crits": 2.0},
+            {"name": "Wolf Pack: Wolf", "types": ["Attack"], "crits": 3.0},
+            {"name": "Raise Zombie", "types": ["Attack", "Minion"], "crits": 3.0}]
+    total, how = r10_gemr1.attack_crits(0.25, rows)
+    assert total == pytest.approx(0.75) and "Lightning Arrow" in how and "Spark" not in how
+
+
+def test_viridi_counts_and_caps():
+    mods, notes = r10_gemr1.viridi_10("Wolf Pack", 3, 0.5, "x")  # 2 Recently: +20% chance, +10 bonus
+    got = {m["name"]: m for m in mods}
+    assert got["CritChance"]["value"] == pytest.approx(20.0) and got["CritMultiplier"]["value"] == pytest.approx(10.0)
+    assert all(m["minion"] and m["group"] == 3 for m in mods)
+    mods, _ = r10_gemr1.viridi_10("Wolf Pack", 3, 10.0, "x")  # 40 Recently: capped
+    got = {m["name"]: m["value"] for m in mods}
+    assert got == {"CritChance": 100.0, "CritMultiplier": 50.0}
+    mods, notes = r10_gemr1.viridi_10("Wolf Pack", 3, 0.0, "")
+    assert mods == [] and notes
+
+
+def test_attack_crits_reads_skill_types_when_given():
+    rows = [{"name": "Lightning Arrow", "types": ["Lightning"], "crits": 0.5}, {"name": "Spark", "types": [], "crits": 1}]
+    kinds = {"Lightning Arrow": ["Attack", "Projectile"], "Spark": ["Spell"]}
+    assert r10_gemr1.attack_crits(0.0, rows, lambda n: kinds.get(n, []))[0] == pytest.approx(0.5)
