@@ -36211,9 +36211,25 @@ def zero_use_ailment_scales(skill_dps: list[dict], zero: set[str], rows: list[di
 PRESS_CHOICES = "press_choices"
 
 
-def press_choices(build) -> dict[str, float]:
-    """The search's chosen press rates for the build ({} when it chose none)."""
-    return dict(getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {})
+# (ROLES3, the manager 16 Dec 12:23, with his OK for the press model's code; replaces ROLES2's entry-only hold,
+# assumptions.PRESS_MANA_FIT, which POE2T28930 showed scoring the test build too LOW: the press time stayed at the full
+# rate) a chosen press rate whose Mana the build can't pay is LOWERED ITSELF: build.press_rate_fit {skill: fit}, set by
+# Assumptions.press_fit (mana_cap) as the Mana left for the presses / their spend at the full chosen rate, and applied
+# here, so every reader of the rate (press time, the Full DPS entry, curses, buffs, children, Energy, charges) follows.
+# The search's own press round reads and writes the RAW choices (raw=True: inner.py), so the fit never compounds.
+# POE2_PRESS_RATE_FIT=0: before (the entry hold).
+PRESS_RATE_FIT = os.environ.get("POE2_PRESS_RATE_FIT", "1") != "0"
+PRESS_RATE_FIT_ATTR = "press_rate_fit"
+
+
+def press_choices(build, raw: bool = False) -> dict[str, float]:
+    """The search's chosen press rates for the build ({} when it chose none); unless `raw`, each at the share of it the
+    build's Mana pays (PRESS_RATE_FIT's note)."""
+    got = dict(getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {})
+    if raw or not PRESS_RATE_FIT:
+        return got
+    fit = getattr(build, PRESS_RATE_FIT_ATTR, None) or {}
+    return {k: v * max(0.0, min(1.0, number(fit[k]))) if k in fit else v for k, v in got.items()}
 
 
 def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:

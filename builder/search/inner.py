@@ -52,9 +52,17 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
+from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, press_action
+
+
+def press_choices(build) -> dict:
+    """(ROLES3: models.PRESS_RATE_FIT) the search's chosen press rates as chosen: the press round, its saves and the
+    delivered play read and write these, so the Mana fit models.press_choices applies for the readers never compounds."""
+    return _press_choices(build, raw=True)
+
+
 from builder.search.objective import (
     CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, NEGATED_BOX_LINES, RECOVERY_INPUTS, SKILL_SLOTS,
     SKILL_SLOTS_POB, SUSTAIN_FIELDS,
@@ -2093,7 +2101,8 @@ class Search:
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
-                    "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged")  # (ROLES3, A67-358: the charged cut)
+                    "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged",  # (ROLES3, A67-358: the charged cut)
+                    "press_rate_fit")  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 

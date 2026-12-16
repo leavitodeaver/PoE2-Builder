@@ -2,6 +2,8 @@
 hand (conditions.curse_gems; POE2T28924)."""
 from types import SimpleNamespace
 
+import pytest
+
 from builder.search import conditions as c
 from builder.search import models
 
@@ -83,3 +85,114 @@ def test_press_fit_switch_off_reads_as_before(monkeypatch):
     me = _fit_self([("Glacial Cascade", 30.0)])
     a.Assumptions.press_fit(me, 25.0, 36.0, 5.0)
     assert abs(me.build.press_mana_fit["Glacial Cascade"] - 25 / 36) < 1e-9
+
+
+# ---- A67-376 (AUDIT99, residual OVER of A67-359): the Mind over Matter drain reads the income before the presses
+from builder.search import models as _m, objective as _obj, recovery as _rec
+
+
+def _mom_fit(monkeypatch, on):
+    monkeypatch.setattr(a, "MOM_BEFORE_PRESSES", on)
+    monkeypatch.setattr(a.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (31.5, "p"))
+    monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (6.0, "Mind over Matter 6.0/s"))
+    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats: (stats, 0.0, 0.0, "", None))
+    monkeypatch.setattr(_rec, "mom_drain_parts", lambda stats: (6.0, 0.0))
+    monkeypatch.setattr(_obj, "boss_taken", lambda stats, every=None: ({t: 0.0 for t in _obj.RECOVERY_DAMAGE_TYPES}, 1.0, 1.0))
+    objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0)
+    build = SimpleNamespace(stats={"ManaPerSecondCost": 24.3, "ManaRegenRecovery": 19.4, "ManaCost": 10.0},
+                            call=lambda method, **kw: {"lines": []}, objective=objective,
+                            press_mana_rows=[("Glacial Cascade", 31.5)])
+    a.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]), _m.Skill("Ice Strike", group=1, attack=True), {})
+    return build.press_mana_fit["Glacial Cascade"]
+
+
+def test_the_mom_hits_take_their_mana_before_a_held_press(monkeypatch):
+    before = _mom_fit(monkeypatch, False)
+    after = _mom_fit(monkeypatch, True)
+    assert before == pytest.approx(19.4 / 31.5)  # (the drain read on <= 0 income: its hits' part dropped)
+    assert after < before - 1e-6  # (the hits take theirs first: less left for the presses)
+
+
+# ---- A67-373 (AUDIT99, UNDER from 1a27cfdfb): _skill_hits takes the main's time share once
+def test_skill_hits_takes_t_once():
+    line = a.cap_line(0.4, "Ice Strike", 0.7)
+    calls = {"useRates": {"rates": [{"name": "Ice Strike", "speed": 2.0}]}, "groups": {"mainSocketGroup": 1}}
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={"Ice Strike": 0.7}, busy=lambda: 0.0),
+                            call=lambda method, **kw: calls[method], main_cost_cut_of=("Ice Strike", 1))
+    a.publish_cost_cut(build, [line])
+    group = {"index": 1, "skills": [{"name": "Ice Strike"}]}
+    hits, _ = a._skill_hits(build, group, 1, {"Ice Strike": 0.7})
+    chance = _m.hit_fraction({"name": "Ice Strike", "speed": 2.0})
+    assert hits == pytest.approx(2.0 * chance * 0.7 * 0.4)  # (t x cut_t = what the Mana pays; not 0.7 x 0.28)
+
+
+# ---- A67-358 point 3 (AUDIT98): a totem main's cost isn't charged at the press model's stale time share
+def _cap_spend(skill, press_scales, monkeypatch, on=True):
+    monkeypatch.setattr(a, "TOTEM_TIME_NOW", on)
+    seen = {}
+
+    def row(pools, *args, **kw):
+        seen.update({k: v[2] for k, v in pools.items()})
+        return 1.0, None
+    monkeypatch.setattr(_m, "mana_cap_row", row)
+    objective = SimpleNamespace(press_scales=press_scales, busy=lambda: 0.0)
+    build = SimpleNamespace(stats={"ManaPerSecondCost": 24.3, "ManaRegenRecovery": 19.4},
+                            call=lambda method, **kw: {"lines": []}, objective=objective)
+    a.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]), skill, {})
+    return seen.get("Mana")
+
+
+def test_a_totem_main_cost_at_its_whole_rate(monkeypatch):
+    totem = _m.Skill("Ice Strike", group=1, attack=True, by_totem=True)
+    assert _cap_spend(totem, {"Ice Strike": 0.5}, monkeypatch) == pytest.approx(24.3)  # (a stale 0.5 not read)
+    assert _cap_spend(totem, {"Ice Strike": 0.5}, monkeypatch, on=False) == pytest.approx(12.15)  # (before)
+    hand = _m.Skill("Ice Strike", group=1, attack=True)
+    assert _cap_spend(hand, {"Ice Strike": 0.5}, monkeypatch) == pytest.approx(12.15)  # (a hand-used main: unchanged)
+
+
+# ---- the manager 16 Dec 12:23: the chosen press rate itself lowered where the Mana can't pay it (models.PRESS_RATE_FIT)
+def _rate_self(choice, fit=None):
+    objective = SimpleNamespace(press_choices={"Glacial Cascade": choice})
+    return SimpleNamespace(build=SimpleNamespace(objective=objective, press_rate_fit=dict(fit or {}),
+                                                 press_mana_fit={}))
+
+
+def _spend(me):  # (the row's Mana a second at the rate the readers use now: 63 a press)
+    return [("Glacial Cascade", 63.0 * _m.press_choices(me.build)["Glacial Cascade"])]
+
+
+def test_the_chosen_rate_is_lowered_to_what_the_mana_pays_and_settles():
+    me = _rate_self(0.45)
+    words = a.Assumptions.press_rate_fit(me, _spend(me), 19.4, 63.0 * 0.45)
+    fit = me.build.press_rate_fit["Glacial Cascade"]
+    assert fit == pytest.approx(19.4 / 28.35) and "lowered" in words
+    assert _m.press_choices(me.build)["Glacial Cascade"] == pytest.approx(19.4 / 63)  # (the readers' rate)
+    assert _m.press_choices(me.build, raw=True)["Glacial Cascade"] == 0.45  # (the search's own: unchanged)
+    again = _spend(me)  # (the next pass: the spend at the lowered rate, the fit already in)
+    a.Assumptions.press_rate_fit(me, again, 19.4, again[0][1])
+    assert me.build.press_rate_fit["Glacial Cascade"] == pytest.approx(fit)  # (the same: no compounding)
+    assert me.build.press_mana_fit == {}  # (no entry hold besides)
+
+
+def test_the_fit_goes_back_to_1_once_the_income_pays():
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    a.Assumptions.press_rate_fit(me, _spend(me), 40.0, 63.0 * 0.225)
+    assert me.build.press_rate_fit == {} and _m.press_choices(me.build)["Glacial Cascade"] == 0.45
+
+
+def test_a_row_with_no_chosen_rate_keeps_the_entry_hold():
+    me = _rate_self(0.45)
+    a.Assumptions.press_rate_fit(me, [("Other Skill", 30.0)], 15.0, 30.0)
+    assert me.build.press_rate_fit == {} and me.build.press_mana_fit == {"Other Skill": pytest.approx(0.5)}
+
+
+def test_the_rate_fit_switch(monkeypatch):
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    monkeypatch.setattr(_m, "PRESS_RATE_FIT", False)
+    assert _m.press_choices(me.build)["Glacial Cascade"] == 0.45
+
+
+def test_the_search_reads_the_raw_choices():
+    from builder.search import inner
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    assert inner.press_choices(me.build) == {"Glacial Cascade": 0.45}
