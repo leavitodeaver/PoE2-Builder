@@ -224,8 +224,8 @@
   {
    "line": 1078,
    "name": "Hyrri's Draw",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportHyrrisDrawPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 1628ecf95 (R10 GEMR2; builder/search/r10_gemr1.py hyrri_for): 1.0 SupportHyrrisDrawPlayer. PoB maps its +2 projectiles but not support_multiple_arrows_projectile_speed_+%_final (20% less Projectile speed), so every Projectile speed reader read it too fast (an OVERCOUNT). The model adds it as ProjectileSpeed MORE on each supported skill's own group, from its supportStats (real PoB POE2T29473, Rain of Arrows: ProjectileSpeedMod 1 -> 0.8). (FIXUP2 item 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1079,
@@ -392,8 +392,8 @@
   {
    "line": 1111,
    "name": "Escalating Totems",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportEscalatingTotemsPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 64fdacfde (R10 GEMR3; builder/search/r10_gemr1.py escalating_totems_for): 1.0 SupportEscalatingTotemsPlayer. Its totems gain 5% increased Skill Speed a second they've existed, up to 20%, averaged over each totem's life from the build's own totem deaths and re-placements (models.totem_deaths lives). PoB maps its +30% totem duration but not the ramp (before: an UNDERCOUNT). (FIXUP2 item 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1112,
@@ -416,8 +416,8 @@
   {
    "line": 1115,
    "name": "Font of Anger",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportFontofAngerPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 ed819f9a3 (R10 GEMR3; builder/search/r10_gemr1.py font_of_anger_for): 1.0 SupportFontofAngerPlayer. Allies (minions only: 'You do not count as your own Ally', KeywordPopups) in its 4 m Font gain 15% of Damage as extra Fire with Attacks, placed at the boss (MECHB111's placement, MEDIUM-LOW). A build without minions gets 0, with a note. PoB maps neither stat (before: an UNDERCOUNT; real PoB POE2T29482-29485 minion DPS 32.03 -> 42.65). (FIXUP2 item 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1116,
