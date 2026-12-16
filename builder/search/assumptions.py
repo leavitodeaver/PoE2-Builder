@@ -12574,9 +12574,16 @@ class Assumptions:
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
                 mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
-            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind)
-            build.sand_disks = (*mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)),
-                                main.name)
+            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind; MECHR7:
+            # disk HITS on the boss a second, each moving disk at its path's hits, mechr1.disk_path_model)
+            mr7dp_lines = r10_models10.build_lines(build)
+            mr7dp_path = mechr1.disk_path_model(main.name, mr7dp_lines, self.spread_boss_radius())
+            mr7dp_vd = list(mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)))
+            mr7dp_n = next(iter(mr7dp_path[0].values()), 1)
+            if mr7dp_vd[0] > 0 and mr7dp_n != 1:
+                mr7dp_vd[0] *= mr7dp_n
+                mr7dp_vd[2] += f" x {mr7dp_n} hit(s) a disk on the boss from its path (LOW-MEDIUM, RESEARCH118)"
+            build.sand_disks = (*mr7dp_vd, main.name)
             # (MECHR5 row 2: the Sand Stance entries the main spends, before coats; a channel spends every entry, LOW)
             mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
             build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
@@ -12584,7 +12591,8 @@ class Assumptions:
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
-                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
+                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
+                path=mr7dp_path)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
@@ -12639,10 +12647,12 @@ class Assumptions:
             mr4fv_f, mr4fv_fh = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             mr4fv_shares = mechr1.frenzy_shares(mr4fv_u, mr4fv_f)
             mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr7fv_lines = r10_models10.build_lines(build)
+            mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
             mr4fv_mods, mr4fv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
                 f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
-                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks")
+                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks", path=mr7fv_path)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)

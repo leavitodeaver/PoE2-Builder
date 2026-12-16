@@ -163,13 +163,13 @@ def test_blade_plunge_explosions_from_its_own_channel():
     from builder.preview import plunge
 
     # (AUDIT67 A67-16: one reading) each attack time a plunge (PoB's hit) making 3 Blades up to 10; all but the last
-    # plunge's Blades primed (x2): 3 plunges = 6 primed + 3 unprimed = 15 units over 3 attack times, the best
-    assert [plunge.channel_units(n) for n in (1, 2, 3, 4, 5)] == [3, 9, 15, 19, 20]
-    assert plunge.best_channel(2.0) == (3, 5.0)
-    assert plunge.best_channel(0.6) == (2, 4.5)  # (n / speed <= 4 s: at 0.6 attacks a second, 2 plunges = 3.3 s)
+    # plunge's Blades primed (x2.5 in 1.0, MECHR7): 3 plunges = 6 primed + 3 unprimed = 18 units over 3 attack times
+    assert [plunge.channel_units(n) for n in (1, 2, 3, 4, 5)] == [3, 10.5, 18, 23.5, 25]
+    assert plunge.best_channel(2.0) == (3, 6.0)
+    assert plunge.best_channel(0.6) == (2, 5.25)  # (n / speed <= 4 s: at 0.6 attacks a second, 2 plunges = 3.3 s)
     assert plunge.best_channel(0.0) == (0, 0.0)
     dps, k, per = plunge.plunge_dps(2.0, 1000.0)
-    assert dps == pytest.approx(2.0 * 5.0 / 3 * 1000 * 244 / 155)
+    assert dps == pytest.approx(2.0 * 6.0 / 3 * 1000 * 1.2 / 0.94)  # (MECHR7: the 1.0 Explosion / plunge at gem 20)
     mods, notes, added = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge"),
                                              {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0})
     assert added == pytest.approx(dps) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
@@ -438,10 +438,11 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     rates["Blade Plunge"] = 2.0  # 3 plunges in 1.5 s: every Blade lives until the release (0.75 s on average)
     plunged = buried.blade_supply(None, main, {})
     assert plunged.alive == pytest.approx((0.5 + 0.1 * near + 6.0) * 0.75)
-    # the release explodes the other makers' Blades once each, primed (3 plunges): 2.3 m reach, 100% more
+    # the release explodes the other makers' Blades once each, primed (3 plunges): 2.3 m reach, 150% more (1.0; MECHR7:
+    # each explosion the plunge's hit x the 1.0 Explosion / plunge multipliers at gem level 20, 1.20 / 0.94)
     monkeypatch.setattr(buried, "models_number", lambda stats: 2.0)
     combo, how = buried.plunge_combo_dps(None, SimpleNamespace(name="Blade Plunge"), {}, 155.0)
-    assert combo == pytest.approx((0.5 + 0.1 * rain.in_storm(0.4 + 2.3)) * 244 * 2) and "primed" in how
+    assert combo == pytest.approx((0.5 + 0.1 * rain.in_storm(0.4 + 2.3)) * 155 * 1.2 / 0.94 * 2.5) and "primed" in how
     del rates["Rain of Steel"], rates["Earthrend"]
     assert buried.plunge_combo_dps(None, SimpleNamespace(name="Blade Plunge"), {}, 155.0)[0] == 0
     rates.clear()

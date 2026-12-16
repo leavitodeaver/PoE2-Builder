@@ -1417,3 +1417,53 @@ def test_bastion_raise_shield_parried_steps_aside_for_any_parried_source():
     assert not any(m.get("line") == "1% more Attack Damage" for m in mods)
     assert any("already Parries the boss" in n["basis"] for n in notes)
     assert "parried=parry_src" in inspect.getsource(assumptions)
+
+
+def test_blade_plunge_explosions_read_the_1_0_tables_at_its_gem_level():
+    from types import SimpleNamespace
+
+    from builder.preview import plunge
+
+    # (MECHR7, an OVERCOUNT: poe2db's provisional 244 / 155 = 1.57 and x2 primed) 1.0's Explosion set over the plunge's
+    assert plunge.explosion_ratio(20) == pytest.approx(1.20 / 0.94)
+    assert plunge.explosion_ratio(13) == pytest.approx(0.78 / 0.66)
+    assert plunge.explosion_ratio(None) == plunge.explosion_ratio(20)
+    assert plunge.explosion_ratio(99) == pytest.approx(4.34 / 2.48)
+    assert plunge.PRIMED_MORE == 2.5
+    stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    at13 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=13), stats)
+    at20 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=20), stats)
+    assert at13[2] == pytest.approx(2.0 * 6.0 / 3 * 1000 * 0.78 / 0.66)
+    assert at20[2] / at13[2] == pytest.approx((1.20 / 0.94) / (0.78 / 0.66))
+    assert "gem level 13" in at13[1][0]["basis"] and "150% more" in at13[1][0]["basis"]
+
+
+def test_moving_sand_disks_hit_the_boss_by_their_path(monkeypatch):
+    # (MECHR7; the manager's RULING 16 Dec 15:35, RESEARCH118 V1) a moving disk's headline hits from its path: 2.6 m x
+    # (1 + the build's Sand Disk Travel Distance), decelerating over its life, against the boss in melee
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert mechr1.disk_travel_pct(["15% increased Sand Disk Travel Distance", "20% reduced Sand Disk Travel Distance",
+                                   "10% increased Area of Effect"]) == (-5.0, "+15% -20%")
+    # RESEARCH118's worked examples: Sand Scour's 0.7 m disk, 1 m ahead: a big boss takes every tick, a small one fewer
+    assert mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 1.5) == 10
+    assert 4 <= mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.5) <= 6
+    # a longer path carries the disk past a small boss sooner; never more ticks than its life holds
+    assert mechr1.disk_path_hits(1.4, 0.7, 1.0, 45.0, 0.3) < mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.3)
+    assert mechr1.disk_path_hits(1.2, 0.9, 0.0, 0.0, 9.0) <= 8 and mechr1.disk_path_hits(0.4, 0.5, 1.0, 0.0, 9.0) <= 3
+    hits, how = mechr1.disk_path_model("Sand Scour", [], 1.5)
+    assert hits == {"Sand Disks": 10} and "LOW-MEDIUM" in how and "2.6 m" in how
+    assert mechr1.disk_path_model("Spark", [], 1.5) == ({}, "")
+    # the headline takes the path's hits; the 1-hit and every-hit rows either side
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    shares = {"plain": 0.5, "sand": 0.5}
+    one, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares)
+    assert abs(one[0]["value"] - 15.0) < 1e-6  # 0.5 x 100 + 0.5 x 130 = 115
+    mods, notes = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=({"Sand Disk": 4}, "HOW"))
+    assert abs(mods[0]["value"] - 60.0) < 1e-6  # 0.5 x 100 + 0.5 x (100 + 4 x 30) = 160
+    basis = notes[0]["basis"]
+    assert "HOW" in basis and "ONE hit a disk x1.150" in basis and "x2.500" in basis  # every hit: 10 x 30
+    # the path never passes the disk's ticks (DISK_MAX_HITS)
+    capped, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=({"Sand Disk": 99}, "HOW"))
+    assert abs(capped[0]["value"] - 150.0) < 1e-6

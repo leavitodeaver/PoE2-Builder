@@ -7,6 +7,7 @@ sources (CLAUDE.md: no flat rates; no source = 0 with a note).
 """
 from __future__ import annotations
 
+import math
 import re
 
 from builder import rules10
@@ -825,6 +826,58 @@ ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cycl
 DISK_MAX_HITS = {"Sword Slash": {"Sand Disk": 10}, "Perforate": {"Sand Disks": 3}, "Sand Scour": {"Sand Disks": 10},
                  "Cyclone": {"Sand-Enhanced": 8}, "Arctic Cyclone": {"Sand-Enhanced": 8}}
 DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}  # (MECHR3's name, kept for its readers: Cyclone's row)
+# (MECHR7; the manager's RULING 16 Dec 15:35; RESEARCH118 V1, scratch/research118/answers.txt) THE HEADLINE for a
+# moving disk: its hits on the boss from its path. LOW-MEDIUM: measured from 2 clips. A disk decelerates evenly to a stop
+# over its life L: x(t) = x0 + D (2u - u^2), u = t / L, D = 2.6 m (RESEARCH118's base, range 2.0-3.5 m, over a 1.4 s life;
+# other lives at the same mean speed, LOW) x (1 + the build's own increased Sand Disk Travel Distance). Its radius grows
+# r0 x sqrt(1 + 1.5 u) (sand_disk_final_area_of_effect_+%_final 150; r0 the set's active_skill_base_area_of_effect_radius
+# / 10; the build's area lines not read, a cautious reading). Aimed at a boss of hit radius r_b whose centre is r_b + 1 m
+# away (melee), it hits at each 150 ms tick t = 0, 0.15 ... < L with |x - (r_b + 1)| <= r + r_b. Skill Effect Duration
+# is NOT taken to lengthen a disk's life (UNVERIFIED, RESEARCH118). 1.0 sets (game 27404403): {main: {set: (life s,
+# r0 m, spawn ahead x0 m)}}; x0 1.0 m for Sand Scour (RESEARCH118 clip 2) and Perforate (its final strike lands ahead
+# of the character, LOW, unmeasured), else 0.
+DISK_TRAVEL_BASE_M, DISK_TRAVEL_LIFE_S, DISK_AREA_GROWTH, DISK_TICK_S = 2.6, 1.4, 1.5, 0.15
+DISK_PATH = {"Sword Slash": {"Sand Disk": (1.4, 1.4, 0.0)}, "Perforate": {"Sand Disks": (0.4, 0.5, 1.0)},
+             "Sand Scour": {"Sand Disks": (1.4, 0.7, 1.0)},
+             "Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}, "Arctic Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}}
+DISK_TRAVEL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Sand Disk Travel Distance$", re.I)
+
+
+def disk_travel_pct(lines: list[str]) -> tuple[float, str]:
+    """(the build's increased Sand Disk Travel Distance, %, how): every "N% increased / reduced Sand Disk Travel
+    Distance" line summed (RESEARCH118's sources: tree, jewels, the Domhan soul)."""
+    total, seen = 0.0, []
+    for line in lines or ():
+        m = DISK_TRAVEL_LINE.match(str(line).strip())
+        if m:
+            v = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            total += v
+            seen.append(f"{v:+g}%")
+    return total, (" ".join(seen) if seen else "none")
+
+
+def disk_path_hits(life: float, r0: float, x0: float, travel_pct: float, boss_r: float) -> int:
+    """A moving disk's hits on the boss from its path (see DISK_PATH above)."""
+    dist = DISK_TRAVEL_BASE_M * life / DISK_TRAVEL_LIFE_S * max(0.0, 1 + travel_pct / 100)
+    centre, n, k = boss_r + 1.0, 0, 0
+    while k * DISK_TICK_S < life - 1e-9:
+        u = k * DISK_TICK_S / life
+        x, r = x0 + dist * (2 * u - u * u), r0 * math.sqrt(1 + DISK_AREA_GROWTH * u)
+        n += abs(x - centre) <= r + boss_r + 1e-9
+        k += 1
+    return n
+
+
+def disk_path_model(main: str | None, lines: list[str], boss_r: float) -> tuple[dict[str, int], str]:
+    """({set: hits a disk on the boss}, how) for the main skill's moving disks; {} for a main with none."""
+    path = DISK_PATH.get(main or "") or {}
+    if not path:
+        return {}, ""
+    pct, how = disk_travel_pct(lines)
+    hits = {a: disk_path_hits(life, r0, x0, pct, boss_r) for a, (life, r0, x0) in path.items()}
+    return hits, (f"{', '.join(f'{a} {n} hit(s)' for a, n in hits.items())} a disk from its path (LOW-MEDIUM: "
+                  f"measured from 2 clips, RESEARCH118: {DISK_TRAVEL_BASE_M:g} m base x (1 {pct:+g}% Sand Disk Travel "
+                  f"Distance: {how}), decelerating over its life, against the boss's {boss_r:g} m hit radius in melee)")
 
 
 def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -894,9 +947,12 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
-                         how: str = "", by_time: bool = False) -> tuple[list[dict], list[dict]]:
+                         how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None
+                         ) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
-    MORE for the hits, an added input for a rise in its ailments, against the scored set."""
+    MORE for the hits, an added input for a rise in its ailments, against the scored set. `path` (MECHR7,
+    disk_path_model): each moving disk's hits on the boss for the headline; None: one hit a disk."""
+    path_hits, path_how = path or ({}, "")
     from builder.search.models import added_input
 
     variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
@@ -916,6 +972,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
     hit = ail = seconds = 0.0
     hit_max = ail_max = 0.0  # (A67-371: each disk's every hit landing, the row)
+    hit_one = ail_one = 0.0  # (MECHR7: one hit a disk, the cautious row, when the path gives the headline)
     parts = []
     for kind, w in shares.items():
         if w <= 0:
@@ -928,10 +985,14 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
-        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         extra_n = {a: DISK_MAX_HITS.get(main or "", {}).get(a, 1) - 1 for a in adds}  # (A67-371; MECHR7: every disk)
         hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
         ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
+        hit_one, ail_one = hit_one + weight * h, ail_one + weight * a_
+        more_n = {a: min(max(path_hits[a], 1), extra_n.get(a, 0) + 1) - 1 for a in adds if a in path_hits}
+        h += sum(n * k[a] * rows[a][0] for a, n in more_n.items())
+        a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
+        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
@@ -967,7 +1028,12 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)"
-                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for its duration: up to "
+                  + (f". Sand disks: {path_how}; rows: ONE hit a disk x{(hit_one + ail_one) / seconds / s_total:.3f} "
+                     f"total, every disk's hits landing (up to "
+                     f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)}) "
+                     f"x{(hit_max + ail_max) / seconds / s_total:.3f}"
+                     if path_hits and seconds > 0 and s_total > 0 else
+                     f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for its duration: up to "
                      f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)} while it stays on a target; how long "
                      f"a flying disk stays on the boss is UNVERIFIED, no travel speed in the data); row, every disk's "
                      f"hits landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
@@ -1383,11 +1449,12 @@ def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | N
     if float(disks or 0.0) <= 0:
         return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit: the supported skill makes no Sand Disks here "
                                f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
-    # (MECHR7) the first number is Sand Disk HITS a second on the boss: one a moving disk (the cautious headline), a
-    # sitting disk's own hits (Sandblast, Blade Plunge: their readers count them)
-    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disk hits/s on the boss ({how}); "
-                                   f"a moving disk read as one hit (LOW: up to {most:.0f} if it stays on the boss, "
-                                   f"UNVERIFIED)")
+    # (MECHR7) the first number is Sand Disk HITS a second on the boss: a stance main's moving disk at its path's hits
+    # (disk_path_model, the manager's ruling 16 Dec 15:35; the how says so), Sand Scour / Prowess's at one a disk (the
+    # cautious reading, frenzy_disks: an UNDERCOUNT, named), a sitting disk's own hits (Sandblast, Blade Plunge)
+    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disk hits/s on the boss ({how})"
+                                   + ("" if "from its path" in how else
+                                      f"; a moving disk read as one hit (LOW: up to {most:.0f} if it stays on the boss)"))
 
 
 # --- The dual-sword Parry's retaliation sweep (MECHR4, the manager 16 Dec 10:51; an UNDERCOUNT before) ----------------
