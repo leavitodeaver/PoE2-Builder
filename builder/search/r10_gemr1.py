@@ -650,13 +650,14 @@ def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) ->
             row = side.get(index) or {}
             hits, who = (number(row.get("hits")) if yours else 0.0), (yours[0]["name"] if yours else "its skill")
         rate = blade_eruption_rate(hits)
+        not_yours = "" if yours else ": triggered, a totem's or not a melee Hit: 0"  # (AUDIT98 A67-354 NIT)
         mods += models.in_group(models.trigger_rate(BURIED_BLADE, rate), index, {BURIED_BLADE})
         if rate > 0:
             out.add(index)
         notes.append({"label": f"Buried Blade (Blade Eruption on {who}) per second*", "value": round(rate, 4),
                       "entry": BLADE_ERUPTION_ENTRY, "confidence": "MEDIUM",
                       "basis": (f"Blade Eruption (1.0): {BLADE_ERUPTION_CHANCE:.0%} a Hit of {who} you use yourself "
-                                f"({hits:.2f} hits a second{'' if yours else ': triggered, a totem''s or not a melee Hit: 0'}), at "
+                                f"({hits:.2f} hits a second{not_yours}), at "
                                 f"most one each {BLADE_ERUPTION_INTERVAL:g} s; PoB scores the Blade at its own rate otherwise"),
                       "play": f"Blade Eruption: hit with {who}: each hit has a {BLADE_ERUPTION_CHANCE:.0%} chance to erupt a Buried Blade"})
     return mods, notes, out

@@ -346,3 +346,10 @@ def test_hyrri_projectile_speed_line(monkeypatch):
     mods, notes = r10_gemr1.hyrri_for(build)
     assert len(mods) == 1 and mods[0]["value"] == -20 and mods[0]["group"] == 3
     assert mods[0]["name"] == "ProjectileSpeed" and mods[0]["type"] == "MORE" and mods[0]["skill"] == "Lightning Arrow"
+
+
+def test_blade_eruption_note_reads_a_totems_apostrophe():
+    """AUDIT98 A67-354 NIT: the f-string read "a totems" (two adjacent literals)."""
+    import inspect
+    src = inspect.getsource(r10_gemr1.blade_eruption_for)
+    assert "a totem's or not a melee Hit" in src and "totem''s" not in src
