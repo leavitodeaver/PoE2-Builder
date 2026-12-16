@@ -22258,7 +22258,20 @@ class Assumptions:
         uses = {index: (rate, how) for index, rate, how in rows}
         mods, notes, live = [], [], set()
         copies = [s for s in found if s.name == models.CATALYSING_DISCHARGE and s.group is not None]
-        for skill in copies:
+        # (PBEXPORT8, models.CATALYSING_KIND_10) 1.0 grants a group TWO Discharges (spell and Attack) under one name: one
+        # model call per GROUP (two calls for one group gave it two rates and two notes), group-tagged only where two
+        # or more groups hold one (POE2T9813's Full DPS rule below), and the kind that fires is the supported skill's
+        groups = list(dict.fromkeys(s.group for s in copies))
+        by_group = {g: next(s for s in copies if s.group == g) for g in groups}
+        for g in groups:
+            skill = by_group[g]
+            kinds = {("Attack" if s.attack else "Spell" if s.spell else None) for s in copies if s.group == g}
+            supported = [s for s in found if s.group == g and s.name != models.CATALYSING_DISCHARGE and not s.triggered]
+            kind = None
+            if models.CATALYSING_KIND_10 and {"Attack", "Spell"} <= kinds and supported:
+                attack = any(s.attack for s in supported)
+                spell = any(s.spell for s in supported)
+                kind = "Attack" if attack and not spell else "Spell" if spell and not attack else None
             rate, how = uses.get(skill.group, (0.0, "the supported skill isn't used"))
             cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on() and models.pob_data_05()  # (R10 MECHBC1, 1.0.0
                          # line 1203: 0.5 s; GAP6 D5: over PoB's 1.0 data its own level data holds the 0.5 s)
@@ -22267,8 +22280,8 @@ class Assumptions:
             # (POE2T9813: a group-tagged SkillData (models.in_group) never reached PoB's Full DPS pass: the Discharge's
             # hit dropped out of Full DPS (146.08 against 209.74 name-wide). So the mods go name-wide for one copy; only
             # two or more copies, each with its own rate, are tagged by group)
-            group = skill.group if len(copies) > 1 else None
-            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden)
+            group = skill.group if len(groups) > 1 else None
+            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden, kind=kind)
             mods, notes = mods + c_mods, notes + c_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in c_mods):
                 live.add(skill.group)

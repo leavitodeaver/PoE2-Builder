@@ -6709,37 +6709,75 @@ local function installDerived()
 	-- the crit chance to the same weighted mean (SkillData CritChance), and always gives the rate (0 with no own ground),
 	-- so PoB never counts it at its own speed. Kept inside this function (LuaJIT's 200-locals rule for the main chunk).
 	do
-		local effect = data and data.skills and data.skills["TriggeredCatalysingDischargePlayer"]
-		local set = effect and effect.statSets and effect.statSets[1]
-		if set and not set.ledgerCatalysingDamage then
-			set.ledgerCatalysingDamage = true
-			local values = {
-			{ 7, 10, 1, 16, 6, 9 }, { 9, 13, 1, 21, 8, 12 }, { 12, 18, 2, 29, 11, 16 }, { 16, 23, 2, 37, 14, 21 },
-			{ 20, 30, 2, 47, 18, 26 }, { 24, 37, 3, 58, 22, 33 }, { 30, 45, 4, 71, 27, 40 }, { 36, 53, 4, 85, 32, 48 },
-			{ 42, 63, 5, 101, 38, 57 }, { 50, 75, 6, 118, 45, 67 }, { 58, 88, 7, 139, 52, 78 }, { 68, 102, 9, 162, 61, 91 },
-			{ 79, 118, 10, 188, 70, 106 }, { 91, 137, 11, 217, 82, 122 }, { 105, 158, 13, 250, 94, 141 }, { 121, 182, 15, 288, 108, 162 },
-			{ 139, 208, 17, 330, 124, 186 }, { 159, 239, 20, 378, 142, 213 }, { 182, 274, 23, 433, 163, 244 }, { 209, 313, 26, 496, 186, 279 },
-			{ 239, 358, 30, 567, 213, 319 }, { 273, 409, 34, 647, 243, 365 }, { 311, 467, 39, 739, 278, 417 }, { 356, 533, 44, 844, 317, 476 },
-			{ 406, 609, 51, 964, 363, 544 }, { 464, 696, 58, 1102, 414, 621 }, { 530, 795, 66, 1259, 473, 710 }, { 606, 909, 76, 1439, 541, 811 },
-			{ 693, 1039, 87, 1645, 619, 928 }, { 793, 1189, 99, 1883, 708, 1062 }, { 908, 1361, 113, 2155, 810, 1215 }, { 1040, 1560, 130, 2470, 928, 1393 },
-			{ 1192, 1789, 149, 2832, 1065, 1597 }, { 1368, 2053, 171, 3250, 1222, 1833 }, { 1572, 2358, 196, 3733, 1403, 2105 }, { 1807, 2711, 226, 4292, 1614, 2420 },
-			{ 2080, 3120, 260, 4940, 1857, 2786 }, { 2397, 3595, 300, 5692, 2140, 3210 }, { 2764, 4146, 346, 6565, 2468, 3702 }, { 3192, 4788, 399, 7581, 2850, 4275 },
-			}
-			local first = #set.stats
-			for _, stat in ipairs({ "spell_minimum_base_fire_damage", "spell_maximum_base_fire_damage",
-					"spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage",
-					"spell_minimum_base_cold_damage", "spell_maximum_base_cold_damage" }) do
-				set.stats[#set.stats + 1] = stat
-			end
-			set.baseFlags = set.baseFlags or { }
-			set.baseFlags.spell = true
-			set.baseFlags.area = true
-			for level, row in pairs(set.levels or { }) do
-				local from = values[level] or values[#values]
-				row.statInterpolation = row.statInterpolation or { }
-				for i = 1, 6 do
-					row[first + i] = from[i]
-					row.statInterpolation[first + i] = 1
+		local table05 = {
+		{ 7, 10, 1, 16, 6, 9 }, { 9, 13, 1, 21, 8, 12 }, { 12, 18, 2, 29, 11, 16 }, { 16, 23, 2, 37, 14, 21 },
+		{ 20, 30, 2, 47, 18, 26 }, { 24, 37, 3, 58, 22, 33 }, { 30, 45, 4, 71, 27, 40 }, { 36, 53, 4, 85, 32, 48 },
+		{ 42, 63, 5, 101, 38, 57 }, { 50, 75, 6, 118, 45, 67 }, { 58, 88, 7, 139, 52, 78 }, { 68, 102, 9, 162, 61, 91 },
+		{ 79, 118, 10, 188, 70, 106 }, { 91, 137, 11, 217, 82, 122 }, { 105, 158, 13, 250, 94, 141 }, { 121, 182, 15, 288, 108, 162 },
+		{ 139, 208, 17, 330, 124, 186 }, { 159, 239, 20, 378, 142, 213 }, { 182, 274, 23, 433, 163, 244 }, { 209, 313, 26, 496, 186, 279 },
+		{ 239, 358, 30, 567, 213, 319 }, { 273, 409, 34, 647, 243, 365 }, { 311, 467, 39, 739, 278, 417 }, { 356, 533, 44, 844, 317, 476 },
+		{ 406, 609, 51, 964, 363, 544 }, { 464, 696, 58, 1102, 414, 621 }, { 530, 795, 66, 1259, 473, 710 }, { 606, 909, 76, 1439, 541, 811 },
+		{ 693, 1039, 87, 1645, 619, 928 }, { 793, 1189, 99, 1883, 708, 1062 }, { 908, 1361, 113, 2155, 810, 1215 }, { 1040, 1560, 130, 2470, 928, 1393 },
+		{ 1192, 1789, 149, 2832, 1065, 1597 }, { 1368, 2053, 171, 3250, 1222, 1833 }, { 1572, 2358, 196, 3733, 1403, 2105 }, { 1807, 2711, 226, 4292, 1614, 2420 },
+		{ 2080, 3120, 260, 4940, 1857, 2786 }, { 2397, 3595, 300, 5692, 2140, 3210 }, { 2764, 4146, 346, 6565, 2468, 3702 }, { 3192, 4788, 399, 7581, 2850, 4275 },
+		}
+		-- (PBEXPORT8; PBEXPORT7's find, AUDIT96; an UNDERCOUNT x1.3 at level 1, x1.43 at 20 over the overlay) 1.0's data
+		-- (the overlay, game 27404403) holds the Discharge's damage in its own sets "Fire" / "Lightning" / "Cold" (statSets
+		-- 2-4, the element's minimum / maximum stat first in each; gem 20: Fire 298-446, Lightning 37-707, Cold 250-375;
+		-- 1.0.0 line 1203: "25% more damage at level 1 and greater damage growth"), set 1 none. table05 is 0.5's
+		-- (26650308): where all three sets are there, their per-level values replace it, so set 1 carries 1.0's numbers.
+		-- 1.0 also grants an Attack Discharge (TriggeredCatalysingDischargeAttackPlayer: the same values as
+		-- main_hand_weapon_<element> damage, attack flags; set 1 none, so PoB read the "nothing" weapon, 0.67-1.91 a hit,
+		-- POE2T29502): its set 1 gets its own sets' values the same way (no 0.5 fallback: 0.5 has no such skill).
+		-- models.CATALYSING_KIND_10 picks which of the two fires.
+		for _, spec in ipairs({
+				{ id = "TriggeredCatalysingDischargePlayer", flag = "spell", fallback = table05,
+					min = "spell_minimum_base_%s_damage", max = "spell_maximum_base_%s_damage" },
+				{ id = "TriggeredCatalysingDischargeAttackPlayer", flag = "attack",
+					min = "main_hand_weapon_minimum_%s_damage", max = "main_hand_weapon_maximum_%s_damage" } }) do
+			local effect = data and data.skills and data.skills[spec.id]
+			local set = effect and effect.statSets and effect.statSets[1]
+			if set and not set.ledgerCatalysingDamage then
+				local values = spec.fallback
+				local own = { }
+				for k, element in ipairs({ "fire", "lightning", "cold" }) do
+					for _, other in ipairs(effect.statSets) do
+						if other ~= set and other.levels and other.stats and other.stats[1] == spec.min:format(element) then
+							own[k] = other
+						end
+					end
+				end
+				if own[1] and own[2] and own[3] then
+					values = { }
+					for level in pairs(set.levels or { }) do
+						local row = { }
+						for k = 1, 3 do
+							local from = own[k].levels[level] or own[k].levels[#own[k].levels] or { }
+							row[#row + 1] = tonumber(from[1]) or 0
+							row[#row + 1] = tonumber(from[2]) or 0
+						end
+						values[level] = row
+					end
+					set.ledgerCatalysingFrom = "statSets"
+				end
+				if values then
+					set.ledgerCatalysingDamage = true
+					local first = #set.stats
+					for _, element in ipairs({ "fire", "lightning", "cold" }) do
+						set.stats[#set.stats + 1] = spec.min:format(element)
+						set.stats[#set.stats + 1] = spec.max:format(element)
+					end
+					set.baseFlags = set.baseFlags or { }
+					set.baseFlags[spec.flag] = true
+					set.baseFlags.area = true
+					for level, row in pairs(set.levels or { }) do
+						local from = values[level] or values[#values]
+						row.statInterpolation = row.statInterpolation or { }
+						for i = 1, 6 do
+							row[first + i] = from[i]
+							row.statInterpolation[first + i] = 1
+						end
+					end
 				end
 			end
 		end

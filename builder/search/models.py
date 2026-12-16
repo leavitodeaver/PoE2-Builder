@@ -53761,6 +53761,19 @@ CATALYSING_MORE_10 = 25.0  # (provisional lower bound: 1.0.0 line 1203's level-1
 # (GAP6, AUDIT83 A80-35 D5: an OVERCOUNT x1.25 over PoB's 1.0 data) Both stand-ins above are for PoB's 0.5 data only:
 # the overlay's TriggeredCatalysingDischargePlayer already holds 1.0's damage (baseEffectiveness 2.8 / growth 0.0096, 0.5:
 # 2.1 / 0.0089) and its 0.5 s cooldown, so they follow pob_data_05() (the cooldown is then PoB's own).
+# (PBEXPORT8, an UNDERCOUNT x1.3-1.43 fixed: PBEXPORT7's find, AUDIT96) "Already holds" was true of the overlay's sets
+# 2-4 ("Fire" / "Lightning" / "Cold"), not of set 1, which PoB scores and onto which the bridge wrote 0.5's table: the
+# bridge (installDerived) now copies sets 2-4's per-level damage onto set 1 where they exist (gem 20: Fire 298-446,
+# Lightning 37-707, Cold 250-375; POE2T29502: set 1 read 581 average beside sets 2-4's 217 / 223 / 191).
+# CATALYSING_KIND_10 (1.0; POE2T29502): 1.0 grants the supported group TWO Discharges, the spell one
+# (TriggeredCatalysingDischargePlayer, sup_int.lua) and an Attack one (TriggeredCatalysingDischargeAttackPlayer,
+# act_int.lua: the same per-level values as main_hand_weapon_<element> damage, so Attack modifiers scale it, not Spell
+# ones: x0.75 of the spell's for the same bare Monk). Their names are one ("Catalysing Discharge (<<support_context_
+# spell / attack>>)"), so the rate reaches both; which fires follows the supported skill (the names' support_context:
+# a supported Attack fires the Attack one, a Spell the spell one, MEDIUM: no text says so beyond the names). The other
+# takes Damage MORE -100 limited by PoB's ModFlag to its kind (catalysing_discharge_model's `kind`). Of the five
+# InteractsWithElementalGround skills only Eye of Winter is a spell (A42-20's list; RE-CHECK the 1.0 list).
+CATALYSING_KIND_10 = True
 # element: (PoB damage name for the weighting MORE, the set's spell crit chance %, the ground's name)
 CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
                             "Lightning": ("LightningDamage", 9.0, "Shocked Ground"),
@@ -53769,14 +53782,17 @@ CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
 
 def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tuple[float, str]],
                                cooldown: float = CATALYSING_COOLDOWN, group: int | None = None,
-                               forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                               forbidden: set[str] = frozenset(), kind: str | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Catalysing Discharge's rate and element mix for one supported group (see above). `uses` the
     supported skill's uses a second (how `uses_how`); `grounds` {element: (share of the fight the boss is on your own
     ground of it, how)}; `cooldown` PoB's (with recovery). Always gives a rate (0 where nothing boosts it): with the
-    bridge's damage PoB would otherwise count it at its own speed."""
+    bridge's damage PoB would otherwise count it at its own speed. `kind` (1.0: CATALYSING_KIND_10's note) "Attack" or
+    "Spell": the group holds both of 1.0's Discharges, and only that one fires (the other's damage is taken out)."""
     if CATALYSING_ENTRY in forbidden:
         return in_group(trigger_rate(CATALYSING_DISCHARGE, 0.0) + [raw_mod("Damage", "MORE", -100.0, CATALYSING_DISCHARGE)],
                         group, {CATALYSING_DISCHARGE}), []
+    other = {"Attack": "Spell", "Spell": "Attack"}.get(kind or "")
+    kind_mods = ([raw_mod("Damage", "MORE", -100.0, CATALYSING_DISCHARGE, mod_flags=[other])] if other else [])
     cooldown = cooldown if cooldown and cooldown > 0 else CATALYSING_COOLDOWN
     shares = {e: max(0.0, min(1.0, number((grounds.get(e) or (0.0, ""))[0]))) for e in CATALYSING_ELEMENTS_DATA}
     total = sum(shares.values())
@@ -53811,11 +53827,13 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
                       f"game files): {rate:.3f} a second; element mix {mix} (each element's own base damage from the "
                       "game files, scaled by the build; which element fires when two grounds boost one use: "
                       "UNVERIFIED). PoB gave it no damage (0 before: an UNDERCOUNT)"
-                      + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")),
+                      + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")
+                      + (f"; 1.0: the supported skill is an {kind}, so the {kind} Discharge fires and the "
+                         f"{other} one counts 0 (CATALYSING_KIND_10)" if other else "")),
             "play": ("Cast the supported skill into your own Ignited, Shocked or Chilled Ground at the boss: each boost "
                      f"Triggers a Discharge of that element (without the ground 0; with this build's: {rate:.2f} a "
                      "second)")}
-    return in_group(mods, group, {CATALYSING_DISCHARGE}), [note]
+    return in_group(mods + kind_mods, group, {CATALYSING_DISCHARGE}), [note]
 
 
 # (GEM51; the manager 27 Nov 10:42; a small UNDERCOUNT, only with Lucky Lightning) Esh's Prowess (SupportEshsProwess, a
