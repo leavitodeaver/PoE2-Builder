@@ -3334,7 +3334,10 @@ def fear_mods(texts: list[str], culls: float, culls_how: str, can_cull: bool, wh
 # r N / 2 (vile_sawtooth; deterministic climb, MEDIUM; charges expiring inside the N s aren't read: N 8 s is under the
 # base 15 s duration). That is the Power Charges' bonuses LOST while they rebuild (ITEMS8's ruling: both sides).
 VILE_COMMUNION = "Vile Communion"
-CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION), "Frenzy": ("Wind Serpent's Fury",)}
+CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
+                "Frenzy": ("Wind Serpent's Fury", "Slicing Winds")}
+# (R10 GEMR11, for r10_gemr1.slicing_winds; MECH-C's table) Slicing Winds: "Consume all Frenzy Charges to envelop your
+# Sword with wind" (1.0 act_str.lua SlicingWindsPlayer; poe2db Slicing_Winds): one charge a use read it short
 
 
 def vile_sawtooth(rate: float, most: float, every: float) -> float:

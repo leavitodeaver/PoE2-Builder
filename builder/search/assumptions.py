@@ -13979,6 +13979,9 @@ class Assumptions:
         hand_notes += gemr11_gb_notes
         if gemr11_gb_held:  # (the model owns the beams' number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_sm.GREATWOLFS_BANE, gemr5_sm.BLOODMOON_BEAM))
+        gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
+        hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
+        hand_notes += gemr11_sw_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})

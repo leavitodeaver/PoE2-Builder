@@ -3557,3 +3557,95 @@ def greatwolfs_bane(build, main, stats: dict, texts: list[str] | None = None,
             "play": (f"Gain Endurance Charges with {main.name} (without {GREATWOLFS_BANE}: {dps + cb:,.1f} DPS less); "
                      f"a beam falls on the boss after ~1 s")})
     return total, notes, held
+
+
+# Slicing Winds (R10 GEMR11; stub_damage_unread_10 row 98; an UNDERCOUNT: PoB adds nothing to the Sword Attacks). 1.0
+# act_str.lua SlicingWindsPlayer: "Consume all Frenzy Charges to envelop your Sword with wind, adding Physical damage,
+# causing your Sword Attacks to apply Wind Blades, and adding a Physical wind wave to your Sword Attacks. Reusing this
+# Skill while the Buff is active adds to the Buff's duration and damage." (requires 1 Frenzy Charge; One / Two Hand
+# Swords); poe2db Slicing_Winds (16 Dec): "Buff duration is 6 seconds per Frenzy Charge consumed", "Buff grants (1-2) to
+# (1-4) Added Sword Attack Physical damage per Frenzy Charge Consumed, up to your maximum Frenzy Charges"
+# (skill_charged_sword_buff_minimum / maximum_physical_damage; charged_sword_buff_duration_per_stack_ms 6000); its wind
+# wave SlicingWindsShockwavePlayer "Wind Wave" (Attack, 66% at 20, 4 m wave). Readers searched first (git grep slicing /
+# charged_sword over gem-10 and 6 tips): mech-r1's mechr1.py reads its Wind Blade stat and names "its buff uptime is not
+# read here: an UNDERCOUNT"; nothing reads the buff. Real PoB (POE2T31095, Sword Slash + a Slicing Winds group): PoB
+# scores Wind Wave as a stand-alone skill (+16.5 Full DPS at its own rate), which the score already leaves out (scored
+# 232.27 in both arms); the added damage and the waves on Sword Attacks: nothing.
+# Model (the build's own rates; none: 0): c = Frenzy Charges it consumes a second (the charge model's consume-all split,
+# conditions.CONSUMES_ALL["Frenzy"], published as build.consume_all; the other consumers first); each charge buys D = 6 s x
+# its duration modifier: uptime = min(1, c x D); stacks on average = min(max Frenzy Charges, c x D) (each charge's damage
+# counted for its own 6 s: the cautious reading; row: every stack kept while the buff lasts, up to the maximum, as
+# "adds to the Buff's duration and damage" allows). Added: the main skill's Physical by (min, max) x stacks when it is a
+# Sword Attack. Waves: one a main-skill use while the buff is up, PoB's Wind Wave hit (AverageHit, else TotalDPS / its
+# Speed) x hit chance; LOW: the wave taken to reach the boss (a 4 m wave from a melee swing). Not read: its Wind Blades
+# (mech-r1's), the added damage on other Sword Attack groups.
+SLICING_WINDS = "Slicing Winds"
+WIND_WAVE = "Wind Wave"
+SW_SECONDS = 6.0  # (charged_sword_buff_duration_per_stack_ms 6000)
+SW_ADDED_20 = (2.0, 4.0)  # (level 20: skill_charged_sword_buff_minimum / maximum_physical_damage; poe2db "(1-2) to (1-4)")
+SW_MIN_STAT, SW_MAX_STAT = "skill_charged_sword_buff_minimum_physical_damage", "skill_charged_sword_buff_maximum_physical_damage"
+
+
+def slicing_winds_shape(charges: float, seconds: float, most: float) -> tuple[float, float, float]:
+    """(uptime, stacks on average (cautious), stacks while up (the row)) from `charges` consumed a second, `seconds` a
+    charge buys and the `most` Frenzy Charges counted."""
+    charges, seconds, most = max(number(charges), 0.0), max(number(seconds), 0.0), max(number(most), 1.0)
+    up = min(1.0, charges * seconds)
+    return up, min(most, charges * seconds), most if up > 0 else 0.0
+
+
+def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dict]]:
+    """(mods, wave DPS, notes) for Slicing Winds (see above)."""
+    if not rules10.on() or main is None or not callable(getattr(build, "groups", None)):
+        return [], 0.0, []
+    from builder.search import models
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(x.get("name") == SLICING_WINDS and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        return [], 0.0, []
+    label = f"{SLICING_WINDS}: its Sword buff and wind waves*"
+    spent = ((getattr(build, "consume_all", None) or {}).get("Frenzy") or {}).get(SLICING_WINDS)
+    charges = number(spent[0]) if spent else 0.0
+    if charges <= 0 or not main.attack:
+        return [], 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "basis": (
+            f"{main.name} isn't an Attack" if not main.attack else
+            "no Frenzy Charge reaches it (it needs at least one to use; the build's Frenzy sources: none, or spent "
+            "elsewhere first)") + ": 0", "play": (f"Feed {SLICING_WINDS} Frenzy Charges: each buys 6 s of added Sword "
+                                                  "damage and wind waves")}]
+    rows = build.call("useRates", indices=[group["index"]])["rates"] or []
+    row = next((r for r in rows if r.get("name") == SLICING_WINDS), {}) or {}
+    seconds = SW_SECONDS * (number(row.get("durationMod")) or 1.0)
+    most = number(stats.get("FrenzyChargesMax")) or number(
+        build.call("stats", fields=["FrenzyChargesMax"]).get("FrenzyChargesMax")) or 1.0
+    up, stacks, kept = slicing_winds_shape(charges, seconds, most)
+    lo, hi = SW_ADDED_20
+    try:
+        info = next((s for s in build.call("activeSkills", levelStats=[SLICING_WINDS])["skills"]
+                     if s.get("name") == SLICING_WINDS and not s.get("disabled")), {}) or {}
+        lvl = info.get("levelStats") or {}
+        lo, hi = number(lvl.get(SW_MIN_STAT)) or lo, number(lvl.get(SW_MAX_STAT)) or hi
+    except Exception:
+        pass
+    mods = [models.raw_mod("PhysicalMin", "BASE", round(lo * stacks, 2), main.name, tag="GEMR11SlicingWinds",
+                           keywords=["Attack"]),
+            models.raw_mod("PhysicalMax", "BASE", round(hi * stacks, 2), main.name, tag="GEMR11SlicingWinds",
+                           keywords=["Attack"])]
+    names = [s.get("name") for s in group.get("skills") or []]
+    wave_hit = 0.0
+    if WIND_WAVE in names:
+        wave = next(iter(build.call("useRates", indices=[group["index"]], actives=[names.index(WIND_WAVE) + 1])["rates"]
+                         or []), None) or {}
+        wave_hit = number(wave.get("AverageHit")) or (number(wave.get("TotalDPS")) / number(wave.get("Speed"))
+                                                       if number(wave.get("Speed")) > 0 else 0.0)
+        wave_hit *= min(number(wave.get("hitChanceUse") or wave.get("HitChance") or 100.0), 100.0) / 100
+    uses = number(stats.get("Speed")) * models.number(stats.get("_main_share") or 1.0)
+    wave_dps = round(uses * up * wave_hit, 2)
+    return mods, wave_dps, [{
+        "label": label, "value": f"+{lo * stacks:.1f}-{hi * stacks:.1f} added, +{wave_dps:,.1f} DPS of waves",
+        "confidence": "MEDIUM-LOW",
+        "basis": (f"{charges:.3f} Frenzy Charges consumed a second ({spent[2] if len(spent) > 2 else 'consume-all'}) x "
+                  f"{seconds:.1f} s each: up {up:.0%}, {stacks:.2f} stacks on average (at most {most:g}) x {lo:g}-{hi:g} "
+                  f"added Physical on {main.name}; a wind wave each use while up ({uses:.2f}/s x {up:.0%} x "
+                  f"{wave_hit:,.1f} a wave, PoB's {WIND_WAVE}; LOW: the wave reaches the boss). Row: every stack kept "
+                  f"while up, {kept:g} stacks: +{lo * kept:.1f}-{hi * kept:.1f}. Not read: its Wind Blades (mech-r1's)"),
+        "play": (f"Cast {SLICING_WINDS} with your Frenzy Charges and keep it up (without it: no added damage, no waves)")}]

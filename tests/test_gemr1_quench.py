@@ -1391,3 +1391,30 @@ def test_gemr11_greatwolfs_bane(monkeypatch):
     monkeypatch.setattr(g, "stun_set_heavy_rate", lambda stats, primed: (seen.append(primed) or 0.2, "primed"))
     dps, notes, _ = g.greatwolfs_bane(build, main, {"Speed": 1.2}, primers=lambda index: (35.0, "Rolling Slam"))
     assert seen == [35.0] and notes[0]["cb_inflict"] == pytest.approx(0.2 * 100.0)
+
+
+def test_gemr11_slicing_winds(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert "Slicing Winds" in conditions.CONSUMES_ALL["Frenzy"]
+    assert g.slicing_winds_shape(0.1, 6.0, 3) == pytest.approx((0.6, 0.6, 3.0))
+    assert g.slicing_winds_shape(1.0, 6.0, 3) == pytest.approx((1.0, 3.0, 3.0))
+    assert g.slicing_winds_shape(0.0, 6.0, 3)[0] == 0.0
+    groups = [{"index": 4, "enabled": True, "gems": [{"name": "Slicing Winds"}],
+               "skills": [{"name": "Slicing Winds"}, {"name": "Wind Wave"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Slicing Winds", "levelStats": {g.SW_MIN_STAT: 2, g.SW_MAX_STAT: 4}}]}
+        if actives:
+            return {"rates": [{"TotalDPS": 20.0, "Speed": 1.0, "HitChance": 50}]}
+        return {"rates": [{"name": "Slicing Winds", "durationMod": 1.0}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, consume_all={"Frenzy": {"Slicing Winds": (0.1, 0.05, "x")}})
+    main = SimpleNamespace(name="Sword Slash", attack=True)
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
+    assert wave == pytest.approx(2.0 * 0.6 * 10.0)  # (uses x uptime x the wave's hit at 50% hit chance)
+    assert [m["value"] for m in mods] == [pytest.approx(1.2), pytest.approx(2.4)]  # (0.6 stacks x 2 / x 4)
+    build.consume_all = {}
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0})
+    assert not mods and wave == 0.0 and notes[0]["value"] == "0"
