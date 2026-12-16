@@ -148,3 +148,73 @@
     every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet checked (UNVERIFIED second source).
   sources: ["builder/search/mechr1.py (wind_blade_dps, wind_blade_model)", "builder/search/assumptions.py (after the totem-kind block)"]
   status: proposed
+
+- id: model-mechr1-ambush-corrupted-blood
+  title: "\"Ambushing Hits (with this Weapon) inflict Corrupted Blood equal to N% of Damage\" / \"Ambushing Hits are Corrupting\" (1.0): the boss's one Corrupted Blood pool filled at the build's Ambushes"
+  kind: model
+  model: ambush_corrupted_blood
+  match: '^Ambushing Hits(?: with this Weapon)? (?:inflict Corrupted Blood (?:on Hit )?equal to (\d+(?:\.\d+)?)% of Damage(?: dealt)?|are Corrupting)$'
+  stats: [ambushing_strikes_inflict_corrupted_blood_%_damage_dealt, local_ambushing_strikes_inflict_corrupted_blood_%_damage_dealt]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    Carriers (checked: Mods / GrantedEffectStatSets / PassiveSkills / BuffDefinitions users, game 27404403, 16 Dec):
+    the Malice mastery (AssassinCoinWeaponMasteryMalice2), the tree node AscendancyDuelist1Style3Choice1Notable2_ (30%),
+    ConquerorsDaggerAmbushingCorruptedBlood1, the dagger implicit DaggerImplicitCorruptedBloodFromStealth1 (21-37%, the
+    item text split over two lines: joined). 100% is worded "are Corrupting" (KeywordPopups Corrupting). Inflicted a
+    second = N% x PoB's damage a use (TotalDPS / Speed) x the player's Ambush multiplier (stealth.ambush_more without
+    Shades) x the Ambushes a second of stealth.ambush_model's cycle; its gain is the pool's marginal beside the build's
+    other Corrupted Blood (models.corrupted_blood_extra, as bloodbarrier_10). Not counted: the Shades' repeats
+    (UNVERIFIED whether they inflict it). poe2db not yet checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (ambush_corrupted_blood)", "builder/preview/stealth.py (ambush_model: build.ambush_hit)", "builder/search/assumptions.py (after the Lunaris read)"]
+  status: proposed
+
+- id: model-mechr1-surprise-on-break
+  title: "\"Surprise enemies in your Presence when you break Stealth\" (1.0 unique): each Ambush's first hit Lucky to crit"
+  kind: model
+  model: surprise_on_break
+  match: '^Surprise enemies in your Presence when you break Stealth$'
+  stats: [surprise_enemies_in_presence_when_you_lose_stealth]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    UniqueSurpriseEnemiesOnStealthLost1, the stat's only carrier (checked: Mods / stat sets / PassiveSkills /
+    BuffDefinitions, game 27404403, 16 Dec). KeywordPopups Surprised: crit chance against the target Lucky, removed when
+    it receives a Hit. READING: the break comes before the Ambush's first hit lands, the boss within your Presence. Gain on
+    that hit (1 + c'(M-1)) / (1 + c(M-1)), c' = 1 - (1-c)^2, PoB's CritChance / CritMultiplier, at the Ambushes a
+    second; as DPS MORE on the main. The "[DNT] Surprise Attack" support (SupportSurpriseAttackPlayer: Ambushing crit
+    +20% / +50% final) is a DNT gem in 1.0 (BaseItemTypes "[DNT] Surprise Attack"): not read.
+  sources: ["builder/search/mechr1.py (surprise_on_break)"]
+  status: proposed
+
+- id: model-mechr1-tailwind-on-stealth
+  title: "\"Gain N Tailwind when you enter Stealth\" (1.0 body armour implicit, the Assassin's coin): Tailwind gained at the build's Stealth entries"
+  kind: model
+  model: tailwind_model
+  match: '^Gain (\d+) Tailwind when you enter Stealth$'
+  stats: [gain_X_tailwind_stacks_when_entering_stealth]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    BodyArmourImplictTailwindOnStealth1, AssassinCoinGatheringWinds1 (checked: Mods / stat sets / PassiveSkills /
+    BuffDefinitions users, game 27404403, 16 Dec). N stacks a Stealth entry (stealth.ambush_model's entries a second,
+    kept or broken) added to models.tailwind_model's gains, lost at each boss hit that lands or is Blocked; the change
+    in mean stacks over the earlier Tailwind read goes on as Multiplier:Tailwind. 0 with no Stealth source.
+  sources: ["builder/search/models.py (tailwind_model: stealth)", "builder/preview/stealth.py (ambush_inputs: tailwind)", "builder/search/assumptions.py (after the Lunaris read)"]
+  status: proposed
+
+- id: model-mechr1-darkness-on-stealth
+  title: "\"Gain N Darkness when you enter Stealth\" (1.0 unique soul UniqueDomhanBodach6): N more Darkness at each Ambush"
+  kind: model
+  model: ambush
+  match: '^Gain (\d+) Darkness when you enter Stealth$'
+  stats: [support_enter_shadow_gain_darkness_on_entering_stealth]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    The stat's carriers (checked, game 27404403, 16 Dec): UniqueDomhanBodach6 (10-15), the Conceal support (10: already
+    stealth.DARKNESS_ON_STEALTH), passive rage34 (not on the 1.0 tree export). Darkness decays only after 30 s with no
+    gain (KeywordPopups Darkness), so each entry's N is held to the Ambush: added to stealth.ambush_model's Darkness,
+    within the build's maximum.
+  sources: ["builder/preview/stealth.py (ENTER_DARKNESS_LINE, ambush_inputs, ambush_model)"]
+  status: proposed

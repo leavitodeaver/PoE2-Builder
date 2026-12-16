@@ -23698,15 +23698,20 @@ TAILWIND_ON_CRIT = re.compile(r"gain tailwind on critical hit, no more than once
 
 
 def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: float = 1.0,
-                   others: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
+                   others: dict[str, tuple[float, str]] | None = None,
+                   stealth: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the mean Tailwind stacks over the fight, as PoB's Multiplier:Tailwind. `share`: the main skill's
-    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above)."""
+    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above);
+    `stealth` (MECHR1): (Tailwind gained a second on entering Stealth, how), "Gain N Tailwind when you enter Stealth"."""
     share = max(0.0, min(1.0, share))
     on_use = any(TAILWIND_ON_USE.search(t) for t in texts)
     on_crit = any(TAILWIND_ON_CRIT.search(t) for t in texts)
-    if not (on_use or on_crit):
+    if not (on_use or on_crit or (stealth and stealth[0] > 0)):
         return [], []
     parts, rate = [], 0.0
+    if stealth and stealth[0] > 0:
+        rate += stealth[0]
+        parts.append(f"{stealth[0]:.2f}/s on entering Stealth ({stealth[1]})")
     if on_use and main is not None and not main.triggered:
         uses = number(stats.get("Speed")) * share
         rate += uses

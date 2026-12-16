@@ -222,3 +222,71 @@ def test_wind_blade_model_more_and_unique_line(monkeypatch):
     assert mechr1.wind_blade_model("Spark", False, 1, [], row) == ([], [])
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert mechr1.wind_blade_model("Ice Strike", True, 1, [], row) == ([], [])
+
+
+def test_ambush_blood_reads_split_dagger_line_mastery_and_corrupting():
+    from builder.search import mechr1
+    texts = ["Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt",
+             "Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", "Ambushing Hits are Corrupting"]
+    assert mechr1.ambush_blood_pct(texts) == 160.0
+    assert mechr1.ambush_blood_pct(["30% increased Damage with Ambushing Skills"]) == 0.0
+
+
+def test_ambush_corrupted_blood_adds_the_pools_marginal(monkeypatch):
+    from builder import rules10
+    from builder.search import bosses, mechr1, models
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    hit = {"rate": 0.25, "each": 1.6, "how": "test"}
+    mods, notes = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
+                                                stats, hit, "Twister")
+    inflict = 0.30 * 5000 * 1.6 * 0.25
+    assert notes[0]["cb_inflict"] == inflict
+    want = models.corrupted_blood_extra(inflict, 10_000.0, 1_000_000.0, 0.0)[0]
+    assert mods and mods[0]["kind"] == "Derived" and abs(mods[0]["value"] - round(want * 100)) <= 1
+    # the marginal beside another source is less than alone (the pool is shared)
+    mods2, _ = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
+                                             stats, hit, "Twister", other_inflict=9000.0)
+    assert notes and mods2
+    # no Stealth source: 0 with a note
+    none_mods, none_notes = mechr1.ambush_corrupted_blood(
+        ["Ambushing Hits are Corrupting"], stats, {}, "Twister")
+    assert none_mods == [] and none_notes[0]["value"] == 0
+
+
+def test_surprise_on_break_lucky_first_hit(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    stats = {"TotalDPS": 2000.0, "AverageHit": 1000.0, "CritChance": 20.0, "CritMultiplier": 3.0, "Speed": 2.0}
+    mods, notes = mechr1.surprise_on_break(["Surprise enemies in your Presence when you break Stealth"], stats,
+                                           {"rate": 0.2, "each": 1.5, "how": "t"}, "Viper Strike")
+    gain = (0.36 - 0.20) * 2 / (1 + 0.2 * 2)
+    assert abs(mods[0]["value"] - 100 * 0.2 * 1000 * 1.5 * gain / 2000) < 1e-3
+    assert mechr1.surprise_on_break([], stats, {"rate": 0.2}, "Viper Strike") == ([], [])
+
+
+def test_tailwind_model_counts_stealth_entries(monkeypatch):
+    from builder.search import boss_hits, bosses, models
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats, evaded_first=True: 0.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    # 1 Tailwind an entry at 0.5 entries/s, hits landing 0.25/s: climb 2 a gap, mean 1 stack
+    mods, notes = models.tailwind_model([], {}, None, 1.0, None, stealth=(0.5, "t"))
+    assert abs(notes[0]["value"] - 1.0) < 1e-9 and mods[0]["value"] == 1.0
+    assert models.tailwind_model([], {}, None, 1.0, None) == ([], [])
+
+
+def test_stealth_inputs_read_darkness_and_tailwind_on_entering():
+    from builder.preview import stealth
+
+    class Fake:
+        def call(self, name, **kw):
+            assert name == "sourceLines"
+            return {"lines": [{"source": "item:Body Armour", "text": "Gain 12 Darkness when you enter Stealth"},
+                              {"source": "item:Body Armour", "text": "Gain 1 Tailwind when you enter Stealth"}]}
+    out = stealth.ambush_inputs(Fake())
+    assert out["enter"] == 12 and out["tailwind"] == 1 and "+12 Darkness" in out["how"]

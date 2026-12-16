@@ -115,6 +115,14 @@ def shade_limit(build: Any) -> tuple[int, str]:
 # (ledger/entries/news4-tree10.yaml: mult:AmbushDamage, mult:DarknessConsume, mult:ShadeLife);
 # "+N to Maximum Darkness" PoB parses (to its 0.5 Acolyte of Chayula pool, ModParser 174), so it is matched here.
 MAX_DARKNESS_LINE = re.compile(r"^\+(\d+) to Maximum Darkness$", re.IGNORECASE)
+# (MECHR1) "Gain (10-15) Darkness when you enter Stealth" (UniqueDomhanBodach6, darkness stat 28981
+# support_enter_shadow_gain_darkness_on_entering_stealth, also Conceal's 10 (read as DARKNESS_ON_STEALTH) and passive
+# rage34 (not on the 1.0 tree export); checked: Mods / GrantedEffectStatSets / PassiveSkills users, game 27404403, 16 Dec):
+# each entry's Darkness, held to the Ambush (Darkness decays only after 30 s without a gain). "Gain N Tailwind when you
+# enter Stealth" (BodyArmourImplictTailwindOnStealth1, the Assassin's coin AssassinCoinGatheringWinds1): Tailwind gained
+# per entry (mechr1 / models.tailwind_model's `stealth`).
+ENTER_DARKNESS_LINE = re.compile(r"^Gain (\d+) Darkness when you enter Stealth$", re.IGNORECASE)
+ENTER_TAILWIND_LINE = re.compile(r"^Gain (\d+) Tailwind when you enter Stealth$", re.IGNORECASE)
 
 
 def tree_lines(build: Any) -> list[dict]:
@@ -143,18 +151,24 @@ def ambush_inputs(build: Any) -> dict:
     from builder.search import models
 
     lines = tree_lines(build)
-    adds = []
+    adds, enter, tailwind = [], 0, 0
     for entry in lines:
         text = str(entry.get("text") or "").replace("[", "").replace("]", "").strip()
         if m := MAX_DARKNESS_LINE.match(text):
             adds.append(int(m.group(1)))
+        if m := ENTER_DARKNESS_LINE.match(text):  # (MECHR1)
+            enter += int(m.group(1))
+        if m := ENTER_TAILWIND_LINE.match(text):  # (MECHR1)
+            tailwind += int(m.group(1))
     inputs = models.read_inputs([{"source": str(e.get("source") or "?"), "text": str(e.get("text") or "")}
                                  for e in lines])
     out = {"max": DARKNESS_MAX + sum(adds), "consume": inputs.total("DarknessConsume"),
-           "damage": inputs.total("AmbushDamage"), "shade_life": inputs.total("ShadeLife")}
+           "damage": inputs.total("AmbushDamage"), "shade_life": inputs.total("ShadeLife"), "enter": enter,
+           "tailwind": tailwind}
     out["how"] = ", ".join(s for s in (
         f"maximum Darkness {out['max']} ({DARKNESS_MAX} + {' + '.join(map(str, adds))})" if adds else "",
         f"Darkness consumed {out['consume']:+g}%" if out["consume"] else "",
+        f"+{enter} Darkness on entering Stealth" if enter else "",
         f"{out['damage']:+g}% increased Damage with Ambushing Skills" if out["damage"] else "") if s)
     return out
 
@@ -568,7 +582,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     cap = tree["max"]
     consume = (1 + grim_more if grim else 1.0) + tree["consume"] / 100
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
-    darkness = min(cap, conceal + gain * cycle + grim_gain + fortune)
+    darkness = min(cap, conceal + tree.get("enter", 0) + gain * cycle + grim_gain + fortune)  # (MECHR1: "enter")
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
     amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
@@ -616,6 +630,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
     try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
         build.ambush_share = (share, f"{sources}: an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses")
+        # (MECHR1: the player's own Ambushing use (no Shades) over a plain use, the Ambushes and Stealth entries a
+        # second, for mechr1's Corrupted Blood / Surprise / Tailwind reads)
+        own_each = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)[1]
+        build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "entries": unbroken_total,
+                            "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s"}
     except AttributeError:  # (a stand-in build without attributes)
         pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)

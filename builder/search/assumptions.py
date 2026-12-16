@@ -14037,6 +14037,33 @@ class Assumptions:
                 [e["text"] for e in source_lines], main.name,
                 bool(main.attack) and "strike" in {str(t).lower() for t in lunaris_tags}, *build.ambush_share)
             ambush_mods, ambush_notes = ambush_mods + lun_mods, ambush_notes + lun_notes
+            # (MECHR1: Corrupted Blood on Ambushing Hits into the boss's one pool; Surprise on breaking Stealth; Tailwind
+            # gained on entering Stealth, the Tailwind model re-run with those entries and the change in stacks added)
+            mr1_hit = getattr(build, "ambush_hit", None) or {}
+            mr1_texts = [e["text"] for e in source_lines]
+            if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
+                mr1_stats = {**stats, **build.call("stats", fields=["TotalDPS", "Speed", "AverageHit", "CritChance",
+                                                                   "CritMultiplier"])}
+                mr1_mods, mr1_notes = mechr1.ambush_corrupted_blood(
+                    mr1_texts, mr1_stats, mr1_hit, main.name,
+                    sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes))
+                mr1s_mods, mr1s_notes = mechr1.surprise_on_break(mr1_texts, mr1_stats, mr1_hit, main.name)
+                ambush_mods, ambush_notes = ambush_mods + mr1_mods + mr1s_mods, ambush_notes + mr1_notes + mr1s_notes
+            mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
+            if mr1_tail > 0:
+                tw_old = next((models.number(n.get("value")) for n in hand_notes
+                               if n.get("label") == "Tailwind stacks (mean over the fight)"), 0.0)
+                tw_mods, tw_notes = models.tailwind_model(
+                    mr1_texts, stats, main, main_time_share(build, main),
+                    self.tailwind_use_rates(main.name) if any(models.TAILWIND_ON_USE.search(t) for t in mr1_texts)
+                    else None, stealth=(mr1_tail, f"{float(mr1_hit.get('tailwind') or 0):g} per entry, "
+                                                  f"{float(mr1_hit.get('entries') or 0):.3f} entries a second"))
+                tw_new = next((models.number(n.get("value")) for n in tw_notes), 0.0)
+                if tw_new > tw_old:
+                    hand_notes = [n for n in hand_notes if n.get("label") != "Tailwind stacks (mean over the fight)"]
+                    ambush_mods = ambush_mods + [models.raw_mod("Multiplier:Tailwind", "BASE", tw_new - tw_old,
+                                                                tag="model-mechr1-tailwind-on-stealth")]
+                    ambush_notes = ambush_notes + [{**n, "entry": "model-mechr1-tailwind-on-stealth"} for n in tw_notes]
             hand_mods, hand_notes = hand_mods + ambush_mods, hand_notes + ambush_notes
             from builder.preview.flames import flame_note  # (PREVIEW3, the same loan: Sacrificial Flame's table, 0)
             from builder.preview.rupture import rupture_model  # (PREVIEW3: Haemorrhage's Rupture, a labelled model)

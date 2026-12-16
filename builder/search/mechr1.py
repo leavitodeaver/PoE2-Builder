@@ -289,3 +289,127 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                   + ". KeywordPopups WindBlades (1.0). Slicing Winds' buff, Sand Disks and the consumers (Siege of "
                     "Sands / Time, Rending Dash) not read here"),
         "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."}]
+
+
+# --- Stealth extras: Corrupted Blood on Ambushing Hits, Surprise on breaking Stealth (1.0) ----------------------------
+# (checked: every Mods / GrantedEffectStatSets / PassiveSkills / BuffDefinitions user of the ambush / stealth stat ids in
+# game 27404403, 16 Dec; poe2db not yet checked: UNVERIFIED second source.)
+# Corrupted Blood: ambushing_strikes_inflict_corrupted_blood_%_damage_dealt ("Ambushing Hits inflict Corrupted Blood
+# equal to N% of Damage": the Assassin's Malice mastery AssassinCoinWeaponMasteryMalice2, the 1.0 tree node
+# AscendancyDuelist1Style3Choice1Notable2_ 30%, the unique dagger ConquerorsDaggerAmbushingCorruptedBlood1) and the local
+# dagger implicit DaggerImplicitCorruptedBloodFromStealth1 ("Ambushing Hits with this Weapon inflict Corrupted Blood on
+# Hit equal to (21-37)% of Damage dealt", two lines in the item text). At 100 the game words it "Ambushing Hits (with
+# this Weapon) are Corrupting" (KeywordPopups Corrupting: "inflict Corrupted Blood equal to 100% of the Damage dealt"),
+# read too. The stat ids say "strikes"; the text says "Hits" (read as every Ambushing Hit of the main attack, MEDIUM).
+# Corrupted Blood (KeywordPopups CorruptedBlood): a pool on the boss, up to half its Life, each point removed by Life
+# lost doubling that loss: models.corrupted_blood_extra over the ONE pool (the other sources' cb_inflict beside it, as
+# models.bloodbarrier_10). Inflicted a second: N% x the main skill's damage a use (PoB TotalDPS / Speed) x the player's
+# Ambush multiplier (Darkness etc., stealth.ambush_more without the Shades: whether a Shade's repeat inflicts it is
+# UNVERIFIED, not counted) x the build's Ambushes a second (stealth.ambush_model's cycle). Summed over lines (MEDIUM).
+AMBUSH_BLOOD = re.compile(r"^Ambushing Hits(?: with this Weapon)? inflict Corrupted Blood (?:on Hit )?equal to "
+                          r"(\d+(?:\.\d+)?)% of Damage(?: dealt)?$", re.I)
+AMBUSH_CORRUPTING = re.compile(r"^Ambushing Hits(?: with this Weapon)? are Corrupting$", re.I)
+AMBUSH_BLOOD_ENTRY = "model-mechr1-ambush-corrupted-blood"
+
+
+def joined_lines(texts: list[str]) -> list[str]:
+    """`texts` with an item line split after "... Corrupted Blood on" joined to its next line ("Hit equal to ...")."""
+    out: list[str] = []
+    for t in (str(x).strip() for x in texts or ()):
+        if out and out[-1].lower().endswith("corrupted blood on") and t.lower().startswith("hit equal to"):
+            out[-1] = f"{out[-1]} {t}"
+        else:
+            out.append(t)
+    return out
+
+
+def ambush_blood_pct(texts: list[str]) -> float:
+    """The build's summed "Ambushing Hits inflict Corrupted Blood equal to N% of Damage" (Corrupting: 100)."""
+    total = 0.0
+    for t in joined_lines(texts):
+        if m := AMBUSH_BLOOD.match(t):
+            total += float(m.group(1))
+        elif AMBUSH_CORRUPTING.match(t):
+            total += 100.0
+    return total
+
+
+def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name: str | None,
+                           other_inflict: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) Corrupted Blood from the main skill's Ambushing Hits (see above) as added DPS over the boss's pool.
+    `hit`: stealth.ambush_model's build.ambush_hit ({'rate', 'each', 'how'}); `stats`: FullDPS, TotalDPS, Speed, Life
+    and the boss; `other_inflict`: the build's other Corrupted Blood a second (one pool)."""
+    from builder.search import bosses, models
+    from builder.search import conditions as conditions_mod
+
+    pct = ambush_blood_pct(texts)
+    if not rules10.on() or pct <= 0 or not name:
+        return [], []
+    rate = float((hit or {}).get("rate") or 0.0)
+    speed = models.number(stats.get("Speed"))
+    if rate <= 0 or speed <= 0:
+        return [], [{"label": f"{name}: Corrupted Blood on Ambushing Hits*", "value": 0, "confidence": "MEDIUM",
+                     "entry": AMBUSH_BLOOD_ENTRY, "basis": f"{pct:g}% of an Ambushing Hit's damage, but the build has "
+                                                           "no Stealth source to Ambush from: 0"}]
+    per_use = models.number(stats.get("TotalDPS")) / speed
+    each = float(hit.get("each") or 1.0)
+    ambushes = min(rate, speed)
+    inflict = pct / 100 * per_use * each * ambushes
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    dps = models.number(stats.get("FullDPS"))
+    k = 1 + models.anaemia_10(texts, stats)[0] / 100
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
+    alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
+             if other_inflict > 0 else 0.0)
+    added = max(both - alone, 0.0)
+    return ([models.added_input("AmbushCorruptedBlood", added)] if added > 0 else []), [{
+        "label": f"{name}: Corrupted Blood on Ambushing Hits (1.0)*", "value": f"+{added:,.0f} DPS",
+        "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict,
+        "basis": (f"{pct:g}% of an Ambushing use's damage ({per_use:,.0f} a use x {each:.2f}, the Ambush's Darkness / "
+                  f"Ambushing damage, Shades' repeats not counted) at {ambushes:.3f} Ambushes a second ({hit.get('how')}): "
+                  f"{inflict:,.0f} Corrupted Blood a second"
+                  + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
+                  + f"; {how}"),
+        "play": "Ambush the boss as the Ambush row says: each Ambush fills its Corrupted Blood pool; without Stealth 0."}]
+
+
+# Surprise (UniqueSurpriseEnemiesOnStealthLost1 "Surprise enemies in your Presence when you break Stealth": stat
+# surprise_enemies_in_presence_when_you_lose_stealth, its only carrier in game 27404403 (checked: Mods / stat sets /
+# PassiveSkills / BuffDefinitions, 16 Dec)). KeywordPopups Surprised: "causes Critical Hit chance against the target to
+# be Lucky. This is removed when the affected target receives a Hit". The Ambush breaks Stealth as it is used, so its
+# first hit lands on a Surprised boss (READING, MEDIUM-LOW: the order of break and hit; the boss taken as in your
+# Presence). Crit chance c -> 1 - (1 - c)^2 on that hit: the hit's value x (1 + c'(M - 1)) / (1 + c(M - 1)), PoB's
+# CritChance / CritMultiplier (the Ambush's own crit lines are averaged into PoB's c: MEDIUM). As DPS MORE on the main.
+SURPRISE_ON_BREAK = re.compile(r"^Surprise enemies in your Presence when you break Stealth$", re.I)
+SURPRISE_ENTRY = "model-mechr1-surprise-on-break"
+
+
+def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str | None) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The Ambush's first hit Lucky to crit (see above), as DPS MORE on the main skill."""
+    from builder.search import models
+
+    if not rules10.on() or not name or not any(SURPRISE_ON_BREAK.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    rate = float((hit or {}).get("rate") or 0.0)
+    total = models.number(stats.get("TotalDPS"))
+    average = models.number(stats.get("AverageHit"))
+    c = min(models.number(stats.get("CritChance")), 100.0) / 100
+    mult = models.number(stats.get("CritMultiplier"))
+    if rate <= 0 or total <= 0 or average <= 0 or c <= 0 or mult <= 1:
+        return [], [{"label": f"{name}: Surprised on breaking Stealth*", "value": 0, "confidence": "MEDIUM-LOW",
+                     "entry": SURPRISE_ENTRY,
+                     "basis": "no Ambush (no Stealth source) or no Critical Hit chance: Lucky crits add nothing: 0"}]
+    lucky = 1 - (1 - c) ** 2
+    gain = (lucky - c) * (mult - 1) / (1 + c * (mult - 1))
+    ambushes = min(rate, models.number(stats.get("Speed")) or rate)
+    added = ambushes * average * float(hit.get("each") or 1.0) * gain
+    more = 100 * added / total
+    return [raw_mod("DPS", "MORE", more, name, tag=SURPRISE_ENTRY)], [{
+        "label": f"{name}: Surprised on breaking Stealth*", "value": f"x{1 + more / 100:.4f}",
+        "confidence": "MEDIUM-LOW", "entry": SURPRISE_ENTRY,
+        "basis": (f"each Ambush's first hit Lucky to crit: {c:.1%} -> {lucky:.1%} at a x{mult:.2f} crit, x{1 + gain:.3f} "
+                  f"on that hit, at {ambushes:.3f} Ambushes a second ({(hit or {}).get('how')}). READING: the break "
+                  "comes before the hit lands; the boss within your Presence"),
+        "play": "Break Stealth next to the boss: your Ambush's first hit is Lucky to crit."}]
