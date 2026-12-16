@@ -485,3 +485,24 @@ def test_galvanising_reader_knows_the_1_0_names():
     assert supports.GALVANISING_10["Galvanising Blades I"] == 3.0
     assert supports.GALVANISING_10["Galvanising Blades II"] == 4.0
     assert supports.GALVANISING_10[supports.GALVANISING] == supports.GALVANISING_MORE
+
+
+def test_growing_storm_radius_scales():
+    # (R10 GEMR3) +10% increased area a second up to 100%: the radius x sqrt(mean / harmonic mean area factor)
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean") == pytest.approx(math.sqrt(1.5))
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "harmonic") == pytest.approx(math.sqrt(10 / (10 * math.log(2))))
+    assert r10_gemr1.growing_storm_scale(10, 100, 20, "mean") == pytest.approx(math.sqrt(1.75))
+    assert r10_gemr1.growing_storm_scale(10, 100, 20, "harmonic") == pytest.approx(math.sqrt(20 / (10 * math.log(2) + 5)))
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 2.0) == pytest.approx(math.sqrt(1.25))  # (other increases)
+    assert r10_gemr1.growing_storm_scale(0, 100, 10) == 1.0
+
+
+def test_growing_storm_stats_by_group(monkeypatch):
+    rows = {"skills": [{"name": "Firestorm", "group": 2, "supportStats": {r10_gemr1.GROWING_PER_STAT: 10,
+                                                                         r10_gemr1.GROWING_CAP_STAT: 100}},
+                       {"name": "Tornado", "group": 3, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    assert r10_gemr1.growing_storm_stats(build, 2) == (10, 100)
+    assert r10_gemr1.growing_storm_stats(build, 3) is None
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.growing_storm_stats(build, 2) is None

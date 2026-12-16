@@ -6882,6 +6882,14 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                 ring = any(g.get("name") in conditions_mod.FLAME_WALL_RING and g.get("enabled", True)
                            for g in placed_group.get("gems") or [])
                 radius = models.FLAME_WALL_FORTRESS_RADIUS if ring else models.PLACED_FIXED_RADIUS[name]
+            from builder.search import r10_gemr1 as gemr3_gs  # (R10 GEMR3: Growing Storm's area over a storm's life)
+            if (gs := gemr3_gs.growing_storm_stats(build, placed_group["index"])) is not None:
+                gs_life = models.number(prow.get("duration")) or models.PLACED_SKILLS[name][1]
+                gs_life = min(gs_life, 1.0 / uses) if uses > 0 else gs_life
+                gs_mod = models.number(build.call("stats", fields=["AreaOfEffectMod"]).get("AreaOfEffectMod")) if own_main else 1.0
+                gs_scale = gemr3_gs.growing_storm_scale(*gs, gs_life, "mean", gs_mod)
+                radius = (radius or models.PLACED_SKILLS[name][0]) * gs_scale
+                placed_notes.append(gemr3_gs.growing_storm_note(name, *gs, gs_life, gs_scale, "mean"))
             factor, notes = models.placed_skill_model(name, uses, models.number(prow.get("duration")), radius,
                                                       placed_boss, how, main=own_main)
             placed_notes += notes
@@ -12607,6 +12615,13 @@ class Assumptions:
                         ("conditionEnemyShocked", "Shock"), ("conditionEnemyFrozen", "Freeze"))}
             casts = 1.0 / duration if duration > 0 else None  # (one storm at a time, recast as it ends)
             shares = {e: self.infusion_share(e, ailments, casts) for e in ("Fire", "Cold", "Lightning")}
+            from builder.search import r10_gemr1 as gemr3_fs  # (R10 GEMR3: Growing Storm's disc, the harmonic mean)
+            if (gs := gemr3_fs.growing_storm_stats(build, group["index"])) is not None and duration > 0:
+                gs_scale = gemr3_fs.growing_storm_scale(*gs, duration, "harmonic", number(
+                    build.call("stats", fields=["AreaOfEffectMod"]).get("AreaOfEffectMod")))
+                sets = [{**x, **{k: number(x.get(k)) * gs_scale for k in ("AreaOfEffectRadius", "AreaOfEffectRadiusSecondary")
+                                 if number(x.get(k)) > 0}} for x in sets]  # (its disc and each bolt's impact alike)
+                hand_notes = hand_notes + [gemr3_fs.growing_storm_note(main.name, *gs, duration, gs_scale, "harmonic")]
             storm_mods, storm_notes = models.firestorm_infusion_model(  # (GEM50: R57-7, bolts landing on the boss)
                 main, main.stat_set, sets, shares, forbidden, bosses.hit_radius(stats), bosses.hit_radius(stats, "upper"),
                 {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)},  # (GEM56: the resolver's hold, MECHD10)

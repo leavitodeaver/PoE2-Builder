@@ -1119,3 +1119,72 @@ def font_of_anger_for(build, found, minion_rows, forbidden=frozenset()) -> tuple
                                 if outside else "") + "; PoB maps neither stat"),
                    "play": f"Font of Anger: drop {totem} where your minions fight the boss"}]
 
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Growing Storm (1.0 stub support; UNDER or OVER by reader) ----
+# 1.0 sup_int.lua SupportGrowingStormsPlayer (requires Area AND Storm): skill_area_of_effect_+%_per_second_of_storm_
+# current_lifetime_up_to_cap 10, ..._from_storm_current_lifetime_cap 100: "Supported Storm Skills gain 10% increased area
+# of effect per second, up to 100%" (gem_stat_descriptions). PoB maps neither stat (checked: vendor SkillStatMap.lua /
+# Modules grep of both ids; the overlay entry has no statMap); no reader of ours (checked: git grep builder / engine / lane
+# tips for growing / storm_current_lifetime: none). A storm's area moves numbers only where a reader ties its hits to its
+# radius; those readers (by meaning: every bosses.stay_share / firestorm_landing user over a storm's radius):
+#   - the placed-area rule (assumptions' PLACED_SKILLS loop: Tornado, Thunderstorm as a main): the boss STAYS in a larger
+#     area longer: the life's mean area (growing_storm_scale "mean");
+#   - Firestorm's main model (models.firestorm_infusion_model, GEM50): its bolts land evenly over its disc, so the same
+#     bolts over a larger disc hit the boss less, while each bolt's own impact area grows too (both radii scaled: "increased
+#     area" reaches every area of the skill): the life's harmonic mean area ("harmonic", the lower reading for that reader,
+#     which also reads the stay from the same radius);
+#   - NOT read (a GAP, said): conditions.lingering_hits (a SIDE storm's hits on the boss's ailment bars), storm_stay
+#     (Tempest Caller's Elemental Storm: not a Storm-type skill, so not supported).
+# "Increased" adds to the skill's other increases: the area factor at t s is (M + a(t) / 100) / M, M PoB's AreaOfEffectMod
+# for the main skill (its increases and mores together: taking it all as increases is the lower reading), 1 for a side
+# group. a(t) = min(per x t, cap) over the storm's life (its Duration, or the time between your uses if shorter); the radius
+# x sqrt(the factor).
+GROWING_STORM_ENTRY = "model-gemr3-growing-storm"
+GROWING_PER_STAT = "skill_area_of_effect_+%_per_second_of_storm_current_lifetime_up_to_cap"
+GROWING_CAP_STAT = "skill_area_of_effect_+%_from_storm_current_lifetime_cap"
+
+
+def growing_storm_stats(build, group: int | None) -> tuple[float, float] | None:
+    """(per second %, cap %) of the Growing Storm supporting socket group `group`, None without one (1.0 rules only)."""
+    if group is None or not rules10.on():
+        return None
+    try:
+        rows = build.call("activeSkills", supportStats=[GROWING_PER_STAT, GROWING_CAP_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return None
+    for r in rows or []:
+        held = r.get("supportStats") or {}
+        if r.get("group") == group and not r.get("disabled") and number(held.get(GROWING_PER_STAT)) > 0:
+            return number(held.get(GROWING_PER_STAT)), number(held.get(GROWING_CAP_STAT))
+    return None
+
+
+def growing_storm_scale(per: float, cap: float, life: float, kind: str = "mean", area_mod: float = 1.0) -> float:
+    """The RADIUS multiplier for a storm living `life` s under Growing Storm (see above): sqrt of the life's mean area
+    factor ("mean": a stay reader) or its harmonic mean ("harmonic": an even-landing reader); `area_mod` PoB's
+    AreaOfEffectMod (the base the increases add to)."""
+    if per <= 0 or cap <= 0 or life <= 0:
+        return 1.0
+    m = max(number(area_mod), 1.0) * 100.0  # (the other increases, in %, plus 100)
+    t1 = cap / per
+    if kind == "mean":
+        return math.sqrt(1.0 + escalating_mean(per, cap, life) / m)
+    ramp = min(life, t1)
+    inverse = (m / per) * math.log(1.0 + per * ramp / m) + max(life - t1, 0.0) / (1.0 + cap / m)
+    return math.sqrt(life / inverse) if inverse > 0 else 1.0
+
+
+def growing_storm_note(name: str, per: float, cap: float, life: float, scale: float, kind: str) -> dict:
+    """The play note for a Growing Storm reader (one per reader that applied it)."""
+    return {"label": f"{name}: Growing Storm's area over each storm's life*",
+            "value": f"radius x{scale:.3f} ({'its mean' if kind == 'mean' else 'its harmonic mean'} area)",
+            "entry": GROWING_STORM_ENTRY, "confidence": "MEDIUM-LOW",
+            "basis": (f"Growing Storm (1.0): +{per:g}% increased area a second, up to {cap:g}% (game data; PoB maps "
+                      f"neither stat); each storm lives {life:.2f} s: "
+                      + ("the boss stays in the larger area longer (the life's mean area)" if kind == "mean" else
+                         "its bolts land evenly over a larger disc, so fewer on the boss (the life's harmonic mean area, "
+                         "the lower reading here)")
+                      + "; the other increases from PoB's AreaOfEffectMod (the main) or none (a side group)"),
+            "play": f"Growing Storm: let each {name} grow; recasting early resets its area"}
