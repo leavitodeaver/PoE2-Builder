@@ -734,6 +734,15 @@ MAIN_PRESS_TAG = PRESS_CAP_TAG
 # whose Mana outruns the income leaves the main 0 (POE2T28916: Glacial Cascade 63 Mana x 0.5/s against 19.4/s income).
 # POE2_MANA_CAP_TIME_SHARE=0: before.
 MANA_CAP_TIME_SHARE = os.environ.get("POE2_MANA_CAP_TIME_SHARE", "1") != "0"
+# (ROLES2, the manager 06:42 item 1, an OVERCOUNT) press_mana charges the side groups' presses as a fixed spend off the
+# Mana income first, so a press rate whose OWN Mana outran the income left the main 0 (POE2T28916: Glacial Cascade 63
+# Mana x 0.5/s = 31.5/s against 19.4/s) while the press itself still counted at its full rate in Full DPS. Now, when the
+# presses ask more than the income (before them), each charged side row is held to income / their spend (the same share
+# for all: the Mana runs out for each alike), on its Full DPS entry (build.press_mana_fit, applied after models()' entry
+# reset; mana_cap's reading of the same pass). Its ailments' "Best ..." rows aren't held (entry_scales is by name, the
+# main's share it: UNVERIFIED small OVERCOUNT where the press is their best source); the Commands' Mana (item_presses) is
+# in the total but their minions' entries aren't held. POE2_PRESS_MANA_FIT=0: before.
+PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -10133,6 +10142,10 @@ class Assumptions:
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
+        for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
+            if 0 <= fit < 1:
+                build.objective.entry_scales[fit_name] = build.objective.entry_scales.get(fit_name, 1.0) * fit
+        build.press_mana_fit = {}  # (read once: a pass whose mana_cap returns early leaves no stale hold)
         # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
         build.objective.main_entry = str(build.call("summary").get("mainSkill") or "") or None
         build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
@@ -23024,6 +23037,10 @@ class Assumptions:
         press = main_press_share(getattr(self, "mods", None), main.name)
         if MANA_CAP_TIME_SHARE and callable(getattr(getattr(self.build, "objective", None), "busy", None)):
             press *= main_time_share(self.build, main, hits=False, cost=False)  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+        try:
+            self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+        except AttributeError:
+            pass
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
@@ -23046,6 +23063,20 @@ class Assumptions:
             pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
                                          else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
+                gross = sum(got.values()) + extra  # (the income before the presses' fixed spend)
+                if pool == "Mana" and PRESS_MANA_FIT and gross < pressed_mana:  # (ROLES2: PRESS_MANA_FIT's note)
+                    fit = max(gross, 0.0) / pressed_mana
+                    held = {}
+                    for name, spend in getattr(self.build, "press_mana_rows", None) or ():
+                        if spend > 0:
+                            held[name] = fit
+                    try:
+                        self.build.press_mana_fit = held
+                    except AttributeError:
+                        pass
+                    if held:
+                        how += (f", the presses asking {pressed_mana:,.1f}/s of a {gross:,.1f}/s income: each held to "
+                                f"x{fit:.3f} of its uses ({', '.join(sorted(held))}; their Full DPS entries)")
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
             # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
@@ -25388,15 +25419,20 @@ class Assumptions:
           Judgment by the minute channelled (models.DJINN_CHANNEL_MANA_PER_MINUTE)."""
         build = self.build
         total, parts = 0.0, []
+        side_rows: list = []
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
         # Commands item_presses charges below are left out here, by skill id: one charge each, none charged nowhere)
         side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
-                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS)
+                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows)
                           if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
                           else (0.0, ""))  # (a stand-in build with no groups: no side groups)
+        try:
+            build.press_mana_rows = side_rows  # (ROLES2: PRESS_MANA_FIT, mana_cap holds these rows' presses)
+        except AttributeError:
+            pass
         if side > 0:
             total += side
             parts.append(side_how)
@@ -28805,7 +28841,7 @@ def model_press_rates(build) -> dict[str, float]:
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
                     skip_groups: set | None = None, granted: dict | None = None,
                     skip_ids: frozenset | set = frozenset(), owned: dict | None = None,
-                    field: str = "manaCost") -> tuple[float, str]:
+                    field: str = "manaCost", rows: list | None = None) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
@@ -28852,6 +28888,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         if each <= 0:
             continue
         total += cost * each
+        if rows is not None:  # (ROLES2: PRESS_MANA_FIT's note, each row's spend)
+            rows.append((str(rate.get("name")), cost * each))
         parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
 

@@ -79,6 +79,7 @@ def test_a_forced_pick_undone_for_not_taking_a_socket_is_not_named_as_put_in(mon
 
 
 # --- (ROLES2 row 4; PARSE5's find) the Mana cap charges the main's cost at the time the presses leave it ---------------
+import json  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 from builder.search import assumptions, models  # noqa: E402
@@ -106,3 +107,32 @@ def test_the_time_the_presses_leave_and_the_mana_cap_give_the_binding_cut_not_th
 def test_the_mana_cap_time_share_switch_restores_the_product(monkeypatch):
     monkeypatch.setattr(assumptions, "MANA_CAP_TIME_SHARE", False)
     assert _cap({"Ice Strike": 0.7}) == pytest.approx(19.4 / 24.3, rel=1e-3)
+
+
+# --- (ROLES2, the manager 06:42 item 1) a press whose own Mana outruns the income is held to what the Mana pays --------
+def _fit(monkeypatch, pressed, rows):
+    monkeypatch.setattr(assumptions.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (pressed, "p"))
+    objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0)
+    build = SimpleNamespace(stats=dict(CAP_STATS), call=lambda method, **kw: {"lines": []}, objective=objective,
+                            press_mana_rows=rows)
+    out, notes = assumptions.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]),
+                                                  models.Skill("Ice Strike", group=1, attack=True), {})
+    return build.press_mana_fit, out, notes
+
+
+def test_presses_asking_more_mana_than_the_income_are_held_to_it(monkeypatch):
+    fit, out, notes = _fit(monkeypatch, 31.5, [("Glacial Cascade", 31.5)])
+    assert fit == {"Glacial Cascade": pytest.approx(19.4 / 31.5)}
+    assert out and out[0]["value"] == pytest.approx(-100.0)  # (the main: no Mana left, as before)
+    assert "held to x0.616" in json.dumps(notes)
+
+
+def test_presses_the_income_pays_are_not_held(monkeypatch):
+    fit, _, _ = _fit(monkeypatch, 12.6, [("Glacial Cascade", 12.6)])
+    assert fit == {}
+
+
+def test_the_press_mana_fit_switch(monkeypatch):
+    monkeypatch.setattr(assumptions, "PRESS_MANA_FIT", False)
+    fit, _, _ = _fit(monkeypatch, 31.5, [("Glacial Cascade", 31.5)])
+    assert fit == {}
