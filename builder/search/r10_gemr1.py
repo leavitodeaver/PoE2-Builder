@@ -2540,3 +2540,59 @@ def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tup
                              f"{speed:.2f}, the lower): x{factor:.3f}. Kills' extra Strikes (adds) not counted; the Mana cost still read at PoB's use pace (fewer real uses: a cost OVERCOUNT, labelled)"),
                    "play": (f"Build Frenzy Charges to the maximum, then {main.name}: each spends them all for "
                             f"{strikes:g} ramping Strikes")}]
+
+
+# Kinetic Overload (R10 GEMR7; stub_damage_unread_10 row 77). 1.0 act_dex / crossbow KineticOverloadPlayer: "Raise your
+# Crossbow to Block all incoming Blockable hits. Releasing creates a kinetic blast ... Deals more damage based on your
+# Heavy Stun Buildup. While your Crossbow is raised Blocking too much damage may Heavy Stun you";
+# damage_+%_final_per_5%_heavy_stun_threshold_buildup 10 ("Deals 10% more Damage per 5% Heavy Stun buildup on you",
+# kinetic_overload.csd); active_skill_heavy_stun_decay_after_action_delay_ms 2000. No reader before (checked: Kinetic
+# Overload and the stat over gem-10 and the lane tips). Model (MEDIUM-LOW), the Resonating Shield reading
+# (recovery.channel_heavy_stun: held raised, the bar never decays between back-to-back uses, each blocked boss hit adds
+# its buildup, a full bar Heavy Stuns you 3 s): the bar climbs one blocked hit at a time, B_j = j x the mean buildup a
+# hit, j = 0 .. n - 1 (n the hits to fill it), each step lasting one blocked-hit gap, releases spread evenly over the
+# climb: MORE = mean_j (1 + 10% x floor(B_j / 5%)), x (1 - the share of the fight Heavily Stunned). The raised
+# crossbow's Block of every Blockable hit and its lost Evasion are NOT applied to the defences (recovery's raised-shield
+# set holds shields; whether "while your Shield is raised" lines reach a crossbow is UNVERIFIED): a labelled gap.
+KINETIC_OVERLOAD = "Kinetic Overload"
+KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
+KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
+
+
+def kinetic_factor(mean: float, per5: float) -> tuple[float, int]:
+    """(the average MORE over the bar's climb, blocked hits to fill it) for a mean buildup a hit (bars)."""
+    if mean <= 0:
+        return 1.0, 0
+    hits = max(1, math.ceil(1 / mean - 1e-9))
+    steps = [min(j * mean, 0.9999) for j in range(hits)]
+    return sum(1 + per5 / 100 * math.floor(b * 100 / 5 + 1e-9) for b in steps) / hits, hits
+
+
+def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Kinetic Overload as the main skill (see above)."""
+    from builder.search import models, recovery
+    if main is None or main.name != KINETIC_OVERLOAD or not rules10.on() or KINETIC_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    raw = build.call("activeSkills", levelStats=[main.name])["skills"]
+    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name and not s.get("disabled")), {})
+    per5 = number(own.get(KINETIC_STAT)) or 10.0
+    stats, support, texts = recovery._heavy_stun_reads(build, main.name)
+    scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
+    buildups, how = recovery.heavy_buildups(stats, scale)
+    mean = sum(w * b for w, b in buildups)
+    more, hits = kinetic_factor(mean, per5)
+    share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
+    factor = more * (1 - share)
+    label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
+    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
+            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs {mean:.0%} a blocked "
+                      f"boss hit ({how}), a Heavy Stun every {hits} blocked hits: x{more:.3f} averaged over the climb; "
+                      f"{stun_how}: x{1 - share:.3f} for the time stunned. Not applied: the raised crossbow's Block of "
+                      "every Blockable hit and no Evasion (a defence gap, labelled)"
+                      + (f" (threshold: {', '.join(what)})" if what else "")),
+            "play": (f"Hold {main.name} raised through the boss's hits and release often: the fuller your Heavy Stun "
+                     f"bar the harder it hits (x{more:.2f} on average), but a full bar stuns you")}
+    if abs(factor - 1) < 1e-9:
+        return [], [note]
+    return [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=KINETIC_ENTRY)], [note]

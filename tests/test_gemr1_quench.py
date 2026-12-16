@@ -1047,3 +1047,22 @@ def test_gemr7_eviscerate(monkeypatch):
     mods, notes = g.eviscerate_for(asm, main, {"Speed": 1.0, "FrenzyChargesMax": 3})
     assert mods[0]["value"] == pytest.approx(-100) and notes[0]["value"] == "x0"
     assert g.eviscerate_for(asm, SimpleNamespace(name="Sword Slash", group=1), {"Speed": 1.0}) == ([], [])
+
+
+# (R10 GEMR7) Kinetic Overload: 10% more per 5% of your Heavy Stun bar, averaged over the bar's climb, less stunned time
+def test_gemr7_kinetic_overload(monkeypatch):
+    from builder.search import recovery, r10_gemr1 as g
+    more, hits = g.kinetic_factor(0.25, 10)
+    assert hits == 4 and more == pytest.approx((1 + 1 + 0.1 * 5 + 1 + 0.1 * 10 + 1 + 0.1 * 15) / 4)
+    assert g.kinetic_factor(0.0, 10) == (1.0, 0)
+
+    def call(what, **kw):
+        return {"skills": [{"name": "Kinetic Overload", "levelStats": {g.KINETIC_STAT: 10}}]}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(recovery, "_heavy_stun_reads", lambda b, n: ({}, {}, []))
+    monkeypatch.setattr(recovery, "heavy_stun_scale", lambda t, s, **k: (1.0, []))
+    monkeypatch.setattr(recovery, "heavy_buildups", lambda s, sc: ([(1.0, 0.25)], "hits"))
+    monkeypatch.setattr(recovery, "channel_heavy_stun", lambda s, sc: (0.2, 0.1, "stuns"))
+    mods, notes = g.kinetic_overload_for(asm, SimpleNamespace(name="Kinetic Overload", group=1))
+    assert mods[0]["value"] == pytest.approx((more * 0.8 - 1) * 100, rel=1e-3)
+    assert g.kinetic_overload_for(asm, SimpleNamespace(name="Galvanic Rounds", group=1)) == ([], [])
